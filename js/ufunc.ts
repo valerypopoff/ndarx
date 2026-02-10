@@ -11,7 +11,9 @@ import type { DTypeLike } from './dtypes.js';
 
 /** Options for ufunc operations. */
 export interface UfuncOptions {
+  /** Pre-allocated output array (not yet implemented — reserved for future use). */
   out?: INdArray;
+  /** Override result dtype (not yet implemented — reserved for future use). */
   dtype?: DTypeLike;
 }
 

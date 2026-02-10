@@ -17,9 +17,10 @@
 9. [Linear Algebra](#linear-algebra)
 10. [Indexing & Slicing](#indexing--slicing)
 11. [Memory Model](#memory-model)
-12. [Known Deviations from NumPy](#known-deviations-from-numpy)
-13. [Testing Infrastructure](#testing-infrastructure)
-14. [Build & Development](#build--development)
+12. [Phase 5: JS/TS API Layer](#phase-5-jsts-api-layer--feels-like-numpy)
+13. [Known Deviations from NumPy](#known-deviations-from-numpy)
+14. [Testing Infrastructure](#testing-infrastructure)
+15. [Build & Development](#build--development)
 
 ---
 
@@ -558,10 +559,23 @@ a.bufferPtr() === t.bufferPtr();  // true
 
 ### `toString()`
 
-Returns a descriptive string.
+Returns a NumPy-style string representation of the array data. Float64 (default dtype) omits the dtype suffix. Large arrays (>1000 elements) are summarized with `...`.
 
 ```typescript
-zeros([3, 4]).toString();  // "ndarx.array(shape=(3, 4), dtype=float64)"
+array([1, 2, 3], [3]).toString();
+// "array([1.0, 2.0, 3.0])"
+
+array([1, 2, 3, 4], [2, 2]).toString();
+// "array([[1.0, 2.0],\n       [3.0, 4.0]])"
+
+array([1, 2], [2], 'int32').toString();
+// "array([1, 2], dtype='int32')"
+
+array([1, 0, 1], [3], 'bool').toString();
+// "array([ True, False,  True], dtype='bool')"
+
+zeros([0]).toString();
+// "array([], shape=(0,))"
 ```
 
 ### `shapeStr()`
@@ -916,6 +930,131 @@ Arrays with a 0 in the shape (e.g., `zeros([0, 4])`) have `size = 0`, `nbytes = 
 
 ---
 
+## Phase 5: JS/TS API Layer — "Feels Like NumPy"
+
+### Free Function Reductions (Options Object Pattern)
+
+All reductions are available as free functions with an options object matching NumPy's keyword arguments:
+
+```ts
+import { sum, mean, min, max, prod, argmin, argmax } from 'ndarx';
+
+sum(a);                              // full reduction → number
+sum(a, { axis: 0 });                 // axis reduction → NdArray
+sum(a, { axis: 1, keepdims: true }); // keepdims
+
+mean(a);                 min(a);                 max(a);
+prod(a);                 argmin(a);              argmax(a);
+```
+
+NaN-aware variants: `nansum`, `nanmean`, `nanmin`, `nanmax`.
+
+### Conditional Selection — `where_`
+
+```ts
+import { where_, greater, zerosLike } from 'ndarx';
+
+const cond = greater(a, 3);         // Bool array
+const r = where_(cond, a, zerosLike(a));  // select from a or zeros
+```
+
+- All three arrays are broadcast together (NumPy rules).
+- Condition must be Bool dtype.
+- Result dtype is `promote(x.dtype, y.dtype)`.
+- Named `where_` (trailing underscore) because `where` is a JS reserved word.
+
+### Clipping — `clip`
+
+```ts
+a.clip(0, 255);           // method: clamp to [0, 255]
+a.clip(0, null);           // min only
+a.clip(null, 1.0);         // max only
+clipArray(a, 0, 255);      // free function variant
+```
+
+- At least one of `aMin`/`aMax` must be provided.
+- NaN passes through (NaN compares false with `<` and `>`).
+- Result dtype matches input dtype.
+
+### `tolist()` — Nested JS Arrays
+
+```ts
+import { tolist, arrayNested } from 'ndarx';
+
+tolist(array([1, 2, 3], [3]));                  // [1, 2, 3]
+tolist(array([1, 2, 3, 4, 5, 6], [2, 3]));     // [[1,2,3],[4,5,6]]
+tolist(array([42], []));                         // 42 (number)
+```
+
+- 0-d → `number`, 1-d → `number[]`, 2-d → `number[][]`, N-d → recursively nested.
+- Built in JS from flat data + shape (native `tolistFlat()` returns `number[]`).
+
+### `toString()` — NumPy-Style Repr
+
+```ts
+a.toString();
+// "array([[0.0, 0.0, 0.0],\n       [0.0, 0.0, 0.0]])"
+
+array([1, 2], [2], 'int32').toString();
+// "array([1, 2], dtype='int32')"
+
+array([1, 0, 1], [3], 'bool').toString();
+// "array([ True, False,  True], dtype='bool')"
+```
+
+- Float64 (default dtype) omits the dtype suffix.
+- Bool arrays display `True`/`False` matching NumPy's repr format.
+- Large arrays (>1000 elements) are summarized with `...`.
+- Empty arrays show shape: `array([], shape=(0,))`.
+
+### Creation Helpers — `*Like` Functions
+
+```ts
+import { zerosLike, onesLike, emptyLike, fullLike } from 'ndarx';
+
+zerosLike(a);              // same shape + dtype as a
+onesLike(a, 'float32');    // same shape, override dtype
+fullLike(a, 42);           // filled with 42
+emptyLike(a);              // zero-filled (same shape + dtype)
+```
+
+### `arrayNested` — Create from Nested JS Arrays
+
+```ts
+import { arrayNested } from 'ndarx';
+
+arrayNested([[1, 2, 3], [4, 5, 6]]);           // shape [2, 3], float64
+arrayNested([[1, 2], [3, 4]], 'int32');         // shape [2, 2], int32
+arrayNested(42);                                 // 0-d scalar
+```
+
+- Infers shape from nesting depth. Validates consistent sub-array lengths.
+- `inferShapeAndFlatten(data)` is also exported for manual use.
+
+### Free Function Utilities
+
+```ts
+import { reshape, transpose, flatten } from 'ndarx';
+
+reshape(a, [2, 3]);       // same as a.reshape([2, 3])
+transpose(a);              // same as a.T
+flatten(a);                // same as a.flatten()
+```
+
+### Complete `INdArray` Interface
+
+The `INdArray` TypeScript interface (`js/ndarray.ts`) documents the full public contract for ndarx arrays, including:
+
+- All properties: `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`, `T`, `isView`, `isCContiguous`, `isFContiguous`
+- Core methods: `reshape`, `copy`, `toString`, `shapeStr`, `item`, `toF64Array`, `flatten`, `astype`
+- Slicing/indexing: `sliceAxis`, `indexAxis`, `getItem`, `getItemSpecs`, `booleanMask`, `take`
+- Mutation: `setItemScalar`, `setSliceScalar`, `setSliceArray`, `setBooleanMaskScalar`
+- Clipping: `clip`
+- Memory: `bufferPtr`, `sharesMemory`
+- All low-level reduction methods (full + axis variants, including NaN-aware)
+
+---
+
 ## Known Deviations from NumPy
 
 ### Saturating integer casts (vs. NumPy wrapping)
@@ -960,8 +1099,8 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (514 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (665 tests)           |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (560 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (793 tests)           |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
 | Property-based      | `tests/spec/property.test.ts`| fast-check   | Invariant testing with random inputs     |
 
@@ -1051,16 +1190,21 @@ ndarx/
 ├── src/lib.rs             # napi-rs bindings
 ├── js/                    # TypeScript API layer
 │   ├── index.ts           # Main entry point, re-exports
-│   ├── ndarray.ts         # INdArray interface
+│   ├── ndarray.ts         # INdArray interface (complete)
+│   ├── api.ts             # Phase 5: free functions, _like helpers, tolist, arrayNested
 │   ├── dtypes.ts          # Dtype utilities
 │   ├── indexing.ts        # Slice parsing, index helpers
-│   └── ufunc.ts           # Ufunc options (Phase 4)
+│   └── ufunc.ts           # Ufunc options
 ├── tests/
 │   ├── spec/              # Specification tests
 │   ├── gold/              # Gold comparison tests
 │   │   ├── generate.py    # Fixture generator
 │   │   ├── gold.test.ts   # Comparison tests
 │   │   └── fixtures/      # Generated .npy + .json fixtures
+│   ├── crossval/          # Cross-validation tests (ndarx vs NumPy)
+│   │   ├── generate_crossval.py  # Fixture generator
+│   │   ├── crossval.test.ts      # Comparison tests
+│   │   └── fixtures.json         # Generated fixtures
 │   └── harness/           # Test utilities
 │       └── npy-reader.ts  # .npy binary format parser
 ├── Cargo.toml             # Rust workspace config
@@ -1071,9 +1215,10 @@ ndarx/
 
 ### Current test counts
 
-| Suite           | Tests |
-|-----------------|-------|
-| Rust unit       | 540   |
-| JS spec         | 688   |
-| Gold comparison | 74    |
-| **Total**       | **1302** (540 + 688 + 74) |
+| Suite            | Tests |
+|------------------|-------|
+| Rust unit        | 563   |
+| JS spec          | 838   |
+| Gold comparison  | 74    |
+| Cross-validation | 290   |
+| **Total**        | **1765** (563 + 838 + 74 + 290) |

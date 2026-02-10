@@ -538,7 +538,7 @@ ufunc_call(op, a, b, out?)
 
 ---
 
-## Phase 5 — JS/TS API layer: "feels like NumPy" (3–4 weeks, parallel with Phase 4)
+## Phase 5 — JS/TS API layer: "feels like NumPy" (3–4 weeks, parallel with Phase 4) DONE
 
 ### 5.1 Namespace design
 

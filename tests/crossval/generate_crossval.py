@@ -1,0 +1,958 @@
+"""Cross-validation fixture generator for ndarx.
+
+Runs a comprehensive suite of NumPy operations and serializes results to JSON.
+The JS cross-validation test loads this JSON and compares ndarx output.
+
+Usage:
+    python tests/crossval/generate_crossval.py
+
+Requirements:
+    numpy >= 2.1
+"""
+
+import json
+import math
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+
+OUTPUT_FILE = Path(__file__).parent / "fixtures.json"
+
+# Suppress expected warnings (divide by zero, NaN in reductions, etc.)
+warnings.filterwarnings("ignore", category=RuntimeWarning)
+
+
+def ensure_numpy_version():
+    major, minor = map(int, np.__version__.split(".")[:2])
+    if major < 2 or (major == 2 and minor < 1):
+        print(f"ERROR: NumPy >= 2.1 required, got {np.__version__}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Using NumPy {np.__version__}")
+
+
+def to_list(arr):
+    """Convert ndarray to flat list with JSON-safe values (C order)."""
+    flat = arr.flatten(order="C")
+    values = []
+    for v in flat:
+        fv = float(v)
+        if math.isnan(fv):
+            values.append("NaN")
+        elif math.isinf(fv) and fv > 0:
+            values.append("Inf")
+        elif math.isinf(fv) and fv < 0:
+            values.append("-Inf")
+        else:
+            values.append(fv)
+    return values
+
+
+def scalar_val(v):
+    """Convert a scalar to JSON-safe value."""
+    fv = float(v)
+    if math.isnan(fv):
+        return "NaN"
+    elif math.isinf(fv) and fv > 0:
+        return "Inf"
+    elif math.isinf(fv) and fv < 0:
+        return "-Inf"
+    return fv
+
+
+def arr_result(arr):
+    """Build a fixture result dict from an ndarray."""
+    return {
+        "shape": list(arr.shape),
+        "dtype": str(arr.dtype),
+        "values": to_list(arr),
+    }
+
+
+def scalar_result(val):
+    """Build a fixture result dict from a scalar."""
+    return {"scalar": True, "value": scalar_val(val)}
+
+
+# ============================================================================
+# Test case generators
+# ============================================================================
+
+def gen_creation():
+    """Array creation functions."""
+    cases = []
+
+    # zeros
+    cases.append({"id": "zeros_1d", "op": "zeros", "args": {"shape": [5]}, "expected": arr_result(np.zeros(5))})
+    cases.append({"id": "zeros_2d", "op": "zeros", "args": {"shape": [3, 4]}, "expected": arr_result(np.zeros((3, 4)))})
+    cases.append({"id": "zeros_0d", "op": "zeros", "args": {"shape": []}, "expected": arr_result(np.zeros(()))})
+    cases.append({"id": "zeros_3d", "op": "zeros", "args": {"shape": [2, 3, 4]}, "expected": arr_result(np.zeros((2, 3, 4)))})
+    cases.append({"id": "zeros_i32", "op": "zeros", "args": {"shape": [5], "dtype": "int32"}, "expected": arr_result(np.zeros(5, dtype=np.int32))})
+    cases.append({"id": "zeros_bool", "op": "zeros", "args": {"shape": [3], "dtype": "bool"}, "expected": arr_result(np.zeros(3, dtype=np.bool_))})
+    cases.append({"id": "zeros_f32", "op": "zeros", "args": {"shape": [4], "dtype": "float32"}, "expected": arr_result(np.zeros(4, dtype=np.float32))})
+    cases.append({"id": "zeros_1x1", "op": "zeros", "args": {"shape": [1, 1]}, "expected": arr_result(np.zeros((1, 1)))})
+    cases.append({"id": "zeros_4d", "op": "zeros", "args": {"shape": [2, 2, 2, 2]}, "expected": arr_result(np.zeros((2, 2, 2, 2)))})
+
+    # ones
+    cases.append({"id": "ones_1d", "op": "ones", "args": {"shape": [5]}, "expected": arr_result(np.ones(5))})
+    cases.append({"id": "ones_2d", "op": "ones", "args": {"shape": [3, 4]}, "expected": arr_result(np.ones((3, 4)))})
+    cases.append({"id": "ones_0d", "op": "ones", "args": {"shape": []}, "expected": arr_result(np.ones(()))})
+    cases.append({"id": "ones_i32", "op": "ones", "args": {"shape": [3], "dtype": "int32"}, "expected": arr_result(np.ones(3, dtype=np.int32))})
+    cases.append({"id": "ones_f32", "op": "ones", "args": {"shape": [2, 2], "dtype": "float32"}, "expected": arr_result(np.ones((2, 2), dtype=np.float32))})
+
+    # full
+    cases.append({"id": "full_2d_7", "op": "full", "args": {"shape": [3, 4], "fill": 7.0}, "expected": arr_result(np.full((3, 4), 7.0))})
+    cases.append({"id": "full_0d", "op": "full", "args": {"shape": [], "fill": 99.5}, "expected": arr_result(np.full((), 99.5))})
+    cases.append({"id": "full_neg", "op": "full", "args": {"shape": [4], "fill": -3.14}, "expected": arr_result(np.full(4, -3.14))})
+    cases.append({"id": "full_i32", "op": "full", "args": {"shape": [2, 3], "fill": 42, "dtype": "int32"}, "expected": arr_result(np.full((2, 3), 42, dtype=np.int32))})
+    cases.append({"id": "full_zero", "op": "full", "args": {"shape": [3], "fill": 0.0}, "expected": arr_result(np.full(3, 0.0))})
+    cases.append({"id": "full_large", "op": "full", "args": {"shape": [2, 5], "fill": 1e15}, "expected": arr_result(np.full((2, 5), 1e15))})
+
+    # arange
+    cases.append({"id": "arange_10", "op": "arange", "args": {"stop": 10}, "expected": arr_result(np.arange(10, dtype=np.float64))})
+    cases.append({"id": "arange_2_7", "op": "arange", "args": {"start": 2, "stop": 7}, "expected": arr_result(np.arange(2, 7, dtype=np.float64))})
+    cases.append({"id": "arange_step_2", "op": "arange", "args": {"start": 0, "stop": 10, "step": 2}, "expected": arr_result(np.arange(0, 10, 2, dtype=np.float64))})
+    cases.append({"id": "arange_step_0.5", "op": "arange", "args": {"start": 0, "stop": 3, "step": 0.5}, "expected": arr_result(np.arange(0, 3, 0.5))})
+    cases.append({"id": "arange_neg_step", "op": "arange", "args": {"start": 5, "stop": 0, "step": -1}, "expected": arr_result(np.arange(5, 0, -1, dtype=np.float64))})
+    cases.append({"id": "arange_i32", "op": "arange", "args": {"start": 0, "stop": 5, "step": 1, "dtype": "int32"}, "expected": arr_result(np.arange(0, 5, 1, dtype=np.int32))})
+    cases.append({"id": "arange_single", "op": "arange", "args": {"stop": 1}, "expected": arr_result(np.arange(1, dtype=np.float64))})
+    cases.append({"id": "arange_step_0.3", "op": "arange", "args": {"start": 0, "stop": 1, "step": 0.3}, "expected": arr_result(np.arange(0, 1, 0.3))})
+    cases.append({"id": "arange_neg_range", "op": "arange", "args": {"start": -5, "stop": -1}, "expected": arr_result(np.arange(-5, -1, dtype=np.float64))})
+
+    # linspace
+    cases.append({"id": "linspace_5", "op": "linspace", "args": {"start": 0, "stop": 1, "num": 5}, "expected": arr_result(np.linspace(0, 1, 5))})
+    cases.append({"id": "linspace_100", "op": "linspace", "args": {"start": 0, "stop": 1, "num": 100}, "expected": arr_result(np.linspace(0, 1, 100))})
+    cases.append({"id": "linspace_1", "op": "linspace", "args": {"start": 5, "stop": 10, "num": 1}, "expected": arr_result(np.linspace(5, 10, 1))})
+    cases.append({"id": "linspace_neg", "op": "linspace", "args": {"start": 1, "stop": -1, "num": 3}, "expected": arr_result(np.linspace(1, -1, 3))})
+    cases.append({"id": "linspace_2", "op": "linspace", "args": {"start": -10, "stop": 10, "num": 2}, "expected": arr_result(np.linspace(-10, 10, 2))})
+    cases.append({"id": "linspace_50_default", "op": "linspace", "args": {"start": 0, "stop": 1, "num": 50}, "expected": arr_result(np.linspace(0, 1, 50))})
+    cases.append({"id": "linspace_same", "op": "linspace", "args": {"start": 5, "stop": 5, "num": 3}, "expected": arr_result(np.linspace(5, 5, 3))})
+
+    # array
+    cases.append({"id": "array_1d", "op": "array", "args": {"data": [1.0, 2.0, 3.0], "shape": [3]}, "expected": arr_result(np.array([1.0, 2.0, 3.0]))})
+    cases.append({"id": "array_2d", "op": "array", "args": {"data": [1, 2, 3, 4, 5, 6], "shape": [2, 3]}, "expected": arr_result(np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64))})
+    cases.append({"id": "array_0d", "op": "array", "args": {"data": [42], "shape": []}, "expected": arr_result(np.array(42, dtype=np.float64))})
+    cases.append({"id": "array_single", "op": "array", "args": {"data": [7.5], "shape": [1]}, "expected": arr_result(np.array([7.5]))})
+    cases.append({"id": "array_neg", "op": "array", "args": {"data": [-1, -2, -3], "shape": [3]}, "expected": arr_result(np.array([-1.0, -2.0, -3.0]))})
+
+    return cases
+
+
+def gen_reshape():
+    """Reshape operations."""
+    cases = []
+    data12 = list(range(12))
+    a = np.arange(12, dtype=np.float64)
+
+    cases.append({"id": "reshape_3x4", "op": "reshape", "args": {"data": data12, "shape": [12], "new_shape": [3, 4]}, "expected": arr_result(a.reshape(3, 4))})
+    cases.append({"id": "reshape_2x6", "op": "reshape", "args": {"data": data12, "shape": [12], "new_shape": [2, 6]}, "expected": arr_result(a.reshape(2, 6))})
+    cases.append({"id": "reshape_2x2x3", "op": "reshape", "args": {"data": data12, "shape": [12], "new_shape": [2, 2, 3]}, "expected": arr_result(a.reshape(2, 2, 3))})
+    cases.append({"id": "reshape_infer", "op": "reshape", "args": {"data": data12, "shape": [12], "new_shape": [6, -1]}, "expected": arr_result(a.reshape(6, -1))})
+    cases.append({"id": "reshape_flat", "op": "reshape", "args": {"data": data12, "shape": [3, 4], "new_shape": [12]}, "expected": arr_result(a.reshape(3, 4).reshape(12))})
+    # 0-d ↔ 1-d
+    cases.append({"id": "reshape_0d_to_1d", "op": "reshape", "args": {"data": [42], "shape": [], "new_shape": [1]}, "expected": arr_result(np.array(42.0).reshape(1))})
+    cases.append({"id": "reshape_1d_to_0d", "op": "reshape", "args": {"data": [42], "shape": [1], "new_shape": []}, "expected": arr_result(np.array([42.0]).reshape(()))})
+    # 4D reshape
+    cases.append({"id": "reshape_4d", "op": "reshape", "args": {"data": list(range(24)), "shape": [24], "new_shape": [2, 3, 2, 2]}, "expected": arr_result(np.arange(24, dtype=np.float64).reshape(2, 3, 2, 2))})
+
+    return cases
+
+
+def gen_transpose():
+    """Transpose operations."""
+    cases = []
+
+    a = np.arange(12, dtype=np.float64).reshape(3, 4)
+    cases.append({"id": "transpose_2d", "op": "transpose", "args": {"data": list(range(12)), "shape": [3, 4]}, "expected": arr_result(a.T)})
+
+    a3 = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    cases.append({"id": "transpose_3d", "op": "transpose", "args": {"data": list(range(24)), "shape": [2, 3, 4]}, "expected": arr_result(a3.T)})
+
+    a1 = np.arange(5, dtype=np.float64)
+    cases.append({"id": "transpose_1d", "op": "transpose", "args": {"data": list(range(5)), "shape": [5]}, "expected": arr_result(a1.T)})
+
+    # 0-d transpose is identity
+    cases.append({"id": "transpose_0d", "op": "transpose", "args": {"data": [42], "shape": []}, "expected": arr_result(np.array(42.0).T)})
+
+    # Double transpose = identity (verify values)
+    cases.append({"id": "transpose_double", "op": "transpose_double", "args": {"data": list(range(12)), "shape": [3, 4]}, "expected": arr_result(a.T.T)})
+
+    return cases
+
+
+def gen_flatten():
+    """Flatten operations."""
+    cases = []
+
+    a = np.arange(12, dtype=np.float64).reshape(3, 4)
+    cases.append({"id": "flatten_2d", "op": "flatten", "args": {"data": list(range(12)), "shape": [3, 4]}, "expected": arr_result(a.flatten())})
+
+    # Flatten transposed
+    cases.append({"id": "flatten_2d_transposed", "op": "flatten_transposed", "args": {"data": list(range(12)), "shape": [3, 4]}, "expected": arr_result(a.T.flatten())})
+
+    a3 = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    cases.append({"id": "flatten_3d", "op": "flatten", "args": {"data": list(range(24)), "shape": [2, 3, 4]}, "expected": arr_result(a3.flatten())})
+
+    # Flatten 0-d
+    cases.append({"id": "flatten_0d", "op": "flatten", "args": {"data": [42], "shape": []}, "expected": arr_result(np.array(42.0).flatten())})
+
+    # Flatten 1-d (identity)
+    cases.append({"id": "flatten_1d", "op": "flatten", "args": {"data": [1, 2, 3], "shape": [3]}, "expected": arr_result(np.array([1.0, 2.0, 3.0]).flatten())})
+
+    return cases
+
+
+def gen_binary_ufuncs():
+    """Binary ufunc operations: add, subtract, multiply, divide, power."""
+    cases = []
+
+    a = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    b = np.array([6.0, 5.0, 4.0, 3.0, 2.0, 1.0])
+
+    # Basic binary ops
+    cases.append({"id": "add_1d", "op": "add", "args": {"a": list(a), "a_shape": [6], "b": list(b), "b_shape": [6]}, "expected": arr_result(np.add(a, b))})
+    cases.append({"id": "sub_1d", "op": "subtract", "args": {"a": list(a), "a_shape": [6], "b": list(b), "b_shape": [6]}, "expected": arr_result(np.subtract(a, b))})
+    cases.append({"id": "mul_1d", "op": "multiply", "args": {"a": list(a), "a_shape": [6], "b": list(b), "b_shape": [6]}, "expected": arr_result(np.multiply(a, b))})
+    cases.append({"id": "div_1d", "op": "divide", "args": {"a": list(a), "a_shape": [6], "b": list(b), "b_shape": [6]}, "expected": arr_result(np.divide(a, b))})
+    cases.append({"id": "pow_1d", "op": "power", "args": {"a": list(a), "a_shape": [6], "b": [2, 2, 2, 2, 2, 2], "b_shape": [6]}, "expected": arr_result(np.power(a, np.array([2, 2, 2, 2, 2, 2], dtype=np.float64)))})
+
+    # 2D operations
+    a2 = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    b2 = np.array([[7, 8, 9], [10, 11, 12]], dtype=np.float64)
+    cases.append({"id": "add_2d", "op": "add", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [7,8,9,10,11,12], "b_shape": [2, 3]}, "expected": arr_result(np.add(a2, b2))})
+    cases.append({"id": "mul_2d", "op": "multiply", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [7,8,9,10,11,12], "b_shape": [2, 3]}, "expected": arr_result(np.multiply(a2, b2))})
+    cases.append({"id": "sub_2d", "op": "subtract", "args": {"a": [7,8,9,10,11,12], "a_shape": [2, 3], "b": [1,2,3,4,5,6], "b_shape": [2, 3]}, "expected": arr_result(np.subtract(b2, a2))})
+    cases.append({"id": "div_2d", "op": "divide", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [7,8,9,10,11,12], "b_shape": [2, 3]}, "expected": arr_result(np.divide(a2, b2))})
+
+    # Broadcasting: (2,3) + (3,) → (2,3)
+    c = np.array([10, 20, 30], dtype=np.float64)
+    cases.append({"id": "add_broadcast_2d_1d", "op": "add", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [10,20,30], "b_shape": [3]}, "expected": arr_result(np.add(a2, c))})
+    cases.append({"id": "sub_broadcast_2d_1d", "op": "subtract", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [10,20,30], "b_shape": [3]}, "expected": arr_result(np.subtract(a2, c))})
+    cases.append({"id": "mul_broadcast_2d_1d", "op": "multiply", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [10,20,30], "b_shape": [3]}, "expected": arr_result(np.multiply(a2, c))})
+    cases.append({"id": "div_broadcast_2d_1d", "op": "divide", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [10,20,30], "b_shape": [3]}, "expected": arr_result(np.divide(a2, c))})
+
+    # Broadcasting: (3,1) + (1,4)
+    x = np.array([[1], [2], [3]], dtype=np.float64)
+    y = np.array([[10, 20, 30, 40]], dtype=np.float64)
+    cases.append({"id": "add_broadcast_3x1_1x4", "op": "add", "args": {"a": [1,2,3], "a_shape": [3, 1], "b": [10,20,30,40], "b_shape": [1, 4]}, "expected": arr_result(np.add(x, y))})
+
+    # 0-d binary ops
+    s1 = np.array(3.0)
+    s2 = np.array(4.0)
+    cases.append({"id": "add_0d", "op": "add", "args": {"a": [3], "a_shape": [], "b": [4], "b_shape": []}, "expected": arr_result(s1 + s2)})
+    cases.append({"id": "mul_0d", "op": "multiply", "args": {"a": [3], "a_shape": [], "b": [4], "b_shape": []}, "expected": arr_result(s1 * s2)})
+
+    # Division edge cases
+    cases.append({"id": "div_by_zero", "op": "divide", "args": {"a": [1, 0, -1], "a_shape": [3], "b": [0, 0, 0], "b_shape": [3]}, "expected": arr_result(np.divide(np.array([1.0, 0.0, -1.0]), np.array([0.0, 0.0, 0.0])))})
+
+    # Power edge cases
+    p = np.array([0.0, 1.0, 2.0, -1.0, 0.5])
+    cases.append({"id": "pow_zero_exp", "op": "power", "args": {"a": [1,2,3,4,5], "a_shape": [5], "b": [0,0,0,0,0], "b_shape": [5]}, "expected": arr_result(np.power(np.array([1,2,3,4,5], dtype=np.float64), np.zeros(5)))})
+    cases.append({"id": "pow_one_exp", "op": "power", "args": {"a": [1,2,3,4,5], "a_shape": [5], "b": [1,1,1,1,1], "b_shape": [5]}, "expected": arr_result(np.power(np.array([1,2,3,4,5], dtype=np.float64), np.ones(5)))})
+    cases.append({"id": "pow_neg_base", "op": "power", "args": {"a": [-2, -2, -2], "a_shape": [3], "b": [2, 3, 0], "b_shape": [3]}, "expected": arr_result(np.power(np.array([-2.0, -2.0, -2.0]), np.array([2.0, 3.0, 0.0])))})
+
+    # NaN propagation
+    cases.append({"id": "add_nan", "op": "add", "args": {"a": [1, "NaN", 3], "a_shape": [3], "b": [4, 5, "NaN"], "b_shape": [3]}, "expected": arr_result(np.add(np.array([1, np.nan, 3]), np.array([4, 5, np.nan])))})
+    cases.append({"id": "mul_nan", "op": "multiply", "args": {"a": [1, "NaN", 3], "a_shape": [3], "b": [4, 5, "NaN"], "b_shape": [3]}, "expected": arr_result(np.multiply(np.array([1, np.nan, 3]), np.array([4, 5, np.nan])))})
+    cases.append({"id": "sub_nan", "op": "subtract", "args": {"a": ["NaN", 2, 3], "a_shape": [3], "b": [1, "NaN", 3], "b_shape": [3]}, "expected": arr_result(np.subtract(np.array([np.nan, 2, 3]), np.array([1, np.nan, 3])))})
+    cases.append({"id": "div_nan", "op": "divide", "args": {"a": ["NaN", 6], "a_shape": [2], "b": [2, "NaN"], "b_shape": [2]}, "expected": arr_result(np.divide(np.array([np.nan, 6]), np.array([2, np.nan])))})
+
+    # Single-element arrays
+    cases.append({"id": "add_single", "op": "add", "args": {"a": [5], "a_shape": [1], "b": [3], "b_shape": [1]}, "expected": arr_result(np.add(np.array([5.0]), np.array([3.0])))})
+
+    return cases
+
+
+def gen_scalar_ufuncs():
+    """Scalar ufunc operations: addScalar, etc."""
+    cases = []
+
+    a = np.array([1, 2, 3, 4, 5], dtype=np.float64)
+
+    cases.append({"id": "addScalar_int", "op": "addScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 10}, "expected": arr_result(a + 10)})
+    cases.append({"id": "subScalar_int", "op": "subtractScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 1}, "expected": arr_result(a - 1)})
+    cases.append({"id": "mulScalar_float", "op": "multiplyScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 2.5}, "expected": arr_result(a * 2.5)})
+    cases.append({"id": "divScalar_float", "op": "divideScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 2.0}, "expected": arr_result(a / 2.0)})
+    cases.append({"id": "powScalar_int", "op": "powerScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 2}, "expected": arr_result(a ** 2)})
+    cases.append({"id": "powScalar_0.5", "op": "powerScalar", "args": {"a": [1,4,9,16,25], "a_shape": [5], "scalar": 0.5}, "expected": arr_result(np.array([1,4,9,16,25], dtype=np.float64) ** 0.5)})
+    cases.append({"id": "powScalar_0", "op": "powerScalar", "args": {"a": [1,2,3,4,5], "a_shape": [5], "scalar": 0}, "expected": arr_result(a ** 0)})
+    cases.append({"id": "divScalar_zero", "op": "divideScalar", "args": {"a": [1, -1, 0], "a_shape": [3], "scalar": 0.0}, "expected": arr_result(np.array([1.0, -1.0, 0.0]) / 0.0)})
+    cases.append({"id": "subScalar_neg", "op": "subtractScalar", "args": {"a": [1,2,3], "a_shape": [3], "scalar": -5}, "expected": arr_result(np.array([1.0, 2.0, 3.0]) - (-5))})
+    cases.append({"id": "mulScalar_zero", "op": "multiplyScalar", "args": {"a": [1,2,3], "a_shape": [3], "scalar": 0}, "expected": arr_result(np.array([1.0, 2.0, 3.0]) * 0)})
+
+    # 2D scalar ops
+    a2 = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    cases.append({"id": "addScalar_2d", "op": "addScalar", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "scalar": 100}, "expected": arr_result(a2 + 100)})
+    cases.append({"id": "mulScalar_2d", "op": "multiplyScalar", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "scalar": -1}, "expected": arr_result(a2 * -1)})
+
+    # 0-d scalar ops
+    s = np.array(5.0)
+    cases.append({"id": "addScalar_0d", "op": "addScalar", "args": {"a": [5], "a_shape": [], "scalar": 3}, "expected": arr_result(s + 3)})
+    cases.append({"id": "mulScalar_0d", "op": "multiplyScalar", "args": {"a": [5], "a_shape": [], "scalar": 2}, "expected": arr_result(s * 2)})
+
+    return cases
+
+
+def gen_unary_ufuncs():
+    """Unary ufunc operations: negative, abs, sqrt, exp, log."""
+    cases = []
+
+    a = np.array([1.0, -2.0, 3.0, -4.0, 5.0])
+    cases.append({"id": "negative_1d", "op": "negative", "args": {"a": [1,-2,3,-4,5], "a_shape": [5]}, "expected": arr_result(np.negative(a))})
+    cases.append({"id": "abs_1d", "op": "abs", "args": {"a": [1,-2,3,-4,5], "a_shape": [5]}, "expected": arr_result(np.abs(a))})
+
+    b = np.array([1.0, 4.0, 9.0, 16.0, 25.0])
+    cases.append({"id": "sqrt_1d", "op": "sqrt", "args": {"a": [1,4,9,16,25], "a_shape": [5]}, "expected": arr_result(np.sqrt(b))})
+
+    c = np.array([0.0, 1.0, 2.0, -1.0])
+    cases.append({"id": "exp_1d", "op": "exp", "args": {"a": [0,1,2,-1], "a_shape": [4]}, "expected": arr_result(np.exp(c))})
+    cases.append({"id": "log_1d", "op": "log", "args": {"a": [1, 2.718281828459045, 10, 100], "a_shape": [4]}, "expected": arr_result(np.log(np.array([1, np.e, 10, 100])))})
+
+    # Special values
+    cases.append({"id": "sqrt_neg", "op": "sqrt", "args": {"a": [-1], "a_shape": [1]}, "expected": arr_result(np.sqrt(np.array([-1.0])))})
+    cases.append({"id": "log_zero", "op": "log", "args": {"a": [0], "a_shape": [1]}, "expected": arr_result(np.log(np.array([0.0])))})
+    cases.append({"id": "log_neg", "op": "log", "args": {"a": [-1], "a_shape": [1]}, "expected": arr_result(np.log(np.array([-1.0])))})
+    cases.append({"id": "exp_large", "op": "exp", "args": {"a": [100, 710], "a_shape": [2]}, "expected": arr_result(np.exp(np.array([100.0, 710.0])))})
+
+    # sqrt(0) = 0 exactly
+    cases.append({"id": "sqrt_zero", "op": "sqrt", "args": {"a": [0], "a_shape": [1]}, "expected": arr_result(np.sqrt(np.array([0.0])))})
+    # log(1) = 0 exactly
+    cases.append({"id": "log_one", "op": "log", "args": {"a": [1], "a_shape": [1]}, "expected": arr_result(np.log(np.array([1.0])))})
+    # exp(0) = 1 exactly
+    cases.append({"id": "exp_zero", "op": "exp", "args": {"a": [0], "a_shape": [1]}, "expected": arr_result(np.exp(np.array([0.0])))})
+    # negative(0) = 0 (sign bit)
+    cases.append({"id": "negative_zero", "op": "negative", "args": {"a": [0], "a_shape": [1]}, "expected": arr_result(np.negative(np.array([0.0])))})
+    # abs(0) = 0
+    cases.append({"id": "abs_zero", "op": "abs", "args": {"a": [0], "a_shape": [1]}, "expected": arr_result(np.abs(np.array([0.0])))})
+
+    # NaN through unary ops
+    cases.append({"id": "negative_nan", "op": "negative", "args": {"a": ["NaN", 1, "-Inf"], "a_shape": [3]}, "expected": arr_result(np.negative(np.array([np.nan, 1, -np.inf])))})
+    cases.append({"id": "abs_nan", "op": "abs", "args": {"a": ["NaN", -1, "-Inf"], "a_shape": [3]}, "expected": arr_result(np.abs(np.array([np.nan, -1, -np.inf])))})
+    cases.append({"id": "sqrt_nan", "op": "sqrt", "args": {"a": ["NaN"], "a_shape": [1]}, "expected": arr_result(np.sqrt(np.array([np.nan])))})
+    cases.append({"id": "exp_nan", "op": "exp", "args": {"a": ["NaN"], "a_shape": [1]}, "expected": arr_result(np.exp(np.array([np.nan])))})
+    cases.append({"id": "log_nan", "op": "log", "args": {"a": ["NaN"], "a_shape": [1]}, "expected": arr_result(np.log(np.array([np.nan])))})
+
+    # 2D unary
+    m = np.array([[1, -2, 3], [-4, 5, -6]], dtype=np.float64)
+    cases.append({"id": "abs_2d", "op": "abs", "args": {"a": [1,-2,3,-4,5,-6], "a_shape": [2, 3]}, "expected": arr_result(np.abs(m))})
+    cases.append({"id": "negative_2d", "op": "negative", "args": {"a": [1,-2,3,-4,5,-6], "a_shape": [2, 3]}, "expected": arr_result(np.negative(m))})
+
+    # 0-d unary
+    cases.append({"id": "negative_0d", "op": "negative", "args": {"a": [5], "a_shape": []}, "expected": arr_result(np.negative(np.array(5.0)))})
+    cases.append({"id": "sqrt_0d", "op": "sqrt", "args": {"a": [9], "a_shape": []}, "expected": arr_result(np.sqrt(np.array(9.0)))})
+    cases.append({"id": "exp_0d", "op": "exp", "args": {"a": [1], "a_shape": []}, "expected": arr_result(np.exp(np.array(1.0)))})
+
+    return cases
+
+
+def gen_comparison_ufuncs():
+    """Comparison ufuncs: equal, notEqual, less, etc."""
+    cases = []
+
+    a = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    b = np.array([1.0, 0.0, 3.0, 5.0, 4.0])
+
+    cases.append({"id": "equal_1d", "op": "equal", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.equal(a, b).astype(np.float64))})
+    cases.append({"id": "notEqual_1d", "op": "notEqual", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.not_equal(a, b).astype(np.float64))})
+    cases.append({"id": "less_1d", "op": "less", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.less(a, b).astype(np.float64))})
+    cases.append({"id": "lessEqual_1d", "op": "lessEqual", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.less_equal(a, b).astype(np.float64))})
+    cases.append({"id": "greater_1d", "op": "greater", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.greater(a, b).astype(np.float64))})
+    cases.append({"id": "greaterEqual_1d", "op": "greaterEqual", "args": {"a": list(a), "a_shape": [5], "b": list(b), "b_shape": [5]}, "expected": arr_result(np.greater_equal(a, b).astype(np.float64))})
+
+    # NaN comparisons (IEEE 754: NaN != NaN)
+    nan_a = np.array([np.nan, 1, np.nan])
+    nan_b = np.array([np.nan, np.nan, 1])
+    cases.append({"id": "equal_nan", "op": "equal", "args": {"a": ["NaN", 1, "NaN"], "a_shape": [3], "b": ["NaN", "NaN", 1], "b_shape": [3]}, "expected": arr_result(np.equal(nan_a, nan_b).astype(np.float64))})
+    cases.append({"id": "less_nan", "op": "less", "args": {"a": ["NaN", 1, "NaN"], "a_shape": [3], "b": ["NaN", "NaN", 1], "b_shape": [3]}, "expected": arr_result(np.less(nan_a, nan_b).astype(np.float64))})
+    cases.append({"id": "notEqual_nan", "op": "notEqual", "args": {"a": ["NaN", 1, "NaN"], "a_shape": [3], "b": ["NaN", "NaN", 1], "b_shape": [3]}, "expected": arr_result(np.not_equal(nan_a, nan_b).astype(np.float64))})
+
+    # Broadcasting comparison: (2,3) vs (3,)
+    a2 = np.array([[1, 5, 3], [4, 2, 6]], dtype=np.float64)
+    b1 = np.array([3, 3, 3], dtype=np.float64)
+    cases.append({"id": "greater_broadcast", "op": "greater", "args": {"a": [1,5,3,4,2,6], "a_shape": [2, 3], "b": [3,3,3], "b_shape": [3]}, "expected": arr_result(np.greater(a2, b1).astype(np.float64))})
+    cases.append({"id": "lessEqual_broadcast", "op": "lessEqual", "args": {"a": [1,5,3,4,2,6], "a_shape": [2, 3], "b": [3,3,3], "b_shape": [3]}, "expected": arr_result(np.less_equal(a2, b1).astype(np.float64))})
+
+    # Inf comparisons
+    inf_a = np.array([np.inf, -np.inf, 0, np.inf])
+    inf_b = np.array([np.inf, np.inf, -np.inf, 0])
+    cases.append({"id": "equal_inf", "op": "equal", "args": {"a": ["Inf", "-Inf", 0, "Inf"], "a_shape": [4], "b": ["Inf", "Inf", "-Inf", 0], "b_shape": [4]}, "expected": arr_result(np.equal(inf_a, inf_b).astype(np.float64))})
+    cases.append({"id": "less_inf", "op": "less", "args": {"a": ["Inf", "-Inf", 0, "Inf"], "a_shape": [4], "b": ["Inf", "Inf", "-Inf", 0], "b_shape": [4]}, "expected": arr_result(np.less(inf_a, inf_b).astype(np.float64))})
+
+    # 0-d comparison
+    cases.append({"id": "equal_0d", "op": "equal", "args": {"a": [5], "a_shape": [], "b": [5], "b_shape": []}, "expected": arr_result(np.equal(np.array(5.0), np.array(5.0)).astype(np.float64))})
+    cases.append({"id": "less_0d", "op": "less", "args": {"a": [3], "a_shape": [], "b": [5], "b_shape": []}, "expected": arr_result(np.less(np.array(3.0), np.array(5.0)).astype(np.float64))})
+
+    return cases
+
+
+def gen_reductions():
+    """Reduction operations: sum, mean, min, max, prod, argmin, argmax."""
+    cases = []
+
+    a = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+
+    # Full reductions
+    cases.append({"id": "sum_all", "op": "sumAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(np.sum(a))})
+    cases.append({"id": "mean_all", "op": "meanAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(np.mean(a))})
+    cases.append({"id": "min_all", "op": "minAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(np.min(a))})
+    cases.append({"id": "max_all", "op": "maxAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(np.max(a))})
+    cases.append({"id": "prod_all", "op": "prodAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(np.prod(a))})
+    cases.append({"id": "argmin_all", "op": "argminAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(float(np.argmin(a)))})
+    cases.append({"id": "argmax_all", "op": "argmaxAll", "args": {"a": list(a), "a_shape": [5]}, "expected": scalar_result(float(np.argmax(a)))})
+
+    # 2D axis reductions
+    m = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    cases.append({"id": "sum_axis0", "op": "sumAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.sum(m, axis=0))})
+    cases.append({"id": "sum_axis1", "op": "sumAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.sum(m, axis=1))})
+    cases.append({"id": "mean_axis0", "op": "meanAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.mean(m, axis=0))})
+    cases.append({"id": "mean_axis1", "op": "meanAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.mean(m, axis=1))})
+    cases.append({"id": "min_axis0", "op": "minAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.min(m, axis=0))})
+    cases.append({"id": "max_axis1", "op": "maxAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.max(m, axis=1))})
+    cases.append({"id": "argmin_axis1", "op": "argminAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.argmin(m, axis=1))})
+    cases.append({"id": "argmax_axis0", "op": "argmaxAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.argmax(m, axis=0))})
+    cases.append({"id": "prod_axis1", "op": "prodAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.prod(m, axis=1))})
+
+    # Keepdims
+    cases.append({"id": "sum_axis0_keepdims", "op": "sumAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 0, "keepdims": True}, "expected": arr_result(np.sum(m, axis=0, keepdims=True))})
+    cases.append({"id": "mean_axis1_keepdims", "op": "meanAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": 1, "keepdims": True}, "expected": arr_result(np.mean(m, axis=1, keepdims=True))})
+
+    # NaN propagation in reductions
+    nan_arr = np.array([1.0, np.nan, 3.0, 4.0])
+    cases.append({"id": "sum_all_nan", "op": "sumAll", "args": {"a": [1, "NaN", 3, 4], "a_shape": [4]}, "expected": scalar_result(np.sum(nan_arr))})
+    cases.append({"id": "min_all_nan", "op": "minAll", "args": {"a": [1, "NaN", 3, 4], "a_shape": [4]}, "expected": scalar_result(np.min(nan_arr))})
+    cases.append({"id": "max_all_nan", "op": "maxAll", "args": {"a": [1, "NaN", 3, 4], "a_shape": [4]}, "expected": scalar_result(np.max(nan_arr))})
+    cases.append({"id": "mean_all_nan", "op": "meanAll", "args": {"a": [1, "NaN", 3, 4], "a_shape": [4]}, "expected": scalar_result(np.mean(nan_arr))})
+    cases.append({"id": "prod_all_nan", "op": "prodAll", "args": {"a": [1, "NaN", 3, 4], "a_shape": [4]}, "expected": scalar_result(np.prod(nan_arr))})
+
+    # argmin/argmax with NaN (returns index of first NaN)
+    nan_arr2 = np.array([3.0, 1.0, np.nan, 2.0])
+    cases.append({"id": "argmin_nan", "op": "argminAll", "args": {"a": [3, 1, "NaN", 2], "a_shape": [4]}, "expected": scalar_result(float(np.argmin(nan_arr2)))})
+    cases.append({"id": "argmax_nan", "op": "argmaxAll", "args": {"a": [3, 1, "NaN", 2], "a_shape": [4]}, "expected": scalar_result(float(np.argmax(nan_arr2)))})
+
+    # 0-d reductions
+    s = np.array(42.0)
+    cases.append({"id": "sum_0d", "op": "sumAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(np.sum(s))})
+    cases.append({"id": "mean_0d", "op": "meanAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(np.mean(s))})
+    cases.append({"id": "argmin_0d", "op": "argminAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(float(np.argmin(s)))})
+    cases.append({"id": "argmax_0d", "op": "argmaxAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(float(np.argmax(s)))})
+    cases.append({"id": "prod_0d", "op": "prodAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(np.prod(s))})
+    cases.append({"id": "min_0d", "op": "minAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(np.min(s))})
+    cases.append({"id": "max_0d", "op": "maxAll", "args": {"a": [42], "a_shape": []}, "expected": scalar_result(np.max(s))})
+
+    # Single-element array reductions
+    single = np.array([7.0])
+    cases.append({"id": "sum_single", "op": "sumAll", "args": {"a": [7], "a_shape": [1]}, "expected": scalar_result(np.sum(single))})
+    cases.append({"id": "mean_single", "op": "meanAll", "args": {"a": [7], "a_shape": [1]}, "expected": scalar_result(np.mean(single))})
+    cases.append({"id": "argmin_single", "op": "argminAll", "args": {"a": [7], "a_shape": [1]}, "expected": scalar_result(float(np.argmin(single)))})
+
+    # Negative values reduction
+    neg = np.array([-5, -3, -1, -4, -2], dtype=np.float64)
+    cases.append({"id": "min_neg", "op": "minAll", "args": {"a": [-5, -3, -1, -4, -2], "a_shape": [5]}, "expected": scalar_result(np.min(neg))})
+    cases.append({"id": "max_neg", "op": "maxAll", "args": {"a": [-5, -3, -1, -4, -2], "a_shape": [5]}, "expected": scalar_result(np.max(neg))})
+    cases.append({"id": "argmin_neg", "op": "argminAll", "args": {"a": [-5, -3, -1, -4, -2], "a_shape": [5]}, "expected": scalar_result(float(np.argmin(neg)))})
+    cases.append({"id": "argmax_neg", "op": "argmaxAll", "args": {"a": [-5, -3, -1, -4, -2], "a_shape": [5]}, "expected": scalar_result(float(np.argmax(neg)))})
+
+    # 3D reductions
+    t = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    cases.append({"id": "sum_3d_axis0", "op": "sumAxis", "args": {"a": list(range(24)), "a_shape": [2, 3, 4], "axis": 0}, "expected": arr_result(np.sum(t, axis=0))})
+    cases.append({"id": "sum_3d_axis2", "op": "sumAxis", "args": {"a": list(range(24)), "a_shape": [2, 3, 4], "axis": 2}, "expected": arr_result(np.sum(t, axis=2))})
+    cases.append({"id": "max_3d_axis1", "op": "maxAxis", "args": {"a": list(range(24)), "a_shape": [2, 3, 4], "axis": 1}, "expected": arr_result(np.max(t, axis=1))})
+
+    # Negative axis
+    cases.append({"id": "sum_neg_axis", "op": "sumAxis", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "axis": -1}, "expected": arr_result(np.sum(m, axis=-1))})
+
+    # Reduction with all same values
+    same = np.array([5.0, 5.0, 5.0])
+    cases.append({"id": "min_same", "op": "minAll", "args": {"a": [5, 5, 5], "a_shape": [3]}, "expected": scalar_result(np.min(same))})
+    cases.append({"id": "argmin_same", "op": "argminAll", "args": {"a": [5, 5, 5], "a_shape": [3]}, "expected": scalar_result(float(np.argmin(same)))})
+
+    return cases
+
+
+def gen_nan_reductions():
+    """NaN-aware reduction operations."""
+    cases = []
+
+    a = np.array([1.0, np.nan, 3.0, np.nan, 5.0])
+    cases.append({"id": "nansum_all", "op": "nansumAll", "args": {"a": [1, "NaN", 3, "NaN", 5], "a_shape": [5]}, "expected": scalar_result(np.nansum(a))})
+    cases.append({"id": "nanmean_all", "op": "nanmeanAll", "args": {"a": [1, "NaN", 3, "NaN", 5], "a_shape": [5]}, "expected": scalar_result(np.nanmean(a))})
+    cases.append({"id": "nanmin_all", "op": "nanminAll", "args": {"a": [1, "NaN", 3, "NaN", 5], "a_shape": [5]}, "expected": scalar_result(np.nanmin(a))})
+    cases.append({"id": "nanmax_all", "op": "nanmaxAll", "args": {"a": [1, "NaN", 3, "NaN", 5], "a_shape": [5]}, "expected": scalar_result(np.nanmax(a))})
+
+    # All-NaN
+    allnan = np.array([np.nan, np.nan, np.nan])
+    cases.append({"id": "nansum_allnan", "op": "nansumAll", "args": {"a": ["NaN", "NaN", "NaN"], "a_shape": [3]}, "expected": scalar_result(np.nansum(allnan))})
+    cases.append({"id": "nanmean_allnan", "op": "nanmeanAll", "args": {"a": ["NaN", "NaN", "NaN"], "a_shape": [3]}, "expected": scalar_result(np.nanmean(allnan))})
+
+    # No NaN
+    nonan = np.array([1.0, 2.0, 3.0])
+    cases.append({"id": "nansum_nonan", "op": "nansumAll", "args": {"a": [1, 2, 3], "a_shape": [3]}, "expected": scalar_result(np.nansum(nonan))})
+    cases.append({"id": "nanmean_nonan", "op": "nanmeanAll", "args": {"a": [1, 2, 3], "a_shape": [3]}, "expected": scalar_result(np.nanmean(nonan))})
+    cases.append({"id": "nanmin_nonan", "op": "nanminAll", "args": {"a": [1, 2, 3], "a_shape": [3]}, "expected": scalar_result(np.nanmin(nonan))})
+    cases.append({"id": "nanmax_nonan", "op": "nanmaxAll", "args": {"a": [1, 2, 3], "a_shape": [3]}, "expected": scalar_result(np.nanmax(nonan))})
+
+    # 2D axis nan reductions
+    m = np.array([[1, np.nan, 3], [4, 5, np.nan]])
+    cases.append({"id": "nansum_axis1", "op": "nansumAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.nansum(m, axis=1))})
+    cases.append({"id": "nanmean_axis0", "op": "nanmeanAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.nanmean(m, axis=0))})
+    cases.append({"id": "nanmin_axis1", "op": "nanminAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.nanmin(m, axis=1))})
+    cases.append({"id": "nanmax_axis0", "op": "nanmaxAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.nanmax(m, axis=0))})
+    cases.append({"id": "nansum_axis0", "op": "nansumAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 0}, "expected": arr_result(np.nansum(m, axis=0))})
+    cases.append({"id": "nanmax_axis1", "op": "nanmaxAxis", "args": {"a": [1, "NaN", 3, 4, 5, "NaN"], "a_shape": [2, 3], "axis": 1}, "expected": arr_result(np.nanmax(m, axis=1))})
+
+    # 0-d nan reductions
+    cases.append({"id": "nansum_0d", "op": "nansumAll", "args": {"a": ["NaN"], "a_shape": []}, "expected": scalar_result(np.nansum(np.array(np.nan)))})
+    cases.append({"id": "nanmean_0d_val", "op": "nanmeanAll", "args": {"a": [5], "a_shape": []}, "expected": scalar_result(np.nanmean(np.array(5.0)))})
+
+    return cases
+
+
+def gen_dot():
+    """Dot product operations."""
+    cases = []
+
+    # 1D x 1D → scalar
+    a = np.array([1, 2, 3], dtype=np.float64)
+    b = np.array([4, 5, 6], dtype=np.float64)
+    cases.append({"id": "dot_1d_1d", "op": "dot", "args": {"a": [1,2,3], "a_shape": [3], "b": [4,5,6], "b_shape": [3]}, "expected": arr_result(np.dot(a, b))})
+
+    # 2D x 1D → 1D
+    A = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    cases.append({"id": "dot_2d_1d", "op": "dot", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [1,2,3], "b_shape": [3]}, "expected": arr_result(np.dot(A, a))})
+
+    # 1D x 2D → 1D
+    cases.append({"id": "dot_1d_2d", "op": "dot", "args": {"a": [1,2], "a_shape": [2], "b": [1,2,3,4,5,6], "b_shape": [2, 3]}, "expected": arr_result(np.dot(np.array([1,2], dtype=np.float64), A))})
+
+    # 2D x 2D → 2D
+    B = np.array([[1, 2], [3, 4], [5, 6]], dtype=np.float64)
+    cases.append({"id": "dot_2d_2d", "op": "dot", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [1,2,3,4,5,6], "b_shape": [3, 2]}, "expected": arr_result(np.dot(A, B))})
+
+    # Square matmul
+    C = np.array([[1, 2], [3, 4]], dtype=np.float64)
+    D = np.array([[5, 6], [7, 8]], dtype=np.float64)
+    cases.append({"id": "dot_square", "op": "dot", "args": {"a": [1,2,3,4], "a_shape": [2, 2], "b": [5,6,7,8], "b_shape": [2, 2]}, "expected": arr_result(np.dot(C, D))})
+
+    # Identity matmul
+    I = np.eye(3)
+    X = np.array([[1,2,3],[4,5,6],[7,8,9]], dtype=np.float64)
+    cases.append({"id": "dot_identity", "op": "dot", "args": {"a": list(I.flatten()), "a_shape": [3, 3], "b": list(X.flatten()), "b_shape": [3, 3]}, "expected": arr_result(np.dot(I, X))})
+
+    # 0-d dot (scalar multiply)
+    cases.append({"id": "dot_0d", "op": "dot", "args": {"a": [3], "a_shape": [], "b": [1,2,3], "b_shape": [3]}, "expected": arr_result(np.dot(np.float64(3), np.array([1,2,3], dtype=np.float64)))})
+
+    return cases
+
+
+def gen_matmul():
+    """Matmul operations."""
+    cases = []
+
+    # 2D x 2D
+    A = np.array([[1, 2], [3, 4]], dtype=np.float64)
+    B = np.array([[5, 6], [7, 8]], dtype=np.float64)
+    cases.append({"id": "matmul_2d", "op": "matmul", "args": {"a": [1,2,3,4], "a_shape": [2, 2], "b": [5,6,7,8], "b_shape": [2, 2]}, "expected": arr_result(np.matmul(A, B))})
+
+    # 1D x 1D (inner product)
+    a = np.array([1, 2, 3], dtype=np.float64)
+    b = np.array([4, 5, 6], dtype=np.float64)
+    cases.append({"id": "matmul_1d_1d", "op": "matmul", "args": {"a": [1,2,3], "a_shape": [3], "b": [4,5,6], "b_shape": [3]}, "expected": arr_result(np.matmul(a, b))})
+
+    # Batched 3D
+    X = np.arange(12, dtype=np.float64).reshape(2, 2, 3)
+    Y = np.arange(12, dtype=np.float64).reshape(2, 3, 2)
+    cases.append({"id": "matmul_3d_batched", "op": "matmul", "args": {"a": list(range(12)), "a_shape": [2, 2, 3], "b": list(range(12)), "b_shape": [2, 3, 2]}, "expected": arr_result(np.matmul(X, Y))})
+
+    # 2D x 1D
+    M = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    v = np.array([1, 2, 3], dtype=np.float64)
+    cases.append({"id": "matmul_2d_1d", "op": "matmul", "args": {"a": [1,2,3,4,5,6], "a_shape": [2, 3], "b": [1,2,3], "b_shape": [3]}, "expected": arr_result(np.matmul(M, v))})
+
+    # 1D x 2D
+    cases.append({"id": "matmul_1d_2d", "op": "matmul", "args": {"a": [1,2], "a_shape": [2], "b": [1,2,3,4,5,6], "b_shape": [2, 3]}, "expected": arr_result(np.matmul(np.array([1,2], dtype=np.float64), M))})
+
+    return cases
+
+
+def gen_indexing():
+    """Indexing operations: getItem, sliceAxis, indexAxis."""
+    cases = []
+
+    a = np.arange(12, dtype=np.float64).reshape(3, 4)
+
+    # getItem string indexing
+    cases.append({"id": "getitem_row", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "0"}, "expected": arr_result(a[0])})
+    cases.append({"id": "getitem_row_neg", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "-1"}, "expected": arr_result(a[-1])})
+    cases.append({"id": "getitem_slice", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "0:2"}, "expected": arr_result(a[0:2])})
+    cases.append({"id": "getitem_step", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "::2"}, "expected": arr_result(a[::2])})
+    cases.append({"id": "getitem_scalar", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "1, 2"}, "expected": arr_result(a[1, 2])})
+    cases.append({"id": "getitem_col_slice", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": ":, 1:3"}, "expected": arr_result(a[:, 1:3])})
+    cases.append({"id": "getitem_ellipsis", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "..., 0"}, "expected": arr_result(a[..., 0])})
+    cases.append({"id": "getitem_neg_step", "op": "getItem", "args": {"data": list(range(12)), "shape": [3, 4], "index": "::-1"}, "expected": arr_result(a[::-1])})
+
+    # 3D indexing
+    b = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    cases.append({"id": "getitem_3d_slice", "op": "getItem", "args": {"data": list(range(24)), "shape": [2, 3, 4], "index": "0, :, 1:3"}, "expected": arr_result(b[0, :, 1:3])})
+    cases.append({"id": "getitem_3d_ellipsis", "op": "getItem", "args": {"data": list(range(24)), "shape": [2, 3, 4], "index": "..., 0"}, "expected": arr_result(b[..., 0])})
+
+    # newaxis
+    c = np.arange(6, dtype=np.float64).reshape(2, 3)
+    cases.append({"id": "getitem_newaxis", "op": "getItem", "args": {"data": list(range(6)), "shape": [2, 3], "index": "newaxis, :, :"}, "expected": arr_result(c[np.newaxis, :, :])})
+    cases.append({"id": "getitem_newaxis_end", "op": "getItem", "args": {"data": list(range(6)), "shape": [2, 3], "index": ":, :, newaxis"}, "expected": arr_result(c[:, :, np.newaxis])})
+
+    # sliceAxis
+    d = np.arange(10, dtype=np.float64)
+    cases.append({"id": "sliceAxis_basic", "op": "sliceAxis", "args": {"data": list(range(10)), "shape": [10], "axis": 0, "start": 2, "stop": 7}, "expected": arr_result(d[2:7])})
+    cases.append({"id": "sliceAxis_step", "op": "sliceAxis", "args": {"data": list(range(10)), "shape": [10], "axis": 0, "start": 0, "stop": 10, "step": 3}, "expected": arr_result(d[0:10:3])})
+    cases.append({"id": "sliceAxis_neg", "op": "sliceAxis", "args": {"data": list(range(10)), "shape": [10], "axis": 0, "start": -3}, "expected": arr_result(d[-3:])})
+    cases.append({"id": "sliceAxis_reverse", "op": "sliceAxis", "args": {"data": list(range(10)), "shape": [10], "axis": 0, "step": -1}, "expected": arr_result(d[::-1])})
+
+    # indexAxis
+    cases.append({"id": "indexAxis_row", "op": "indexAxis", "args": {"data": list(range(12)), "shape": [3, 4], "axis": 0, "index": 1}, "expected": arr_result(a[1])})
+    cases.append({"id": "indexAxis_col", "op": "indexAxis", "args": {"data": list(range(12)), "shape": [3, 4], "axis": 1, "index": 2}, "expected": arr_result(a[:, 2])})
+    cases.append({"id": "indexAxis_neg", "op": "indexAxis", "args": {"data": list(range(12)), "shape": [3, 4], "axis": 0, "index": -1}, "expected": arr_result(a[-1])})
+
+    return cases
+
+
+def gen_take():
+    """Take (fancy indexing) operations."""
+    cases = []
+
+    a = np.arange(12, dtype=np.float64).reshape(3, 4)
+    cases.append({"id": "take_axis0", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [2, 0], "axis": 0}, "expected": arr_result(np.take(a, [2, 0], axis=0))})
+    cases.append({"id": "take_axis1", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [3, 1, 0], "axis": 1}, "expected": arr_result(np.take(a, [3, 1, 0], axis=1))})
+    cases.append({"id": "take_dup", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [0, 0, 0], "axis": 0}, "expected": arr_result(np.take(a, [0, 0, 0], axis=0))})
+    cases.append({"id": "take_neg", "op": "take", "args": {"data": list(range(12)), "shape": [3, 4], "indices": [-1], "axis": 0}, "expected": arr_result(np.take(a, [-1], axis=0))})
+
+    # 1D take
+    b = np.arange(5, dtype=np.float64)
+    cases.append({"id": "take_1d", "op": "take", "args": {"data": list(range(5)), "shape": [5], "indices": [4, 2, 0, 3], "axis": 0}, "expected": arr_result(np.take(b, [4, 2, 0, 3], axis=0))})
+
+    return cases
+
+
+def gen_boolean_mask():
+    """Boolean mask operations."""
+    cases = []
+
+    a = np.array([10, 20, 30, 40, 50], dtype=np.float64)
+    mask1 = np.array([True, False, True, False, True])
+    cases.append({"id": "bmask_1d", "op": "booleanMask", "args": {"data": [10,20,30,40,50], "shape": [5], "mask": [1, 0, 1, 0, 1], "mask_shape": [5]}, "expected": arr_result(a[mask1])})
+
+    b = np.arange(6, dtype=np.float64).reshape(2, 3)
+    mask2 = np.array([[True, False, True], [False, True, False]])
+    cases.append({"id": "bmask_2d", "op": "booleanMask", "args": {"data": list(range(6)), "shape": [2, 3], "mask": [1,0,1,0,1,0], "mask_shape": [2, 3]}, "expected": arr_result(b[mask2])})
+
+    # All true
+    mask_all = np.ones(5, dtype=bool)
+    cases.append({"id": "bmask_all_true", "op": "booleanMask", "args": {"data": [10,20,30,40,50], "shape": [5], "mask": [1,1,1,1,1], "mask_shape": [5]}, "expected": arr_result(a[mask_all])})
+
+    # All false
+    mask_none = np.zeros(5, dtype=bool)
+    cases.append({"id": "bmask_all_false", "op": "booleanMask", "args": {"data": [10,20,30,40,50], "shape": [5], "mask": [0,0,0,0,0], "mask_shape": [5]}, "expected": arr_result(a[mask_none])})
+
+    return cases
+
+
+def gen_where():
+    """Where (ternary conditional) operations."""
+    cases = []
+
+    cond = np.array([True, False, True, False, True])
+    x = np.array([1, 2, 3, 4, 5], dtype=np.float64)
+    y = np.array([10, 20, 30, 40, 50], dtype=np.float64)
+    cases.append({"id": "where_1d", "op": "where", "args": {"cond": [1,0,1,0,1], "cond_shape": [5], "x": [1,2,3,4,5], "x_shape": [5], "y": [10,20,30,40,50], "y_shape": [5]}, "expected": arr_result(np.where(cond, x, y))})
+
+    # Broadcasting where
+    cond2 = np.array([[True, False, True], [False, True, False]])
+    x2 = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    y2 = np.zeros((2, 3))
+    cases.append({"id": "where_2d", "op": "where", "args": {"cond": [1,0,1,0,1,0], "cond_shape": [2, 3], "x": [1,2,3,4,5,6], "x_shape": [2, 3], "y": [0,0,0,0,0,0], "y_shape": [2, 3]}, "expected": arr_result(np.where(cond2, x2, y2))})
+
+    # All-true and all-false
+    cases.append({"id": "where_all_true", "op": "where", "args": {"cond": [1,1,1], "cond_shape": [3], "x": [1,2,3], "x_shape": [3], "y": [10,20,30], "y_shape": [3]}, "expected": arr_result(np.where(np.ones(3, dtype=bool), np.array([1,2,3], dtype=np.float64), np.array([10,20,30], dtype=np.float64)))})
+    cases.append({"id": "where_all_false", "op": "where", "args": {"cond": [0,0,0], "cond_shape": [3], "x": [1,2,3], "x_shape": [3], "y": [10,20,30], "y_shape": [3]}, "expected": arr_result(np.where(np.zeros(3, dtype=bool), np.array([1,2,3], dtype=np.float64), np.array([10,20,30], dtype=np.float64)))})
+
+    # Where with NaN values
+    cases.append({"id": "where_nan", "op": "where", "args": {"cond": [1,0,1], "cond_shape": [3], "x": ["NaN",2,3], "x_shape": [3], "y": [10,"NaN",30], "y_shape": [3]}, "expected": arr_result(np.where(np.array([True, False, True]), np.array([np.nan, 2, 3]), np.array([10, np.nan, 30])))})
+
+    return cases
+
+
+def gen_clip():
+    """Clip operations."""
+    cases = []
+
+    a = np.array([-3, -1, 0, 1, 3, 5, 10], dtype=np.float64)
+    cases.append({"id": "clip_both", "op": "clip", "args": {"data": [-3,-1,0,1,3,5,10], "shape": [7], "min": 0, "max": 5}, "expected": arr_result(np.clip(a, 0, 5))})
+    cases.append({"id": "clip_min_only", "op": "clip", "args": {"data": [-3,-1,0,1,3,5,10], "shape": [7], "min": 0}, "expected": arr_result(np.clip(a, 0, None))})
+    cases.append({"id": "clip_max_only", "op": "clip", "args": {"data": [-3,-1,0,1,3,5,10], "shape": [7], "max": 5}, "expected": arr_result(np.clip(a, None, 5))})
+
+    # 2D clip
+    m = np.arange(12, dtype=np.float64).reshape(3, 4)
+    cases.append({"id": "clip_2d", "op": "clip", "args": {"data": list(range(12)), "shape": [3, 4], "min": 2, "max": 9}, "expected": arr_result(np.clip(m, 2, 9))})
+
+    # NaN in clip (NaN passes through)
+    nan_arr = np.array([1.0, np.nan, 3.0, np.nan, 5.0])
+    cases.append({"id": "clip_nan", "op": "clip", "args": {"data": [1, "NaN", 3, "NaN", 5], "shape": [5], "min": 2, "max": 4}, "expected": arr_result(np.clip(nan_arr, 2, 4))})
+
+    # Clip where all in range (no-op)
+    cases.append({"id": "clip_noop", "op": "clip", "args": {"data": [1, 2, 3], "shape": [3], "min": 0, "max": 10}, "expected": arr_result(np.clip(np.array([1.0, 2.0, 3.0]), 0, 10))})
+
+    # Clip with negative bounds
+    cases.append({"id": "clip_neg_bounds", "op": "clip", "args": {"data": [-5, -3, 0, 3, 5], "shape": [5], "min": -2, "max": 2}, "expected": arr_result(np.clip(np.array([-5.0, -3.0, 0.0, 3.0, 5.0]), -2, 2))})
+
+    return cases
+
+
+def gen_astype():
+    """Dtype casting operations."""
+    cases = []
+
+    a = np.array([1.5, 2.7, 3.0, -1.2], dtype=np.float64)
+    cases.append({"id": "astype_f64_to_i32", "op": "astype", "args": {"data": [1.5, 2.7, 3.0, -1.2], "shape": [4], "dtype": "int32"}, "expected": arr_result(a.astype(np.int32))})
+
+    b = np.array([0, 1, 2, 3, 4], dtype=np.int32)
+    cases.append({"id": "astype_i32_to_f64", "op": "astype", "args": {"data": [0, 1, 2, 3, 4], "shape": [5], "from_dtype": "int32", "dtype": "float64"}, "expected": arr_result(b.astype(np.float64))})
+
+    c = np.array([1.0, 2.0, 3.0], dtype=np.float64)
+    cases.append({"id": "astype_f64_to_f32", "op": "astype", "args": {"data": [1.0, 2.0, 3.0], "shape": [3], "dtype": "float32"}, "expected": arr_result(c.astype(np.float32))})
+
+    # Same dtype (still returns copy in NumPy)
+    cases.append({"id": "astype_same", "op": "astype", "args": {"data": [1.0, 2.0], "shape": [2], "dtype": "float64"}, "expected": arr_result(np.array([1.0, 2.0]).astype(np.float64))})
+
+    # 2D astype
+    d = np.array([[1.9, 2.1], [3.5, 4.8]], dtype=np.float64)
+    cases.append({"id": "astype_2d_f64_i32", "op": "astype", "args": {"data": [1.9, 2.1, 3.5, 4.8], "shape": [2, 2], "dtype": "int32"}, "expected": arr_result(d.astype(np.int32))})
+
+    return cases
+
+
+def gen_tolist():
+    """tolist operations."""
+    cases = []
+
+    a = np.array([1.0, 2.0, 3.0])
+    cases.append({"id": "tolist_1d", "op": "tolist", "args": {"data": [1, 2, 3], "shape": [3]}, "expected": {"nested": a.tolist()}})
+
+    m = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)
+    cases.append({"id": "tolist_2d", "op": "tolist", "args": {"data": [1,2,3,4,5,6], "shape": [2, 3]}, "expected": {"nested": m.tolist()}})
+
+    s = np.float64(42)
+    cases.append({"id": "tolist_0d", "op": "tolist", "args": {"data": [42], "shape": []}, "expected": {"nested": s.item()}})
+
+    t = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    cases.append({"id": "tolist_3d", "op": "tolist", "args": {"data": list(range(24)), "shape": [2, 3, 4]}, "expected": {"nested": t.tolist()}})
+
+    # Single element
+    cases.append({"id": "tolist_single", "op": "tolist", "args": {"data": [99], "shape": [1]}, "expected": {"nested": [99.0]}})
+
+    # Negative values
+    cases.append({"id": "tolist_neg", "op": "tolist", "args": {"data": [-1, -2, -3], "shape": [3]}, "expected": {"nested": [-1.0, -2.0, -3.0]}})
+
+    return cases
+
+
+def gen_chained_operations():
+    """Chained operations that combine multiple features."""
+    cases = []
+
+    # arange → reshape → transpose → flatten
+    a = np.arange(12, dtype=np.float64).reshape(3, 4).T.flatten()
+    cases.append({"id": "chain_arange_reshape_T_flatten", "op": "chain", "args": {"steps": ["arange(12)", "reshape([3,4])", "T", "flatten()"]}, "expected": arr_result(a)})
+
+    # arange → reshape → slice → sum
+    b = np.arange(12, dtype=np.float64).reshape(3, 4)[:2, 1:3]
+    cases.append({"id": "chain_slice_sum", "op": "chain", "args": {"steps": ["arange(12)", "reshape([3,4])", "getItem('0:2, 1:3')", "sumAll()"]}, "expected": scalar_result(np.sum(b))})
+
+    # create → add → multiply → mean
+    x = np.array([1, 2, 3, 4, 5], dtype=np.float64)
+    y = np.array([10, 20, 30, 40, 50], dtype=np.float64)
+    r = np.mean(np.multiply(np.add(x, y), np.array([2, 2, 2, 2, 2], dtype=np.float64)))
+    cases.append({"id": "chain_add_mul_mean", "op": "chain", "args": {"steps": ["array([1,2,3,4,5]) + array([10,20,30,40,50])", "* array([2,2,2,2,2])", "meanAll()"]}, "expected": scalar_result(r)})
+
+    # linspace → sqrt → sum
+    l = np.linspace(0, 100, 11)
+    s = np.sum(np.sqrt(l))
+    cases.append({"id": "chain_linspace_sqrt_sum", "op": "chain", "args": {"steps": ["linspace(0,100,11)", "sqrt()", "sumAll()"]}, "expected": scalar_result(s)})
+
+    # 2D matmul chain
+    A = np.array([[1, 2], [3, 4]], dtype=np.float64)
+    B = np.array([[5, 6], [7, 8]], dtype=np.float64)
+    C = np.matmul(A, B)
+    D = np.matmul(C, A)
+    cases.append({"id": "chain_matmul_double", "op": "chain", "args": {"steps": ["A=[[1,2],[3,4]]", "B=[[5,6],[7,8]]", "matmul(A,B)", "matmul(result,A)"]}, "expected": arr_result(D)})
+
+    return cases
+
+
+def gen_broadcasting_edge_cases():
+    """Broadcasting edge cases."""
+    cases = []
+
+    # (3,1) + (1,4) → (3,4)
+    a = np.array([[1], [2], [3]], dtype=np.float64)
+    b = np.array([[10, 20, 30, 40]], dtype=np.float64)
+    cases.append({"id": "broadcast_3x1_1x4", "op": "add", "args": {"a": [1,2,3], "a_shape": [3, 1], "b": [10,20,30,40], "b_shape": [1, 4]}, "expected": arr_result(a + b)})
+
+    # (2,3,4) + (4,) → (2,3,4)
+    c = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    d = np.array([1, 2, 3, 4], dtype=np.float64)
+    cases.append({"id": "broadcast_3d_1d", "op": "add", "args": {"a": list(range(24)), "a_shape": [2, 3, 4], "b": [1,2,3,4], "b_shape": [4]}, "expected": arr_result(c + d)})
+
+    # (2,1,3) + (1,4,1) → (2,4,3)
+    e = np.ones((2, 1, 3))
+    f = np.ones((1, 4, 1)) * 2
+    cases.append({"id": "broadcast_3d_3d", "op": "add", "args": {"a": [1]*6, "a_shape": [2, 1, 3], "b": [2]*4, "b_shape": [1, 4, 1]}, "expected": arr_result(e + f)})
+
+    # scalar (0-d) + 2D
+    s = np.float64(100)
+    g = np.arange(6, dtype=np.float64).reshape(2, 3)
+    cases.append({"id": "broadcast_0d_2d", "op": "add", "args": {"a": [100], "a_shape": [], "b": list(range(6)), "b_shape": [2, 3]}, "expected": arr_result(s + g)})
+
+    return cases
+
+
+def gen_dtype_promotion():
+    """NEP 50 dtype promotion edge cases."""
+    cases = []
+
+    # int32 + float64 → float64
+    a_i32 = np.array([1, 2, 3], dtype=np.int32)
+    a_f64 = np.array([0.5, 0.5, 0.5], dtype=np.float64)
+    cases.append({"id": "promo_i32_f64", "op": "add", "args": {"a": [1,2,3], "a_shape": [3], "a_dtype": "int32", "b": [0.5, 0.5, 0.5], "b_shape": [3], "b_dtype": "float64"}, "expected": arr_result(a_i32 + a_f64)})
+
+    # float32 + float64 → float64
+    a_f32 = np.array([1.0, 2.0, 3.0], dtype=np.float32)
+    cases.append({"id": "promo_f32_f64", "op": "add", "args": {"a": [1,2,3], "a_shape": [3], "a_dtype": "float32", "b": [0.5, 0.5, 0.5], "b_shape": [3], "b_dtype": "float64"}, "expected": arr_result(a_f32 + a_f64)})
+
+    return cases
+
+
+def gen_large_array():
+    """Operations on larger arrays to test numerical stability."""
+    cases = []
+
+    # Large linspace sum
+    a = np.linspace(0, 1000, 1001)
+    cases.append({"id": "large_linspace_sum", "op": "sumAll", "args": {"a_linspace": {"start": 0, "stop": 1000, "num": 1001}}, "expected": scalar_result(np.sum(a))})
+
+    # Large arange mean
+    b = np.arange(1000, dtype=np.float64)
+    cases.append({"id": "large_arange_mean", "op": "meanAll", "args": {"a_arange": {"stop": 1000}}, "expected": scalar_result(np.mean(b))})
+
+    # Large dot product
+    c = np.ones(100)
+    cases.append({"id": "large_dot_ones", "op": "dot", "args": {"a": [1]*100, "a_shape": [100], "b": [1]*100, "b_shape": [100]}, "expected": arr_result(np.dot(c, c))})
+
+    # Large matmul
+    M = np.ones((10, 10))
+    cases.append({"id": "large_matmul_ones", "op": "matmul", "args": {"a": [1]*100, "a_shape": [10, 10], "b": [1]*100, "b_shape": [10, 10]}, "expected": arr_result(np.matmul(M, M))})
+
+    return cases
+
+
+def gen_special_values():
+    """Special float values: NaN, Inf, -Inf, very small, very large."""
+    cases = []
+
+    # Infinity arithmetic
+    a = np.array([np.inf, -np.inf, np.inf, 0, 1], dtype=np.float64)
+    b = np.array([1, 1, -np.inf, np.inf, np.inf], dtype=np.float64)
+    cases.append({"id": "add_inf", "op": "add", "args": {"a": ["Inf", "-Inf", "Inf", 0, 1], "a_shape": [5], "b": [1, 1, "-Inf", "Inf", "Inf"], "b_shape": [5]}, "expected": arr_result(a + b)})
+    cases.append({"id": "mul_inf", "op": "multiply", "args": {"a": ["Inf", "-Inf", "Inf", 0, 1], "a_shape": [5], "b": [1, 1, "-Inf", "Inf", "Inf"], "b_shape": [5]}, "expected": arr_result(a * b)})
+    cases.append({"id": "div_inf", "op": "divide", "args": {"a": ["Inf", 1, 0, "Inf"], "a_shape": [4], "b": ["Inf", "Inf", "Inf", 1], "b_shape": [4]}, "expected": arr_result(np.divide(np.array([np.inf, 1, 0, np.inf]), np.array([np.inf, np.inf, np.inf, 1])))})
+
+    # Exp/log edge cases
+    cases.append({"id": "exp_special", "op": "exp", "args": {"a": [0, 1, "-Inf", "Inf"], "a_shape": [4]}, "expected": arr_result(np.exp(np.array([0, 1, -np.inf, np.inf])))})
+    cases.append({"id": "sqrt_inf", "op": "sqrt", "args": {"a": ["Inf", 0], "a_shape": [2]}, "expected": arr_result(np.sqrt(np.array([np.inf, 0.0])))})
+
+    # Very small/large values
+    tiny = np.finfo(np.float64).tiny
+    huge = np.finfo(np.float64).max
+    cases.append({"id": "mul_tiny", "op": "multiply", "args": {"a": [tiny, tiny], "a_shape": [2], "b": [tiny, 1/tiny], "b_shape": [2]}, "expected": arr_result(np.array([tiny, tiny]) * np.array([tiny, 1/tiny]))})
+
+    return cases
+
+
+def gen_empty_arrays():
+    """Operations on zero-size arrays."""
+    cases = []
+
+    e = np.zeros((0,), dtype=np.float64)
+    cases.append({"id": "empty_sum", "op": "sumAll", "args": {"a": [], "a_shape": [0]}, "expected": scalar_result(np.sum(e))})
+    cases.append({"id": "empty_prod", "op": "prodAll", "args": {"a": [], "a_shape": [0]}, "expected": scalar_result(np.prod(e))})
+
+    # Empty add
+    a = np.zeros((0, 3))
+    b = np.zeros((0, 3))
+    cases.append({"id": "empty_add", "op": "add", "args": {"a": [], "a_shape": [0, 3], "b": [], "b_shape": [0, 3]}, "expected": arr_result(a + b)})
+
+    # Empty multiply
+    cases.append({"id": "empty_mul", "op": "multiply", "args": {"a": [], "a_shape": [0], "b": [], "b_shape": [0]}, "expected": arr_result(np.multiply(e, e))})
+
+    # Empty flatten
+    cases.append({"id": "empty_flatten", "op": "flatten", "args": {"data": [], "shape": [0, 3]}, "expected": arr_result(a.flatten())})
+
+    # Empty negative
+    cases.append({"id": "empty_negative", "op": "negative", "args": {"a": [], "a_shape": [0]}, "expected": arr_result(np.negative(e))})
+
+    return cases
+
+
+def main():
+    ensure_numpy_version()
+
+    all_cases = []
+
+    generators = [
+        ("creation", gen_creation),
+        ("reshape", gen_reshape),
+        ("transpose", gen_transpose),
+        ("flatten", gen_flatten),
+        ("binary_ufuncs", gen_binary_ufuncs),
+        ("scalar_ufuncs", gen_scalar_ufuncs),
+        ("unary_ufuncs", gen_unary_ufuncs),
+        ("comparison_ufuncs", gen_comparison_ufuncs),
+        ("reductions", gen_reductions),
+        ("nan_reductions", gen_nan_reductions),
+        ("dot", gen_dot),
+        ("matmul", gen_matmul),
+        ("indexing", gen_indexing),
+        ("take", gen_take),
+        ("boolean_mask", gen_boolean_mask),
+        ("where", gen_where),
+        ("clip", gen_clip),
+        ("astype", gen_astype),
+        ("tolist", gen_tolist),
+        ("chained", gen_chained_operations),
+        ("broadcasting", gen_broadcasting_edge_cases),
+        ("dtype_promotion", gen_dtype_promotion),
+        ("large_array", gen_large_array),
+        ("special_values", gen_special_values),
+        ("empty_arrays", gen_empty_arrays),
+    ]
+
+    for group_name, gen_fn in generators:
+        cases = gen_fn()
+        for c in cases:
+            c["group"] = group_name
+        all_cases.extend(cases)
+        print(f"  {group_name}: {len(cases)} cases")
+
+    output = {
+        "numpy_version": np.__version__,
+        "total_cases": len(all_cases),
+        "cases": all_cases,
+    }
+
+    with open(OUTPUT_FILE, "w") as f:
+        json.dump(output, f, indent=2)
+
+    print(f"\nTotal: {len(all_cases)} cross-validation cases")
+    print(f"Written to {OUTPUT_FILE}")
+
+
+if __name__ == "__main__":
+    main()

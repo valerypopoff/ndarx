@@ -10,7 +10,8 @@ use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
 use ndarx_core::ufunc::{
-    binary_ufunc, binary_ufunc_scalar, compare_ufunc, unary_ufunc, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc, binary_ufunc_scalar, clip as core_clip, compare_ufunc, unary_ufunc,
+    where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -165,14 +166,27 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Debug string representation.
+    /// NumPy-style string representation.
     #[napi(js_name = "toString")]
     pub fn to_string_js(&self) -> String {
-        format!(
-            "ndarx.array(shape={}, dtype={})",
-            self.inner.shape_str(),
-            self.inner.dtype().str_code()
-        )
+        self.inner.format_array()
+    }
+
+    /// Return flat f64 data for tolist(). The JS layer builds nesting from shape.
+    /// For 0-d arrays returns a single-element array.
+    #[napi(js_name = "tolistFlat")]
+    pub fn tolist_flat_js(&self) -> Result<Vec<f64>> {
+        self.inner
+            .tolist_flat()
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Clamp every element to [min, max]. Returns a new array.
+    #[napi]
+    pub fn clip(&self, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray> {
+        core_clip(&self.inner, a_min, a_max)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Cast the array to a new dtype. Returns a new owned copy.
@@ -1042,6 +1056,27 @@ pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 #[napi]
 pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray> {
     blas::matmul(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Ternary where — np.where(condition, x, y)
+// ---------------------------------------------------------------------------
+
+/// Conditional element selection: where condition is true pick from x, else y.
+/// All three arrays are broadcast together. Condition must be Bool dtype.
+#[napi(js_name = "where")]
+pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdArray> {
+    core_where(&condition.inner, &x.inner, &y.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Clamp every element of an array to [a_min, a_max]. Free function variant.
+#[napi(js_name = "clipArray")]
+pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray> {
+    core_clip(&a.inner, a_min, a_max)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

@@ -288,16 +288,19 @@ describe('Array creation', () => {
       expect(c.isView).toBe(false);
     });
 
-    it('toString should produce a descriptive string', () => {
+    it('toString should produce a NumPy-style repr', () => {
       const a = zeros([3, 4]);
       const str = a.toString();
-      expect(str).toContain('ndarx');
-      expect(str).toContain('float64');
+      expect(str).toContain('array(');
+      expect(str).toContain('[');
+      // float64 is the default, so no dtype suffix
     });
 
     it('toString should include dtype for int32', () => {
       const a = zeros([2], 'int32');
-      expect(a.toString()).toContain('int32');
+      const str = a.toString();
+      expect(str).toContain('array(');
+      expect(str).toContain("dtype='int32'");
     });
 
     it('shapeStr should format shape', () => {

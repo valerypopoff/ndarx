@@ -13,9 +13,8 @@ import type { DTypeLike } from './dtypes.js';
 
 /** Options for reduction operations. */
 export interface ReduceOptions {
-  axis?: number | number[];
+  axis?: number;
   keepdims?: boolean;
-  dtype?: DTypeLike;
 }
 
 /**
@@ -25,6 +24,8 @@ export interface ReduceOptions {
  * See plan section 5.3 for TypeScript typing strategy.
  */
 export interface INdArray {
+  // -- Properties --
+
   /** Shape of the array. Empty array for 0-d (scalar) arrays. */
   readonly shape: readonly number[];
   /** Element strides (not byte strides). */
@@ -39,29 +40,101 @@ export interface INdArray {
   readonly nbytes: number;
   /** Transpose view (reversed axes). */
   readonly T: INdArray;
-  /** The base array if this is a view, or null if this owns its data. */
-  readonly base: INdArray | null;
+  /** Whether this array is a view of another array's data. */
+  readonly isView: boolean;
+  /** Whether the data is C-contiguous. */
+  readonly isCContiguous: boolean;
+  /** Whether the data is Fortran-contiguous. */
+  readonly isFContiguous: boolean;
+
+  // -- Core methods --
 
   /** Reshape the array. Returns a view if possible. */
   reshape(shape: number[]): INdArray;
   /** Create a deep copy. */
   copy(): INdArray;
-  /** Convert to nested JS arrays. */
-  tolist(): unknown;
-  /** String representation. */
+  /** NumPy-style string representation. */
   toString(): string;
+  /** Formatted shape string, e.g. "(3, 4)". */
+  shapeStr(): string;
 
-  // Reduction methods — overloaded for scalar vs array return.
-  // Full reductions return number; axis reductions return INdArray.
-  sum(): number;
-  sum(opts: ReduceOptions): INdArray;
-  mean(): number;
-  mean(opts: ReduceOptions): INdArray;
-  min(): number;
-  min(opts: ReduceOptions): INdArray;
-  max(): number;
-  max(opts: ReduceOptions): INdArray;
+  // -- Element access --
+
+  /** Read a single element by multi-dimensional index, returned as f64. */
+  item(indices: number[]): number;
+  /** Return all elements as a flat Float64Array. */
+  toF64Array(): Float64Array;
+  /** Flatten to 1-D copy. */
+  flatten(): INdArray;
+
+  // -- Type casting --
+
+  /** Cast to a new dtype. Returns a new owned copy. */
+  astype(dtype: DTypeLike): INdArray;
+
+  // -- Slicing & indexing --
+
+  /** Slice along a single axis, returning a view. */
+  sliceAxis(axis: number, start?: number | null, stop?: number | null, step?: number | null): INdArray;
+  /** Integer index along a single axis, reducing that dimension. */
+  indexAxis(axis: number, index: number): INdArray;
+  /** Multi-dimensional basic indexing from a string like "1:3, :, 0". */
+  getItem(indexStr: string): INdArray;
+  /** Multi-dimensional basic indexing from structured specs. */
+  getItemSpecs(specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>): INdArray;
+  /** Boolean mask indexing — select elements where mask is True. */
+  booleanMask(mask: INdArray): INdArray;
+  /** Take elements along an axis using integer indices. */
+  take(indices: number[], axis: number): INdArray;
+
+  // -- Mutation --
+
+  /** Set a single element by multi-dimensional index. */
+  setItemScalar(indices: number[], value: number): void;
+  /** Assign a scalar value to a slice region. */
+  setSliceScalar(indexStr: string, value: number): void;
+  /** Assign values from a source array to a slice region. */
+  setSliceArray(indexStr: string, source: INdArray): void;
+  /** Set elements selected by a boolean mask to a scalar value. */
+  setBooleanMaskScalar(mask: INdArray, value: number): void;
+
+  // -- Clipping --
+
+  /** Clamp every element to [aMin, aMax]. */
+  clip(aMin?: number | null, aMax?: number | null): INdArray;
+
+  // -- Memory --
+
+  /** Opaque integer identifying the underlying buffer. */
+  bufferPtr(): number;
+  /** Check if two arrays share the same underlying buffer. */
+  sharesMemory(other: INdArray): boolean;
+
+  // -- Reduction methods (low-level) --
+
+  sumAll(): number;
+  sumAxis(axis: number, keepdims?: boolean): INdArray;
+  meanAll(): number;
+  meanAxis(axis: number, keepdims?: boolean): INdArray;
+  minAll(): number;
+  minAxis(axis: number, keepdims?: boolean): INdArray;
+  maxAll(): number;
+  maxAxis(axis: number, keepdims?: boolean): INdArray;
+  argminAll(): number;
+  argminAxis(axis: number, keepdims?: boolean): INdArray;
+  argmaxAll(): number;
+  argmaxAxis(axis: number, keepdims?: boolean): INdArray;
+  prodAll(): number;
+  prodAxis(axis: number, keepdims?: boolean): INdArray;
+
+  // -- NaN-aware reductions (low-level) --
+
+  nansumAll(): number;
+  nansumAxis(axis: number, keepdims?: boolean): INdArray;
+  nanmeanAll(): number;
+  nanmeanAxis(axis: number, keepdims?: boolean): INdArray;
+  nanminAll(): number;
+  nanminAxis(axis: number, keepdims?: boolean): INdArray;
+  nanmaxAll(): number;
+  nanmaxAxis(axis: number, keepdims?: boolean): INdArray;
 }
-
-// The actual NdArray class implementation will be provided once
-// the native binding is built. This file defines the public interface.

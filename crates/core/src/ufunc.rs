@@ -11,7 +11,7 @@
 // All elements are decoded to f64, operated on, then re-encoded to the result dtype.
 // This is correct for all dtypes. SIMD specialization deferred to later.
 
-use crate::broadcast::broadcast_binary;
+use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strides};
 use crate::dtype::{promote, DType};
 use crate::error::NdarxResult;
 use crate::flags::{compute_contiguity, ArrayFlags};
@@ -520,6 +520,171 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
 }
 
 // ---------------------------------------------------------------------------
+// where — ternary conditional selection (np.where)
+// ---------------------------------------------------------------------------
+
+/// Ternary conditional: for each element, select from `x` where `condition` is
+/// true, else from `y`. All three arrays are broadcast together.
+///
+/// `condition` must be Bool dtype.
+/// Result dtype is `promote(x.dtype(), y.dtype())`.
+pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResult<NdArray> {
+    if condition.dtype() != DType::Bool {
+        return Err(crate::error::NdarxError::TypeError(
+            "where: condition must be Bool dtype".to_string(),
+        ));
+    }
+
+    let result_dtype = promote(x.dtype(), y.dtype());
+    let out_shape = broadcast_shapes_multi(&[condition.shape(), x.shape(), y.shape()])?;
+    let out_size: usize = if out_shape.is_empty() {
+        1
+    } else {
+        out_shape.iter().product()
+    };
+
+    let cond_strides = broadcast_strides(condition.shape(), condition.strides_bytes(), &out_shape);
+    let x_strides = broadcast_strides(x.shape(), x.strides_bytes(), &out_shape);
+    let y_strides = broadcast_strides(y.shape(), y.strides_bytes(), &out_shape);
+
+    let itemsize = result_dtype.itemsize();
+    let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+
+    let c_buf = condition.buffer();
+    let x_buf = x.buffer();
+    let y_buf = y.buffer();
+    let c_off = condition.offset();
+    let x_off = x.offset();
+    let y_off = y.offset();
+    let x_dtype = x.dtype();
+    let y_dtype = y.dtype();
+
+    if out_shape.is_empty() {
+        // 0-d
+        let cv = read_element(c_buf, c_off, DType::Bool);
+        let val = if cv != 0.0 {
+            read_element(x_buf, x_off, x_dtype)
+        } else {
+            read_element(y_buf, y_off, y_dtype)
+        };
+        encode_element(val, result_dtype, &mut out_buffer);
+    } else {
+        let ndim = out_shape.len();
+        let mut indices = vec![0usize; ndim];
+        for _ in 0..out_size {
+            let off_c = strided_offset(&indices, &cond_strides, c_off);
+            let cv = read_element(c_buf, off_c, DType::Bool);
+            let val = if cv != 0.0 {
+                let off_x = strided_offset(&indices, &x_strides, x_off);
+                read_element(x_buf, off_x, x_dtype)
+            } else {
+                let off_y = strided_offset(&indices, &y_strides, y_off);
+                read_element(y_buf, off_y, y_dtype)
+            };
+            encode_element(val, result_dtype, &mut out_buffer);
+            increment_indices(&mut indices, &out_shape);
+        }
+    }
+
+    let strides = NdArray::c_strides(&out_shape, itemsize);
+    let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
+
+    NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape,
+        strides,
+        0,
+        result_dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    )
+}
+
+// ---------------------------------------------------------------------------
+// clip — clamp values to [min, max]
+// ---------------------------------------------------------------------------
+
+/// Clamp every element of `a` to the range `[a_min, a_max]`.
+///
+/// If `a_min` is `None`, no lower bound is applied.
+/// If `a_max` is `None`, no upper bound is applied.
+/// Result dtype matches `a`.
+pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<NdArray> {
+    if a_min.is_none() && a_max.is_none() {
+        return Err(crate::error::NdarxError::ValueError(
+            "clip: at least one of a_min or a_max must be provided".to_string(),
+        ));
+    }
+
+    let result_dtype = a.dtype();
+    let shape = a.shape();
+    let size = a.size();
+    let itemsize = result_dtype.itemsize();
+    let mut out_buffer = Vec::with_capacity(size * itemsize);
+
+    let a_buf = a.buffer();
+    let a_offset = a.offset();
+    let a_dtype = a.dtype();
+    let a_strides = a.strides_bytes();
+
+    if shape.is_empty() {
+        let mut v = read_element(a_buf, a_offset, a_dtype);
+        if let Some(lo) = a_min {
+            if v < lo {
+                v = lo;
+            }
+        }
+        if let Some(hi) = a_max {
+            if v > hi {
+                v = hi;
+            }
+        }
+        encode_element(v, result_dtype, &mut out_buffer);
+    } else {
+        let ndim = shape.len();
+        let mut indices = vec![0usize; ndim];
+        for _ in 0..size {
+            let off = strided_offset(&indices, a_strides, a_offset);
+            let mut v = read_element(a_buf, off, a_dtype);
+            if let Some(lo) = a_min {
+                if v < lo {
+                    v = lo;
+                }
+            }
+            if let Some(hi) = a_max {
+                if v > hi {
+                    v = hi;
+                }
+            }
+            encode_element(v, result_dtype, &mut out_buffer);
+            increment_indices(&mut indices, shape);
+        }
+    }
+
+    let out_shape = shape.to_vec();
+    let strides = NdArray::c_strides(&out_shape, itemsize);
+    let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
+
+    NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape,
+        strides,
+        0,
+        result_dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    )
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -1001,5 +1166,208 @@ mod tests {
         let c = binary_ufunc(BinaryOp::Power, &a, &b).unwrap();
         assert_eq!(c.dtype(), DType::Int32);
         assert_eq!(arr_items(&c), vec![8.0, 9.0]);
+    }
+
+    // -- where_ternary tests --
+
+    #[test]
+    fn test_where_basic() {
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0, 1.0, 0.0], &[4], DType::Bool).unwrap();
+        let x = arr_1d(&[10.0, 20.0, 30.0, 40.0]);
+        let y = arr_1d(&[1.0, 2.0, 3.0, 4.0]);
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(arr_items(&r), vec![10.0, 2.0, 30.0, 4.0]);
+    }
+
+    #[test]
+    fn test_where_broadcast() {
+        // cond (4,), x (4,), y scalar (1,) -> (4,)
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0, 1.0, 0.0], &[4], DType::Bool).unwrap();
+        let x = arr_1d(&[10.0, 20.0, 30.0, 40.0]);
+        let y = NdArray::from_f64_vec(&[0.0], &[1], DType::Float64).unwrap();
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(arr_items(&r), vec![10.0, 0.0, 30.0, 0.0]);
+    }
+
+    #[test]
+    fn test_where_2d_broadcast() {
+        // cond (2,3), x (3,), y (1,) -> (2,3)
+        let cond = NdArray::from_f64_vec(
+            &[1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+            &[2, 3],
+            DType::Bool,
+        )
+        .unwrap();
+        let x = arr_1d(&[10.0, 20.0, 30.0]);
+        let y = NdArray::from_f64_vec(&[-1.0], &[1], DType::Float64).unwrap();
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(r.shape(), &[2, 3]);
+        assert_eq!(arr_items(&r), vec![10.0, -1.0, 30.0, -1.0, 20.0, -1.0]);
+    }
+
+    #[test]
+    fn test_where_0d() {
+        let cond = NdArray::from_f64_vec(&[1.0], &[], DType::Bool).unwrap();
+        let x = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        let y = NdArray::from_f64_vec(&[99.0], &[], DType::Float64).unwrap();
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(r.ndim(), 0);
+        assert_eq!(arr_items(&r), vec![42.0]);
+
+        let cond_f = NdArray::from_f64_vec(&[0.0], &[], DType::Bool).unwrap();
+        let r2 = where_ternary(&cond_f, &x, &y).unwrap();
+        assert_eq!(arr_items(&r2), vec![99.0]);
+    }
+
+    #[test]
+    fn test_where_dtype_promotion() {
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0], &[2], DType::Bool).unwrap();
+        let x = NdArray::from_f64_vec(&[1.0, 2.0], &[2], DType::Int32).unwrap();
+        let y = NdArray::from_f64_vec(&[0.5, 1.5], &[2], DType::Float64).unwrap();
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(r.dtype(), DType::Float64);
+        assert_eq!(arr_items(&r), vec![1.0, 1.5]);
+    }
+
+    #[test]
+    fn test_where_non_bool_cond_rejected() {
+        let cond = arr_1d(&[1.0, 0.0]);
+        let x = arr_1d(&[10.0, 20.0]);
+        let y = arr_1d(&[1.0, 2.0]);
+        assert!(where_ternary(&cond, &x, &y).is_err());
+    }
+
+    #[test]
+    fn test_where_empty() {
+        let cond = NdArray::from_f64_vec(&[], &[0], DType::Bool).unwrap();
+        let x = NdArray::zeros(&[0], DType::Float64);
+        let y = NdArray::zeros(&[0], DType::Float64);
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        assert_eq!(r.shape(), &[0]);
+        assert_eq!(r.size(), 0);
+    }
+
+    #[test]
+    fn test_where_nan_propagates() {
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0], &[2], DType::Bool).unwrap();
+        let x = arr_1d(&[f64::NAN, 2.0]);
+        let y = arr_1d(&[3.0, f64::NAN]);
+        let r = where_ternary(&cond, &x, &y).unwrap();
+        let items = arr_items(&r);
+        assert!(items[0].is_nan()); // selected NaN from x
+        assert!(items[1].is_nan()); // selected NaN from y
+    }
+
+    // -- clip tests --
+
+    #[test]
+    fn test_clip_both_bounds() {
+        let a = arr_1d(&[1.0, 5.0, 10.0, -3.0, 7.0]);
+        let r = clip(&a, Some(0.0), Some(8.0)).unwrap();
+        assert_eq!(arr_items(&r), vec![1.0, 5.0, 8.0, 0.0, 7.0]);
+    }
+
+    #[test]
+    fn test_clip_min_only() {
+        let a = arr_1d(&[-5.0, 0.0, 5.0]);
+        let r = clip(&a, Some(0.0), None).unwrap();
+        assert_eq!(arr_items(&r), vec![0.0, 0.0, 5.0]);
+    }
+
+    #[test]
+    fn test_clip_max_only() {
+        let a = arr_1d(&[-5.0, 0.0, 5.0]);
+        let r = clip(&a, None, Some(0.0)).unwrap();
+        assert_eq!(arr_items(&r), vec![-5.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn test_clip_no_bounds_rejected() {
+        let a = arr_1d(&[1.0]);
+        assert!(clip(&a, None, None).is_err());
+    }
+
+    #[test]
+    fn test_clip_0d() {
+        let a = NdArray::from_f64_vec(&[5.0], &[], DType::Float64).unwrap();
+        let r = clip(&a, Some(0.0), Some(3.0)).unwrap();
+        assert_eq!(r.ndim(), 0);
+        assert_eq!(arr_items(&r), vec![3.0]);
+    }
+
+    #[test]
+    fn test_clip_preserves_dtype() {
+        let a = NdArray::from_f64_vec(&[1.0, 100.0, 200.0], &[3], DType::Int32).unwrap();
+        let r = clip(&a, Some(0.0), Some(150.0)).unwrap();
+        assert_eq!(r.dtype(), DType::Int32);
+        assert_eq!(arr_items(&r), vec![1.0, 100.0, 150.0]);
+    }
+
+    #[test]
+    fn test_clip_nan_passthrough() {
+        // NaN compares as false with < and >, so NaN passes through
+        let a = arr_1d(&[f64::NAN, 1.0, 5.0]);
+        let r = clip(&a, Some(0.0), Some(3.0)).unwrap();
+        let items = arr_items(&r);
+        assert!(items[0].is_nan());
+        assert_eq!(items[1], 1.0);
+        assert_eq!(items[2], 3.0);
+    }
+
+    #[test]
+    fn test_clip_on_sliced() {
+        let a = NdArray::arange(0.0, 10.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(2), Some(7), 1).unwrap(); // [2,3,4,5,6]
+        let r = clip(&s, Some(3.0), Some(5.0)).unwrap();
+        assert_eq!(arr_items(&r), vec![3.0, 3.0, 4.0, 5.0, 5.0]);
+    }
+
+    #[test]
+    fn test_clip_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let r = clip(&a, Some(0.0), Some(1.0)).unwrap();
+        assert_eq!(r.shape(), &[0]);
+        assert_eq!(r.size(), 0);
+    }
+
+    // -- where_ternary on transposed (non-contiguous) inputs --
+
+    #[test]
+    fn test_where_transposed_condition() {
+        // cond = [[1,0],[0,1]].T = [[1,0],[0,1]] (symmetric, but strides differ)
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 1.0], &[2, 2], DType::Bool).unwrap();
+        let cond_t = cond.transpose();
+        let x = NdArray::from_f64_vec(&[10.0, 20.0, 30.0, 40.0], &[2, 2], DType::Float64).unwrap();
+        let y = NdArray::zeros(&[2, 2], DType::Float64);
+        let r = where_ternary(&cond_t, &x, &y).unwrap();
+        assert_eq!(r.shape(), &[2, 2]);
+        assert_eq!(arr_items(&r), vec![10.0, 0.0, 0.0, 40.0]);
+    }
+
+    #[test]
+    fn test_where_transposed_x_y() {
+        // x = [[1,2],[3,4]].T = [[1,3],[2,4]], y = [[10,20],[30,40]].T = [[10,30],[20,40]]
+        let cond = NdArray::from_f64_vec(&[1.0, 0.0, 1.0, 0.0], &[2, 2], DType::Bool).unwrap();
+        let x = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let y = NdArray::from_f64_vec(&[10.0, 20.0, 30.0, 40.0], &[2, 2], DType::Float64).unwrap();
+        let r = where_ternary(&cond, &x.transpose(), &y.transpose()).unwrap();
+        assert_eq!(r.shape(), &[2, 2]);
+        // x.T = [[1,3],[2,4]], y.T = [[10,30],[20,40]]
+        // cond[0,0]=1 → x.T[0,0]=1, cond[0,1]=0 → y.T[0,1]=30
+        // cond[1,0]=1 → x.T[1,0]=2, cond[1,1]=0 → y.T[1,1]=40
+        assert_eq!(arr_items(&r), vec![1.0, 30.0, 2.0, 40.0]);
+    }
+
+    // -- clip on transposed (non-contiguous) 2D array --
+
+    #[test]
+    fn test_clip_on_transposed_2d() {
+        // a = [[1,10],[5,-3]].T = [[1,5],[10,-3]]
+        let a = NdArray::from_f64_vec(&[1.0, 10.0, 5.0, -3.0], &[2, 2], DType::Float64).unwrap();
+        let t = a.transpose();
+        let r = clip(&t, Some(0.0), Some(8.0)).unwrap();
+        assert_eq!(r.shape(), &[2, 2]);
+        // t = [[1,5],[10,-3]], clipped to [0,8] → [[1,5],[8,0]]
+        assert_eq!(arr_items(&r), vec![1.0, 5.0, 8.0, 0.0]);
     }
 }

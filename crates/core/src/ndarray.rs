@@ -873,6 +873,141 @@ impl NdArray {
         }
     }
 
+    /// Format a single element value as a display string.
+    fn format_element(val: f64, dtype: DType) -> String {
+        if val.is_nan() {
+            "nan".to_string()
+        } else if val == f64::INFINITY {
+            "inf".to_string()
+        } else if val == f64::NEG_INFINITY {
+            "-inf".to_string()
+        } else if dtype.is_bool() {
+            // Display booleans as True/False matching NumPy
+            if val != 0.0 { " True".to_string() } else { "False".to_string() }
+        } else if dtype.is_integer() {
+            // Display integers without decimal point
+            format!("{}", val as i64)
+        } else {
+            // Float: try to show clean numbers without unnecessary decimals
+            if val.fract() == 0.0 && val.abs() < 1e15 {
+                format!("{val:.1}")
+            } else {
+                format!("{val}")
+            }
+        }
+    }
+
+    /// NumPy-style string representation of the array data.
+    ///
+    /// Produces output like:
+    /// - 0-d: `array(42.0)`
+    /// - 1-d: `array([1, 2, 3])`
+    /// - 2-d: `array([[1, 2, 3],\n       [4, 5, 6]])`
+    ///
+    /// Large arrays (>1000 elements) are summarized with `...`.
+    pub fn format_array(&self) -> String {
+        let dtype = self.dtype;
+        let dtype_suffix = if dtype != DType::Float64 {
+            format!(", dtype='{}'", dtype.str_code())
+        } else {
+            String::new()
+        };
+
+        if self.ndim() == 0 {
+            let val = match self.item(&[]) {
+                Ok(v) => Self::format_element(v, dtype),
+                Err(_) => "???".to_string(),
+            };
+            return format!("array({val}{dtype_suffix})");
+        }
+
+        let size = self.size();
+        if size == 0 {
+            let shape_str = self.shape_str();
+            return format!("array([], shape={shape_str}{dtype_suffix})");
+        }
+
+        // For large arrays, summarize
+        let threshold = 1000;
+        let summarize = size > threshold;
+
+        let body = self.format_recursive(&[], 0, summarize, 6);
+        format!("array({body}{dtype_suffix})")
+    }
+
+    /// Recursively format array data, producing nested bracket structure.
+    fn format_recursive(
+        &self,
+        prefix_indices: &[usize],
+        depth: usize,
+        summarize: bool,
+        edge_items: usize,
+    ) -> String {
+        let ndim = self.ndim();
+        let dim_size = self.shape[depth];
+
+        if depth == ndim - 1 {
+            // Innermost dimension — format elements
+            let mut parts = Vec::new();
+            if summarize && dim_size > 2 * edge_items {
+                for i in 0..edge_items {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    let val = self.item(&idx).unwrap_or(0.0);
+                    parts.push(Self::format_element(val, self.dtype));
+                }
+                parts.push("...".to_string());
+                for i in (dim_size - edge_items)..dim_size {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    let val = self.item(&idx).unwrap_or(0.0);
+                    parts.push(Self::format_element(val, self.dtype));
+                }
+            } else {
+                for i in 0..dim_size {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    let val = self.item(&idx).unwrap_or(0.0);
+                    parts.push(Self::format_element(val, self.dtype));
+                }
+            }
+            format!("[{}]", parts.join(", "))
+        } else {
+            // Outer dimension — recurse
+            let indent = " ".repeat(depth + 7); // "array(" = 6 chars + 1 for opening bracket
+            let mut parts = Vec::new();
+
+            if summarize && dim_size > 2 * edge_items {
+                for i in 0..edge_items {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    parts.push(self.format_recursive(&idx, depth + 1, summarize, edge_items));
+                }
+                parts.push("...".to_string());
+                for i in (dim_size - edge_items)..dim_size {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    parts.push(self.format_recursive(&idx, depth + 1, summarize, edge_items));
+                }
+            } else {
+                for i in 0..dim_size {
+                    let mut idx = prefix_indices.to_vec();
+                    idx.push(i);
+                    parts.push(self.format_recursive(&idx, depth + 1, summarize, edge_items));
+                }
+            }
+
+            let sep = format!(",\n{indent}");
+            format!("[{}]", parts.join(&sep))
+        }
+    }
+
+    /// Return all element values as a flat Vec<f64> in C order.
+    /// Used by tolist() in the napi layer for building nested JS arrays.
+    pub fn tolist_flat(&self) -> NdarxResult<Vec<f64>> {
+        self.to_f64_vec()
+    }
+
     // -- Dtype casting ---------------------------------------------------------
 
     /// Cast the array to a new dtype. Returns a new owned C-contiguous array.
@@ -2055,6 +2190,31 @@ mod tests {
         let dbg = format!("{a:?}");
         assert!(dbg.contains("NdArray"));
         assert!(dbg.contains("Float64"));
+    }
+
+    #[test]
+    fn test_format_array_bool_true_false() {
+        let a = NdArray::from_f64_vec(&[1.0, 0.0, 1.0], &[3], DType::Bool).unwrap();
+        let s = a.format_array();
+        assert!(s.contains("True"), "bool array should show True, got: {s}");
+        assert!(s.contains("False"), "bool array should show False, got: {s}");
+        assert!(!s.contains("1,"), "bool array should not show numeric 1, got: {s}");
+    }
+
+    #[test]
+    fn test_format_array_bool_2d() {
+        let a = NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 1.0], &[2, 2], DType::Bool).unwrap();
+        let s = a.format_array();
+        assert!(s.contains("True"), "2d bool array should show True, got: {s}");
+        assert!(s.contains("False"), "2d bool array should show False, got: {s}");
+        assert!(s.contains("dtype='bool'"), "bool array should show dtype, got: {s}");
+    }
+
+    #[test]
+    fn test_format_array_0d_bool() {
+        let a = NdArray::from_f64_vec(&[1.0], &[], DType::Bool).unwrap();
+        let s = a.format_array();
+        assert!(s.contains("True"), "0-d bool should show True, got: {s}");
     }
 
     // -- Zero-size array buffer allocation (regression) --

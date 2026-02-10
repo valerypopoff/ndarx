@@ -1,0 +1,1087 @@
+/**
+ * Phase 5 API tests — free functions, _like helpers, tolist, toString,
+ * where_, clip, arrayNested, options-object reductions.
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  zeros, ones, full, array, arange, NdArray,
+  // Phase 5 free function reductions
+  sum, mean, min, max, prod, argmin, argmax,
+  nansum, nanmean, nanmin, nanmax,
+  // Phase 5 creation helpers
+  zerosLike, onesLike, emptyLike, fullLike,
+  // Phase 5 utilities
+  reshape, transpose, flatten, tolist,
+  // Phase 5 nested array creation
+  arrayNested, inferShapeAndFlatten,
+  // Conditional & clipping
+  where_, clipArray,
+  // Ufuncs for testing
+  greater, equal,
+} from '../../js/index.js';
+
+/** Helper: read all elements as flat f64 array */
+function items(a: InstanceType<typeof NdArray>): number[] {
+  return a.toF64Array() as unknown as number[];
+}
+
+// =========================================================================
+// Free function reductions with options objects
+// =========================================================================
+
+describe('Free function reductions', () => {
+  describe('sum', () => {
+    it('full reduction returns number', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      expect(sum(a)).toBe(21);
+    });
+
+    it('axis reduction returns NdArray', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const r = sum(a, { axis: 0 });
+      expect(r.shape).toEqual([3]);
+      expect(items(r)).toEqual([5, 7, 9]);
+    });
+
+    it('axis reduction with keepdims', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const r = sum(a, { axis: 1, keepdims: true });
+      expect(r.shape).toEqual([2, 1]);
+      expect(items(r)).toEqual([6, 15]);
+    });
+
+    it('full reduction on 0-d', () => {
+      const a = array([42], []);
+      expect(sum(a)).toBe(42);
+    });
+  });
+
+  describe('mean', () => {
+    it('full reduction', () => {
+      const a = array([1, 2, 3, 4], [4]);
+      expect(mean(a)).toBe(2.5);
+    });
+
+    it('axis reduction', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const r = mean(a, { axis: 0 });
+      expect(r.shape).toEqual([3]);
+      expect(items(r)).toEqual([2.5, 3.5, 4.5]);
+    });
+  });
+
+  describe('min / max', () => {
+    it('min full reduction', () => {
+      const a = array([3, 1, 4, 1, 5], [5]);
+      expect(min(a)).toBe(1);
+    });
+
+    it('max full reduction', () => {
+      const a = array([3, 1, 4, 1, 5], [5]);
+      expect(max(a)).toBe(5);
+    });
+
+    it('min axis', () => {
+      const a = array([3, 1, 4, 2], [2, 2]);
+      const r = min(a, { axis: 1 });
+      expect(items(r)).toEqual([1, 2]);
+    });
+
+    it('max axis', () => {
+      const a = array([3, 1, 4, 2], [2, 2]);
+      const r = max(a, { axis: 1 });
+      expect(items(r)).toEqual([3, 4]);
+    });
+  });
+
+  describe('prod', () => {
+    it('full reduction', () => {
+      const a = array([1, 2, 3, 4], [4]);
+      expect(prod(a)).toBe(24);
+    });
+
+    it('axis reduction', () => {
+      const a = array([1, 2, 3, 4], [2, 2]);
+      const r = prod(a, { axis: 0 });
+      expect(items(r)).toEqual([3, 8]);
+    });
+  });
+
+  describe('argmin / argmax', () => {
+    it('argmin full', () => {
+      const a = array([3, 1, 4, 1, 5], [5]);
+      expect(argmin(a)).toBe(1);
+    });
+
+    it('argmax full', () => {
+      const a = array([3, 1, 4, 1, 5], [5]);
+      expect(argmax(a)).toBe(4);
+    });
+
+    it('argmin axis', () => {
+      const a = array([3, 1, 4, 2], [2, 2]);
+      const r = argmin(a, { axis: 1 });
+      expect(items(r)).toEqual([1, 1]);
+    });
+
+    it('argmax axis', () => {
+      const a = array([3, 1, 4, 2], [2, 2]);
+      const r = argmax(a, { axis: 1 });
+      expect(items(r)).toEqual([0, 0]);
+    });
+  });
+
+  describe('NaN-aware reductions', () => {
+    it('nansum skips NaN', () => {
+      const a = array([1, NaN, 3], [3]);
+      expect(nansum(a)).toBe(4);
+    });
+
+    it('nanmean skips NaN', () => {
+      const a = array([1, NaN, 3], [3]);
+      expect(nanmean(a)).toBe(2);
+    });
+
+    it('nanmin skips NaN', () => {
+      const a = array([NaN, 5, 2], [3]);
+      expect(nanmin(a)).toBe(2);
+    });
+
+    it('nanmax skips NaN', () => {
+      const a = array([NaN, 5, 2], [3]);
+      expect(nanmax(a)).toBe(5);
+    });
+
+    it('nansum axis', () => {
+      const a = array([1, NaN, 3, 4], [2, 2]);
+      const r = nansum(a, { axis: 1 });
+      expect(items(r)).toEqual([1, 7]);
+    });
+  });
+});
+
+// =========================================================================
+// _like creation helpers
+// =========================================================================
+
+describe('Creation helpers (_like)', () => {
+  it('zerosLike preserves shape and dtype', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3], 'int32');
+    const z = zerosLike(a);
+    expect(z.shape).toEqual([2, 3]);
+    expect(z.dtype).toBe('int32');
+    expect(items(z)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('zerosLike with dtype override', () => {
+    const a = array([1, 2, 3], [3], 'int32');
+    const z = zerosLike(a, 'float64');
+    expect(z.dtype).toBe('float64');
+    expect(z.shape).toEqual([3]);
+  });
+
+  it('onesLike', () => {
+    const a = array([1, 2, 3], [3]);
+    const o = onesLike(a);
+    expect(o.shape).toEqual([3]);
+    expect(items(o)).toEqual([1, 1, 1]);
+  });
+
+  it('emptyLike produces zero-filled array', () => {
+    const a = array([1, 2], [2]);
+    const e = emptyLike(a);
+    expect(e.shape).toEqual([2]);
+    expect(items(e)).toEqual([0, 0]);
+  });
+
+  it('fullLike', () => {
+    const a = array([1, 2, 3], [3], 'int32');
+    const f = fullLike(a, 42);
+    expect(f.shape).toEqual([3]);
+    expect(f.dtype).toBe('int32');
+    expect(items(f)).toEqual([42, 42, 42]);
+  });
+
+  it('zerosLike on 0-d array', () => {
+    const a = array([5], []);
+    const z = zerosLike(a);
+    expect(z.shape).toEqual([]);
+    expect(z.ndim).toBe(0);
+  });
+
+  it('onesLike with dtype override', () => {
+    const a = array([1, 2], [2], 'float32');
+    const o = onesLike(a, 'int32');
+    expect(o.dtype).toBe('int32');
+  });
+});
+
+// =========================================================================
+// tolist
+// =========================================================================
+
+describe('tolist', () => {
+  it('0-d returns number', () => {
+    const a = array([42], []);
+    expect(tolist(a)).toBe(42);
+  });
+
+  it('1-d returns flat array', () => {
+    const a = array([1, 2, 3], [3]);
+    expect(tolist(a)).toEqual([1, 2, 3]);
+  });
+
+  it('2-d returns nested array', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    expect(tolist(a)).toEqual([[1, 2, 3], [4, 5, 6]]);
+  });
+
+  it('3-d returns deeply nested', () => {
+    const a = array([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2]);
+    expect(tolist(a)).toEqual([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]);
+  });
+
+  it('empty array', () => {
+    const a = zeros([0]);
+    expect(tolist(a)).toEqual([]);
+  });
+
+  it('int32 values decoded to numbers', () => {
+    const a = array([10, 20, 30], [3], 'int32');
+    expect(tolist(a)).toEqual([10, 20, 30]);
+  });
+
+  it('transposed 2-d', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const t = a.T; // shape [3, 2]
+    const result = tolist(t);
+    expect(result).toEqual([[1, 4], [2, 5], [3, 6]]);
+  });
+});
+
+// =========================================================================
+// toString (NumPy-style repr)
+// =========================================================================
+
+describe('toString (NumPy-style)', () => {
+  it('0-d array', () => {
+    const a = array([42], []);
+    const s = a.toString();
+    expect(s).toContain('array(');
+    expect(s).toContain('42');
+  });
+
+  it('1-d array', () => {
+    const a = array([1, 2, 3], [3]);
+    const s = a.toString();
+    expect(s).toContain('array(');
+    expect(s).toContain('[');
+    expect(s).toContain('1');
+    expect(s).toContain('3');
+  });
+
+  it('2-d array', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const s = a.toString();
+    expect(s).toContain('array(');
+    expect(s).toContain('[[');
+  });
+
+  it('non-default dtype shown in repr', () => {
+    const a = array([1, 2], [2], 'int32');
+    const s = a.toString();
+    expect(s).toContain("dtype='int32'");
+  });
+
+  it('float64 default dtype not shown', () => {
+    const a = array([1, 2], [2]);
+    const s = a.toString();
+    expect(s).not.toContain('dtype');
+  });
+
+  it('empty array', () => {
+    const a = zeros([0]);
+    const s = a.toString();
+    expect(s).toContain('array(');
+    expect(s).toContain('[]');
+  });
+});
+
+// =========================================================================
+// where_
+// =========================================================================
+
+describe('where_', () => {
+  it('basic ternary selection', () => {
+    const cond = array([1, 0, 1, 0], [4], 'bool');
+    const x = array([10, 20, 30, 40], [4]);
+    const y = array([1, 2, 3, 4], [4]);
+    const r = where_(cond, x, y);
+    expect(items(r)).toEqual([10, 2, 30, 4]);
+  });
+
+  it('with broadcasting', () => {
+    const cond = array([1, 0, 1], [3], 'bool');
+    const x = array([10, 20, 30], [3]);
+    const y = array([0], [1]);
+    const r = where_(cond, x, y);
+    expect(items(r)).toEqual([10, 0, 30]);
+  });
+
+  it('2-d condition with broadcast x/y', () => {
+    const cond = array([1, 0, 0, 1], [2, 2], 'bool');
+    const x = array([99], [1]);
+    const y = array([0], [1]);
+    const r = where_(cond, x, y);
+    expect(r.shape).toEqual([2, 2]);
+    expect(items(r)).toEqual([99, 0, 0, 99]);
+  });
+
+  it('0-d condition', () => {
+    const cond = array([1], [], 'bool');
+    const x = array([42], []);
+    const y = array([0], []);
+    const r = where_(cond, x, y);
+    expect(r.ndim).toBe(0);
+    expect(items(r)).toEqual([42]);
+  });
+
+  it('dtype promotion', () => {
+    const cond = array([1, 0], [2], 'bool');
+    const x = array([1, 2], [2], 'int32');
+    const y = array([0.5, 1.5], [2]);
+    const r = where_(cond, x, y);
+    expect(r.dtype).toBe('float64');
+    expect(items(r)).toEqual([1, 1.5]);
+  });
+
+  it('combined with comparison ufunc', () => {
+    const a = array([1, 5, 3, 7, 2], [5]);
+    const threshold = array([3, 3, 3, 3, 3], [5]);
+    const cond = greater(a, threshold);
+    const z = zeros([5]);
+    const r = where_(cond, a, z);
+    expect(items(r)).toEqual([0, 5, 0, 7, 0]);
+  });
+});
+
+// =========================================================================
+// clip (method + free function)
+// =========================================================================
+
+describe('clip', () => {
+  it('method: both bounds', () => {
+    const a = array([1, 5, 10, -3, 7], [5]);
+    const r = a.clip(0, 8);
+    expect(items(r)).toEqual([1, 5, 8, 0, 7]);
+  });
+
+  it('method: min only', () => {
+    const a = array([-5, 0, 5], [3]);
+    const r = a.clip(0, null);
+    expect(items(r)).toEqual([0, 0, 5]);
+  });
+
+  it('method: max only', () => {
+    const a = array([-5, 0, 5], [3]);
+    const r = a.clip(null, 0);
+    expect(items(r)).toEqual([-5, 0, 0]);
+  });
+
+  it('free function clipArray', () => {
+    const a = array([1, 5, 10], [3]);
+    const r = clipArray(a, 2, 8);
+    expect(items(r)).toEqual([2, 5, 8]);
+  });
+
+  it('preserves dtype', () => {
+    const a = array([1, 100, 200], [3], 'int32');
+    const r = a.clip(0, 150);
+    expect(r.dtype).toBe('int32');
+    expect(items(r)).toEqual([1, 100, 150]);
+  });
+
+  it('0-d array', () => {
+    const a = array([5], []);
+    const r = a.clip(0, 3);
+    expect(r.ndim).toBe(0);
+    expect(items(r)).toEqual([3]);
+  });
+
+  it('NaN passes through', () => {
+    const a = array([NaN, 1, 5], [3]);
+    const r = a.clip(0, 3);
+    const vals = items(r);
+    expect(vals[0]).toBeNaN();
+    expect(vals[1]).toBe(1);
+    expect(vals[2]).toBe(3);
+  });
+
+  it('no bounds throws', () => {
+    const a = array([1], [1]);
+    expect(() => a.clip(null, null)).toThrow();
+  });
+});
+
+// =========================================================================
+// arrayNested + inferShapeAndFlatten
+// =========================================================================
+
+describe('arrayNested', () => {
+  it('1-d from flat array', () => {
+    const a = arrayNested([1, 2, 3]);
+    expect(a.shape).toEqual([3]);
+    expect(items(a)).toEqual([1, 2, 3]);
+  });
+
+  it('2-d from nested array', () => {
+    const a = arrayNested([[1, 2, 3], [4, 5, 6]]);
+    expect(a.shape).toEqual([2, 3]);
+    expect(items(a)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('3-d from deeply nested', () => {
+    const a = arrayNested([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]);
+    expect(a.shape).toEqual([2, 2, 2]);
+    expect(items(a)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('0-d from scalar', () => {
+    const a = arrayNested(42);
+    expect(a.shape).toEqual([]);
+    expect(a.ndim).toBe(0);
+    expect(a.item([])).toBe(42);
+  });
+
+  it('with dtype', () => {
+    const a = arrayNested([1, 2, 3], 'int32');
+    expect(a.dtype).toBe('int32');
+  });
+
+  it('empty array', () => {
+    const a = arrayNested([]);
+    expect(a.shape).toEqual([0]);
+    expect(a.size).toBe(0);
+  });
+});
+
+describe('inferShapeAndFlatten', () => {
+  it('scalar', () => {
+    const { flat, shape } = inferShapeAndFlatten(42);
+    expect(flat).toEqual([42]);
+    expect(shape).toEqual([]);
+  });
+
+  it('1-d', () => {
+    const { flat, shape } = inferShapeAndFlatten([1, 2, 3]);
+    expect(flat).toEqual([1, 2, 3]);
+    expect(shape).toEqual([3]);
+  });
+
+  it('2-d', () => {
+    const { flat, shape } = inferShapeAndFlatten([[1, 2], [3, 4]]);
+    expect(flat).toEqual([1, 2, 3, 4]);
+    expect(shape).toEqual([2, 2]);
+  });
+
+  it('ragged array throws', () => {
+    expect(() => inferShapeAndFlatten([[1, 2], [3]])).toThrow();
+  });
+
+  it('non-number leaf throws', () => {
+    expect(() => inferShapeAndFlatten([['a', 'b']])).toThrow();
+  });
+});
+
+// =========================================================================
+// Free function utilities: reshape, transpose, flatten
+// =========================================================================
+
+describe('Free function utilities', () => {
+  it('reshape returns correct shape', () => {
+    const a = arange(6);
+    const r = reshape(a, [2, 3]);
+    expect(r.shape).toEqual([2, 3]);
+    expect(items(r)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('transpose reverses axes', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const t = transpose(a);
+    expect(t.shape).toEqual([3, 2]);
+  });
+
+  it('flatten returns 1-D copy', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const f = flatten(a);
+    expect(f.shape).toEqual([6]);
+    expect(items(f)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+// =========================================================================
+// Edge cases & integration
+// =========================================================================
+
+describe('Integration / chaining', () => {
+  it('arrayNested → tolist round-trip', () => {
+    const data = [[1, 2, 3], [4, 5, 6]];
+    const a = arrayNested(data);
+    expect(tolist(a)).toEqual(data);
+  });
+
+  it('3-d arrayNested → tolist round-trip', () => {
+    const data = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+    const a = arrayNested(data);
+    expect(tolist(a)).toEqual(data);
+  });
+
+  it('where_ + zerosLike pattern', () => {
+    const a = arrayNested([1, 5, 3, 7, 2]);
+    const thresh = arrayNested([3, 3, 3, 3, 3]);
+    const cond = greater(a, thresh);
+    const r = where_(cond, a, zerosLike(a));
+    expect(items(r)).toEqual([0, 5, 0, 7, 0]);
+  });
+
+  it('sum with axis on reshaped array', () => {
+    const a = reshape(arange(12), [3, 4]);
+    const s = sum(a, { axis: 1 });
+    expect(s.shape).toEqual([3]);
+    expect(items(s)).toEqual([6, 22, 38]);
+  });
+
+  it('clip then sum', () => {
+    const a = arrayNested([1, 10, 20, -5, 3]);
+    const clipped = a.clip(0, 10);
+    expect(sum(clipped)).toBe(24); // 1 + 10 + 10 + 0 + 3
+  });
+
+  it('flatten then tolist', () => {
+    const a = arrayNested([[1, 2], [3, 4]]);
+    const f = flatten(a);
+    expect(tolist(f)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('transpose then tolist', () => {
+    const a = arrayNested([[1, 2, 3], [4, 5, 6]]);
+    const t = transpose(a);
+    expect(tolist(t)).toEqual([[1, 4], [2, 5], [3, 6]]);
+  });
+});
+
+// =========================================================================
+// Additional edge case coverage
+// =========================================================================
+
+describe('Reduction free functions — edge cases', () => {
+  it('sum on empty array returns 0', () => {
+    const a = zeros([0]);
+    expect(sum(a)).toBe(0);
+  });
+
+  it('prod on empty array returns 1', () => {
+    const a = zeros([0]);
+    expect(prod(a)).toBe(1);
+  });
+
+  it('sum on transposed array', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const t = a.T; // shape [3, 2]
+    expect(sum(t)).toBe(21);
+  });
+
+  it('mean on 0-d', () => {
+    const a = array([7], []);
+    expect(mean(a)).toBe(7);
+  });
+
+  it('min on 0-d', () => {
+    const a = array([42], []);
+    expect(min(a)).toBe(42);
+  });
+
+  it('max on 0-d', () => {
+    const a = array([42], []);
+    expect(max(a)).toBe(42);
+  });
+
+  it('argmin on 0-d returns 0', () => {
+    const a = array([99], []);
+    expect(argmin(a)).toBe(0);
+  });
+
+  it('argmax on 0-d returns 0', () => {
+    const a = array([99], []);
+    expect(argmax(a)).toBe(0);
+  });
+
+  it('nansum all-NaN returns 0', () => {
+    const a = array([NaN, NaN], [2]);
+    expect(nansum(a)).toBe(0);
+  });
+
+  it('nanmean all-NaN returns NaN', () => {
+    const a = array([NaN, NaN], [2]);
+    expect(nanmean(a)).toBeNaN();
+  });
+
+  it('sum axis with negative axis', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const r = sum(a, { axis: -1 }); // last axis
+    expect(r.shape).toEqual([2]);
+    expect(items(r)).toEqual([6, 15]);
+  });
+});
+
+describe('where_ — edge cases', () => {
+  it('where_ on transposed arrays', () => {
+    const cond = array([1, 0, 0, 1], [2, 2], 'bool');
+    const x = array([10, 20, 30, 40], [2, 2]);
+    const y = zeros([2, 2]);
+    // Use transposed x and y
+    const r = where_(cond, x.T, y.T);
+    // cond = [[1,0],[0,1]], x.T = [[10,30],[20,40]], y.T = [[0,0],[0,0]]
+    expect(items(r)).toEqual([10, 0, 0, 40]);
+  });
+
+  it('where_ empty arrays', () => {
+    const cond = array([], [0], 'bool');
+    const x = zeros([0]);
+    const y = zeros([0]);
+    const r = where_(cond, x, y);
+    expect(r.shape).toEqual([0]);
+    expect(r.size).toBe(0);
+  });
+
+  it('where_ NaN in x/y passes through', () => {
+    const cond = array([1, 0], [2], 'bool');
+    const x = array([NaN, 2], [2]);
+    const y = array([3, NaN], [2]);
+    const r = where_(cond, x, y);
+    const vals = items(r);
+    expect(vals[0]).toBeNaN();
+    expect(vals[1]).toBeNaN();
+  });
+});
+
+describe('clip — edge cases', () => {
+  it('clip on transposed 2D', () => {
+    const a = array([1, 10, 5, -3], [2, 2]);
+    const t = a.T; // [[1, 5], [10, -3]]
+    const r = t.clip(0, 8);
+    expect(r.shape).toEqual([2, 2]);
+    expect(items(r)).toEqual([1, 5, 8, 0]);
+  });
+
+  it('clipArray on sliced array', () => {
+    const a = arange(10);
+    const s = a.sliceAxis(0, 2, 7); // [2, 3, 4, 5, 6]
+    const r = clipArray(s, 3, 5);
+    expect(items(r)).toEqual([3, 3, 4, 5, 5]);
+  });
+
+  it('clip empty array', () => {
+    const a = zeros([0]);
+    const r = a.clip(0, 1);
+    expect(r.shape).toEqual([0]);
+    expect(r.size).toBe(0);
+  });
+});
+
+describe('tolist — edge cases', () => {
+  it('tolist on sliced array', () => {
+    const a = arange(6);
+    const s = a.sliceAxis(0, 1, 4); // [1, 2, 3]
+    expect(tolist(s)).toEqual([1, 2, 3]);
+  });
+
+  it('tolist on 2D sliced', () => {
+    const a = array([1, 2, 3, 4, 5, 6, 7, 8, 9], [3, 3]);
+    const s = a.sliceAxis(0, 0, 2); // first 2 rows
+    expect(tolist(s)).toEqual([[1, 2, 3], [4, 5, 6]]);
+  });
+
+  it('tolist on zero-size 2D', () => {
+    const a = zeros([0, 3]);
+    expect(tolist(a)).toEqual([]);
+  });
+});
+
+describe('arrayNested — edge cases', () => {
+  it('non-array non-number throws', () => {
+    expect(() => arrayNested('hello' as any)).toThrow();
+  });
+
+  it('deeply nested 4D', () => {
+    const data = [[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]];
+    const a = arrayNested(data);
+    expect(a.shape).toEqual([1, 2, 2, 2]);
+    expect(items(a)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('single-element nested', () => {
+    const a = arrayNested([[1]]);
+    expect(a.shape).toEqual([1, 1]);
+    expect(items(a)).toEqual([1]);
+  });
+});
+
+describe('toString — edge cases', () => {
+  it('float values show decimal', () => {
+    const a = array([1.5, 2.5], [2]);
+    const s = a.toString();
+    expect(s).toContain('1.5');
+    expect(s).toContain('2.5');
+  });
+
+  it('NaN and Infinity in toString', () => {
+    const a = array([NaN, Infinity, -Infinity], [3]);
+    const s = a.toString();
+    expect(s).toContain('nan');
+    expect(s).toContain('inf');
+    expect(s).toContain('-inf');
+  });
+
+  it('toString on transposed array', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const t = a.T;
+    const s = t.toString();
+    expect(s).toContain('array(');
+    // Transposed: [[1,3],[2,4]]
+    expect(s).toContain('1');
+    expect(s).toContain('3');
+  });
+});
+
+describe('Creation helpers — edge cases', () => {
+  it('fullLike with dtype override', () => {
+    const a = array([1, 2, 3], [3], 'int32');
+    const f = fullLike(a, 99, 'float64');
+    expect(f.dtype).toBe('float64');
+    expect(f.shape).toEqual([3]);
+  });
+
+  it('emptyLike with dtype override', () => {
+    const a = array([1, 2], [2], 'int32');
+    const e = emptyLike(a, 'float32');
+    expect(e.dtype).toBe('float32');
+    expect(e.shape).toEqual([2]);
+  });
+
+  it('zerosLike on transposed array', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const z = zerosLike(a.T);
+    expect(z.shape).toEqual([3, 2]);
+    expect(z.dtype).toBe('float64');
+    expect(items(z)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+// =========================================================================
+// Phase 5 audit — additional coverage
+// =========================================================================
+
+describe('Reduction free functions — negative axis for all ops', () => {
+  it('mean axis -1', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const r = mean(a, { axis: -1 });
+    expect(r.shape).toEqual([2]);
+    expect(items(r)).toEqual([2, 5]);
+  });
+
+  it('min axis -1', () => {
+    const a = array([3, 1, 4, 2, 7, 5], [2, 3]);
+    const r = min(a, { axis: -1 });
+    expect(items(r)).toEqual([1, 2]);
+  });
+
+  it('max axis -1', () => {
+    const a = array([3, 1, 4, 2, 7, 5], [2, 3]);
+    const r = max(a, { axis: -1 });
+    expect(items(r)).toEqual([4, 7]);
+  });
+
+  it('prod axis -1', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const r = prod(a, { axis: -1 });
+    expect(items(r)).toEqual([2, 12]);
+  });
+
+  it('argmin axis -1', () => {
+    const a = array([3, 1, 4, 2], [2, 2]);
+    const r = argmin(a, { axis: -1 });
+    // row 0: [3,1] → min at index 1; row 1: [4,2] → min at index 1
+    expect(items(r)).toEqual([1, 1]);
+  });
+
+  it('argmax axis -1', () => {
+    const a = array([3, 1, 4, 2], [2, 2]);
+    const r = argmax(a, { axis: -1 });
+    expect(items(r)).toEqual([0, 0]);
+  });
+});
+
+describe('NaN-aware reductions — axis + keepdims', () => {
+  it('nansum axis with keepdims', () => {
+    const a = array([1, NaN, 3, 4, NaN, 6], [2, 3]);
+    const r = nansum(a, { axis: 1, keepdims: true });
+    expect(r.shape).toEqual([2, 1]);
+    expect(items(r)).toEqual([4, 10]);
+  });
+
+  it('nanmean axis', () => {
+    const a = array([1, NaN, 3, 4, NaN, 6], [2, 3]);
+    const r = nanmean(a, { axis: 1 });
+    expect(r.shape).toEqual([2]);
+    expect(items(r)).toEqual([2, 5]);
+  });
+
+  it('nanmin axis', () => {
+    const a = array([NaN, 5, 2, 3, NaN, 1], [2, 3]);
+    const r = nanmin(a, { axis: 1 });
+    expect(items(r)).toEqual([2, 1]);
+  });
+
+  it('nanmax axis', () => {
+    const a = array([NaN, 5, 2, 3, NaN, 8], [2, 3]);
+    const r = nanmax(a, { axis: 1 });
+    expect(items(r)).toEqual([5, 8]);
+  });
+
+  it('nansum negative axis', () => {
+    const a = array([1, NaN, 3, 4], [2, 2]);
+    const r = nansum(a, { axis: -1 });
+    expect(items(r)).toEqual([1, 7]);
+  });
+});
+
+describe('Creation helpers — value verification', () => {
+  it('onesLike values are all 1', () => {
+    const a = array([5, 6, 7], [3]);
+    const o = onesLike(a);
+    expect(items(o)).toEqual([1, 1, 1]);
+  });
+
+  it('fullLike with dtype override verifies values', () => {
+    const a = array([1, 2, 3], [3], 'int32');
+    const f = fullLike(a, 99, 'float64');
+    expect(items(f)).toEqual([99, 99, 99]);
+  });
+
+  it('emptyLike values are all 0', () => {
+    const a = array([1, 2, 3], [3], 'float32');
+    const e = emptyLike(a);
+    expect(items(e)).toEqual([0, 0, 0]);
+  });
+
+  it('onesLike on 0-d', () => {
+    const a = array([5], []);
+    const o = onesLike(a);
+    expect(o.shape).toEqual([]);
+    expect(o.item([])).toBe(1);
+  });
+
+  it('fullLike on 0-d', () => {
+    const a = array([5], []);
+    const f = fullLike(a, 42);
+    expect(f.shape).toEqual([]);
+    expect(f.item([])).toBe(42);
+  });
+});
+
+describe('tolist — additional edge cases', () => {
+  it('tolist on zero-inner-dim 2D ([2,0])', () => {
+    const a = zeros([2, 0]);
+    expect(tolist(a)).toEqual([[], []]);
+  });
+
+  it('tolist on float32 array', () => {
+    const a = array([1, 2, 3], [3], 'float32');
+    const result = tolist(a);
+    expect(result).toEqual([1, 2, 3]);
+  });
+
+  it('tolist on single-element array', () => {
+    const a = array([99], [1]);
+    expect(tolist(a)).toEqual([99]);
+  });
+
+  it('tolist on reshaped array', () => {
+    const a = reshape(arange(6), [2, 3]);
+    expect(tolist(a)).toEqual([[0, 1, 2], [3, 4, 5]]);
+  });
+});
+
+describe('toString — bool dtype (True/False)', () => {
+  it('1-d bool array shows True/False', () => {
+    const a = array([1, 0, 1], [3], 'bool');
+    const s = a.toString();
+    expect(s).toContain('True');
+    expect(s).toContain('False');
+    expect(s).toContain("dtype='bool'");
+  });
+
+  it('2-d bool array shows True/False', () => {
+    const a = array([1, 0, 0, 1], [2, 2], 'bool');
+    const s = a.toString();
+    expect(s).toContain('True');
+    expect(s).toContain('False');
+  });
+
+  it('0-d bool shows True', () => {
+    const a = array([1], [], 'bool');
+    const s = a.toString();
+    expect(s).toContain('True');
+  });
+
+  it('0-d bool shows False', () => {
+    const a = array([0], [], 'bool');
+    const s = a.toString();
+    expect(s).toContain('False');
+  });
+});
+
+describe('clipArray — null bounds', () => {
+  it('clipArray with min only', () => {
+    const a = array([-5, 0, 5], [3]);
+    const r = clipArray(a, 0, null);
+    expect(items(r)).toEqual([0, 0, 5]);
+  });
+
+  it('clipArray with max only', () => {
+    const a = array([-5, 0, 5], [3]);
+    const r = clipArray(a, null, 0);
+    expect(items(r)).toEqual([-5, 0, 0]);
+  });
+
+  it('clipArray no bounds throws', () => {
+    const a = array([1], [1]);
+    expect(() => clipArray(a, null, null)).toThrow();
+  });
+});
+
+describe('Free function utilities — edge cases', () => {
+  it('transpose on 1-D is no-op', () => {
+    const a = arange(5);
+    const t = transpose(a);
+    expect(t.shape).toEqual([5]);
+  });
+
+  it('transpose on 0-D', () => {
+    const a = array([42], []);
+    const t = transpose(a);
+    expect(t.shape).toEqual([]);
+    expect(t.item([])).toBe(42);
+  });
+
+  it('flatten on 0-D', () => {
+    const a = array([42], []);
+    const f = flatten(a);
+    expect(f.shape).toEqual([1]);
+    expect(items(f)).toEqual([42]);
+  });
+
+  it('reshape with -1', () => {
+    const a = arange(6);
+    const r = reshape(a, [2, -1]);
+    expect(r.shape).toEqual([2, 3]);
+  });
+
+  it('flatten on transposed array', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const f = flatten(a.T);
+    expect(f.shape).toEqual([6]);
+    expect(items(f)).toEqual([1, 4, 2, 5, 3, 6]);
+  });
+});
+
+describe('inferShapeAndFlatten — additional edge cases', () => {
+  it('empty nested [[]] gives shape [1, 0]', () => {
+    const { flat, shape } = inferShapeAndFlatten([[]]);
+    expect(flat).toEqual([]);
+    expect(shape).toEqual([1, 0]);
+  });
+
+  it('deeply empty [[[]]] gives shape [1, 1, 0]', () => {
+    const { flat, shape } = inferShapeAndFlatten([[[]]]);
+    expect(flat).toEqual([]);
+    expect(shape).toEqual([1, 1, 0]);
+  });
+
+  it('single number nested [[42]] gives shape [1, 1]', () => {
+    const { flat, shape } = inferShapeAndFlatten([[42]]);
+    expect(flat).toEqual([42]);
+    expect(shape).toEqual([1, 1]);
+  });
+});
+
+describe('arrayNested — additional edge cases', () => {
+  it('nested empty [[]] gives shape [1, 0]', () => {
+    const a = arrayNested([[]]);
+    expect(a.shape).toEqual([1, 0]);
+    expect(a.size).toBe(0);
+  });
+
+  it('single number gives 0-d', () => {
+    const a = arrayNested(0);
+    expect(a.shape).toEqual([]);
+    expect(a.ndim).toBe(0);
+    expect(a.item([])).toBe(0);
+  });
+
+  it('negative values', () => {
+    const a = arrayNested([-1, -2, -3]);
+    expect(items(a)).toEqual([-1, -2, -3]);
+  });
+
+  it('float values', () => {
+    const a = arrayNested([1.5, 2.5, 3.5]);
+    expect(items(a)).toEqual([1.5, 2.5, 3.5]);
+  });
+});
+
+describe('Integration — Phase 5 patterns', () => {
+  it('arrayNested → clip → tolist', () => {
+    const a = arrayNested([[-3, 0, 5], [10, -1, 3]]);
+    const clipped = a.clip(0, 5);
+    expect(tolist(clipped)).toEqual([[0, 0, 5], [5, 0, 3]]);
+  });
+
+  it('arrayNested → sum axis → tolist', () => {
+    const a = arrayNested([[1, 2], [3, 4], [5, 6]]);
+    const s = sum(a, { axis: 0 });
+    expect(tolist(s)).toEqual([9, 12]);
+  });
+
+  it('where_ + onesLike pattern', () => {
+    const a = arrayNested([1, 5, 3, 7, 2]);
+    const thresh = arrayNested([3, 3, 3, 3, 3]);
+    const cond = greater(a, thresh);
+    const r = where_(cond, a, onesLike(a));
+    expect(items(r)).toEqual([1, 5, 1, 7, 1]);
+  });
+
+  it('reshape → mean axis → item', () => {
+    const a = reshape(arange(12), [3, 4]);
+    const m = mean(a, { axis: 1 });
+    expect(m.shape).toEqual([3]);
+    expect(m.item([0])).toBe(1.5);
+    expect(m.item([1])).toBe(5.5);
+    expect(m.item([2])).toBe(9.5);
+  });
+
+  it('nanmean on mixed NaN → tolist', () => {
+    const a = arrayNested([1, NaN, 3, NaN]);
+    expect(nanmean(a)).toBe(2);
+    expect(nansum(a)).toBe(4);
+  });
+
+  it('tolist free function matches arrayNested round-trip for 3D', () => {
+    const data = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+    const a = arrayNested(data);
+    const result = tolist(a);
+    expect(result).toEqual(data);
+  });
+});
