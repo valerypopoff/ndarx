@@ -75,13 +75,9 @@ fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
         DType::Float16 => {
             half::f16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])).to_f64()
         }
-        DType::Float32 => {
-            f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64
-        }
+        DType::Float32 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
         DType::Float64 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
-        DType::Complex64 => {
-            f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64
-        }
+        DType::Complex64 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
         DType::Complex128 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
     }
 }
@@ -170,11 +166,12 @@ fn apply_binary_op(op: BinaryOp, a: f64, b: f64) -> f64 {
 pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let promoted = promote(a.dtype(), b.dtype());
     // True division always produces float output (matching NumPy's np.divide).
-    let result_dtype = if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
-        DType::Float64
-    } else {
-        promoted
-    };
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
 
     // Broadcast shapes
     let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
@@ -243,11 +240,12 @@ pub fn binary_ufunc_scalar(
     use crate::dtype::promote_scalar_number;
     let promoted = promote_scalar_number(a.dtype(), scalar_is_integer_like);
     // True division always produces float output (matching NumPy's np.divide).
-    let result_dtype = if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
-        DType::Float64
-    } else {
-        promoted
-    };
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
     let shape = a.shape();
     let size = a.size();
     let itemsize = result_dtype.itemsize();
@@ -261,14 +259,22 @@ pub fn binary_ufunc_scalar(
     if shape.is_empty() {
         // 0-d
         let va = read_element(a_buf, a_offset, a_dtype);
-        encode_element(apply_binary_op(op, va, scalar), result_dtype, &mut out_buffer);
+        encode_element(
+            apply_binary_op(op, va, scalar),
+            result_dtype,
+            &mut out_buffer,
+        );
     } else {
         let ndim = shape.len();
         let mut indices = vec![0usize; ndim];
         for _ in 0..size {
             let off = strided_offset(&indices, a_strides, a_offset);
             let va = read_element(a_buf, off, a_dtype);
-            encode_element(apply_binary_op(op, va, scalar), result_dtype, &mut out_buffer);
+            encode_element(
+                apply_binary_op(op, va, scalar),
+                result_dtype,
+                &mut out_buffer,
+            );
             increment_indices(&mut indices, shape);
         }
     }
@@ -302,11 +308,12 @@ pub fn binary_ufunc_scalar_left(
     use crate::dtype::promote_scalar_number;
     let promoted = promote_scalar_number(b.dtype(), scalar_is_integer_like);
     // True division always produces float output (matching NumPy's np.divide).
-    let result_dtype = if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
-        DType::Float64
-    } else {
-        promoted
-    };
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
     let shape = b.shape();
     let size = b.size();
     let itemsize = result_dtype.itemsize();
@@ -319,14 +326,22 @@ pub fn binary_ufunc_scalar_left(
 
     if shape.is_empty() {
         let vb = read_element(b_buf, b_offset, b_dtype);
-        encode_element(apply_binary_op(op, scalar, vb), result_dtype, &mut out_buffer);
+        encode_element(
+            apply_binary_op(op, scalar, vb),
+            result_dtype,
+            &mut out_buffer,
+        );
     } else {
         let ndim = shape.len();
         let mut indices = vec![0usize; ndim];
         for _ in 0..size {
             let off = strided_offset(&indices, b_strides, b_offset);
             let vb = read_element(b_buf, off, b_dtype);
-            encode_element(apply_binary_op(op, scalar, vb), result_dtype, &mut out_buffer);
+            encode_element(
+                apply_binary_op(op, scalar, vb),
+                result_dtype,
+                &mut out_buffer,
+            );
             increment_indices(&mut indices, shape);
         }
     }
@@ -621,10 +636,8 @@ mod tests {
 
     #[test]
     fn test_binary_dtype_promotion() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
-        let b =
-            NdArray::from_f64_vec(&[0.5, 1.5, 2.5], &[3], DType::Float64).unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let b = NdArray::from_f64_vec(&[0.5, 1.5, 2.5], &[3], DType::Float64).unwrap();
         let c = binary_ufunc(BinaryOp::Add, &a, &b).unwrap();
         assert_eq!(c.dtype(), DType::Float64);
     }
@@ -688,9 +701,8 @@ mod tests {
 
     #[test]
     fn test_compare_broadcast() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
         let b = arr_1d(&[2.0, 2.0, 2.0]);
         let c = compare_ufunc(CompareOp::Greater, &a, &b).unwrap();
         assert_eq!(c.shape(), &[2, 3]);
@@ -758,8 +770,12 @@ mod tests {
         let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
             .unwrap();
         let t = a.transpose();
-        let ones = NdArray::from_f64_vec(&[10.0, 20.0, 30.0, 40.0, 50.0, 60.0], &[3, 2], DType::Float64)
-            .unwrap();
+        let ones = NdArray::from_f64_vec(
+            &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+            &[3, 2],
+            DType::Float64,
+        )
+        .unwrap();
         let c = binary_ufunc(BinaryOp::Add, &t, &ones).unwrap();
         assert_eq!(c.shape(), &[3, 2]);
         let items = arr_items(&c);
@@ -836,7 +852,7 @@ mod tests {
         assert_eq!(c.dtype(), DType::Int8);
         let items = arr_items(&c);
         assert_eq!(items[0], -1.0); // -True = -1
-        assert_eq!(items[1], 0.0);  // -False = 0
+        assert_eq!(items[1], 0.0); // -False = 0
     }
 
     #[test]

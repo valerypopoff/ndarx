@@ -37,6 +37,13 @@ impl Slice {
     /// Note: `start` and `stop` are returned as `isize` because `stop` can be -1
     /// for negative-step slices (meaning "past the beginning").
     pub fn resolve(self, dim_size: usize) -> (isize, isize, isize, usize) {
+        // Empty dimensions always produce an empty slice.
+        // Keep start at 0 to avoid producing negative byte offsets in view creation
+        // for cases like `[::-1]` on an axis of length 0.
+        if dim_size == 0 {
+            return (0, if self.step > 0 { 0 } else { -1 }, self.step, 0);
+        }
+
         let n = dim_size as isize;
         let step = self.step;
 
@@ -44,7 +51,13 @@ impl Slice {
         let mut start = match self.start {
             Some(s) => {
                 if s < 0 {
-                    (s + n).max(0)
+                    if step > 0 {
+                        (s + n).max(0)
+                    } else {
+                        // For negative-step slices, very negative starts clamp to -1
+                        // (e.g. slice(-10, None, -1).indices(5) -> (-1, -1, -1)).
+                        (s + n).max(-1)
+                    }
                 } else {
                     s.min(n)
                 }
@@ -102,6 +115,13 @@ impl Slice {
     }
 }
 
+/// A full slice (`:`) — selects all elements along a dimension.
+pub const FULL_SLICE: Slice = Slice {
+    start: None,
+    stop: None,
+    step: 1,
+};
+
 /// An index specification for one dimension.
 #[derive(Debug, Clone)]
 pub enum IndexSpec {
@@ -113,8 +133,92 @@ pub enum IndexSpec {
     Ellipsis,
     /// NewAxis — inserts a length-1 dimension.
     NewAxis,
-    // TODO (Phase 3, step 5): BooleanMask
-    // TODO (Phase 3, step 6): IntegerArray
+}
+
+/// Expand ellipsis in index specs and validate against array ndim.
+///
+/// After expansion:
+/// - No Ellipsis entries remain
+/// - The number of Slice + Index entries equals `ndim`
+/// - NewAxis entries are preserved in position
+///
+/// If no ellipsis is present and fewer than `ndim` axes are indexed,
+/// trailing full slices are appended (matching NumPy behavior).
+pub fn expand_index_specs(specs: &[IndexSpec], ndim: usize) -> NdarxResult<Vec<IndexSpec>> {
+    let mut n_consumed = 0usize;
+    let mut ellipsis_count = 0usize;
+
+    for spec in specs {
+        match spec {
+            IndexSpec::Index(_) | IndexSpec::Slice(_) => n_consumed += 1,
+            IndexSpec::NewAxis => {}
+            IndexSpec::Ellipsis => ellipsis_count += 1,
+        }
+    }
+
+    if ellipsis_count > 1 {
+        return Err(NdarxError::ValueError(
+            "an index can only have a single ellipsis ('...')".to_string(),
+        ));
+    }
+
+    if n_consumed > ndim {
+        return Err(NdarxError::ValueError(format!(
+            "too many indices for array: array is {ndim}-dimensional, but {n_consumed} were indexed"
+        )));
+    }
+
+    let n_fill = ndim - n_consumed;
+
+    let mut expanded = Vec::with_capacity(specs.len() + n_fill);
+    let mut did_expand = false;
+
+    for spec in specs {
+        match spec {
+            IndexSpec::Ellipsis => {
+                did_expand = true;
+                for _ in 0..n_fill {
+                    expanded.push(IndexSpec::Slice(FULL_SLICE));
+                }
+            }
+            other => expanded.push(other.clone()),
+        }
+    }
+
+    // If no ellipsis was present, append trailing full slices
+    if !did_expand {
+        for _ in 0..n_fill {
+            expanded.push(IndexSpec::Slice(FULL_SLICE));
+        }
+    }
+
+    Ok(expanded)
+}
+
+/// Parse a multi-dimensional index string like "1:3, :, 0" into a Vec<IndexSpec>.
+///
+/// Supports: integer indices, slices, ellipsis ("..."), newaxis ("newaxis"/"None").
+pub fn parse_index_str(s: &str) -> NdarxResult<Vec<IndexSpec>> {
+    let parts: Vec<&str> = s.split(',').map(|p| p.trim()).collect();
+    let mut specs = Vec::with_capacity(parts.len());
+
+    for part in parts {
+        if part == "..." || part == "Ellipsis" {
+            specs.push(IndexSpec::Ellipsis);
+        } else if part == "newaxis" || part == "None" {
+            specs.push(IndexSpec::NewAxis);
+        } else if part.contains(':') {
+            specs.push(IndexSpec::Slice(parse_slice_str(part)?));
+        } else {
+            let trimmed = part.trim();
+            let idx = trimmed
+                .parse::<isize>()
+                .map_err(|_| NdarxError::ValueError(format!("invalid index: '{trimmed}'")))?;
+            specs.push(IndexSpec::Index(idx));
+        }
+    }
+
+    Ok(specs)
 }
 
 /// Normalize a single integer index, supporting negative indices.
@@ -300,10 +404,33 @@ mod tests {
     }
 
     #[test]
+    fn test_slice_resolve_negative_step_start_beyond_dim() {
+        // "-10::-1" on dim_size=5 -> empty; Python slice.indices gives (-1, -1, -1).
+        let s = Slice::new(Some(-10), None, -1).unwrap();
+        let (start, stop, step, len) = s.resolve(5);
+        assert_eq!((start, stop, step, len), (-1, -1, -1, 0));
+    }
+
+    #[test]
+    fn test_slice_resolve_negative_step_start_beyond_dim_with_stop() {
+        // "-10:0:-1" on dim_size=5 -> empty
+        let s = Slice::new(Some(-10), Some(0), -1).unwrap();
+        let (start, stop, step, len) = s.resolve(5);
+        assert_eq!((start, stop, step, len), (-1, 0, -1, 0));
+    }
+
+    #[test]
     fn test_slice_resolve_dim_size_zero() {
         let s = Slice::new(None, None, 1).unwrap(); // OK in test
-        let (_start, _stop, _step, len) = s.resolve(0);
-        assert_eq!(len, 0);
+        let (start, stop, step, len) = s.resolve(0);
+        assert_eq!((start, stop, step, len), (0, 0, 1, 0));
+    }
+
+    #[test]
+    fn test_slice_resolve_dim_size_zero_negative_step() {
+        let s = Slice::new(None, None, -1).unwrap(); // OK in test
+        let (start, stop, step, len) = s.resolve(0);
+        assert_eq!((start, stop, step, len), (0, -1, -1, 0));
     }
 
     #[test]
@@ -336,5 +463,139 @@ mod tests {
         assert_eq!(normalize_index(0, 1).ok(), Some(0));
         assert_eq!(normalize_index(-1, 1).ok(), Some(0));
         assert!(normalize_index(1, 1).is_err());
+    }
+
+    // -- expand_index_specs tests --
+
+    #[test]
+    fn test_expand_no_ellipsis_fills_trailing() {
+        // 3-d array, specs = [Index(0)] → expanded should have 3 specs
+        let specs = vec![IndexSpec::Index(0)];
+        let expanded = expand_index_specs(&specs, 3).unwrap();
+        assert_eq!(expanded.len(), 3);
+        assert!(matches!(expanded[0], IndexSpec::Index(0)));
+        assert!(matches!(expanded[1], IndexSpec::Slice(_)));
+        assert!(matches!(expanded[2], IndexSpec::Slice(_)));
+    }
+
+    #[test]
+    fn test_expand_ellipsis_at_start() {
+        // 3-d, specs = [Ellipsis, Index(0)] → [Slice, Slice, Index(0)]
+        // Ellipsis expands to 2 Slices (3 - 1 = 2 dims to fill), then Index(0)
+        let specs = vec![IndexSpec::Ellipsis, IndexSpec::Index(0)];
+        let expanded = expand_index_specs(&specs, 3).unwrap();
+        assert_eq!(expanded.len(), 3);
+        assert!(matches!(expanded[0], IndexSpec::Slice(_)));
+        assert!(matches!(expanded[1], IndexSpec::Slice(_)));
+        assert!(matches!(expanded[2], IndexSpec::Index(0)));
+    }
+
+    #[test]
+    fn test_expand_ellipsis_in_middle() {
+        // 4-d, specs = [Index(0), Ellipsis, Index(1)]
+        let specs = vec![
+            IndexSpec::Index(0),
+            IndexSpec::Ellipsis,
+            IndexSpec::Index(1),
+        ];
+        let expanded = expand_index_specs(&specs, 4).unwrap();
+        // 2 Index specs → 4-2=2 fill slices
+        assert_eq!(expanded.len(), 4); // Index + Slice + Slice + Index
+        assert!(matches!(expanded[0], IndexSpec::Index(0)));
+        assert!(matches!(expanded[1], IndexSpec::Slice(_)));
+        assert!(matches!(expanded[2], IndexSpec::Slice(_)));
+        assert!(matches!(expanded[3], IndexSpec::Index(1)));
+    }
+
+    #[test]
+    fn test_expand_double_ellipsis_error() {
+        let specs = vec![IndexSpec::Ellipsis, IndexSpec::Ellipsis];
+        assert!(expand_index_specs(&specs, 2).is_err());
+    }
+
+    #[test]
+    fn test_expand_too_many_indices_error() {
+        let specs = vec![
+            IndexSpec::Index(0),
+            IndexSpec::Index(1),
+            IndexSpec::Index(2),
+        ];
+        assert!(expand_index_specs(&specs, 2).is_err());
+    }
+
+    #[test]
+    fn test_expand_newaxis_not_counted() {
+        // NewAxis doesn't consume a dimension
+        let specs = vec![IndexSpec::NewAxis, IndexSpec::Index(0)];
+        let expanded = expand_index_specs(&specs, 2).unwrap();
+        // NewAxis + Index + 1 trailing full slice
+        assert_eq!(expanded.len(), 3);
+        assert!(matches!(expanded[0], IndexSpec::NewAxis));
+        assert!(matches!(expanded[1], IndexSpec::Index(0)));
+        assert!(matches!(expanded[2], IndexSpec::Slice(_)));
+    }
+
+    #[test]
+    fn test_expand_0d() {
+        // 0-d array: no indices needed
+        let specs: Vec<IndexSpec> = vec![];
+        let expanded = expand_index_specs(&specs, 0).unwrap();
+        assert_eq!(expanded.len(), 0);
+    }
+
+    #[test]
+    fn test_expand_ellipsis_0d() {
+        // 0-d with ellipsis: expands to nothing
+        let specs = vec![IndexSpec::Ellipsis];
+        let expanded = expand_index_specs(&specs, 0).unwrap();
+        assert_eq!(expanded.len(), 0);
+    }
+
+    // -- parse_index_str tests --
+
+    #[test]
+    fn test_parse_index_str_basic() {
+        let specs = parse_index_str("0, 1:3").unwrap();
+        assert_eq!(specs.len(), 2);
+        assert!(matches!(specs[0], IndexSpec::Index(0)));
+        match &specs[1] {
+            IndexSpec::Slice(s) => {
+                assert_eq!(s.start, Some(1));
+                assert_eq!(s.stop, Some(3));
+                assert_eq!(s.step, 1);
+            }
+            _ => panic!("expected Slice"),
+        }
+    }
+
+    #[test]
+    fn test_parse_index_str_ellipsis() {
+        let specs = parse_index_str("..., 0").unwrap();
+        assert_eq!(specs.len(), 2);
+        assert!(matches!(specs[0], IndexSpec::Ellipsis));
+        assert!(matches!(specs[1], IndexSpec::Index(0)));
+    }
+
+    #[test]
+    fn test_parse_index_str_newaxis() {
+        let specs = parse_index_str("newaxis, :").unwrap();
+        assert_eq!(specs.len(), 2);
+        assert!(matches!(specs[0], IndexSpec::NewAxis));
+        assert!(matches!(specs[1], IndexSpec::Slice(_)));
+    }
+
+    #[test]
+    fn test_parse_index_str_negative() {
+        let specs = parse_index_str("-1, ::-1").unwrap();
+        assert_eq!(specs.len(), 2);
+        assert!(matches!(specs[0], IndexSpec::Index(-1)));
+        match &specs[1] {
+            IndexSpec::Slice(s) => {
+                assert_eq!(s.start, None);
+                assert_eq!(s.stop, None);
+                assert_eq!(s.step, -1);
+            }
+            _ => panic!("expected Slice"),
+        }
     }
 }

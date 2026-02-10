@@ -131,6 +131,13 @@ describe('Axis reductions', () => {
       expect(r.shape).toEqual([2, 3]);
       expect(items(r)).toEqual([5, 7, 9, 17, 19, 21]);
     });
+
+    it('should support negative axis', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const r = a.sumAxis(-1);
+      expect(r.shape).toEqual([2]);
+      expect(items(r)).toEqual([6, 15]);
+    });
   });
 
   describe('meanAxis', () => {
@@ -202,6 +209,11 @@ describe('Axis reductions', () => {
     it('should error on axis out of bounds', () => {
       const a = array([1, 2, 3], [3]);
       expect(() => a.sumAxis(1)).toThrow();
+    });
+
+    it('should error on negative axis out of bounds', () => {
+      const a = array([1, 2, 3], [3]);
+      expect(() => a.sumAxis(-2)).toThrow();
     });
   });
 });

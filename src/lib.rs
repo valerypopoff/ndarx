@@ -5,14 +5,13 @@
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
-use ndarx_core::{DType, NdArray as CoreNdArray};
 use ndarx_core::flags::compute_contiguity;
-use ndarx_core::reduce::{ReduceOp, ReduceOptions, reduce, reduce_to_scalar};
+use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
+use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
 use ndarx_core::ufunc::{
-    BinaryOp, UnaryOp, CompareOp,
-    binary_ufunc, binary_ufunc_scalar,
-    unary_ufunc, compare_ufunc,
+    binary_ufunc, binary_ufunc_scalar, compare_ufunc, unary_ufunc, BinaryOp, CompareOp, UnaryOp,
 };
+use ndarx_core::{DType, NdArray as CoreNdArray};
 
 // ---------------------------------------------------------------------------
 // NdArray — napi-rs wrapper around the core Rust NdArray
@@ -216,6 +215,120 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    /// Multi-dimensional basic indexing from a string like "1:3, :, 0".
+    ///
+    /// Supports: integer indices, slices (start:stop:step), ellipsis ("..."),
+    /// newaxis ("newaxis"/"None").
+    /// Returns a view — no data is copied.
+    #[napi(js_name = "getItem")]
+    pub fn get_item(&self, index_str: String) -> Result<NdArray> {
+        self.inner
+            .get_item_str(&index_str)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Multi-dimensional basic indexing from structured specs.
+    ///
+    /// Accepts an array of spec objects:
+    /// - { type: "index", value: number }
+    /// - { type: "slice", start?: number, stop?: number, step?: number }
+    /// - { type: "ellipsis" }
+    /// - { type: "newaxis" }
+    #[napi(js_name = "getItemSpecs")]
+    pub fn get_item_specs(&self, env: Env, specs: Vec<Object>) -> Result<NdArray> {
+        let _ = env;
+        let parsed = parse_js_spec_objects(&specs)?;
+        self.inner
+            .get_item(&parsed)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Boolean mask indexing — select elements where mask is True.
+    ///
+    /// Returns a 1-D copy of the selected elements.
+    /// The mask must be Bool dtype and its shape must match the array's shape.
+    #[napi(js_name = "booleanMask")]
+    pub fn boolean_mask(&self, mask: &NdArray) -> Result<NdArray> {
+        self.inner
+            .boolean_mask(&mask.inner)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Take elements along an axis using an array of integer indices (fancy indexing).
+    ///
+    /// Returns a new owned array.
+    #[napi]
+    pub fn take(&self, indices: Vec<f64>, axis: f64) -> Result<NdArray> {
+        let idx: Vec<isize> = indices
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| parse_js_integer(v, &format!("indices[{i}]")))
+            .collect::<Result<Vec<_>>>()?;
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let normalized_axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        self.inner
+            .take(&idx, normalized_axis)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Set a single element by multi-dimensional index.
+    #[napi(js_name = "setItemScalar")]
+    pub fn set_item_scalar(&mut self, indices: Vec<f64>, value: f64) -> Result<()> {
+        if indices.len() != self.inner.ndim() {
+            return Err(Error::from_reason(format!(
+                "index has {} dimensions, array has {}",
+                indices.len(),
+                self.inner.ndim(),
+            )));
+        }
+        let mut idx = Vec::with_capacity(indices.len());
+        for (axis, &raw) in indices.iter().enumerate() {
+            let parsed = parse_js_integer(raw, &format!("indices[{axis}]"))?;
+            let norm = normalize_index(parsed, self.inner.shape()[axis]).map_err(|_| {
+                Error::from_reason(format!(
+                    "index {parsed} is out of bounds for axis {axis} with size {}",
+                    self.inner.shape()[axis]
+                ))
+            })?;
+            idx.push(norm);
+        }
+        self.inner
+            .set_item_scalar(&idx, value)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Assign a scalar value to a slice region (string-based indexing).
+    #[napi(js_name = "setSliceScalar")]
+    pub fn set_slice_scalar(&mut self, index_str: String, value: f64) -> Result<()> {
+        let specs = ndarx_core::indexing::parse_index_str(&index_str)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        self.inner
+            .set_item_from_scalar(&specs, value)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Assign values from a source array to a slice region (string-based indexing).
+    #[napi(js_name = "setSliceArray")]
+    pub fn set_slice_array(&mut self, index_str: String, source: &NdArray) -> Result<()> {
+        let specs = ndarx_core::indexing::parse_index_str(&index_str)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        self.inner
+            .set_item_from_array(&specs, &source.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Set elements selected by a boolean mask to a scalar value.
+    #[napi(js_name = "setBooleanMaskScalar")]
+    pub fn set_boolean_mask_scalar(&mut self, mask: &NdArray, value: f64) -> Result<()> {
+        self.inner
+            .set_boolean_mask_scalar(&mask.inner, value)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Flatten the array into a 1-D C-contiguous copy.
     #[napi]
     pub fn flatten(&self) -> NdArray {
@@ -237,15 +350,16 @@ impl NdArray {
     /// Sum of array elements. Full reduction returns f64.
     #[napi(js_name = "sumAll")]
     pub fn sum_all(&self) -> Result<f64> {
-        reduce_to_scalar(ReduceOp::Sum, &self.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        reduce_to_scalar(ReduceOp::Sum, &self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Sum along an axis, returning a new array.
     #[napi(js_name = "sumAxis")]
-    pub fn sum_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn sum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -257,15 +371,16 @@ impl NdArray {
     /// Mean of array elements. Full reduction returns f64.
     #[napi(js_name = "meanAll")]
     pub fn mean_all(&self) -> Result<f64> {
-        reduce_to_scalar(ReduceOp::Mean, &self.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        reduce_to_scalar(ReduceOp::Mean, &self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Mean along an axis.
     #[napi(js_name = "meanAxis")]
-    pub fn mean_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn mean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -277,15 +392,16 @@ impl NdArray {
     /// Minimum of array elements. Full reduction returns f64.
     #[napi(js_name = "minAll")]
     pub fn min_all(&self) -> Result<f64> {
-        reduce_to_scalar(ReduceOp::Min, &self.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        reduce_to_scalar(ReduceOp::Min, &self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Min along an axis.
     #[napi(js_name = "minAxis")]
-    pub fn min_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn min_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -297,15 +413,16 @@ impl NdArray {
     /// Maximum of array elements. Full reduction returns f64.
     #[napi(js_name = "maxAll")]
     pub fn max_all(&self) -> Result<f64> {
-        reduce_to_scalar(ReduceOp::Max, &self.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        reduce_to_scalar(ReduceOp::Max, &self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Max along an axis.
     #[napi(js_name = "maxAxis")]
-    pub fn max_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn max_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -323,9 +440,11 @@ impl NdArray {
 
     /// Argmin along an axis.
     #[napi(js_name = "argminAxis")]
-    pub fn argmin_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn argmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -343,9 +462,11 @@ impl NdArray {
 
     /// Argmax along an axis.
     #[napi(js_name = "argmaxAxis")]
-    pub fn argmax_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn argmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -357,15 +478,16 @@ impl NdArray {
     /// Product of array elements. Full reduction returns f64.
     #[napi(js_name = "prodAll")]
     pub fn prod_all(&self) -> Result<f64> {
-        reduce_to_scalar(ReduceOp::Prod, &self.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        reduce_to_scalar(ReduceOp::Prod, &self.inner).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Product along an axis.
     #[napi(js_name = "prodAxis")]
-    pub fn prod_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn prod_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let opts = ReduceOptions {
-            axis: Some(vec![axis as usize]),
+            axis: Some(vec![axis]),
             keepdims: keepdims.unwrap_or(false),
             dtype: None,
         };
@@ -647,9 +769,14 @@ pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise subtraction: array - scalar.
 #[napi(js_name = "subtractScalar")]
 pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar, is_integer_like(scalar))
-        .map(|arr| NdArray { inner: arr })
-        .map_err(|e| Error::from_reason(e.to_string()))
+    binary_ufunc_scalar(
+        BinaryOp::Subtract,
+        &a.inner,
+        scalar,
+        is_integer_like(scalar),
+    )
+    .map(|arr| NdArray { inner: arr })
+    .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication of two arrays.
@@ -663,9 +790,14 @@ pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise multiplication: array * scalar.
 #[napi(js_name = "multiplyScalar")]
 pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(BinaryOp::Multiply, &a.inner, scalar, is_integer_like(scalar))
-        .map(|arr| NdArray { inner: arr })
-        .map_err(|e| Error::from_reason(e.to_string()))
+    binary_ufunc_scalar(
+        BinaryOp::Multiply,
+        &a.inner,
+        scalar,
+        is_integer_like(scalar),
+    )
+    .map(|arr| NdArray { inner: arr })
+    .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division of two arrays.
@@ -790,4 +922,90 @@ pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
     compare_ufunc(CompareOp::GreaterEqual, &a.inner, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Helper: parse JS spec objects into IndexSpec values
+// ---------------------------------------------------------------------------
+
+fn parse_js_spec_objects(specs: &[Object]) -> Result<Vec<IndexSpec>> {
+    let mut result = Vec::with_capacity(specs.len());
+    for obj in specs {
+        let spec_type: String = obj
+            .get::<&str, String>("type")
+            .map_err(|e| Error::from_reason(format!("invalid spec object: {e}")))?
+            .ok_or_else(|| Error::from_reason("spec object missing 'type' field".to_string()))?;
+
+        match spec_type.as_str() {
+            "index" => {
+                let value = parse_required_isize_field(obj, "value", "index spec")?;
+                result.push(IndexSpec::Index(value));
+            }
+            "slice" => {
+                let start = parse_optional_isize_field(obj, "start", "slice spec")?;
+                let stop = parse_optional_isize_field(obj, "stop", "slice spec")?;
+                let st = parse_optional_isize_field(obj, "step", "slice spec")?.unwrap_or(1);
+                if st == 0 {
+                    return Err(Error::from_reason("slice step cannot be zero".to_string()));
+                }
+                result.push(IndexSpec::Slice(CoreSlice {
+                    start,
+                    stop,
+                    step: st,
+                }));
+            }
+            "ellipsis" => {
+                result.push(IndexSpec::Ellipsis);
+            }
+            "newaxis" => {
+                result.push(IndexSpec::NewAxis);
+            }
+            other => {
+                return Err(Error::from_reason(format!("unknown spec type: '{other}'")));
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn parse_required_isize_field(obj: &Object, field: &str, context: &str) -> Result<isize> {
+    parse_optional_isize_field(obj, field, context)?
+        .ok_or_else(|| Error::from_reason(format!("{context} missing '{field}' field")))
+}
+
+fn parse_optional_isize_field(obj: &Object, field: &str, context: &str) -> Result<Option<isize>> {
+    let value: Option<f64> = obj
+        .get::<&str, f64>(field)
+        .map_err(|e| Error::from_reason(format!("invalid {context}: {e}")))?;
+    value.map(|v| parse_js_integer(v, field)).transpose()
+}
+
+fn parse_js_integer(value: f64, field: &str) -> Result<isize> {
+    if !value.is_finite() {
+        return Err(Error::from_reason(format!(
+            "{field} must be a finite integer, got {value}"
+        )));
+    }
+    if value.fract() != 0.0 {
+        return Err(Error::from_reason(format!(
+            "{field} must be an integer, got {value}"
+        )));
+    }
+    if value < isize::MIN as f64 || value > isize::MAX as f64 {
+        return Err(Error::from_reason(format!(
+            "{field} is out of range for platform index size: {value}"
+        )));
+    }
+    Ok(value as isize)
+}
+
+fn normalize_axis(axis: isize, ndim: usize) -> Result<usize> {
+    let ndim_isize = ndim as isize;
+    let normalized = if axis < 0 { axis + ndim_isize } else { axis };
+    if normalized < 0 || normalized >= ndim_isize {
+        return Err(Error::from_reason(format!(
+            "axis {axis} is out of bounds for array of dimension {ndim}"
+        )));
+    }
+    Ok(normalized as usize)
 }

@@ -197,7 +197,10 @@ mod tests {
     fn test_size1_dims_both_contiguous() {
         // shape (1, 5, 1), any strides for size-1 dims
         // The non-1 dim must have stride = itemsize
-        assert_eq!(compute_contiguity(&[1, 5, 1], &[999, 4, 999], 4), (true, true));
+        assert_eq!(
+            compute_contiguity(&[1, 5, 1], &[999, 4, 999], 4),
+            (true, true)
+        );
     }
 
     #[test]

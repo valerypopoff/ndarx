@@ -300,7 +300,7 @@ Study these packages specifically (and **only** these):
 
 ---
 
-## Phase 3 — Build the native ndarray engine in Rust (the "NumPy heart") (6–10 weeks)
+## Phase 3 — Build the native ndarray engine in Rust (the "NumPy heart") (6–10 weeks) DONE
 
 This is the critical path. Everything else wraps this.
 

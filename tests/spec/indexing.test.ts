@@ -55,6 +55,20 @@ describe('Index string parsing', () => {
   it('should throw on invalid index', () => {
     expect(() => parseIndexString('abc')).toThrow();
   });
+
+  it('should reject non-integer numeric index tokens', () => {
+    expect(() => parseIndexString('1.5')).toThrow();
+    expect(() => parseIndexString('Infinity')).toThrow();
+  });
+
+  it('should reject partially numeric tokens', () => {
+    expect(() => parseIndexString('1abc')).toThrow();
+  });
+
+  it('should reject empty index components', () => {
+    expect(() => parseIndexString('1,')).toThrow();
+    expect(() => parseIndexString(',1')).toThrow();
+  });
 });
 
 describe('Template literal slice tag', () => {

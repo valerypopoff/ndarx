@@ -55,7 +55,7 @@ export function s(strings: TemplateStringsArray, ...values: unknown[]): IndexKey
  * - Integer indices: "2", "-1"
  * - Slices: "1:3", "::2", "::-1"
  * - Ellipsis: "..."
- * - TODO: newaxis
+ * - Newaxis: "newaxis", "None"
  */
 export function parseIndexString(s: string): IndexKey[] {
   const parts = s.split(',').map((p) => p.trim());
@@ -67,17 +67,70 @@ function parseOneIndex(s: string): IndexKey {
     return ellipsis;
   }
 
+  if (s === 'newaxis' || s === 'None') {
+    return newaxis;
+  }
+
   // Check if it's a slice (contains ':')
   if (s.includes(':')) {
     return parseSlice(s);
   }
 
   // Otherwise, treat as integer index
-  const n = parseInt(s, 10);
-  if (isNaN(n)) {
+  if (s.length === 0) {
+    throw new Error(`Invalid index: '${s}'`);
+  }
+  const n = Number(s);
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
     throw new Error(`Invalid index: '${s}'`);
   }
   return n;
+}
+
+/** Spec object format expected by native getItemSpecs. */
+export interface IndexSpecObject {
+  type: 'index' | 'slice' | 'ellipsis' | 'newaxis';
+  value?: number;
+  start?: number;
+  stop?: number;
+  step?: number;
+}
+
+/**
+ * Convert an IndexKey[] to an array of spec objects for the native binding.
+ *
+ * This is used by the `.get()` / `.set()` methods to pass structured
+ * index specifications to the Rust core via `getItemSpecs`.
+ */
+export function toSpecObjects(keys: IndexKey[]): IndexSpecObject[] {
+  return keys.map((key) => {
+    if (key === ellipsis) {
+      return { type: 'ellipsis' as const };
+    }
+    if (key === newaxis) {
+      return { type: 'newaxis' as const };
+    }
+    if (typeof key === 'number') {
+      return { type: 'index' as const, value: key };
+    }
+    // Slice object — an object that is not an array and is not a symbol.
+    // A bare `{}` (no start/stop/step) represents a full slice (`:`).
+    if (
+      typeof key === 'object' &&
+      key !== null &&
+      !Array.isArray(key)
+    ) {
+      const spec: IndexSpecObject = { type: 'slice' as const };
+      if (key.start !== undefined) spec.start = key.start;
+      if (key.stop !== undefined) spec.stop = key.stop;
+      if (key.step !== undefined) spec.step = key.step;
+      return spec;
+    }
+    // boolean[] or number[] — not handled via spec objects (use booleanMask/take)
+    throw new Error(
+      'boolean[] and number[] indices must be passed via booleanMask() or take()',
+    );
+  });
 }
 
 function parseSlice(s: string): Slice {

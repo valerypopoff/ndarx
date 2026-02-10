@@ -424,8 +424,13 @@ mod tests {
         for (i, c1) in codes.iter().enumerate() {
             for (j, c2) in codes.iter().enumerate() {
                 if i != j {
-                    assert_ne!(c1, c2, "duplicate char code for {:?} and {:?}",
-                        DType::ALL[i], DType::ALL[j]);
+                    assert_ne!(
+                        c1,
+                        c2,
+                        "duplicate char code for {:?} and {:?}",
+                        DType::ALL[i],
+                        DType::ALL[j]
+                    );
                 }
             }
         }

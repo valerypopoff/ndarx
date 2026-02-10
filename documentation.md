@@ -370,6 +370,7 @@ a.sliceAxis(0, 0, 3);          // [0, 1, 2] — first 3 elements
 a.sliceAxis(0, 0, 10, 2);      // [0, 2, 4, 6, 8] — every other
 a.sliceAxis(0, null, null, -1); // [9, 8, 7, ..., 0] — reversed
 a.sliceAxis(0, -3, null);       // [7, 8, 9] — last 3
+a.sliceAxis(0, -10, null, -1);  // [] — out-of-range negative-step start (NumPy-compatible)
 
 const m = array([1,2,3,4,5,6,7,8,9], [3, 3]);
 m.sliceAxis(0, 0, 2);           // shape [2, 3] — first 2 rows
@@ -393,6 +394,123 @@ array([10, 20, 30], [3]).indexAxis(0, 1); // shape [], item=20
 ```
 
 Supports negative indices. Throws on out-of-bounds.
+
+### `getItem(indexStr)`
+
+Multi-dimensional basic indexing from a NumPy-style index string. Supports integer indices, slices (`start:stop:step`), ellipsis (`...`), and `newaxis`. Returns a **view** — no data is copied.
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6, 7, 8, 9], [3, 3]);
+
+a.getItem('0:2, 1:3');     // shape [2, 2]: [[2,3],[5,6]]
+a.getItem('0');             // shape [3]: [1, 2, 3] — row 0
+a.getItem('1, 2');          // shape []: scalar 6
+a.getItem('-1, -1');        // shape []: scalar 9
+a.getItem('0, 1:3');        // shape [2]: [2, 3]
+a.getItem('::2');           // shape [2, 3]: rows 0 and 2
+a.getItem('..., 0');        // shape [3]: column 0 — [1, 4, 7]
+a.getItem('newaxis, :, :'); // shape [1, 3, 3] — new leading dim
+```
+
+Integer indices reduce dimensions (like NumPy). Slices preserve them. Ellipsis expands to fill remaining dimensions. At most one ellipsis is allowed.
+
+### `getItemSpecs(specs)`
+
+Multi-dimensional indexing from structured spec objects. Each spec is a plain object:
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+
+// Equivalent to a.getItem('1, 0:2')
+a.getItemSpecs([
+  { type: 'index', value: 1 },
+  { type: 'slice', start: 0, stop: 2 },
+]);
+
+// Spec types:
+// { type: 'index', value: number }    — integer index
+// { type: 'slice', start?, stop?, step? } — slice (all fields optional)
+// { type: 'ellipsis' }                — expands to fill dims
+// { type: 'newaxis' }                 — inserts length-1 dim
+```
+
+Use `toSpecObjects(keys)` to convert `IndexKey[]` (from `parseIndexString` or `s` tag) to spec objects.
+Numeric fields (`value`, `start`, `stop`, `step`) must be finite integers.
+
+### `booleanMask(mask)`
+
+Select elements where `mask` is `true`. The mask must be dtype `'bool'` and broadcast-compatible with the array shape. Always returns a **1-D copy** of the selected elements.
+
+```typescript
+const a = array([10, 20, 30, 40, 50], [5]);
+const mask = array([1, 0, 1, 0, 1], [5], 'bool');
+a.booleanMask(mask);  // shape [3]: [10, 30, 50]
+
+// 2D — flattened selection
+const m = array([1, 2, 3, 4], [2, 2]);
+const bmask = array([1, 0, 0, 1], [2, 2], 'bool');
+m.booleanMask(bmask);  // shape [2]: [1, 4]
+```
+
+Throws on dtype mismatch (non-bool mask) or shape mismatch. Preserves the source array's dtype.
+
+### `take(indices, axis)`
+
+Take elements along an axis using an array of integer indices (fancy indexing). Always returns a **copy**.
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6, 7, 8, 9], [3, 3]);
+
+a.take([2, 0], 0);    // shape [2, 3]: rows 2 and 0
+a.take([2, 0], 1);    // shape [3, 2]: columns 2 and 0
+a.take([2, 0], -1);   // negative axis supported
+a.take([-1], 0);       // negative indices supported
+a.take([1, 1, 1], 0);  // duplicate indices allowed
+a.take([], 0);         // empty: shape [0, 3]
+```
+
+Throws on out-of-bounds indices, invalid axis, or non-integer indices/axis.
+
+### `setItemScalar(indices, value)`
+
+Set a single element by multi-dimensional index.
+
+```typescript
+const a = array([1, 2, 3, 4], [2, 2]);
+a.setItemScalar([0, 1], 99);  // a[0,1] = 99
+```
+
+### `setSliceScalar(indexStr, value)`
+
+Assign a scalar value to all elements in a slice region.
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+a.setSliceScalar('0', 99);       // row 0 = 99 → [99,99,99,4,5,6]
+a.setSliceScalar(':, 1', 0);     // column 1 = 0
+a.setSliceScalar('0:2, 0:2', 0); // subarray = 0
+a.setSliceScalar('::2', -1);     // every other element = -1
+```
+
+### `setSliceArray(indexStr, source)`
+
+Assign values from a source array to a slice region. The source shape must match the target slice shape (or be broadcastable as a 0-d scalar).
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+const row = array([10, 20, 30], [3]);
+a.setSliceArray('1', row);  // row 1 = [10, 20, 30]
+```
+
+### `setBooleanMaskScalar(mask, value)`
+
+Set elements selected by a boolean mask to a scalar value.
+
+```typescript
+const a = array([1, 2, 3, 4, 5], [5]);
+const mask = array([1, 0, 1, 0, 1], [5], 'bool');
+a.setBooleanMaskScalar(mask, 0);  // → [0, 2, 0, 4, 0]
+```
 
 ### `flatten()`
 
@@ -581,6 +699,8 @@ a.prodAll();   // 24
 | `.argmaxAxis(axis, keepdims?)` | → `NdArray` | `int64` |
 | `.prodAxis(axis, keepdims?)` | → `NdArray` | int→int64, uint→uint64, else same |
 
+`axis` accepts negative values (for example `-1` means the last axis).
+
 ```typescript
 const m = array([1,2,3,4,5,6], [2, 3]);
 m.sumAxis(0);           // shape [3]: [5, 7, 9]
@@ -596,7 +716,7 @@ m.argminAxis(1);        // shape [2]: [0, 0]
 
 ### Native slicing and indexing
 
-`sliceAxis` and `indexAxis` methods on `NdArray` provide basic NumPy-style slicing and integer indexing (see [Array Methods](#array-methods)).
+`sliceAxis` and `indexAxis` methods on `NdArray` provide single-axis NumPy-style slicing and integer indexing. For multi-dimensional indexing, use `getItem` (string-based) or `getItemSpecs` (structured specs). Boolean mask indexing is via `booleanMask`, and fancy indexing via `take`. See [Array Methods](#array-methods) for full details.
 
 ### JS-side indexing utilities
 
@@ -613,6 +733,7 @@ parseIndexString('1:3');        // [{ start: 1, stop: 3, step: undefined }]
 parseIndexString('::2');        // [{ start: undefined, stop: undefined, step: 2 }]
 parseIndexString('::-1');       // reverse slice
 parseIndexString('...');        // [ellipsis]
+parseIndexString('newaxis, :'); // [newaxis, { start: undefined, ... }]
 parseIndexString('1:3, :, ::2'); // multi-dim
 ```
 
@@ -634,11 +755,27 @@ import { newaxis, ellipsis } from 'ndarx';
 // ellipsis — represents ... (Symbol)
 ```
 
+### `toSpecObjects(keys)`
+
+Convert an `IndexKey[]` (from `parseIndexString` or `s` tag) to an array of spec objects suitable for `getItemSpecs`.
+
+```typescript
+import { toSpecObjects, s, ellipsis, newaxis } from 'ndarx';
+
+toSpecObjects([0]);                        // [{ type: 'index', value: 0 }]
+toSpecObjects([ellipsis]);                 // [{ type: 'ellipsis' }]
+toSpecObjects([newaxis]);                  // [{ type: 'newaxis' }]
+toSpecObjects([{ start: 1, stop: 3 }]);   // [{ type: 'slice', start: 1, stop: 3 }]
+toSpecObjects(s`1:3, ::2`);               // two slice specs
+```
+
 ### Validation
 
 - Step = 0 is rejected
 - Non-integer slice components throw
 - NaN and Infinity are rejected
+- Integer index tokens are parsed strictly (`'1.5'` and `'1abc'` are rejected)
+- Empty index components (for example from a stray comma like `'1,'`) are rejected
 - At most 3 colon-separated parts
 
 ---
@@ -724,8 +861,8 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (323 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (443 tests)           |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (467 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (608 tests)           |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
 | Property-based      | `tests/spec/property.test.ts`| fast-check   | Invariant testing with random inputs     |
 
@@ -837,7 +974,7 @@ ndarx/
 
 | Suite           | Tests |
 |-----------------|-------|
-| Rust unit       | 364   |
-| JS spec         | 511   |
+| Rust unit       | 467   |
+| JS spec         | 608   |
 | Gold comparison | 74    |
-| **Total**       | **949** (364 + 585) |
+| **Total**       | **1149** (467 + 682) |

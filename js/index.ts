@@ -14,11 +14,11 @@
 // Re-export types
 export type { DTypeLike, DTypeInfo } from './dtypes.js';
 export type { INdArray, ReduceOptions } from './ndarray.js';
-export type { IndexKey, Slice } from './indexing.js';
+export type { IndexKey, Slice, IndexSpecObject } from './indexing.js';
 export type { UfuncOptions } from './ufunc.js';
 
 // Re-export indexing helpers
-export { newaxis, ellipsis, s, parseIndexString } from './indexing.js';
+export { newaxis, ellipsis, s, parseIndexString, toSpecObjects } from './indexing.js';
 
 // Re-export dtype utilities
 export { dtypes, isDType, isIntegerLike } from './dtypes.js';
