@@ -1,0 +1,21 @@
+[package]
+name = "ndarx-core"
+version = "0.0.1"
+edition = "2021"
+description = "Core ndarray engine for ndarx"
+license = "MIT"
+
+[dependencies]
+num-complex = "0.4"
+num-traits = "0.2"
+half = { version = "2", features = ["num-traits"] }
+rayon = "1.10"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"

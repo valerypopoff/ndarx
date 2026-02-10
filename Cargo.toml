@@ -1,0 +1,35 @@
+[workspace]
+members = ["crates/core"]
+resolver = "2"
+
+[package]
+name = "ndarx-node"
+version = "0.0.1"
+edition = "2021"
+description = "NumPy-compatible N-dimensional array library for Node.js"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ndarx-core = { path = "crates/core" }
+napi = { version = "2", default-features = false, features = ["napi9"] }
+napi-derive = "2"
+half = { version = "2", features = ["num-traits"] }
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true
+strip = "symbols"
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"

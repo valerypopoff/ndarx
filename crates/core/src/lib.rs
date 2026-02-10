@@ -1,0 +1,19 @@
+#![deny(clippy::unwrap_used)]
+#![warn(clippy::expect_used)]
+#![warn(clippy::panic)]
+
+pub mod blas;
+pub mod broadcast;
+pub mod dtype;
+pub mod error;
+pub mod flags;
+pub mod indexing;
+pub mod ndarray;
+pub mod reduce;
+pub mod ufunc;
+
+// Re-export primary types at crate root for convenience.
+pub use dtype::DType;
+pub use error::{NdarxError, NdarxResult};
+pub use flags::ArrayFlags;
+pub use ndarray::NdArray;

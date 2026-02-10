@@ -1,0 +1,60 @@
+{
+  "name": "ndarx",
+  "version": "0.0.1",
+  "description": "NumPy-compatible N-dimensional array library for Node.js, powered by Rust",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "js",
+    "*.node"
+  ],
+  "napi": {
+    "name": "ndarx",
+    "triples": {
+      "defaults": true,
+      "additional": [
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "aarch64-unknown-linux-musl",
+        "x86_64-unknown-linux-musl"
+      ]
+    }
+  },
+  "scripts": {
+    "build:rs": "napi build --platform --release",
+    "build:rs:debug": "napi build --platform",
+    "build:ts": "tsc",
+    "build": "npm run build:rs && npm run build:ts",
+    "build:debug": "npm run build:rs:debug && npm run build:ts",
+    "test": "vitest",
+    "test:ci": "vitest run",
+    "test:rust": "cargo test -p ndarx-core",
+    "test:gold:generate": "python tests/gold/generate.py",
+    "test:gold": "vitest run tests/spec/gold",
+    "bench": "vitest bench",
+    "lint": "cargo clippy --workspace -- -D warnings",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "numpy",
+    "ndarray",
+    "numerical",
+    "scientific",
+    "array",
+    "tensor",
+    "math",
+    "napi",
+    "rust"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@napi-rs/cli": "^2.18.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">= 18"
+  }
+}
