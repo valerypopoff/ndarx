@@ -55,19 +55,48 @@ def save_fixture(name: str, result: np.ndarray, metadata: dict | None = None):
 
 def generate_creation_fixtures():
     """Array creation function fixtures."""
+    # zeros
     save_fixture("zeros_1d", np.zeros(5))
     save_fixture("zeros_2d", np.zeros((3, 4)))
     save_fixture("zeros_0d", np.zeros(()))
     save_fixture("zeros_f32", np.zeros((3, 4), dtype=np.float32))
+    save_fixture("zeros_i32", np.zeros(5, dtype=np.int32))
+    save_fixture("zeros_bool", np.zeros(3, dtype=np.bool_))
+    save_fixture("zeros_3d", np.zeros((2, 3, 4)))
 
+    # ones
     save_fixture("ones_1d", np.ones(5))
     save_fixture("ones_2d", np.ones((3, 4)))
     save_fixture("ones_int32", np.ones((3, 4), dtype=np.int32))
+    save_fixture("ones_f32", np.ones(3, dtype=np.float32))
+    save_fixture("ones_bool", np.ones(3, dtype=np.bool_))
+    save_fixture("ones_0d", np.ones(()))
 
-    save_fixture("arange_basic", np.arange(10))
-    save_fixture("arange_step", np.arange(0, 10, 0.5))
-    save_fixture("linspace", np.linspace(0, 1, 100))
+    # full
     save_fixture("full_2d", np.full((3, 4), 7.0))
+    save_fixture("full_1d", np.full(5, 2.5))
+    save_fixture("full_i32", np.full((2, 3), 42, dtype=np.int32))
+    save_fixture("full_0d", np.full((), 99.5))
+    save_fixture("full_neg", np.full(3, -3.14))
+
+    # arange
+    save_fixture("arange_basic", np.arange(10, dtype=np.float64))
+    save_fixture("arange_start_stop", np.arange(2, 7, dtype=np.float64))
+    save_fixture("arange_step", np.arange(0, 10, 0.5))
+    save_fixture("arange_step2", np.arange(0, 10, 2, dtype=np.float64))
+    save_fixture("arange_neg_step", np.arange(5, 0, -1, dtype=np.float64))
+    save_fixture("arange_i32", np.arange(0, 5, 1, dtype=np.int32))
+
+    # linspace
+    save_fixture("linspace_100", np.linspace(0, 1, 100))
+    save_fixture("linspace_5", np.linspace(0, 1, 5))
+    save_fixture("linspace_1", np.linspace(5, 10, 1))
+    save_fixture("linspace_neg", np.linspace(1, -1, 3))
+
+    # array creation
+    save_fixture("array_1d", np.array([1.0, 2.0, 3.0]))
+    save_fixture("array_2d", np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64))
+    save_fixture("array_i32", np.array([10, 20, 30], dtype=np.int32))
 
 
 def generate_dtype_promotion_fixtures():
@@ -107,11 +136,19 @@ def generate_broadcast_fixtures():
 
 def generate_reshape_fixtures():
     """Reshape and transpose fixtures."""
-    a = np.arange(12).reshape(3, 4)
+    a = np.arange(12, dtype=np.float64).reshape(3, 4)
     save_fixture("reshape_3x4", a)
     save_fixture("reshape_to_12", a.reshape(12))
     save_fixture("reshape_to_2x6", a.reshape(2, 6))
+    save_fixture("reshape_to_2x2x3", a.reshape(2, 2, 3))
+    save_fixture("reshape_infer", a.reshape(6, -1))
+
+    # Transpose
     save_fixture("transpose_3x4", a.T)
+    save_fixture("transpose_3d", np.arange(24, dtype=np.float64).reshape(2, 3, 4).T)
+
+    # Transpose of 1D is identity
+    save_fixture("transpose_1d", np.arange(5, dtype=np.float64).T)
 
 
 def main():

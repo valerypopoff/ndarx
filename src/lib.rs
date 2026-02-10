@@ -86,6 +86,35 @@ impl NdArray {
         self.inner.is_view()
     }
 
+    /// Whether this array's data is C-contiguous.
+    #[napi(getter, js_name = "isCContiguous")]
+    pub fn is_c_contiguous(&self) -> bool {
+        self.inner.is_c_contiguous()
+    }
+
+    /// Whether this array's data is Fortran-contiguous.
+    #[napi(getter, js_name = "isFContiguous")]
+    pub fn is_f_contiguous(&self) -> bool {
+        self.inner.is_f_contiguous()
+    }
+
+    /// Returns an opaque integer identifying the underlying buffer.
+    /// Two arrays that share memory (views) will return the same value.
+    /// This is used for view/copy testing (plan Phase 1 Tier 1 item 12).
+    #[napi(js_name = "bufferPtr")]
+    pub fn buffer_ptr(&self) -> i64 {
+        // Use Arc's pointer as a unique buffer identity
+        let ptr = std::sync::Arc::as_ptr(self.inner.buffer()) as usize;
+        ptr as i64
+    }
+
+    /// Check if two arrays share the same underlying buffer (memory).
+    /// This is the recommended way to test the view/copy relationship.
+    #[napi(js_name = "sharesMemory")]
+    pub fn shares_memory(&self, other: &NdArray) -> bool {
+        std::sync::Arc::ptr_eq(self.inner.buffer(), other.inner.buffer())
+    }
+
     /// Formatted shape string, e.g., "(3, 4)".
     #[napi]
     pub fn shape_str(&self) -> String {
@@ -306,4 +335,73 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
     )
     .map(|arr| NdArray { inner: arr })
     .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Create an array from a flat JS array of numbers with a given shape and dtype.
+///
+/// ```js
+/// const a = ndarx.array([1, 2, 3, 4, 5, 6], [2, 3]);
+/// const b = ndarx.array([1, 2, 3], [3], 'int32');
+/// ```
+#[napi]
+pub fn array(data: Vec<f64>, shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
+    let dt = parse_dtype(dtype)?;
+    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    CoreNdArray::from_f64_vec(&data, &shape_usize, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Create a 1-D array with evenly spaced values within a given interval.
+///
+/// ```js
+/// const a = ndarx.arange(10);           // [0, 1, ..., 9] float64
+/// const b = ndarx.arange(0, 10, 2);     // [0, 2, 4, 6, 8] float64
+/// const c = ndarx.arange(0, 5, 1, 'int32');
+/// ```
+#[napi]
+pub fn arange(
+    start_or_stop: f64,
+    stop: Option<f64>,
+    step: Option<f64>,
+    dtype: Option<String>,
+) -> Result<NdArray> {
+    let dt = parse_dtype(dtype)?;
+    let (actual_start, actual_stop) = match stop {
+        Some(s) => (start_or_stop, s),
+        None => (0.0, start_or_stop),
+    };
+    let actual_step = step.unwrap_or(1.0);
+    CoreNdArray::arange(actual_start, actual_stop, actual_step, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Create a 1-D array with evenly spaced values between start and stop.
+///
+/// ```js
+/// const a = ndarx.linspace(0, 1, 100);  // 100 values from 0 to 1
+/// ```
+#[napi]
+pub fn linspace(start: f64, stop: f64, num: Option<u32>, dtype: Option<String>) -> Result<NdArray> {
+    let dt = parse_dtype(dtype)?;
+    let n = num.unwrap_or(50) as usize;
+    CoreNdArray::linspace(start, stop, n, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Create an array filled with a given value.
+///
+/// ```js
+/// const a = ndarx.full([3, 4], 7.0);            // 3x4 of 7.0, float64
+/// const b = ndarx.full([2, 2], 1, 'int32');
+/// ```
+#[napi]
+pub fn full(shape: Vec<u32>, fill_value: f64, dtype: Option<String>) -> Result<NdArray> {
+    let dt = parse_dtype(dtype)?;
+    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    CoreNdArray::full(&shape_usize, fill_value, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }

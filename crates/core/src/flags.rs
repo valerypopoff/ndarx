@@ -14,7 +14,11 @@ pub struct ArrayFlags {
 }
 
 impl ArrayFlags {
-    /// Flags for a newly created array that owns its data in C order.
+    /// Flags for a newly created **multi-dimensional** array that owns its data in C order.
+    ///
+    /// **Warning:** This sets `f_contiguous = false`, which is incorrect for 1-d
+    /// and 0-d arrays (which are both C- and F-contiguous). For production use,
+    /// prefer constructing flags via [`compute_contiguity`] or [`Self::new_scalar`].
     pub fn new_c_contiguous() -> Self {
         Self {
             c_contiguous: true,

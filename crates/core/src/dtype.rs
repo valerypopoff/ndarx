@@ -149,6 +149,11 @@ impl DType {
         matches!(self, DType::Complex64 | DType::Complex128)
     }
 
+    /// Whether this is a boolean type.
+    pub const fn is_bool(self) -> bool {
+        matches!(self, DType::Bool)
+    }
+
     /// Whether this is a numeric type (not bool).
     pub const fn is_numeric(self) -> bool {
         !matches!(self, DType::Bool)
@@ -447,6 +452,8 @@ mod tests {
 
         assert!(!DType::Bool.is_numeric());
         assert!(!DType::Bool.is_integer());
+        assert!(DType::Bool.is_bool());
+        assert!(!DType::Float64.is_bool());
     }
 
     #[test]

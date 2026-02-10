@@ -30,9 +30,16 @@
 
 **Recommendation:** Study stdlib deeply before writing code. Reuse what makes sense (math functions, BLAS reference), but own your core ndarray engine in Rust for performance control.
 
-### `@jayce789/numjs` likely does not exist
+### `@jayce789/numjs` — status unclear, investigate
 
-Research turned up no npm package or GitHub repo matching this name. The existing `numjs` (by nicolaspanel) and `@d4c/numjs` are both **pure JS** wrappers over SciJS ndarray — no Rust, no native code. Remove this from your plan.
+Deep research found npm references describing this as a "Rust-powered numerical core" with a NumPy-inspired matrix API. **This contradicts earlier research** that found nothing. Quick investigation needed: check the npm page and GitHub repo for actual API coverage, dtype/memory model, and architecture. If it genuinely has a Rust core, it's a direct competitor worth studying. *(Updated per deep research report, Feb 2025)*
+
+### Other emerging competitors to watch
+
+- **`numpy-node`** (`@numpy-node/*`) — npm snippets suggest a TypeScript NumPy-like implementation with native C++ backend and BLAS/LAPACK. Verify repo, actual coverage, and maintenance status.
+- **`jsndarray`** (kikoqiu) — described as "NumPy-like library powered by WebAssembly." If real, interesting as a Wasm-first competitor. Verify semantics.
+
+> **Action:** Spend ≤2 hours checking these three projects. If any has a real Rust/native core with NumPy-compatible semantics, study their API decisions and performance claims. None of these appeared to have significant adoption (stars/downloads), so they are unlikely threats but worth awareness. *(Added per deep research report)*
 
 ### The original `numjs` / `@d4c/numjs`
 
@@ -129,7 +136,7 @@ numpy-node/
 
 ---
 
-## Phase 1 — Compatibility spec + gold test harness (2–3 weeks, parallel with Phase 0)
+## Phase 1 — Compatibility spec + gold test harness (2–3 weeks, parallel with Phase 0) DONE
 
 ### 1.0 DECISION REQUIRED: JS `number` scalar semantics
 
@@ -314,6 +321,10 @@ pub struct NdArray {
 - When the JS wrapper is GC'd, napi-rs invokes the Rust destructor -> `Arc` refcount decrements -> buffer freed when last view dies.
 - This naturally handles view lifetime: views hold an `Arc` to the same buffer.
 
+**Buffer pool / arena allocator for temporaries:**
+
+> In expression chains like `np.add(np.multiply(a, b), c)`, intermediate results are allocated, used once, and dropped. This creates GC pressure and allocation overhead. **Implement a Rust-side buffer pool** that recycles `AlignedBuffer` allocations by size class. SciJS's `typedarray-pool` and `ndarray-scratch` demonstrate this pattern effectively. The pool should: (a) return a buffer of the requested size (or next-larger cached one), (b) reclaim buffers when their `Arc` refcount drops to zero, (c) cap total pooled memory to avoid unbounded growth. Start simple (per-thread `Vec<AlignedBuffer>` sorted by size) and optimize if profiling shows it matters. **Defer to Phase 4 if it complicates initial development.** *(Risk: without pooling, ufunc chains on medium arrays may be 2–5x slower than NumPy due to allocation overhead)*
+
 **Mutation and `Arc`:**
 
 > Do NOT rely on `Arc::strong_count() == 1` to enable in-place mutation optimizations. A temporary JS view can inflate the count unpredictably. Instead, use the `WRITEABLE` flag for explicit copy-on-write semantics. *(Risk: Arc prevents mutation optimization)*
@@ -429,7 +440,7 @@ Implement as a standalone function that computes the output shape + per-input st
 
 ---
 
-## Phase 4 — Fast kernels (4–6 weeks, partially parallel with Phase 3)
+## Phase 4 — Fast kernels (5–8 weeks, partially parallel with Phase 3)
 
 ### 4.1 Ufunc dispatch engine
 
@@ -802,14 +813,14 @@ Benchmarks to publish:
 | **Phase 1** — Spec + test harness | 2-3 weeks | Parallel with Phase 0 | Gold fixtures in `.npy` format; Tier 1 dependency graph traced |
 | **Phase 2** — Study existing work | 1 week HARD CAP | Parallel with Phase 1 | Written `research-notes.md` delivered; license audit done |
 | **Phase 3** — Rust ndarray core | 6-10 weeks | Core critical path | 0-d arrays tested for every op; setitem only after getitem gold-tested; mixed indexing implemented last |
-| **Phase 4** — Fast kernels | 4-6 weeks | Overlaps with late Phase 3 | Auto-vectorization first, explicit SIMD only for measured bottlenecks; BLAS thread conflict resolved |
+| **Phase 4** — Fast kernels | 5-8 weeks | Overlaps with late Phase 3 | Auto-vectorization first, explicit SIMD only for measured bottlenecks; BLAS thread conflict resolved; buffer pool for temporaries |
 | **Phase 5** — JS/TS API layer | 3-4 weeks | Overlaps with Phase 4 | Panic safety lint green; TS overloads for all reduction return types |
 | **Phase 6** — Packaging + CI/CD | 2 weeks | Start in Phase 3 for dev builds | glibc version verified; full matrix only on release tags; both tiers pass gold tests |
-| **→ v0.1 release** | | ~15-19 weeks from start | Tier 1 features complete + gold-tested on native + Wasm |
+| **→ v0.1 release** | | ~16-21 weeks from start | Tier 1 features complete + gold-tested on native + Wasm |
 | **Phase 7** — Advanced features | Ongoing | Post-v0.1 | LAPACK build matrix tested before shipping linalg |
 | **Phase 8** — Ecosystem | Ongoing | Post-v0.1 | "What's NOT supported" page published at launch |
 
-> **Timeline increased by ~1 week** vs original estimate due to the addition of pre-work spikes (0.0) which de-risk the most expensive decisions early.
+> **Timeline increased by ~2-3 weeks** vs original estimate due to the addition of pre-work spikes (0.0) and a more realistic Phase 4 estimate informed by the deep research report's effort analysis (10-16 person-weeks for ufunc+broadcasting+reductions).
 
 ---
 
@@ -817,7 +828,7 @@ Benchmarks to publish:
 
 - **Python sidecar fallback (original Strategy B / Phase 6):** Adds massive complexity (IPC, serialization, Python dependency management) for marginal benefit. If a function isn't implemented, throw a clear error pointing to the tracking issue. Users who need full NumPy should use Python. A half-working bridge is worse than no bridge.
 
-- **`@jayce789/numjs` evaluation:** This package does not appear to exist. The real `numjs` / `@d4c/numjs` are pure JS — not useful as a performance base.
+- **`@jayce789/numjs` evaluation:** Initially believed to not exist; deep research (Feb 2025) found npm references describing a "Rust-powered numerical core." Status moved to "investigate" in the landscape section above. The real `numjs` / `@d4c/numjs` are pure JS — not useful as a performance base.
 
 - **"Strict NumPy mode" toggle:** Unnecessary if you target NumPy 2.x semantics from day one. There's only one mode: correct.
 
@@ -912,6 +923,7 @@ Benchmarks to publish:
 | ✅ | **BLAS + Rayon thread oversubscription** | High | `OPENBLAS_NUM_THREADS=1` + `np.set_num_threads()` (4.3) |
 | ✅ | **BLAS column-major pitfall** | Medium | Exhaustive matmul testing with all contiguity combos required (4.3) |
 | ✅ | **LAPACK blocks v0.1** | High | LAPACK routines deferred to Phase 7 (4.3) |
+| ⚠️ | **Allocation overhead in ufunc chains** | Medium | Residual — buffer pool/arena allocator defined in 3.1; implement when profiling confirms overhead (defer to Phase 4 if it complicates initial development) |
 
 ## Phase 5 — JS/TS API layer
 
@@ -971,4 +983,27 @@ Benchmarks to publish:
 
 ---
 
-**Audit summary:** Of **~60 identified risks**, **~45 have been addressed** by concrete plan changes (spikes, reordering, eliminations, decision locks, testing requirements). **~15 remain as residual** — these are either inherent to the project (bus factor, adoption), deferred by design (generic dtype typing, WebGPU), or mitigated inline with documentation/testing.
+**Audit summary:** Of **~61 identified risks**, **~45 have been addressed** by concrete plan changes (spikes, reordering, eliminations, decision locks, testing requirements). **~16 remain as residual** — these are either inherent to the project (bus factor, adoption), deferred by design (generic dtype typing, WebGPU, buffer pooling), or mitigated inline with documentation/testing.
+
+---
+
+## Deep research report validation (Feb 2025)
+
+A comprehensive deep research report was conducted covering all existing NumPy-like JS libraries (SciJS, numjs, stdlib-js, vectorious, ndarray-js, nd4js, numts, TFJS, gpu.js, and newer projects). **The report validates the plan's direction on all major axes:**
+
+- Architecture (Rust core + napi-rs + TS layer) — confirmed as the strongest approach
+- ndarray memory model (strides/offset/views) — directly validated by SciJS design and 0fps articles
+- NEP 50 + dtype promotion — identified as the #1 semantic gap no existing library solves
+- View/copy indexing semantics — confirmed as the most commonly mis-implemented feature
+- BLAS/LAPACK deferral strategy — validated by cross-platform build pain documented across projects
+- Distribution via prebuilt binaries — confirmed as the approach that avoids npm install failures
+
+**Changes made based on the report:**
+1. Added buffer pool/arena allocator design to Phase 3.1 (from SciJS typedarray-pool pattern)
+2. Updated competitor landscape with newly discovered projects (@jayce789/numjs, numpy-node, jsndarray)
+3. Adjusted Phase 4 effort estimate from 4–6 to 5–8 weeks (report estimated 10–16 person-weeks for ufunc+broadcasting)
+4. Added allocation overhead risk to Phase 4 risk audit
+
+**Report recommendations explicitly NOT adopted (with rationale):**
+- *Pure JS backend tier* — report recommends it; plan correctly rejects it (Wasm covers all portable environments; stdlib-js exists for pure JS)
+- *Safe/fast code generation modes* — irrelevant since Rust kernels are compiled AOT, no eval/Function needed

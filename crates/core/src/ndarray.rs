@@ -4,6 +4,32 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 
+/// Encode an f64 value as bytes for a given dtype, appending to the output buffer.
+fn encode_f64_as_dtype(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    match dtype {
+        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
+        DType::Int8 => out.extend_from_slice(&(val as i8).to_ne_bytes()),
+        DType::Int16 => out.extend_from_slice(&(val as i16).to_ne_bytes()),
+        DType::Int32 => out.extend_from_slice(&(val as i32).to_ne_bytes()),
+        DType::Int64 => out.extend_from_slice(&(val as i64).to_ne_bytes()),
+        DType::Uint8 => out.extend_from_slice(&(val as u8).to_ne_bytes()),
+        DType::Uint16 => out.extend_from_slice(&(val as u16).to_ne_bytes()),
+        DType::Uint32 => out.extend_from_slice(&(val as u32).to_ne_bytes()),
+        DType::Uint64 => out.extend_from_slice(&(val as u64).to_ne_bytes()),
+        DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
+        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
+        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
+        DType::Complex64 => {
+            out.extend_from_slice(&(val as f32).to_ne_bytes());
+            out.extend_from_slice(&0.0f32.to_ne_bytes());
+        }
+        DType::Complex128 => {
+            out.extend_from_slice(&val.to_ne_bytes());
+            out.extend_from_slice(&0.0f64.to_ne_bytes());
+        }
+    }
+}
+
 /// Core N-dimensional array structure.
 ///
 /// Modeled after NumPy's ndarray with:
@@ -115,6 +141,148 @@ impl NdArray {
                 owns_data: true,
             },
         })
+    }
+
+    /// Create an array from a Vec of f64 values with a given shape.
+    /// Data is stored as the specified dtype (values are cast).
+    pub fn from_f64_vec(data: &[f64], shape: &[usize], dtype: DType) -> NdarxResult<Self> {
+        let expected_size: usize = if shape.is_empty() { 1 } else { shape.iter().product() };
+        if data.len() != expected_size {
+            return Err(NdarxError::ValueError(format!(
+                "data length ({}) does not match shape product ({})",
+                data.len(),
+                expected_size
+            )));
+        }
+
+        let itemsize = dtype.itemsize();
+        let mut buffer = Vec::with_capacity(expected_size * itemsize);
+        for &val in data {
+            encode_f64_as_dtype(val, dtype, &mut buffer);
+        }
+
+        let strides = Self::c_strides(shape, itemsize);
+        let (c_contig, f_contig) = compute_contiguity(shape, &strides, itemsize);
+
+        Ok(Self {
+            buffer: Arc::new(buffer),
+            shape: shape.to_vec(),
+            strides,
+            offset: 0,
+            dtype,
+            flags: ArrayFlags {
+                c_contiguous: c_contig,
+                f_contiguous: f_contig,
+                writeable: true,
+                owns_data: true,
+            },
+        })
+    }
+
+    /// Create a 1-D array with evenly spaced values within a given interval.
+    /// Matches NumPy's `arange(start, stop, step, dtype)`.
+    pub fn arange(start: f64, stop: f64, step: f64, dtype: DType) -> NdarxResult<Self> {
+        if step == 0.0 {
+            return Err(NdarxError::ValueError(
+                "arange: step must not be zero".to_string(),
+            ));
+        }
+        if !start.is_finite() || !stop.is_finite() || !step.is_finite() {
+            return Err(NdarxError::ValueError(
+                "arange: start, stop, and step must be finite".to_string(),
+            ));
+        }
+        if (step > 0.0 && start >= stop) || (step < 0.0 && start <= stop) {
+            // Empty array
+            return Ok(Self::zeros(&[0], dtype));
+        }
+
+        let length_f = ((stop - start) / step).ceil();
+        if length_f < 0.0 || length_f > usize::MAX as f64 {
+            return Err(NdarxError::ValueError(
+                "arange: result array is too large".to_string(),
+            ));
+        }
+        let length = length_f as usize;
+        let itemsize = dtype.itemsize();
+        let mut buffer = Vec::with_capacity(length * itemsize);
+        for i in 0..length {
+            let val = start + step * (i as f64);
+            encode_f64_as_dtype(val, dtype, &mut buffer);
+        }
+
+        let strides = Self::c_strides(&[length], itemsize);
+        let (c_contig, f_contig) = compute_contiguity(&[length], &strides, itemsize);
+
+        Ok(Self {
+            buffer: Arc::new(buffer),
+            shape: vec![length],
+            strides,
+            offset: 0,
+            dtype,
+            flags: ArrayFlags {
+                c_contiguous: c_contig,
+                f_contiguous: f_contig,
+                writeable: true,
+                owns_data: true,
+            },
+        })
+    }
+
+    /// Create a 1-D array with `num` evenly spaced values between start and stop.
+    /// Matches NumPy's `linspace(start, stop, num, dtype)`.
+    pub fn linspace(start: f64, stop: f64, num: usize, dtype: DType) -> NdarxResult<Self> {
+        if !start.is_finite() || !stop.is_finite() {
+            return Err(NdarxError::ValueError(
+                "linspace: start and stop must be finite".to_string(),
+            ));
+        }
+        let itemsize = dtype.itemsize();
+        let mut buffer = Vec::with_capacity(num * itemsize);
+
+        if num == 0 {
+            return Ok(Self::zeros(&[0], dtype));
+        }
+
+        if num == 1 {
+            encode_f64_as_dtype(start, dtype, &mut buffer);
+        } else {
+            let step = (stop - start) / (num as f64 - 1.0);
+            for i in 0..num {
+                let val = if i == num - 1 {
+                    stop // exact endpoint
+                } else {
+                    start + step * (i as f64)
+                };
+                encode_f64_as_dtype(val, dtype, &mut buffer);
+            }
+        }
+
+        let strides = Self::c_strides(&[num], itemsize);
+        let (c_contig, f_contig) = compute_contiguity(&[num], &strides, itemsize);
+
+        Ok(Self {
+            buffer: Arc::new(buffer),
+            shape: vec![num],
+            strides,
+            offset: 0,
+            dtype,
+            flags: ArrayFlags {
+                c_contiguous: c_contig,
+                f_contiguous: f_contig,
+                writeable: true,
+                owns_data: true,
+            },
+        })
+    }
+
+    /// Create an array filled with a scalar f64 value (cast to the given dtype).
+    /// Matches NumPy's `full(shape, fill_value, dtype)`.
+    pub fn full(shape: &[usize], fill_value: f64, dtype: DType) -> NdarxResult<Self> {
+        let itemsize = dtype.itemsize();
+        let mut fill_bytes = Vec::with_capacity(itemsize);
+        encode_f64_as_dtype(fill_value, dtype, &mut fill_bytes);
+        Self::full_bytes(shape, dtype, &fill_bytes)
     }
 
     /// Create an array from raw bytes with given shape, strides, offset.
@@ -349,7 +517,11 @@ impl NdArray {
         })
     }
 
-    /// Create a contiguous copy of the array in C order.
+    /// Return a C-contiguous version of this array.
+    ///
+    /// If the array is already C-contiguous with offset 0, returns a view
+    /// (no copy) — matching `np.ascontiguousarray()` semantics.
+    /// Otherwise, copies the data into a new owned C-contiguous buffer.
     pub fn to_c_contiguous(&self) -> Self {
         if self.is_c_contiguous() && self.offset == 0 {
             return self.view();
@@ -404,7 +576,19 @@ impl NdArray {
             }
 
             let dst_start = flat * itemsize;
+            assert!(
+                src_offset >= 0,
+                "BUG: negative byte offset {src_offset} at indices {indices:?} \
+                 (shape={:?}, strides={:?}, offset={})",
+                self.shape, self.strides, self.offset
+            );
             let src_start = src_offset as usize;
+            assert!(
+                src_start + itemsize <= self.buffer.len(),
+                "BUG: buffer overread at byte {src_start}+{itemsize} > {} \
+                 (indices={indices:?}, shape={:?}, strides={:?}, offset={})",
+                self.buffer.len(), self.shape, self.strides, self.offset
+            );
             dst[dst_start..dst_start + itemsize]
                 .copy_from_slice(&self.buffer[src_start..src_start + itemsize]);
 
@@ -459,7 +643,10 @@ impl NdArray {
         if let Some(idx) = inferred_idx {
             if known_product == 0 {
                 if current_size == 0 {
-                    resolved[idx] = 0;
+                    // Zero-size reshape with -1: infer from non-zero dims.
+                    // Match NumPy: when known dims include a zero, the -1 dim
+                    // defaults to 1 (since 0 * anything = 0 = current_size).
+                    resolved[idx] = 1;
                 } else {
                     return Err(NdarxError::ReshapeError {
                         size: current_size,
@@ -1581,5 +1768,962 @@ mod tests {
         assert_eq!(c.item(&[1, 1]).unwrap(), 4.0); // a[1,1]
         assert_eq!(c.item(&[2, 0]).unwrap(), 2.0); // a[0,2]
         assert_eq!(c.item(&[2, 1]).unwrap(), 5.0); // a[1,2]
+    }
+
+    // -- arange edge cases --
+
+    #[test]
+    fn test_arange_nan_rejected() {
+        assert!(NdArray::arange(f64::NAN, 10.0, 1.0, DType::Float64).is_err());
+        assert!(NdArray::arange(0.0, f64::NAN, 1.0, DType::Float64).is_err());
+        assert!(NdArray::arange(0.0, 10.0, f64::NAN, DType::Float64).is_err());
+    }
+
+    #[test]
+    fn test_arange_infinity_rejected() {
+        assert!(NdArray::arange(f64::INFINITY, 10.0, 1.0, DType::Float64).is_err());
+        assert!(NdArray::arange(0.0, f64::INFINITY, 1.0, DType::Float64).is_err());
+        assert!(NdArray::arange(0.0, 10.0, f64::INFINITY, DType::Float64).is_err());
+    }
+
+    #[test]
+    fn test_arange_basic_values() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[5]);
+        for i in 0..5 {
+            assert_eq!(a.item(&[i]).unwrap(), i as f64);
+        }
+    }
+
+    #[test]
+    fn test_arange_negative_step() {
+        let a = NdArray::arange(5.0, 0.0, -1.0, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 5.0);
+        assert_eq!(a.item(&[4]).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_arange_empty() {
+        let a = NdArray::arange(5.0, 5.0, 1.0, DType::Float64).unwrap();
+        assert_eq!(a.size(), 0);
+        let b = NdArray::arange(10.0, 5.0, 1.0, DType::Float64).unwrap();
+        assert_eq!(b.size(), 0);
+    }
+
+    // -- linspace edge cases --
+
+    #[test]
+    fn test_linspace_nan_rejected() {
+        assert!(NdArray::linspace(f64::NAN, 1.0, 10, DType::Float64).is_err());
+        assert!(NdArray::linspace(0.0, f64::NAN, 10, DType::Float64).is_err());
+    }
+
+    #[test]
+    fn test_linspace_infinity_rejected() {
+        assert!(NdArray::linspace(f64::INFINITY, 1.0, 10, DType::Float64).is_err());
+        assert!(NdArray::linspace(0.0, f64::NEG_INFINITY, 10, DType::Float64).is_err());
+    }
+
+    #[test]
+    fn test_linspace_basic() {
+        let a = NdArray::linspace(0.0, 1.0, 5, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[4]).unwrap(), 1.0);
+        // Midpoint
+        assert!((a.item(&[2]).unwrap() - 0.5).abs() < 1e-14);
+    }
+
+    #[test]
+    fn test_linspace_single() {
+        let a = NdArray::linspace(5.0, 10.0, 1, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[1]);
+        assert_eq!(a.item(&[0]).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn test_linspace_empty() {
+        let a = NdArray::linspace(0.0, 1.0, 0, DType::Float64).unwrap();
+        assert_eq!(a.size(), 0);
+    }
+
+    // -- from_f64_vec tests --
+
+    #[test]
+    fn test_from_f64_vec_1d() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[3]);
+        assert_eq!(a.dtype(), DType::Float64);
+        assert_eq!(a.item(&[0]).unwrap(), 1.0);
+        assert_eq!(a.item(&[1]).unwrap(), 2.0);
+        assert_eq!(a.item(&[2]).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_2d() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[2, 3]);
+        assert_eq!(a.item(&[0, 0]).unwrap(), 1.0);
+        assert_eq!(a.item(&[1, 2]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_0d_scalar() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        assert_eq!(a.ndim(), 0);
+        assert_eq!(a.size(), 1);
+        assert_eq!(a.item(&[]).unwrap(), 42.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_int32_cast() {
+        let a = NdArray::from_f64_vec(&[1.9, 2.1, 3.7], &[3], DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        assert_eq!(a.item(&[0]).unwrap(), 1.0); // 1.9 truncated to 1
+        assert_eq!(a.item(&[1]).unwrap(), 2.0); // 2.1 truncated to 2
+        assert_eq!(a.item(&[2]).unwrap(), 3.0); // 3.7 truncated to 3
+    }
+
+    #[test]
+    fn test_from_f64_vec_uint8_saturating_cast() {
+        let a = NdArray::from_f64_vec(&[-1.0, 0.0, 255.0, 300.0], &[4], DType::Uint8).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);   // -1 saturates to 0
+        assert_eq!(a.item(&[1]).unwrap(), 0.0);
+        assert_eq!(a.item(&[2]).unwrap(), 255.0);
+        assert_eq!(a.item(&[3]).unwrap(), 255.0);  // 300 saturates to 255
+    }
+
+    #[test]
+    fn test_from_f64_vec_mismatch_error() {
+        let r = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[2, 3], DType::Float64);
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn test_from_f64_vec_bool() {
+        let a = NdArray::from_f64_vec(&[0.0, 1.0, 0.5, -1.0], &[4], DType::Bool).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0); // 0.0 -> false
+        assert_eq!(a.item(&[1]).unwrap(), 1.0); // 1.0 -> true
+        assert_eq!(a.item(&[2]).unwrap(), 1.0); // 0.5 != 0 -> true
+        assert_eq!(a.item(&[3]).unwrap(), 1.0); // -1.0 != 0 -> true
+    }
+
+    #[test]
+    fn test_from_f64_vec_complex64() {
+        let a = NdArray::from_f64_vec(&[5.0], &[1], DType::Complex64).unwrap();
+        assert_eq!(a.dtype(), DType::Complex64);
+        assert_eq!(a.nbytes(), 8); // 1 element * 8 bytes
+        // item() returns real part
+        assert_eq!(a.item(&[0]).unwrap(), 5.0);
+    }
+
+    // -- full() method tests (not just full_bytes) --
+
+    #[test]
+    fn test_full_f64() {
+        let a = NdArray::full(&[2, 3], 7.0, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[2, 3]);
+        for i in 0..2 {
+            for j in 0..3 {
+                assert_eq!(a.item(&[i, j]).unwrap(), 7.0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_full_int32() {
+        let a = NdArray::full(&[3], 42.0, DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        for i in 0..3 {
+            assert_eq!(a.item(&[i]).unwrap(), 42.0);
+        }
+    }
+
+    #[test]
+    fn test_full_0d() {
+        let a = NdArray::full(&[], 99.5, DType::Float64).unwrap();
+        assert_eq!(a.ndim(), 0);
+        assert_eq!(a.size(), 1);
+        assert_eq!(a.item(&[]).unwrap(), 99.5);
+    }
+
+    #[test]
+    fn test_full_zero_size() {
+        let a = NdArray::full(&[0, 3], 5.0, DType::Float64).unwrap();
+        assert_eq!(a.size(), 0);
+        assert_eq!(a.buffer().len(), 0);
+    }
+
+    #[test]
+    fn test_full_bool() {
+        let a = NdArray::full(&[3], 1.0, DType::Bool).unwrap();
+        for i in 0..3 {
+            assert_eq!(a.item(&[i]).unwrap(), 1.0);
+        }
+    }
+
+    #[test]
+    fn test_full_negative_value() {
+        let a = NdArray::full(&[2], -3.14, DType::Float64).unwrap();
+        assert!((a.item(&[0]).unwrap() - (-3.14)).abs() < 1e-14);
+        assert!((a.item(&[1]).unwrap() - (-3.14)).abs() < 1e-14);
+    }
+
+    // -- multi-dtype arange tests --
+
+    #[test]
+    fn test_arange_int32() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        assert_eq!(a.shape(), &[5]);
+        for i in 0..5 {
+            assert_eq!(a.item(&[i]).unwrap(), i as f64);
+        }
+    }
+
+    #[test]
+    fn test_arange_float32() {
+        let a = NdArray::arange(0.0, 3.0, 1.0, DType::Float32).unwrap();
+        assert_eq!(a.dtype(), DType::Float32);
+        assert_eq!(a.shape(), &[3]);
+        for i in 0..3 {
+            assert!((a.item(&[i]).unwrap() - i as f64).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn test_arange_uint8() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Uint8).unwrap();
+        assert_eq!(a.dtype(), DType::Uint8);
+        assert_eq!(a.shape(), &[5]);
+        for i in 0..5 {
+            assert_eq!(a.item(&[i]).unwrap(), i as f64);
+        }
+    }
+
+    // -- multi-dtype linspace tests --
+
+    #[test]
+    fn test_linspace_int32() {
+        let a = NdArray::linspace(0.0, 4.0, 5, DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[4]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_linspace_float32() {
+        let a = NdArray::linspace(0.0, 1.0, 5, DType::Float32).unwrap();
+        assert_eq!(a.dtype(), DType::Float32);
+        assert!((a.item(&[0]).unwrap() - 0.0).abs() < 1e-6);
+        assert!((a.item(&[4]).unwrap() - 1.0).abs() < 1e-6);
+        assert!((a.item(&[2]).unwrap() - 0.5).abs() < 1e-6);
+    }
+
+    // -- item() for Float16 edge cases --
+
+    #[test]
+    fn test_item_float16_roundtrip() {
+        let a = NdArray::full(&[2], 0.5, DType::Float16).unwrap();
+        assert!((a.item(&[0]).unwrap() - 0.5).abs() < 1e-3);
+        assert!((a.item(&[1]).unwrap() - 0.5).abs() < 1e-3);
+    }
+
+    // -- item() for Complex128 --
+
+    #[test]
+    fn test_item_complex128() {
+        let a = NdArray::full(&[1], 3.14, DType::Complex128).unwrap();
+        assert_eq!(a.dtype(), DType::Complex128);
+        assert!((a.item(&[0]).unwrap() - 3.14).abs() < 1e-14);
+    }
+
+    // -- reshape zero-size with -1 inferred dim --
+
+    #[test]
+    fn test_reshape_zero_size_infer_1() {
+        // NumPy: np.zeros(0).reshape(0, -1) -> (0, 1)
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let r = a.reshape(&[0, -1]).unwrap();
+        assert_eq!(r.shape(), &[0, 1]);
+        assert_eq!(r.size(), 0);
+    }
+
+    #[test]
+    fn test_reshape_zero_size_infer_2() {
+        // np.zeros((0,)).reshape(-1, 3) with size 0: known_product=3, 0%3=0, inferred=0
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let r = a.reshape(&[-1, 3]).unwrap();
+        assert_eq!(r.shape(), &[0, 3]);
+        assert_eq!(r.size(), 0);
+    }
+
+    #[test]
+    fn test_reshape_zero_size_infer_3d() {
+        // zeros([0, 4]).reshape(0, 2, -1): known non-zero product = 2
+        // but known_product = 0*2 = 0, so inferred = 1 (NumPy-matching default)
+        let a = NdArray::zeros(&[0, 4], DType::Float64);
+        let r = a.reshape(&[0, 2, -1]).unwrap();
+        assert_eq!(r.shape(), &[0, 2, 1]);
+        assert_eq!(r.size(), 0);
+    }
+
+    // -- linspace start==stop --
+
+    #[test]
+    fn test_linspace_start_eq_stop() {
+        let a = NdArray::linspace(5.0, 5.0, 10, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[10]);
+        for i in 0..10 {
+            assert_eq!(a.item(&[i]).unwrap(), 5.0);
+        }
+    }
+
+    #[test]
+    fn test_linspace_start_eq_stop_single() {
+        let a = NdArray::linspace(3.0, 3.0, 1, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[1]);
+        assert_eq!(a.item(&[0]).unwrap(), 3.0);
+    }
+
+    // -- from_f64_vec zero-size --
+
+    #[test]
+    fn test_from_f64_vec_zero_size() {
+        let a = NdArray::from_f64_vec(&[], &[0], DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[0]);
+        assert_eq!(a.size(), 0);
+        assert_eq!(a.nbytes(), 0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_zero_size_2d() {
+        let a = NdArray::from_f64_vec(&[], &[0, 4], DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[0, 4]);
+        assert_eq!(a.size(), 0);
+    }
+
+    // -- full with complex64 --
+
+    #[test]
+    fn test_full_complex64() {
+        let a = NdArray::full(&[2], 5.0, DType::Complex64).unwrap();
+        assert_eq!(a.dtype(), DType::Complex64);
+        assert_eq!(a.nbytes(), 16); // 2 * 8
+        // item() returns real part
+        assert_eq!(a.item(&[0]).unwrap(), 5.0);
+        assert_eq!(a.item(&[1]).unwrap(), 5.0);
+    }
+
+    // -- arange fractional step non-obvious count --
+
+    #[test]
+    fn test_arange_fractional_step() {
+        // 0 to 1 step 0.3 -> ceil((1-0)/0.3) = ceil(3.333) = 4
+        let a = NdArray::arange(0.0, 1.0, 0.3, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[4]);
+        assert!((a.item(&[0]).unwrap() - 0.0).abs() < 1e-14);
+        assert!((a.item(&[1]).unwrap() - 0.3).abs() < 1e-14);
+        assert!((a.item(&[2]).unwrap() - 0.6).abs() < 1e-14);
+        assert!((a.item(&[3]).unwrap() - 0.9).abs() < 1e-14);
+    }
+
+    #[test]
+    fn test_arange_step_0_5() {
+        let a = NdArray::arange(0.0, 2.5, 0.5, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[5]); // 0, 0.5, 1.0, 1.5, 2.0
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert!((a.item(&[4]).unwrap() - 2.0).abs() < 1e-14);
+    }
+
+    // -- from_raw_parts with negative strides --
+
+    #[test]
+    fn test_from_raw_parts_negative_stride() {
+        // Buffer for 5 f64 elements, reversed view via negative stride
+        let mut buf = Vec::with_capacity(5 * 8);
+        for i in 0..5 {
+            buf.extend_from_slice(&(i as f64).to_ne_bytes());
+        }
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            vec![5],
+            vec![-8],    // negative stride: go backwards
+            32,          // offset at last element (byte 32 = index 4)
+            DType::Float64,
+            ArrayFlags::new_view(false, false),
+        )
+        .unwrap();
+        assert_eq!(a.shape(), &[5]);
+        // Elements should be reversed: 4, 3, 2, 1, 0
+        assert_eq!(a.item(&[0]).unwrap(), 4.0);
+        assert_eq!(a.item(&[1]).unwrap(), 3.0);
+        assert_eq!(a.item(&[2]).unwrap(), 2.0);
+        assert_eq!(a.item(&[3]).unwrap(), 1.0);
+        assert_eq!(a.item(&[4]).unwrap(), 0.0);
+    }
+
+    // -- copy of zero-size array --
+
+    #[test]
+    fn test_clone_zero_size_preserves_shape() {
+        let a = NdArray::zeros(&[3, 0, 4], DType::Float64);
+        let b = a.clone();
+        assert_eq!(b.shape(), &[3, 0, 4]);
+        assert_eq!(b.size(), 0);
+        assert!(b.flags().owns_data);
+    }
+
+    // -- item Int16 / Uint64 precision edge cases --
+
+    #[test]
+    fn test_item_int16() {
+        let fill = (-32768i16).to_ne_bytes();
+        let a = NdArray::full_bytes(&[1], DType::Int16, &fill).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), -32768.0);
+    }
+
+    #[test]
+    fn test_item_uint64_large_value() {
+        // Value within f64 safe integer range
+        let fill = (1u64 << 53).to_ne_bytes();
+        let a = NdArray::full_bytes(&[1], DType::Uint64, &fill).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), (1u64 << 53) as f64);
+    }
+
+    // -- arange step exactly divides range --
+
+    #[test]
+    fn test_arange_exact_division() {
+        let a = NdArray::arange(0.0, 1.0, 0.25, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[4]); // 0.0, 0.25, 0.5, 0.75
+    }
+
+    // -- item on Float16 edge values --
+
+    #[test]
+    fn test_item_float16_zero() {
+        let a = NdArray::zeros(&[1], DType::Float16);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_item_float16_negative() {
+        let a = NdArray::full(&[1], -1.0, DType::Float16).unwrap();
+        assert!((a.item(&[0]).unwrap() - (-1.0)).abs() < 1e-3);
+    }
+
+    // -- reshape zero-size to zero-size --
+
+    #[test]
+    fn test_reshape_zero_to_zero() {
+        let a = NdArray::zeros(&[0, 4], DType::Float64);
+        let r = a.reshape(&[0, 2, 2]).unwrap();
+        assert_eq!(r.shape(), &[0, 2, 2]);
+        assert_eq!(r.size(), 0);
+    }
+
+    // -- to_c_contiguous of reversed-stride array --
+
+    #[test]
+    fn test_to_c_contiguous_negative_stride() {
+        let mut buf = Vec::with_capacity(5 * 8);
+        for i in 0..5 {
+            buf.extend_from_slice(&(i as f64).to_ne_bytes());
+        }
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            vec![5],
+            vec![-8],
+            32,
+            DType::Float64,
+            ArrayFlags::new_view(false, false),
+        )
+        .unwrap();
+        let c = a.to_c_contiguous();
+        assert!(c.is_c_contiguous());
+        // Elements in C order: 4, 3, 2, 1, 0
+        assert_eq!(c.item(&[0]).unwrap(), 4.0);
+        assert_eq!(c.item(&[4]).unwrap(), 0.0);
+    }
+
+    // -- from_raw_parts: negative stride causing buffer underflow --
+
+    #[test]
+    fn test_from_raw_parts_negative_stride_underflow() {
+        // Negative stride with offset=0 would read before the buffer start
+        let buf = Arc::new(vec![0u8; 40]); // 5 * 8
+        let result = NdArray::from_raw_parts(
+            buf,
+            vec![5],
+            vec![-8],
+            0, // offset 0 + stride -8 * 4 = -32 -> underflow
+            DType::Float64,
+            ArrayFlags::new_view(false, false),
+        );
+        assert!(result.is_err());
+    }
+
+    // -- strides_elements for 0-d array --
+
+    #[test]
+    fn test_strides_elements_0d() {
+        let a = NdArray::zeros(&[], DType::Float64);
+        assert_eq!(a.strides_elements(), Vec::<isize>::new());
+    }
+
+    // -- item on array with non-zero offset --
+
+    #[test]
+    fn test_item_with_offset() {
+        // Buffer: [10.0, 20.0, 30.0, 40.0, 50.0]
+        let mut buf = Vec::with_capacity(5 * 8);
+        for i in 1..=5 {
+            buf.extend_from_slice(&(i as f64 * 10.0).to_ne_bytes());
+        }
+        // View into elements [2..5] (offset = 16 bytes = 2 * 8)
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            vec![3],
+            vec![8],
+            16,
+            DType::Float64,
+            ArrayFlags::new_view(true, true),
+        )
+        .unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 30.0);
+        assert_eq!(a.item(&[1]).unwrap(), 40.0);
+        assert_eq!(a.item(&[2]).unwrap(), 50.0);
+    }
+
+    // -- from_raw_parts: 0-d array with non-zero offset --
+
+    #[test]
+    fn test_from_raw_parts_0d_with_offset() {
+        let mut buf = Vec::with_capacity(3 * 8);
+        for i in 0..3 {
+            buf.extend_from_slice(&(i as f64).to_ne_bytes());
+        }
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            vec![],
+            vec![],
+            16, // third element
+            DType::Float64,
+            ArrayFlags::new_scalar(),
+        )
+        .unwrap();
+        assert_eq!(a.ndim(), 0);
+        assert_eq!(a.size(), 1);
+        assert_eq!(a.item(&[]).unwrap(), 2.0);
+    }
+
+    // -- arange negative step with int dtype --
+
+    #[test]
+    fn test_arange_neg_step_int32() {
+        let a = NdArray::arange(5.0, 0.0, -1.0, DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 5.0);
+        assert_eq!(a.item(&[4]).unwrap(), 1.0);
+    }
+
+    // -- linspace negative range with int dtype --
+
+    #[test]
+    fn test_linspace_neg_range_int32() {
+        let a = NdArray::linspace(4.0, 0.0, 5, DType::Int32).unwrap();
+        assert_eq!(a.dtype(), DType::Int32);
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 4.0);
+        assert_eq!(a.item(&[4]).unwrap(), 0.0);
+    }
+
+    // -- full with negative value cast to signed int --
+
+    #[test]
+    fn test_full_neg_int32() {
+        let a = NdArray::full(&[3], -42.0, DType::Int32).unwrap();
+        for i in 0..3 {
+            assert_eq!(a.item(&[i]).unwrap(), -42.0);
+        }
+    }
+
+    // -- full with negative value cast to unsigned int (saturates to 0) --
+
+    #[test]
+    fn test_full_neg_uint8_saturates() {
+        let a = NdArray::full(&[2], -5.0, DType::Uint8).unwrap();
+        for i in 0..2 {
+            assert_eq!(a.item(&[i]).unwrap(), 0.0); // saturating cast
+        }
+    }
+
+    // -- to_c_contiguous of C-contiguous view at offset>0 must copy --
+
+    #[test]
+    fn test_to_c_contiguous_offset_nonzero_copies() {
+        let mut buf = Vec::with_capacity(5 * 8);
+        for i in 0..5 {
+            buf.extend_from_slice(&(i as f64).to_ne_bytes());
+        }
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            vec![3],
+            vec![8],
+            16, // C-contiguous but offset != 0
+            DType::Float64,
+            ArrayFlags::new_view(true, true),
+        )
+        .unwrap();
+        assert!(a.is_c_contiguous());
+        assert_eq!(a.offset(), 16);
+
+        let c = a.to_c_contiguous();
+        // Must copy because offset != 0
+        assert!(!Arc::ptr_eq(a.buffer(), c.buffer()));
+        assert_eq!(c.offset(), 0);
+        assert_eq!(c.item(&[0]).unwrap(), 2.0);
+        assert_eq!(c.item(&[2]).unwrap(), 4.0);
+    }
+
+    // -- clone always produces owned copy --
+
+    #[test]
+    fn test_clone_always_owns() {
+        let a = NdArray::zeros(&[3, 4], DType::Float64);
+        let v = a.view();
+        let c = v.clone();
+        assert!(c.flags().owns_data);
+        assert!(c.is_c_contiguous());
+        assert!(!Arc::ptr_eq(v.buffer(), c.buffer()));
+    }
+
+    // -- from_f64_vec with float16 preserves approximate values --
+
+    #[test]
+    fn test_from_f64_vec_float16() {
+        let a = NdArray::from_f64_vec(&[0.5, 1.0, -1.0], &[3], DType::Float16).unwrap();
+        assert_eq!(a.dtype(), DType::Float16);
+        assert!((a.item(&[0]).unwrap() - 0.5).abs() < 1e-3);
+        assert!((a.item(&[1]).unwrap() - 1.0).abs() < 1e-3);
+        assert!((a.item(&[2]).unwrap() - (-1.0)).abs() < 1e-3);
+    }
+
+    // -- arange with int8 dtype --
+
+    #[test]
+    fn test_arange_int8() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Int8).unwrap();
+        assert_eq!(a.dtype(), DType::Int8);
+        assert_eq!(a.shape(), &[5]);
+        for i in 0..5 {
+            assert_eq!(a.item(&[i]).unwrap(), i as f64);
+        }
+    }
+
+    // -- linspace with float16 --
+
+    #[test]
+    fn test_linspace_float16() {
+        let a = NdArray::linspace(0.0, 1.0, 3, DType::Float16).unwrap();
+        assert_eq!(a.dtype(), DType::Float16);
+        assert!((a.item(&[0]).unwrap() - 0.0).abs() < 1e-3);
+        assert!((a.item(&[1]).unwrap() - 0.5).abs() < 1e-3);
+        assert!((a.item(&[2]).unwrap() - 1.0).abs() < 1e-3);
+    }
+
+    // -- NaN / Infinity → integer dtype encoding (Rust saturating cast) --
+
+    #[test]
+    fn test_from_f64_vec_nan_to_int_types() {
+        // Rust saturating cast: NaN as iN/uN → 0
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Int32).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Uint8).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Int64).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Int8).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_infinity_to_int_types() {
+        // Rust saturating cast: +Inf as iN → iN::MAX, -Inf as iN → iN::MIN
+        let a = NdArray::from_f64_vec(&[f64::INFINITY], &[1], DType::Int32).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), i32::MAX as f64);
+
+        let a = NdArray::from_f64_vec(&[f64::NEG_INFINITY], &[1], DType::Int32).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), i32::MIN as f64);
+
+        // +Inf as u8 → 255, -Inf as u8 → 0
+        let a = NdArray::from_f64_vec(&[f64::INFINITY], &[1], DType::Uint8).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 255.0);
+
+        let a = NdArray::from_f64_vec(&[f64::NEG_INFINITY], &[1], DType::Uint8).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_nan_to_float_preserved() {
+        // NaN should remain NaN for float dtypes
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Float64).unwrap();
+        assert!(a.item(&[0]).unwrap().is_nan());
+
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[1], DType::Float32).unwrap();
+        assert!(a.item(&[0]).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_from_f64_vec_infinity_to_float_preserved() {
+        let a = NdArray::from_f64_vec(&[f64::INFINITY, f64::NEG_INFINITY], &[2], DType::Float64).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), f64::INFINITY);
+        assert_eq!(a.item(&[1]).unwrap(), f64::NEG_INFINITY);
+
+        let a = NdArray::from_f64_vec(&[f64::INFINITY], &[1], DType::Float32).unwrap();
+        assert!(a.item(&[0]).unwrap().is_infinite());
+    }
+
+    #[test]
+    fn test_full_nan_int32_gives_zero() {
+        let a = NdArray::full(&[2], f64::NAN, DType::Int32).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 0.0);
+    }
+
+    // -- to_c_contiguous on F-contiguous array with data verification --
+
+    #[test]
+    fn test_to_c_contiguous_from_f_contiguous_data() {
+        // Create F-contiguous 2x3 array with known values
+        // F-order layout: column-major, so buffer stores [a00, a10, a01, a11, a02, a12]
+        // We'll set up: a[i,j] = i*3 + j  (i.e., 0,1,2,3,4,5 in C-order)
+        // In F-order buffer: a[0,0]=0, a[1,0]=3, a[0,1]=1, a[1,1]=4, a[0,2]=2, a[1,2]=5
+        let f_order_values: Vec<f64> = vec![0.0, 3.0, 1.0, 4.0, 2.0, 5.0];
+        let mut buf = Vec::with_capacity(6 * 8);
+        for &v in &f_order_values {
+            buf.extend_from_slice(&v.to_ne_bytes());
+        }
+        let shape = vec![2, 3];
+        let strides = NdArray::f_strides(&shape, 8); // [8, 16]
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            shape,
+            strides,
+            0,
+            DType::Float64,
+            ArrayFlags {
+                c_contiguous: false,
+                f_contiguous: true,
+                writeable: true,
+                owns_data: true,
+            },
+        )
+        .unwrap();
+        assert!(a.is_f_contiguous());
+        assert!(!a.is_c_contiguous());
+
+        // Verify element access works correctly in F layout
+        assert_eq!(a.item(&[0, 0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[0, 1]).unwrap(), 1.0);
+        assert_eq!(a.item(&[0, 2]).unwrap(), 2.0);
+        assert_eq!(a.item(&[1, 0]).unwrap(), 3.0);
+        assert_eq!(a.item(&[1, 1]).unwrap(), 4.0);
+        assert_eq!(a.item(&[1, 2]).unwrap(), 5.0);
+
+        // Convert to C-contiguous and verify all values preserved
+        let c = a.to_c_contiguous();
+        assert!(c.is_c_contiguous());
+        assert_eq!(c.item(&[0, 0]).unwrap(), 0.0);
+        assert_eq!(c.item(&[0, 1]).unwrap(), 1.0);
+        assert_eq!(c.item(&[0, 2]).unwrap(), 2.0);
+        assert_eq!(c.item(&[1, 0]).unwrap(), 3.0);
+        assert_eq!(c.item(&[1, 1]).unwrap(), 4.0);
+        assert_eq!(c.item(&[1, 2]).unwrap(), 5.0);
+    }
+
+    // -- reshape F-contiguous array preserving data values --
+
+    #[test]
+    fn test_reshape_f_contiguous_data_preserved() {
+        // Create F-contiguous 3x2 array
+        // a[i,j] values: a[0,0]=10, a[1,0]=20, a[2,0]=30, a[0,1]=40, a[1,1]=50, a[2,1]=60
+        // F-order buffer: [10, 20, 30, 40, 50, 60]
+        let f_values: Vec<f64> = vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0];
+        let mut buf = Vec::with_capacity(6 * 8);
+        for &v in &f_values {
+            buf.extend_from_slice(&v.to_ne_bytes());
+        }
+        let shape = vec![3, 2];
+        let strides = NdArray::f_strides(&shape, 8); // [8, 24]
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            shape,
+            strides,
+            0,
+            DType::Float64,
+            ArrayFlags {
+                c_contiguous: false,
+                f_contiguous: true,
+                writeable: true,
+                owns_data: true,
+            },
+        )
+        .unwrap();
+        assert!(a.is_f_contiguous());
+
+        // Reshape to 1-D: should produce F-order traversal [10, 20, 30, 40, 50, 60]
+        let r = a.reshape(&[6isize]).unwrap();
+        assert_eq!(r.shape(), &[6]);
+        // F-order reshape: elements come out in column-major order
+        assert_eq!(r.item(&[0]).unwrap(), 10.0);
+        assert_eq!(r.item(&[1]).unwrap(), 20.0);
+        assert_eq!(r.item(&[2]).unwrap(), 30.0);
+        assert_eq!(r.item(&[3]).unwrap(), 40.0);
+        assert_eq!(r.item(&[4]).unwrap(), 50.0);
+        assert_eq!(r.item(&[5]).unwrap(), 60.0);
+    }
+
+    // -- linspace with exactly 2 points --
+
+    #[test]
+    fn test_linspace_two_points() {
+        let a = NdArray::linspace(0.0, 10.0, 2, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[2]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 10.0);
+    }
+
+    // -- arange / linspace / full with complex dtypes --
+
+    #[test]
+    fn test_arange_complex128() {
+        let a = NdArray::arange(0.0, 3.0, 1.0, DType::Complex128).unwrap();
+        assert_eq!(a.dtype(), DType::Complex128);
+        assert_eq!(a.shape(), &[3]);
+        // item() returns real part
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 1.0);
+        assert_eq!(a.item(&[2]).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_linspace_complex64() {
+        let a = NdArray::linspace(0.0, 1.0, 3, DType::Complex64).unwrap();
+        assert_eq!(a.dtype(), DType::Complex64);
+        assert_eq!(a.shape(), &[3]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert!((a.item(&[1]).unwrap() - 0.5).abs() < 1e-6);
+        assert!((a.item(&[2]).unwrap() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_full_float16() {
+        let a = NdArray::full(&[3], 2.5, DType::Float16).unwrap();
+        assert_eq!(a.dtype(), DType::Float16);
+        for i in 0..3 {
+            assert!((a.item(&[i]).unwrap() - 2.5).abs() < 1e-2);
+        }
+    }
+
+    #[test]
+    fn test_full_complex128() {
+        let a = NdArray::full(&[2], -1.5, DType::Complex128).unwrap();
+        assert_eq!(a.dtype(), DType::Complex128);
+        assert!((a.item(&[0]).unwrap() - (-1.5)).abs() < 1e-14);
+        assert!((a.item(&[1]).unwrap() - (-1.5)).abs() < 1e-14);
+    }
+
+    // -- clone of F-contiguous array produces correct C-contiguous copy --
+
+    #[test]
+    fn test_clone_f_contiguous_data() {
+        // F-order 2x2: buf = [a00, a10, a01, a11] = [1, 3, 2, 4]
+        let f_values: Vec<f64> = vec![1.0, 3.0, 2.0, 4.0];
+        let mut buf = Vec::with_capacity(4 * 8);
+        for &v in &f_values {
+            buf.extend_from_slice(&v.to_ne_bytes());
+        }
+        let shape = vec![2, 2];
+        let strides = NdArray::f_strides(&shape, 8);
+        let a = NdArray::from_raw_parts(
+            Arc::new(buf),
+            shape,
+            strides,
+            0,
+            DType::Float64,
+            ArrayFlags {
+                c_contiguous: false,
+                f_contiguous: true,
+                writeable: true,
+                owns_data: true,
+            },
+        )
+        .unwrap();
+
+        let c = a.clone();
+        assert!(c.is_c_contiguous());
+        assert!(c.flags().owns_data);
+        assert_eq!(c.item(&[0, 0]).unwrap(), 1.0);
+        assert_eq!(c.item(&[0, 1]).unwrap(), 2.0);
+        assert_eq!(c.item(&[1, 0]).unwrap(), 3.0);
+        assert_eq!(c.item(&[1, 1]).unwrap(), 4.0);
+    }
+
+    // -- encode_f64_as_dtype: NaN to bool --
+
+    #[test]
+    fn test_full_nan_bool() {
+        // NaN != 0.0 is true → bool = 1
+        let a = NdArray::full(&[1], f64::NAN, DType::Bool).unwrap();
+        assert_eq!(a.item(&[0]).unwrap(), 1.0);
+    }
+
+    // -- arange with bool dtype --
+
+    #[test]
+    fn test_arange_bool() {
+        let a = NdArray::arange(0.0, 2.0, 1.0, DType::Bool).unwrap();
+        assert_eq!(a.dtype(), DType::Bool);
+        assert_eq!(a.shape(), &[2]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0); // 0.0 → false
+        assert_eq!(a.item(&[1]).unwrap(), 1.0); // 1.0 → true
+    }
+
+    // -- from_f64_vec with mixed NaN/Inf/normal --
+
+    #[test]
+    fn test_from_f64_vec_special_values_float64() {
+        let a = NdArray::from_f64_vec(
+            &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0],
+            &[5],
+            DType::Float64,
+        )
+        .unwrap();
+        assert!(a.item(&[0]).unwrap().is_nan());
+        assert_eq!(a.item(&[1]).unwrap(), f64::INFINITY);
+        assert_eq!(a.item(&[2]).unwrap(), f64::NEG_INFINITY);
+        assert_eq!(a.item(&[3]).unwrap(), 0.0);
+        assert_eq!(a.item(&[4]).unwrap(), 0.0); // -0.0 == 0.0
+    }
+
+    // -- linspace negative range with float64 values verified --
+
+    #[test]
+    fn test_linspace_negative_range_values() {
+        let a = NdArray::linspace(10.0, -10.0, 5, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[5]);
+        assert_eq!(a.item(&[0]).unwrap(), 10.0);
+        assert_eq!(a.item(&[1]).unwrap(), 5.0);
+        assert!((a.item(&[2]).unwrap() - 0.0).abs() < 1e-14);
+        assert_eq!(a.item(&[3]).unwrap(), -5.0);
+        assert_eq!(a.item(&[4]).unwrap(), -10.0);
     }
 }
