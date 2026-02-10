@@ -4590,7 +4590,9 @@ mod tests {
         use crate::indexing::IndexSpec;
         let a = NdArray::from_f64_vec(&[7.0], &[], DType::Float64).unwrap();
         // [newaxis, ..., newaxis] on 0-d → shape [1, 1]
-        let r = a.get_item(&[IndexSpec::NewAxis, IndexSpec::Ellipsis, IndexSpec::NewAxis]).unwrap();
+        let r = a
+            .get_item(&[IndexSpec::NewAxis, IndexSpec::Ellipsis, IndexSpec::NewAxis])
+            .unwrap();
         assert_eq!(r.shape(), &[1, 1]);
         assert_eq!(r.item(&[0, 0]).unwrap(), 7.0);
     }
@@ -4645,7 +4647,9 @@ mod tests {
             },
         )
         .unwrap();
-        let err = a.set_item_from_scalar(&[IndexSpec::Slice(FULL_SLICE)], 1.0).err();
+        let err = a
+            .set_item_from_scalar(&[IndexSpec::Slice(FULL_SLICE)], 1.0)
+            .err();
         assert!(matches!(err, Some(NdarxError::ReadOnlyError)));
     }
 
@@ -4802,7 +4806,10 @@ mod tests {
             step: 2,
         })];
         a.set_item_from_scalar(&specs, 99.0).unwrap();
-        assert_eq!(a.to_f64_vec().unwrap(), vec![99.0, 1.0, 99.0, 3.0, 99.0, 5.0]);
+        assert_eq!(
+            a.to_f64_vec().unwrap(),
+            vec![99.0, 1.0, 99.0, 3.0, 99.0, 5.0]
+        );
     }
 
     #[test]
@@ -4825,17 +4832,13 @@ mod tests {
     #[test]
     fn test_get_item_on_view_with_offset() {
         // Create an array with an offset, then do get_item on it
-        let a = NdArray::from_f64_vec(
-            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-            &[2, 3],
-            DType::Float64,
-        )
-        .unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
         // Slice row 1 => offset != 0
         let row1 = a.get_item_str("1").unwrap();
         assert_eq!(row1.shape(), &[3]);
         assert_eq!(row1.offset(), 24); // 1 * 24 bytes (stride)
-        // Now slice again: row1[0:2]
+                                       // Now slice again: row1[0:2]
         let sub = row1.get_item_str("0:2").unwrap();
         assert_eq!(sub.shape(), &[2]);
         assert_eq!(sub.item(&[0]).unwrap(), 4.0);
@@ -4949,7 +4952,9 @@ mod tests {
         )
         .unwrap();
         let src = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
-        let err = a.set_item_from_array(&[IndexSpec::Slice(FULL_SLICE)], &src).err();
+        let err = a
+            .set_item_from_array(&[IndexSpec::Slice(FULL_SLICE)], &src)
+            .err();
         assert!(matches!(err, Some(NdarxError::ReadOnlyError)));
     }
 
@@ -4959,12 +4964,16 @@ mod tests {
         let data: Vec<f64> = (0..24).map(|x| x as f64).collect();
         let a = NdArray::from_f64_vec(&data, &[2, 3, 4], DType::Float64).unwrap();
         // a[0, ..., 0] = a[0, :, 0] → shape [3]
-        let specs = vec![IndexSpec::Index(0), IndexSpec::Ellipsis, IndexSpec::Index(0)];
+        let specs = vec![
+            IndexSpec::Index(0),
+            IndexSpec::Ellipsis,
+            IndexSpec::Index(0),
+        ];
         let r = a.get_item(&specs).unwrap();
         assert_eq!(r.shape(), &[3]);
-        assert_eq!(r.item(&[0]).unwrap(), 0.0);  // a[0,0,0]
-        assert_eq!(r.item(&[1]).unwrap(), 4.0);  // a[0,1,0]
-        assert_eq!(r.item(&[2]).unwrap(), 8.0);  // a[0,2,0]
+        assert_eq!(r.item(&[0]).unwrap(), 0.0); // a[0,0,0]
+        assert_eq!(r.item(&[1]).unwrap(), 4.0); // a[0,1,0]
+        assert_eq!(r.item(&[2]).unwrap(), 8.0); // a[0,2,0]
     }
 
     #[test]
@@ -4974,11 +4983,11 @@ mod tests {
         let mut a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
             .unwrap();
         let row = NdArray::from_f64_vec(&[10.0, 20.0, 30.0], &[3], DType::Float64).unwrap();
-        let specs = vec![
-            IndexSpec::Slice(FULL_SLICE),
-            IndexSpec::Slice(FULL_SLICE),
-        ];
+        let specs = vec![IndexSpec::Slice(FULL_SLICE), IndexSpec::Slice(FULL_SLICE)];
         a.set_item_from_array(&specs, &row).unwrap();
-        assert_eq!(a.to_f64_vec().unwrap(), vec![10.0, 20.0, 30.0, 10.0, 20.0, 30.0]);
+        assert_eq!(
+            a.to_f64_vec().unwrap(),
+            vec![10.0, 20.0, 30.0, 10.0, 20.0, 30.0]
+        );
     }
 }

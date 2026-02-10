@@ -39,4 +39,6 @@ export {
   negative, abs, sqrt, exp, log,
   // Comparison ufuncs
   equal, notEqual, less, lessEqual, greater, greaterEqual,
+  // Linear algebra
+  dot, matmul,
 } from '../index.js';

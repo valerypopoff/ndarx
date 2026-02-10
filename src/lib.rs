@@ -5,6 +5,7 @@
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
+use ndarx_core::blas;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
@@ -495,6 +496,96 @@ impl NdArray {
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    // -- NaN-aware reduction methods --
+
+    /// NaN-safe sum of array elements. Treats NaN as zero.
+    #[napi(js_name = "nansumAll")]
+    pub fn nansum_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::NanSum, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe sum along an axis.
+    #[napi(js_name = "nansumAxis")]
+    pub fn nansum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(vec![axis]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::NanSum, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe mean of array elements.
+    #[napi(js_name = "nanmeanAll")]
+    pub fn nanmean_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::NanMean, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe mean along an axis.
+    #[napi(js_name = "nanmeanAxis")]
+    pub fn nanmean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(vec![axis]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::NanMean, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe minimum of array elements.
+    #[napi(js_name = "nanminAll")]
+    pub fn nanmin_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::NanMin, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe minimum along an axis.
+    #[napi(js_name = "nanminAxis")]
+    pub fn nanmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(vec![axis]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::NanMin, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe maximum of array elements.
+    #[napi(js_name = "nanmaxAll")]
+    pub fn nanmax_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::NanMax, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// NaN-safe maximum along an axis.
+    #[napi(js_name = "nanmaxAxis")]
+    pub fn nanmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(vec![axis]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::NanMax, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -920,6 +1011,37 @@ pub fn greater(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 #[napi(js_name = "greaterEqual")]
 pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
     compare_ufunc(CompareOp::GreaterEqual, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Linear algebra — np.dot, np.matmul
+// ---------------------------------------------------------------------------
+
+/// Dot product of two arrays (NumPy-compatible).
+///
+/// - 1D × 1D → scalar (inner product)
+/// - 2D × 1D → 1D (matrix-vector)
+/// - 1D × 2D → 1D (vector-matrix)
+/// - 2D × 2D → 2D (matrix multiply)
+/// - N-D × 1-D → N-1-D (contract last axis of `a` with axis 0 of `b`)
+/// - N-D × M-D (M>=2) → N+M-2-D (contract last axis of `a` with second-last of `b`)
+/// - 0-d × any → elementwise multiply
+#[napi(js_name = "dot")]
+pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    blas::dot(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Matrix product of two arrays (NumPy-compatible).
+///
+/// Like dot, but also supports N-D batched matmul with broadcasting.
+/// Scalars (0-d) are NOT allowed.
+#[napi]
+pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    blas::matmul(&a.inner, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

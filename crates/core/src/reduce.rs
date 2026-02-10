@@ -20,6 +20,10 @@ pub enum ReduceOp {
     ArgMin,
     ArgMax,
     Prod,
+    NanSum,
+    NanMean,
+    NanMin,
+    NanMax,
 }
 
 /// Options for reduction operations.
@@ -122,14 +126,23 @@ fn increment_indices(indices: &mut [usize], shape: &[usize]) -> bool {
 
 fn reduction_identity(op: ReduceOp) -> NdarxResult<f64> {
     match op {
-        ReduceOp::Sum => Ok(0.0),
+        ReduceOp::Sum | ReduceOp::NanSum => Ok(0.0),
         ReduceOp::Prod => Ok(1.0),
         ReduceOp::Mean => Err(NdarxError::ValueError("mean of empty slice".to_string())),
+        // NumPy returns NaN for nanmean on empty inputs/slices (with a warning).
+        // We do not surface warnings, but we preserve the value semantics.
+        ReduceOp::NanMean => Ok(f64::NAN),
         ReduceOp::Min => Err(NdarxError::ValueError(
             "zero-size array reduction operation minimum has no identity".to_string(),
         )),
+        ReduceOp::NanMin => Err(NdarxError::ValueError(
+            "zero-size array reduction operation fmin has no identity".to_string(),
+        )),
         ReduceOp::Max => Err(NdarxError::ValueError(
             "zero-size array reduction operation maximum has no identity".to_string(),
+        )),
+        ReduceOp::NanMax => Err(NdarxError::ValueError(
+            "zero-size array reduction operation fmax has no identity".to_string(),
         )),
         ReduceOp::ArgMin => Err(NdarxError::ValueError(
             "attempt to get argmin of an empty sequence".to_string(),
@@ -149,7 +162,7 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
         return dt;
     }
     match op {
-        ReduceOp::Sum | ReduceOp::Prod => {
+        ReduceOp::Sum | ReduceOp::Prod | ReduceOp::NanSum => {
             // NumPy upcasts small ints to int64/uint64 for sum/prod
             match input_dtype {
                 DType::Bool | DType::Int8 | DType::Int16 | DType::Int32 => DType::Int64,
@@ -157,7 +170,7 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
                 other => other,
             }
         }
-        ReduceOp::Mean => {
+        ReduceOp::Mean | ReduceOp::NanMean => {
             // Mean always returns float
             if input_dtype.is_complex() {
                 input_dtype
@@ -165,7 +178,7 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
                 DType::Float64
             }
         }
-        ReduceOp::Min | ReduceOp::Max => input_dtype,
+        ReduceOp::Min | ReduceOp::Max | ReduceOp::NanMin | ReduceOp::NanMax => input_dtype,
         ReduceOp::ArgMin | ReduceOp::ArgMax => DType::Int64,
     }
 }
@@ -193,7 +206,11 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
         if matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
             return Ok(0.0);
         }
-        return Ok(read_element(buf, offset, dtype));
+        let v = read_element(buf, offset, dtype);
+        return match op {
+            ReduceOp::NanSum => Ok(if v.is_nan() { 0.0 } else { v }),
+            _ => Ok(v),
+        };
     }
 
     let mut indices = vec![0usize; ndim];
@@ -268,6 +285,54 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
                 flat += 1;
             }
             Ok(best_idx as f64)
+        }
+        ReduceOp::NanSum => {
+            let mut acc = if first_val.is_nan() { 0.0 } else { first_val };
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if !v.is_nan() {
+                    acc += v;
+                }
+            }
+            Ok(acc)
+        }
+        ReduceOp::NanMean => {
+            let mut acc = if first_val.is_nan() { 0.0 } else { first_val };
+            let mut count: usize = if first_val.is_nan() { 0 } else { 1 };
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if !v.is_nan() {
+                    acc += v;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                // All NaN → NumPy returns NaN (with warning)
+                Ok(f64::NAN)
+            } else {
+                Ok(acc / count as f64)
+            }
+        }
+        ReduceOp::NanMin => {
+            // Skip NaN values; if all NaN, return NaN (with warning in NumPy)
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if acc.is_nan() || (!v.is_nan() && v < acc) {
+                    acc = v;
+                }
+            }
+            Ok(acc)
+        }
+        ReduceOp::NanMax => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if acc.is_nan() || (!v.is_nan() && v > acc) {
+                    acc = v;
+                }
+            }
+            Ok(acc)
         }
     }
 }
@@ -437,6 +502,56 @@ fn reduce_axis(
                 }
                 best_k as f64
             }
+            ReduceOp::NanSum => {
+                let mut acc = if first_val.is_nan() { 0.0 } else { first_val };
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
+                    if !v.is_nan() {
+                        acc += v;
+                    }
+                }
+                acc
+            }
+            ReduceOp::NanMean => {
+                let mut acc = if first_val.is_nan() { 0.0 } else { first_val };
+                let mut count: usize = if first_val.is_nan() { 0 } else { 1 };
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
+                    if !v.is_nan() {
+                        acc += v;
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    f64::NAN
+                } else {
+                    acc / count as f64
+                }
+            }
+            ReduceOp::NanMin => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
+                    if acc.is_nan() || (!v.is_nan() && v < acc) {
+                        acc = v;
+                    }
+                }
+                acc
+            }
+            ReduceOp::NanMax => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
+                    if acc.is_nan() || (!v.is_nan() && v > acc) {
+                        acc = v;
+                    }
+                }
+                acc
+            }
         };
 
         encode_element(reduced, result_dtype, &mut out_buffer);
@@ -522,8 +637,18 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
         }
         Some(axes) => {
             if axes.is_empty() {
-                // No axes to reduce — return a copy (matching NumPy)
-                return Ok(a.clone());
+                // No-op axis tuple: values/shapes are preserved, but dtype semantics
+                // of the reduction op still apply (e.g. sum int32 -> int64).
+                if matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
+                    return Err(NdarxError::ValueError(
+                        "argmin/argmax do not support an empty axis tuple".to_string(),
+                    ));
+                }
+                let result_dtype = reduce_result_dtype(op, a.dtype(), opts.dtype);
+                if result_dtype == a.dtype() {
+                    return Ok(a.clone());
+                }
+                return a.astype(result_dtype);
             }
 
             // Validate axes
@@ -1133,9 +1258,172 @@ mod tests {
 
     // -- empty axes = copy --
 
+    // -- NaN-aware reductions --
+
     #[test]
-    fn test_reduce_empty_axes_returns_copy() {
-        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+    fn test_nansum_all_skips_nan() {
+        let a = NdArray::from_f64_vec(&[1.0, f64::NAN, 3.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_nansum_all_no_nan() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_nansum_all_all_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, f64::NAN], &[2], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_nanmean_all_skips_nan() {
+        let a = NdArray::from_f64_vec(&[1.0, f64::NAN, 3.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMean, &a).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_nanmean_all_all_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, f64::NAN], &[2], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMean, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nanmin_all_skips_nan() {
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMin, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_nanmin_all_all_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, f64::NAN], &[2], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMin, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nanmax_all_skips_nan() {
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMax, &a).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_nanmax_all_all_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, f64::NAN], &[2], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMax, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nansum_axis() {
+        // [[1, NaN, 3], [NaN, 5, 6]] -> nansum axis=1 -> [4, 11]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, f64::NAN, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::NanSum, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 4.0);
+        assert_eq!(r.item(&[1]).unwrap(), 11.0);
+    }
+
+    #[test]
+    fn test_nanmean_axis() {
+        // [[1, NaN, 3], [4, 5, 6]] -> nanmean axis=1 -> [2.0, 5.0]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::NanMean, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 2.0);
+        assert_eq!(r.item(&[1]).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn test_nanmin_axis() {
+        // [[1, NaN, 3], [4, 5, 6]] -> nanmin axis=1 -> [1, 4]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::NanMin, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_nanmax_axis() {
+        // [[1, NaN, 3], [4, 5, 6]] -> nanmax axis=1 -> [3, 6]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::NanMax, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 3.0);
+        assert_eq!(r.item(&[1]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_nansum_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_nanmin_empty_error() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert!(reduce_to_scalar(ReduceOp::NanMin, &a).is_err());
+    }
+
+    #[test]
+    fn test_nanmax_empty_error() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert!(reduce_to_scalar(ReduceOp::NanMax, &a).is_err());
+    }
+
+    #[test]
+    fn test_nanmean_empty_returns_nan() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert!(reduce_to_scalar(ReduceOp::NanMean, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nanmean_axis_empty_slice_returns_nan() {
+        let a = NdArray::zeros(&[2, 0], DType::Float64);
+        let r = reduce_axis(ReduceOp::NanMean, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert!(r.item(&[0]).unwrap().is_nan());
+        assert!(r.item(&[1]).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nansum_0d() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 42.0);
+    }
+
+    #[test]
+    fn test_nansum_0d_nan_returns_zero() {
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanSum, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_nanmin_0d_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMin, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_reduce_empty_axes_sum_upcasts_int32() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
         let opts = ReduceOptions {
             axis: Some(vec![]),
             keepdims: false,
@@ -1143,7 +1431,115 @@ mod tests {
         };
         let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
         assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.dtype(), DType::Int64);
         assert_eq!(r.item(&[0]).unwrap(), 1.0);
         assert_eq!(r.item(&[2]).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_reduce_empty_axes_mean_upcasts_to_float64() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![]),
+            keepdims: false,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Mean, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.dtype(), DType::Float64);
+        assert_eq!(r.item(&[0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[2]).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_reduce_empty_axes_respects_dtype_override() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![]),
+            keepdims: false,
+            dtype: Some(DType::Float32),
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.dtype(), DType::Float32);
+        assert!((r.item(&[0]).unwrap() - 1.0).abs() < 1e-6);
+        assert!((r.item(&[2]).unwrap() - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_reduce_empty_axes_argmin_errors() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![]),
+            keepdims: false,
+            dtype: None,
+        };
+        assert!(reduce(ReduceOp::ArgMin, &a, &opts).is_err());
+    }
+
+    // -- 0-d NaN-aware reduction edge cases --
+
+    #[test]
+    fn test_nanmax_0d_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMax, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nanmean_0d_nan() {
+        let a = NdArray::from_f64_vec(&[f64::NAN], &[], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::NanMean, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_nanmean_0d_non_nan() {
+        let a = NdArray::from_f64_vec(&[5.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMean, &a).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn test_nanmax_0d_non_nan() {
+        let a = NdArray::from_f64_vec(&[7.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMax, &a).unwrap(), 7.0);
+    }
+
+    #[test]
+    fn test_nanmin_0d_non_nan() {
+        let a = NdArray::from_f64_vec(&[3.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::NanMin, &a).unwrap(), 3.0);
+    }
+
+    // -- NaN-aware reductions on transposed arrays --
+
+    #[test]
+    fn test_nansum_axis_transposed() {
+        // a = [[1, NaN, 3], [4, 5, 6]], t = a.T shape [3,2]
+        // t = [[1,4],[NaN,5],[3,6]] -> nansum axis=0 -> [4, 15]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let t = a.transpose();
+        let r = reduce_axis(ReduceOp::NanSum, &t, 0, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 4.0);
+        assert_eq!(r.item(&[1]).unwrap(), 15.0);
+    }
+
+    // -- NanSum on int32 (no NaN possible, should just sum) --
+
+    #[test]
+    fn test_nansum_int32_upcasts() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let opts = ReduceOptions {
+            axis: None,
+            keepdims: false,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::NanSum, &a, &opts).unwrap();
+        assert_eq!(r.dtype(), DType::Int64);
+        assert_eq!(r.item(&[]).unwrap(), 6.0);
     }
 }

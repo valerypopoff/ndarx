@@ -14,11 +14,12 @@
 6. [Array Methods](#array-methods)
 7. [Elementwise Operations (Ufuncs)](#elementwise-operations-ufuncs)
 8. [Reductions](#reductions)
-9. [Indexing & Slicing](#indexing--slicing)
-10. [Memory Model](#memory-model)
-11. [Known Deviations from NumPy](#known-deviations-from-numpy)
-12. [Testing Infrastructure](#testing-infrastructure)
-13. [Build & Development](#build--development)
+9. [Linear Algebra](#linear-algebra)
+10. [Indexing & Slicing](#indexing--slicing)
+11. [Memory Model](#memory-model)
+12. [Known Deviations from NumPy](#known-deviations-from-numpy)
+13. [Testing Infrastructure](#testing-infrastructure)
+14. [Build & Development](#build--development)
 
 ---
 
@@ -683,7 +684,35 @@ a.prodAll();   // 24
 
 **NaN propagation:** All reduction operations propagate NaN through IEEE 754 arithmetic. `sumAll`, `meanAll`, `prodAll` return NaN if any element is NaN. `minAll` and `maxAll` explicitly propagate NaN (matching NumPy's `np.min` / `np.max` behavior). The same applies to axis variants.
 
+### NaN-aware reductions
+
+These skip NaN values instead of propagating them, matching NumPy's `np.nansum`, `np.nanmean`, `np.nanmin`, `np.nanmax`.
+
+| Method | Returns | Empty array | All-NaN |
+|--------|---------|-------------|----------|
+| `.nansumAll()` | `number` | `0` | `0` |
+| `.nanmeanAll()` | `number` | `NaN` | `NaN` |
+| `.nanminAll()` | `number` | throws | `NaN` |
+| `.nanmaxAll()` | `number` | throws | `NaN` |
+
+Axis variants: `.nansumAxis(axis, keepdims?)`, `.nanmeanAxis(axis, keepdims?)`, `.nanminAxis(axis, keepdims?)`, `.nanmaxAxis(axis, keepdims?)`.
+For `nanmean`, empty slices also produce `NaN` (NumPy-compatible value behavior; NumPy additionally emits a warning).
+
+```typescript
+const a = array([1, NaN, 3], [3]);
+a.nansumAll();   // 4  (skips NaN)
+a.nanmeanAll();  // 2  (mean of [1, 3])
+a.nanminAll();   // 1
+a.nanmaxAll();   // 3
+
+const m = array([1, NaN, 3, 4, 5, 6], [2, 3]);
+m.nansumAxis(1);  // shape [2]: [4, 15]
+m.nanmeanAxis(1); // shape [2]: [2, 5]
+```
+
 **argmin/argmax NaN handling:** `argminAll` and `argmaxAll` return the index of the first NaN encountered in the array, matching NumPy's `np.argmin` / `np.argmax` behavior. The same applies to `argminAxis` and `argmaxAxis`.
+
+For scalar arrays, `nansumAll()` follows NumPy semantics: a scalar `NaN` reduces to `0`.
 
 **argmin/argmax on 0-d arrays:** `argminAll` and `argmaxAll` correctly return `0` (the flat index of the single element) for 0-dimensional arrays.
 
@@ -708,6 +737,76 @@ m.sumAxis(1);           // shape [2]: [6, 15]
 m.sumAxis(0, true);     // shape [1, 3]: [[5, 7, 9]] (keepdims)
 m.meanAxis(1);          // shape [2]: [2, 5]
 m.argminAxis(1);        // shape [2]: [0, 0]
+```
+
+---
+
+## Linear Algebra
+
+Linear algebra operations use the `matrixmultiply` crate for efficient GEMM (pure Rust, no external BLAS dependency).
+
+### `dot(a, b)`
+
+NumPy-compatible dot product. Behavior depends on input dimensionality:
+
+| a | b | Result | Description |
+|---|---|--------|-------------|
+| 1-D | 1-D | 0-d scalar | Inner product |
+| 2-D | 1-D | 1-D | Matrix-vector product |
+| 1-D | 2-D | 1-D | Vector-matrix product |
+| 2-D | 2-D | 2-D | Matrix multiply |
+| N-D | 1-D | N-1-D | Contract `a`'s last axis with `b` axis 0 |
+| N-D | M-D (M>=2) | N+M-2-D | Contract `a`'s last axis with `b`'s second-last axis |
+| 0-d | any | broadcast | Elementwise multiply |
+
+```typescript
+import { array, dot } from 'ndarx';
+
+// Inner product
+const a = array([1, 2, 3], [3]);
+const b = array([4, 5, 6], [3]);
+dot(a, b).item([]);  // 32  (1*4 + 2*5 + 3*6)
+
+// Matrix-vector
+const M = array([1, 2, 3, 4, 5, 6], [2, 3]);
+dot(M, a);  // shape [2]: [14, 32]
+
+// Matrix multiply
+const A = array([1, 2, 3, 4], [2, 2]);
+const B = array([5, 6, 7, 8], [2, 2]);
+dot(A, B);  // shape [2, 2]: [[19, 22], [43, 50]]
+
+// N-D dot: (2,3,4) . (4,5) -> (2,3,5)
+const X = array(Array(2 * 3 * 4).fill(1), [2, 3, 4]);
+const Y = array(Array(4 * 5).fill(1), [4, 5]);
+dot(X, Y);  // shape [2, 3, 5]
+```
+
+**Dtype promotion:** `dot`/`matmul` preserve the promoted operand dtype (NumPy-compatible). Examples: `int32 @ int32 -> int32`, `bool @ bool -> bool`, `float32 @ float64 -> float64`.
+
+**Integer overflow semantics:** integer outputs use wrapping arithmetic (NumPy-style fixed-width behavior). Example: `int32([50000,50000]) @ int32([50000,50000]) -> 705032704` (wraps modulo `2^32`).
+
+### `matmul(a, b)`
+
+NumPy-compatible matrix product (`@` operator). Same as `dot` for 1-D and 2-D cases, but also supports N-D batched matmul with broadcasting on batch dimensions.
+
+- **0-d inputs are rejected** (unlike `dot`).
+- **N-D × N-D:** Last two dimensions are the matrix dims; leading dimensions are broadcast.
+- **Zero-size batch dimensions are supported:** for example `(0,2,3) @ (0,3,4) -> (0,2,4)` (empty result, no error).
+
+```typescript
+import { array, matmul } from 'ndarx';
+
+// Batched matmul: (2,2,3) @ (2,3,2) → (2,2,2)
+const a = array([1,2,3,4,5,6,7,8,9,10,11,12], [2, 2, 3]);
+const b = array([1,2,3,4,5,6,7,8,9,10,11,12], [2, 3, 2]);
+matmul(a, b);  // shape [2, 2, 2]
+
+// 3-D × 1-D: (2,2,3) @ (3,) → (2,2)
+matmul(a, array([1,2,3], [3]));  // shape [2, 2]
+
+// Broadcast batch: (1,2,3) @ (2,3,2) → (2,2,2)
+matmul(array([1,2,3,4,5,6], [1, 2, 3]), b);  // shape [2, 2, 2]
 ```
 
 ---
@@ -861,8 +960,8 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (467 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (608 tests)           |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (514 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (665 tests)           |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
 | Property-based      | `tests/spec/property.test.ts`| fast-check   | Invariant testing with random inputs     |
 
@@ -947,8 +1046,8 @@ ndarx/
 │   ├── broadcast.rs       # Broadcasting shape/stride logic
 │   ├── indexing.rs        # Slice resolution, index normalization
 │   ├── ufunc.rs           # Ufunc engine: binary/unary/compare ops with broadcasting
-│   ├── reduce.rs          # Reduction engine: sum/mean/min/max/argmin/argmax/prod
-│   └── blas.rs            # BLAS integration placeholder
+│   ├── reduce.rs          # Reduction engine: sum/mean/min/max/argmin/argmax/prod + nan-aware variants
+│   └── blas.rs            # Linear algebra: dot, matmul (via matrixmultiply crate)
 ├── src/lib.rs             # napi-rs bindings
 ├── js/                    # TypeScript API layer
 │   ├── index.ts           # Main entry point, re-exports
@@ -974,7 +1073,7 @@ ndarx/
 
 | Suite           | Tests |
 |-----------------|-------|
-| Rust unit       | 467   |
-| JS spec         | 608   |
+| Rust unit       | 540   |
+| JS spec         | 688   |
 | Gold comparison | 74    |
-| **Total**       | **1149** (467 + 682) |
+| **Total**       | **1302** (540 + 688 + 74) |

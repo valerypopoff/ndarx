@@ -456,7 +456,7 @@ Implement as a standalone function that computes the output shape + per-input st
 
 ---
 
-## Phase 4 — Fast kernels (5–8 weeks, partially parallel with Phase 3)
+## Phase 4 — Fast kernels (5–8 weeks, partially parallel with Phase 3) DONE
 
 ### 4.1 Ufunc dispatch engine
 
