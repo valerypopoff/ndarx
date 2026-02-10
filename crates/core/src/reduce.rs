@@ -1,13 +1,14 @@
-// Reduction engine — Phase 4 implementation
+// Reduction engine
 //
-// From plan section 4.2:
-// - Strided iteration along the reduction axis
-// - Fast path: contiguous along reduction axis -> SIMD accumulate
-// - `keepdims`: reshape output to preserve rank
-// - NaN variants: separate kernels that skip NaN values
-// - Summation accuracy: sequential first, pairwise later for contiguous
-// - Multi-axis: reduce in descending order to avoid axis renumbering
-// - Empty array reductions: explicit identity-value rules per dtype/function
+// Supports: sum, mean, min, max, argmin, argmax, prod
+// Features: axis parameter (single, multi, or all), keepdims, empty array handling
+// Implementation: strided iteration in f64 space
+
+use crate::dtype::DType;
+use crate::error::{NdarxError, NdarxResult};
+use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::ndarray::NdArray;
+use std::sync::Arc;
 
 /// Supported reduction operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,8 +20,6 @@ pub enum ReduceOp {
     ArgMin,
     ArgMax,
     Prod,
-    // TODO: Tier 2 — Std, Var, CumSum, CumProd
-    // TODO: NaN-aware variants: NanSum, NanMean, NanMin, NanMax
 }
 
 /// Options for reduction operations.
@@ -31,14 +30,1134 @@ pub struct ReduceOptions {
     /// Whether to keep the reduced dimensions with size 1.
     pub keepdims: bool,
     /// Optional output dtype override.
-    pub dtype: Option<crate::dtype::DType>,
+    pub dtype: Option<DType>,
 }
 
-// TODO: Phase 4 implementation
-// - Strided iteration engine
-// - Contiguous fast path with SIMD accumulation
-// - Multi-axis reduction (descending order)
-// - Empty array identity values per op × dtype
-// - `keepdims` output reshape
-// - `out` parameter support
-// - NaN-aware kernels
+// ---------------------------------------------------------------------------
+// Element decode helper (reused from ufunc pattern)
+// ---------------------------------------------------------------------------
+
+fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
+    match dtype {
+        DType::Bool => {
+            if bytes[0] != 0 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        DType::Int8 => i8::from_ne_bytes([bytes[0]]) as f64,
+        DType::Int16 => i16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
+        DType::Int32 => i32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
+        DType::Int64 => i64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
+        DType::Uint8 => bytes[0] as f64,
+        DType::Uint16 => u16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
+        DType::Uint32 => u32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
+        DType::Uint64 => u64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
+        DType::Float16 => {
+            half::f16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])).to_f64()
+        }
+        DType::Float32 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
+        DType::Float64 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
+        DType::Complex64 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
+        DType::Complex128 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
+    }
+}
+
+fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    match dtype {
+        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
+        DType::Int8 => out.extend_from_slice(&(val as i8).to_ne_bytes()),
+        DType::Int16 => out.extend_from_slice(&(val as i16).to_ne_bytes()),
+        DType::Int32 => out.extend_from_slice(&(val as i32).to_ne_bytes()),
+        DType::Int64 => out.extend_from_slice(&(val as i64).to_ne_bytes()),
+        DType::Uint8 => out.extend_from_slice(&(val as u8).to_ne_bytes()),
+        DType::Uint16 => out.extend_from_slice(&(val as u16).to_ne_bytes()),
+        DType::Uint32 => out.extend_from_slice(&(val as u32).to_ne_bytes()),
+        DType::Uint64 => out.extend_from_slice(&(val as u64).to_ne_bytes()),
+        DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
+        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
+        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
+        DType::Complex64 => {
+            out.extend_from_slice(&(val as f32).to_ne_bytes());
+            out.extend_from_slice(&0.0f32.to_ne_bytes());
+        }
+        DType::Complex128 => {
+            out.extend_from_slice(&val.to_ne_bytes());
+            out.extend_from_slice(&0.0f64.to_ne_bytes());
+        }
+    }
+}
+
+#[inline]
+fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
+    let itemsize = dtype.itemsize();
+    decode_element(&buffer[byte_offset..byte_offset + itemsize], dtype)
+}
+
+#[inline]
+fn strided_offset(indices: &[usize], strides: &[isize], base_offset: usize) -> usize {
+    let mut off = base_offset as isize;
+    for (idx, &stride) in indices.iter().zip(strides.iter()) {
+        off += *idx as isize * stride;
+    }
+    off as usize
+}
+
+#[inline]
+fn increment_indices(indices: &mut [usize], shape: &[usize]) -> bool {
+    for d in (0..indices.len()).rev() {
+        indices[d] += 1;
+        if indices[d] < shape[d] {
+            return true;
+        }
+        indices[d] = 0;
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Identity values for empty reductions
+// ---------------------------------------------------------------------------
+
+fn reduction_identity(op: ReduceOp) -> NdarxResult<f64> {
+    match op {
+        ReduceOp::Sum => Ok(0.0),
+        ReduceOp::Prod => Ok(1.0),
+        ReduceOp::Mean => Err(NdarxError::ValueError(
+            "mean of empty slice".to_string(),
+        )),
+        ReduceOp::Min => Err(NdarxError::ValueError(
+            "zero-size array reduction operation minimum has no identity".to_string(),
+        )),
+        ReduceOp::Max => Err(NdarxError::ValueError(
+            "zero-size array reduction operation maximum has no identity".to_string(),
+        )),
+        ReduceOp::ArgMin => Err(NdarxError::ValueError(
+            "attempt to get argmin of an empty sequence".to_string(),
+        )),
+        ReduceOp::ArgMax => Err(NdarxError::ValueError(
+            "attempt to get argmax of an empty sequence".to_string(),
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Determine result dtype for reductions
+// ---------------------------------------------------------------------------
+
+fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<DType>) -> DType {
+    if let Some(dt) = override_dtype {
+        return dt;
+    }
+    match op {
+        ReduceOp::Sum | ReduceOp::Prod => {
+            // NumPy upcasts small ints to int64/uint64 for sum/prod
+            match input_dtype {
+                DType::Bool | DType::Int8 | DType::Int16 | DType::Int32 => DType::Int64,
+                DType::Uint8 | DType::Uint16 | DType::Uint32 => DType::Uint64,
+                other => other,
+            }
+        }
+        ReduceOp::Mean => {
+            // Mean always returns float
+            if input_dtype.is_complex() {
+                input_dtype
+            } else {
+                DType::Float64
+            }
+        }
+        ReduceOp::Min | ReduceOp::Max => input_dtype,
+        ReduceOp::ArgMin | ReduceOp::ArgMax => DType::Int64,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Full reduction (all axes)
+// ---------------------------------------------------------------------------
+
+/// Reduce ALL elements to a single scalar value.
+fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
+    let size = a.size();
+    if size == 0 {
+        return reduction_identity(op);
+    }
+
+    let buf = a.buffer();
+    let offset = a.offset();
+    let dtype = a.dtype();
+    let shape = a.shape();
+    let strides = a.strides_bytes();
+    let ndim = a.ndim();
+
+    if ndim == 0 {
+        // For ArgMin/ArgMax, the only element is at index 0
+        if matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
+            return Ok(0.0);
+        }
+        return Ok(read_element(buf, offset, dtype));
+    }
+
+    let mut indices = vec![0usize; ndim];
+    let first_val = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+
+    match op {
+        ReduceOp::Sum => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                acc += read_element(buf, strided_offset(&indices, strides, offset), dtype);
+            }
+            Ok(acc)
+        }
+        ReduceOp::Prod => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                acc *= read_element(buf, strided_offset(&indices, strides, offset), dtype);
+            }
+            Ok(acc)
+        }
+        ReduceOp::Mean => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                acc += read_element(buf, strided_offset(&indices, strides, offset), dtype);
+            }
+            Ok(acc / size as f64)
+        }
+        ReduceOp::Min => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if v < acc || v.is_nan() {
+                    acc = v;
+                }
+            }
+            Ok(acc)
+        }
+        ReduceOp::Max => {
+            let mut acc = first_val;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if v > acc || v.is_nan() {
+                    acc = v;
+                }
+            }
+            Ok(acc)
+        }
+        ReduceOp::ArgMin => {
+            let mut best_val = first_val;
+            let mut best_idx: usize = 0;
+            let mut flat: usize = 1;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if v < best_val || (v.is_nan() && !best_val.is_nan()) {
+                    best_val = v;
+                    best_idx = flat;
+                }
+                flat += 1;
+            }
+            Ok(best_idx as f64)
+        }
+        ReduceOp::ArgMax => {
+            let mut best_val = first_val;
+            let mut best_idx: usize = 0;
+            let mut flat: usize = 1;
+            while increment_indices(&mut indices, shape) {
+                let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
+                if v > best_val || (v.is_nan() && !best_val.is_nan()) {
+                    best_val = v;
+                    best_idx = flat;
+                }
+                flat += 1;
+            }
+            Ok(best_idx as f64)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Single-axis reduction
+// ---------------------------------------------------------------------------
+
+/// Reduce along a single axis, producing an (ndim-1)-dimensional result.
+fn reduce_axis(op: ReduceOp, a: &NdArray, axis: usize, override_dtype: Option<DType>) -> NdarxResult<NdArray> {
+    let shape = a.shape();
+    let ndim = a.ndim();
+
+    if axis >= ndim {
+        return Err(NdarxError::AxisError { axis, ndim });
+    }
+
+    let axis_len = shape[axis];
+
+    // Build output shape: remove the reduced axis
+    let mut out_shape: Vec<usize> = Vec::with_capacity(ndim - 1);
+    for (i, &s) in shape.iter().enumerate() {
+        if i != axis {
+            out_shape.push(s);
+        }
+    }
+
+    // Handle empty axis
+    let out_size: usize = if out_shape.is_empty() {
+        1
+    } else {
+        out_shape.iter().product()
+    };
+
+    if axis_len == 0 {
+        // Empty reduction along this axis
+        let identity = reduction_identity(op)?;
+        let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
+        let itemsize = result_dtype.itemsize();
+        let mut buffer = Vec::with_capacity(out_size * itemsize);
+        for _ in 0..out_size {
+            encode_element(identity, result_dtype, &mut buffer);
+        }
+        let strides = NdArray::c_strides(&out_shape, itemsize);
+        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
+        return NdArray::from_raw_parts(
+            Arc::new(buffer),
+            out_shape,
+            strides,
+            0,
+            result_dtype,
+            ArrayFlags {
+                c_contiguous: c,
+                f_contiguous: f,
+                writeable: true,
+                owns_data: true,
+            },
+        );
+    }
+
+    let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
+    let itemsize = result_dtype.itemsize();
+    let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+
+    let buf = a.buffer();
+    let offset = a.offset();
+    let dtype = a.dtype();
+    let strides = a.strides_bytes();
+
+    // Iterate over all output positions
+    let out_ndim = out_shape.len();
+    let mut out_indices = vec![0usize; out_ndim];
+
+    for _ in 0..out_size {
+        // Map output indices back to input indices (inserting axis dimension)
+        let mut in_indices = Vec::with_capacity(ndim);
+        let mut oi = 0;
+        for d in 0..ndim {
+            if d == axis {
+                in_indices.push(0); // placeholder for reduction axis
+            } else {
+                in_indices.push(out_indices[oi]);
+                oi += 1;
+            }
+        }
+
+        // Reduce along the axis
+        in_indices[axis] = 0;
+        let first_off = strided_offset(&in_indices, strides, offset);
+        let first_val = read_element(buf, first_off, dtype);
+
+        let reduced = match op {
+            ReduceOp::Sum => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    acc += read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                }
+                acc
+            }
+            ReduceOp::Prod => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    acc *= read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                }
+                acc
+            }
+            ReduceOp::Mean => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    acc += read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                }
+                acc / axis_len as f64
+            }
+            ReduceOp::Min => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                    if v < acc || v.is_nan() {
+                        acc = v;
+                    }
+                }
+                acc
+            }
+            ReduceOp::Max => {
+                let mut acc = first_val;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                    if v > acc || v.is_nan() {
+                        acc = v;
+                    }
+                }
+                acc
+            }
+            ReduceOp::ArgMin => {
+                let mut best_val = first_val;
+                let mut best_k: usize = 0;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                    if v < best_val || (v.is_nan() && !best_val.is_nan()) {
+                        best_val = v;
+                        best_k = k;
+                    }
+                }
+                best_k as f64
+            }
+            ReduceOp::ArgMax => {
+                let mut best_val = first_val;
+                let mut best_k: usize = 0;
+                for k in 1..axis_len {
+                    in_indices[axis] = k;
+                    let v = read_element(
+                        buf,
+                        strided_offset(&in_indices, strides, offset),
+                        dtype,
+                    );
+                    if v > best_val || (v.is_nan() && !best_val.is_nan()) {
+                        best_val = v;
+                        best_k = k;
+                    }
+                }
+                best_k as f64
+            }
+        };
+
+        encode_element(reduced, result_dtype, &mut out_buffer);
+        if !out_indices.is_empty() {
+            increment_indices(&mut out_indices, &out_shape);
+        }
+    }
+
+    let strides = NdArray::c_strides(&out_shape, itemsize);
+    let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
+
+    NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape,
+        strides,
+        0,
+        result_dtype,
+        ArrayFlags {
+            c_contiguous: c,
+            f_contiguous: f,
+            writeable: true,
+            owns_data: true,
+        },
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/// Perform a full reduction (all axes) returning a scalar f64.
+pub fn reduce_to_scalar(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
+    reduce_all(op, a)
+}
+
+/// Perform a reduction, returning an NdArray.
+/// If axis is None, reduces all axes to a 0-d scalar array.
+/// If keepdims is true, reduced axes are kept with size 1.
+pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<NdArray> {
+    match &opts.axis {
+        None => {
+            // Full reduction -> 0-d or keepdims
+            let val = reduce_all(op, a)?;
+            let result_dtype = reduce_result_dtype(op, a.dtype(), opts.dtype);
+            let itemsize = result_dtype.itemsize();
+            let mut buffer = Vec::with_capacity(itemsize);
+            encode_element(val, result_dtype, &mut buffer);
+
+            if opts.keepdims {
+                // Keep all dims as size 1
+                let out_shape: Vec<usize> = a.shape().iter().map(|_| 1).collect();
+                let strides = NdArray::c_strides(&out_shape, itemsize);
+                let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
+                NdArray::from_raw_parts(
+                    Arc::new(buffer),
+                    out_shape,
+                    strides,
+                    0,
+                    result_dtype,
+                    ArrayFlags {
+                        c_contiguous: c,
+                        f_contiguous: f,
+                        writeable: true,
+                        owns_data: true,
+                    },
+                )
+            } else {
+                // 0-d scalar
+                NdArray::from_raw_parts(
+                    Arc::new(buffer),
+                    vec![],
+                    vec![],
+                    0,
+                    result_dtype,
+                    ArrayFlags {
+                        c_contiguous: true,
+                        f_contiguous: true,
+                        writeable: true,
+                        owns_data: true,
+                    },
+                )
+            }
+        }
+        Some(axes) => {
+            if axes.is_empty() {
+                // No axes to reduce — return a copy (matching NumPy)
+                return Ok(a.clone());
+            }
+
+            // Validate axes
+            let ndim = a.ndim();
+            for &ax in axes {
+                if ax >= ndim {
+                    return Err(NdarxError::AxisError { axis: ax, ndim });
+                }
+            }
+
+            // Multi-axis: reduce in descending order to avoid axis renumbering
+            let mut sorted_axes = axes.clone();
+            sorted_axes.sort_unstable();
+            sorted_axes.dedup();
+
+            // Reduce one axis at a time (descending order)
+            let mut current = a.clone();
+            for &ax in sorted_axes.iter().rev() {
+                current = reduce_axis(op, &current, ax, opts.dtype)?;
+            }
+
+            if opts.keepdims {
+                // Insert size-1 dims back at the reduced positions
+                let mut out_shape = current.shape().to_vec();
+                for &ax in &sorted_axes {
+                    out_shape.insert(ax, 1);
+                }
+                let reshaped = current.reshape(
+                    &out_shape.iter().map(|&s| s as isize).collect::<Vec<_>>(),
+                )?;
+                return Ok(reshaped);
+            }
+
+            Ok(current)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn arr_1d(data: &[f64]) -> NdArray {
+        NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    #[test]
+    fn test_sum_all() {
+        let a = arr_1d(&[1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::Sum, &a).unwrap(), 10.0);
+    }
+
+    #[test]
+    fn test_mean_all() {
+        let a = arr_1d(&[1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::Mean, &a).unwrap(), 2.5);
+    }
+
+    #[test]
+    fn test_min_all() {
+        let a = arr_1d(&[3.0, 1.0, 4.0, 1.5]);
+        assert_eq!(reduce_to_scalar(ReduceOp::Min, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_max_all() {
+        let a = arr_1d(&[3.0, 1.0, 4.0, 1.5]);
+        assert_eq!(reduce_to_scalar(ReduceOp::Max, &a).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_prod_all() {
+        let a = arr_1d(&[2.0, 3.0, 4.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::Prod, &a).unwrap(), 24.0);
+    }
+
+    #[test]
+    fn test_argmin_all() {
+        let a = arr_1d(&[3.0, 1.0, 4.0, 2.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_argmax_all() {
+        let a = arr_1d(&[3.0, 1.0, 4.0, 2.0]);
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMax, &a).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_sum_axis0_2d() {
+        // [[1, 2, 3], [4, 5, 6]] -> sum axis=0 -> [5, 7, 9]
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let r = reduce_axis(ReduceOp::Sum, &a, 0, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 5.0);
+        assert_eq!(r.item(&[1]).unwrap(), 7.0);
+        assert_eq!(r.item(&[2]).unwrap(), 9.0);
+    }
+
+    #[test]
+    fn test_sum_axis1_2d() {
+        // [[1, 2, 3], [4, 5, 6]] -> sum axis=1 -> [6, 15]
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let r = reduce_axis(ReduceOp::Sum, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 6.0);
+        assert_eq!(r.item(&[1]).unwrap(), 15.0);
+    }
+
+    #[test]
+    fn test_mean_axis() {
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let r = reduce_axis(ReduceOp::Mean, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 2.0);
+        assert_eq!(r.item(&[1]).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn test_reduce_keepdims() {
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let opts = ReduceOptions {
+            axis: None,
+            keepdims: true,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[1, 1]);
+        assert_eq!(r.item(&[0, 0]).unwrap(), 21.0);
+    }
+
+    #[test]
+    fn test_reduce_0d() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::Sum, &a).unwrap(), 42.0);
+        assert_eq!(reduce_to_scalar(ReduceOp::Min, &a).unwrap(), 42.0);
+    }
+
+    #[test]
+    fn test_empty_sum() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert_eq!(reduce_to_scalar(ReduceOp::Sum, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_empty_prod() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert_eq!(reduce_to_scalar(ReduceOp::Prod, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_empty_min_error() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert!(reduce_to_scalar(ReduceOp::Min, &a).is_err());
+    }
+
+    #[test]
+    fn test_empty_mean_error() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert!(reduce_to_scalar(ReduceOp::Mean, &a).is_err());
+    }
+
+    #[test]
+    fn test_sum_int32_upcasts() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let opts = ReduceOptions {
+            axis: None,
+            keepdims: false,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.dtype(), DType::Int64);
+    }
+
+    #[test]
+    fn test_argmin_axis() {
+        // [[3, 1, 2], [6, 5, 4]] -> argmin axis=1 -> [1, 2]
+        let a =
+            NdArray::from_f64_vec(&[3.0, 1.0, 2.0, 6.0, 5.0, 4.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let r = reduce_axis(ReduceOp::ArgMin, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[1]).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_axis_out_of_bounds() {
+        let a = arr_1d(&[1.0, 2.0]);
+        assert!(reduce_axis(ReduceOp::Sum, &a, 1, None).is_err());
+    }
+
+    #[test]
+    fn test_max_axis0() {
+        let a =
+            NdArray::from_f64_vec(&[1.0, 5.0, 3.0, 4.0, 2.0, 6.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let r = reduce_axis(ReduceOp::Max, &a, 0, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 4.0);
+        assert_eq!(r.item(&[1]).unwrap(), 5.0);
+        assert_eq!(r.item(&[2]).unwrap(), 6.0);
+    }
+
+    // -- NaN propagation tests (regression for min/max bug fix) --
+
+    #[test]
+    fn test_min_all_nan_propagates() {
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::Min, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_max_all_nan_propagates() {
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::Max, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_min_all_nan_first_element() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, 2.0, 1.0], &[3], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::Min, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_max_all_nan_first_element() {
+        let a = NdArray::from_f64_vec(&[f64::NAN, 2.0, 5.0], &[3], DType::Float64).unwrap();
+        assert!(reduce_to_scalar(ReduceOp::Max, &a).unwrap().is_nan());
+    }
+
+    #[test]
+    fn test_min_axis_nan_propagates() {
+        // [[1, NaN, 3], [4, 5, 6]] -> min axis=1 -> [NaN, 4]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::Min, &a, 1, None).unwrap();
+        assert!(r.item(&[0]).unwrap().is_nan());
+        assert_eq!(r.item(&[1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_max_axis_nan_propagates() {
+        // [[1, NaN, 3], [4, 5, 6]] -> max axis=1 -> [NaN, 6]
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::Max, &a, 1, None).unwrap();
+        assert!(r.item(&[0]).unwrap().is_nan());
+        assert_eq!(r.item(&[1]).unwrap(), 6.0);
+    }
+
+    // -- Reduction on non-contiguous (transposed) array --
+
+    #[test]
+    fn test_sum_all_transposed() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let t = a.transpose(); // shape [3, 2], F-contiguous
+        assert_eq!(reduce_to_scalar(ReduceOp::Sum, &t).unwrap(), 21.0);
+    }
+
+    #[test]
+    fn test_sum_axis_transposed() {
+        // a = [[1,2,3],[4,5,6]], t = a.T shape [3,2]
+        // t = [[1,4],[2,5],[3,6]] -> sum axis=0 -> [6, 15]
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let t = a.transpose();
+        let r = reduce_axis(ReduceOp::Sum, &t, 0, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 6.0);
+        assert_eq!(r.item(&[1]).unwrap(), 15.0);
+    }
+
+    // -- keepdims with single axis --
+
+    #[test]
+    fn test_sum_axis_keepdims() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![1]),
+            keepdims: true,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[2, 1]);
+        assert_eq!(r.item(&[0, 0]).unwrap(), 6.0);
+        assert_eq!(r.item(&[1, 0]).unwrap(), 15.0);
+    }
+
+    // -- prod along axis --
+
+    #[test]
+    fn test_prod_axis() {
+        // [[1, 2], [3, 4]] -> prod axis=1 -> [2, 12]
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let r = reduce_axis(ReduceOp::Prod, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 2.0);
+        assert_eq!(r.item(&[1]).unwrap(), 12.0);
+    }
+
+    // -- 1-d reduction produces 0-d result --
+
+    #[test]
+    fn test_reduce_axis_1d_to_scalar() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        let r = reduce_axis(ReduceOp::Sum, &a, 0, None).unwrap();
+        assert_eq!(r.shape(), &[] as &[usize]);
+        assert_eq!(r.ndim(), 0);
+        assert_eq!(r.item(&[]).unwrap(), 6.0);
+    }
+
+    // -- mean result dtype is always float --
+
+    #[test]
+    fn test_mean_axis_int32_returns_float64() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Int32).unwrap();
+        let r = reduce_axis(ReduceOp::Mean, &a, 0, None).unwrap();
+        assert_eq!(r.dtype(), DType::Float64);
+    }
+
+    // -- min/max preserve dtype --
+
+    #[test]
+    fn test_min_axis_preserves_dtype() {
+        let a = NdArray::from_f64_vec(&[3.0, 1.0, 2.0], &[3], DType::Int32).unwrap();
+        let r = reduce_axis(ReduceOp::Min, &a, 0, None).unwrap();
+        assert_eq!(r.dtype(), DType::Int32);
+    }
+
+    // -- argmin/argmax NaN handling (regression for bug fix) --
+
+    #[test]
+    fn test_argmin_all_nan_returns_first_nan_index() {
+        // NumPy: np.argmin([3, NaN, 1]) -> 1 (index of first NaN)
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_argmax_all_nan_returns_first_nan_index() {
+        // NumPy: np.argmax([3, NaN, 1]) -> 1 (index of first NaN)
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMax, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_argmin_all_nan_first_element() {
+        // NumPy: np.argmin([NaN, 2, 1]) -> 0
+        let a = NdArray::from_f64_vec(&[f64::NAN, 2.0, 1.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_argmax_all_nan_first_element() {
+        // NumPy: np.argmax([NaN, 2, 5]) -> 0
+        let a = NdArray::from_f64_vec(&[f64::NAN, 2.0, 5.0], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMax, &a).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_argmin_all_nan_last_element() {
+        // NumPy: np.argmin([3, 1, NaN]) -> 2
+        let a = NdArray::from_f64_vec(&[3.0, 1.0, f64::NAN], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_argmax_all_nan_last_element() {
+        // NumPy: np.argmax([3, 5, NaN]) -> 2
+        let a = NdArray::from_f64_vec(&[3.0, 5.0, f64::NAN], &[3], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMax, &a).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn test_argmin_all_multiple_nans() {
+        // NumPy: np.argmin([3, NaN, 1, NaN]) -> 1 (first NaN)
+        let a = NdArray::from_f64_vec(&[3.0, f64::NAN, 1.0, f64::NAN], &[4], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_argmin_axis_nan_propagates() {
+        // [[3, NaN, 2], [6, 5, 4]] -> argmin axis=1 -> [1, 2]
+        // First row: NaN at index 1 -> argmin = 1
+        let a = NdArray::from_f64_vec(
+            &[3.0, f64::NAN, 2.0, 6.0, 5.0, 4.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::ArgMin, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 1.0); // index of NaN
+        assert_eq!(r.item(&[1]).unwrap(), 2.0); // index of 4
+    }
+
+    #[test]
+    fn test_argmax_axis_nan_propagates() {
+        // [[3, NaN, 2], [6, 5, 4]] -> argmax axis=1 -> [1, 0]
+        let a = NdArray::from_f64_vec(
+            &[3.0, f64::NAN, 2.0, 6.0, 5.0, 4.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = reduce_axis(ReduceOp::ArgMax, &a, 1, None).unwrap();
+        assert_eq!(r.item(&[0]).unwrap(), 1.0); // index of NaN
+        assert_eq!(r.item(&[1]).unwrap(), 0.0); // index of 6
+    }
+
+    // -- reduce_axis with override_dtype (regression for dtype passthrough bug) --
+
+    #[test]
+    fn test_reduce_axis_dtype_override() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Int32).unwrap();
+        let r = reduce_axis(ReduceOp::Sum, &a, 1, Some(DType::Float32)).unwrap();
+        assert_eq!(r.dtype(), DType::Float32);
+    }
+
+    #[test]
+    fn test_reduce_with_axis_and_dtype() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Int32).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![1]),
+            keepdims: false,
+            dtype: Some(DType::Float32),
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.dtype(), DType::Float32);
+        // int32 [1,2,3] -> sum = 6.0, [4,5,6] -> sum = 15.0
+        assert!((r.item(&[0]).unwrap() - 6.0).abs() < 1e-6);
+        assert!((r.item(&[1]).unwrap() - 15.0).abs() < 1e-6);
+    }
+
+    // -- ufunc on empty arrays (missing coverage) --
+
+    #[test]
+    fn test_unary_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let c = crate::ufunc::unary_ufunc(crate::ufunc::UnaryOp::Negative, &a).unwrap();
+        assert_eq!(c.shape(), &[0]);
+        assert_eq!(c.size(), 0);
+    }
+
+    #[test]
+    fn test_compare_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let b = NdArray::zeros(&[0], DType::Float64);
+        let c = crate::ufunc::compare_ufunc(crate::ufunc::CompareOp::Equal, &a, &b).unwrap();
+        assert_eq!(c.shape(), &[0]);
+        assert_eq!(c.dtype(), DType::Bool);
+    }
+
+    #[test]
+    fn test_scalar_ufunc_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        let c = crate::ufunc::binary_ufunc_scalar(crate::ufunc::BinaryOp::Add, &a, 5.0, true).unwrap();
+        assert_eq!(c.shape(), &[0]);
+        assert_eq!(c.size(), 0);
+    }
+
+    // -- multi-axis reduction --
+
+    #[test]
+    fn test_reduce_multi_axis() {
+        // 2x3x4 array, reduce axes [0, 2] -> shape [3]
+        let data: Vec<f64> = (0..24).map(|i| i as f64).collect();
+        let a = NdArray::from_f64_vec(&data, &[2, 3, 4], DType::Float64).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![0, 2]),
+            keepdims: false,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        // Row 0, all k in [0..4], all i in [0..2]: sum of a[0,0,:] + a[1,0,:] = (0+1+2+3) + (12+13+14+15) = 60
+        assert_eq!(r.item(&[0]).unwrap(), 60.0);
+    }
+
+    // -- 3D reduction along middle axis --
+
+    #[test]
+    fn test_reduce_3d_middle_axis() {
+        // 2x3x2 array
+        let data: Vec<f64> = (0..12).map(|i| i as f64).collect();
+        let a = NdArray::from_f64_vec(&data, &[2, 3, 2], DType::Float64).unwrap();
+        let r = reduce_axis(ReduceOp::Sum, &a, 1, None).unwrap();
+        assert_eq!(r.shape(), &[2, 2]);
+        // a[0,:,:] = [[0,1],[2,3],[4,5]] -> sum axis=0 -> [6, 9]
+        assert_eq!(r.item(&[0, 0]).unwrap(), 6.0);
+        assert_eq!(r.item(&[0, 1]).unwrap(), 9.0);
+        // a[1,:,:] = [[6,7],[8,9],[10,11]] -> sum axis=0 -> [24, 27]
+        assert_eq!(r.item(&[1, 0]).unwrap(), 24.0);
+        assert_eq!(r.item(&[1, 1]).unwrap(), 27.0);
+    }
+
+    // -- 0-d array reductions --
+
+    #[test]
+    fn test_prod_0d() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::Prod, &a).unwrap(), 42.0);
+    }
+
+    #[test]
+    fn test_mean_0d() {
+        let a = NdArray::from_f64_vec(&[5.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::Mean, &a).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn test_argmin_0d() {
+        let a = NdArray::from_f64_vec(&[99.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMin, &a).unwrap(), 0.0); // index, not value
+    }
+
+    #[test]
+    fn test_argmax_0d() {
+        let a = NdArray::from_f64_vec(&[99.0], &[], DType::Float64).unwrap();
+        assert_eq!(reduce_to_scalar(ReduceOp::ArgMax, &a).unwrap(), 0.0); // index, not value
+    }
+
+    // -- reduce on sliced (non-contiguous) array --
+
+    #[test]
+    fn test_sum_all_on_sliced_array() {
+        let a = NdArray::arange(0.0, 10.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(2), Some(5), 1).unwrap(); // [2, 3, 4]
+        assert_eq!(reduce_to_scalar(ReduceOp::Sum, &s).unwrap(), 9.0);
+    }
+
+    #[test]
+    fn test_min_all_on_sliced_array() {
+        let a = NdArray::from_f64_vec(&[5.0, 1.0, 3.0, 2.0, 4.0], &[5], DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(2), Some(5), 1).unwrap(); // [3, 2, 4]
+        assert_eq!(reduce_to_scalar(ReduceOp::Min, &s).unwrap(), 2.0);
+    }
+
+    // -- keepdims with argmin axis --
+
+    #[test]
+    fn test_argmin_axis_keepdims() {
+        let a = NdArray::from_f64_vec(
+            &[3.0, 1.0, 2.0, 6.0, 5.0, 4.0],
+            &[2, 3],
+            DType::Float64,
+        ).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![1]),
+            keepdims: true,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::ArgMin, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[2, 1]);
+        assert_eq!(r.item(&[0, 0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[1, 0]).unwrap(), 2.0);
+    }
+
+    // -- multi-axis reduction with keepdims --
+
+    #[test]
+    fn test_reduce_multi_axis_keepdims() {
+        let data: Vec<f64> = (0..24).map(|i| i as f64).collect();
+        let a = NdArray::from_f64_vec(&data, &[2, 3, 4], DType::Float64).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![0, 2]),
+            keepdims: true,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[1, 3, 1]);
+        assert_eq!(r.item(&[0, 0, 0]).unwrap(), 60.0);
+    }
+
+    // -- empty axes = copy --
+
+    #[test]
+    fn test_reduce_empty_axes_returns_copy() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        let opts = ReduceOptions {
+            axis: Some(vec![]),
+            keepdims: false,
+            dtype: None,
+        };
+        let r = reduce(ReduceOp::Sum, &a, &opts).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[2]).unwrap(), 3.0);
+    }
+}

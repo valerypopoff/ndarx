@@ -7,6 +7,12 @@ use napi_derive::napi;
 
 use ndarx_core::{DType, NdArray as CoreNdArray};
 use ndarx_core::flags::compute_contiguity;
+use ndarx_core::reduce::{ReduceOp, ReduceOptions, reduce, reduce_to_scalar};
+use ndarx_core::ufunc::{
+    BinaryOp, UnaryOp, CompareOp,
+    binary_ufunc, binary_ufunc_scalar,
+    unary_ufunc, compare_ufunc,
+};
 
 // ---------------------------------------------------------------------------
 // NdArray — napi-rs wrapper around the core Rust NdArray
@@ -167,6 +173,205 @@ impl NdArray {
             self.inner.shape_str(),
             self.inner.dtype().str_code()
         )
+    }
+
+    /// Cast the array to a new dtype. Returns a new owned copy.
+    #[napi]
+    pub fn astype(&self, dtype: String) -> Result<NdArray> {
+        let dt = DType::from_str_code(&dtype)
+            .ok_or_else(|| Error::from_reason(format!("data type '{dtype}' not understood")))?;
+        self.inner
+            .astype(dt)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Slice along a single axis, returning a view.
+    #[napi(js_name = "sliceAxis")]
+    pub fn slice_axis(
+        &self,
+        axis: u32,
+        start: Option<i32>,
+        stop: Option<i32>,
+        step: Option<i32>,
+    ) -> Result<NdArray> {
+        let st = step.unwrap_or(1) as isize;
+        self.inner
+            .slice_axis(
+                axis as usize,
+                start.map(|s| s as isize),
+                stop.map(|s| s as isize),
+                st,
+            )
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Integer index along a single axis, reducing that dimension.
+    #[napi(js_name = "indexAxis")]
+    pub fn index_axis(&self, axis: u32, index: i32) -> Result<NdArray> {
+        self.inner
+            .index_axis(axis as usize, index as isize)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Flatten the array into a 1-D C-contiguous copy.
+    #[napi]
+    pub fn flatten(&self) -> NdArray {
+        NdArray {
+            inner: self.inner.flatten(),
+        }
+    }
+
+    /// Return all elements as a Float64Array (decoded to f64).
+    #[napi(js_name = "toF64Array")]
+    pub fn to_f64_array(&self) -> Result<Vec<f64>> {
+        self.inner
+            .to_f64_vec()
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    // -- Reduction methods on NdArray -----------------------------------------
+
+    /// Sum of array elements. Full reduction returns f64.
+    #[napi(js_name = "sumAll")]
+    pub fn sum_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::Sum, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Sum along an axis, returning a new array.
+    #[napi(js_name = "sumAxis")]
+    pub fn sum_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::Sum, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Mean of array elements. Full reduction returns f64.
+    #[napi(js_name = "meanAll")]
+    pub fn mean_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::Mean, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Mean along an axis.
+    #[napi(js_name = "meanAxis")]
+    pub fn mean_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::Mean, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Minimum of array elements. Full reduction returns f64.
+    #[napi(js_name = "minAll")]
+    pub fn min_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::Min, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Min along an axis.
+    #[napi(js_name = "minAxis")]
+    pub fn min_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::Min, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Maximum of array elements. Full reduction returns f64.
+    #[napi(js_name = "maxAll")]
+    pub fn max_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::Max, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Max along an axis.
+    #[napi(js_name = "maxAxis")]
+    pub fn max_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::Max, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Argmin of array elements. Full reduction returns f64 (index).
+    #[napi(js_name = "argminAll")]
+    pub fn argmin_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::ArgMin, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Argmin along an axis.
+    #[napi(js_name = "argminAxis")]
+    pub fn argmin_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::ArgMin, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Argmax of array elements. Full reduction returns f64 (index).
+    #[napi(js_name = "argmaxAll")]
+    pub fn argmax_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::ArgMax, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Argmax along an axis.
+    #[napi(js_name = "argmaxAxis")]
+    pub fn argmax_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::ArgMax, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Product of array elements. Full reduction returns f64.
+    #[napi(js_name = "prodAll")]
+    pub fn prod_all(&self) -> Result<f64> {
+        reduce_to_scalar(ReduceOp::Prod, &self.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Product along an axis.
+    #[napi(js_name = "prodAxis")]
+    pub fn prod_axis(&self, axis: u32, keepdims: Option<bool>) -> Result<NdArray> {
+        let opts = ReduceOptions {
+            axis: Some(vec![axis as usize]),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(ReduceOp::Prod, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 }
 
@@ -402,6 +607,187 @@ pub fn full(shape: Vec<u32>, fill_value: f64, dtype: Option<String>) -> Result<N
     let dt = parse_dtype(dtype)?;
     let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
     CoreNdArray::full(&shape_usize, fill_value, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Ufunc free functions — np.add, np.subtract, etc.
+// ---------------------------------------------------------------------------
+
+/// Helper: determine if a JS number is "integer-like" for weak scalar rule.
+fn is_integer_like(val: f64) -> bool {
+    val.is_finite() && val.fract() == 0.0
+}
+
+/// Elementwise addition of two arrays (with broadcasting).
+#[napi(js_name = "add")]
+pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc(BinaryOp::Add, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise addition: array + scalar.
+#[napi(js_name = "addScalar")]
+pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+    binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar, is_integer_like(scalar))
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise subtraction of two arrays.
+#[napi(js_name = "subtract")]
+pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc(BinaryOp::Subtract, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise subtraction: array - scalar.
+#[napi(js_name = "subtractScalar")]
+pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+    binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar, is_integer_like(scalar))
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise multiplication of two arrays.
+#[napi(js_name = "multiply")]
+pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc(BinaryOp::Multiply, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise multiplication: array * scalar.
+#[napi(js_name = "multiplyScalar")]
+pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+    binary_ufunc_scalar(BinaryOp::Multiply, &a.inner, scalar, is_integer_like(scalar))
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise division of two arrays.
+#[napi(js_name = "divide")]
+pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc(BinaryOp::Divide, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise division: array / scalar.
+#[napi(js_name = "divideScalar")]
+pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+    binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar, is_integer_like(scalar))
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise power of two arrays.
+#[napi(js_name = "power")]
+pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc(BinaryOp::Power, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise power: array ** scalar.
+#[napi(js_name = "powerScalar")]
+pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+    binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar, is_integer_like(scalar))
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Unary ufuncs --
+
+/// Elementwise negation.
+#[napi]
+pub fn negative(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Negative, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise absolute value.
+#[napi(js_name = "abs")]
+pub fn abs_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Abs, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise square root.
+#[napi]
+pub fn sqrt(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Sqrt, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise exponential.
+#[napi]
+pub fn exp(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Exp, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise natural logarithm.
+#[napi]
+pub fn log(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Log, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Comparison ufuncs --
+
+/// Elementwise equality comparison. Returns Bool array.
+#[napi]
+pub fn equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::Equal, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise not-equal comparison.
+#[napi(js_name = "notEqual")]
+pub fn not_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::NotEqual, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise less-than comparison.
+#[napi]
+pub fn less(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::Less, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise less-than-or-equal comparison.
+#[napi(js_name = "lessEqual")]
+pub fn less_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::LessEqual, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise greater-than comparison.
+#[napi]
+pub fn greater(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::Greater, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise greater-than-or-equal comparison.
+#[napi(js_name = "greaterEqual")]
+pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    compare_ufunc(CompareOp::GreaterEqual, &a.inner, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

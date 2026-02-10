@@ -12,10 +12,13 @@
 4. [Array Creation](#array-creation)
 5. [Array Properties](#array-properties)
 6. [Array Methods](#array-methods)
-7. [Indexing & Slicing (JS Utilities)](#indexing--slicing)
-8. [Memory Model](#memory-model)
-9. [Testing Infrastructure](#testing-infrastructure)
-10. [Build & Development](#build--development)
+7. [Elementwise Operations (Ufuncs)](#elementwise-operations-ufuncs)
+8. [Reductions](#reductions)
+9. [Indexing & Slicing](#indexing--slicing)
+10. [Memory Model](#memory-model)
+11. [Known Deviations from NumPy](#known-deviations-from-numpy)
+12. [Testing Infrastructure](#testing-infrastructure)
+13. [Build & Development](#build--development)
 
 ---
 
@@ -346,6 +349,71 @@ Throws for out-of-bounds or wrong number of indices.
 - For `complex64`/`complex128` arrays, only the real part is returned.
 - For `float16` arrays, values are decoded from half-precision and may have ~3 digits of accuracy.
 
+### `astype(dtype)`
+
+Cast the array to a new dtype. Returns a new owned C-contiguous copy (even if the dtype is unchanged, matching NumPy behavior). Uses saturating cast semantics for integer targets.
+
+```typescript
+const a = array([1.5, 2.7, 3.0], [3]);
+const b = a.astype('int32');   // [1, 2, 3] (truncated)
+const c = a.astype('float32'); // [1.5, 2.7, 3.0] (reduced precision)
+const d = array([0, 1, -1, 0.5], [4]).astype('bool'); // [false, true, true, true]
+```
+
+### `sliceAxis(axis, start?, stop?, step?)`
+
+Slice along a single axis, returning a **view**. Follows NumPy's slice semantics including negative indices and steps.
+
+```typescript
+const a = arange(0, 10, 1);
+a.sliceAxis(0, 0, 3);          // [0, 1, 2] — first 3 elements
+a.sliceAxis(0, 0, 10, 2);      // [0, 2, 4, 6, 8] — every other
+a.sliceAxis(0, null, null, -1); // [9, 8, 7, ..., 0] — reversed
+a.sliceAxis(0, -3, null);       // [7, 8, 9] — last 3
+
+const m = array([1,2,3,4,5,6,7,8,9], [3, 3]);
+m.sliceAxis(0, 0, 2);           // shape [2, 3] — first 2 rows
+m.sliceAxis(1, 1, 3);           // shape [3, 2] — columns 1..2
+```
+
+The result is always a view (`isView === true`), sharing memory with the source.
+
+### `indexAxis(axis, index)`
+
+Integer index along a single axis, **reducing that dimension**. Returns a view with `ndim - 1` dimensions.
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+a.indexAxis(0, 0);   // shape [3]: [1, 2, 3] — row 0
+a.indexAxis(0, -1);  // shape [3]: [4, 5, 6] — last row
+a.indexAxis(1, 0);   // shape [2]: [1, 4] — column 0
+
+// 1D array → 0-d scalar array
+array([10, 20, 30], [3]).indexAxis(0, 1); // shape [], item=20
+```
+
+Supports negative indices. Throws on out-of-bounds.
+
+### `flatten()`
+
+Returns a 1-D C-contiguous **copy** of the array.
+
+```typescript
+const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+a.flatten();     // shape [6]: [1, 2, 3, 4, 5, 6]
+a.T.flatten();   // shape [6]: [1, 4, 2, 5, 3, 6] — C-order of transposed
+array([42], []).flatten(); // shape [1]: [42]
+```
+
+### `toF64Array()`
+
+Return all elements decoded to a `number[]` (f64). Useful for extracting array data into JS.
+
+```typescript
+const a = array([1, 2, 3, 4], [2, 2], 'int32');
+a.toF64Array(); // [1, 2, 3, 4]
+```
+
 ### `sharesMemory(other)`
 
 Check whether two arrays share the same underlying buffer. Views of the same array return `true`; copies return `false`.
@@ -389,9 +457,150 @@ zeros([]).shapeStr();      // "()"     — 0-d
 
 ---
 
+## Elementwise Operations (Ufuncs)
+
+All ufuncs support **broadcasting** (NumPy rules) and **NEP 50 dtype promotion**.
+
+### Binary ufuncs
+
+| Function | Operation | Signature |
+|----------|-----------|-----------------------------------------------|
+| `add(a, b)` | `a + b` | Two arrays (broadcast) |
+| `addScalar(a, scalar)` | `a + scalar` | Array + JS number |
+| `subtract(a, b)` | `a - b` | Two arrays (broadcast) |
+| `subtractScalar(a, scalar)` | `a - scalar` | Array - JS number |
+| `multiply(a, b)` | `a * b` | Two arrays (broadcast) |
+| `multiplyScalar(a, scalar)` | `a * scalar` | Array × JS number |
+| `divide(a, b)` | `a / b` | Two arrays (broadcast) |
+| `divideScalar(a, scalar)` | `a / scalar` | Array ÷ JS number |
+| `power(a, b)` | `a ** b` | Two arrays (broadcast) |
+| `powerScalar(a, scalar)` | `a ** scalar` | Array ^ JS number |
+
+```typescript
+import { add, multiply, powerScalar, array } from 'ndarx';
+
+const a = array([1, 2, 3], [3]);
+const b = array([4, 5, 6], [3]);
+add(a, b);           // [5, 7, 9]
+multiply(a, b);      // [4, 10, 18]
+powerScalar(a, 2);   // [1, 4, 9]
+
+// Broadcasting: (2,3) + (3,) → (2,3)
+const m = array([1,2,3,4,5,6], [2, 3]);
+add(m, array([10, 20, 30], [3])); // [[11,22,33],[14,25,36]]
+```
+
+Scalar functions use the **weak scalar rule** from NEP 50: an integer-like scalar does not upcast an integer array, but a fractional scalar promotes integer arrays to `float64`.
+
+**True division always produces float:** `divide` and `divideScalar` always return `float64` when both inputs are integer or boolean dtypes, matching NumPy's `np.divide` (true division) behavior. Other arithmetic ops (`add`, `subtract`, `multiply`, `power`) follow normal NEP 50 promotion and preserve integer dtypes.
+
+### Unary ufuncs
+
+| Function | Operation | Result dtype |
+|----------|-----------|------------------------------------------|
+| `negative(a)` | `-a` | Same as input (`bool` → `int8`) |
+| `abs(a)` | `\|a\|` | Same as input |
+| `sqrt(a)` | `√a` | `float64` for int/bool input, else same |
+| `exp(a)` | `eᵃ` | `float64` for int/bool input, else same |
+| `log(a)` | `ln(a)` | `float64` for int/bool input, else same |
+
+```typescript
+import { negative, abs, sqrt, exp, log, array } from 'ndarx';
+
+negative(array([1, -2, 3], [3])); // [-1, 2, -3]
+abs(array([-3, -1, 0, 2], [4]));  // [3, 1, 0, 2]
+sqrt(array([4, 9, 16], [3]));     // [2, 3, 4]
+```
+
+**Special values:** `sqrt(-1)` → NaN, `log(0)` → -Infinity, `log(-1)` → NaN. Division `1/0` → Infinity, `0/0` → NaN. All ufuncs propagate NaN through arithmetic (matching IEEE 754). NaN comparisons follow IEEE 754: `NaN == NaN` → false, `NaN < x` → false.
+
+### Comparison ufuncs
+
+All return a `bool`-dtype array.
+
+| Function | Operation |
+|----------|------------------|
+| `equal(a, b)` | `a == b` |
+| `notEqual(a, b)` | `a != b` |
+| `less(a, b)` | `a < b` |
+| `lessEqual(a, b)` | `a <= b` |
+| `greater(a, b)` | `a > b` |
+| `greaterEqual(a, b)` | `a >= b` |
+
+```typescript
+import { equal, less, array } from 'ndarx';
+
+equal(array([1,2,3], [3]), array([1,0,3], [3])); // [true, false, true]
+less(array([1,5,3], [3]), array([2,3,3], [3]));   // [true, false, false]
+```
+
+---
+
+## Reductions
+
+Reduction methods are available on every `NdArray` instance.
+
+### Full reductions (all elements → scalar)
+
+| Method | Returns | Empty array |
+|--------|---------|------------------|
+| `.sumAll()` | `number` | `0` |
+| `.meanAll()` | `number` | throws |
+| `.minAll()` | `number` | throws |
+| `.maxAll()` | `number` | throws |
+| `.argminAll()` | `number` (flat index) | throws |
+| `.argmaxAll()` | `number` (flat index) | throws |
+| `.prodAll()` | `number` | `1` |
+
+```typescript
+const a = array([1, 2, 3, 4], [4]);
+a.sumAll();    // 10
+a.meanAll();   // 2.5
+a.minAll();    // 1
+a.maxAll();    // 4
+a.argminAll(); // 0
+a.argmaxAll(); // 3
+a.prodAll();   // 24
+```
+
+**NaN propagation:** All reduction operations propagate NaN through IEEE 754 arithmetic. `sumAll`, `meanAll`, `prodAll` return NaN if any element is NaN. `minAll` and `maxAll` explicitly propagate NaN (matching NumPy's `np.min` / `np.max` behavior). The same applies to axis variants.
+
+**argmin/argmax NaN handling:** `argminAll` and `argmaxAll` return the index of the first NaN encountered in the array, matching NumPy's `np.argmin` / `np.argmax` behavior. The same applies to `argminAxis` and `argmaxAxis`.
+
+**argmin/argmax on 0-d arrays:** `argminAll` and `argmaxAll` correctly return `0` (the flat index of the single element) for 0-dimensional arrays.
+
+### Axis reductions (reduce along one axis → array)
+
+| Method | Signature | Result dtype |
+|--------|-----------|----------------------------|
+| `.sumAxis(axis, keepdims?)` | → `NdArray` | int→int64, uint→uint64, else same |
+| `.meanAxis(axis, keepdims?)` | → `NdArray` | always `float64` |
+| `.minAxis(axis, keepdims?)` | → `NdArray` | same as input |
+| `.maxAxis(axis, keepdims?)` | → `NdArray` | same as input |
+| `.argminAxis(axis, keepdims?)` | → `NdArray` | `int64` |
+| `.argmaxAxis(axis, keepdims?)` | → `NdArray` | `int64` |
+| `.prodAxis(axis, keepdims?)` | → `NdArray` | int→int64, uint→uint64, else same |
+
+```typescript
+const m = array([1,2,3,4,5,6], [2, 3]);
+m.sumAxis(0);           // shape [3]: [5, 7, 9]
+m.sumAxis(1);           // shape [2]: [6, 15]
+m.sumAxis(0, true);     // shape [1, 3]: [[5, 7, 9]] (keepdims)
+m.meanAxis(1);          // shape [2]: [2, 5]
+m.argminAxis(1);        // shape [2]: [0, 0]
+```
+
+---
+
 ## Indexing & Slicing
 
-JS-side indexing utilities are provided for future native indexing support. These parse NumPy-style index strings into structured objects.
+### Native slicing and indexing
+
+`sliceAxis` and `indexAxis` methods on `NdArray` provide basic NumPy-style slicing and integer indexing (see [Array Methods](#array-methods)).
+
+### JS-side indexing utilities
+
+JS-side indexing utilities are provided for advanced indexing patterns. These parse NumPy-style index strings into structured objects.
 
 ### `parseIndexString(str)`
 
@@ -515,8 +724,8 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (231 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (312 tests)           |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (323 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (443 tests)           |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
 | Property-based      | `tests/spec/property.test.ts`| fast-check   | Invariant testing with random inputs     |
 
@@ -600,9 +809,9 @@ ndarx/
 │   ├── flags.rs           # ArrayFlags, contiguity computation
 │   ├── broadcast.rs       # Broadcasting shape/stride logic
 │   ├── indexing.rs        # Slice resolution, index normalization
-│   ├── ufunc.rs           # Ufunc op enums (Phase 4)
-│   ├── reduce.rs          # Reduction op enums (Phase 4)
-│   └── blas.rs            # BLAS integration placeholder (Phase 4)
+│   ├── ufunc.rs           # Ufunc engine: binary/unary/compare ops with broadcasting
+│   ├── reduce.rs          # Reduction engine: sum/mean/min/max/argmin/argmax/prod
+│   └── blas.rs            # BLAS integration placeholder
 ├── src/lib.rs             # napi-rs bindings
 ├── js/                    # TypeScript API layer
 │   ├── index.ts           # Main entry point, re-exports
@@ -628,7 +837,7 @@ ndarx/
 
 | Suite           | Tests |
 |-----------------|-------|
-| Rust unit       | 231   |
-| JS spec         | 312   |
+| Rust unit       | 364   |
+| JS spec         | 511   |
 | Gold comparison | 74    |
-| **Total**       | **617** (231 + 386) |
+| **Total**       | **949** (364 + 585) |

@@ -134,6 +134,12 @@ numpy-node/
 | **Binary size** | Per-platform optional npm packages (`@pkg/linux-x64-gnu`, etc.); **strip debug symbols + LTO in release**; consider dynamic OpenBLAS linking on Linux to reduce size | Static OpenBLAS adds 15–30 MB per platform *(Risk: npm package bloat)* |
 | **Panic safety** | **All FFI-facing Rust functions return `Result<T, E>`**; `catch_unwind` as last-resort safety net; CI lint `clippy::unwrap_used` | Unhandled Rust panic kills the Node process *(Risk: critical — process crash)* |
 
+**Residual risks (accepted):**
+
+> - **Rust compile times** *(Medium)*: Full rebuilds are slow (especially with BLAS). Mitigate with incremental builds, split crates (core vs bindings), and testing Rust independently via `cargo test -p ndarx-core`.
+> - **Two build systems (Cargo + npm) friction** *(Medium)*: Developers must manage both ecosystems. Mitigate with `just` task runner for unified commands, thorough `CONTRIBUTING.md`, and a Docker dev container for reproducible environments.
+> - **OpenBLAS slower than MKL** *(Medium)*: OpenBLAS can be 2–3x slower than MKL for certain BLAS routines (especially on Intel CPUs). Document in benchmarks which BLAS backend is used; offer an `intel-mkl` feature flag for users who want peak performance.
+
 ---
 
 ## Phase 1 — Compatibility spec + gold test harness (2–3 weeks, parallel with Phase 0) DONE
@@ -240,9 +246,14 @@ Use **fast-check** (JS) for:
 >
 > Run property tests in a **separate CI job** with limited iterations for PRs, full suite nightly. *(Risk: slow FFI-heavy property tests)*
 
+**Residual risks (accepted):**
+
+> - **NumPy 2.x undocumented edge cases** *(Medium)*: NumPy's documentation doesn't cover every corner case (e.g., promotion with 0-d arrays, empty array behavior). Gold tests from actual NumPy 2.1+ execution are the only reliable source of truth — trust observed behavior over docs when they conflict.
+> - **Python dependency for CI** *(Low)*: Gold fixture generation requires Python + NumPy ≥2.1. Mitigated by committing `.npy` fixtures to the repo — Python is only needed when updating the target NumPy version, not for routine CI runs.
+
 ---
 
-## Phase 2 — Study existing work (1 week HARD TIME-BOX, parallel with Phase 1)
+## Phase 2 — Study existing work (1 week HARD TIME-BOX, parallel with Phase 1) DONE
 
 > **Risk-driven:** Time-box this to exactly 1 week. stdlib-js has hundreds of packages — you can spend months reading code. Produce a written summary document (`docs/research-notes.md`) by end of week. Then move on. *(Risk: analysis paralysis)*
 
@@ -438,6 +449,11 @@ Implement as a standalone function that computes the output shape + per-input st
 
 > Broadcasting inserts 0-strides, meaning the same memory is "viewed" along that axis. If you accidentally write to a broadcast dimension, you corrupt the source. **Mark broadcast arrays as WRITEABLE=false**, or detect broadcast dimensions (stride=0) before any write operation and raise an error. *(Risk: writes to broadcast dimension corrupt source data)*
 
+**Residual risks (accepted):**
+
+> - **Proxy `get` trap ambiguity** *(Medium)*: JS engines call `get` traps for internal operations (`toString`, `Symbol.toPrimitive`, `Symbol.iterator`, etc.), not just user indexing. You must whitelist known property names and only route unknown string keys to the indexing parser. Study stdlib-js's `@stdlib/ndarray-fancy` trap whitelisting implementation (referenced in Phase 2.1) before building yours.
+> - **`float16` is second-class in Rust** *(Medium)*: Rust has no native `f16` type. Use the `half` crate for storage/conversion, but all `float16` computation must promote to `f32` first and demote back. This adds overhead and means `float16` is a storage-only dtype for compute purposes — document this explicitly.
+
 ---
 
 ## Phase 4 — Fast kernels (5–8 weeks, partially parallel with Phase 3)
@@ -630,6 +646,10 @@ Match NumPy's error messages as closely as possible. Users google NumPy errors; 
 
 > An unhandled `panic!` in Rust (index out of bounds, `.unwrap()` on `None`) **kills the entire Node process** — not catchable as a JS exception. All FFI-facing Rust functions **must** return `Result<T, E>` and convert errors to napi `Error` objects. Use `catch_unwind` as a last-resort safety net at the FFI boundary. Enforce via CI lint: `#![deny(clippy::unwrap_used)]` in all crate roots. *(Risk: CRITICAL — Rust panics crash Node)*
 
+**Residual risks (accepted):**
+
+> - **Method chaining** *(Low)*: Verify that every method returns `NdArray` where NumPy does (e.g., `reshape`, `transpose`, `astype`, `copy`). Inconsistent return types break chaining patterns like `a.reshape([3,2]).T.copy()` and frustrate users.
+
 ---
 
 ## Phase 6 — Packaging, distribution, CI/CD (2 weeks, start early)
@@ -770,240 +790,32 @@ Benchmarks to publish:
 
 ## Risks and mitigations (updated post-audit)
 
-### Risks addressed by plan changes
-
-| Risk | Original Severity | How the plan now addresses it |
-|---|---|---|
-| **Rust `ndarray` crate mismatch** | High | Added spike 0.0.3 to evaluate feasibility before committing |
-| **OpenBLAS on Windows** | High | Added spike 0.0.4 to test CI build early; Windows falls back to MKL or pure-Rust matmul |
-| **JS `number` ≠ Python `int`/`float`** | High | Added section 1.0 with explicit "weak scalar" rule + documentation requirement |
-| **`int64` precision loss in JS** | High | Demoted int64 from Tier 1 to Tier 2; documented BigInt behavior |
-| **Rust panics crash Node** | Critical | Added panic safety rule to 0.3 decisions + 5.5; `clippy::unwrap_used` lint in CI |
-| **Mixed advanced indexing** | Critical | Reordered to implement last (step 7 of 3.3); requires gold tests before any code |
-| **Pure JS tier maintenance burden** | Medium | Eliminated Tier 3 entirely; Wasm covers all portable environments |
-| **Fixture serialization** | Medium | Switched from JSON to `.npy` binary format |
-| **Analysis paralysis on stdlib** | Medium | Added 1-week hard time-box + written deliverable requirement |
-| **License contamination** | High | Added explicit license audit step in Phase 2 |
-| **Buffer alignment for SIMD** | Medium | Added `aligned-vec` crate + 32-byte alignment requirement |
-| **BLAS + Rayon thread conflict** | High | Added `OPENBLAS_NUM_THREADS=1` rule + `np.set_num_threads()` |
-| **Benchmark fairness** | Medium | Added requirement to document BLAS backend; test against both MKL and OpenBLAS NumPy |
-| **npm name / legal risk** | Medium | Added pre-work steps 0.0.1 and 0.0.2 |
-
 ### Residual risks (accepted or deferred)
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| **Scope creep** — NumPy's API surface is enormous (~1500 functions) | Ship nothing | Strict tiered priority; v0.1 ships with Tier 1 only (~40 functions); public "not supported" page |
-| **JS<->Rust FFI overhead on small arrays** | Slower than pure JS for tiny arrays | Cache shape/strides/dtype on JS wrapper; document the crossover point in benchmarks |
-| **stdlib-js ships the same thing first** | Reduced adoption | Differentiate on performance (native Rust >> JS/C/Wasm) and API fidelity to NumPy |
-| **Memory leaks from Arc** | Production reliability | No cycles possible in ndarray→buffer graph; integration tests with memory profiling |
-| **NumPy 2.x continues changing** | Target keeps moving | Pin to NumPy 2.1 for v1.0; track new releases |
-| **Solo-developer bus factor** | Project death | Design for contributors from day one: clear module boundaries, good CONTRIBUTING.md, welcoming issues |
-| **Adoption chicken-and-egg** | Nobody uses it | Target a specific use case for v0.1 (e.g., data preprocessing in Node backend); get 2–3 real users before expanding scope |
-| **Floating-point reproducibility** | Surprising results across platforms | Document; offer optional `deterministic=true` flag |
+| Risk | Severity | Phase | Mitigation |
+|---|---|---|---|
+| **Scope creep** — NumPy's API surface is enormous (~1500 functions) | High | All | Strict tiered priority; v0.1 ships with Tier 1 only (~40 functions); public "not supported" page |
+| **JS<->Rust FFI overhead on small arrays** | Medium | 0, 5 | Cache shape/strides/dtype on JS wrapper; document the crossover point in benchmarks |
+| **stdlib-js ships the same thing first** | Medium | All | Differentiate on performance (native Rust >> JS/C/Wasm) and API fidelity to NumPy |
+| **Memory leaks from Arc** | Medium | 3 | No cycles possible in ndarray→buffer graph; integration tests with memory profiling |
+| **NumPy 2.x continues changing** | Medium | 1 | Pin to NumPy 2.1 for v1.0; track new releases |
+| **NumPy 2.x undocumented edge cases** | Medium | 1 | Gold tests from actual NumPy 2.1+ execution are the only reliable source of truth |
+| **Python dependency for CI** | Low | 1 | Fixtures committed to repo; Python only needed when updating target NumPy version |
+| **Solo-developer bus factor** | Critical | All | Design for contributors from day one: clear module boundaries, good CONTRIBUTING.md, welcoming issues |
+| **Adoption chicken-and-egg** | High | 8 | Target a specific use case for v0.1 (e.g., data preprocessing in Node backend); get 2–3 real users before expanding scope |
+| **Floating-point reproducibility** | Medium | 4 | Document; offer optional `deterministic=true` flag |
+| **Rust compile times** | Medium | 0 | Incremental builds, split crates (core vs bindings), test Rust independently via `cargo test` |
+| **Two build systems (Cargo + npm) friction** | Medium | 0 | `just` task runner for unified commands, thorough CONTRIBUTING.md, Docker dev container |
+| **OpenBLAS slower than MKL** | Medium | 0, 4 | Document in benchmarks which BLAS backend is used; offer `intel-mkl` feature flag |
+| **Proxy `get` trap ambiguity** | Medium | 3 | Whitelist known property names; study stdlib-js's `@stdlib/ndarray-fancy` trap whitelisting |
+| **`float16` is second-class in Rust** | Medium | 3 | `half` crate for storage; promote to f32 for all compute; document as storage-only dtype |
+| **Allocation overhead in ufunc chains** | Medium | 4 | Buffer pool/arena allocator defined in 3.1; implement when profiling confirms overhead |
+| **Generic dtype typing (`NdArray<'f32'>`)** | Medium | 5 | Deferred — start unparameterized, add if demand justifies |
+| **Method chaining consistency** | Low | 5 | Verify every method returns `NdArray` where NumPy does |
+| **Wasm tier cannot use BLAS** | High | 6 | `matrixmultiply` crate fallback; documented as slower for linalg |
+| **npm package size** | Medium | 6 | LTO + strip symbols + per-platform optional packages |
+
+> **Audit summary:** Of ~61 identified risks across all phases, ~45 have been addressed by concrete plan changes (spikes, reordering, eliminations, decision locks, testing requirements). ~16 remain as residual — these are either inherent to the project (bus factor, adoption), deferred by design (generic dtype typing, buffer pooling), or mitigated inline with documentation and testing.
 
 ---
 
-## Suggested timeline (updated)
-
-| Phase | Duration | Parallelism | Key risk gates |
-|---|---|---|---|
-| **Phase 0.0** — Pre-work spikes | 3-5 days | — | npm name secured; Rust ndarray crate evaluated; Windows BLAS tested |
-| **Phase 0** — Scaffold + architecture | 1-2 weeks | After spikes | JS `number` scalar rule decided (section 1.0) |
-| **Phase 1** — Spec + test harness | 2-3 weeks | Parallel with Phase 0 | Gold fixtures in `.npy` format; Tier 1 dependency graph traced |
-| **Phase 2** — Study existing work | 1 week HARD CAP | Parallel with Phase 1 | Written `research-notes.md` delivered; license audit done |
-| **Phase 3** — Rust ndarray core | 6-10 weeks | Core critical path | 0-d arrays tested for every op; setitem only after getitem gold-tested; mixed indexing implemented last |
-| **Phase 4** — Fast kernels | 5-8 weeks | Overlaps with late Phase 3 | Auto-vectorization first, explicit SIMD only for measured bottlenecks; BLAS thread conflict resolved; buffer pool for temporaries |
-| **Phase 5** — JS/TS API layer | 3-4 weeks | Overlaps with Phase 4 | Panic safety lint green; TS overloads for all reduction return types |
-| **Phase 6** — Packaging + CI/CD | 2 weeks | Start in Phase 3 for dev builds | glibc version verified; full matrix only on release tags; both tiers pass gold tests |
-| **→ v0.1 release** | | ~16-21 weeks from start | Tier 1 features complete + gold-tested on native + Wasm |
-| **Phase 7** — Advanced features | Ongoing | Post-v0.1 | LAPACK build matrix tested before shipping linalg |
-| **Phase 8** — Ecosystem | Ongoing | Post-v0.1 | "What's NOT supported" page published at launch |
-
-> **Timeline increased by ~2-3 weeks** vs original estimate due to the addition of pre-work spikes (0.0) and a more realistic Phase 4 estimate informed by the deep research report's effort analysis (10-16 person-weeks for ufunc+broadcasting+reductions).
-
----
-
-## What was removed from the original plan (and why)
-
-- **Python sidecar fallback (original Strategy B / Phase 6):** Adds massive complexity (IPC, serialization, Python dependency management) for marginal benefit. If a function isn't implemented, throw a clear error pointing to the tracking issue. Users who need full NumPy should use Python. A half-working bridge is worse than no bridge.
-
-- **`@jayce789/numjs` evaluation:** Initially believed to not exist; deep research (Feb 2025) found npm references describing a "Rust-powered numerical core." Status moved to "investigate" in the landscape section above. The real `numjs` / `@d4c/numjs` are pure JS — not useful as a performance base.
-
-- **"Strict NumPy mode" toggle:** Unnecessary if you target NumPy 2.x semantics from day one. There's only one mode: correct.
-
----
-
-## Key differences from the original plan
-
-1. **stdlib-js awareness** — the original plan ignored the most relevant existing project
-2. **NumPy 2.x targeting** — NEP 50 promotion rules are a breaking change you must get right
-3. **Array API Standard alignment** — positions you in the broader ecosystem
-4. **Wasm fallback tier** — critical for portability and install reliability
-5. **Proxy + method dual indexing** — pragmatic tradeoff between ergonomics and performance
-6. **Concrete Rust crate choices** — actionable, not hand-wavy
-7. **napi-rs cross-compilation** — solves the distribution problem that kills most native Node packages
-8. **Memory model specifics** — Arc, SharedArrayBuffer, GC interaction spelled out
-9. **Phasing is more parallel** — test harness starts immediately, not after architecture is done
-10. **Removed the Python sidecar** — complexity trap with minimal upside
-
----
-
-# Per-Phase Risk Audit (updated to reflect plan changes)
-
-> This audit tracks every identified risk. Risks that have been **addressed by plan changes** are marked with ✅. Risks that remain as **residual** (accepted, mitigated inline, or deferred) are marked with ⚠️. This section serves as a living checklist — update it as you implement.
-
-## Phase 0 — Architecture decision + project scaffold
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **Rust `ndarray` crate mismatch** | High | Spike 0.0.3 added to evaluate before committing |
-| ✅ | **napi-rs `External<T>` getter overhead** | Medium | JS wrapper caches shape/strides/dtype at creation (0.3 table) |
-| ✅ | **OpenBLAS bloats binary** | Medium | Per-platform optional packages + LTO + strip symbols (0.3 table) |
-| ✅ | **OpenBLAS fails on Windows** | High | Spike 0.0.4 added; Windows falls back to MKL or pure-Rust matmul |
-| ✅ | **Buffer ownership / TypedArray interop** | High | Copy by default; `from_typedarray()` borrows with lifecycle docs (0.3 table) |
-| ✅ | **Rayon stalls Node event loop** | High | Threshold raised to 500K elements (0.3 table) |
-| ✅ | **Panic safety** | Critical | `Result<T,E>` everywhere + `clippy::unwrap_used` lint (0.3 table) |
-| ✅ | **npm name / legal risk** | Medium | Pre-work steps 0.0.1 and 0.0.2 added |
-| ⚠️ | **Rust compile times** | Medium | Residual — mitigate with incremental builds, split crates, test Rust independently |
-| ⚠️ | **Two build systems (Cargo + npm) friction** | Medium | Residual — mitigate with `just` tasks, CONTRIBUTING.md, Docker dev container |
-| ⚠️ | **OpenBLAS slower than MKL** | Medium | Residual — document in benchmarks; offer MKL feature flag |
-
-## Phase 1 — Compatibility spec + gold test harness
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **JS `number` ≠ Python `int`/`float`** | High | Section 1.0 added with "weak scalar" rule + documentation requirement |
-| ✅ | **`int64` precision loss in JS** | High | Demoted to Tier 2; BigInt behavior documented |
-| ✅ | **Fixture serialization loses information** | Medium | Switched to `.npy` binary format |
-| ✅ | **View/copy testing fragility** | Medium | Added `.base` property + dual testing (mutation + identity check) |
-| ✅ | **Tier scoping wrong** | High | Added dependency-graph trace before Phase 3 |
-| ✅ | **Generators miss hard edge cases** | Medium | Added hand-crafted fixtures for 0-d, empty, 0-stride, 32-d arrays |
-| ✅ | **Property tests are slow** | Low | Separate CI job; limited iterations for PRs, full suite nightly |
-| ⚠️ | **NumPy 2.x undocumented edge cases** | Medium | Residual — gold tests from actual NumPy 2.1+ are the only reliable source |
-| ⚠️ | **Python dependency for CI** | Low | Residual — fixtures committed to repo; Python only needed when updating target version |
-
-## Phase 2 — Study existing work
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **Analysis paralysis** | Medium | 1-week hard time-box + written deliverable requirement |
-| ✅ | **License contamination** | High | License audit step added (2.3) |
-| ✅ | **Unconscious API coupling to stdlib** | Medium | Anti-coupling guard added (2.4) |
-
-## Phase 3 — Build the native ndarray engine in Rust
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **Byte-stride vs element-stride confusion** | Medium | Decision locked: bytes internally, convert at JS boundary (3.1) |
-| ✅ | **Buffer alignment for SIMD** | Medium | `aligned-vec` + 32-byte alignment requirement added (3.1) |
-| ✅ | **0-d (scalar) arrays** | Medium | Explicit handling required in struct + tests for every op (3.1) |
-| ✅ | **`Arc` prevents mutation optimization** | High | Explicit rule: don't rely on refcount; use WRITEABLE flag (3.1) |
-| ✅ | **Combinatorial dtype kernel explosion** | High | Rust generics + monomorphization; specialize only hot paths (3.2) |
-| ✅ | **JS `number` as scalar for integer arrays** | High | "Weak scalar" rule from section 1.0 referenced (3.2) |
-| ✅ | **Complex number representation** | Medium | Interleaved layout + JS `Complex` class defined (3.2) |
-| ✅ | **Mixed advanced indexing** | Critical | Reordered to implement LAST (step 7 of 3.3); gold tests required first |
-| ✅ | **Setitem corrupts data** | High | Implement only after getitem fully gold-tested (3.3) |
-| ✅ | **Proxy string parsing on hot paths** | Medium | Dual Proxy+method approach; perf note added; caching suggested (3.3) |
-| ✅ | **Broadcast write corruption** | Medium | WRITEABLE=false for broadcast arrays (3.4) |
-| ⚠️ | **Proxy `get` trap ambiguity** | Medium | Residual — study stdlib's trap whitelisting (referenced in Phase 2) |
-| ⚠️ | **`float16` is second-class in Rust** | Medium | Residual — `half` crate for storage, promote to f32 for compute |
-
-## Phase 4 — Fast kernels
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **SIMD portability x86/ARM** | Medium | Start with auto-vectorization; explicit SIMD only for measured bottlenecks (4.1) |
-| ✅ | **Generic strided kernel too slow** | Medium | "Make contiguous" copy optimization added (4.1) |
-| ✅ | **Floating-point reproducibility** | Medium | Documented; `deterministic=true` flag offered (4.1) |
-| ✅ | **Pairwise summation complexity** | Medium | Sequential first, pairwise only for contiguous reductions (4.2) |
-| ✅ | **Multi-axis reduction numbering** | Medium | Descending-order reduction or flatten-first approach (4.2) |
-| ✅ | **Empty array reduction identities** | Medium | Explicit test matrix required (4.2) |
-| ✅ | **OpenBLAS on Windows** | High | Addressed by spike 0.0.4; fallback strategy defined (4.3) |
-| ✅ | **BLAS + Rayon thread oversubscription** | High | `OPENBLAS_NUM_THREADS=1` + `np.set_num_threads()` (4.3) |
-| ✅ | **BLAS column-major pitfall** | Medium | Exhaustive matmul testing with all contiguity combos required (4.3) |
-| ✅ | **LAPACK blocks v0.1** | High | LAPACK routines deferred to Phase 7 (4.3) |
-| ⚠️ | **Allocation overhead in ufunc chains** | Medium | Residual — buffer pool/arena allocator defined in 3.1; implement when profiling confirms overhead (defer to Phase 4 if it complicates initial development) |
-
-## Phase 5 — JS/TS API layer
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **API syntax mismatch with Python** | Medium | Python→JS codemod tool suggested as adoption feature (5.2) |
-| ✅ | **Positional vs options ambiguity** | Medium | Convention defined: positional for required only, options for optional (5.2) |
-| ✅ | **`NdArray | number` return type** | Medium | Overloaded TS signatures added (5.3) |
-| ✅ | **Rust panics crash Node** | Critical | Panic safety rule with `clippy::unwrap_used` lint (5.5) |
-| ⚠️ | **Generic dtype typing (`NdArray<'f32'>`)** | Medium | Deferred — start unparameterized, add if demand justifies |
-| ⚠️ | **Method chaining** | Low | Residual — verify every method returns `NdArray` where NumPy does |
-
-## Phase 6 — Packaging, distribution, CI/CD
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **Pure JS tier maintenance burden** | Medium | Tier 3 eliminated entirely (6.2) |
-| ✅ | **Three test surfaces** | High | Reduced to two (native + Wasm); both run full gold suite (6.2) |
-| ✅ | **CI build matrix cost** | Medium | Full matrix only on release tags; PR builds host platform only (6.1) |
-| ✅ | **glibc version mismatch** | High | Old-glibc build base + verification requirement added (6.1) |
-| ✅ | **Benchmark fairness** | Medium | BLAS backend documentation requirement; test against both MKL and OpenBLAS NumPy (6.3) |
-| ⚠️ | **Wasm tier cannot use BLAS** | High | Residual — `matrixmultiply` crate fallback; documented as slower for linalg |
-| ⚠️ | **npm package size** | Medium | Residual — LTO + strip symbols + per-platform packages |
-
-## Phase 7 — Advanced features
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **einsum optimization rabbit hole** | Medium | Deferred: ship left-to-right first, `optimize=True` later (7.1) |
-| ✅ | **einsum parsing edge cases** | Medium | Explicit mode first, implicit mode later (7.1) |
-| ✅ | **rustfft API mismatch** | Low | Wrapping notes added for real→complex conversion + normalization (7.2) |
-| ✅ | **LAPACK linking pain** | High | Build matrix testing requirement before shipping; deferred from v0.1 (7.3) |
-| ✅ | **LAPACK numerical stability** | Medium | Test invariants not exact values (7.3) |
-| ✅ | **Users expect NumPy-identical RNG** | High | Non-compatibility stated upfront in plan (7.4) |
-| ✅ | **Distribution correctness** | Medium | Use `rand_distr` crate + statistical validation (7.4) |
-| ✅ | **Feature creep** | Medium | Public "not supported" page + compatibility matrix (7.5) |
-
-## Phase 8 — Ecosystem + adoption
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **Docs fall behind** | Medium | TypeDoc auto-generation + PR checklist requirement (8.1) |
-| ✅ | **Migration guide staleness** | Medium | Versioned alongside releases (8.1) |
-| ✅ | **Zero-copy TypedArray unsafety** | High | Lifecycle contract documented prominently; labeled unsafe (8.2) |
-| ✅ | **`.npy` parsing edge cases** | Low | Simple dtypes only in v1; structured dtype rejected with clear error (8.2) |
-| ✅ | **WebGPU instability** | Medium | Labeled R&D only (8.3) |
-| ✅ | **CUDA build matrix explosion** | High | Separate optional package, never core dep (8.3) |
-
-## Cross-cutting risks
-
-| Status | Risk | Severity | Plan response |
-|---|---|---|---|
-| ✅ | **npm name squatting** | Medium | Pre-work step 0.0.1 |
-| ✅ | **Legal risk from "NumPy" name** | Medium | Pre-work step 0.0.2 |
-| ⚠️ | **Solo-developer bus factor** | Critical | Residual — design for contributors from day one; clear module boundaries |
-| ⚠️ | **Adoption chicken-and-egg** | High | Residual — target specific use case for v0.1; find 2–3 real users early |
-
----
-
-**Audit summary:** Of **~61 identified risks**, **~45 have been addressed** by concrete plan changes (spikes, reordering, eliminations, decision locks, testing requirements). **~16 remain as residual** — these are either inherent to the project (bus factor, adoption), deferred by design (generic dtype typing, WebGPU, buffer pooling), or mitigated inline with documentation/testing.
-
----
-
-## Deep research report validation (Feb 2025)
-
-A comprehensive deep research report was conducted covering all existing NumPy-like JS libraries (SciJS, numjs, stdlib-js, vectorious, ndarray-js, nd4js, numts, TFJS, gpu.js, and newer projects). **The report validates the plan's direction on all major axes:**
-
-- Architecture (Rust core + napi-rs + TS layer) — confirmed as the strongest approach
-- ndarray memory model (strides/offset/views) — directly validated by SciJS design and 0fps articles
-- NEP 50 + dtype promotion — identified as the #1 semantic gap no existing library solves
-- View/copy indexing semantics — confirmed as the most commonly mis-implemented feature
-- BLAS/LAPACK deferral strategy — validated by cross-platform build pain documented across projects
-- Distribution via prebuilt binaries — confirmed as the approach that avoids npm install failures
-
-**Changes made based on the report:**
-1. Added buffer pool/arena allocator design to Phase 3.1 (from SciJS typedarray-pool pattern)
-2. Updated competitor landscape with newly discovered projects (@jayce789/numjs, numpy-node, jsndarray)
-3. Adjusted Phase 4 effort estimate from 4–6 to 5–8 weeks (report estimated 10–16 person-weeks for ufunc+broadcasting)
-4. Added allocation overhead risk to Phase 4 risk audit
-
-**Report recommendations explicitly NOT adopted (with rationale):**
-- *Pure JS backend tier* — report recommends it; plan correctly rejects it (Wasm covers all portable environments; stdlib-js exists for pure JS)
-- *Safe/fast code generation modes* — irrelevant since Rust kernels are compiled AOT, no eval/Function needed

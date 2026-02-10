@@ -1,0 +1,609 @@
+/**
+ * Ufunc (elementwise operation) tests for ndarx.
+ *
+ * Tests binary ops (add, subtract, multiply, divide, power),
+ * unary ops (negative, abs, sqrt, exp, log),
+ * comparison ops (equal, notEqual, less, lessEqual, greater, greaterEqual),
+ * and scalar variants — all with broadcasting and dtype promotion.
+ */
+
+import { describe, it, expect } from 'vitest';
+import {
+  zeros, ones, array, arange, linspace, full,
+  add, addScalar, subtract, subtractScalar,
+  multiply, multiplyScalar, divide, divideScalar,
+  power, powerScalar,
+  negative, abs, sqrt, exp, log,
+  equal, notEqual, less, lessEqual, greater, greaterEqual,
+  NdArray,
+} from '../../index.js';
+
+/** Helper: read all elements as flat f64 array */
+function items(a: InstanceType<typeof NdArray>): number[] {
+  return a.toF64Array() as unknown as number[];
+}
+
+describe('Binary ufuncs', () => {
+  describe('add', () => {
+    it('should add two 1D arrays element-wise', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([4, 5, 6], [3]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([3]);
+      expect(items(c)).toEqual([5, 7, 9]);
+    });
+
+    it('should add 2D arrays', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const b = array([10, 20, 30, 40, 50, 60], [2, 3]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([2, 3]);
+      expect(items(c)).toEqual([11, 22, 33, 44, 55, 66]);
+    });
+
+    it('should broadcast (2,3) + (3,)', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const b = array([10, 20, 30], [3]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([2, 3]);
+      expect(items(c)).toEqual([11, 22, 33, 14, 25, 36]);
+    });
+
+    it('should broadcast (3,1) + (1,3)', () => {
+      const a = array([1, 2, 3], [3, 1]);
+      const b = array([10, 20, 30], [1, 3]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([3, 3]);
+      expect(items(c)).toEqual([11, 21, 31, 12, 22, 32, 13, 23, 33]);
+    });
+
+    it('should handle 0-d arrays', () => {
+      const a = array([5], []);
+      const b = array([3], []);
+      const c = add(a, b);
+      expect(c.shape).toEqual([]);
+      expect(c.item([])).toBe(8);
+    });
+
+    it('should handle empty arrays', () => {
+      const a = zeros([0]);
+      const b = zeros([0]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([0]);
+      expect(c.size).toBe(0);
+    });
+
+    it('should promote dtypes (int32 + float64 -> float64)', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const b = array([0.5, 1.5, 2.5], [3]);
+      const c = add(a, b);
+      expect(c.dtype).toBe('float64');
+    });
+  });
+
+  describe('addScalar', () => {
+    it('should add a scalar to each element', () => {
+      const a = array([1, 2, 3], [3]);
+      const c = addScalar(a, 10);
+      expect(items(c)).toEqual([11, 12, 13]);
+    });
+
+    it('should preserve int dtype for integer-like scalar', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const c = addScalar(a, 10);
+      expect(c.dtype).toBe('int32');
+    });
+
+    it('should promote to float64 for fractional scalar', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const c = addScalar(a, 0.5);
+      expect(c.dtype).toBe('float64');
+    });
+  });
+
+  describe('subtract', () => {
+    it('should subtract element-wise', () => {
+      const a = array([10, 20, 30], [3]);
+      const b = array([1, 2, 3], [3]);
+      const c = subtract(a, b);
+      expect(items(c)).toEqual([9, 18, 27]);
+    });
+  });
+
+  describe('multiply', () => {
+    it('should multiply element-wise', () => {
+      const a = array([2, 3, 4], [3]);
+      const b = array([5, 6, 7], [3]);
+      const c = multiply(a, b);
+      expect(items(c)).toEqual([10, 18, 28]);
+    });
+
+    it('should multiply with scalar', () => {
+      const a = array([1, 2, 3], [3]);
+      const c = multiplyScalar(a, 3);
+      expect(items(c)).toEqual([3, 6, 9]);
+    });
+  });
+
+  describe('divide', () => {
+    it('should divide element-wise', () => {
+      const a = array([10, 20, 30], [3]);
+      const b = array([2, 5, 6], [3]);
+      const c = divide(a, b);
+      expect(items(c)).toEqual([5, 4, 5]);
+    });
+
+    it('should handle division by zero (Infinity)', () => {
+      const a = array([1, 0, -1], [3]);
+      const b = array([0, 0, 0], [3]);
+      const c = divide(a, b);
+      const vals = items(c);
+      expect(vals[0]).toBe(Infinity);
+      expect(vals[2]).toBe(-Infinity);
+    });
+
+    it('should divide by scalar', () => {
+      const a = array([10, 20, 30], [3]);
+      const c = divideScalar(a, 10);
+      expect(items(c)).toEqual([1, 2, 3]);
+    });
+  });
+
+  describe('power', () => {
+    it('should compute element-wise power', () => {
+      const a = array([2, 3, 4], [3]);
+      const b = array([3, 2, 0.5], [3]);
+      const c = power(a, b);
+      const vals = items(c);
+      expect(vals[0]).toBeCloseTo(8, 10);
+      expect(vals[1]).toBeCloseTo(9, 10);
+      expect(vals[2]).toBeCloseTo(2, 10);
+    });
+
+    it('should compute power with scalar', () => {
+      const a = array([1, 2, 3, 4], [4]);
+      const c = powerScalar(a, 2);
+      expect(items(c)).toEqual([1, 4, 9, 16]);
+    });
+  });
+});
+
+describe('Unary ufuncs', () => {
+  describe('negative', () => {
+    it('should negate element-wise', () => {
+      const a = array([1, -2, 3, 0], [4]);
+      const c = negative(a);
+      expect(items(c)).toEqual([-1, 2, -3, -0]);
+    });
+
+    it('should preserve dtype', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const c = negative(a);
+      expect(c.dtype).toBe('int32');
+    });
+
+    it('should handle 0-d', () => {
+      const a = array([5], []);
+      const c = negative(a);
+      expect(c.item([])).toBe(-5);
+    });
+  });
+
+  describe('abs', () => {
+    it('should compute absolute value', () => {
+      const a = array([-3, -1, 0, 2, 5], [5]);
+      const c = abs(a);
+      expect(items(c)).toEqual([3, 1, 0, 2, 5]);
+    });
+  });
+
+  describe('sqrt', () => {
+    it('should compute square root', () => {
+      const a = array([0, 1, 4, 9, 16], [5]);
+      const c = sqrt(a);
+      expect(items(c)).toEqual([0, 1, 2, 3, 4]);
+    });
+
+    it('should promote int to float64', () => {
+      const a = array([4, 9], [2], 'int32');
+      const c = sqrt(a);
+      expect(c.dtype).toBe('float64');
+    });
+  });
+
+  describe('exp and log', () => {
+    it('should round-trip exp(log(x)) ≈ x', () => {
+      const a = array([1, 2, 3, 4, 5], [5]);
+      const e = exp(a);
+      const l = log(e);
+      const vals = items(l);
+      for (let i = 0; i < 5; i++) {
+        expect(vals[i]).toBeCloseTo(i + 1, 10);
+      }
+    });
+
+    it('exp(0) = 1', () => {
+      const a = array([0], [1]);
+      const c = exp(a);
+      expect(items(c)[0]).toBeCloseTo(1, 10);
+    });
+
+    it('log(1) = 0', () => {
+      const a = array([1], [1]);
+      const c = log(a);
+      expect(items(c)[0]).toBeCloseTo(0, 10);
+    });
+  });
+});
+
+describe('NaN handling in ufuncs', () => {
+  it('add should propagate NaN', () => {
+    const a = array([1, NaN, 3], [3]);
+    const b = array([4, 5, 6], [3]);
+    const c = add(a, b);
+    const vals = items(c);
+    expect(vals[0]).toBe(5);
+    expect(vals[1]).toBeNaN();
+    expect(vals[2]).toBe(9);
+  });
+
+  it('multiply NaN * 0 should be NaN', () => {
+    const a = array([NaN], [1]);
+    const b = array([0], [1]);
+    const c = multiply(a, b);
+    expect(items(c)[0]).toBeNaN();
+  });
+
+  it('0/0 should be NaN', () => {
+    const a = array([0], [1]);
+    const b = array([0], [1]);
+    const c = divide(a, b);
+    expect(items(c)[0]).toBeNaN();
+  });
+
+  it('sqrt(-1) should be NaN', () => {
+    const a = array([-1, 4], [2]);
+    const c = sqrt(a);
+    const vals = items(c);
+    expect(vals[0]).toBeNaN();
+    expect(vals[1]).toBe(2);
+  });
+
+  it('log(0) should be -Infinity', () => {
+    const a = array([0], [1]);
+    const c = log(a);
+    expect(items(c)[0]).toBe(-Infinity);
+  });
+
+  it('log(-1) should be NaN', () => {
+    const a = array([-1], [1]);
+    const c = log(a);
+    expect(items(c)[0]).toBeNaN();
+  });
+});
+
+describe('Ufuncs on non-contiguous arrays', () => {
+  it('add on transposed arrays', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const t = a.T; // shape (3,2)
+    const b = array([10, 20, 30, 40, 50, 60], [3, 2]);
+    const c = add(t, b);
+    expect(c.shape).toEqual([3, 2]);
+    // t = [[1,4],[2,5],[3,6]], b = [[10,20],[30,40],[50,60]]
+    expect(items(c)).toEqual([11, 24, 32, 45, 53, 66]);
+  });
+
+  it('negative on transposed array', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const t = a.T; // [[1,3],[2,4]]
+    const c = negative(t);
+    expect(items(c)).toEqual([-1, -3, -2, -4]);
+  });
+
+  it('add on sliced array', () => {
+    const a = array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [10]);
+    const s = a.sliceAxis(0, 0, 5); // [0,1,2,3,4]
+    const b = array([10, 20, 30, 40, 50], [5]);
+    const c = add(s, b);
+    expect(items(c)).toEqual([10, 21, 32, 43, 54]);
+  });
+});
+
+describe('Comparison ufuncs', () => {
+  describe('equal', () => {
+    it('should return bool array', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([1, 0, 3], [3]);
+      const c = equal(a, b);
+      expect(c.dtype).toBe('bool');
+      expect(items(c)).toEqual([1, 0, 1]);
+    });
+  });
+
+  describe('notEqual', () => {
+    it('should detect inequality', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([1, 0, 3], [3]);
+      const c = notEqual(a, b);
+      expect(items(c)).toEqual([0, 1, 0]);
+    });
+  });
+
+  describe('less', () => {
+    it('should compare element-wise', () => {
+      const a = array([1, 5, 3], [3]);
+      const b = array([2, 3, 3], [3]);
+      const c = less(a, b);
+      expect(items(c)).toEqual([1, 0, 0]);
+    });
+  });
+
+  describe('lessEqual', () => {
+    it('should compare element-wise', () => {
+      const a = array([1, 5, 3], [3]);
+      const b = array([2, 3, 3], [3]);
+      const c = lessEqual(a, b);
+      expect(items(c)).toEqual([1, 0, 1]);
+    });
+  });
+
+  describe('greater', () => {
+    it('should compare element-wise', () => {
+      const a = array([1, 5, 3], [3]);
+      const b = array([2, 3, 3], [3]);
+      const c = greater(a, b);
+      expect(items(c)).toEqual([0, 1, 0]);
+    });
+
+    it('should broadcast comparisons', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const b = array([2, 2, 2], [3]);
+      const c = greater(a, b);
+      expect(c.shape).toEqual([2, 3]);
+      expect(items(c)).toEqual([0, 0, 1, 1, 1, 1]);
+    });
+  });
+
+  describe('greaterEqual', () => {
+    it('should compare element-wise', () => {
+      const a = array([1, 5, 3], [3]);
+      const b = array([2, 3, 3], [3]);
+      const c = greaterEqual(a, b);
+      expect(items(c)).toEqual([0, 1, 1]);
+    });
+  });
+
+  describe('NaN comparisons', () => {
+    it('NaN == NaN should be false', () => {
+      const a = array([NaN, 1], [2]);
+      const b = array([NaN, 1], [2]);
+      const c = equal(a, b);
+      expect(items(c)).toEqual([0, 1]);
+    });
+
+    it('NaN < x should be false', () => {
+      const a = array([NaN], [1]);
+      const b = array([5], [1]);
+      const c = less(a, b);
+      expect(items(c)).toEqual([0]);
+    });
+
+    it('NaN > x should be false', () => {
+      const a = array([NaN], [1]);
+      const b = array([5], [1]);
+      const c = greater(a, b);
+      expect(items(c)).toEqual([0]);
+    });
+  });
+
+  describe('Empty array ufuncs', () => {
+    it('add on empty arrays', () => {
+      const a = zeros([0]);
+      const b = zeros([0]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([0]);
+      expect(c.size).toBe(0);
+    });
+
+    it('negative on empty array', () => {
+      const a = zeros([0]);
+      const c = negative(a);
+      expect(c.shape).toEqual([0]);
+      expect(c.size).toBe(0);
+    });
+
+    it('addScalar on empty array', () => {
+      const a = zeros([0]);
+      const c = addScalar(a, 5);
+      expect(c.shape).toEqual([0]);
+      expect(c.size).toBe(0);
+    });
+
+    it('equal on empty arrays', () => {
+      const a = zeros([0]);
+      const b = zeros([0]);
+      const c = equal(a, b);
+      expect(c.shape).toEqual([0]);
+      expect(c.dtype).toBe('bool');
+    });
+  });
+
+  describe('Comparison ufuncs on 0-d arrays', () => {
+    it('equal on 0-d arrays', () => {
+      const a = array([5], []);
+      const b = array([5], []);
+      const c = equal(a, b);
+      expect(c.item([])).toBe(1);
+    });
+
+    it('less on 0-d arrays', () => {
+      const a = array([3], []);
+      const b = array([5], []);
+      const c = less(a, b);
+      expect(c.item([])).toBe(1);
+    });
+  });
+
+  describe('Comparison ufuncs on transposed arrays', () => {
+    it('equal on transposed 2D array', () => {
+      const a = array([1,2,3,4], [2, 2]);
+      const t = a.T;
+      const b = array([1,3,2,4], [2, 2]);
+      const c = equal(t, b);
+      expect(items(c)).toEqual([1, 1, 1, 1]);
+    });
+
+    it('less on transposed vs normal', () => {
+      const a = array([1,2,3,4], [2, 2]);
+      const t = a.T; // [[1,3],[2,4]]
+      const b = array([2,2,2,2], [2, 2]);
+      const c = less(t, b);
+      // t = [[1,3],[2,4]], b = [[2,2],[2,2]]
+      // 1<2=true, 3<2=false, 2<2=false, 4<2=false
+      expect(items(c)).toEqual([1, 0, 0, 0]);
+    });
+  });
+
+  describe('Scalar ufunc variants', () => {
+    it('subtractScalar basic', () => {
+      const a = array([10, 20, 30], [3]);
+      const c = subtractScalar(a, 5);
+      expect(items(c)).toEqual([5, 15, 25]);
+    });
+
+    it('multiplyScalar basic', () => {
+      const a = array([1, 2, 3], [3]);
+      const c = multiplyScalar(a, 10);
+      expect(items(c)).toEqual([10, 20, 30]);
+    });
+
+    it('divideScalar basic', () => {
+      const a = array([10, 20, 30], [3]);
+      const c = divideScalar(a, 10);
+      expect(items(c)).toEqual([1, 2, 3]);
+    });
+
+    it('powerScalar basic', () => {
+      const a = array([2, 3, 4], [3]);
+      const c = powerScalar(a, 2);
+      expect(items(c)).toEqual([4, 9, 16]);
+    });
+
+    it('addScalar with float promotes int32', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const c = addScalar(a, 0.5);
+      expect(c.dtype).toBe('float64');
+    });
+
+    it('addScalar with integer preserves int32', () => {
+      const a = array([1, 2, 3], [3], 'int32');
+      const c = addScalar(a, 1);
+      expect(c.dtype).toBe('int32');
+    });
+  });
+});
+
+describe('Bug fix: negative on bool promotes to int8', () => {
+  it('negative of bool array should produce int8', () => {
+    const a = array([1, 0, 1], [3], 'bool');
+    const c = negative(a);
+    expect(c.dtype).toBe('int8');
+    expect(items(c)).toEqual([-1, 0, -1]);
+  });
+
+  it('negative of int32 should preserve dtype', () => {
+    const a = array([1, -2, 3], [3], 'int32');
+    const c = negative(a);
+    expect(c.dtype).toBe('int32');
+    expect(items(c)).toEqual([-1, 2, -3]);
+  });
+
+  it('abs of bool should preserve bool', () => {
+    const a = array([1, 0], [2], 'bool');
+    const c = abs(a);
+    expect(c.dtype).toBe('bool');
+    expect(items(c)).toEqual([1, 0]);
+  });
+});
+
+describe('Bug fix: divide on integers produces float64', () => {
+  it('divide int32 / int32 should produce float64', () => {
+    const a = array([10, 7], [2], 'int32');
+    const b = array([3, 2], [2], 'int32');
+    const c = divide(a, b);
+    expect(c.dtype).toBe('float64');
+    const vals = items(c);
+    expect(vals[0]).toBeCloseTo(10 / 3, 10);
+    expect(vals[1]).toBe(3.5);
+  });
+
+  it('divide uint8 / uint8 should produce float64', () => {
+    const a = array([10], [1], 'uint8');
+    const b = array([4], [1], 'uint8');
+    const c = divide(a, b);
+    expect(c.dtype).toBe('float64');
+    expect(items(c)).toEqual([2.5]);
+  });
+
+  it('divideScalar on int32 should produce float64', () => {
+    const a = array([10, 7], [2], 'int32');
+    const c = divideScalar(a, 3);
+    expect(c.dtype).toBe('float64');
+    expect(items(c)[0]).toBeCloseTo(10 / 3, 10);
+  });
+
+  it('divide float32 / float32 stays float32', () => {
+    const a = array([10, 7], [2], 'float32');
+    const b = array([3, 2], [2], 'float32');
+    const c = divide(a, b);
+    expect(c.dtype).toBe('float32');
+  });
+
+  it('add int32 + int32 stays int32 (unaffected)', () => {
+    const a = array([1, 2], [2], 'int32');
+    const b = array([3, 4], [2], 'int32');
+    const c = add(a, b);
+    expect(c.dtype).toBe('int32');
+  });
+
+  it('multiply int32 * int32 stays int32 (unaffected)', () => {
+    const a = array([2, 3], [2], 'int32');
+    const b = array([4, 5], [2], 'int32');
+    const c = multiply(a, b);
+    expect(c.dtype).toBe('int32');
+  });
+});
+
+describe('Ufuncs on sliced arrays', () => {
+  it('power on sliced array', () => {
+    const a = arange(1, 5, 1); // [1, 2, 3, 4]
+    const s = a.sliceAxis(0, 0, 3); // [1, 2, 3]
+    const b = array([2, 2, 2], [3]);
+    const c = power(s, b);
+    expect(items(c)).toEqual([1, 4, 9]);
+  });
+
+  it('subtractScalar on transposed array', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const t = a.T; // [[1,3],[2,4]]
+    const c = subtractScalar(t, 1);
+    expect(c.shape).toEqual([2, 2]);
+    expect(items(c)).toEqual([0, 2, 1, 3]);
+  });
+
+  it('comparison on sliced array', () => {
+    const a = arange(0, 5, 1); // [0, 1, 2, 3, 4]
+    const s = a.sliceAxis(0, 1, 4); // [1, 2, 3]
+    const b = array([2, 2, 2], [3]);
+    const c = less(s, b);
+    expect(c.dtype).toBe('bool');
+    expect(items(c)).toEqual([1, 0, 0]);
+  });
+
+  it('powerScalar on int32 array', () => {
+    const a = array([2, 3, 4], [3], 'int32');
+    const c = powerScalar(a, 2);
+    expect(items(c)).toEqual([4, 9, 16]);
+    expect(c.dtype).toBe('int32');
+  });
+});

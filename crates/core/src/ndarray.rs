@@ -822,6 +822,183 @@ impl NdArray {
             )
         }
     }
+
+    // -- Dtype casting ---------------------------------------------------------
+
+    /// Cast the array to a new dtype. Returns a new owned C-contiguous array.
+    /// All elements are decoded to f64 then re-encoded to the target dtype
+    /// (matching the saturating cast semantics used elsewhere in ndarx).
+    pub fn astype(&self, target: DType) -> NdarxResult<Self> {
+        if target == self.dtype {
+            // Same dtype — still return a copy (matching NumPy behavior)
+            return Ok(self.clone());
+        }
+
+        let size = self.size();
+        let itemsize = target.itemsize();
+        let mut buffer = Vec::with_capacity(size * itemsize);
+
+        let ndim = self.ndim();
+        if ndim == 0 {
+            let val = self.item(&[])?;
+            encode_f64_as_dtype(val, target, &mut buffer);
+        } else {
+            let mut indices = vec![0usize; ndim];
+            for _ in 0..size {
+                let val = self.item(&indices)?;
+                encode_f64_as_dtype(val, target, &mut buffer);
+                // Increment indices in C order
+                for d in (0..ndim).rev() {
+                    indices[d] += 1;
+                    if indices[d] < self.shape[d] {
+                        break;
+                    }
+                    indices[d] = 0;
+                }
+            }
+        }
+
+        let strides = Self::c_strides(&self.shape, itemsize);
+        let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
+
+        Self::from_raw_parts(
+            Arc::new(buffer),
+            self.shape.clone(),
+            strides,
+            0,
+            target,
+            ArrayFlags {
+                c_contiguous: c_contig,
+                f_contiguous: f_contig,
+                writeable: true,
+                owns_data: true,
+            },
+        )
+    }
+
+    // -- Basic slicing ---------------------------------------------------------
+
+    /// Slice along a single axis, returning a view.
+    /// `start`, `stop`, `step` follow NumPy semantics (resolved via Slice::resolve).
+    pub fn slice_axis(
+        &self,
+        axis: usize,
+        start: Option<isize>,
+        stop: Option<isize>,
+        step: isize,
+    ) -> NdarxResult<Self> {
+        use crate::indexing::Slice;
+
+        if axis >= self.ndim() {
+            return Err(NdarxError::AxisError {
+                axis,
+                ndim: self.ndim(),
+            });
+        }
+
+        let sl = Slice::new(start, stop, step)?;
+        let (resolved_start, _stop, resolved_step, length) = sl.resolve(self.shape[axis]);
+
+        // Compute new offset, shape, strides
+        let mut new_shape = self.shape.clone();
+        let mut new_strides = self.strides.clone();
+        let new_offset =
+            (self.offset as isize + resolved_start * self.strides[axis]) as usize;
+
+        new_shape[axis] = length;
+        new_strides[axis] = self.strides[axis] * resolved_step;
+
+        let itemsize = self.dtype.itemsize();
+        let (c_contig, f_contig) = compute_contiguity(&new_shape, &new_strides, itemsize);
+
+        Self::from_raw_parts(
+            Arc::clone(&self.buffer),
+            new_shape,
+            new_strides,
+            new_offset,
+            self.dtype,
+            ArrayFlags::new_view(c_contig, f_contig),
+        )
+    }
+
+    /// Integer index along a single axis, reducing that dimension.
+    /// Returns a view with ndim-1 dimensions.
+    pub fn index_axis(&self, axis: usize, index: isize) -> NdarxResult<Self> {
+        use crate::indexing::normalize_index;
+
+        if axis >= self.ndim() {
+            return Err(NdarxError::AxisError {
+                axis,
+                ndim: self.ndim(),
+            });
+        }
+
+        let norm_idx = normalize_index(index, self.shape[axis]).map_err(|_| {
+            NdarxError::IndexError {
+                index,
+                axis,
+                size: self.shape[axis],
+            }
+        })?;
+
+        let new_offset =
+            (self.offset as isize + norm_idx as isize * self.strides[axis]) as usize;
+
+        let mut new_shape = self.shape.clone();
+        let mut new_strides = self.strides.clone();
+        new_shape.remove(axis);
+        new_strides.remove(axis);
+
+        let itemsize = self.dtype.itemsize();
+        let (c_contig, f_contig) = compute_contiguity(&new_shape, &new_strides, itemsize);
+
+        Self::from_raw_parts(
+            Arc::clone(&self.buffer),
+            new_shape,
+            new_strides,
+            new_offset,
+            self.dtype,
+            ArrayFlags::new_view(c_contig, f_contig),
+        )
+    }
+
+    /// Flatten the array into a 1-D C-contiguous copy.
+    /// Always returns a new owned array (matching NumPy's flatten semantics).
+    pub fn flatten(&self) -> Self {
+        let copy = self.to_c_contiguous_copy();
+        let size = copy.size();
+        // Reshape to 1-D (will always succeed since copy is C-contiguous)
+        match copy.reshape(&[size as isize]) {
+            Ok(v) => v,
+            Err(_) => copy, // fallback (shouldn't happen)
+        }
+    }
+
+    /// Return the array data as a Vec<f64> (all elements decoded to f64).
+    pub fn to_f64_vec(&self) -> NdarxResult<Vec<f64>> {
+        let size = self.size();
+        let ndim = self.ndim();
+        let mut result = Vec::with_capacity(size);
+
+        if ndim == 0 {
+            result.push(self.item(&[])?);
+            return Ok(result);
+        }
+
+        let mut indices = vec![0usize; ndim];
+        for _ in 0..size {
+            result.push(self.item(&indices)?);
+            for d in (0..ndim).rev() {
+                indices[d] += 1;
+                if indices[d] < self.shape[d] {
+                    break;
+                }
+                indices[d] = 0;
+            }
+        }
+
+        Ok(result)
+    }
 }
 
 impl Clone for NdArray {
@@ -2860,5 +3037,292 @@ mod tests {
         assert_eq!(a.item(&[0]).unwrap(), 0.0);
         assert_eq!(a.item(&[10]).unwrap(), 10.0);
         assert_eq!(a.item(&[5]).unwrap(), 5.0);
+    }
+
+    // -- slice_axis tests --
+
+    #[test]
+    fn test_slice_axis_basic() {
+        let a = NdArray::arange(0.0, 10.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(2), Some(5), 1).unwrap();
+        assert_eq!(s.shape(), &[3]);
+        assert_eq!(s.item(&[0]).unwrap(), 2.0);
+        assert_eq!(s.item(&[1]).unwrap(), 3.0);
+        assert_eq!(s.item(&[2]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_slice_axis_step() {
+        let a = NdArray::arange(0.0, 10.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(0), Some(10), 2).unwrap();
+        assert_eq!(s.shape(), &[5]);
+        assert_eq!(s.item(&[0]).unwrap(), 0.0);
+        assert_eq!(s.item(&[4]).unwrap(), 8.0);
+    }
+
+    #[test]
+    fn test_slice_axis_negative_step() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, None, None, -1).unwrap();
+        assert_eq!(s.shape(), &[5]);
+        assert_eq!(s.item(&[0]).unwrap(), 4.0);
+        assert_eq!(s.item(&[4]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_slice_axis_2d_axis0() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+            &[3, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let s = a.slice_axis(0, Some(0), Some(2), 1).unwrap();
+        assert_eq!(s.shape(), &[2, 3]);
+        assert_eq!(s.item(&[0, 0]).unwrap(), 1.0);
+        assert_eq!(s.item(&[1, 2]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_slice_axis_2d_axis1() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let s = a.slice_axis(1, Some(1), Some(3), 1).unwrap();
+        assert_eq!(s.shape(), &[2, 2]);
+        assert_eq!(s.item(&[0, 0]).unwrap(), 2.0);
+        assert_eq!(s.item(&[0, 1]).unwrap(), 3.0);
+        assert_eq!(s.item(&[1, 0]).unwrap(), 5.0);
+        assert_eq!(s.item(&[1, 1]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_slice_axis_is_view() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(1), Some(3), 1).unwrap();
+        assert!(s.is_view());
+        assert!(Arc::ptr_eq(a.buffer(), s.buffer()));
+    }
+
+    #[test]
+    fn test_slice_axis_empty() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Float64).unwrap();
+        let s = a.slice_axis(0, Some(3), Some(1), 1).unwrap();
+        assert_eq!(s.shape(), &[0]);
+        assert_eq!(s.size(), 0);
+    }
+
+    #[test]
+    fn test_slice_axis_invalid_axis() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Float64).unwrap();
+        assert!(a.slice_axis(1, Some(0), Some(3), 1).is_err());
+    }
+
+    // -- index_axis tests --
+
+    #[test]
+    fn test_index_axis_2d_row() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = a.index_axis(0, 1).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 4.0);
+        assert_eq!(r.item(&[2]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_index_axis_2d_col() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = a.index_axis(1, 0).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 1.0);
+        assert_eq!(r.item(&[1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_index_axis_negative() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let r = a.index_axis(0, -1).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_index_axis_1d_to_0d() {
+        let a = NdArray::from_f64_vec(&[10.0, 20.0, 30.0], &[3], DType::Float64).unwrap();
+        let r = a.index_axis(0, 1).unwrap();
+        assert_eq!(r.ndim(), 0);
+        assert_eq!(r.item(&[]).unwrap(), 20.0);
+    }
+
+    #[test]
+    fn test_index_axis_is_view() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let r = a.index_axis(0, 0).unwrap();
+        assert!(r.is_view());
+        assert!(Arc::ptr_eq(a.buffer(), r.buffer()));
+    }
+
+    #[test]
+    fn test_index_axis_oob() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        assert!(a.index_axis(0, 3).is_err());
+        assert!(a.index_axis(0, -4).is_err());
+    }
+
+    #[test]
+    fn test_index_axis_invalid_axis() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        assert!(a.index_axis(1, 0).is_err());
+    }
+
+    // -- astype tests --
+
+    #[test]
+    fn test_astype_f64_to_i32() {
+        let a = NdArray::from_f64_vec(&[1.9, 2.1, 3.7], &[3], DType::Float64).unwrap();
+        let b = a.astype(DType::Int32).unwrap();
+        assert_eq!(b.dtype(), DType::Int32);
+        assert_eq!(b.item(&[0]).unwrap(), 1.0);
+        assert_eq!(b.item(&[1]).unwrap(), 2.0);
+        assert_eq!(b.item(&[2]).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_astype_same_dtype_returns_copy() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0], &[2], DType::Float64).unwrap();
+        let b = a.astype(DType::Float64).unwrap();
+        assert_eq!(b.dtype(), DType::Float64);
+        assert!(!Arc::ptr_eq(a.buffer(), b.buffer()));
+    }
+
+    #[test]
+    fn test_astype_transposed() {
+        // Verify astype works on non-contiguous arrays
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let t = a.transpose(); // non-contiguous
+        let b = t.astype(DType::Int32).unwrap();
+        assert_eq!(b.dtype(), DType::Int32);
+        assert_eq!(b.shape(), &[2, 2]);
+        assert!(b.is_c_contiguous());
+        // t = [[1,3],[2,4]]
+        assert_eq!(b.item(&[0, 0]).unwrap(), 1.0);
+        assert_eq!(b.item(&[0, 1]).unwrap(), 3.0);
+        assert_eq!(b.item(&[1, 0]).unwrap(), 2.0);
+        assert_eq!(b.item(&[1, 1]).unwrap(), 4.0);
+    }
+
+    #[test]
+    fn test_astype_0d() {
+        let a = NdArray::from_f64_vec(&[3.14], &[], DType::Float64).unwrap();
+        let b = a.astype(DType::Int32).unwrap();
+        assert_eq!(b.item(&[]).unwrap(), 3.0);
+    }
+
+    // -- flatten always copies (regression test for bug fix) --
+
+    #[test]
+    fn test_flatten_always_copies() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        let f = a.flatten();
+        // Must not share buffer — flatten always produces a new copy
+        assert!(!Arc::ptr_eq(a.buffer(), f.buffer()));
+        assert_eq!(f.shape(), &[3]);
+        assert_eq!(f.item(&[0]).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn test_flatten_transposed() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let t = a.transpose(); // shape [3, 2]
+        let f = t.flatten();
+        assert_eq!(f.shape(), &[6]);
+        assert!(f.is_c_contiguous());
+        // t = [[1,4],[2,5],[3,6]] -> flat C-order: [1,4,2,5,3,6]
+        assert_eq!(f.item(&[0]).unwrap(), 1.0);
+        assert_eq!(f.item(&[1]).unwrap(), 4.0);
+        assert_eq!(f.item(&[2]).unwrap(), 2.0);
+        assert_eq!(f.item(&[3]).unwrap(), 5.0);
+        assert_eq!(f.item(&[4]).unwrap(), 3.0);
+        assert_eq!(f.item(&[5]).unwrap(), 6.0);
+    }
+
+    #[test]
+    fn test_flatten_0d() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        let f = a.flatten();
+        assert_eq!(f.shape(), &[1]);
+        assert_eq!(f.item(&[0]).unwrap(), 42.0);
+    }
+
+    // -- to_f64_vec tests --
+
+    #[test]
+    fn test_to_f64_vec_basic() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        assert_eq!(a.to_f64_vec().unwrap(), vec![1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn test_to_f64_vec_transposed() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let t = a.transpose();
+        // t = [[1,3],[2,4]] -> C-order traversal: [1,3,2,4]
+        assert_eq!(t.to_f64_vec().unwrap(), vec![1.0, 3.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn test_to_f64_vec_0d() {
+        let a = NdArray::from_f64_vec(&[42.0], &[], DType::Float64).unwrap();
+        assert_eq!(a.to_f64_vec().unwrap(), vec![42.0]);
+    }
+
+    #[test]
+    fn test_to_f64_vec_empty() {
+        let a = NdArray::zeros(&[0], DType::Float64);
+        assert_eq!(a.to_f64_vec().unwrap(), Vec::<f64>::new());
+    }
+
+    #[test]
+    fn test_to_f64_vec_int32() {
+        let a = NdArray::from_f64_vec(&[10.0, 20.0, 30.0], &[3], DType::Int32).unwrap();
+        assert_eq!(a.to_f64_vec().unwrap(), vec![10.0, 20.0, 30.0]);
+    }
+
+    // -- chained slice then index --
+
+    #[test]
+    fn test_slice_then_index() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+            &[3, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        // slice axis 0: [0:2] -> [[1,2,3],[4,5,6]]
+        let s = a.slice_axis(0, Some(0), Some(2), 1).unwrap();
+        // index axis 1: col 2 -> [3, 6]
+        let r = s.index_axis(1, 2).unwrap();
+        assert_eq!(r.shape(), &[2]);
+        assert_eq!(r.item(&[0]).unwrap(), 3.0);
+        assert_eq!(r.item(&[1]).unwrap(), 6.0);
     }
 }
