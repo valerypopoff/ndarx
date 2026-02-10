@@ -317,4 +317,24 @@ mod tests {
         // Normalizing against dim_size=0 should always fail
         assert!(normalize_index(0, 0).is_err());
     }
+
+    #[test]
+    fn test_slice_resolve_dim_size_one() {
+        // ":" on dim_size=1 -> start=0, stop=1, step=1, length=1
+        let s = Slice::new(None, None, 1).unwrap();
+        let (start, stop, step, len) = s.resolve(1);
+        assert_eq!((start, stop, step, len), (0, 1, 1, 1));
+
+        // "::-1" on dim_size=1 -> start=0, stop=-1, step=-1, length=1
+        let s = Slice::new(None, None, -1).unwrap();
+        let (start, _stop, step, len) = s.resolve(1);
+        assert_eq!((start, step, len), (0, -1, 1));
+    }
+
+    #[test]
+    fn test_normalize_index_dim_size_one() {
+        assert_eq!(normalize_index(0, 1).ok(), Some(0));
+        assert_eq!(normalize_index(-1, 1).ok(), Some(0));
+        assert!(normalize_index(1, 1).is_err());
+    }
 }

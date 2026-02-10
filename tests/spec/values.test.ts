@@ -859,6 +859,94 @@ describe('copy of transpose preserves all element values', () => {
   });
 });
 
+describe('fromFloat64Array 0-d wrong data length', () => {
+  it('should reject 2 elements for 0-d shape', () => {
+    const data = new Float64Array([1, 2]);
+    expect(() => fromFloat64Array(data, [])).toThrow();
+  });
+
+  it('should reject 0 elements for 0-d shape', () => {
+    const data = new Float64Array([]);
+    expect(() => fromFloat64Array(data, [])).toThrow();
+  });
+});
+
+describe('fromInt32Array 0-d wrong data length', () => {
+  it('should reject 2 elements for 0-d shape', () => {
+    const data = new Int32Array([1, 2]);
+    expect(() => fromInt32Array(data, [])).toThrow();
+  });
+
+  it('should reject 0 elements for 0-d shape', () => {
+    const data = new Int32Array([]);
+    expect(() => fromInt32Array(data, [])).toThrow();
+  });
+});
+
+describe('array with bool dtype casting', () => {
+  it('should cast 0 to false, nonzero to true', () => {
+    const a = array([0, 1, 0.5, -1], [4], 'bool');
+    expect(a.dtype).toBe('bool');
+    expect(a.item([0])).toBe(0);
+    expect(a.item([1])).toBe(1);
+    expect(a.item([2])).toBe(1); // 0.5 != 0 → true
+    expect(a.item([3])).toBe(1); // -1 != 0 → true
+  });
+});
+
+describe('full with int64 value verification', () => {
+  it('full int64 preserves value', () => {
+    const a = full([3], 999, 'int64');
+    expect(a.dtype).toBe('int64');
+    for (let i = 0; i < 3; i++) {
+      expect(a.item([i])).toBe(999);
+    }
+  });
+
+  it('full uint64 preserves value', () => {
+    const a = full([2], 42, 'uint64');
+    expect(a.dtype).toBe('uint64');
+    for (let i = 0; i < 2; i++) {
+      expect(a.item([i])).toBe(42);
+    }
+  });
+});
+
+describe('linspace with int64 dtype', () => {
+  it('linspace int64 endpoints', () => {
+    const a = linspace(0, 10, 11, 'int64');
+    expect(a.dtype).toBe('int64');
+    expect(a.item([0])).toBe(0);
+    expect(a.item([10])).toBe(10);
+    expect(a.item([5])).toBe(5);
+  });
+});
+
+describe('reshape zero-size with -1 and nonzero known product', () => {
+  it('reshape [0,6] to [-1, 2, 3] gives [0, 2, 3]', () => {
+    const a = zeros([0, 6]);
+    const r = a.reshape([-1, 2, 3]);
+    expect(r.shape).toEqual([0, 2, 3]);
+    expect(r.size).toBe(0);
+  });
+
+  it('reshape [6] to [0, -1] should throw (nonzero elements, zero dim)', () => {
+    const a = arange(6);
+    expect(() => a.reshape([0, -1])).toThrow();
+  });
+});
+
+describe('arange with uint16 dtype', () => {
+  it('arange uint16 values', () => {
+    const a = arange(0, 5, 1, 'uint16');
+    expect(a.dtype).toBe('uint16');
+    expect(a.size).toBe(5);
+    for (let i = 0; i < 5; i++) {
+      expect(a.item([i])).toBe(i);
+    }
+  });
+});
+
 describe('full with NaN/Infinity fill values', () => {
   it('full with NaN fill and int32 gives 0', () => {
     const a = full([3], NaN, 'int32');

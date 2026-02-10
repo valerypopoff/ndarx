@@ -2726,4 +2726,139 @@ mod tests {
         assert_eq!(a.item(&[3]).unwrap(), -5.0);
         assert_eq!(a.item(&[4]).unwrap(), -10.0);
     }
+
+    // -- arange step=0 rejection --
+
+    #[test]
+    fn test_arange_step_zero() {
+        assert!(NdArray::arange(0.0, 10.0, 0.0, DType::Float64).is_err());
+        assert!(NdArray::arange(0.0, 10.0, 0.0, DType::Int32).is_err());
+    }
+
+    // -- from_f64_vec 0-d wrong data length --
+
+    #[test]
+    fn test_from_f64_vec_0d_wrong_length() {
+        // 0-d shape expects exactly 1 element
+        let r = NdArray::from_f64_vec(&[1.0, 2.0], &[], DType::Float64);
+        assert!(r.is_err());
+        let r = NdArray::from_f64_vec(&[], &[], DType::Float64);
+        assert!(r.is_err());
+    }
+
+    // -- linspace with large num — verify endpoints exact --
+
+    #[test]
+    fn test_linspace_large_num_endpoints() {
+        let a = NdArray::linspace(0.0, 100.0, 10001, DType::Float64).unwrap();
+        assert_eq!(a.shape(), &[10001]);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[10000]).unwrap(), 100.0);
+    }
+
+    // -- reshape zero-size with -1 inferred from non-zero known_product --
+
+    #[test]
+    fn test_reshape_zero_with_infer_nonzero_product() {
+        // zeros([0, 6]).reshape([-1, 2, 3]): known_product=6, 0%6=0, inferred=0
+        let a = NdArray::zeros(&[0, 6], DType::Float64);
+        let r = a.reshape(&[-1, 2, 3]).unwrap();
+        assert_eq!(r.shape(), &[0, 2, 3]);
+        assert_eq!(r.size(), 0);
+    }
+
+    // -- from_f64_vec with uint16/uint32/uint64 dtypes --
+
+    #[test]
+    fn test_from_f64_vec_uint16() {
+        let a = NdArray::from_f64_vec(&[0.0, 100.0, 65535.0], &[3], DType::Uint16).unwrap();
+        assert_eq!(a.dtype(), DType::Uint16);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 100.0);
+        assert_eq!(a.item(&[2]).unwrap(), 65535.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_uint32() {
+        let a = NdArray::from_f64_vec(&[0.0, 1000.0, 100000.0], &[3], DType::Uint32).unwrap();
+        assert_eq!(a.dtype(), DType::Uint32);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 1000.0);
+        assert_eq!(a.item(&[2]).unwrap(), 100000.0);
+    }
+
+    #[test]
+    fn test_from_f64_vec_uint64() {
+        let a = NdArray::from_f64_vec(&[0.0, 1.0, 12345.0], &[3], DType::Uint64).unwrap();
+        assert_eq!(a.dtype(), DType::Uint64);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[1]).unwrap(), 1.0);
+        assert_eq!(a.item(&[2]).unwrap(), 12345.0);
+    }
+
+    // -- from_f64_vec with int16 --
+
+    #[test]
+    fn test_from_f64_vec_int16() {
+        let a = NdArray::from_f64_vec(&[-100.0, 0.0, 32767.0], &[3], DType::Int16).unwrap();
+        assert_eq!(a.dtype(), DType::Int16);
+        assert_eq!(a.item(&[0]).unwrap(), -100.0);
+        assert_eq!(a.item(&[1]).unwrap(), 0.0);
+        assert_eq!(a.item(&[2]).unwrap(), 32767.0);
+    }
+
+    // -- arange with uint16 dtype --
+
+    #[test]
+    fn test_arange_uint16() {
+        let a = NdArray::arange(0.0, 5.0, 1.0, DType::Uint16).unwrap();
+        assert_eq!(a.dtype(), DType::Uint16);
+        assert_eq!(a.shape(), &[5]);
+        for i in 0..5 {
+            assert_eq!(a.item(&[i]).unwrap(), i as f64);
+        }
+    }
+
+    // -- full with int64 --
+
+    #[test]
+    fn test_full_int64() {
+        let a = NdArray::full(&[3], 999.0, DType::Int64).unwrap();
+        assert_eq!(a.dtype(), DType::Int64);
+        for i in 0..3 {
+            assert_eq!(a.item(&[i]).unwrap(), 999.0);
+        }
+    }
+
+    // -- full with uint64 --
+
+    #[test]
+    fn test_full_uint64() {
+        let a = NdArray::full(&[2], 42.0, DType::Uint64).unwrap();
+        assert_eq!(a.dtype(), DType::Uint64);
+        for i in 0..2 {
+            assert_eq!(a.item(&[i]).unwrap(), 42.0);
+        }
+    }
+
+    // -- linspace with int64 --
+
+    #[test]
+    fn test_linspace_int64() {
+        let a = NdArray::linspace(0.0, 10.0, 11, DType::Int64).unwrap();
+        assert_eq!(a.dtype(), DType::Int64);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[10]).unwrap(), 10.0);
+    }
+
+    // -- linspace with uint8 --
+
+    #[test]
+    fn test_linspace_uint8() {
+        let a = NdArray::linspace(0.0, 10.0, 11, DType::Uint8).unwrap();
+        assert_eq!(a.dtype(), DType::Uint8);
+        assert_eq!(a.item(&[0]).unwrap(), 0.0);
+        assert_eq!(a.item(&[10]).unwrap(), 10.0);
+        assert_eq!(a.item(&[5]).unwrap(), 5.0);
+    }
 }
