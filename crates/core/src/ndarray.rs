@@ -530,6 +530,14 @@ impl NdArray {
     /// Supports `-1` for exactly one dimension to auto-infer its size
     /// (matching NumPy behavior).
     pub fn reshape(&self, new_shape: &[isize]) -> NdarxResult<Self> {
+        // Reshape as a view is only possible when the array is C-contiguous.
+        // For any other layout (F-contiguous, strided slice, transposed, …)
+        // copy to C-contiguous first.  The copy is always C-contiguous, so
+        // the recursive call never recurses again.
+        if !self.is_c_contiguous() {
+            return self.to_c_contiguous().reshape(new_shape);
+        }
+
         let resolved = Self::resolve_reshape(self.size(), new_shape)?;
         let new_size: usize = resolved.iter().product();
         if new_size != self.size() {
@@ -540,19 +548,7 @@ impl NdArray {
         }
         let new_shape = &resolved;
 
-        // Can only reshape as view if data is contiguous
-        if !self.is_c_contiguous() && !self.is_f_contiguous() {
-            return Err(NdarxError::ValueError(
-                "cannot reshape non-contiguous array as a view; copy the array first".to_string(),
-            ));
-        }
-
-        let strides = if self.is_c_contiguous() {
-            Self::c_strides(new_shape, self.dtype.itemsize())
-        } else {
-            Self::f_strides(new_shape, self.dtype.itemsize())
-        };
-
+        let strides = Self::c_strides(new_shape, self.dtype.itemsize());
         let (c_contig, f_contig) = compute_contiguity(new_shape, &strides, self.dtype.itemsize());
 
         Ok(Self {

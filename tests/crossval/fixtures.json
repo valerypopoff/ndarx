@@ -1,6 +1,6 @@
 {
   "numpy_version": "2.2.6",
-  "total_cases": 290,
+  "total_cases": 475,
   "cases": [
     {
       "id": "zeros_1d",
@@ -8723,7 +8723,727 @@
       "group": "broadcasting"
     },
     {
-      "id": "promo_i32_f64",
+      "id": "promo_int8_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int8",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int8_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int16_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_int8",
       "op": "add",
       "args": {
         "a": [
@@ -8736,9 +9456,333 @@
         ],
         "a_dtype": "int32",
         "b": [
-          0.5,
-          0.5,
-          0.5
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int32_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "b": [
+          4,
+          5,
+          6
         ],
         "b_shape": [
           3
@@ -8751,15 +9795,1815 @@
         ],
         "dtype": "float64",
         "values": [
-          1.5,
-          2.5,
-          3.5
+          5.0,
+          7.0,
+          9.0
         ]
       },
       "group": "dtype_promotion"
     },
     {
-      "id": "promo_f32_f64",
+      "id": "promo_int64_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_int64_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint8",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint8_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint16",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint16_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint32_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_uint64_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_int8",
       "op": "add",
       "args": {
         "a": [
@@ -8772,9 +11616,333 @@
         ],
         "a_dtype": "float32",
         "b": [
-          0.5,
-          0.5,
-          0.5
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float32_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "b": [
+          4,
+          5,
+          6
         ],
         "b_shape": [
           3
@@ -8787,12 +11955,2506 @@
         ],
         "dtype": "float64",
         "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_int8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_int16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_int32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_int64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_uint8",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_uint16",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_uint32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_uint64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_float32",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "promo_float64_x_float64",
+      "op": "add",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "b": [
+          4,
+          5,
+          6
+        ],
+        "b_shape": [
+          3
+        ],
+        "b_dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          5.0,
+          7.0,
+          9.0
+        ]
+      },
+      "group": "dtype_promotion"
+    },
+    {
+      "id": "weak_int_int8_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int8",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_int16_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int16",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int16",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_int32_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int32",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_int64_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int64",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "int64",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_uint8_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint8",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_uint16_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint16",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "uint16",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_float_int8_plus0.5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int8",
+        "scalar": 0.5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
           1.5,
           2.5,
           3.5
         ]
       },
-      "group": "dtype_promotion"
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_float_int32_plus0.5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "int32",
+        "scalar": 0.5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.5,
+          2.5,
+          3.5
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_float_uint8_plus0.5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1,
+          2,
+          3
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "uint8",
+        "scalar": 0.5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.5,
+          2.5,
+          3.5
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_scalar_float32_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float32",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "weak_int_scalar_float64_plus5",
+      "op": "addScalar",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "a_dtype": "float64",
+        "scalar": 5
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          6.0,
+          7.0,
+          8.0
+        ]
+      },
+      "group": "weak_scalars"
+    },
+    {
+      "id": "negative_nan",
+      "op": "negative",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "negative_pos_inf",
+      "op": "negative",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "-Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "negative_neg_inf",
+      "op": "negative",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "abs_nan",
+      "op": "abs",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "abs_pos_inf",
+      "op": "abs",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "abs_neg_inf",
+      "op": "abs",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "sqrt_nan",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "sqrt_pos_inf",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "sqrt_neg_inf",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "exp_nan",
+      "op": "exp",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "exp_pos_inf",
+      "op": "exp",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "exp_neg_inf",
+      "op": "exp",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "log_nan",
+      "op": "log",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "log_pos_inf",
+      "op": "log",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "log_neg_inf",
+      "op": "log",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_equal_with_nan",
+      "op": "equal",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_notEqual_with_nan",
+      "op": "notEqual",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_less_with_nan",
+      "op": "less",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_lessEqual_with_nan",
+      "op": "lessEqual",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_greater_with_nan",
+      "op": "greater",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "cmp_greaterEqual_with_nan",
+      "op": "greaterEqual",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          4
+        ],
+        "b": [
+          1.0,
+          1.0,
+          "NaN",
+          2.0
+        ],
+        "b_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "inf_minus_inf",
+      "op": "subtract",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          "Inf"
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "neg_inf_plus_inf",
+      "op": "add",
+      "args": {
+        "a": [
+          "-Inf"
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          "Inf"
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "zero_mul_inf",
+      "op": "multiply",
+      "args": {
+        "a": [
+          0.0
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          "Inf"
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "inf_div_inf",
+      "op": "divide",
+      "args": {
+        "a": [
+          "Inf"
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          "Inf"
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nan_plus_one",
+      "op": "add",
+      "args": {
+        "a": [
+          "NaN"
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          1.0
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "NaN"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "one_div_zero",
+      "op": "divide",
+      "args": {
+        "a": [
+          1.0
+        ],
+        "a_shape": [
+          1
+        ],
+        "b": [
+          0.0
+        ],
+        "b_shape": [
+          1
+        ]
+      },
+      "expected": {
+        "shape": [
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          "Inf"
+        ]
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "sum_nan_propagates",
+      "op": "sumAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "mean_nan_propagates",
+      "op": "meanAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "min_nan_propagates",
+      "op": "minAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "max_nan_propagates",
+      "op": "maxAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nansum_mixed",
+      "op": "nansumAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 6.0
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nanmean_mixed",
+      "op": "nanmeanAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 2.0
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nanmin_mixed",
+      "op": "nanminAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 1.0
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nanmax_mixed",
+      "op": "nanmaxAll",
+      "args": {
+        "a": [
+          "NaN",
+          1.0,
+          2.0,
+          "NaN",
+          3.0
+        ],
+        "a_shape": [
+          5
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 3.0
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nansum_all_nan",
+      "op": "nansumAll",
+      "args": {
+        "a": [
+          "NaN",
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": 0.0
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "nanmean_all_nan",
+      "op": "nanmeanAll",
+      "args": {
+        "a": [
+          "NaN",
+          "NaN",
+          "NaN"
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "sum_with_inf",
+      "op": "sumAll",
+      "args": {
+        "a": [
+          "Inf",
+          1.0,
+          "-Inf",
+          2.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "min_with_inf",
+      "op": "minAll",
+      "args": {
+        "a": [
+          "Inf",
+          1.0,
+          "-Inf",
+          2.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "-Inf"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "max_with_inf",
+      "op": "maxAll",
+      "args": {
+        "a": [
+          "Inf",
+          1.0,
+          "-Inf",
+          2.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "scalar": true,
+        "value": "Inf"
+      },
+      "group": "ufunc_nan_inf"
+    },
+    {
+      "id": "zeros_1d_bool",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "bool"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "bool",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_bool",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "bool"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "bool",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_bool",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1,
+        "dtype": "bool"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "bool",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_int8",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int8",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_int8",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int8",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_int8",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "int8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int8",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_int16",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int16",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_int16",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_int16",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "int16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_int32",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int32",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_int32",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_int32",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "int32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_int64",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_int64",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_int64",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "int64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "int64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_uint8",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint8",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_uint8",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint8",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_uint8",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "uint8"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint8",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_uint16",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint16",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_uint16",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_uint16",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "uint16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_uint32",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint32",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_uint32",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_uint32",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "uint32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_uint64",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_uint64",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_uint64",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "uint64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "uint64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_float16",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float16",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_float16",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_float16",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "float16"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float16",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_float32",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float32",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_float32",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_float32",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "float32"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float32",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "zeros_1d_float64",
+      "op": "zeros",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "ones_1d_float64",
+      "op": "ones",
+      "args": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
+    },
+    {
+      "id": "full_1d_float64",
+      "op": "full",
+      "args": {
+        "shape": [
+          4
+        ],
+        "fill": 1.0,
+        "dtype": "float64"
+      },
+      "expected": {
+        "shape": [
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "all_dtypes_creation"
     },
     {
       "id": "large_linspace_sum",

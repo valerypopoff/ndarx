@@ -815,17 +815,273 @@ def gen_broadcasting_edge_cases():
 
 
 def gen_dtype_promotion():
-    """NEP 50 dtype promotion edge cases."""
+    """Full 10×10 dtype promotion matrix for all numeric types (NEP 50).
+
+    Tests np.add(a_dtype, b_dtype) for all 100 combinations of:
+      int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64.
+
+    The expected *output dtype* is whatever NumPy 2.x produces — ndarx must match.
+    """
     cases = []
 
-    # int32 + float64 → float64
-    a_i32 = np.array([1, 2, 3], dtype=np.int32)
-    a_f64 = np.array([0.5, 0.5, 0.5], dtype=np.float64)
-    cases.append({"id": "promo_i32_f64", "op": "add", "args": {"a": [1,2,3], "a_shape": [3], "a_dtype": "int32", "b": [0.5, 0.5, 0.5], "b_shape": [3], "b_dtype": "float64"}, "expected": arr_result(a_i32 + a_f64)})
+    # Small values safe for every dtype (no overflow, no precision loss for float16+)
+    data_a = [1, 2, 3]
+    data_b = [4, 5, 6]
 
-    # float32 + float64 → float64
-    a_f32 = np.array([1.0, 2.0, 3.0], dtype=np.float32)
-    cases.append({"id": "promo_f32_f64", "op": "add", "args": {"a": [1,2,3], "a_shape": [3], "a_dtype": "float32", "b": [0.5, 0.5, 0.5], "b_shape": [3], "b_dtype": "float64"}, "expected": arr_result(a_f32 + a_f64)})
+    dtypes = [
+        "int8", "int16", "int32", "int64",
+        "uint8", "uint16", "uint32", "uint64",
+        "float32", "float64",
+    ]
+
+    for dt_a in dtypes:
+        for dt_b in dtypes:
+            a = np.array(data_a, dtype=dt_a)
+            b = np.array(data_b, dtype=dt_b)
+            result = np.add(a, b)
+            cases.append({
+                "id": f"promo_{dt_a}_x_{dt_b}",
+                "op": "add",
+                "args": {
+                    "a": data_a,
+                    "a_shape": [3],
+                    "a_dtype": dt_a,
+                    "b": data_b,
+                    "b_shape": [3],
+                    "b_dtype": dt_b,
+                },
+                "expected": arr_result(result),
+            })
+
+    return cases
+
+
+def gen_weak_scalars():
+    """NEP 50 weak scalar promotion: typed-array op scalar.
+
+    In NumPy 2 / NEP 50, a Python *integer* operand is 'weak' and does not
+    force dtype promotion beyond the array's dtype.  A Python *float* with a
+    fractional part forces promotion to float64.
+
+    ndarx maps this via isIntegerLike(): if f64_scalar == trunc(f64_scalar)
+    the scalar is treated as a weak integer; otherwise as a weak float.
+    """
+    cases = []
+
+    # Integer-like scalar (5) with integer array → stays same dtype
+    for dt in ["int8", "int16", "int32", "int64", "uint8", "uint16"]:
+        a = np.array([1, 2, 3], dtype=dt)
+        result = a + np.array(5, dtype=dt)   # same-dtype add mirrors addScalar(arr, 5)
+        np_result = a + 5                    # Python int → weak int in NumPy 2
+        cases.append({
+            "id": f"weak_int_{dt}_plus5",
+            "op": "addScalar",
+            "args": {"a": [1, 2, 3], "a_shape": [3], "a_dtype": dt, "scalar": 5},
+            "expected": arr_result(np_result),
+        })
+
+    # Non-integer-like scalar (0.5) with integer array → promotes to float64
+    for dt in ["int8", "int32", "uint8"]:
+        a = np.array([1, 2, 3], dtype=dt)
+        np_result = a + 0.5   # Python float → weak float → float64
+        cases.append({
+            "id": f"weak_float_{dt}_plus0.5",
+            "op": "addScalar",
+            "args": {"a": [1, 2, 3], "a_shape": [3], "a_dtype": dt, "scalar": 0.5},
+            "expected": arr_result(np_result),
+        })
+
+    # Float array + integer-like scalar → stays float dtype
+    for dt in ["float32", "float64"]:
+        a = np.array([1.0, 2.0, 3.0], dtype=dt)
+        np_result = a + 5    # Python int + float array → stays float
+        cases.append({
+            "id": f"weak_int_scalar_{dt}_plus5",
+            "op": "addScalar",
+            "args": {"a": [1.0, 2.0, 3.0], "a_shape": [3], "a_dtype": dt, "scalar": 5},
+            "expected": arr_result(np_result),
+        })
+
+    return cases
+
+
+def gen_ufunc_nan_inf():
+    """Comprehensive NaN and Infinity handling for every ufunc category.
+
+    Covers:
+    - All 5 unary ufuncs with NaN, +Inf, -Inf inputs
+    - All 6 comparison ufuncs with NaN (NaN comparisons have defined IEEE results)
+    - Binary ufunc edge cases: Inf-Inf=NaN, 0*Inf=NaN
+    - Reductions with NaN: sum/mean/min produce NaN; nansum/nanmean skip NaN
+    - All-NaN array in nan-aware reductions
+    """
+    cases = []
+
+    unary_ops = [
+        ("negative", np.negative),
+        ("abs", np.abs),
+        ("sqrt", np.sqrt),
+        ("exp", np.exp),
+        ("log", np.log),
+    ]
+
+    # Each unary op with NaN, +Inf, -Inf
+    for op, np_fn in unary_ops:
+        for label, val_str, val in [
+            ("nan", "NaN", np.nan),
+            ("pos_inf", "Inf", np.inf),
+            ("neg_inf", "-Inf", -np.inf),
+        ]:
+            cases.append({
+                "id": f"{op}_{label}",
+                "op": op,
+                "args": {"a": [val_str], "a_shape": [1]},
+                "expected": arr_result(np_fn(np.array([val]))),
+            })
+
+    # Comparison ufuncs: NaN comparisons (IEEE 754: all comparisons with NaN → False except !=)
+    cmp_ops = {
+        "equal":        np.equal,
+        "notEqual":     np.not_equal,
+        "less":         np.less,
+        "lessEqual":    np.less_equal,
+        "greater":      np.greater,
+        "greaterEqual": np.greater_equal,
+    }
+    nan_arr = np.array([np.nan, 1.0, np.nan, np.nan])
+    val_arr = np.array([1.0,   1.0, np.nan, 2.0])
+    for op, np_fn in cmp_ops.items():
+        result = np_fn(nan_arr, val_arr).astype(np.float64)
+        cases.append({
+            "id": f"cmp_{op}_with_nan",
+            "op": op,
+            "args": {
+                "a": ["NaN", 1.0, "NaN", "NaN"],
+                "a_shape": [4],
+                "b": [1.0,   1.0, "NaN", 2.0],
+                "b_shape": [4],
+            },
+            "expected": arr_result(result),
+        })
+
+    # Binary special cases
+    special_binary = [
+        ("inf_minus_inf", "subtract",
+            np.array([np.inf]),  "Inf",
+            np.array([np.inf]),  "Inf"),
+        ("neg_inf_plus_inf", "add",
+            np.array([-np.inf]), "-Inf",
+            np.array([np.inf]),  "Inf"),
+        ("zero_mul_inf", "multiply",
+            np.array([0.0]),     0.0,
+            np.array([np.inf]),  "Inf"),
+        ("inf_div_inf", "divide",
+            np.array([np.inf]),  "Inf",
+            np.array([np.inf]),  "Inf"),
+        ("nan_plus_one", "add",
+            np.array([np.nan]),  "NaN",
+            np.array([1.0]),     1.0),
+        ("one_div_zero", "divide",
+            np.array([1.0]),     1.0,
+            np.array([0.0]),     0.0),
+    ]
+    for case_id, op, a_np, a_js, b_np, b_js in special_binary:
+        result = {
+            "add": np.add, "subtract": np.subtract,
+            "multiply": np.multiply, "divide": np.divide,
+        }[op](a_np, b_np)
+        cases.append({
+            "id": case_id,
+            "op": op,
+            "args": {
+                "a": [a_js], "a_shape": [1],
+                "b": [b_js], "b_shape": [1],
+            },
+            "expected": arr_result(result),
+        })
+
+    # NaN in standard reductions → NaN propagates
+    nan_data_js = ["NaN", 1.0, 2.0, "NaN", 3.0]
+    nan_data_np = np.array([np.nan, 1.0, 2.0, np.nan, 3.0])
+    for op_id, op_name, np_fn in [
+        ("sum_nan_propagates",  "sumAll",  np.sum),
+        ("mean_nan_propagates", "meanAll", np.mean),
+        ("min_nan_propagates",  "minAll",  np.min),
+        ("max_nan_propagates",  "maxAll",  np.max),
+    ]:
+        cases.append({
+            "id": op_id,
+            "op": op_name,
+            "args": {"a": nan_data_js, "a_shape": [5]},
+            "expected": scalar_result(np_fn(nan_data_np)),
+        })
+
+    # nan-aware reductions with mixed NaN
+    for op_id, op_name, np_fn in [
+        ("nansum_mixed",  "nansumAll",  np.nansum),
+        ("nanmean_mixed", "nanmeanAll", np.nanmean),
+        ("nanmin_mixed",  "nanminAll",  np.nanmin),
+        ("nanmax_mixed",  "nanmaxAll",  np.nanmax),
+    ]:
+        cases.append({
+            "id": op_id,
+            "op": op_name,
+            "args": {"a": nan_data_js, "a_shape": [5]},
+            "expected": scalar_result(np_fn(nan_data_np)),
+        })
+
+    # All-NaN array in nan-aware reductions
+    all_nan_js = ["NaN", "NaN", "NaN"]
+    all_nan_np = np.array([np.nan, np.nan, np.nan])
+    cases.append({"id": "nansum_all_nan",  "op": "nansumAll",  "args": {"a": all_nan_js, "a_shape": [3]}, "expected": scalar_result(np.nansum(all_nan_np))})
+    cases.append({"id": "nanmean_all_nan", "op": "nanmeanAll", "args": {"a": all_nan_js, "a_shape": [3]}, "expected": scalar_result(np.nanmean(all_nan_np))})
+
+    # Inf in reductions
+    inf_data_js = ["Inf", 1.0, "-Inf", 2.0]
+    inf_data_np = np.array([np.inf, 1.0, -np.inf, 2.0])
+    cases.append({"id": "sum_with_inf",  "op": "sumAll",  "args": {"a": inf_data_js, "a_shape": [4]}, "expected": scalar_result(np.sum(inf_data_np))})
+    cases.append({"id": "min_with_inf",  "op": "minAll",  "args": {"a": inf_data_js, "a_shape": [4]}, "expected": scalar_result(np.min(inf_data_np))})
+    cases.append({"id": "max_with_inf",  "op": "maxAll",  "args": {"a": inf_data_js, "a_shape": [4]}, "expected": scalar_result(np.max(inf_data_np))})
+
+    return cases
+
+
+def gen_all_dtypes_creation():
+    """Creation functions (zeros, ones, full) across all 12 supported dtypes.
+
+    Verifies that the correct dtype is returned and values are correct for
+    every dtype ndarx supports (excluding complex which is read-only).
+    """
+    cases = []
+
+    dtypes = [
+        "bool",
+        "int8", "int16", "int32", "int64",
+        "uint8", "uint16", "uint32", "uint64",
+        "float16", "float32", "float64",
+    ]
+
+    for dt in dtypes:
+        fill = 1 if dt == "bool" else 1.0
+
+        cases.append({
+            "id": f"zeros_1d_{dt}",
+            "op": "zeros",
+            "args": {"shape": [4], "dtype": dt},
+            "expected": arr_result(np.zeros(4, dtype=dt)),
+        })
+        cases.append({
+            "id": f"ones_1d_{dt}",
+            "op": "ones",
+            "args": {"shape": [4], "dtype": dt},
+            "expected": arr_result(np.ones(4, dtype=dt)),
+        })
+        cases.append({
+            "id": f"full_1d_{dt}",
+            "op": "full",
+            "args": {"shape": [4], "fill": fill, "dtype": dt},
+            "expected": arr_result(np.full(4, fill, dtype=dt)),
+        })
 
     return cases
 
@@ -929,6 +1185,9 @@ def main():
         ("chained", gen_chained_operations),
         ("broadcasting", gen_broadcasting_edge_cases),
         ("dtype_promotion", gen_dtype_promotion),
+        ("weak_scalars", gen_weak_scalars),
+        ("ufunc_nan_inf", gen_ufunc_nan_inf),
+        ("all_dtypes_creation", gen_all_dtypes_creation),
         ("large_array", gen_large_array),
         ("special_values", gen_special_values),
         ("empty_arrays", gen_empty_arrays),

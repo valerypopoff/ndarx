@@ -221,7 +221,7 @@ function runBinaryUfunc(c: Case) {
 
 function runScalarUfunc(c: Case) {
   const args = c.args;
-  const a = makeArray(args.a as (number | string)[], args.a_shape as number[]);
+  const a = makeArray(args.a as (number | string)[], args.a_shape as number[], args.a_dtype as string | undefined);
   const scalar = args.scalar as number;
 
   switch (c.op) {
@@ -438,7 +438,11 @@ function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: numb
     case 'broadcasting':
     case 'dtype_promotion':
       return runBinaryUfunc(c);
-    case 'scalar_ufuncs': return runScalarUfunc(c);
+    case 'scalar_ufuncs':
+    case 'weak_scalars':
+      return runScalarUfunc(c);
+    case 'all_dtypes_creation':
+      return runCreation(c);
     case 'unary_ufuncs':
     case 'special_values':
       // special_values uses the same ops as binary/unary ufuncs
@@ -446,6 +450,17 @@ function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: numb
         return runBinaryUfunc(c);
       }
       return runUnaryUfunc(c);
+    case 'ufunc_nan_inf': {
+      const BINARY_OPS = ['add', 'subtract', 'multiply', 'divide', 'power'];
+      const UNARY_OPS  = ['negative', 'abs', 'sqrt', 'exp', 'log'];
+      const CMP_OPS    = ['equal', 'notEqual', 'less', 'lessEqual', 'greater', 'greaterEqual'];
+      const REDUCE_OPS = ['sumAll', 'meanAll', 'minAll', 'maxAll', 'nansumAll', 'nanmeanAll', 'nanminAll', 'nanmaxAll'];
+      if (BINARY_OPS.includes(c.op)) return runBinaryUfunc(c);
+      if (UNARY_OPS.includes(c.op))  return runUnaryUfunc(c);
+      if (CMP_OPS.includes(c.op))    return runComparisonUfunc(c);
+      if (REDUCE_OPS.includes(c.op)) return runReduction(c);
+      throw new Error(`ufunc_nan_inf: unknown op ${c.op}`);
+    }
     case 'comparison_ufuncs': return runComparisonUfunc(c);
     case 'reductions':
     case 'nan_reductions':
