@@ -707,24 +707,60 @@ def gen_clip():
 
 
 def gen_astype():
-    """Dtype casting operations."""
+    """Comprehensive dtype casting: full 12×12 source×target matrix.
+
+    Uses small values (0, 1, 2) that survive every conversion without
+    overflow, precision loss, or sign ambiguity.  bool sources use (0,1,0).
+    """
     cases = []
 
-    a = np.array([1.5, 2.7, 3.0, -1.2], dtype=np.float64)
-    cases.append({"id": "astype_f64_to_i32", "op": "astype", "args": {"data": [1.5, 2.7, 3.0, -1.2], "shape": [4], "dtype": "int32"}, "expected": arr_result(a.astype(np.int32))})
+    dtypes = [
+        "bool",
+        "int8", "int16", "int32", "int64",
+        "uint8", "uint16", "uint32", "uint64",
+        "float16", "float32", "float64",
+    ]
 
-    b = np.array([0, 1, 2, 3, 4], dtype=np.int32)
-    cases.append({"id": "astype_i32_to_f64", "op": "astype", "args": {"data": [0, 1, 2, 3, 4], "shape": [5], "from_dtype": "int32", "dtype": "float64"}, "expected": arr_result(b.astype(np.float64))})
+    for from_dt in dtypes:
+        # Safe values: fit in every dtype including int8/uint8/float16/bool
+        if from_dt == "bool":
+            data = [0, 1, 0]
+        else:
+            data = [0, 1, 2]
 
-    c = np.array([1.0, 2.0, 3.0], dtype=np.float64)
-    cases.append({"id": "astype_f64_to_f32", "op": "astype", "args": {"data": [1.0, 2.0, 3.0], "shape": [3], "dtype": "float32"}, "expected": arr_result(c.astype(np.float32))})
+        src = np.array(data, dtype=from_dt)
 
-    # Same dtype (still returns copy in NumPy)
-    cases.append({"id": "astype_same", "op": "astype", "args": {"data": [1.0, 2.0], "shape": [2], "dtype": "float64"}, "expected": arr_result(np.array([1.0, 2.0]).astype(np.float64))})
+        for to_dt in dtypes:
+            result = src.astype(to_dt)
+            cases.append({
+                "id": f"astype_{from_dt}_to_{to_dt}",
+                "op": "astype",
+                "args": {
+                    "data": data,
+                    "shape": [3],
+                    "from_dtype": from_dt,
+                    "dtype": to_dt,
+                },
+                "expected": arr_result(result),
+            })
 
-    # 2D astype
-    d = np.array([[1.9, 2.1], [3.5, 4.8]], dtype=np.float64)
-    cases.append({"id": "astype_2d_f64_i32", "op": "astype", "args": {"data": [1.9, 2.1, 3.5, 4.8], "shape": [2, 2], "dtype": "int32"}, "expected": arr_result(d.astype(np.int32))})
+    # Also keep a 2-D case to verify shape is preserved
+    d = np.array([[0, 1], [2, 0]], dtype=np.int32)
+    cases.append({
+        "id": "astype_2d_i32_to_f64",
+        "op": "astype",
+        "args": {"data": [0, 1, 2, 0], "shape": [2, 2], "from_dtype": "int32", "dtype": "float64"},
+        "expected": arr_result(d.astype(np.float64)),
+    })
+
+    # Truncating cast: float64 fractional values → int32 (truncation toward zero)
+    frac = np.array([1.9, 2.1, -0.9, -1.1], dtype=np.float64)
+    cases.append({
+        "id": "astype_f64_truncate_to_i32",
+        "op": "astype",
+        "args": {"data": [1.9, 2.1, -0.9, -1.1], "shape": [4], "dtype": "int32"},
+        "expected": arr_result(frac.astype(np.int32)),
+    })
 
     return cases
 
@@ -815,27 +851,37 @@ def gen_broadcasting_edge_cases():
 
 
 def gen_dtype_promotion():
-    """Full 10×10 dtype promotion matrix for all numeric types (NEP 50).
+    """Full 12×12 dtype promotion matrix for all non-complex types (NEP 50).
 
-    Tests np.add(a_dtype, b_dtype) for all 100 combinations of:
-      int8, int16, int32, int64, uint8, uint16, uint32, uint64, float32, float64.
+    Tests np.add(a_dtype, b_dtype) for all 144 combinations of:
+      bool, int8, int16, int32, int64, uint8, uint16, uint32, uint64,
+      float16, float32, float64.
 
     The expected *output dtype* is whatever NumPy 2.x produces — ndarx must match.
     """
     cases = []
 
-    # Small values safe for every dtype (no overflow, no precision loss for float16+)
-    data_a = [1, 2, 3]
-    data_b = [4, 5, 6]
-
     dtypes = [
+        "bool",
         "int8", "int16", "int32", "int64",
         "uint8", "uint16", "uint32", "uint64",
-        "float32", "float64",
+        "float16", "float32", "float64",
     ]
 
     for dt_a in dtypes:
         for dt_b in dtypes:
+            # Values safe for every dtype: fit in int8/uint8/float16/bool without
+            # overflow or precision loss.  bool treats any nonzero as True so
+            # use 0/1/0 for bool sources, 1/2/3 for numeric sources.
+            if dt_a == "bool":
+                data_a = [0, 1, 0]
+            else:
+                data_a = [1, 2, 3]
+            if dt_b == "bool":
+                data_b = [1, 0, 1]
+            else:
+                data_b = [4, 5, 6]
+
             a = np.array(data_a, dtype=dt_a)
             b = np.array(data_b, dtype=dt_b)
             result = np.add(a, b)
@@ -1157,6 +1203,65 @@ def gen_empty_arrays():
     return cases
 
 
+def gen_reduction_keepdims_3d():
+    """keepdims=True on 3-D arrays across all axes, including nan-aware variants.
+
+    Verifies that keepdims preserves the correct shape ([2,3,4] reduced on
+    axis 0 → [1,3,4], axis 1 → [2,1,4], axis 2 → [2,3,1]) and that
+    nan-aware reductions respect keepdims the same way.
+    """
+    cases = []
+
+    # Base 3-D array: arange(24) reshaped to [2, 3, 4]
+    t = np.arange(24, dtype=np.float64).reshape(2, 3, 4)
+    data = list(range(24))
+    shape = [2, 3, 4]
+
+    ops = [
+        ("sumAxis", np.sum),
+        ("meanAxis", np.mean),
+        ("minAxis", np.min),
+        ("maxAxis", np.max),
+        ("prodAxis", np.prod),
+    ]
+
+    for axis in [0, 1, 2, -1]:
+        for op_name, np_fn in ops:
+            result = np_fn(t, axis=axis, keepdims=True)
+            cases.append({
+                "id": f"kd3d_{op_name}_ax{axis}",
+                "op": op_name,
+                "args": {"a": data, "a_shape": shape, "axis": axis, "keepdims": True},
+                "expected": arr_result(result),
+            })
+
+    # NaN-aware reductions with keepdims on a 3-D array that contains NaN
+    nan_data_np = t.copy()
+    nan_data_np[0, 0, 0] = np.nan
+    nan_data_np[1, 2, 3] = np.nan
+    nan_vals = [float("nan") if np.isnan(v) else v for v in nan_data_np.flatten()]
+    nan_json = ["NaN" if (isinstance(v, float) and math.isnan(v)) else v for v in nan_vals]
+
+    nan_ops = [
+        ("nansumAxis", np.nansum),
+        ("nanmeanAxis", np.nanmean),
+        ("nanminAxis", np.nanmin),
+        ("nanmaxAxis", np.nanmax),
+    ]
+
+    for axis in [0, 1]:
+        for op_name, np_fn in nan_ops:
+            result = np_fn(nan_data_np, axis=axis, keepdims=True)
+            cases.append({
+                "id": f"kd3d_{op_name}_ax{axis}",
+                "op": op_name,
+                "args": {"a": nan_json, "a_shape": shape, "axis": axis, "keepdims": True},
+                "expected": arr_result(result),
+            })
+
+    return cases
+
+
 def main():
     ensure_numpy_version()
 
@@ -1191,6 +1296,7 @@ def main():
         ("large_array", gen_large_array),
         ("special_values", gen_special_values),
         ("empty_arrays", gen_empty_arrays),
+        ("reduction_keepdims_3d", gen_reduction_keepdims_3d),
     ]
 
     for group_name, gen_fn in generators:

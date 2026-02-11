@@ -464,6 +464,7 @@ function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: numb
     case 'comparison_ufuncs': return runComparisonUfunc(c);
     case 'reductions':
     case 'nan_reductions':
+    case 'reduction_keepdims_3d':
     case 'large_array':
     case 'empty_arrays':
       // These groups may contain non-reduction ops (dot, matmul, binary/unary ufuncs, flatten, etc.)
