@@ -883,7 +883,11 @@ impl NdArray {
             "-inf".to_string()
         } else if dtype.is_bool() {
             // Display booleans as True/False matching NumPy
-            if val != 0.0 { " True".to_string() } else { "False".to_string() }
+            if val != 0.0 {
+                " True".to_string()
+            } else {
+                "False".to_string()
+            }
         } else if dtype.is_integer() {
             // Display integers without decimal point
             format!("{}", val as i64)
@@ -2197,17 +2201,32 @@ mod tests {
         let a = NdArray::from_f64_vec(&[1.0, 0.0, 1.0], &[3], DType::Bool).unwrap();
         let s = a.format_array();
         assert!(s.contains("True"), "bool array should show True, got: {s}");
-        assert!(s.contains("False"), "bool array should show False, got: {s}");
-        assert!(!s.contains("1,"), "bool array should not show numeric 1, got: {s}");
+        assert!(
+            s.contains("False"),
+            "bool array should show False, got: {s}"
+        );
+        assert!(
+            !s.contains("1,"),
+            "bool array should not show numeric 1, got: {s}"
+        );
     }
 
     #[test]
     fn test_format_array_bool_2d() {
         let a = NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 1.0], &[2, 2], DType::Bool).unwrap();
         let s = a.format_array();
-        assert!(s.contains("True"), "2d bool array should show True, got: {s}");
-        assert!(s.contains("False"), "2d bool array should show False, got: {s}");
-        assert!(s.contains("dtype='bool'"), "bool array should show dtype, got: {s}");
+        assert!(
+            s.contains("True"),
+            "2d bool array should show True, got: {s}"
+        );
+        assert!(
+            s.contains("False"),
+            "2d bool array should show False, got: {s}"
+        );
+        assert!(
+            s.contains("dtype='bool'"),
+            "bool array should show dtype, got: {s}"
+        );
     }
 
     #[test]

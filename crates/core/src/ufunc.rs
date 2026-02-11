@@ -1192,12 +1192,8 @@ mod tests {
     #[test]
     fn test_where_2d_broadcast() {
         // cond (2,3), x (3,), y (1,) -> (2,3)
-        let cond = NdArray::from_f64_vec(
-            &[1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
-            &[2, 3],
-            DType::Bool,
-        )
-        .unwrap();
+        let cond =
+            NdArray::from_f64_vec(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0], &[2, 3], DType::Bool).unwrap();
         let x = arr_1d(&[10.0, 20.0, 30.0]);
         let y = NdArray::from_f64_vec(&[-1.0], &[1], DType::Float64).unwrap();
         let r = where_ternary(&cond, &x, &y).unwrap();

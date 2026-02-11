@@ -102,9 +102,7 @@ fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
         DType::Int32 => {
             out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
         }
-        DType::Int64 => {
-            out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes())
-        }
+        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
         DType::Uint8 => {
             out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
         }
@@ -114,9 +112,7 @@ fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
         DType::Uint32 => {
             out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
         }
-        DType::Uint64 => {
-            out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes())
-        }
+        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
         DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
         DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
         DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
@@ -1150,8 +1146,8 @@ mod tests {
         // (2,3,4) · (4,5) -> (2,3,5)
         let a = NdArray::full(&[2, 3, 4], 1.0, DType::Float64)
             .unwrap_or_else(|_| std::process::abort());
-        let b = NdArray::full(&[4, 5], 1.0, DType::Float64)
-            .unwrap_or_else(|_| std::process::abort());
+        let b =
+            NdArray::full(&[4, 5], 1.0, DType::Float64).unwrap_or_else(|_| std::process::abort());
         let c = dot(&a, &b).unwrap_or_else(|_| std::process::abort());
         assert_shape(&c, &[2, 3, 5]);
         for v in &to_vec(&c) {
@@ -1162,8 +1158,8 @@ mod tests {
     #[test]
     fn test_dot_2d_3d() {
         // (2,3) · (4,3,5) -> (2,4,5)
-        let a = NdArray::full(&[2, 3], 1.0, DType::Float64)
-            .unwrap_or_else(|_| std::process::abort());
+        let a =
+            NdArray::full(&[2, 3], 1.0, DType::Float64).unwrap_or_else(|_| std::process::abort());
         let b = NdArray::full(&[4, 3, 5], 1.0, DType::Float64)
             .unwrap_or_else(|_| std::process::abort());
         let c = dot(&a, &b).unwrap_or_else(|_| std::process::abort());
@@ -1203,8 +1199,8 @@ mod tests {
     fn test_dot_nd_mismatch() {
         let a = NdArray::full(&[2, 3, 4], 1.0, DType::Float64)
             .unwrap_or_else(|_| std::process::abort());
-        let b = NdArray::full(&[2, 5], 1.0, DType::Float64)
-            .unwrap_or_else(|_| std::process::abort());
+        let b =
+            NdArray::full(&[2, 5], 1.0, DType::Float64).unwrap_or_else(|_| std::process::abort());
         assert!(dot(&a, &b).is_err());
     }
 
@@ -1504,7 +1500,9 @@ mod tests {
     fn test_matmul_3d_transposed() {
         // (2,3,2) transposed → (2,2,3), then matmul with (2,3,4) → (2,2,4)
         let a = NdArray::from_f64_vec(
-            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+            &[
+                1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0,
+            ],
             &[2, 2, 3],
             DType::Float64,
         )

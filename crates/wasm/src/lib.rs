@@ -377,8 +377,7 @@ impl NdArray {
 
     #[wasm_bindgen(js_name = "setSliceScalar")]
     pub fn set_slice_scalar(&mut self, index_str: String, value: f64) -> Result<(), JsError> {
-        let specs =
-            ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
+        let specs = ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
         self.inner
             .set_item_from_scalar(&specs, value)
             .map_err(to_js_err)
@@ -386,19 +385,14 @@ impl NdArray {
 
     #[wasm_bindgen(js_name = "setSliceArray")]
     pub fn set_slice_array(&mut self, index_str: String, source: &NdArray) -> Result<(), JsError> {
-        let specs =
-            ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
+        let specs = ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
         self.inner
             .set_item_from_array(&specs, &source.inner)
             .map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "setBooleanMaskScalar")]
-    pub fn set_boolean_mask_scalar(
-        &mut self,
-        mask: &NdArray,
-        value: f64,
-    ) -> Result<(), JsError> {
+    pub fn set_boolean_mask_scalar(&mut self, mask: &NdArray, value: f64) -> Result<(), JsError> {
         self.inner
             .set_boolean_mask_scalar(&mask.inner, value)
             .map_err(to_js_err)
@@ -690,11 +684,7 @@ pub fn linspace(
 }
 
 #[wasm_bindgen]
-pub fn full(
-    shape: Vec<u32>,
-    fill_value: f64,
-    dtype: Option<String>,
-) -> Result<NdArray, JsError> {
+pub fn full(shape: Vec<u32>, fill_value: f64, dtype: Option<String>) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
     let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
     CoreNdArray::full(&shape_usize, fill_value, dt)
@@ -976,22 +966,14 @@ pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 // ---------------------------------------------------------------------------
 
 #[wasm_bindgen(js_name = "where")]
-pub fn where_arrays(
-    condition: &NdArray,
-    x: &NdArray,
-    y: &NdArray,
-) -> Result<NdArray, JsError> {
+pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdArray, JsError> {
     core_where(&condition.inner, &x.inner, &y.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "clipArray")]
-pub fn clip_array(
-    a: &NdArray,
-    a_min: Option<f64>,
-    a_max: Option<f64>,
-) -> Result<NdArray, JsError> {
+pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray, JsError> {
     core_clip(&a.inner, a_min, a_max)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
