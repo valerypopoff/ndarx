@@ -611,6 +611,34 @@ pub fn binary_ufunc_scalar_left(
                     bytemuck::cast_slice::<f64, u8>(&result).to_vec()
                 })
             }
+            DType::Float32 => {
+                let s = scalar as f32;
+                try_as_f32(b_buf, b_off, size).map(|b_slice| {
+                    let mut result = vec![0.0f32; size];
+                    match op {
+                        BinaryOp::Add => { for i in 0..size { result[i] = s + b_slice[i]; } }
+                        BinaryOp::Subtract => { for i in 0..size { result[i] = s - b_slice[i]; } }
+                        BinaryOp::Multiply => { for i in 0..size { result[i] = s * b_slice[i]; } }
+                        BinaryOp::Divide => { for i in 0..size { result[i] = s / b_slice[i]; } }
+                        BinaryOp::Power => { for i in 0..size { result[i] = s.powf(b_slice[i]); } }
+                    }
+                    bytemuck::cast_slice::<f32, u8>(&result).to_vec()
+                })
+            }
+            DType::Int32 => {
+                let s = scalar as i32;
+                try_as_i32(b_buf, b_off, size).map(|b_slice| {
+                    let mut result = vec![0i32; size];
+                    match op {
+                        BinaryOp::Add => { for i in 0..size { result[i] = s.wrapping_add(b_slice[i]); } }
+                        BinaryOp::Subtract => { for i in 0..size { result[i] = s.wrapping_sub(b_slice[i]); } }
+                        BinaryOp::Multiply => { for i in 0..size { result[i] = s.wrapping_mul(b_slice[i]); } }
+                        BinaryOp::Divide => { for i in 0..size { result[i] = if b_slice[i] != 0 { s.wrapping_div(b_slice[i]) } else { 0 }; } }
+                        BinaryOp::Power => { for i in 0..size { result[i] = (s as f64).powf(b_slice[i] as f64) as i32; } }
+                    }
+                    bytemuck::cast_slice::<i32, u8>(&result).to_vec()
+                })
+            }
             _ => None,
         };
         if let Some(out_buffer) = fast_result {
@@ -1013,8 +1041,8 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
 /// - `b` must be broadcastable to `a`'s shape (but not the other way around).
 /// - `a` must be writeable.
 ///
-/// If `a` and `b` share memory, the operation is still correct because we use
-/// `Arc::make_mut` which will COW-clone when needed.
+/// If `a` and `b` share memory, the operation is still correct because we
+/// snapshot `b`'s buffer before mutating `a`.
 pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> NdarxResult<()> {
     let promoted = promote(a.dtype(), b.dtype());
     let result_dtype =
@@ -1075,19 +1103,19 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
         &mut *ptr
     };
 
+    let itemsize = a_dtype.itemsize();
+    let mut encoded = Vec::with_capacity(itemsize);
+
     if out_shape.is_empty() {
         // 0-d: single element
         let va = read_element(a_buf_ptr, a_offset, a_dtype);
         let vb = read_element(b_buf, b_offset, b_dtype);
         let result = apply_binary_op(op, va, vb);
-        let itemsize = a_dtype.itemsize();
-        let mut encoded = Vec::with_capacity(itemsize);
         encode_element(result, a_dtype, &mut encoded);
         a_buf_ptr[a_offset..a_offset + itemsize].copy_from_slice(&encoded);
     } else {
         let ndim = out_shape.len();
         let mut indices = vec![0usize; ndim];
-        let itemsize = a_dtype.itemsize();
 
         for _ in 0..out_size {
             let off_a = strided_offset(&indices, &br.strides_a, a_offset);
@@ -1095,7 +1123,7 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
             let va = read_element(a_buf_ptr, off_a, a_dtype);
             let vb = read_element(b_buf, off_b, b_dtype);
             let result = apply_binary_op(op, va, vb);
-            let mut encoded = Vec::with_capacity(itemsize);
+            encoded.clear();
             encode_element(result, a_dtype, &mut encoded);
             a_buf_ptr[off_a..off_a + itemsize].copy_from_slice(&encoded);
             increment_indices(&mut indices, &out_shape);
@@ -1145,24 +1173,24 @@ pub fn binary_ufunc_scalar_inplace(
         &mut *ptr
     };
 
+    let itemsize = a_dtype.itemsize();
+    let mut encoded = Vec::with_capacity(itemsize);
+
     if shape.is_empty() {
         // 0-d
         let va = read_element(a_buf, a_offset, a_dtype);
         let result = apply_binary_op(op, va, scalar);
-        let itemsize = a_dtype.itemsize();
-        let mut encoded = Vec::with_capacity(itemsize);
         encode_element(result, a_dtype, &mut encoded);
         a_buf[a_offset..a_offset + itemsize].copy_from_slice(&encoded);
     } else {
         let ndim = shape.len();
         let mut indices = vec![0usize; ndim];
-        let itemsize = a_dtype.itemsize();
 
         for _ in 0..size {
             let off = strided_offset(&indices, &a_strides, a_offset);
             let va = read_element(a_buf, off, a_dtype);
             let result = apply_binary_op(op, va, scalar);
-            let mut encoded = Vec::with_capacity(itemsize);
+            encoded.clear();
             encode_element(result, a_dtype, &mut encoded);
             a_buf[off..off + itemsize].copy_from_slice(&encoded);
             increment_indices(&mut indices, &shape);
@@ -1250,12 +1278,12 @@ pub fn binary_ufunc_into(
     };
 
     let itemsize = result_dtype.itemsize();
+    let mut encoded = Vec::with_capacity(itemsize);
 
     if out_shape.is_empty() {
         let va = read_element(a_buf, a_offset, a_dtype);
         let vb = read_element(b_buf, b_offset, b_dtype);
         let result = apply_binary_op(op, va, vb);
-        let mut encoded = Vec::with_capacity(itemsize);
         encode_element(result, result_dtype, &mut encoded);
         out_buf[out_offset..out_offset + itemsize].copy_from_slice(&encoded);
     } else {
@@ -1269,7 +1297,7 @@ pub fn binary_ufunc_into(
             let va = read_element(a_buf, off_a, a_dtype);
             let vb = read_element(b_buf, off_b, b_dtype);
             let result = apply_binary_op(op, va, vb);
-            let mut encoded = Vec::with_capacity(itemsize);
+            encoded.clear();
             encode_element(result, result_dtype, &mut encoded);
             out_buf[off_out..off_out + itemsize].copy_from_slice(&encoded);
             increment_indices(&mut indices, &out_shape);

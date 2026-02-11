@@ -1519,7 +1519,7 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (608 tests)                   |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (615 tests)                   |
 | JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behaviour (1144 tests)         |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
 | Cross-validation    | `tests/crossval/*.test.ts`   | vitest       | NumPy fixture-based cross-validation (688 cases) |
@@ -1754,7 +1754,7 @@ This section documents areas where ndarx currently falls short of its targets or
 **Status:** Fixed via native integer dispatch (P0-C).
 **Previous root cause:** Integer dtypes were converted to `f64` before computation and converted back afterward (encode/decode round-trip).
 **Fix applied:** For C-contiguous same-dtype arrays, binary ufuncs (`add`, `subtract`, `multiply`, `divide`, `power`) now operate directly on typed slices (`&[i32]`, `&[f32]`, `&[f64]`). Integer arithmetic uses wrapping semantics (matching NumPy overflow behavior). Non-contiguous arrays and mixed-dtype operations fall back to the generic path with f64 promotion.
-**Vectorization fix:** The contiguous fast-path kernels now compute into typed `Vec<f64>`/`Vec<f32>`/`Vec<i32>` buffers before converting to bytes via `bytemuck::cast_slice`. This enables LLVM auto-vectorization (AVX2/SSE) of the inner compute loop, which was previously blocked by per-element `extend_from_slice(&val.to_ne_bytes())` calls. Scalar-right (`array op scalar`) and scalar-left (`scalar op array`) paths both use the same vectorizable pattern.
+**Vectorization fix:** The contiguous fast-path kernels now compute into typed `Vec<f64>`/`Vec<f32>`/`Vec<i32>` buffers before converting to bytes via `bytemuck::cast_slice`. This enables LLVM auto-vectorization (AVX2/SSE) of the inner compute loop, which was previously blocked by per-element `extend_from_slice(&val.to_ne_bytes())` calls. Scalar-right (`array op scalar`) and scalar-left (`scalar op array`) paths both use the same vectorizable pattern for `float64`, `float32`, and `int32` dtypes.
 
 ### FFI overhead makes ndarx slower than plain JS for small arrays
 

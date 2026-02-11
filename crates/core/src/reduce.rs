@@ -319,9 +319,9 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
 
 /// Contiguous fast path for axis reduction.
 ///
-/// For C-contiguous Float64 arrays:
+/// For C-contiguous Float64 and Float32 arrays:
 /// - Reducing last axis: rows are contiguous chunks — use SIMD-friendly iter
-/// - Reducing axis 0 of 2D: column-wise reduction — iterate rows sequentially
+/// - Reducing axis 0 of 2D (Float64 only): column-wise reduction
 ///
 /// Returns `Some(reduced_f64_values)` if the fast path was taken, `None` to fall
 /// back to the generic strided loop.
@@ -337,48 +337,69 @@ fn reduce_axis_contiguous(
     }
 
     let dtype = a.dtype();
-    if dtype != DType::Float64 {
-        return None;
-    }
-
     let ndim = a.ndim();
     let buf = a.buffer();
     let offset = a.offset();
     let size = a.size();
-    let slice = try_as_f64(buf, offset, size)?;
 
-    // Case 1: Reducing the last axis — rows are contiguous chunks
-    if axis == ndim - 1 {
-        #[cfg(feature = "parallel")]
-        if out_size > 1000 {
-            use rayon::prelude::*;
-            let results: std::result::Result<Vec<f64>, _> = slice
-                .par_chunks_exact(axis_len)
-                .map(|chunk| reduce_typed_slice_f64(op, chunk))
-                .collect();
-            return match results {
-                Ok(v) => Some(Ok(v)),
-                Err(e) => Some(Err(e)),
-            };
-        }
+    match dtype {
+        DType::Float64 => {
+            let slice = try_as_f64(buf, offset, size)?;
 
-        let mut results = Vec::with_capacity(out_size);
-        for chunk in slice.chunks_exact(axis_len) {
-            match reduce_typed_slice_f64(op, chunk) {
-                Ok(v) => results.push(v),
-                Err(e) => return Some(Err(e)),
+            // Case 1: Reducing the last axis — rows are contiguous chunks
+            if axis == ndim - 1 {
+                #[cfg(feature = "parallel")]
+                if out_size > 1000 {
+                    use rayon::prelude::*;
+                    let results: std::result::Result<Vec<f64>, _> = slice
+                        .par_chunks_exact(axis_len)
+                        .map(|chunk| reduce_typed_slice_f64(op, chunk))
+                        .collect();
+                    return match results {
+                        Ok(v) => Some(Ok(v)),
+                        Err(e) => Some(Err(e)),
+                    };
+                }
+
+                let mut results = Vec::with_capacity(out_size);
+                for chunk in slice.chunks_exact(axis_len) {
+                    match reduce_typed_slice_f64(op, chunk) {
+                        Ok(v) => results.push(v),
+                        Err(e) => return Some(Err(e)),
+                    }
+                }
+                return Some(Ok(results));
             }
+
+            // Case 2: Reducing axis 0 of a 2D array — column-wise reduction
+            if axis == 0 && ndim == 2 {
+                let cols = a.shape()[1];
+                return reduce_axis0_2d_f64(op, slice, axis_len, cols);
+            }
+
+            None
         }
-        return Some(Ok(results));
-    }
+        DType::Float32 => {
+            let slice = try_as_f32(buf, offset, size)?;
 
-    // Case 2: Reducing axis 0 of a 2D array — column-wise reduction
-    if axis == 0 && ndim == 2 {
-        let cols = a.shape()[1];
-        return reduce_axis0_2d_f64(op, slice, axis_len, cols);
-    }
+            // Reducing the last axis — rows are contiguous f32 chunks
+            if axis == ndim - 1 {
+                let mut results = Vec::with_capacity(out_size);
+                for chunk in slice.chunks_exact(axis_len) {
+                    // Convert chunk to f64 and use the existing f64 reduction
+                    let f64_chunk: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
+                    match reduce_typed_slice_f64(op, &f64_chunk) {
+                        Ok(v) => results.push(v),
+                        Err(e) => return Some(Err(e)),
+                    }
+                }
+                return Some(Ok(results));
+            }
 
-    None
+            None
+        }
+        _ => None,
+    }
 }
 
 /// Column-wise reduction for C-contiguous 2D f64 arrays (reduce axis 0).
