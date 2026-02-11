@@ -13,7 +13,7 @@
 
 use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strides};
 use crate::dtype::{promote, DType};
-use crate::error::{NdarxError, NdarxResult};
+use crate::error::{format_shape, NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
 use std::sync::Arc;
@@ -461,8 +461,18 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
         return result;
     }
 
-    // Broadcast shapes
-    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    // Broadcast shapes — enrich error with dtype context (P3-E)
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())
+        .map_err(|e| match e {
+            NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
+                shape_a: sa,
+                shape_b: sb,
+                dtype_a: a.dtype(),
+                dtype_b: b.dtype(),
+                result_dtype,
+            },
+            other => other,
+        })?;
     let out_shape = &br.shape;
 
     // Compute output size
@@ -831,7 +841,17 @@ fn apply_compare_op(op: CompareOp, a: f64, b: f64) -> bool {
 
 /// Execute a comparison ufunc on two arrays. Returns a Bool-dtype array.
 pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
-    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())
+        .map_err(|e| match e {
+            NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
+                shape_a: sa,
+                shape_b: sb,
+                dtype_a: a.dtype(),
+                dtype_b: b.dtype(),
+                result_dtype: DType::Bool,
+            },
+            other => other,
+        })?;
     let out_shape = &br.shape;
     let out_size: usize = if out_shape.is_empty() {
         1
@@ -894,13 +914,31 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
 /// Result dtype is `promote(x.dtype(), y.dtype())`.
 pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResult<NdArray> {
     if condition.dtype() != DType::Bool {
-        return Err(crate::error::NdarxError::TypeError(
-            "where: condition must be Bool dtype".to_string(),
-        ));
+        return Err(crate::error::NdarxError::TypeError(format!(
+            "where: condition must have dtype bool, got {} with shape {}",
+            condition.dtype(),
+            format_shape(condition.shape())
+        )));
     }
 
     let result_dtype = promote(x.dtype(), y.dtype());
-    let out_shape = broadcast_shapes_multi(&[condition.shape(), x.shape(), y.shape()])?;
+    let out_shape =
+        broadcast_shapes_multi(&[condition.shape(), x.shape(), y.shape()]).map_err(|e| match e {
+            NdarxError::BroadcastError(_, _) => NdarxError::ValueError(format!(
+                "operands could not be broadcast together with shapes {} {} {}\n  condition: shape {}, dtype {}\n  x: shape {}, dtype {}\n  y: shape {}, dtype {}\n  result dtype would be: {}",
+                format_shape(condition.shape()),
+                format_shape(x.shape()),
+                format_shape(y.shape()),
+                format_shape(condition.shape()),
+                condition.dtype(),
+                format_shape(x.shape()),
+                x.dtype(),
+                format_shape(y.shape()),
+                y.dtype(),
+                result_dtype,
+            )),
+            other => other,
+        })?;
     let out_size: usize = if out_shape.is_empty() {
         1
     } else {
@@ -1072,9 +1110,12 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
 
     if result_dtype != a.dtype() {
         return Err(NdarxError::TypeError(format!(
-            "in-place operation would change dtype from {} to {}",
+            "in-place operation would change dtype from {} to {}\n  lhs shape: {}\n  rhs shape: {}, dtype {}",
             a.dtype(),
-            result_dtype
+            result_dtype,
+            format_shape(a.shape()),
+            format_shape(b.shape()),
+            b.dtype(),
         )));
     }
 
@@ -1083,12 +1124,26 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
     }
 
     // Broadcast b to a's shape. Verify the result shape equals a's shape.
-    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())
+        .map_err(|e| match e {
+            NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
+                shape_a: sa,
+                shape_b: sb,
+                dtype_a: a.dtype(),
+                dtype_b: b.dtype(),
+                result_dtype,
+            },
+            other => other,
+        })?;
     if br.shape != a.shape() {
         return Err(NdarxError::ValueError(format!(
-            "non-broadcastable output operand with shape {:?} doesn't match the broadcast shape {:?}",
-            a.shape(),
-            br.shape
+            "non-broadcastable output operand with shape {} does not match broadcast shape {}\n  out: dtype {}\n  rhs: shape {}, dtype {}\n  result dtype would be: {}",
+            format_shape(a.shape()),
+            format_shape(&br.shape),
+            a.dtype(),
+            format_shape(b.shape()),
+            b.dtype(),
+            result_dtype,
         )));
     }
 
@@ -1238,9 +1293,14 @@ pub fn binary_ufunc_into(
 
     if result_dtype != out.dtype() {
         return Err(NdarxError::TypeError(format!(
-            "output array dtype {} does not match computed result dtype {}",
+            "output array dtype {} does not match computed result dtype {}\n  out shape: {}\n  a: shape {}, dtype {}\n  b: shape {}, dtype {}",
             out.dtype(),
-            result_dtype
+            result_dtype,
+            format_shape(out.shape()),
+            format_shape(a.shape()),
+            a.dtype(),
+            format_shape(b.shape()),
+            b.dtype(),
         )));
     }
 
@@ -1248,12 +1308,28 @@ pub fn binary_ufunc_into(
         return Err(NdarxError::ReadOnlyError);
     }
 
-    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())
+        .map_err(|e| match e {
+            NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
+                shape_a: sa,
+                shape_b: sb,
+                dtype_a: a.dtype(),
+                dtype_b: b.dtype(),
+                result_dtype,
+            },
+            other => other,
+        })?;
     if br.shape != out.shape() {
         return Err(NdarxError::ValueError(format!(
-            "output array shape {:?} does not match broadcast result shape {:?}",
-            out.shape(),
-            br.shape
+            "output array shape {} does not match broadcast result shape {}\n  out: dtype {}\n  a: shape {}, dtype {}\n  b: shape {}, dtype {}\n  result dtype would be: {}",
+            format_shape(out.shape()),
+            format_shape(&br.shape),
+            out.dtype(),
+            format_shape(a.shape()),
+            a.dtype(),
+            format_shape(b.shape()),
+            b.dtype(),
+            result_dtype,
         )));
     }
 

@@ -49,6 +49,26 @@ export {
 } from './api.js';
 export type { StatsOptions } from './api.js';
 
+// Re-export Arena for memory management (P3-B)
+export { Arena, currentArena } from './arena.js';
+
+// Re-export chunked processing utilities (P3-C)
+export { chunked, chunkedAsync } from './chunked.js';
+
+// Re-export interop utilities (P3-D)
+export {
+  toTypedArray,
+  fromTypedArray,
+  fromFloat64ArrayView,
+  fromInt32ArrayView,
+  toBuffer,
+  fromBuffer,
+  fromStream,
+  toStream,
+  toArrowTable,
+  fromArrowTable,
+} from './interop.js';
+
 // Binding loader — tries native .node addon first, falls back to Wasm.
 // The loader handles platform detection and tier selection transparently.
 export {

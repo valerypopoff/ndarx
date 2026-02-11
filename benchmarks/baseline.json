@@ -1,0 +1,79 @@
+{
+  "timestamp": "2026-02-11T22:57:39.396Z",
+  "node": "v18.20.8",
+  "platform": "win32",
+  "arch": "x64",
+  "tier": "native",
+  "threshold": 10,
+  "results": {
+    "add_1M": {
+      "ndarx": {
+        "opsPerSec": 222.11021792597217,
+        "meanMs": 4.502269230735226
+      },
+      "plain_js": {
+        "opsPerSec": 683.6066527355365,
+        "meanMs": 1.4628295321562137
+      },
+      "ndarray_ops": {
+        "opsPerSec": 341.7389114670358,
+        "meanMs": 2.9262105263551774
+      },
+      "numjs": {
+        "opsPerSec": 155.63155784909833,
+        "meanMs": 6.42543205131705
+      }
+    },
+    "sumAll_10M": {
+      "ndarx": {
+        "opsPerSec": 339.21240532970637,
+        "meanMs": 2.9480053921613623
+      },
+      "plain_js": {
+        "opsPerSec": 94.20290992755046,
+        "meanMs": 10.615383333371332
+      },
+      "ndarray_ops": {
+        "opsPerSec": 68.49336514620036,
+        "meanMs": 14.599954285579068
+      },
+      "numjs": {
+        "opsPerSec": 105.19870149088192,
+        "meanMs": 9.50582075470461
+      }
+    },
+    "matmul_256x256": {
+      "ndarx": {
+        "opsPerSec": 729.2255624526381,
+        "meanMs": 1.371317808219248
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": null
+    },
+    "shape_access_cached": {
+      "ndarx": {
+        "opsPerSec": 15156394.062411638,
+        "meanMs": 0.00006597875430542106
+      },
+      "plain_js": {
+        "opsPerSec": 13918777.811187316,
+        "meanMs": 0.0000718453885510151
+      },
+      "ndarray_ops": {
+        "opsPerSec": 18409537.180851024,
+        "meanMs": 0.00005431967084105548
+      },
+      "numjs": null
+    },
+    "arange_1M": {
+      "ndarx": {
+        "opsPerSec": 200.01492309818522,
+        "meanMs": 4.99962695038065
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": null
+    }
+  }
+}

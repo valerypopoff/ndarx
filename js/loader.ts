@@ -11,6 +11,7 @@
  */
 
 import { join } from 'path';
+import { currentArena } from './arena.js';
 
 // Resolve project root: works from both js/ (vitest source) and dist/ (compiled)
 // __dirname is always available in Node.js CJS modules.
@@ -63,6 +64,118 @@ if (!binding) {
   ].join('\n');
   throw new Error(msg);
 }
+
+// ---------------------------------------------------------------------------
+// P3-B: Arena-aware auto-tracking
+//
+// When an Arena scope is active, register newly-created NdArray instances so
+// the user can release intermediate references via `arena.free()`.
+// ---------------------------------------------------------------------------
+
+const NdArrayClass = binding.NdArray as
+  | (new (...args: unknown[]) => object)
+  | undefined;
+
+const isNdArrayInstance = (value: unknown): value is object => {
+  if (!NdArrayClass || value === null || value === undefined) return false;
+  return value instanceof NdArrayClass;
+};
+
+const trackArenaResult = <T>(value: T): T => {
+  const arena = currentArena();
+  if (!arena) return value;
+
+  if (isNdArrayInstance(value)) {
+    arena.track(value);
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (isNdArrayInstance(item)) arena.track(item);
+    }
+  }
+  return value;
+};
+
+const wrapBindingFunction = (name: string): void => {
+  const fn = binding[name];
+  if (typeof fn !== 'function') return;
+  if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
+
+  const wrapped = (...args: unknown[]) => trackArenaResult(fn(...args));
+  Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
+  binding[name] = wrapped;
+};
+
+const wrapPrototypeMethod = (name: string): void => {
+  if (!NdArrayClass) return;
+  const proto = NdArrayClass.prototype as Record<string, unknown>;
+  const fn = proto[name];
+  if (typeof fn !== 'function') return;
+  if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
+
+  const wrapped = function (this: unknown, ...args: unknown[]) {
+    return trackArenaResult((fn as (...inner: unknown[]) => unknown).apply(this, args));
+  };
+  Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
+  proto[name] = wrapped;
+};
+
+const wrapPrototypeGetter = (name: string): void => {
+  if (!NdArrayClass) return;
+  const proto = NdArrayClass.prototype;
+  const desc = Object.getOwnPropertyDescriptor(proto, name);
+  if (!desc?.get) return;
+  if ((desc.get as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
+
+  const origGet = desc.get;
+  const wrappedGet = function (this: unknown) {
+    return trackArenaResult(origGet.call(this));
+  };
+  Object.defineProperty(wrappedGet, '__ndarxArenaWrapped', { value: true });
+  Object.defineProperty(proto, name, {
+    get: wrappedGet,
+    set: desc.set,
+    enumerable: desc.enumerable,
+    configurable: true,
+  });
+};
+
+const ARENA_RESULT_FUNCTIONS = [
+  // Creation
+  'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'arange', 'linspace', 'full',
+  'eye', 'diag', 'tril', 'triu',
+  // Ufuncs / comparisons
+  'add', 'addScalar', 'subtract', 'subtractScalar', 'multiply', 'multiplyScalar',
+  'divide', 'divideScalar', 'power', 'powerScalar',
+  'negative', 'abs', 'sqrt', 'exp', 'log',
+  'equal', 'notEqual', 'less', 'lessEqual', 'greater', 'greaterEqual',
+  // Linalg / where / clip
+  'dot', 'matmul', 'where', 'clipArray',
+  // Sort / concat
+  'sort', 'argsort', 'searchsorted',
+  'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
+  // Linalg namespace functions
+  'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv',
+];
+
+for (const name of ARENA_RESULT_FUNCTIONS) {
+  wrapBindingFunction(name);
+}
+
+const ARENA_RESULT_METHODS = [
+  'reshape', 'copy', 'clip', 'astype',
+  'sliceAxis', 'indexAxis', 'getItem', 'getItemSpecs',
+  'booleanMask', 'take', 'flatten',
+  'sumAxis', 'meanAxis', 'minAxis', 'maxAxis', 'argminAxis', 'argmaxAxis', 'prodAxis',
+  'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis',
+  'varAxis', 'stdAxis', 'cumsum', 'cumprod',
+];
+for (const name of ARENA_RESULT_METHODS) {
+  wrapPrototypeMethod(name);
+}
+wrapPrototypeGetter('T');
 
 // ---------------------------------------------------------------------------
 // P1-C: JS-side metadata caching

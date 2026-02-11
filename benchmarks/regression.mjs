@@ -1,0 +1,297 @@
+#!/usr/bin/env node
+/**
+ * Benchmark regression suite (P3-F).
+ *
+ * - Saves baseline to benchmarks/baseline.json
+ * - Compares current ndarx performance against baseline
+ * - Fails when ndarx regresses more than threshold
+ * - Reports relative speed vs plain JS, ndarray-ops, and numjs where available
+ */
+
+import { dirname, join } from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { performance } from 'perf_hooks';
+import ndarray from 'ndarray';
+import ops from 'ndarray-ops';
+import nj from 'numjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.json');
+const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
+
+const args = process.argv.slice(2);
+const saveMode = args.includes('--save');
+const thresholdIdx = args.indexOf('--threshold');
+const baselineIdx = args.indexOf('--baseline');
+const threshold = thresholdIdx >= 0 ? Number(args[thresholdIdx + 1]) : 10;
+const baselinePath = baselineIdx >= 0 ? args[baselineIdx + 1] : DEFAULT_BASELINE_PATH;
+
+if (!Number.isFinite(threshold) || threshold < 0) {
+  console.error(`Invalid threshold: ${args[thresholdIdx + 1]}`);
+  process.exit(2);
+}
+if (!baselinePath) {
+  console.error('Missing value after --baseline');
+  process.exit(2);
+}
+
+if (!existsSync(DIST_ENTRY)) {
+  console.error(`Missing ${DIST_ENTRY}. Run \`npm run build:ts\` first.`);
+  process.exit(2);
+}
+
+const ndarx = await import(pathToFileURL(DIST_ENTRY).href);
+const {
+  tier,
+  ones,
+  arange,
+  add,
+  matmul,
+} = ndarx;
+
+function bench(fn, { minTimeMs = 600, warmupMs = 150 } = {}) {
+  const warmupEnd = performance.now() + warmupMs;
+  while (performance.now() < warmupEnd) fn();
+
+  let iterations = 0;
+  const start = performance.now();
+  const deadline = start + minTimeMs;
+  while (performance.now() < deadline) {
+    fn();
+    iterations += 1;
+  }
+
+  const elapsed = performance.now() - start;
+  const opsPerSec = iterations / (elapsed / 1000);
+  return {
+    opsPerSec,
+    meanMs: elapsed / iterations,
+  };
+}
+
+function ratio(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return null;
+  return a / b;
+}
+
+function pctChange(current, base) {
+  if (!Number.isFinite(current) || !Number.isFinite(base) || base === 0) return null;
+  return ((current - base) / base) * 100;
+}
+
+function nodeMajor(version) {
+  const m = /^v(\d+)/.exec(version ?? '');
+  return m ? Number(m[1]) : null;
+}
+
+function baselineIsComparable(baseline, currentTier) {
+  return (
+    baseline?.platform === process.platform &&
+    baseline?.arch === process.arch &&
+    baseline?.tier === currentTier &&
+    nodeMajor(baseline?.node) === nodeMajor(process.version)
+  );
+}
+
+console.log('ndarx benchmark regression suite');
+console.log(`Tier: ${tier}`);
+console.log(`Regression threshold: ${threshold}%`);
+console.log('');
+
+// ---------------------------------------------------------------------------
+// Shared benchmark fixtures
+// ---------------------------------------------------------------------------
+
+const n1m = 1_000_000;
+const n10m = 10_000_000;
+
+const ndA1m = ones([n1m]);
+const ndB1m = ones([n1m]);
+const ndA10m = ones([n10m]);
+const ndM256 = ones([256, 256]);
+
+const jsA1m = new Float64Array(n1m).fill(1);
+const jsB1m = new Float64Array(n1m).fill(1);
+const jsOut1m = new Float64Array(n1m);
+const jsA10m = new Float64Array(n10m).fill(1);
+
+const ndaA1m = ndarray(new Float64Array(n1m).fill(1), [n1m]);
+const ndaB1m = ndarray(new Float64Array(n1m).fill(1), [n1m]);
+const ndaOut1m = ndarray(new Float64Array(n1m), [n1m]);
+const ndaA10m = new Float64Array(n10m).fill(1);
+
+const njA1m = nj.ones([n1m]);
+const njB1m = nj.ones([n1m]);
+const njA10m = nj.ones([n10m]);
+
+// ---------------------------------------------------------------------------
+// Bench definitions
+// ---------------------------------------------------------------------------
+
+const benchmarks = [
+  {
+    name: 'add_1M',
+    run: {
+      ndarx: () => add(ndA1m, ndB1m),
+      plain_js: () => {
+        for (let i = 0; i < n1m; i++) jsOut1m[i] = jsA1m[i] + jsB1m[i];
+        return jsOut1m[0];
+      },
+      ndarray_ops: () => {
+        ops.add(ndaOut1m, ndaA1m, ndaB1m);
+        return ndaOut1m.data[0];
+      },
+      numjs: () => nj.add(njA1m, njB1m),
+    },
+  },
+  {
+    name: 'sumAll_10M',
+    run: {
+      ndarx: () => ndA10m.sumAll(),
+      plain_js: () => {
+        let s = 0;
+        for (let i = 0; i < n10m; i++) s += jsA10m[i];
+        return s;
+      },
+      ndarray_ops: () => {
+        let s = 0;
+        for (let i = 0; i < ndaA10m.length; i++) s += ndaA10m[i];
+        return s;
+      },
+      numjs: () => nj.sum(njA10m),
+    },
+  },
+  {
+    name: 'matmul_256x256',
+    run: {
+      ndarx: () => matmul(ndM256, ndM256),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+  {
+    name: 'shape_access_cached',
+    run: {
+      ndarx: () => ndA1m.shape,
+      plain_js: () => jsA1m.length,
+      ndarray_ops: () => ndaA1m.shape[0],
+      numjs: null,
+    },
+  },
+  {
+    name: 'arange_1M',
+    run: {
+      ndarx: () => arange(n1m),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+];
+
+const results = {};
+
+for (const benchDef of benchmarks) {
+  const { name, run } = benchDef;
+  console.log(`Running ${name}...`);
+
+  const nd = bench(run.ndarx, { minTimeMs: name.includes('10M') ? 1200 : 700 });
+  const pj = run.plain_js ? bench(run.plain_js, { minTimeMs: 500 }) : null;
+  const no = run.ndarray_ops ? bench(run.ndarray_ops, { minTimeMs: 500 }) : null;
+  const njr = run.numjs ? bench(run.numjs, { minTimeMs: 500 }) : null;
+
+  results[name] = {
+    ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs },
+    plain_js: pj ? { opsPerSec: pj.opsPerSec, meanMs: pj.meanMs } : null,
+    ndarray_ops: no ? { opsPerSec: no.opsPerSec, meanMs: no.meanMs } : null,
+    numjs: njr ? { opsPerSec: njr.opsPerSec, meanMs: njr.meanMs } : null,
+  };
+
+  const line = [
+    `  ndarx=${nd.opsPerSec.toFixed(1)} ops/s`,
+    pj ? `plain_js=${pj.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, pj.opsPerSec)?.toFixed(2)}x)` : null,
+    no ? `ndarray_ops=${no.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, no.opsPerSec)?.toFixed(2)}x)` : null,
+    njr ? `numjs=${njr.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, njr.opsPerSec)?.toFixed(2)}x)` : null,
+  ].filter(Boolean).join(' | ');
+  console.log(line);
+}
+
+if (saveMode) {
+  const baseline = {
+    timestamp: new Date().toISOString(),
+    node: process.version,
+    platform: process.platform,
+    arch: process.arch,
+    tier,
+    threshold,
+    results,
+  };
+
+  writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
+  console.log(`\nSaved baseline to ${baselinePath}`);
+  process.exit(0);
+}
+
+if (!existsSync(baselinePath)) {
+  console.log(`\nNo baseline found at ${baselinePath}. Run with --save to create one.`);
+  process.exit(0);
+}
+
+const baseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
+console.log(`\nComparing against baseline from ${baseline.timestamp}`);
+
+if (!baselineIsComparable(baseline, tier)) {
+  console.log('');
+  console.log('Skipping regression comparison due to baseline metadata mismatch:');
+  console.log(`  baseline platform/arch/node/tier: ${baseline.platform}/${baseline.arch}/${baseline.node}/${baseline.tier}`);
+  console.log(`  current  platform/arch/node/tier: ${process.platform}/${process.arch}/${process.version}/${tier}`);
+  console.log(`  refresh baseline: node benchmarks/regression.mjs --save --baseline ${baselinePath}`);
+  process.exit(0);
+}
+
+let regressions = 0;
+let improvements = 0;
+let unchanged = 0;
+
+for (const [name, current] of Object.entries(results)) {
+  const base = baseline.results?.[name];
+  if (!base || !base.ndarx) {
+    console.log(`  ${name}: new benchmark (no baseline)`);
+    continue;
+  }
+
+  const delta = pctChange(current.ndarx.opsPerSec, base.ndarx.opsPerSec);
+  if (delta === null) {
+    console.log(`  ${name}: unable to compare`);
+    continue;
+  }
+
+  const status =
+    delta < -threshold
+      ? 'REGRESSED'
+      : delta > threshold
+        ? 'IMPROVED'
+        : 'UNCHANGED';
+
+  if (status === 'REGRESSED') regressions += 1;
+  else if (status === 'IMPROVED') improvements += 1;
+  else unchanged += 1;
+
+  console.log(
+    `  ${name.padEnd(18)} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ${status} ` +
+    `(${base.ndarx.opsPerSec.toFixed(1)} -> ${current.ndarx.opsPerSec.toFixed(1)} ops/s)`,
+  );
+}
+
+console.log('');
+console.log(`Summary: ${improvements} improved, ${regressions} regressed, ${unchanged} unchanged`);
+
+if (regressions > 0) {
+  console.log(`\n${regressions} benchmark(s) regressed more than ${threshold}%`);
+  process.exit(1);
+}
+
+console.log('\nNo regressions detected');
+process.exit(0);

@@ -2138,7 +2138,32 @@ Implementation details:
 
 Test counts: 573 Rust + 1906 JS = 2479 total. All green.
 
-### 6.13 P1: Performance Leadership
+### 6.13 P3 Ecosystem and DX Guardrails
+
+P3 introduced Arena tracking, chunked processing, stream/buffer interop, and benchmark regression automation. The following guardrails are now enforced to prevent silent data corruption and misleading CI results.
+
+**Arena (`js/arena.ts`)**
+- `Arena.run()` is intentionally **synchronous-only**.
+- Passing an async callback now throws `Arena.run() does not support async callbacks`.
+- Reason: tracking context is stack-based and process-global; async callbacks can lose tracking across `await` boundaries.
+
+**Chunked processing (`js/chunked.ts`)**
+- Callback outputs are now validated even when the input array is empty.
+- Callbacks must always return an NdArray-like 1-D result with the exact chunk length.
+
+**Interop hardening (`js/interop.ts`)**
+- `fromStream()` now validates `mode` (`'text' | 'binary'`) and throws on invalid values.
+- Text parsing in `fromStream()` is now strict: invalid tokens (for example `"1,foo,3"`) throw instead of being silently dropped.
+- `toStream()` now validates `chunkElements` as a positive integer (prevents infinite loops).
+- `toStream()` text mode now preserves separators across chunk boundaries when `trailingNewline: false`.
+- `fromBuffer()` now handles misaligned `Buffer` slices by copying to an aligned buffer when needed before creating typed views.
+
+**Benchmark regression script (`benchmarks/regression.mjs`)**
+- Added `--baseline <path>` option (default: `benchmarks/baseline.json`).
+- Baseline comparison now checks metadata compatibility (platform, arch, node major, tier) before diffing performance.
+- On metadata mismatch, regression comparison is skipped with a clear refresh command instead of reporting false regressions.
+
+### 6.14 P1: Performance Leadership
 
 Three performance-critical changes targeting parity with or better than TF.js / NumPy for the operations ndarx supports:
 

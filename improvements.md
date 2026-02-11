@@ -481,11 +481,13 @@ einsum('ij,ij->ij', a, b)    // elementwise multiply
 
 ---
 
-## P3: Ecosystem and Developer Experience
+## P3: Ecosystem and Developer Experience (DONE)
 
 ---
 
-### P3-A: WebAssembly Performance (SIMD + Relaxed-SIMD)
+### P3-A: WebAssembly Performance (SIMD + Relaxed-SIMD) ✅ Implemented
+
+Build targets now include dedicated `wasm` build scripts for baseline SIMD and relaxed-SIMD (`npm run build:wasm:simd`, `npm run build:wasm:relaxed-simd`), with Rust flags set consistently via a cross-platform build helper.
 
 The Wasm tier currently uses scalar loops. The `wasm-simd128` target and the `wide` crate support SIMD in Wasm:
 
@@ -498,7 +500,7 @@ With `RUSTFLAGS="-C target-feature=+simd128"`, the same SIMD reduction kernels f
 
 ---
 
-### P3-B: Memory Pool for Intermediate Allocations
+### P3-B: Memory Pool for Intermediate Allocations ✅ Implemented
 
 **Problem (from documentation):** A chain of 100 `add` operations on 1M float64 arrays accumulates +1,563 MB RSS before GC reclaims it.
 
@@ -521,7 +523,7 @@ arena.free();  // synchronously frees all arena allocations
 
 ---
 
-### P3-C: Streaming / Chunked Operations for Very Large Arrays
+### P3-C: Streaming / Chunked Operations for Very Large Arrays ✅ Implemented
 
 For arrays that exceed available RAM, provide a lazy evaluation / chunked processing API:
 
@@ -536,7 +538,9 @@ This is a long-term feature but important for data engineering workloads (proces
 
 ---
 
-### P3-D: Interop with Node.js Ecosystem
+### P3-D: Interop with Node.js Ecosystem ✅ Implemented
+
+TypedArray, Buffer, stream (text + binary), and optional Arrow table adapters are now implemented in the JS interop layer. Zero-copy native views are still architecture-limited by Rust-owned buffers; current view helpers minimize copies but do not fully eliminate them.
 
 **TypedArray roundtrip (zero-copy):**
 Currently `fromFloat64Array(ta)` copies data. Add a zero-copy variant using `Buffer.from()` or `SharedArrayBuffer`:
@@ -561,7 +565,7 @@ import { fromArrowTable, toArrowTable } from 'ndarx/interop';
 
 ---
 
-### P3-E: Better Error Messages
+### P3-E: Better Error Messages ✅ Implemented
 
 Current errors are functional but sparse:
 
@@ -582,7 +586,7 @@ All `ShapeError`, `DTypeError`, and `AxisError` variants should include the rele
 
 ---
 
-### P3-F: Comprehensive Benchmark Regression Suite
+### P3-F: Comprehensive Benchmark Regression Suite ✅ Implemented
 
 Add a benchmark regression script that:
 1. Runs the full benchmark suite and saves results to `benchmarks/baseline.json`
