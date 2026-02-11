@@ -1382,6 +1382,11 @@ searchsorted(a, v);       // left-insertion index
 searchsorted(a, v, 'right'); // right-insertion index
 ```
 
+- `sort` **preserves input dtype** (e.g., sorting an `int32` array produces `int32`).
+- `argsort` and `searchsorted` always return `float64` (index arrays).
+- Negative axis supported for `sort` and `argsort`.
+- `searchsorted` handles NaN correctly: NaN values sort to the end of the array.
+
 ### Free Function Concatenation & Stacking
 
 ```ts
@@ -1389,13 +1394,18 @@ import { concatenate, stack, vstack, hstack, split, splitEqual } from 'ndarx';
 
 concatenate([a, b], 0);        // join along axis 0
 concatenate([a, b, c], 1);     // join along axis 1
+concatenate([a, b], -1);       // join along last axis (negative axis supported)
 stack([a, b]);                  // stack along new axis 0
 stack([a, b], 1);               // stack along new axis 1
 vstack([a, b]);                 // vertical stack (row-wise)
 hstack([a, b]);                 // horizontal stack (column-wise)
 split(a, [2, 5], 0);           // split at indices [2, 5] along axis 0
+split(a, [1], -1);             // split along last axis
 splitEqual(a, 3, 0);           // split into 3 equal parts along axis 0
 ```
+
+- All concat/split operations support **negative axis** (e.g., `-1` = last axis).
+- Output **dtype is preserved** from the first input array (e.g., concatenating `int32` arrays produces `int32`).
 
 ### Free Function Creation
 
@@ -1410,6 +1420,9 @@ diag(matrix);                   // extract main diagonal from 2-D
 tril(matrix);                   // lower triangle
 triu(matrix, 1);                // upper triangle, k=1 offset
 ```
+
+- `diag`, `tril`, and `triu` **preserve the input dtype**.
+- `eye` accepts an optional `dtype` parameter (default `float64`).
 
 ### Free Function Utilities
 

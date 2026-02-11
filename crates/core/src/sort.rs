@@ -54,12 +54,24 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
 
         let idx = match side {
             "right" => {
-                // Find rightmost position where val could be inserted
-                sorted_vals.partition_point(|&x| x <= val || (x.is_nan() && val.is_nan()))
+                // Find rightmost position where val could be inserted.
+                // NaN sorts to end: all non-NaN values come before NaN,
+                // and NaN <= NaN is treated as true.
+                // Predicate must be monotonic: true, ..., true, false, ..., false.
+                sorted_vals.partition_point(|&x| {
+                    x <= val || val.is_nan()
+                })
             }
             _ => {
-                // "left" — find leftmost position
-                sorted_vals.partition_point(|&x| x < val)
+                // "left" — find leftmost position.
+                // NaN sorts to end: non-NaN < NaN is true, NaN < NaN is false.
+                sorted_vals.partition_point(|&x| {
+                    if val.is_nan() {
+                        !x.is_nan()
+                    } else {
+                        x < val
+                    }
+                })
             }
         };
         result.push(idx as f64);
@@ -77,7 +89,7 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
         values.push(a.item(&indices)?);
     }
     values.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    NdArray::from_f64_vec(&values, &[size], DType::Float64)
+    NdArray::from_f64_vec(&values, &[size], a.dtype())
 }
 
 fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
@@ -121,7 +133,7 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &shape, a.dtype())
 }
 
 fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
@@ -178,7 +190,9 @@ fn normalize_axis(axis: isize, ndim: usize) -> NdarxResult<usize> {
     let ndim_isize = ndim as isize;
     let normalized = if axis < 0 { axis + ndim_isize } else { axis };
     if normalized < 0 || normalized >= ndim_isize {
-        return Err(NdarxError::AxisError { axis: axis as usize, ndim });
+        return Err(NdarxError::ValueError(format!(
+            "axis {axis} is out of bounds for array of dimension {ndim}"
+        )));
     }
     Ok(normalized as usize)
 }

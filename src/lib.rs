@@ -1355,7 +1355,13 @@ pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Res
 /// Concatenate arrays along an existing axis.
 #[napi(js_name = "concatenate")]
 pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
-    let axis = axis.unwrap_or(0.0) as usize;
+    if arrays.is_empty() {
+        return Err(Error::from_reason(
+            "need at least one array to concatenate".to_string(),
+        ));
+    }
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, arrays[0].inner.ndim())?;
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::concatenate(&inner_refs, axis)
         .map(|arr| NdArray { inner: arr })
@@ -1365,7 +1371,26 @@ pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<Nd
 /// Stack arrays along a new axis.
 #[napi(js_name = "stack")]
 pub fn stack_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
-    let axis = axis.unwrap_or(0.0) as usize;
+    if arrays.is_empty() {
+        return Err(Error::from_reason(
+            "need at least one array to stack".to_string(),
+        ));
+    }
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    // stack inserts a new axis, so valid range is [0, ndim] (ndim+1 total positions)
+    let ndim = arrays[0].inner.ndim();
+    let ndim_plus = ndim + 1;
+    let normalized = if axis_isize < 0 {
+        axis_isize + ndim_plus as isize
+    } else {
+        axis_isize
+    };
+    if normalized < 0 || normalized as usize > ndim {
+        return Err(Error::from_reason(format!(
+            "axis {axis_isize} is out of bounds for array of dimension {ndim_plus}"
+        )));
+    }
+    let axis = normalized as usize;
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::stack(&inner_refs, axis)
         .map(|arr| NdArray { inner: arr })
@@ -1393,7 +1418,8 @@ pub fn hstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
 /// Split an array into sub-arrays at given indices along an axis.
 #[napi(js_name = "split")]
 pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<Vec<NdArray>> {
-    let axis = axis.unwrap_or(0.0) as usize;
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
     concat::split(&a.inner, &indices_usize, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
@@ -1403,7 +1429,8 @@ pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<
 /// Split an array into equal sections along an axis.
 #[napi(js_name = "splitEqual")]
 pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Result<Vec<NdArray>> {
-    let axis = axis.unwrap_or(0.0) as usize;
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     concat::split_equal(&a.inner, sections as usize, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
         .map_err(|e| Error::from_reason(e.to_string()))

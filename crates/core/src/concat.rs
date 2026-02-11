@@ -2,7 +2,6 @@
 //
 // Implements: concatenate, stack, vstack, hstack, split, vsplit, hsplit
 
-use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
 
@@ -84,7 +83,7 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &out_shape, arrays[0].dtype())
 }
 
 /// Stack arrays along a new axis.
@@ -150,7 +149,7 @@ pub fn stack(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &out_shape, arrays[0].dtype())
 }
 
 /// Vertical stack (row-wise). Equivalent to concatenate along axis 0.
@@ -230,6 +229,11 @@ pub fn split(
 
 /// Split into equal sections along an axis.
 pub fn split_equal(a: &NdArray, sections: usize, axis: usize) -> NdarxResult<Vec<NdArray>> {
+    if sections == 0 {
+        return Err(NdarxError::ValueError(
+            "number of sections must be greater than 0".to_string(),
+        ));
+    }
     let ndim = a.ndim();
     if axis >= ndim {
         return Err(NdarxError::AxisError {
@@ -279,12 +283,13 @@ fn slice_along_axis(a: &NdArray, axis: usize, start: usize, end: usize) -> Ndarx
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &out_shape, a.dtype())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dtype::DType;
 
     #[test]
     fn test_concatenate_1d() {

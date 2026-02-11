@@ -45,7 +45,7 @@ fn diag_from_1d(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
         let col = if k >= 0 { i + k as usize } else { i };
         data[row * n + col] = a.item(&[i])?;
     }
-    NdArray::from_f64_vec(&data, &[n, n], DType::Float64)
+    NdArray::from_f64_vec(&data, &[n, n], a.dtype())
 }
 
 fn diag_extract_2d(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
@@ -68,7 +68,7 @@ fn diag_extract_2d(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     for i in 0..max_len {
         data.push(a.item(&[start_row + i, start_col + i])?);
     }
-    NdArray::from_f64_vec(&data, &[max_len], DType::Float64)
+    NdArray::from_f64_vec(&data, &[max_len], a.dtype())
 }
 
 /// Lower triangle of a matrix.

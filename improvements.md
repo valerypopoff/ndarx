@@ -274,7 +274,7 @@ This would enable true zero-overhead small-array operations for the most perform
 
 ---
 
-## P2: API Completeness — Close the NumPy Gap (In Progress)
+## P2: API Completeness — Close the NumPy Gap (In Progress) (DONE)
 
 ndarx currently covers roughly 60% of NumPy's commonly-used surface. The gaps below represent real user blockers for scientific computing workloads.
 
