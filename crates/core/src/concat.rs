@@ -2,6 +2,7 @@
 //
 // Implements: concatenate, stack, vstack, hstack, split, vsplit, hsplit
 
+use crate::dtype;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
 
@@ -46,6 +47,12 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
+    // Promote dtypes across all inputs (NumPy behavior)
+    let mut out_dtype = arrays[0].dtype();
+    for arr in arrays.iter().skip(1) {
+        out_dtype = dtype::promote(out_dtype, arr.dtype());
+    }
+
     // Compute output shape
     let mut out_shape = ref_shape.to_vec();
     out_shape[axis] = arrays.iter().map(|a| a.shape()[axis]).sum();
@@ -83,7 +90,7 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &out_shape, arrays[0].dtype())
+    NdArray::from_f64_vec(&out_data, &out_shape, out_dtype)
 }
 
 /// Stack arrays along a new axis.
@@ -113,6 +120,12 @@ pub fn stack(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
                 arr.shape(), ref_shape
             )));
         }
+    }
+
+    // Promote dtypes across all inputs (NumPy behavior)
+    let mut out_dtype = arrays[0].dtype();
+    for arr in arrays.iter().skip(1) {
+        out_dtype = dtype::promote(out_dtype, arr.dtype());
     }
 
     // Build output shape: insert len(arrays) at the axis position
@@ -149,7 +162,7 @@ pub fn stack(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &out_shape, arrays[0].dtype())
+    NdArray::from_f64_vec(&out_data, &out_shape, out_dtype)
 }
 
 /// Vertical stack (row-wise). Equivalent to concatenate along axis 0.

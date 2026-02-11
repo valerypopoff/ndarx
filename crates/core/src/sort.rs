@@ -77,7 +77,7 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
         result.push(idx as f64);
     }
 
-    let out_shape = if v.ndim() == 0 { vec![1] } else { v.shape().to_vec() };
+    let out_shape = v.shape().to_vec();
     NdArray::from_f64_vec(&result, &out_shape, DType::Float64)
 }
 
@@ -88,7 +88,7 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
         let indices = unflatten_index(i, a.shape());
         values.push(a.item(&indices)?);
     }
-    values.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.sort_unstable_by(|a, b| a.total_cmp(b));
     NdArray::from_f64_vec(&values, &[size], a.dtype())
 }
 
@@ -111,7 +111,7 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
             base_indices[axis] = k;
             line.push(a.item(&base_indices)?);
         }
-        line.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        line.sort_unstable_by(|a, b| a.total_cmp(b));
 
         // Write back
         for (k, &val) in line.iter().enumerate() {
@@ -143,7 +143,7 @@ fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
         let indices = unflatten_index(i, a.shape());
         indexed.push((i, a.item(&indices)?));
     }
-    indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
     let result: Vec<f64> = indexed.iter().map(|(i, _)| *i as f64).collect();
     NdArray::from_f64_vec(&result, &[size], DType::Float64)
 }
@@ -163,7 +163,7 @@ fn argsort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
             base_indices[axis] = k;
             indexed.push((k, a.item(&base_indices)?));
         }
-        indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
 
         for (k, &(orig_idx, _)) in indexed.iter().enumerate() {
             base_indices[axis] = k;

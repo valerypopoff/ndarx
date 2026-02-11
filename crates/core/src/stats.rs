@@ -154,7 +154,7 @@ fn cumsum_flat(a: &NdArray) -> NdarxResult<NdArray> {
         acc += v;
         result.push(acc);
     }
-    NdArray::from_f64_vec(&result, &[size], DType::Float64)
+    NdArray::from_f64_vec(&result, &[size], a.dtype())
 }
 
 fn cumprod_flat(a: &NdArray) -> NdarxResult<NdArray> {
@@ -166,7 +166,7 @@ fn cumprod_flat(a: &NdArray) -> NdarxResult<NdArray> {
         acc *= v;
         result.push(acc);
     }
-    NdArray::from_f64_vec(&result, &[size], DType::Float64)
+    NdArray::from_f64_vec(&result, &[size], a.dtype())
 }
 
 fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
@@ -207,7 +207,7 @@ fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &shape, a.dtype())
 }
 
 fn cumprod_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
@@ -245,7 +245,7 @@ fn cumprod_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    NdArray::from_f64_vec(&out_data, &shape, DType::Float64)
+    NdArray::from_f64_vec(&out_data, &shape, a.dtype())
 }
 
 /// Compute median of all elements.
@@ -261,7 +261,7 @@ pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
     for i in 0..size {
         values.push(read_element_f64(a, i)?);
     }
-    values.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.sort_unstable_by(|a, b| a.total_cmp(b));
 
     if size % 2 == 1 {
         Ok(values[size / 2])

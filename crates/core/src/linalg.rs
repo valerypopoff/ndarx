@@ -266,7 +266,13 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     })?;
 
     // Threshold for singular value
-    let eps = 1e-15 * svd_result.singular_values[0];
+    let max_sv = svd_result
+        .singular_values
+        .iter()
+        .copied()
+        .next()
+        .unwrap_or(0.0);
+    let eps = 1e-15 * max_sv;
 
     match b.ndim() {
         1 => {
@@ -332,7 +338,8 @@ pub fn matrix_rank(a: &NdArray, tol: Option<f64>) -> NdarxResult<usize> {
 
     let threshold = tol.unwrap_or_else(|| {
         let max_dim = a.shape()[0].max(a.shape()[1]);
-        s[0] * max_dim as f64 * f64::EPSILON
+        let max_sv = s.iter().copied().next().unwrap_or(0.0);
+        max_sv * max_dim as f64 * f64::EPSILON
     });
 
     Ok(s.iter().filter(|&&v| v > threshold).count())

@@ -300,16 +300,19 @@ tril(m, 1);  // include one diagonal above main
 
 Sort an array along an axis (or flattened). Returns a new sorted array.
 
+NaN values are sorted to the end (matching NumPy behavior). Uses IEEE 754 total ordering.
+
 ```typescript
 import { sort, array } from 'ndarx';
 
 sort(array([3, 1, 4, 1, 5], [5]));                    // [1, 1, 3, 4, 5]
 sort(array([3, 1, 2, 6, 4, 5], [2, 3]), { axis: 1 }); // sort each row
+sort(array([NaN, 2, 1, NaN, 3], [5]));                 // [1, 2, 3, NaN, NaN]
 ```
 
 ### `argsort(a, opts?)`
 
-Return the indices that would sort an array.
+Return the indices that would sort an array. NaN values are placed at the end (matching NumPy).
 
 ```typescript
 import { argsort, array } from 'ndarx';
@@ -319,7 +322,7 @@ argsort(array([3, 1, 2], [3]));  // [1, 2, 0]
 
 ### `searchsorted(a, v, side?)`
 
-Binary search in a sorted 1-D array. Returns indices where values should be inserted.
+Binary search in a sorted 1-D array. Returns indices where values should be inserted. The output shape matches `v`'s shape (including 0-d scalar output for scalar input).
 
 ```typescript
 import { searchsorted, array } from 'ndarx';
@@ -333,6 +336,8 @@ searchsorted(a, v, 'right');  // [2, 0, 5]
 ---
 
 ## Concatenation & Stacking
+
+All concatenation and stacking functions perform dtype promotion across inputs (following NEP 50 rules). For example, concatenating an `int32` array with a `float64` array produces a `float64` result.
 
 ### `concatenate(arrays, opts?)`
 
@@ -1366,7 +1371,7 @@ median(a);                            // median of all elements → number
 ```
 
 - `variance` and `std` accept a `ddof` parameter (degrees of freedom correction, default 0).
-- `cumsum` and `cumprod` return a new NdArray; when `axis` is omitted the array is flattened first.
+- `cumsum` and `cumprod` return a new NdArray; when `axis` is omitted the array is flattened first. The output dtype matches the input dtype (e.g., an `int32` cumsum returns `int32`).
 - `median` always returns a scalar (`number`).
 
 ### Free Function Sorting & Searching
