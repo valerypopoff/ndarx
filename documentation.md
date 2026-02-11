@@ -63,10 +63,10 @@ ndarx supports 14 data types, matching NumPy's core dtype system:
 | Category  | Types                                | Sizes (bytes)      |
 |-----------|--------------------------------------|--------------------|
 | Boolean   | `bool`                               | 1                  |
-| Signed    | `int8`, `int16`, `int32`, `int64`    | 1, 2, 4, 8        |
-| Unsigned  | `uint8`, `uint16`, `uint32`, `uint64`| 1, 2, 4, 8        |
-| Float     | `float16`, `float32`, `float64`      | 2, 4, 8           |
-| Complex   | `complex64`, `complex128`            | 8, 16             |
+| Signed    | `int8`, `int16`, `int32`, `int64`    | 1, 2, 4, 8         |
+| Unsigned  | `uint8`, `uint16`, `uint32`, `uint64`| 1, 2, 4, 8         |
+| Float     | `float16`, `float32`, `float64`      | 2, 4, 8            |
+| Complex   | `complex64`, `complex128`            | 8, 16              |
 
 ### JS-side dtype utilities
 
@@ -560,7 +560,7 @@ Multi-dimensional basic indexing from a NumPy-style index string. Supports integ
 ```typescript
 const a = array([1, 2, 3, 4, 5, 6, 7, 8, 9], [3, 3]);
 
-a.getItem('0:2, 1:3');     // shape [2, 2]: [[2,3],[5,6]]
+a.getItem('0:2, 1:3');      // shape [2, 2]: [[2,3],[5,6]]
 a.getItem('0');             // shape [3]: [1, 2, 3] — row 0
 a.getItem('1, 2');          // shape []: scalar 6
 a.getItem('-1, -1');        // shape []: scalar 9
@@ -619,9 +619,9 @@ Take elements along an axis using an array of integer indices (fancy indexing). 
 ```typescript
 const a = array([1, 2, 3, 4, 5, 6, 7, 8, 9], [3, 3]);
 
-a.take([2, 0], 0);    // shape [2, 3]: rows 2 and 0
-a.take([2, 0], 1);    // shape [3, 2]: columns 2 and 0
-a.take([2, 0], -1);   // negative axis supported
+a.take([2, 0], 0);     // shape [2, 3]: rows 2 and 0
+a.take([2, 0], 1);     // shape [3, 2]: columns 2 and 0
+a.take([2, 0], -1);    // negative axis supported
 a.take([-1], 0);       // negative indices supported
 a.take([1, 1, 1], 0);  // duplicate indices allowed
 a.take([], 0);         // empty: shape [0, 3]
@@ -803,7 +803,7 @@ const out = zeros([3]);
 addInto(a, b, out);  // out is now [5, 7, 9], no allocation
 ```
 
-Requirements: `out` must be C-contiguous, writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. A `TypeError` is thrown if these conditions are not met. If `out` aliases either input, ndarx snapshots the aliased input first so overlapping writes are still correct.
+Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. If `out` aliases either input, ndarx snapshots the aliased input first so overlapping writes are still correct.
 
 ### In-place ufunc methods
 
@@ -1130,7 +1130,7 @@ linalg.cholesky(array([4,2, 2,3], [2, 2]));  // lower triangular L
 
 #### `linalg.lstsq(a, b)`
 
-Least-squares solution to `Ax = b`. Works for over- and under-determined systems (SVD-based).
+Least-squares solution to `Ax = b`. Works for over- and under-determined systems (SVD-based). The SVD singular-value threshold follows NumPy's default: `max(M, N) * eps * max_sv`.
 
 ```typescript
 // Fit y = 2x + 1 to points (0,1), (1,3), (2,5)
@@ -1754,6 +1754,7 @@ This section documents areas where ndarx currently falls short of its targets or
 **Status:** Fixed via native integer dispatch (P0-C).
 **Previous root cause:** Integer dtypes were converted to `f64` before computation and converted back afterward (encode/decode round-trip).
 **Fix applied:** For C-contiguous same-dtype arrays, binary ufuncs (`add`, `subtract`, `multiply`, `divide`, `power`) now operate directly on typed slices (`&[i32]`, `&[f32]`, `&[f64]`). Integer arithmetic uses wrapping semantics (matching NumPy overflow behavior). Non-contiguous arrays and mixed-dtype operations fall back to the generic path with f64 promotion.
+**Vectorization fix:** The contiguous fast-path kernels now compute into typed `Vec<f64>`/`Vec<f32>`/`Vec<i32>` buffers before converting to bytes via `bytemuck::cast_slice`. This enables LLVM auto-vectorization (AVX2/SSE) of the inner compute loop, which was previously blocked by per-element `extend_from_slice(&val.to_ne_bytes())` calls. Scalar-right (`array op scalar`) and scalar-left (`scalar op array`) paths both use the same vectorizable pattern.
 
 ### FFI overhead makes ndarx slower than plain JS for small arrays
 
@@ -1761,7 +1762,7 @@ This section documents areas where ndarx currently falls short of its targets or
 **Root cause:** Every napi-rs method call crosses the JS/Rust boundary, which has an inherent overhead of ~0.5–2 µs regardless of the operation size.
 **Impact:** For arrays with fewer than ~1,000 elements, a plain `Float64Array` loop will outperform ndarx elementwise ops. For `sumAll`, break-even is ~5,000 elements.
 **Workaround for computation:** For micro-arrays, use native JS TypedArrays directly.
-**Metadata access — Fixed (P1-C):** `.shape`, `.strides`, `.dtype`, `.ndim`, `.size`, `.nbytes` previously carried ~0.57 µs overhead each call. These are now cached in `WeakMap`s on the JS side (in `js/loader.ts`) and patched onto `NdArray.prototype`. The first access still pays the FFI cost; every subsequent access on the same instance returns the cached value at near-zero cost. Tight loops like `for (let i = 0; i < a.shape[0]; i++)` are now efficient without manually hoisting the property read.
+**Metadata access — Fixed (P1-C):** `.shape`, `.strides`, `.dtype`, `.ndim`, `.size`, `.nbytes` previously carried ~0.57 µs overhead each call. These are now cached in `WeakMap`s on the JS side (in `js/loader.ts`) and patched onto `NdArray.prototype`. The first access still pays the FFI cost; every subsequent access on the same instance returns the cached value at near-zero cost. Cached `shape`/`strides` arrays are frozen to preserve immutability. Tight loops like `for (let i = 0; i < a.shape[0]; i++)` are now efficient without manually hoisting the property read.
 
 ### Long computation chains accumulate memory before GC reclaims it
 
@@ -2159,7 +2160,7 @@ Performance gain at 10M: **10.6 ms → 3.24 ms (3.3× speedup)**. 100M: **110 ms
 
 **P1-C: JS-side metadata caching ([loader.ts](js/loader.ts))**
 
-Six `WeakMap<object, T>` caches are set up at binding load time for `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`. The `NdArray.prototype` getters are patched via `Object.defineProperty` to check the cache before calling the native getter. Since these properties are immutable for a given array instance (only the data buffer changes on mutation, never the shape or dtype), the cache remains valid for the lifetime of the object. GC safety is guaranteed by `WeakMap` — the entry is freed automatically when the `NdArray` instance is collected.
+Six `WeakMap<object, T>` caches are set up at binding load time for `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`. The `NdArray.prototype` getters are patched via `Object.defineProperty` to check the cache before calling the native getter. Cached `shape`/`strides` arrays are frozen so user code cannot mutate metadata through the cached references. Since these properties are immutable for a given array instance (only the data buffer changes on mutation, never the shape or dtype), the cache remains valid for the lifetime of the object. GC safety is guaranteed by `WeakMap` — the entry is freed automatically when the `NdArray` instance is collected.
 
 Performance gain: **~0.57 µs → ~0 µs** on repeated property access. Tight loops reading `a.shape[0]` no longer accumulate FFI overhead.
 

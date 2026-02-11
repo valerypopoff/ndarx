@@ -255,7 +255,7 @@ pub fn split_equal(a: &NdArray, sections: usize, axis: usize) -> NdarxResult<Vec
         });
     }
     let axis_len = a.shape()[axis];
-    if !axis_len.is_multiple_of(sections) {
+    if axis_len % sections != 0 {
         return Err(NdarxError::ValueError(format!(
             "array split does not result in an equal division: axis {axis} has length {axis_len}, cannot split into {sections} equal parts"
         )));

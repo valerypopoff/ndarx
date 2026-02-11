@@ -100,6 +100,16 @@ fn dgemm_auto(
     }
 }
 
+#[inline]
+fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
+    let bytes = count.checked_mul(std::mem::size_of::<f64>())?;
+    let end = offset.checked_add(bytes)?;
+    if end > buf.len() {
+        return None;
+    }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
 // ---------------------------------------------------------------------------
 // Element decode helper (f64 space, matching ufunc/reduce pattern)
 // ---------------------------------------------------------------------------
@@ -630,7 +640,12 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         && a.is_c_contiguous()
         && b.is_c_contiguous()
     {
-        return matmul_2d_2d_dgemm(a, b, m, k, n, result_dtype);
+        if let (Some(a_slice), Some(b_slice)) = (
+            try_as_f64(a.buffer(), a.offset(), m * k),
+            try_as_f64(b.buffer(), b.offset(), k * n),
+        ) {
+            return matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype);
+        }
     }
 
     // Generic path: decode to f64, multiply, encode
@@ -668,8 +683,8 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
 /// Fast path: both inputs are C-contiguous f64, use dgemm directly on buffers.
 fn matmul_2d_2d_dgemm(
-    a: &NdArray,
-    b: &NdArray,
+    a_slice: &[f64],
+    b_slice: &[f64],
     m: usize,
     k: usize,
     n: usize,
@@ -677,16 +692,6 @@ fn matmul_2d_2d_dgemm(
 ) -> NdarxResult<NdArray> {
     let out_size = m * n;
     let mut c_vals = vec![0.0f64; out_size];
-
-    let a_buf = a.buffer();
-    let b_buf = b.buffer();
-
-    // Create safe slices from the C-contiguous f64 buffers.
-    // SAFETY: Both arrays are verified C-contiguous Float64 before this call.
-    let a_slice =
-        unsafe { std::slice::from_raw_parts(a_buf.as_ptr().add(a.offset()) as *const f64, m * k) };
-    let b_slice =
-        unsafe { std::slice::from_raw_parts(b_buf.as_ptr().add(b.offset()) as *const f64, k * n) };
 
     // Use dgemm_auto (parallelized for large matrices)
     dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
@@ -1335,6 +1340,37 @@ mod tests {
         assert!(approx_eq(vals[1], 6.0));
         assert!(approx_eq(vals[2], 7.0));
         assert!(approx_eq(vals[3], 8.0));
+    }
+
+    #[test]
+    fn test_matmul_2d_2d_misaligned_f64_buffers_fallback() {
+        fn misaligned_2x2(vals: [f64; 4]) -> NdArray {
+            let mut raw = vec![0u8; 1 + vals.len() * 8];
+            for (i, v) in vals.iter().enumerate() {
+                let start = 1 + i * 8;
+                raw[start..start + 8].copy_from_slice(&v.to_ne_bytes());
+            }
+            NdArray::from_raw_parts(
+                Arc::new(raw),
+                vec![2, 2],
+                vec![16, 8],
+                1, // intentionally not aligned for f64
+                DType::Float64,
+                ArrayFlags {
+                    c_contiguous: true,
+                    f_contiguous: false,
+                    writeable: true,
+                    owns_data: true,
+                },
+            )
+            .unwrap_or_else(|_| std::process::abort())
+        }
+
+        let a = misaligned_2x2([1.0, 2.0, 3.0, 4.0]);
+        let b = misaligned_2x2([5.0, 6.0, 7.0, 8.0]);
+        let c = matmul(&a, &b).unwrap_or_else(|_| std::process::abort());
+        assert_shape(&c, &[2, 2]);
+        assert_eq!(to_vec(&c), vec![19.0, 22.0, 43.0, 50.0]);
     }
 
     // -- matmul batched (3D × 3D) --

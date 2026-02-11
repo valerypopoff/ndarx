@@ -185,6 +185,16 @@ describe('Binary ufuncs', () => {
       addInto(out, scalarView, out);
       expect(items(out)).toEqual([2, 3, 4]);
     });
+
+    it('should write into non-C-contiguous out view', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const b = array([10, 20, 30, 40, 50, 60], [2, 3]);
+      const outBase = zeros([3, 2]);
+      const out = outBase.T; // shape [2, 3], non-C-contiguous
+
+      addInto(a, b, out);
+      expect(items(out)).toEqual([11, 22, 33, 44, 55, 66]);
+    });
   });
 });
 

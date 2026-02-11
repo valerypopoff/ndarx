@@ -83,9 +83,13 @@ const _nbytesCache = new WeakMap<object, number>();
 const NdArrayProto = binding.NdArray?.prototype;
 
 if (NdArrayProto) {
+  const freezeNumberArray = <T extends readonly number[]>(value: T): T =>
+    Object.freeze(Array.from(value)) as T;
+
   const patchGetter = <T>(
     name: string,
     cache: WeakMap<object, T>,
+    transform?: (value: T) => T,
   ) => {
     const desc = Object.getOwnPropertyDescriptor(NdArrayProto, name);
     if (desc?.get) {
@@ -95,6 +99,7 @@ if (NdArrayProto) {
           let v = cache.get(this) as T | undefined;
           if (v === undefined) {
             v = origGet.call(this) as T;
+            if (transform) v = transform(v);
             cache.set(this, v);
           }
           return v;
@@ -105,8 +110,8 @@ if (NdArrayProto) {
     }
   };
 
-  patchGetter<readonly number[]>('shape', _shapeCache);
-  patchGetter<readonly number[]>('strides', _stridesCache);
+  patchGetter<readonly number[]>('shape', _shapeCache, freezeNumberArray);
+  patchGetter<readonly number[]>('strides', _stridesCache, freezeNumberArray);
   patchGetter<string>('dtype', _dtypeCache);
   patchGetter<number>('ndim', _ndimCache);
   patchGetter<number>('size', _sizeCache);

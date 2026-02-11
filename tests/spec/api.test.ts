@@ -1306,6 +1306,20 @@ describe('Phase 6 — Return type contracts (cross-tier safety)', () => {
     }
   });
 
+  it('shape is immutable and not user-mutable through cache', () => {
+    const a = arange(6).reshape([2, 3]);
+    const shape = a.shape as unknown as number[];
+    expect(() => { shape[0] = 999; }).toThrow();
+    expect(a.shape).toEqual([2, 3]);
+  });
+
+  it('strides is immutable and not user-mutable through cache', () => {
+    const a = arange(6).reshape([2, 3]);
+    const strides = a.strides as unknown as number[];
+    expect(() => { strides[0] = 999; }).toThrow();
+    expect(a.strides).toEqual([3, 1]);
+  });
+
   it('tolistFlat elements are plain numbers', () => {
     const a = array([1.5, 2.5, 3.5], [3]);
     const flat = a.tolistFlat();

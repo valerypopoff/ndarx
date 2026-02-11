@@ -272,7 +272,7 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         .copied()
         .next()
         .unwrap_or(0.0);
-    let eps = 1e-15 * max_sv;
+    let eps = (m.max(n)) as f64 * f64::EPSILON * max_sv;
 
     match b.ndim() {
         1 => {
