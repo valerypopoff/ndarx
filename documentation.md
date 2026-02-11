@@ -333,6 +333,8 @@ searchsorted(a, v, 'left');   // [2, 0, 5]
 searchsorted(a, v, 'right');  // [2, 0, 5]
 ```
 
+`side` must be `'left'` or `'right'`; other values throw a `ValueError`.
+
 ---
 
 ## Concatenation & Stacking
@@ -801,7 +803,7 @@ const out = zeros([3]);
 addInto(a, b, out);  // out is now [5, 7, 9], no allocation
 ```
 
-Requirements: `out` must be C-contiguous, writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. A `TypeError` is thrown if these conditions are not met.
+Requirements: `out` must be C-contiguous, writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. A `TypeError` is thrown if these conditions are not met. If `out` aliases either input, ndarx snapshots the aliased input first so overlapping writes are still correct.
 
 ### In-place ufunc methods
 

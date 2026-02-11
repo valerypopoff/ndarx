@@ -12,6 +12,7 @@ import {
   zeros, ones, array, arange, linspace, full,
   add, addScalar, subtract, subtractScalar,
   multiply, multiplyScalar, divide, divideScalar,
+  addInto,
   power, powerScalar,
   negative, abs, sqrt, exp, log,
   equal, notEqual, less, lessEqual, greater, greaterEqual,
@@ -164,6 +165,25 @@ describe('Binary ufuncs', () => {
       const a = array([1, 2, 3, 4], [4]);
       const c = powerScalar(a, 2);
       expect(items(c)).toEqual([1, 4, 9, 16]);
+    });
+
+    it('should compute float32 power correctly on contiguous arrays', () => {
+      const a = array([2, 3], [2], 'float32');
+      const b = array([3, 2], [2], 'float32');
+      const c = power(a, b);
+      const vals = items(c);
+      expect(c.dtype).toBe('float32');
+      expect(vals[0]).toBeCloseTo(8, 6);
+      expect(vals[1]).toBeCloseTo(9, 6);
+    });
+  });
+
+  describe('addInto', () => {
+    it('should handle aliased out with broadcasted source correctly', () => {
+      const out = array([1, 2, 3], [3]);
+      const scalarView = out.sliceAxis(0, 0, 1); // shape [1], value [1]
+      addInto(out, scalarView, out);
+      expect(items(out)).toEqual([2, 3, 4]);
     });
   });
 });

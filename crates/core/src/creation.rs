@@ -86,7 +86,6 @@ pub fn tril(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     let rows = shape[shape.len() - 2];
     let cols = shape[shape.len() - 1];
     let batch_size: usize = shape[..shape.len() - 2].iter().product();
-    let batch_size = if batch_size == 0 { 1 } else { batch_size };
     let mat_size = rows * cols;
 
     let size = a.size();
@@ -124,7 +123,6 @@ pub fn triu(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     let rows = shape[shape.len() - 2];
     let cols = shape[shape.len() - 1];
     let batch_size: usize = shape[..shape.len() - 2].iter().product();
-    let batch_size = if batch_size == 0 { 1 } else { batch_size };
     let mat_size = rows * cols;
 
     let size = a.size();
@@ -245,5 +243,21 @@ mod tests {
         assert!((t.item(&[0, 1]).unwrap() - 2.0).abs() < 1e-10);
         assert!((t.item(&[1, 0]).unwrap()).abs() < 1e-10);
         assert!((t.item(&[1, 1]).unwrap() - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_tril_zero_sized_batch_dimension() {
+        let m = NdArray::from_f64_vec(&[], &[0, 2, 2], DType::Float64).unwrap();
+        let t = tril(&m, 0).unwrap();
+        assert_eq!(t.shape(), &[0, 2, 2]);
+        assert_eq!(t.size(), 0);
+    }
+
+    #[test]
+    fn test_triu_zero_sized_batch_dimension() {
+        let m = NdArray::from_f64_vec(&[], &[0, 2, 2], DType::Float64).unwrap();
+        let t = triu(&m, 0).unwrap();
+        assert_eq!(t.shape(), &[0, 2, 2]);
+        assert_eq!(t.size(), 0);
     }
 }

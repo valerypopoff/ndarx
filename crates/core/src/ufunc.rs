@@ -108,7 +108,7 @@ fn binary_f32_contiguous(
         }
         BinaryOp::Power => {
             for i in 0..len {
-                out.extend_from_slice(&(a[i] as f64).powf(b[i] as f64).to_ne_bytes());
+                out.extend_from_slice(&a[i].powf(b[i]).to_ne_bytes());
             }
         }
     }
@@ -1229,8 +1229,24 @@ pub fn binary_ufunc_into(
         ));
     }
 
-    let a_buf = a.buffer();
-    let b_buf = b.buffer();
+    // If `out` aliases any input, snapshot that input so reads are not affected
+    // by earlier writes into `out` (e.g., broadcasted source views).
+    let a_snapshot = if std::sync::Arc::ptr_eq(out.buffer(), a.buffer()) {
+        Some(a.buffer().as_ref().clone())
+    } else {
+        None
+    };
+    let b_snapshot = if std::sync::Arc::ptr_eq(out.buffer(), b.buffer()) {
+        Some(b.buffer().as_ref().clone())
+    } else {
+        None
+    };
+    let a_buf: &[u8] = a_snapshot
+        .as_deref()
+        .unwrap_or_else(|| a.buffer().as_slice());
+    let b_buf: &[u8] = b_snapshot
+        .as_deref()
+        .unwrap_or_else(|| b.buffer().as_slice());
     let a_offset = a.offset();
     let b_offset = b.offset();
     let a_dtype = a.dtype();
@@ -1763,6 +1779,29 @@ mod tests {
         let c = binary_ufunc(BinaryOp::Power, &a, &b).unwrap();
         assert_eq!(c.dtype(), DType::Int32);
         assert_eq!(arr_items(&c), vec![8.0, 9.0]);
+    }
+
+    #[test]
+    fn test_power_float32_contiguous_fast_path_preserves_values() {
+        let a = NdArray::from_f64_vec(&[2.0, 3.0], &[2], DType::Float32).unwrap();
+        let b = NdArray::from_f64_vec(&[3.0, 2.0], &[2], DType::Float32).unwrap();
+        let c = binary_ufunc(BinaryOp::Power, &a, &b).unwrap();
+        assert_eq!(c.dtype(), DType::Float32);
+        let vals = arr_items(&c);
+        assert!((vals[0] - 8.0).abs() < 1e-6);
+        assert!((vals[1] - 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_binary_ufunc_into_aliasing_broadcast_source() {
+        // out aliases both inputs; b is a broadcasted view from out[0].
+        // Correct result must use original b value for every element.
+        let mut out = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        let a_in = out.view();
+        let b_in = out.slice_axis(0, Some(0), Some(1), 1).unwrap(); // shape [1]
+
+        binary_ufunc_into(BinaryOp::Add, &a_in, &b_in, &mut out).unwrap();
+        assert_eq!(arr_items(&out), vec![2.0, 3.0, 4.0]);
     }
 
     // -- where_ternary tests --

@@ -41,6 +41,11 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
             "searchsorted requires a 1-D sorted array".to_string(),
         ));
     }
+    if side != "left" && side != "right" {
+        return Err(NdarxError::ValueError(format!(
+            "searchsorted side must be 'left' or 'right', got '{side}'"
+        )));
+    }
 
     let n = a.shape()[0];
     let sorted_vals: Vec<f64> = (0..n).map(|i| a.item(&[i])).collect::<NdarxResult<Vec<_>>>()?;
@@ -266,5 +271,12 @@ mod tests {
         assert!((idx.item(&[0]).unwrap() - 2.0).abs() < 1e-10);
         assert!((idx.item(&[1]).unwrap() - 0.0).abs() < 1e-10);
         assert!((idx.item(&[2]).unwrap() - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_searchsorted_invalid_side() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
+        let v = NdArray::from_f64_vec(&[2.0], &[1], DType::Float64).unwrap();
+        assert!(searchsorted(&a, &v, "middle").is_err());
     }
 }
