@@ -18,25 +18,29 @@ use std::sync::Arc;
 /// Returns `None` if alignment requirements are not met.
 #[inline]
 fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
-    let end = offset + count * 8;
+    let end = offset.checked_add(count.checked_mul(8)?)?;
+    if end > buf.len() { return None; }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
-    let end = offset + count * 4;
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() { return None; }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_i32(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
-    let end = offset + count * 4;
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() { return None; }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_i64(buf: &[u8], offset: usize, count: usize) -> Option<&[i64]> {
-    let end = offset + count * 8;
+    let end = offset.checked_add(count.checked_mul(8)?)?;
+    if end > buf.len() { return None; }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
@@ -565,16 +569,27 @@ fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
 }
 
 fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
     match dtype {
         DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        DType::Int8 => out.extend_from_slice(&(val as i8).to_ne_bytes()),
-        DType::Int16 => out.extend_from_slice(&(val as i16).to_ne_bytes()),
-        DType::Int32 => out.extend_from_slice(&(val as i32).to_ne_bytes()),
-        DType::Int64 => out.extend_from_slice(&(val as i64).to_ne_bytes()),
-        DType::Uint8 => out.extend_from_slice(&(val as u8).to_ne_bytes()),
-        DType::Uint16 => out.extend_from_slice(&(val as u16).to_ne_bytes()),
-        DType::Uint32 => out.extend_from_slice(&(val as u32).to_ne_bytes()),
-        DType::Uint64 => out.extend_from_slice(&(val as u64).to_ne_bytes()),
+        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
+        DType::Int16 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
+        }
+        DType::Int32 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
+        }
+        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
+        DType::Uint8 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
+        }
+        DType::Uint16 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
+        }
+        DType::Uint32 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
+        }
+        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
         DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
         DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
         DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),

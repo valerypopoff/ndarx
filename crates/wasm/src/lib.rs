@@ -5,9 +5,14 @@
 use wasm_bindgen::prelude::*;
 
 use ndarx_core::blas;
+use ndarx_core::concat;
+use ndarx_core::creation;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
+use ndarx_core::linalg;
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
+use ndarx_core::sort;
+use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_scalar, clip as core_clip, compare_ufunc, unary_ufunc,
     where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
@@ -612,6 +617,71 @@ impl NdArray {
             .map(|arr| NdArray { inner: arr })
             .map_err(to_js_err)
     }
+
+    // -- Statistics methods (P2-C) --
+
+    #[wasm_bindgen(js_name = "varAll")]
+    pub fn var_all(&self, ddof: Option<u32>) -> Result<f64, JsError> {
+        stats::var_all(&self.inner, ddof.unwrap_or(0) as usize).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "varAxis")]
+    pub fn var_axis(
+        &self,
+        axis: f64,
+        ddof: Option<u32>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::var_axis(&self.inner, axis, ddof.unwrap_or(0) as usize, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "stdAll")]
+    pub fn std_all(&self, ddof: Option<u32>) -> Result<f64, JsError> {
+        stats::std_all(&self.inner, ddof.unwrap_or(0) as usize).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "stdAxis")]
+    pub fn std_axis(
+        &self,
+        axis: f64,
+        ddof: Option<u32>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        stats::std_axis(&self.inner, axis, ddof.unwrap_or(0) as usize, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen]
+    pub fn cumsum(&self, axis: Option<f64>) -> Result<NdArray, JsError> {
+        let ax = match axis {
+            Some(a) => Some(normalize_axis(parse_js_integer(a, "axis")?, self.inner.ndim())?),
+            None => None,
+        };
+        stats::cumsum(&self.inner, ax)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen]
+    pub fn cumprod(&self, axis: Option<f64>) -> Result<NdArray, JsError> {
+        let ax = match axis {
+            Some(a) => Some(normalize_axis(parse_js_integer(a, "axis")?, self.inner.ndim())?),
+            None => None,
+        };
+        stats::cumprod(&self.inner, ax)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "medianAll")]
+    pub fn median_all(&self) -> Result<f64, JsError> {
+        stats::median_all(&self.inner).map_err(to_js_err)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -975,6 +1045,224 @@ pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdA
 #[wasm_bindgen(js_name = "clipArray")]
 pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray, JsError> {
     core_clip(&a.inner, a_min, a_max)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+// ---------------------------------------------------------------------------
+// Sorting and searching (P2-B)
+// ---------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = "sort")]
+pub fn sort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray, JsError> {
+    let ax = match axis {
+        Some(a) => Some(parse_js_integer(a, "axis")?),
+        None => None,
+    };
+    sort::sort(&a.inner, ax)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "argsort")]
+pub fn argsort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray, JsError> {
+    let ax = match axis {
+        Some(a) => Some(parse_js_integer(a, "axis")?),
+        None => None,
+    };
+    sort::argsort(&a.inner, ax)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "searchsorted")]
+pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Result<NdArray, JsError> {
+    let side_str = side.as_deref().unwrap_or("left");
+    sort::searchsorted(&a.inner, &v.inner, side_str)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+// ---------------------------------------------------------------------------
+// Concatenation and stacking (P2-E)
+// ---------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = "concatenate")]
+pub fn concatenate_arrays(arrays: Vec<NdArray>, axis: Option<f64>) -> Result<NdArray, JsError> {
+    if arrays.is_empty() {
+        return Err(JsError::new("need at least one array to concatenate"));
+    }
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, arrays[0].inner.ndim())?;
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::concatenate(&inner_refs, axis)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "stack")]
+pub fn stack_arrays(arrays: Vec<NdArray>, axis: Option<f64>) -> Result<NdArray, JsError> {
+    if arrays.is_empty() {
+        return Err(JsError::new("need at least one array to stack"));
+    }
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let ndim = arrays[0].inner.ndim();
+    let ndim_plus = ndim + 1;
+    let normalized = if axis_isize < 0 {
+        axis_isize + ndim_plus as isize
+    } else {
+        axis_isize
+    };
+    if normalized < 0 || normalized as usize > ndim {
+        return Err(JsError::new(&format!(
+            "axis {axis_isize} is out of bounds for array of dimension {ndim_plus}"
+        )));
+    }
+    let axis = normalized as usize;
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::stack(&inner_refs, axis)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "vstack")]
+pub fn vstack_arrays(arrays: Vec<NdArray>) -> Result<NdArray, JsError> {
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::vstack(&inner_refs)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "hstack")]
+pub fn hstack_arrays(arrays: Vec<NdArray>) -> Result<NdArray, JsError> {
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::hstack(&inner_refs)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "split")]
+pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<Vec<NdArray>, JsError> {
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, a.inner.ndim())?;
+    let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    concat::split(&a.inner, &indices_usize, axis)
+        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "splitEqual")]
+pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Result<Vec<NdArray>, JsError> {
+    let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
+    let axis = normalize_axis(axis_isize, a.inner.ndim())?;
+    concat::split_equal(&a.inner, sections as usize, axis)
+        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map_err(to_js_err)
+}
+
+// ---------------------------------------------------------------------------
+// Creation (P2-D): eye, diag, tril, triu
+// ---------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = "eye")]
+pub fn eye_array(n: u32, m: Option<u32>, k: Option<i32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+    let dt = parse_dtype(dtype)?;
+    let m_usize = m.map(|v| v as usize);
+    let k_val = k.unwrap_or(0) as isize;
+    creation::eye(n as usize, m_usize, k_val, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "diag")]
+pub fn diag_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
+    creation::diag(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "tril")]
+pub fn tril_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
+    creation::tril(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "triu")]
+pub fn triu_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
+    creation::triu(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+// ---------------------------------------------------------------------------
+// Linear algebra (P2-A)
+// ---------------------------------------------------------------------------
+
+#[wasm_bindgen(js_name = "linalgSolve")]
+pub fn linalg_solve(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
+    linalg::solve(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgInv")]
+pub fn linalg_inv(a: &NdArray) -> Result<NdArray, JsError> {
+    linalg::inv(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgDet")]
+pub fn linalg_det(a: &NdArray) -> Result<f64, JsError> {
+    linalg::det(&a.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgNorm")]
+pub fn linalg_norm(a: &NdArray, ord: Option<String>) -> Result<f64, JsError> {
+    linalg::norm(&a.inner, ord.as_deref()).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgSvd")]
+pub fn linalg_svd(a: &NdArray) -> Result<Vec<NdArray>, JsError> {
+    let (u, s, vh) = linalg::svd(&a.inner).map_err(to_js_err)?;
+    Ok(vec![
+        NdArray { inner: u },
+        NdArray { inner: s },
+        NdArray { inner: vh },
+    ])
+}
+
+#[wasm_bindgen(js_name = "linalgQr")]
+pub fn linalg_qr(a: &NdArray) -> Result<Vec<NdArray>, JsError> {
+    let (q, r) = linalg::qr(&a.inner).map_err(to_js_err)?;
+    Ok(vec![NdArray { inner: q }, NdArray { inner: r }])
+}
+
+#[wasm_bindgen(js_name = "linalgCholesky")]
+pub fn linalg_cholesky(a: &NdArray) -> Result<NdArray, JsError> {
+    linalg::cholesky(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgLstsq")]
+pub fn linalg_lstsq(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
+    linalg::lstsq(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgMatrixRank")]
+pub fn linalg_matrix_rank(a: &NdArray, tol: Option<f64>) -> Result<u32, JsError> {
+    linalg::matrix_rank(&a.inner, tol)
+        .map(|r| r as u32)
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgPinv")]
+pub fn linalg_pinv(a: &NdArray) -> Result<NdArray, JsError> {
+    linalg::pinv(&a.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }

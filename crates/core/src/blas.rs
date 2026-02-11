@@ -141,48 +141,10 @@ fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
     }
 }
 
-#[inline]
-fn wrap_unsigned_from_f64(val: f64, bits: u32) -> u64 {
-    if bits == 0 {
-        return 0;
-    }
-    if !val.is_finite() {
-        return 0;
-    }
-
-    let modulus = 2f64.powi(bits as i32);
-    let mut wrapped = val.trunc() % modulus;
-    if wrapped < 0.0 {
-        wrapped += modulus;
-    }
-
-    if bits == 64 {
-        wrapped as u64
-    } else {
-        let mask = (1u64 << bits) - 1;
-        (wrapped as u64) & mask
-    }
-}
-
-#[inline]
-fn wrap_signed_from_f64(val: f64, bits: u32) -> i64 {
-    if bits == 64 {
-        return wrap_unsigned_from_f64(val, 64) as i64;
-    }
-    let u = wrap_unsigned_from_f64(val, bits);
-    let sign_bit = 1u64 << (bits - 1);
-    if (u & sign_bit) == 0 {
-        u as i64
-    } else {
-        let extend_mask = !((1u64 << bits) - 1);
-        (u | extend_mask) as i64
-    }
-}
-
 fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
     match dtype {
         DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        // Keep NumPy-style wrapping behavior for integer dtypes in dot/matmul.
         DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
         DType::Int16 => {
             out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())

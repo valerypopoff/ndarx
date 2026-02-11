@@ -26,17 +26,23 @@ use std::sync::Arc;
 /// Returns `None` if alignment requirements are not met.
 #[inline]
 fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
-    bytemuck::try_cast_slice(&buf[offset..offset + count * 8]).ok()
+    let end = offset.checked_add(count.checked_mul(8)?)?;
+    if end > buf.len() { return None; }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
-    bytemuck::try_cast_slice(&buf[offset..offset + count * 4]).ok()
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() { return None; }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_i32(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
-    bytemuck::try_cast_slice(&buf[offset..offset + count * 4]).ok()
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() { return None; }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 /// Apply a binary op to two contiguous f64 slices, producing an f64 result buffer.
@@ -346,17 +352,29 @@ fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
 }
 
 /// Encode an f64 value into the target dtype, appending bytes to `out`.
+/// Integer types use NumPy-compatible wrapping semantics on overflow.
 fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
     match dtype {
         DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        DType::Int8 => out.extend_from_slice(&(val as i8).to_ne_bytes()),
-        DType::Int16 => out.extend_from_slice(&(val as i16).to_ne_bytes()),
-        DType::Int32 => out.extend_from_slice(&(val as i32).to_ne_bytes()),
-        DType::Int64 => out.extend_from_slice(&(val as i64).to_ne_bytes()),
-        DType::Uint8 => out.extend_from_slice(&(val as u8).to_ne_bytes()),
-        DType::Uint16 => out.extend_from_slice(&(val as u16).to_ne_bytes()),
-        DType::Uint32 => out.extend_from_slice(&(val as u32).to_ne_bytes()),
-        DType::Uint64 => out.extend_from_slice(&(val as u64).to_ne_bytes()),
+        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
+        DType::Int16 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
+        }
+        DType::Int32 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
+        }
+        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
+        DType::Uint8 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
+        }
+        DType::Uint16 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
+        }
+        DType::Uint32 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
+        }
+        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
         DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
         DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
         DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
@@ -633,7 +651,7 @@ pub fn binary_ufunc_scalar_left(
                         BinaryOp::Add => { for i in 0..size { result[i] = s.wrapping_add(b_slice[i]); } }
                         BinaryOp::Subtract => { for i in 0..size { result[i] = s.wrapping_sub(b_slice[i]); } }
                         BinaryOp::Multiply => { for i in 0..size { result[i] = s.wrapping_mul(b_slice[i]); } }
-                        BinaryOp::Divide => { for i in 0..size { result[i] = if b_slice[i] != 0 { s.wrapping_div(b_slice[i]) } else { 0 }; } }
+                        BinaryOp::Divide => { for i in 0..size { result[i] = ((s as f64) / (b_slice[i] as f64)) as i32; } }
                         BinaryOp::Power => { for i in 0..size { result[i] = (s as f64).powf(b_slice[i] as f64) as i32; } }
                     }
                     bytemuck::cast_slice::<i32, u8>(&result).to_vec()
