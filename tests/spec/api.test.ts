@@ -19,6 +19,15 @@ import {
   where_, clipArray,
   // Ufuncs for testing
   greater, equal,
+  // Phase 6 — loader / tier
+  tier,
+  // Phase 6 — loader re-exports (verify they exist)
+  empty, fromFloat64Array, fromInt32Array, linspace,
+  add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
+  divide, divideScalar, power, powerScalar,
+  negative, abs, sqrt, exp, log,
+  notEqual, less, lessEqual, greaterEqual,
+  dot, matmul,
 } from '../../js/index.js';
 
 /** Helper: read all elements as flat f64 array */
@@ -1083,5 +1092,276 @@ describe('Integration — Phase 5 patterns', () => {
     const a = arrayNested(data);
     const result = tolist(a);
     expect(result).toEqual(data);
+  });
+});
+
+// =========================================================================
+// Phase 6 — Loader, tier, and API surface completeness
+// =========================================================================
+
+describe('Phase 6 — Loader & tier', () => {
+  it('tier matches the active binding', () => {
+    // In dev/CI native jobs tier is 'native'; in CI test-wasm job tier is 'wasm'.
+    // Both are valid — this test verifies the loader resolved to one of them.
+    expect(['native', 'wasm']).toContain(tier);
+  });
+
+  it('tier is a string', () => {
+    expect(typeof tier).toBe('string');
+    expect(['native', 'wasm']).toContain(tier);
+  });
+});
+
+describe('Phase 6 — Loader re-exports are all defined', () => {
+  it('NdArray class is defined', () => {
+    expect(NdArray).toBeDefined();
+    expect(typeof NdArray).toBe('function');
+  });
+
+  it('creation functions are all defined', () => {
+    expect(typeof zeros).toBe('function');
+    expect(typeof ones).toBe('function');
+    expect(typeof empty).toBe('function');
+    expect(typeof full).toBe('function');
+    expect(typeof array).toBe('function');
+    expect(typeof arange).toBe('function');
+    expect(typeof linspace).toBe('function');
+    expect(typeof fromFloat64Array).toBe('function');
+    expect(typeof fromInt32Array).toBe('function');
+  });
+
+  it('binary ufuncs are all defined', () => {
+    expect(typeof add).toBe('function');
+    expect(typeof addScalar).toBe('function');
+    expect(typeof subtract).toBe('function');
+    expect(typeof subtractScalar).toBe('function');
+    expect(typeof multiply).toBe('function');
+    expect(typeof multiplyScalar).toBe('function');
+    expect(typeof divide).toBe('function');
+    expect(typeof divideScalar).toBe('function');
+    expect(typeof power).toBe('function');
+    expect(typeof powerScalar).toBe('function');
+  });
+
+  it('unary ufuncs are all defined', () => {
+    expect(typeof negative).toBe('function');
+    expect(typeof abs).toBe('function');
+    expect(typeof sqrt).toBe('function');
+    expect(typeof exp).toBe('function');
+    expect(typeof log).toBe('function');
+  });
+
+  it('comparison ufuncs are all defined', () => {
+    expect(typeof equal).toBe('function');
+    expect(typeof notEqual).toBe('function');
+    expect(typeof less).toBe('function');
+    expect(typeof lessEqual).toBe('function');
+    expect(typeof greater).toBe('function');
+    expect(typeof greaterEqual).toBe('function');
+  });
+
+  it('linear algebra functions are all defined', () => {
+    expect(typeof dot).toBe('function');
+    expect(typeof matmul).toBe('function');
+  });
+
+  it('conditional & clipping are all defined', () => {
+    expect(typeof where_).toBe('function');
+    expect(typeof clipArray).toBe('function');
+  });
+
+  it('NdArray instance has all expected methods', () => {
+    const a = arange(6).reshape([2, 3]);
+    // Properties
+    expect(a.shape).toEqual([2, 3]);
+    expect(a.ndim).toBe(2);
+    expect(typeof a.size).toBe('number');
+    expect(typeof a.nbytes).toBe('number');
+    expect(typeof a.dtype).toBe('string');
+    expect(typeof a.isView).toBe('boolean');
+    expect(typeof a.isCContiguous).toBe('boolean');
+    expect(typeof a.isFContiguous).toBe('boolean');
+    // Methods
+    expect(typeof a.reshape).toBe('function');
+    expect(typeof a.copy).toBe('function');
+    expect(typeof a.item).toBe('function');
+    expect(typeof a.toString).toBe('function');
+    expect(typeof a.tolistFlat).toBe('function');
+    expect(typeof a.clip).toBe('function');
+    expect(typeof a.astype).toBe('function');
+    expect(typeof a.sliceAxis).toBe('function');
+    expect(typeof a.indexAxis).toBe('function');
+    expect(typeof a.flatten).toBe('function');
+    expect(typeof a.toF64Array).toBe('function');
+    // Indexing methods
+    expect(typeof a.getItem).toBe('function');
+    expect(typeof a.getItemSpecs).toBe('function');
+    expect(typeof a.booleanMask).toBe('function');
+    expect(typeof a.take).toBe('function');
+    expect(typeof a.setItemScalar).toBe('function');
+    expect(typeof a.setSliceScalar).toBe('function');
+    expect(typeof a.setSliceArray).toBe('function');
+    expect(typeof a.setBooleanMaskScalar).toBe('function');
+    // Reduction methods
+    expect(typeof a.sumAll).toBe('function');
+    expect(typeof a.sumAxis).toBe('function');
+    expect(typeof a.meanAll).toBe('function');
+    expect(typeof a.meanAxis).toBe('function');
+    expect(typeof a.minAll).toBe('function');
+    expect(typeof a.minAxis).toBe('function');
+    expect(typeof a.maxAll).toBe('function');
+    expect(typeof a.maxAxis).toBe('function');
+    expect(typeof a.argminAll).toBe('function');
+    expect(typeof a.argminAxis).toBe('function');
+    expect(typeof a.argmaxAll).toBe('function');
+    expect(typeof a.argmaxAxis).toBe('function');
+    expect(typeof a.prodAll).toBe('function');
+    expect(typeof a.prodAxis).toBe('function');
+    // NaN-aware reductions
+    expect(typeof a.nansumAll).toBe('function');
+    expect(typeof a.nansumAxis).toBe('function');
+    expect(typeof a.nanmeanAll).toBe('function');
+    expect(typeof a.nanmeanAxis).toBe('function');
+    expect(typeof a.nanminAll).toBe('function');
+    expect(typeof a.nanminAxis).toBe('function');
+    expect(typeof a.nanmaxAll).toBe('function');
+    expect(typeof a.nanmaxAxis).toBe('function');
+    // View properties
+    expect(typeof a.sharesMemory).toBe('function');
+    expect(typeof a.bufferPtr).toBe('function');
+    expect(typeof a.shapeStr).toBe('function');
+  });
+
+  it('shape returns a regular Array (not TypedArray)', () => {
+    const a = arange(6).reshape([2, 3]);
+    expect(Array.isArray(a.shape)).toBe(true);
+  });
+
+  it('strides returns a regular Array (not TypedArray)', () => {
+    const a = arange(6).reshape([2, 3]);
+    expect(Array.isArray(a.strides)).toBe(true);
+  });
+
+  it('toF64Array returns a regular Array (not TypedArray)', () => {
+    const a = array([1, 2, 3], [3]);
+    const result = a.toF64Array();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('tolistFlat returns a regular Array (not TypedArray)', () => {
+    const a = array([1, 2, 3], [3]);
+    const result = a.tolistFlat();
+    expect(Array.isArray(result)).toBe(true);
+  });
+
+  it('all loader exports produce correct results (smoke test)', () => {
+    const a = arange(4);
+    const b = ones([4]);
+    // Binary ufuncs
+    expect(items(add(a, b))).toEqual([1, 2, 3, 4]);
+    expect(items(subtract(a, b))).toEqual([-1, 0, 1, 2]);
+    expect(items(multiply(a, b))).toEqual([0, 1, 2, 3]);
+    // Scalar variants
+    expect(items(addScalar(a, 10))).toEqual([10, 11, 12, 13]);
+    expect(items(subtractScalar(a, 1))).toEqual([-1, 0, 1, 2]);
+    expect(items(multiplyScalar(a, 2))).toEqual([0, 2, 4, 6]);
+    expect(items(divideScalar(a, 2))).toEqual([0, 0.5, 1, 1.5]);
+    expect(items(powerScalar(a, 2))).toEqual([0, 1, 4, 9]);
+    // Unary
+    expect(items(negative(b))).toEqual([-1, -1, -1, -1]);
+    expect(items(abs(negative(b)))).toEqual([1, 1, 1, 1]);
+    expect(items(sqrt(array([0, 1, 4, 9], [4])))).toEqual([0, 1, 2, 3]);
+    // Comparisons
+    expect(items(less(a, b))).toEqual([1, 0, 0, 0]);
+    expect(items(lessEqual(a, b))).toEqual([1, 1, 0, 0]);
+    expect(items(notEqual(a, b))).toEqual([1, 0, 1, 1]);
+    expect(items(greaterEqual(a, b))).toEqual([0, 1, 1, 1]);
+    // Linear algebra
+    const d = dot(a, b);
+    expect(d.item([])).toBe(6); // 0+1+2+3
+    // Creation
+    expect(empty([2]).shape).toEqual([2]);
+    expect(items(linspace(0, 1, 3))).toEqual([0, 0.5, 1]);
+    expect(items(fromFloat64Array(new Float64Array([1, 2]), [2]))).toEqual([1, 2]);
+    expect(items(fromInt32Array(new Int32Array([10, 20]), [2]))).toEqual([10, 20]);
+  });
+});
+
+// =========================================================================
+// Phase 6 Audit v7 — cross-tier return type contracts
+// =========================================================================
+
+describe('Phase 6 — Return type contracts (cross-tier safety)', () => {
+  it('shape elements are plain numbers', () => {
+    const a = zeros([3, 4, 5]);
+    for (const dim of a.shape) {
+      expect(typeof dim).toBe('number');
+    }
+  });
+
+  it('strides elements are plain numbers', () => {
+    const a = arange(24).reshape([2, 3, 4]);
+    for (const s of a.strides) {
+      expect(typeof s).toBe('number');
+    }
+  });
+
+  it('tolistFlat elements are plain numbers', () => {
+    const a = array([1.5, 2.5, 3.5], [3]);
+    const flat = a.tolistFlat();
+    expect(flat.length).toBe(3);
+    for (const v of flat) {
+      expect(typeof v).toBe('number');
+    }
+  });
+
+  it('toF64Array elements are plain numbers', () => {
+    const a = array([10, 20, 30], [3], 'int32');
+    const arr = a.toF64Array();
+    expect(arr.length).toBe(3);
+    for (const v of arr) {
+      expect(typeof v).toBe('number');
+    }
+  });
+
+  it('size returns a plain number', () => {
+    const a = zeros([10, 20]);
+    expect(typeof a.size).toBe('number');
+    expect(a.size).toBe(200);
+  });
+
+  it('nbytes returns a plain number', () => {
+    const a = zeros([10], 'float64');
+    expect(typeof a.nbytes).toBe('number');
+    expect(a.nbytes).toBe(80);
+  });
+
+  it('item returns a plain number', () => {
+    const a = array([42], []);
+    const v = a.item([]);
+    expect(typeof v).toBe('number');
+    expect(v).toBe(42);
+  });
+
+  it('sumAll returns a plain number', () => {
+    const a = array([1, 2, 3], [3]);
+    const v = a.sumAll();
+    expect(typeof v).toBe('number');
+    expect(v).toBe(6);
+  });
+
+  it('fromFloat64Array accepts TypedArray input', () => {
+    const typed = new Float64Array([1, 2, 3, 4]);
+    const a = fromFloat64Array(typed, [2, 2]);
+    expect(a.shape).toEqual([2, 2]);
+    expect(items(a)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('fromInt32Array accepts TypedArray input', () => {
+    const typed = new Int32Array([10, 20, 30]);
+    const a = fromInt32Array(typed, [3]);
+    expect(a.shape).toEqual([3]);
+    expect(a.dtype).toBe('int32');
+    expect(items(a)).toEqual([10, 20, 30]);
   });
 });

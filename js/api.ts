@@ -18,16 +18,16 @@
 
 import type { DTypeLike } from './dtypes.js';
 
-// Import native creation functions directly from napi-rs generated binding.
-// This import targets the root index.js (auto-generated), NOT js/index.ts,
-// so there is no circular dependency.
+// Import creation functions from the binding loader (native or Wasm).
+// This import targets js/loader.ts, NOT js/index.ts, so there is no
+// circular dependency.
 import {
   zeros as nativeZeros,
   ones as nativeOnes,
   empty as nativeEmpty,
   full as nativeFull,
   array as nativeArray,
-} from '../index.js';
+} from './loader.js';
 
 // The native NdArray class is imported at runtime from the generated binding.
 // We use `any` for the NdArray type here to avoid circular dependency issues

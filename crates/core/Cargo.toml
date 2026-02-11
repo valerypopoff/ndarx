@@ -10,8 +10,12 @@ num-complex = "0.4"
 num-traits = "0.2"
 half = { version = "2", features = ["num-traits"] }
 matrixmultiply = "0.3"
-rayon = "1.10"
+rayon = { version = "1.10", optional = true }
 thiserror = "2"
+
+[features]
+default = ["parallel"]
+parallel = ["rayon"]
 
 [dev-dependencies]
 proptest = "1"

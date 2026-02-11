@@ -1,0 +1,14 @@
+{
+  "name": "@ndarx/linux-arm64-gnu",
+  "version": "0.0.1",
+  "os": ["linux"],
+  "cpu": ["arm64"],
+  "main": "ndarx.linux-arm64-gnu.node",
+  "files": ["ndarx.linux-arm64-gnu.node"],
+  "description": "ndarx native binding for Linux arm64 (glibc)",
+  "license": "MIT",
+  "engines": {
+    "node": ">= 18"
+  },
+  "libc": ["glibc"]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@ndarx/darwin-arm64",
+  "version": "0.0.1",
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "main": "ndarx.darwin-arm64.node",
+  "files": ["ndarx.darwin-arm64.node"],
+  "description": "ndarx native binding for macOS arm64 (Apple Silicon)",
+  "license": "MIT",
+  "engines": {
+    "node": ">= 18"
+  }
+}

@@ -652,7 +652,7 @@ Match NumPy's error messages as closely as possible. Users google NumPy errors; 
 
 ---
 
-## Phase 6 — Packaging, distribution, CI/CD (2 weeks, start early)
+## Phase 6 — Packaging, distribution, CI/CD (2 weeks, start early) DONE
 
 ### 6.1 Prebuilt binaries via napi-rs
 

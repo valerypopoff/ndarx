@@ -1,0 +1,188 @@
+"use strict";
+/**
+ * .npy file reader for the gold test harness.
+ *
+ * Reads NumPy's .npy binary format (v1.0/v2.0) and returns the raw data
+ * along with dtype, shape, and fortran-order metadata.
+ *
+ * Format spec: https://numpy.org/devdocs/reference/generated/numpy.lib.format.html
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.readNpy = readNpy;
+exports.loadFixture = loadFixture;
+exports.allClose = allClose;
+const node_fs_1 = require("node:fs");
+const node_path_1 = require("node:path");
+const node_url_1 = require("node:url");
+const __filename = (0, node_url_1.fileURLToPath)(import.meta.url);
+const __dirname = (0, node_path_1.dirname)(__filename);
+/** Map NumPy dtype descriptors to our dtype names and byte sizes. */
+const DTYPE_MAP = {
+    // Little-endian (most common on x86)
+    '<f8': { name: 'float64', size: 8 },
+    '<f4': { name: 'float32', size: 4 },
+    '<f2': { name: 'float16', size: 2 },
+    '<i4': { name: 'int32', size: 4 },
+    '<i8': { name: 'int64', size: 8 },
+    '<i2': { name: 'int16', size: 2 },
+    '<i1': { name: 'int8', size: 1 },
+    '<u1': { name: 'uint8', size: 1 },
+    '<u2': { name: 'uint16', size: 2 },
+    '<u4': { name: 'uint32', size: 4 },
+    '<u8': { name: 'uint64', size: 8 },
+    '|b1': { name: 'bool', size: 1 },
+    '|u1': { name: 'uint8', size: 1 },
+    '|i1': { name: 'int8', size: 1 },
+    // Big-endian variants (less common)
+    '>f8': { name: 'float64', size: 8 },
+    '>f4': { name: 'float32', size: 4 },
+    '>i4': { name: 'int32', size: 4 },
+    '>i8': { name: 'int64', size: 8 },
+    // Native byte order (= means native)
+    '=f8': { name: 'float64', size: 8 },
+    '=f4': { name: 'float32', size: 4 },
+    '=i4': { name: 'int32', size: 4 },
+    '<c8': { name: 'complex64', size: 8 },
+    '<c16': { name: 'complex128', size: 16 },
+};
+/**
+ * Read a .npy file and return its contents.
+ */
+function readNpy(filePath) {
+    const buf = (0, node_fs_1.readFileSync)(filePath);
+    // Magic number: \x93NUMPY
+    if (buf[0] !== 0x93 || buf.toString('ascii', 1, 6) !== 'NUMPY') {
+        throw new Error(`Not a .npy file: ${filePath}`);
+    }
+    const majorVersion = buf[6];
+    const minorVersion = buf[7];
+    let headerLen;
+    let headerStart;
+    if (majorVersion === 1 && minorVersion === 0) {
+        // v1.0: 2-byte little-endian header length
+        headerLen = buf.readUInt16LE(8);
+        headerStart = 10;
+    }
+    else if (majorVersion === 2 && minorVersion === 0) {
+        // v2.0: 4-byte little-endian header length
+        headerLen = buf.readUInt32LE(8);
+        headerStart = 12;
+    }
+    else {
+        throw new Error(`Unsupported .npy version: ${majorVersion}.${minorVersion}`);
+    }
+    const headerStr = buf.toString('ascii', headerStart, headerStart + headerLen).trim();
+    const dataStart = headerStart + headerLen;
+    // Parse the Python dict-like header string
+    // Example: {'descr': '<f8', 'fortran_order': False, 'shape': (3, 4), }
+    const descrMatch = headerStr.match(/'descr'\s*:\s*'([^']+)'/);
+    const fortranMatch = headerStr.match(/'fortran_order'\s*:\s*(True|False)/);
+    const shapeMatch = headerStr.match(/'shape'\s*:\s*\(([^)]*)\)/);
+    if (!descrMatch || !fortranMatch || !shapeMatch) {
+        throw new Error(`Failed to parse .npy header: ${headerStr}`);
+    }
+    const npyDescr = descrMatch[1];
+    const fortranOrder = fortranMatch[1] === 'True';
+    const shapeStr = shapeMatch[1].trim();
+    const shape = shapeStr === ''
+        ? []
+        : shapeStr.split(',').map((s) => s.trim()).filter((s) => s !== '').map(Number);
+    const dtypeInfo = DTYPE_MAP[npyDescr];
+    if (!dtypeInfo) {
+        throw new Error(`Unsupported numpy dtype descriptor: '${npyDescr}'`);
+    }
+    const totalElements = shape.length === 0 ? 1 : shape.reduce((a, b) => a * b, 1);
+    const rawBytes = buf.subarray(dataStart, dataStart + totalElements * dtypeInfo.size);
+    // Create appropriate TypedArray view
+    let data;
+    const arrayBuf = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.length);
+    switch (dtypeInfo.name) {
+        case 'float64':
+            data = new Float64Array(arrayBuf);
+            break;
+        case 'float32':
+            data = new Float32Array(arrayBuf);
+            break;
+        case 'int32':
+            data = new Int32Array(arrayBuf);
+            break;
+        case 'int8':
+            data = new Int8Array(arrayBuf);
+            break;
+        case 'int16':
+            data = new Int16Array(arrayBuf);
+            break;
+        case 'uint8':
+        case 'bool':
+            data = new Uint8Array(arrayBuf);
+            break;
+        case 'uint16':
+            data = new Uint16Array(arrayBuf);
+            break;
+        case 'uint32':
+            data = new Uint32Array(arrayBuf);
+            break;
+        case 'int64':
+            data = new BigInt64Array(arrayBuf);
+            break;
+        case 'uint64':
+            data = new BigUint64Array(arrayBuf);
+            break;
+        default:
+            // For complex and float16, fall back to raw bytes
+            data = new Uint8Array(arrayBuf);
+            break;
+    }
+    return {
+        dtype: dtypeInfo.name,
+        shape,
+        fortranOrder,
+        data,
+        rawBytes: Buffer.from(rawBytes),
+    };
+}
+/**
+ * Load a gold test fixture (result.npy + meta.json) from the fixtures directory.
+ */
+function loadFixture(fixtureName) {
+    const fixturesDir = (0, node_path_1.join)(__dirname, '..', 'gold', 'fixtures');
+    const fixtureDir = (0, node_path_1.join)(fixturesDir, fixtureName);
+    const npy = readNpy((0, node_path_1.join)(fixtureDir, 'result.npy'));
+    const metaStr = (0, node_fs_1.readFileSync)((0, node_path_1.join)(fixtureDir, 'meta.json'), 'utf-8');
+    const meta = JSON.parse(metaStr);
+    return { npy, meta };
+}
+/**
+ * Compare two arrays element-wise with configurable tolerance.
+ * Matches NumPy's `allclose(a, b, rtol, atol)` semantics:
+ *   |a - b| <= atol + rtol * |b|
+ */
+function allClose(actual, expected, rtol = 1e-7, atol = 1e-14) {
+    if (actual.length !== expected.length) {
+        return { close: false, maxDiff: Infinity, failIndex: 0 };
+    }
+    let maxDiff = 0;
+    let failIndex = -1;
+    for (let i = 0; i < actual.length; i++) {
+        const a = actual[i];
+        const b = expected[i];
+        // Handle NaN
+        if (Number.isNaN(a) && Number.isNaN(b))
+            continue;
+        if (Number.isNaN(a) || Number.isNaN(b)) {
+            return { close: false, maxDiff: Infinity, failIndex: i };
+        }
+        // Handle infinities
+        if (a === b)
+            continue;
+        const diff = Math.abs(a - b);
+        const threshold = atol + rtol * Math.abs(b);
+        if (diff > maxDiff)
+            maxDiff = diff;
+        if (diff > threshold && failIndex === -1) {
+            failIndex = i;
+        }
+    }
+    return { close: failIndex === -1, maxDiff, failIndex };
+}
+//# sourceMappingURL=npy-reader.js.map

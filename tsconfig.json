@@ -5,7 +5,11 @@
     "moduleResolution": "Node16",
     "lib": ["ES2022"],
     "outDir": "dist",
-    "rootDir": "js",
+    "rootDir": "js" ,
+    "baseUrl": ".",
+    "paths": {
+      "ndarx": ["js/index.ts"]
+    },
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -16,6 +20,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["js/**/*.ts"],
-  "exclude": ["node_modules", "dist", "tests"]
+  "include": ["js/**/*.ts", "index.d.ts"],
+  "exclude": ["node_modules", "dist", "wasm-dist", "target"]
 }

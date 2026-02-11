@@ -5,8 +5,11 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
+    "index.js",
+    "index.d.ts",
     "dist",
     "js",
+    "wasm-dist",
     "*.node"
   ],
   "napi": {
@@ -25,18 +28,23 @@
     "build:rs": "napi build --platform --release",
     "build:rs:debug": "napi build --platform",
     "build:ts": "tsc",
+    "build:wasm": "wasm-pack build crates/wasm --target nodejs --out-dir ../../wasm-dist --out-name ndarx_wasm",
     "build": "npm run build:rs && npm run build:ts",
     "build:debug": "npm run build:rs:debug && npm run build:ts",
+    "build:all": "npm run build:rs && npm run build:wasm && npm run build:ts",
     "test": "vitest",
     "test:ci": "vitest run",
     "test:crossval": "vitest run tests/crossval/crossval.test.ts",
     "test:all": "npm run test:gold:generate && python tests/crossval/generate_crossval.py && npm run test:ci && npm run test:rust",
     "test:rust": "cargo test -p ndarx-core",
     "test:gold:generate": "python tests/gold/generate.py",
-    "test:gold": "vitest run tests/spec/gold",
-    "bench": "vitest bench",
+    "test:gold": "vitest run tests/gold/",
+    "bench": "vitest bench benchmarks/",
     "lint": "cargo clippy --workspace -- -D warnings",
-    "prepublishOnly": "npm run build"
+    "lint:fmt": "cargo fmt --all -- --check",
+    "artifacts": "napi artifacts",
+    "version:prepublish": "napi prepublish --skip-gh-release",
+    "prepublishOnly": "npm run build:ts"
   },
   "keywords": [
     "numpy",
@@ -47,10 +55,20 @@
     "tensor",
     "math",
     "napi",
-    "rust"
+    "rust",
+    "wasm"
   ],
   "author": "",
   "license": "MIT",
+  "optionalDependencies": {
+    "@ndarx/linux-x64-gnu": "0.0.1",
+    "@ndarx/linux-x64-musl": "0.0.1",
+    "@ndarx/linux-arm64-gnu": "0.0.1",
+    "@ndarx/linux-arm64-musl": "0.0.1",
+    "@ndarx/darwin-x64": "0.0.1",
+    "@ndarx/darwin-arm64": "0.0.1",
+    "@ndarx/win32-x64-msvc": "0.0.1"
+  },
   "devDependencies": {
     "@napi-rs/cli": "^2.18.0",
     "@types/node": "^25.2.2",

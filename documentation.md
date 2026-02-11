@@ -18,9 +18,10 @@
 10. [Indexing & Slicing](#indexing--slicing)
 11. [Memory Model](#memory-model)
 12. [Phase 5: JS/TS API Layer](#phase-5-jsts-api-layer--feels-like-numpy)
-13. [Known Deviations from NumPy](#known-deviations-from-numpy)
-14. [Testing Infrastructure](#testing-infrastructure)
-15. [Build & Development](#build--development)
+13. [Phase 6: Packaging, Distribution & CI/CD](#phase-6-packaging-distribution--cicd)
+14. [Known Deviations from NumPy](#known-deviations-from-numpy)
+15. [Testing Infrastructure](#testing-infrastructure)
+16. [Build & Development](#build--development)
 
 ---
 
@@ -1178,23 +1179,42 @@ npx tsc
 
 ```
 ndarx/
-├── crates/core/src/       # Rust core library
-│   ├── ndarray.rs         # NdArray struct, constructors, methods
-│   ├── dtype.rs           # DType enum, promotion rules
-│   ├── flags.rs           # ArrayFlags, contiguity computation
-│   ├── broadcast.rs       # Broadcasting shape/stride logic
-│   ├── indexing.rs        # Slice resolution, index normalization
-│   ├── ufunc.rs           # Ufunc engine: binary/unary/compare ops with broadcasting
-│   ├── reduce.rs          # Reduction engine: sum/mean/min/max/argmin/argmax/prod + nan-aware variants
-│   └── blas.rs            # Linear algebra: dot, matmul (via matrixmultiply crate)
-├── src/lib.rs             # napi-rs bindings
+├── crates/
+│   ├── core/src/          # Rust core library (pure, no JS deps)
+│   │   ├── ndarray.rs     # NdArray struct, constructors, methods
+│   │   ├── dtype.rs       # DType enum, promotion rules
+│   │   ├── flags.rs       # ArrayFlags, contiguity computation
+│   │   ├── broadcast.rs   # Broadcasting shape/stride logic
+│   │   ├── indexing.rs    # Slice resolution, index normalization
+│   │   ├── ufunc.rs       # Ufunc engine: binary/unary/compare ops with broadcasting
+│   │   ├── reduce.rs      # Reduction engine: sum/mean/min/max/argmin/argmax/prod + nan-aware
+│   │   └── blas.rs        # Linear algebra: dot, matmul (via matrixmultiply crate)
+│   └── wasm/src/          # WebAssembly bindings (wasm-bindgen, same API as native)
+│       └── lib.rs         # wasm-bindgen wrapper around ndarx-core
+├── src/lib.rs             # napi-rs bindings (native .node addon)
 ├── js/                    # TypeScript API layer
 │   ├── index.ts           # Main entry point, re-exports
+│   ├── loader.ts          # Binding loader: native-first, Wasm-fallback
 │   ├── ndarray.ts         # INdArray interface (complete)
 │   ├── api.ts             # Phase 5: free functions, _like helpers, tolist, arrayNested
 │   ├── dtypes.ts          # Dtype utilities
 │   ├── indexing.ts        # Slice parsing, index helpers
 │   └── ufunc.ts           # Ufunc options
+├── npm/                   # Per-platform npm packages (optionalDependencies)
+│   ├── linux-x64-gnu/     # @ndarx/linux-x64-gnu
+│   ├── linux-x64-musl/    # @ndarx/linux-x64-musl
+│   ├── linux-arm64-gnu/   # @ndarx/linux-arm64-gnu
+│   ├── linux-arm64-musl/  # @ndarx/linux-arm64-musl
+│   ├── darwin-x64/        # @ndarx/darwin-x64
+│   ├── darwin-arm64/      # @ndarx/darwin-arm64
+│   └── win32-x64-msvc/    # @ndarx/win32-x64-msvc
+├── benchmarks/            # Performance benchmark suite (vitest bench)
+│   ├── elementwise.bench.ts      # Ufunc benchmarks at 1K/100K/10M
+│   ├── reductions.bench.ts       # Reduction benchmarks (full + axis)
+│   ├── linalg.bench.ts           # dot/matmul at 10×10 to 1000×1000
+│   ├── broadcasting.bench.ts     # Broadcasting shape combos
+│   ├── creation-views.bench.ts   # Creation, views, FFI overhead
+│   └── indexing.bench.ts         # getItem, booleanMask, take
 ├── tests/
 │   ├── spec/              # Specification tests
 │   ├── gold/              # Gold comparison tests
@@ -1207,6 +1227,9 @@ ndarx/
 │   │   └── fixtures.json         # Generated fixtures
 │   └── harness/           # Test utilities
 │       └── npy-reader.ts  # .npy binary format parser
+├── .github/workflows/     # CI/CD pipelines
+│   ├── ci.yml             # PR checks: lint, Rust tests, JS tests (3 platforms)
+│   └── release.yml        # Release: 7-target cross-build + Wasm + npm publish
 ├── Cargo.toml             # Rust workspace config
 ├── package.json           # Node.js project config
 ├── vitest.config.ts       # Test runner config
@@ -1222,3 +1245,199 @@ ndarx/
 | Gold comparison  | 74    |
 | Cross-validation | 290   |
 | **Total**        | **1765** (563 + 838 + 74 + 290) |
+
+---
+
+## Phase 6: Packaging, Distribution & CI/CD
+
+### 6.1 Prebuilt Binaries via napi-rs
+
+ndarx ships prebuilt native `.node` binaries for 7 platform targets via npm `optionalDependencies`. Each platform has its own scoped package (e.g., `@ndarx/linux-x64-gnu`) that contains only the binary for that platform. At `npm install` time, npm automatically downloads only the package matching the user's platform.
+
+**Target matrix:**
+
+| Target | OS | Arch | Notes |
+|--------|------|------|-------|
+| `x86_64-unknown-linux-gnu` | Linux | x64 | glibc (Ubuntu, Debian, etc.) |
+| `x86_64-unknown-linux-musl` | Linux | x64 | musl (Alpine, Docker scratch) |
+| `aarch64-unknown-linux-gnu` | Linux | arm64 | glibc (AWS Graviton, RPi 64-bit) |
+| `aarch64-unknown-linux-musl` | Linux | arm64 | musl (Alpine arm64) |
+| `x86_64-apple-darwin` | macOS | x64 | Intel Macs |
+| `aarch64-apple-darwin` | macOS | arm64 | Apple Silicon (M1/M2/M3+) |
+| `x86_64-pc-windows-msvc` | Windows | x64 | MSVC toolchain |
+
+**Release build optimizations** (`Cargo.toml [profile.release]`):
+- LTO enabled (`lto = true`)
+- Debug symbols stripped (`strip = "symbols"`)
+- Maximum optimization (`opt-level = 3`)
+
+### 6.2 Fallback Tiers
+
+**Tier 1 (Native):** Prebuilt `.node` addon — full speed with SIMD auto-vectorization and threading support.
+
+**Tier 2 (Wasm):** WebAssembly build from the **same Rust core** crate via `wasm-pack` + `wasm-bindgen`. Runs anywhere Node.js 18+ runs, no native compilation needed. ~2-5x slower than native due to Wasm overhead and no BLAS.
+
+The `js/loader.ts` module handles automatic tier selection:
+1. Try to load the native `.node` addon
+2. If unavailable, fall back to the Wasm binding (`wasm-dist/ndarx_wasm.js`)
+3. If both fail, throw a descriptive error with fix instructions
+
+The active tier is exposed as `tier` in the public API:
+
+```typescript
+import { tier } from 'ndarx';
+console.log(tier); // 'native' or 'wasm'
+```
+
+**Wasm build:** The `crates/wasm/` crate wraps `ndarx-core` (with `default-features = false` to disable `rayon` threading) and exposes the same API surface via `wasm-bindgen`. Built with `wasm-pack build crates/wasm --target nodejs`.
+
+### 6.3 CI/CD Pipelines
+
+**CI workflow** (`.github/workflows/ci.yml`) — runs on PRs and pushes to `main`:
+- **Lint job:** `cargo fmt --check` + `cargo clippy -D warnings`
+- **Rust test job:** `cargo test -p ndarx-core`
+- **JS test job:** Matrix of Linux/macOS/Windows, debug build + `vitest run`
+
+**Release workflow** (`.github/workflows/release.yml`) — runs on `v*` tags:
+- **Build matrix:** 7 native targets (Docker-based for Linux, native for macOS/Windows) + Wasm
+- **Test matrix:** Release binaries tested on Linux/Windows/macOS x64 + macOS arm64
+- **Publish:** Automated `npm publish` for the main package and all platform packages
+- **GitHub Release:** Auto-generated release notes
+
+**Cost control:** Full 7-target matrix only on release tags. PRs build debug on the host platform only.
+
+### 6.4 Benchmark Suite
+
+Comprehensive benchmarks in `benchmarks/` using vitest's built-in bench:
+
+| File | Covers |
+|------|--------|
+| `elementwise.bench.ts` | add, multiply, power, sqrt, abs, negative at 1K/100K/10M |
+| `reductions.bench.ts` | sumAll, meanAll, minAll, maxAll, argmin, argmax, axis reductions |
+| `linalg.bench.ts` | 1D dot product, 2D matmul 10×10 to 1000×1000, matrix-vector |
+| `broadcasting.bench.ts` | (N,)+(1,), (M,N)+(N,), (M,N)+(M,1), 3D broadcast |
+| `creation-views.bench.ts` | zeros, arange, linspace, array; transpose, reshape, sliceAxis; FFI overhead |
+| `indexing.bench.ts` | getItem string, booleanMask, take |
+
+Run with `npm run bench`.
+
+### 6.5 Phase 6 Audit
+
+**Bugs found and fixed:**
+
+1. **Erroneous `napi.package` field in `package.json`**: The `"package": { "name": "@ndarx/cli" }` sub-field is not a standard `@napi-rs/cli` config option and the value `@ndarx/cli` doesn't match any package in the project. The `napi artifacts` command uses `napi.name` to derive platform package directory names. Removed the erroneous field.
+
+2. **`[profile.release]` in `crates/wasm/Cargo.toml` silently ignored**: Cargo only respects `[profile.*]` sections in the workspace root `Cargo.toml`. The `opt-level = "s"` and `lto = true` settings in the wasm member crate had no effect — the workspace root's `opt-level = 3` was always used. Removed the ineffective section.
+
+3. **`aarch64-unknown-linux-musl` cross-compilation would fail in CI**: The release workflow's cross-compile step ran inside the `lts-alpine` (x86_64) Docker image without configuring the aarch64-musl cross-linker. The napi CLI tries zig first (not installed in the image), then falls back to the host `cc` (x86_64), which produces "Relocations in generic ELF (EM: 183)" link errors. Fixed by setting `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc` in the Docker run step.
+
+4. **Wasm `NdArray` missing `getItemSpecs` method (API surface gap)**: The native (napi-rs) binding exposes `getItemSpecs(specs)` for structured multi-dimensional indexing via spec objects (`{ type: "index", value: N }`, `{ type: "slice", ... }`, etc.). The Wasm binding lacked this method entirely, meaning `getItemSpecs` calls would silently fail at runtime on the Wasm tier. Added the method using `serde-wasm-bindgen` (already a dependency) to deserialize JS spec objects into `IndexSpec` values.
+
+### 6.6 Phase 6 Audit v2
+
+**Bugs found and fixed (3):**
+
+1. **`package.json` `files` array missing `index.js` and `index.d.ts`**: The napi-rs auto-generated `index.js` at the project root is the platform detection loader that `js/loader.ts` requires at runtime via `require(join(_projectRoot, 'index.js'))`. Without it in the `files` array, the published npm tarball would exclude this file, causing the native tier to always fail to load. Added `"index.js"` and `"index.d.ts"` to the `files` array.
+
+2. **`prepublishOnly` script would fail in the CI publish job**: The `prepublishOnly` script ran `npm run build` which includes `npm run build:rs` (i.e., `napi build --platform --release`), requiring a Rust toolchain. The release workflow's publish job only has Node.js installed — no Rust. This would cause `npm publish` to crash before publishing. Changed `prepublishOnly` to `npm run build:ts` (TypeScript-only), since native binaries are pre-built by the matrix build jobs.
+
+3. **Missing `napi prepublish` step in release.yml publish job**: The publish job downloaded pre-built `.node` artifacts and ran `napi artifacts` to move them to `npm/` directories, but never generated the `index.js` platform detection loader. The `napi artifacts` command only moves binaries — it does not generate `index.js`. Without this file, the published package would be unable to load any native binding. Added `npx napi prepublish --skip-gh-release` step before `npm publish`.
+
+**Modified files:**
+- `package.json` — Added `"index.js"` and `"index.d.ts"` to `files` array; changed `prepublishOnly` from `"npm run build"` to `"npm run build:ts"`
+- `.github/workflows/release.yml` — Added `npx napi prepublish --skip-gh-release` step in the publish job
+
+Test counts unchanged: 563 Rust + 1202 JS (838 spec + 74 gold + 290 crossval) = 1765 total. All green.
+
+### 6.7 Phase 6 Audit v3
+
+**Bugs found and fixed (2):**
+
+1. **Wasm tier not tested in CI release workflow**: The plan explicitly requires: *"Run the full gold test suite against both tiers in CI. This doubles test time but is non-negotiable for correctness."* The `release.yml` `test` job only tested native bindings — there was no job that tested the Wasm tier. A regression in the Wasm bindings (e.g., a missing method, wrong argument mapping) would ship undetected. Added a `test-wasm` job that depends on `build-wasm`, downloads the Wasm artifact to `wasm-dist/`, builds TypeScript, and runs the full test suite. Without a native `.node` file present, the loader automatically falls back to the Wasm tier. The `publish` job now depends on `[build, build-wasm, test, test-wasm]`.
+
+2. **Unused `RUSTFLAGS="--cfg wasm"` in release.yml Wasm build**: The `build-wasm` job set `RUSTFLAGS: "--cfg wasm"` but no code anywhere in the codebase uses `#[cfg(wasm)]`. This was dead config that created a false inconsistency with the local `build:wasm` npm script (which does not set this flag). Removed the env var from the workflow step.
+
+**Modified files:**
+- `.github/workflows/release.yml` — Added `test-wasm` job; added `test-wasm` to publish job dependencies; removed unused `RUSTFLAGS` env var from `build-wasm` job
+
+Test counts unchanged: 563 Rust + 1202 JS (838 spec + 74 gold + 290 crossval) = 1765 total. All green.
+
+### 6.8 Phase 6 Audit v4
+
+**Issues found and fixed (2):**
+
+1. **Unused `js-sys` dependency in `crates/wasm/Cargo.toml`**: The `js-sys = "0.3"` dependency was listed but never imported anywhere in `crates/wasm/src/lib.rs`. All JS interop types (`JsValue`, `JsError`) come from `wasm_bindgen::prelude`, not `js-sys`. The unused dependency increases Wasm build time and binary size unnecessarily. Removed.
+
+2. **Redundant Wasm artifact download in release.yml publish job**: The "Download all artifacts" step already downloads every artifact (including `wasm-binding`) to `artifacts/`. A separate "Download Wasm artifact" step then downloaded the same artifact again from GitHub's API to `wasm-dist/`. Replaced the redundant download with a local `cp -r artifacts/wasm-binding/* wasm-dist/`.
+
+**New JS tests added (11 new, 1213 total — 849 spec + 74 gold + 290 crossval):**
+- api.test.ts: 11 new in 2 new describe blocks:
+  - Phase 6 — Loader & tier (2): tier is 'native', tier is a valid string
+  - Phase 6 — Loader re-exports are all defined (9): NdArray class, creation functions, binary ufuncs, unary ufuncs, comparison ufuncs, linear algebra, conditional & clipping, NdArray instance method surface completeness, smoke test for all loader exports
+
+**Modified files:**
+- `crates/wasm/Cargo.toml` — Removed unused `js-sys` dependency
+- `.github/workflows/release.yml` — Replaced redundant Wasm artifact download with local copy
+- `tests/spec/api.test.ts` — Added 11 Phase 6 audit tests
+
+Test counts: 563 Rust + 1213 JS (849 spec + 74 gold + 290 crossval) = 1776 total. All green.
+
+### 6.9 Phase 6 Audit v5
+
+**Bug found and fixed (1):**
+
+1. **Wasm binding returned TypedArrays instead of regular JS Arrays for 4 methods**: In `wasm-bindgen`, returning `Vec<u32>` produces a `Uint32Array`, `Vec<i32>` produces an `Int32Array`, and `Vec<f64>` produces a `Float64Array`. The native napi-rs binding returns regular JS `Array` for all of these. This meant the Wasm tier had **incompatible return types** that would cause the entire test suite to fail on the Wasm tier (`test-wasm` job in `release.yml`):
+   - `shape()` → `Uint32Array` instead of `number[]` — `expect(a.shape).toEqual([2, 3])` would fail
+   - `strides()` → `Int32Array` instead of `number[]` — same issue
+   - `tolistFlat()` → `Float64Array` instead of `number[]` — breaks `tolist()` in `api.ts` (`.slice()` returns TypedArray, not Array)
+   - `toF64Array()` → `Float64Array` instead of `number[]` — breaks all test helpers using `items()`
+
+   Fixed by re-adding the `js-sys` dependency (removed in audit v4 as "unused" — but actually needed) and converting all 4 return types to `js_sys::Array`, which produces regular JS Arrays matching the native tier.
+
+**New JS tests added (4 new, 1217 total — 853 spec + 74 gold + 290 crossval):**
+- api.test.ts: 4 new in Phase 6 — Loader re-exports are all defined:
+  - shape returns a regular Array (not TypedArray)
+  - strides returns a regular Array (not TypedArray)
+  - toF64Array returns a regular Array (not TypedArray)
+  - tolistFlat returns a regular Array (not TypedArray)
+
+**Modified files:**
+- `crates/wasm/Cargo.toml` — Re-added `js-sys = "0.3"` dependency
+- `crates/wasm/src/lib.rs` — Changed `shape()`, `strides()`, `tolist_flat_js()`, `to_f64_array()` to return `js_sys::Array` instead of `Vec<T>`
+- `tests/spec/api.test.ts` — Added 4 return-type compatibility tests
+
+Test counts: 563 Rust + 1217 JS (853 spec + 74 gold + 290 crossval) = 1780 total. All green.
+
+### 6.10 Phase 6 Audit v6
+
+**Bugs found and fixed (2):**
+
+1. **Release `test` jobs lack `index.js` platform loader generation** (release.yml): The `test` job downloads pre-built `.node` binaries from the build matrix but never generates the `index.js` platform detection loader. The loader in `js/loader.ts` tries `require(join(_projectRoot, 'index.js'))` — but this file is gitignored and only created by `napi build` or `napi prepublish`. Since the Wasm artifact is also not downloaded in native test jobs, both tiers fail and the tests would crash with "Failed to load ndarx binding." Fixed by adding `npx napi prepublish --skip-gh-release` step before TypeScript build in the `test` job (matching the existing step in the `publish` job).
+
+2. **`tier is "native"` test will fail on Wasm tier CI job** (api.test.ts): The test hardcoded `expect(tier).toBe('native')`, but the `test-wasm` job (added in audit v3) runs the full test suite against the Wasm tier where `tier` is `'wasm'`. This test would fail in CI every release. Changed to `expect(['native', 'wasm']).toContain(tier)` so both tiers are accepted, matching the existing second test in the same describe block.
+
+**Modified files:**
+- `.github/workflows/release.yml` — Added `npx napi prepublish --skip-gh-release` step in the `test` job before TypeScript build
+- `tests/spec/api.test.ts` — Changed tier assertion from hardcoded `'native'` to accept both valid values
+
+Test counts unchanged: 563 Rust + 1217 JS (853 spec + 74 gold + 290 crossval) = 1780 total. All green.
+
+### 6.11 Phase 6 Audit v7
+
+**Bug found and fixed (1):**
+
+1. **`test:gold` npm script has wrong path** (package.json): The script `"test:gold": "vitest run tests/spec/gold"` pointed to a non-existent directory. Gold tests are at `tests/gold/`, not `tests/spec/gold`. The script silently ran zero tests and reported success — masking any gold test regressions when run standalone. Fixed to `"test:gold": "vitest run tests/gold/"`.
+
+**Cleanup:**
+- Removed unnecessary `benchmarks/.gitkeep` — the directory now has 6 real benchmark files.
+
+**New JS tests added (10 new, 1227 total — 863 spec + 74 gold + 290 crossval):**
+- api.test.ts: 10 new in 1 new describe block:
+  - Phase 6 — Return type contracts (cross-tier safety) (10): shape elements are plain numbers, strides elements are plain numbers, tolistFlat elements are plain numbers, toF64Array elements are plain numbers, size returns plain number, nbytes returns plain number, item returns plain number, sumAll returns plain number, fromFloat64Array accepts TypedArray input, fromInt32Array accepts TypedArray input
+
+**Modified files:**
+- `package.json` — Fixed `test:gold` script path from `tests/spec/gold` to `tests/gold/`
+- `benchmarks/.gitkeep` — Removed (unnecessary with real benchmark files present)
+- `tests/spec/api.test.ts` — Added 10 cross-tier return type contract tests
+
+Test counts: 563 Rust + 1227 JS (863 spec + 74 gold + 290 crossval) = 1790 total. All green.

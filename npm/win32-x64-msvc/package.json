@@ -1,0 +1,13 @@
+{
+  "name": "@ndarx/win32-x64-msvc",
+  "version": "0.0.1",
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "main": "ndarx.win32-x64-msvc.node",
+  "files": ["ndarx.win32-x64-msvc.node"],
+  "description": "ndarx native binding for Windows x64 (MSVC)",
+  "license": "MIT",
+  "engines": {
+    "node": ">= 18"
+  }
+}
