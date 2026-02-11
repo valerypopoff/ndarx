@@ -706,7 +706,7 @@ impl NdArray {
                         shape: format!("{shape:?}"),
                     });
                 }
-            } else if current_size % known_product != 0 {
+            } else if !current_size.is_multiple_of(known_product) {
                 return Err(NdarxError::ReshapeError {
                     size: current_size,
                     shape: format!("{shape:?}"),

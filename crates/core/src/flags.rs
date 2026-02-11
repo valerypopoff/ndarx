@@ -87,7 +87,7 @@ pub fn compute_contiguity(shape: &[usize], strides: &[isize], itemsize: usize) -
     }
 
     // Check for any zero-size dimension -> trivially both contiguous
-    if shape.iter().any(|&s| s == 0) {
+    if shape.contains(&0) {
         return (true, true);
     }
 
