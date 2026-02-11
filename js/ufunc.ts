@@ -6,7 +6,7 @@
  * be exposed in the np.* namespace.
  */
 
-import type { INdArray, ReduceOptions } from './ndarray.js';
+import type { INdArray } from './ndarray.js';
 import type { DTypeLike } from './dtypes.js';
 
 /** Options for ufunc operations. */

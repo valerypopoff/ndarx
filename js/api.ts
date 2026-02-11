@@ -17,6 +17,7 @@
  */
 
 import type { DTypeLike } from './dtypes.js';
+import type { ReduceOptions } from './ndarray.js';
 
 // Import creation functions from the binding loader (native or Wasm).
 // This import targets js/loader.ts, NOT js/index.ts, so there is no
@@ -37,11 +38,8 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;
 
-/** Options for reduction operations (matches NumPy kwargs). */
-export interface ReduceOpts {
-  axis?: number;
-  keepdims?: boolean;
-}
+/** Options for reduction operations (matches NumPy kwargs). @alias ReduceOptions */
+export type ReduceOpts = ReduceOptions;
 
 // ---------------------------------------------------------------------------
 // Reduction free functions

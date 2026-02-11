@@ -1100,10 +1100,10 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (560 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (793 tests)           |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (563 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behavior (1153 tests)          |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
-| Property-based      | `tests/spec/property.test.ts`| fast-check   | Invariant testing with random inputs     |
+| Cross-validation    | `tests/crossval/*.test.ts`   | fast-check   | Property-based invariant testing (290 tests) |
 
 ### Gold test harness
 

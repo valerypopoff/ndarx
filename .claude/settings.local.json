@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wc:*)",
+      "Bash(npm test)",
+      "Bash(rustc:*)",
+      "Bash(npm run build:rs:debug:*)",
+      "Bash(npm test:*)",
+      "Bash(ls:*)",
+      "Bash(cargo test:*)",
+      "Bash(npm run build:ts:*)",
+      "Bash(npx tsc:*)",
+      "Bash(echo:*)"
+    ]
+  }
+}
