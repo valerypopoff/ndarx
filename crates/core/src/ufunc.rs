@@ -1366,4 +1366,77 @@ mod tests {
         // t = [[1,5],[10,-3]], clipped to [0,8] → [[1,5],[8,0]]
         assert_eq!(arr_items(&r), vec![1.0, 5.0, 8.0, 0.0]);
     }
+
+    // -- All CompareOp variants (B.3: every variant must be explicitly tested) --
+
+    #[test]
+    fn test_compare_not_equal() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        let b = arr_1d(&[1.0, 0.0, 3.0]);
+        let c = compare_ufunc(CompareOp::NotEqual, &a, &b).unwrap();
+        assert_eq!(c.dtype(), DType::Bool);
+        assert_eq!(arr_items(&c), vec![0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn test_compare_less_equal() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        let b = arr_1d(&[2.0, 2.0, 2.0]);
+        let c = compare_ufunc(CompareOp::LessEqual, &a, &b).unwrap();
+        assert_eq!(c.dtype(), DType::Bool);
+        // 1<=2, 2<=2, 3<=2 → [1,1,0]
+        assert_eq!(arr_items(&c), vec![1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn test_compare_greater() {
+        let a = arr_1d(&[1.0, 5.0, 3.0]);
+        let b = arr_1d(&[2.0, 3.0, 3.0]);
+        let c = compare_ufunc(CompareOp::Greater, &a, &b).unwrap();
+        assert_eq!(c.dtype(), DType::Bool);
+        // 1>2, 5>3, 3>3 → [0,1,0]
+        assert_eq!(arr_items(&c), vec![0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn test_compare_greater_equal() {
+        let a = arr_1d(&[1.0, 5.0, 3.0]);
+        let b = arr_1d(&[2.0, 3.0, 3.0]);
+        let c = compare_ufunc(CompareOp::GreaterEqual, &a, &b).unwrap();
+        assert_eq!(c.dtype(), DType::Bool);
+        // 1>=2, 5>=3, 3>=3 → [0,1,1]
+        assert_eq!(arr_items(&c), vec![0.0, 1.0, 1.0]);
+    }
+
+    // -- Binary ufunc broadcasting with >2 dimensions (B.3) --
+
+    #[test]
+    fn test_binary_broadcast_3d() {
+        // shape (2,1,3) + (1,4,3) → (2,4,3), all ones → result = 2
+        let data_a = vec![1.0f64; 2 * 1 * 3];
+        let data_b = vec![1.0f64; 1 * 4 * 3];
+        let a = NdArray::from_f64_vec(&data_a, &[2, 1, 3], DType::Float64).unwrap();
+        let b = NdArray::from_f64_vec(&data_b, &[1, 4, 3], DType::Float64).unwrap();
+        let c = binary_ufunc(BinaryOp::Add, &a, &b).unwrap();
+        assert_eq!(c.shape(), &[2, 4, 3]);
+        assert_eq!(c.size(), 24);
+        for v in arr_items(&c) {
+            assert_eq!(v, 2.0);
+        }
+    }
+
+    #[test]
+    fn test_binary_broadcast_4d() {
+        // shape (2,1,1,3) + (1,1,4,3) → (2,1,4,3), all ones → result = 2
+        let data_a = vec![1.0f64; 2 * 1 * 1 * 3];
+        let data_b = vec![1.0f64; 1 * 1 * 4 * 3];
+        let a = NdArray::from_f64_vec(&data_a, &[2, 1, 1, 3], DType::Float64).unwrap();
+        let b = NdArray::from_f64_vec(&data_b, &[1, 1, 4, 3], DType::Float64).unwrap();
+        let c = binary_ufunc(BinaryOp::Multiply, &a, &b).unwrap();
+        assert_eq!(c.shape(), &[2, 1, 4, 3]);
+        assert_eq!(c.size(), 24);
+        for v in arr_items(&c) {
+            assert_eq!(v, 1.0);
+        }
+    }
 }

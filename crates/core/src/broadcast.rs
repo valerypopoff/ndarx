@@ -205,4 +205,34 @@ mod tests {
         let r = broadcast_shapes_multi(&[&[3, 1], &[1, 4], &[1, 1]]);
         assert_eq!(r.ok(), Some(vec![3, 4]));
     }
+
+    // -- 5+ dimension broadcasting (B.3) --
+
+    #[test]
+    fn test_broadcast_5d() {
+        // (2,1,1,1,3) broadcast with (1,1,4,1,1) → (2,1,4,1,3)
+        let r = broadcast_shapes(&[2, 1, 1, 1, 3], &[1, 1, 4, 1, 1]);
+        assert_eq!(r.ok(), Some(vec![2, 1, 4, 1, 3]));
+    }
+
+    #[test]
+    fn test_broadcast_6d() {
+        // (1,2,1,4,1,6) broadcast with (3,1,1,4,5,1) → (3,2,1,4,5,6)
+        let r = broadcast_shapes(&[1, 2, 1, 4, 1, 6], &[3, 1, 1, 4, 5, 1]);
+        assert_eq!(r.ok(), Some(vec![3, 2, 1, 4, 5, 6]));
+    }
+
+    #[test]
+    fn test_broadcast_shape_mismatch_5d() {
+        // (2,3,4,5,6) vs (2,3,4,5,7) — last dim incompatible
+        let r = broadcast_shapes(&[2, 3, 4, 5, 6], &[2, 3, 4, 5, 7]);
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn test_broadcast_multi_5_shapes() {
+        // 5 shapes, each contributing one non-1 dimension
+        let r = broadcast_shapes_multi(&[&[3, 1, 1], &[1, 4, 1], &[1, 1, 5], &[1, 1, 1], &[3, 4, 5]]);
+        assert_eq!(r.ok(), Some(vec![3, 4, 5]));
+    }
 }

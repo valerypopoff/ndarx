@@ -2126,9 +2126,10 @@ mod tests {
     // -- reshape of non-contiguous array --
 
     #[test]
-    fn test_reshape_non_contiguous_fails() {
+    fn test_reshape_non_contiguous_copies() {
         // Create a genuinely non-contiguous array (neither C nor F contiguous)
         // by using strides that skip elements.
+        // After the reshape fix: non-contiguous reshape copies to C-order rather than failing.
         let buf = Arc::new(vec![0u8; 64]);
         let a = NdArray::from_raw_parts(
             buf,
@@ -2141,8 +2142,13 @@ mod tests {
         .unwrap(); // OK in test
         assert!(!a.is_c_contiguous());
         assert!(!a.is_f_contiguous());
+        // Reshape copies to C-contiguous, does not fail
         let r = a.reshape(&[4isize]);
-        assert!(r.is_err());
+        assert!(r.is_ok());
+        let r = r.unwrap();
+        assert_eq!(r.shape(), &[4]);
+        // The result is a new C-contiguous copy, not sharing memory with a
+        assert!(r.is_c_contiguous());
     }
 
     // -- reshape of F-contiguous array produces F strides --
@@ -3538,13 +3544,13 @@ mod tests {
         assert_eq!(c.item(&[1, 2]).unwrap(), 5.0);
     }
 
-    // -- reshape F-contiguous array preserving data values --
+    // -- reshape F-contiguous array: copies to C-order (NumPy default) --
 
     #[test]
     fn test_reshape_f_contiguous_data_preserved() {
-        // Create F-contiguous 3x2 array
-        // a[i,j] values: a[0,0]=10, a[1,0]=20, a[2,0]=30, a[0,1]=40, a[1,1]=50, a[2,1]=60
-        // F-order buffer: [10, 20, 30, 40, 50, 60]
+        // Create F-contiguous 3×2 array.
+        // Logical layout (row-major): a[0,0]=10, a[0,1]=40, a[1,0]=20, a[1,1]=50, a[2,0]=30, a[2,1]=60
+        // F-order memory buffer: [10, 20, 30, 40, 50, 60] (column-major storage)
         let f_values: Vec<f64> = vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0];
         let mut buf = Vec::with_capacity(6 * 8);
         for &v in &f_values {
@@ -3568,15 +3574,17 @@ mod tests {
         .unwrap();
         assert!(a.is_f_contiguous());
 
-        // Reshape to 1-D: should produce F-order traversal [10, 20, 30, 40, 50, 60]
+        // Reshape to 1-D: F-contiguous is not C-contiguous, so reshape copies to C-order.
+        // NumPy default order='C': visits elements in row-major order.
+        // Row-major traversal of the 3×2 array: [a[0,0], a[0,1], a[1,0], a[1,1], a[2,0], a[2,1]]
+        //                                      = [10, 40, 20, 50, 30, 60]
         let r = a.reshape(&[6isize]).unwrap();
         assert_eq!(r.shape(), &[6]);
-        // F-order reshape: elements come out in column-major order
         assert_eq!(r.item(&[0]).unwrap(), 10.0);
-        assert_eq!(r.item(&[1]).unwrap(), 20.0);
-        assert_eq!(r.item(&[2]).unwrap(), 30.0);
-        assert_eq!(r.item(&[3]).unwrap(), 40.0);
-        assert_eq!(r.item(&[4]).unwrap(), 50.0);
+        assert_eq!(r.item(&[1]).unwrap(), 40.0);
+        assert_eq!(r.item(&[2]).unwrap(), 20.0);
+        assert_eq!(r.item(&[3]).unwrap(), 50.0);
+        assert_eq!(r.item(&[4]).unwrap(), 30.0);
         assert_eq!(r.item(&[5]).unwrap(), 60.0);
     }
 
