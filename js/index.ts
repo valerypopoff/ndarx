@@ -50,6 +50,8 @@ export {
   // Binary ufuncs
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
   divide, divideScalar, power, powerScalar,
+  // Binary ufuncs with `out` parameter (P0-A)
+  addInto, subtractInto, multiplyInto, divideInto,
   // Unary ufuncs
   negative, abs, sqrt, exp, log,
   // Comparison ufuncs

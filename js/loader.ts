@@ -93,6 +93,11 @@ export const {
   divideScalar,
   power,
   powerScalar,
+  // Binary ufuncs with `out` parameter (P0-A)
+  addInto,
+  subtractInto,
+  multiplyInto,
+  divideInto,
   // Unary ufuncs
   negative,
   abs,

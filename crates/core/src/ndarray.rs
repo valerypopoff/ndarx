@@ -482,6 +482,11 @@ impl NdArray {
         self.flags.c_contiguous || self.flags.f_contiguous
     }
 
+    /// Whether the array data can be modified.
+    pub fn is_writeable(&self) -> bool {
+        self.flags.writeable
+    }
+
     fn derived_view_flags(&self, c_contiguous: bool, f_contiguous: bool) -> ArrayFlags {
         if self.flags.writeable {
             ArrayFlags::new_view(c_contiguous, f_contiguous)

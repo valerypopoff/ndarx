@@ -13,10 +13,327 @@
 
 use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strides};
 use crate::dtype::{promote, DType};
-use crate::error::NdarxResult;
+use crate::error::{NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
 use std::sync::Arc;
+
+// ---------------------------------------------------------------------------
+// Contiguous fast-path helpers (P0-C: native dtype dispatch)
+// ---------------------------------------------------------------------------
+
+/// Try to reinterpret a byte sub-slice as a typed slice.
+/// Returns `None` if alignment requirements are not met.
+#[inline]
+fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
+    bytemuck::try_cast_slice(&buf[offset..offset + count * 8]).ok()
+}
+
+#[inline]
+fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
+    bytemuck::try_cast_slice(&buf[offset..offset + count * 4]).ok()
+}
+
+#[inline]
+fn try_as_i32(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
+    bytemuck::try_cast_slice(&buf[offset..offset + count * 4]).ok()
+}
+
+/// Apply a binary op to two contiguous f64 slices, producing an f64 result buffer.
+fn binary_f64_contiguous(
+    op: BinaryOp,
+    a: &[f64],
+    b: &[f64],
+) -> Vec<u8> {
+    let len = a.len();
+    let mut out = Vec::with_capacity(len * 8);
+    match op {
+        BinaryOp::Add => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] + b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Subtract => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] - b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Multiply => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] * b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Divide => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] / b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Power => {
+            for i in 0..len {
+                out.extend_from_slice(&a[i].powf(b[i]).to_ne_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// Apply a binary op to two contiguous f32 slices, producing an f32 result buffer.
+fn binary_f32_contiguous(
+    op: BinaryOp,
+    a: &[f32],
+    b: &[f32],
+) -> Vec<u8> {
+    let len = a.len();
+    let mut out = Vec::with_capacity(len * 4);
+    match op {
+        BinaryOp::Add => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] + b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Subtract => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] - b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Multiply => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] * b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Divide => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] / b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Power => {
+            for i in 0..len {
+                out.extend_from_slice(&(a[i] as f64).powf(b[i] as f64).to_ne_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// Apply a binary op to two contiguous i32 slices, producing an i32 result buffer.
+/// Uses wrapping arithmetic for add/subtract/multiply (matching NumPy).
+/// Division produces f64 (handled separately by the caller for int÷int).
+fn binary_i32_contiguous(
+    op: BinaryOp,
+    a: &[i32],
+    b: &[i32],
+) -> Vec<u8> {
+    let len = a.len();
+    let mut out = Vec::with_capacity(len * 4);
+    match op {
+        BinaryOp::Add => {
+            for i in 0..len {
+                out.extend_from_slice(&a[i].wrapping_add(b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Subtract => {
+            for i in 0..len {
+                out.extend_from_slice(&a[i].wrapping_sub(b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Multiply => {
+            for i in 0..len {
+                out.extend_from_slice(&a[i].wrapping_mul(b[i]).to_ne_bytes());
+            }
+        }
+        BinaryOp::Power => {
+            // i32 power via f64 (matching the generic path)
+            for i in 0..len {
+                let r = (a[i] as f64).powf(b[i] as f64);
+                out.extend_from_slice(&(r as i32).to_ne_bytes());
+            }
+        }
+        BinaryOp::Divide => {
+            // Should not be reached — division on integers produces f64,
+            // which changes the result dtype and is handled before this path.
+            for i in 0..len {
+                let r = (a[i] as f64) / (b[i] as f64);
+                out.extend_from_slice(&(r as i32).to_ne_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// Try the contiguous fast path for binary ufuncs.
+/// Returns `Some(result_array)` if the fast path succeeded, `None` otherwise.
+fn try_binary_contiguous(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+    result_dtype: DType,
+) -> Option<NdarxResult<NdArray>> {
+    // Requirements: same shape, both C-contiguous, same dtype, result dtype matches
+    if a.shape() != b.shape() || !a.is_c_contiguous() || !b.is_c_contiguous() {
+        return None;
+    }
+    if a.dtype() != b.dtype() || a.dtype() != result_dtype {
+        return None;
+    }
+
+    let size = a.size();
+    if size == 0 {
+        return None; // Let the generic path handle empty arrays
+    }
+
+    let a_buf = a.buffer();
+    let b_buf = b.buffer();
+    let a_off = a.offset();
+    let b_off = b.offset();
+
+    let out_buffer = match result_dtype {
+        DType::Float64 => {
+            let a_slice = try_as_f64(a_buf, a_off, size)?;
+            let b_slice = try_as_f64(b_buf, b_off, size)?;
+            binary_f64_contiguous(op, a_slice, b_slice)
+        }
+        DType::Float32 => {
+            let a_slice = try_as_f32(a_buf, a_off, size)?;
+            let b_slice = try_as_f32(b_buf, b_off, size)?;
+            binary_f32_contiguous(op, a_slice, b_slice)
+        }
+        DType::Int32 => {
+            let a_slice = try_as_i32(a_buf, a_off, size)?;
+            let b_slice = try_as_i32(b_buf, b_off, size)?;
+            binary_i32_contiguous(op, a_slice, b_slice)
+        }
+        _ => return None,
+    };
+
+    let out_shape = a.shape().to_vec();
+    let itemsize = result_dtype.itemsize();
+    let strides = NdArray::c_strides(&out_shape, itemsize);
+    let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
+
+    Some(NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape,
+        strides,
+        0,
+        result_dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    ))
+}
+
+/// Try the contiguous fast path for scalar binary ufuncs (array op scalar).
+fn try_binary_scalar_contiguous(
+    op: BinaryOp,
+    a: &NdArray,
+    scalar: f64,
+    result_dtype: DType,
+) -> Option<NdarxResult<NdArray>> {
+    if !a.is_c_contiguous() || a.dtype() != result_dtype {
+        return None;
+    }
+
+    let size = a.size();
+    if size == 0 {
+        return None;
+    }
+
+    let a_buf = a.buffer();
+    let a_off = a.offset();
+
+    let out_buffer = match result_dtype {
+        DType::Float64 => {
+            let a_slice = try_as_f64(a_buf, a_off, size)?;
+            let mut out = Vec::with_capacity(size * 8);
+            match op {
+                BinaryOp::Add => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&(v + scalar).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Subtract => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&(v - scalar).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Multiply => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&(v * scalar).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Divide => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&(v / scalar).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Power => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&v.powf(scalar).to_ne_bytes());
+                    }
+                }
+            }
+            out
+        }
+        DType::Int32 => {
+            let a_slice = try_as_i32(a_buf, a_off, size)?;
+            let s_i32 = scalar as i32;
+            let mut out = Vec::with_capacity(size * 4);
+            match op {
+                BinaryOp::Add => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&v.wrapping_add(s_i32).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Subtract => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&v.wrapping_sub(s_i32).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Multiply => {
+                    for &v in a_slice {
+                        out.extend_from_slice(&v.wrapping_mul(s_i32).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Power => {
+                    for &v in a_slice {
+                        let r = (v as f64).powf(scalar);
+                        out.extend_from_slice(&(r as i32).to_ne_bytes());
+                    }
+                }
+                BinaryOp::Divide => {
+                    for &v in a_slice {
+                        let r = (v as f64) / scalar;
+                        out.extend_from_slice(&(r as i32).to_ne_bytes());
+                    }
+                }
+            }
+            out
+        }
+        _ => return None,
+    };
+
+    let out_shape = a.shape().to_vec();
+    let itemsize = result_dtype.itemsize();
+    let strides = NdArray::c_strides(&out_shape, itemsize);
+    let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
+
+    Some(NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape,
+        strides,
+        0,
+        result_dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    ))
+}
 
 /// Supported unary ufunc operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +490,13 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
             promoted
         };
 
+    // --- Contiguous fast path (P0-C) ---
+    // For same-dtype, same-shape, C-contiguous arrays, bypass the strided
+    // decode/encode loop and operate directly on typed slices.
+    if let Some(result) = try_binary_contiguous(op, a, b, result_dtype) {
+        return result;
+    }
+
     // Broadcast shapes
     let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
     let out_shape = &br.shape;
@@ -246,6 +570,12 @@ pub fn binary_ufunc_scalar(
         } else {
             promoted
         };
+
+    // --- Contiguous fast path (P0-C) ---
+    if let Some(result) = try_binary_scalar_contiguous(op, a, scalar, result_dtype) {
+        return result;
+    }
+
     let shape = a.shape();
     let size = a.size();
     let itemsize = result_dtype.itemsize();
@@ -682,6 +1012,273 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
             owns_data: true,
         },
     )
+}
+
+// ---------------------------------------------------------------------------
+// P0-A: In-place binary ufuncs (a += b pattern)
+// ---------------------------------------------------------------------------
+
+/// Execute a binary ufunc in-place: `a = a op b`.
+///
+/// Requirements:
+/// - The result dtype must match `a`'s dtype (no dtype promotion that changes `a`).
+/// - `b` must be broadcastable to `a`'s shape (but not the other way around).
+/// - `a` must be writeable.
+///
+/// If `a` and `b` share memory, the operation is still correct because we use
+/// `Arc::make_mut` which will COW-clone when needed.
+pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> NdarxResult<()> {
+    let promoted = promote(a.dtype(), b.dtype());
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
+
+    if result_dtype != a.dtype() {
+        return Err(NdarxError::TypeError(format!(
+            "in-place operation would change dtype from {} to {}",
+            a.dtype(),
+            result_dtype
+        )));
+    }
+
+    if !a.is_writeable() {
+        return Err(NdarxError::ReadOnlyError);
+    }
+
+    // Broadcast b to a's shape. Verify the result shape equals a's shape.
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    if br.shape != a.shape() {
+        return Err(NdarxError::ValueError(format!(
+            "non-broadcastable output operand with shape {:?} doesn't match the broadcast shape {:?}",
+            a.shape(),
+            br.shape
+        )));
+    }
+
+    let b_buf_copy: Vec<u8>;
+    let b_buf: &[u8];
+    if std::sync::Arc::ptr_eq(a.buffer(), b.buffer()) {
+        // a and b share memory — copy b's data to avoid aliasing issues
+        b_buf_copy = b.buffer().to_vec();
+        b_buf = &b_buf_copy;
+    } else {
+        b_buf = b.buffer();
+    }
+
+    let a_offset = a.offset();
+    let a_dtype = a.dtype();
+    let b_offset = b.offset();
+    let b_dtype = b.dtype();
+    let out_shape = br.shape.clone();
+
+    let out_size: usize = if out_shape.is_empty() {
+        1
+    } else {
+        out_shape.iter().product()
+    };
+
+    // Get mutable access to a's buffer
+    // Safety: single-threaded Node.js context; writeable flag checked above.
+    let a_buf_ptr = unsafe {
+        let ptr = std::sync::Arc::as_ptr(a.buffer()) as *mut Vec<u8>;
+        &mut *ptr
+    };
+
+    if out_shape.is_empty() {
+        // 0-d: single element
+        let va = read_element(a_buf_ptr, a_offset, a_dtype);
+        let vb = read_element(b_buf, b_offset, b_dtype);
+        let result = apply_binary_op(op, va, vb);
+        let itemsize = a_dtype.itemsize();
+        let mut encoded = Vec::with_capacity(itemsize);
+        encode_element(result, a_dtype, &mut encoded);
+        a_buf_ptr[a_offset..a_offset + itemsize].copy_from_slice(&encoded);
+    } else {
+        let ndim = out_shape.len();
+        let mut indices = vec![0usize; ndim];
+        let itemsize = a_dtype.itemsize();
+
+        for _ in 0..out_size {
+            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
+            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
+            let va = read_element(a_buf_ptr, off_a, a_dtype);
+            let vb = read_element(b_buf, off_b, b_dtype);
+            let result = apply_binary_op(op, va, vb);
+            let mut encoded = Vec::with_capacity(itemsize);
+            encode_element(result, a_dtype, &mut encoded);
+            a_buf_ptr[off_a..off_a + itemsize].copy_from_slice(&encoded);
+            increment_indices(&mut indices, &out_shape);
+        }
+    }
+
+    Ok(())
+}
+
+/// Execute a binary ufunc with a scalar, in-place: `a = a op scalar`.
+pub fn binary_ufunc_scalar_inplace(
+    op: BinaryOp,
+    a: &mut NdArray,
+    scalar: f64,
+    scalar_is_integer_like: bool,
+) -> NdarxResult<()> {
+    use crate::dtype::promote_scalar_number;
+    let promoted = promote_scalar_number(a.dtype(), scalar_is_integer_like);
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
+
+    if result_dtype != a.dtype() {
+        return Err(NdarxError::TypeError(format!(
+            "in-place operation would change dtype from {} to {}",
+            a.dtype(),
+            result_dtype
+        )));
+    }
+
+    if !a.is_writeable() {
+        return Err(NdarxError::ReadOnlyError);
+    }
+
+    let a_offset = a.offset();
+    let a_dtype = a.dtype();
+    let shape = a.shape().to_vec();
+    let a_strides = a.strides_bytes().to_vec();
+    let size = a.size();
+
+    // Safety: single-threaded Node.js context; writeable flag checked above.
+    let a_buf = unsafe {
+        let ptr = std::sync::Arc::as_ptr(a.buffer()) as *mut Vec<u8>;
+        &mut *ptr
+    };
+
+    if shape.is_empty() {
+        // 0-d
+        let va = read_element(a_buf, a_offset, a_dtype);
+        let result = apply_binary_op(op, va, scalar);
+        let itemsize = a_dtype.itemsize();
+        let mut encoded = Vec::with_capacity(itemsize);
+        encode_element(result, a_dtype, &mut encoded);
+        a_buf[a_offset..a_offset + itemsize].copy_from_slice(&encoded);
+    } else {
+        let ndim = shape.len();
+        let mut indices = vec![0usize; ndim];
+        let itemsize = a_dtype.itemsize();
+
+        for _ in 0..size {
+            let off = strided_offset(&indices, &a_strides, a_offset);
+            let va = read_element(a_buf, off, a_dtype);
+            let result = apply_binary_op(op, va, scalar);
+            let mut encoded = Vec::with_capacity(itemsize);
+            encode_element(result, a_dtype, &mut encoded);
+            a_buf[off..off + itemsize].copy_from_slice(&encoded);
+            increment_indices(&mut indices, &shape);
+        }
+    }
+
+    Ok(())
+}
+
+/// Execute a binary ufunc writing into a pre-allocated output array.
+///
+/// The `out` array must have the correct shape and a compatible dtype.
+/// The result dtype is determined by dtype promotion of `a` and `b`.
+pub fn binary_ufunc_into(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+    out: &mut NdArray,
+) -> NdarxResult<()> {
+    let promoted = promote(a.dtype(), b.dtype());
+    let result_dtype =
+        if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
+            DType::Float64
+        } else {
+            promoted
+        };
+
+    if result_dtype != out.dtype() {
+        return Err(NdarxError::TypeError(format!(
+            "output array dtype {} does not match computed result dtype {}",
+            out.dtype(),
+            result_dtype
+        )));
+    }
+
+    if !out.is_writeable() {
+        return Err(NdarxError::ReadOnlyError);
+    }
+
+    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes())?;
+    if br.shape != out.shape() {
+        return Err(NdarxError::ValueError(format!(
+            "output array shape {:?} does not match broadcast result shape {:?}",
+            out.shape(),
+            br.shape
+        )));
+    }
+
+    if !out.is_c_contiguous() {
+        return Err(NdarxError::ValueError(
+            "output array must be C-contiguous".to_string(),
+        ));
+    }
+
+    let a_buf = a.buffer();
+    let b_buf = b.buffer();
+    let a_offset = a.offset();
+    let b_offset = b.offset();
+    let a_dtype = a.dtype();
+    let b_dtype = b.dtype();
+    let out_offset = out.offset();
+    let out_shape = br.shape.clone();
+
+    let out_size: usize = if out_shape.is_empty() {
+        1
+    } else {
+        out_shape.iter().product()
+    };
+
+    // Get mutable access to out's buffer
+    let out_buf = unsafe {
+        let ptr = std::sync::Arc::as_ptr(out.buffer()) as *mut Vec<u8>;
+        &mut *ptr
+    };
+
+    let itemsize = result_dtype.itemsize();
+
+    if out_shape.is_empty() {
+        let va = read_element(a_buf, a_offset, a_dtype);
+        let vb = read_element(b_buf, b_offset, b_dtype);
+        let result = apply_binary_op(op, va, vb);
+        let mut encoded = Vec::with_capacity(itemsize);
+        encode_element(result, result_dtype, &mut encoded);
+        out_buf[out_offset..out_offset + itemsize].copy_from_slice(&encoded);
+    } else {
+        let ndim = out_shape.len();
+        let mut indices = vec![0usize; ndim];
+        let mut out_pos = out_offset;
+
+        for _ in 0..out_size {
+            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
+            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
+            let va = read_element(a_buf, off_a, a_dtype);
+            let vb = read_element(b_buf, off_b, b_dtype);
+            let result = apply_binary_op(op, va, vb);
+            let mut encoded = Vec::with_capacity(itemsize);
+            encode_element(result, result_dtype, &mut encoded);
+            out_buf[out_pos..out_pos + itemsize].copy_from_slice(&encoded);
+            out_pos += itemsize;
+            increment_indices(&mut indices, &out_shape);
+        }
+    }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

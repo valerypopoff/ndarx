@@ -10,7 +10,8 @@ use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
 use ndarx_core::ufunc::{
-    binary_ufunc, binary_ufunc_scalar, clip as core_clip, compare_ufunc, unary_ufunc,
+    binary_ufunc, binary_ufunc_into, binary_ufunc_inplace, binary_ufunc_scalar,
+    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
     where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
@@ -600,6 +601,85 @@ impl NdArray {
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    // -- In-place arithmetic methods (P0-A) -----------------------------------
+
+    /// In-place addition: `this += other` (with broadcasting of `other`).
+    #[napi(js_name = "addInPlace")]
+    pub fn add_in_place(&mut self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Add, &mut self.inner, &other.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place subtraction: `this -= other`.
+    #[napi(js_name = "subtractInPlace")]
+    pub fn subtract_in_place(&mut self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Subtract, &mut self.inner, &other.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place multiplication: `this *= other`.
+    #[napi(js_name = "multiplyInPlace")]
+    pub fn multiply_in_place(&mut self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Multiply, &mut self.inner, &other.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place division: `this /= other`.
+    /// Only works when `this` is a float dtype (since int / int produces float).
+    #[napi(js_name = "divideInPlace")]
+    pub fn divide_in_place(&mut self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Divide, &mut self.inner, &other.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place scalar addition: `this += scalar`.
+    #[napi(js_name = "addScalarInPlace")]
+    pub fn add_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+        binary_ufunc_scalar_inplace(
+            BinaryOp::Add,
+            &mut self.inner,
+            scalar,
+            is_integer_like(scalar),
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place scalar subtraction: `this -= scalar`.
+    #[napi(js_name = "subtractScalarInPlace")]
+    pub fn subtract_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+        binary_ufunc_scalar_inplace(
+            BinaryOp::Subtract,
+            &mut self.inner,
+            scalar,
+            is_integer_like(scalar),
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place scalar multiplication: `this *= scalar`.
+    #[napi(js_name = "multiplyScalarInPlace")]
+    pub fn multiply_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+        binary_ufunc_scalar_inplace(
+            BinaryOp::Multiply,
+            &mut self.inner,
+            scalar,
+            is_integer_like(scalar),
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// In-place scalar division: `this /= scalar`.
+    #[napi(js_name = "divideScalarInPlace")]
+    pub fn divide_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+        binary_ufunc_scalar_inplace(
+            BinaryOp::Divide,
+            &mut self.inner,
+            scalar,
+            is_integer_like(scalar),
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -934,6 +1014,36 @@ pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
     binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar, is_integer_like(scalar))
         .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Binary ufuncs with `out` parameter (P0-A) --
+
+/// Elementwise addition writing into a pre-allocated output array.
+#[napi(js_name = "addInto")]
+pub fn add_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise subtraction writing into a pre-allocated output array.
+#[napi(js_name = "subtractInto")]
+pub fn subtract_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise multiplication writing into a pre-allocated output array.
+#[napi(js_name = "multiplyInto")]
+pub fn multiply_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise division writing into a pre-allocated output array.
+#[napi(js_name = "divideInto")]
+pub fn divide_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &mut out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 

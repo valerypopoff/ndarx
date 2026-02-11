@@ -11,6 +11,7 @@ num-traits = "0.2"
 half = { version = "2", features = ["num-traits"] }
 matrixmultiply = "0.3"
 rayon = { version = "1.10", optional = true }
+bytemuck = { version = "1", features = ["derive"] }
 thiserror = "2"
 
 [features]

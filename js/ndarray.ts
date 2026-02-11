@@ -137,4 +137,23 @@ export interface INdArray {
   nanminAxis(axis: number, keepdims?: boolean): INdArray;
   nanmaxAll(): number;
   nanmaxAxis(axis: number, keepdims?: boolean): INdArray;
+
+  // -- In-place arithmetic (P0-A) --
+
+  /** In-place addition: `this += other`. */
+  addInPlace(other: INdArray): void;
+  /** In-place subtraction: `this -= other`. */
+  subtractInPlace(other: INdArray): void;
+  /** In-place multiplication: `this *= other`. */
+  multiplyInPlace(other: INdArray): void;
+  /** In-place division: `this /= other`. Only works for float dtypes. */
+  divideInPlace(other: INdArray): void;
+  /** In-place scalar addition: `this += scalar`. */
+  addScalarInPlace(scalar: number): void;
+  /** In-place scalar subtraction: `this -= scalar`. */
+  subtractScalarInPlace(scalar: number): void;
+  /** In-place scalar multiplication: `this *= scalar`. */
+  multiplyScalarInPlace(scalar: number): void;
+  /** In-place scalar division: `this /= scalar`. */
+  divideScalarInPlace(scalar: number): void;
 }

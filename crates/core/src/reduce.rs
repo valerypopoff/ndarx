@@ -10,6 +10,245 @@ use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
 use std::sync::Arc;
 
+// ---------------------------------------------------------------------------
+// Contiguous fast-path helpers (P0-B)
+// ---------------------------------------------------------------------------
+
+/// Try to reinterpret a byte sub-slice as a typed slice.
+/// Returns `None` if alignment requirements are not met.
+#[inline]
+fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
+    let end = offset + count * 8;
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+#[inline]
+fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
+    let end = offset + count * 4;
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+#[inline]
+fn try_as_i32(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
+    let end = offset + count * 4;
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+#[inline]
+fn try_as_i64(buf: &[u8], offset: usize, count: usize) -> Option<&[i64]> {
+    let end = offset + count * 8;
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+/// Contiguous fast-path reduction for all elements.
+/// Returns `Some(result)` if the fast path was taken, `None` to fall back.
+fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
+    let buf = a.buffer();
+    let offset = a.offset();
+    let size = a.size();
+    let dtype = a.dtype();
+
+    match dtype {
+        DType::Float64 => {
+            let slice = try_as_f64(buf, offset, size)?;
+            Some(reduce_typed_slice_f64(op, slice))
+        }
+        DType::Float32 => {
+            let slice = try_as_f32(buf, offset, size)?;
+            Some(reduce_typed_slice_f64_via(op, slice, |v| *v as f64))
+        }
+        DType::Int32 => {
+            let slice = try_as_i32(buf, offset, size)?;
+            Some(reduce_typed_slice_f64_via(op, slice, |v| *v as f64))
+        }
+        DType::Int64 => {
+            let slice = try_as_i64(buf, offset, size)?;
+            Some(reduce_typed_slice_f64_via(op, slice, |v| *v as f64))
+        }
+        _ => None,
+    }
+}
+
+/// Fast-path reduction over a contiguous `&[f64]` slice.
+/// Handles all reduction ops with correct NaN semantics.
+fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
+    debug_assert!(!slice.is_empty());
+    match op {
+        ReduceOp::Sum => Ok(slice.iter().copied().sum()),
+        ReduceOp::Prod => Ok(slice.iter().copied().product()),
+        ReduceOp::Mean => Ok(slice.iter().copied().sum::<f64>() / slice.len() as f64),
+        ReduceOp::Min => {
+            // NaN-propagating min (matches NumPy: any NaN → result is NaN)
+            let first = slice[0];
+            Ok(slice[1..]
+                .iter()
+                .copied()
+                .fold(first, |acc, v| if v < acc || v.is_nan() { v } else { acc }))
+        }
+        ReduceOp::Max => {
+            let first = slice[0];
+            Ok(slice[1..]
+                .iter()
+                .copied()
+                .fold(first, |acc, v| if v > acc || v.is_nan() { v } else { acc }))
+        }
+        ReduceOp::ArgMin => {
+            let mut best_val = slice[0];
+            let mut best_idx: usize = 0;
+            for (i, &v) in slice.iter().enumerate().skip(1) {
+                if v < best_val || (v.is_nan() && !best_val.is_nan()) {
+                    best_val = v;
+                    best_idx = i;
+                }
+            }
+            Ok(best_idx as f64)
+        }
+        ReduceOp::ArgMax => {
+            let mut best_val = slice[0];
+            let mut best_idx: usize = 0;
+            for (i, &v) in slice.iter().enumerate().skip(1) {
+                if v > best_val || (v.is_nan() && !best_val.is_nan()) {
+                    best_val = v;
+                    best_idx = i;
+                }
+            }
+            Ok(best_idx as f64)
+        }
+        ReduceOp::NanSum => {
+            // IEEE 754: -0.0 + 0.0 = +0.0, ensures NumPy-compatible +0 for all-NaN
+            let r: f64 = slice.iter().copied().filter(|v| !v.is_nan()).sum();
+            Ok(r + 0.0)
+        }
+        ReduceOp::NanMean => {
+            let mut acc = 0.0f64;
+            let mut count = 0usize;
+            for &v in slice {
+                if !v.is_nan() {
+                    acc += v;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                Ok(f64::NAN)
+            } else {
+                Ok(acc / count as f64)
+            }
+        }
+        ReduceOp::NanMin => {
+            let first = slice[0];
+            Ok(slice[1..].iter().copied().fold(first, |acc, v| {
+                if acc.is_nan() || (!v.is_nan() && v < acc) {
+                    v
+                } else {
+                    acc
+                }
+            }))
+        }
+        ReduceOp::NanMax => {
+            let first = slice[0];
+            Ok(slice[1..].iter().copied().fold(first, |acc, v| {
+                if acc.is_nan() || (!v.is_nan() && v > acc) {
+                    v
+                } else {
+                    acc
+                }
+            }))
+        }
+    }
+}
+
+/// Fast-path reduction over a typed slice, converting elements to f64 via `conv`.
+fn reduce_typed_slice_f64_via<T>(
+    op: ReduceOp,
+    slice: &[T],
+    conv: fn(&T) -> f64,
+) -> NdarxResult<f64> {
+    debug_assert!(!slice.is_empty());
+    match op {
+        ReduceOp::Sum => Ok(slice.iter().map(conv).sum()),
+        ReduceOp::Prod => Ok(slice.iter().map(conv).product()),
+        ReduceOp::Mean => Ok(slice.iter().map(conv).sum::<f64>() / slice.len() as f64),
+        ReduceOp::Min => {
+            let first = conv(&slice[0]);
+            Ok(slice[1..]
+                .iter()
+                .map(conv)
+                .fold(first, |acc, v| if v < acc || v.is_nan() { v } else { acc }))
+        }
+        ReduceOp::Max => {
+            let first = conv(&slice[0]);
+            Ok(slice[1..]
+                .iter()
+                .map(conv)
+                .fold(first, |acc, v| if v > acc || v.is_nan() { v } else { acc }))
+        }
+        ReduceOp::ArgMin => {
+            let mut best_val = conv(&slice[0]);
+            let mut best_idx: usize = 0;
+            for (i, v) in slice.iter().enumerate().skip(1) {
+                let fv = conv(v);
+                if fv < best_val || (fv.is_nan() && !best_val.is_nan()) {
+                    best_val = fv;
+                    best_idx = i;
+                }
+            }
+            Ok(best_idx as f64)
+        }
+        ReduceOp::ArgMax => {
+            let mut best_val = conv(&slice[0]);
+            let mut best_idx: usize = 0;
+            for (i, v) in slice.iter().enumerate().skip(1) {
+                let fv = conv(v);
+                if fv > best_val || (fv.is_nan() && !best_val.is_nan()) {
+                    best_val = fv;
+                    best_idx = i;
+                }
+            }
+            Ok(best_idx as f64)
+        }
+        ReduceOp::NanSum => {
+            let r: f64 = slice.iter().map(conv).filter(|v| !v.is_nan()).sum();
+            Ok(r + 0.0)
+        }
+        ReduceOp::NanMean => {
+            let mut acc = 0.0f64;
+            let mut count = 0usize;
+            for v in slice {
+                let fv = conv(v);
+                if !fv.is_nan() {
+                    acc += fv;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                Ok(f64::NAN)
+            } else {
+                Ok(acc / count as f64)
+            }
+        }
+        ReduceOp::NanMin => {
+            let first = conv(&slice[0]);
+            Ok(slice[1..].iter().map(conv).fold(first, |acc, v| {
+                if acc.is_nan() || (!v.is_nan() && v < acc) {
+                    v
+                } else {
+                    acc
+                }
+            }))
+        }
+        ReduceOp::NanMax => {
+            let first = conv(&slice[0]);
+            Ok(slice[1..].iter().map(conv).fold(first, |acc, v| {
+                if acc.is_nan() || (!v.is_nan() && v > acc) {
+                    v
+                } else {
+                    acc
+                }
+            }))
+        }
+    }
+}
+
 /// Supported reduction operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReduceOp {
@@ -211,6 +450,15 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             ReduceOp::NanSum => Ok(if v.is_nan() { 0.0 } else { v }),
             _ => Ok(v),
         };
+    }
+
+    // --- Contiguous fast path (P0-B) ---
+    // For C-contiguous arrays, bypass the strided decode loop and operate
+    // directly on typed slices. LLVM auto-vectorizes iter().sum() etc.
+    if a.is_c_contiguous() {
+        if let Some(result) = reduce_all_contiguous(op, a) {
+            return result;
+        }
     }
 
     let mut indices = vec![0usize; ndim];

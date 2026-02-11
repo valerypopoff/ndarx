@@ -10,7 +10,11 @@
       "Bash(cargo test:*)",
       "Bash(npm run build:ts:*)",
       "Bash(npx tsc:*)",
-      "Bash(echo:*)"
+      "Bash(echo:*)",
+      "Read(//d/**)",
+      "Bash(cargo clippy:*)",
+      "WebFetch(domain:www.npmjs.com)",
+      "Bash(npm run build:rs:*)"
     ]
   }
 }

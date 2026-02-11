@@ -1,0 +1,140 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+**ndarx** is a NumPy-compatible N-dimensional array library for Node.js. It is a three-layer stack:
+
+1. **`crates/core/`** — Pure Rust ndarray engine (no FFI dependencies). All array math lives here.
+2. **`src/lib.rs`** — napi-rs binding layer: wraps `CoreNdArray` and exposes it to Node.js as `NdArray`.
+3. **`js/`** — TypeScript API sugar: NumPy-like free functions, overloads, and the dual-tier loader (`native .node` → Wasm fallback).
+
+The root `index.js` / `index.d.ts` are **auto-generated** by napi-rs for platform detection — do not edit them by hand.
+
+## Build Commands
+
+```bash
+# Native addon (Rust → .node binary) — required before running any JS
+npm run build:rs          # release build (slow compile, fast runtime)
+npm run build:rs:debug    # debug build (fast compile)
+
+# TypeScript → JavaScript (js/ → dist/)
+npm run build:ts
+
+# Both at once
+npm run build
+
+# WebAssembly (optional, only when working on Wasm tier)
+npm run build:wasm        # outputs to wasm-dist/
+npm run build:all         # native + wasm + TS
+```
+
+## Test Commands
+
+```bash
+# JS/TS tests (vitest)
+npm test                  # watch mode
+npm run test:ci           # CI mode (single run, all suites)
+
+# Individual test files / patterns
+npx vitest run tests/spec/reductions.test.ts
+npx vitest run -t "sumAll"  # filter by test name
+
+# Specific suites
+npm run test:gold         # NumPy gold comparison (tests/gold/)
+npm run test:crossval     # cross-validation suite (tests/crossval/)
+
+# Rust unit tests
+npm run test:rust         # cargo test -p ndarx-core
+cargo test -p ndarx-core -- reduction  # filter by name
+
+# Generate gold/crossval fixtures (requires Python + NumPy ≥ 2.1)
+npm run test:gold:generate
+python tests/crossval/generate_crossval.py
+```
+
+## Lint / Format
+
+```bash
+npm run lint              # cargo clippy --workspace -- -D warnings
+npm run lint:fmt          # cargo fmt --all -- --check
+cargo fmt --all           # auto-format Rust
+```
+
+## Benchmarks
+
+```bash
+npm run bench             # vitest bench benchmarks/
+node --expose-gc benchmarks/memory-check.mjs   # memory scenario checks
+```
+
+> **Important:** Do NOT compile `.bench.ts` files to `.bench.js` in `benchmarks/`. Vitest imports the `.ts` files directly; pre-compiled CJS artifacts cause `Vitest cannot be imported in a CommonJS module` errors.
+
+## Architecture Details
+
+### Rust layer (`crates/core/src/`)
+
+Key modules:
+- `ndarray.rs` — `NdArray<T>` struct: shape, strides, Arc-shared data buffer, contiguity flags
+- `ufunc.rs` — elementwise binary/unary ops (dispatched by dtype at the napi layer)
+- `reduce.rs` — reductions: `sumAll`, `sumAxis`, `meanAll`, etc. (rayon parallel by default)
+- `blas.rs` — `dot` / `matmul` via `matrixmultiply` crate
+- `broadcast.rs` — NumPy broadcasting rules
+- `dtype.rs` — `DType` enum covering Bool, Int8–64, Uint8–64, Float16/32/64, Complex64/128
+- `indexing.rs` — index parsing (including fancy indexing, boolean masks, slices)
+
+Integer dtypes (`int32`, `uint8`, etc.) are **converted to f64** for computation in the current implementation — this incurs an encode/decode round-trip for non-float64 operations.
+
+### napi-rs binding (`src/lib.rs`)
+
+Wraps `CoreNdArray` and exports `NdArray` to JS. Caches metadata (shape, strides, dtype, etc.) on the Rust side to reduce FFI round-trips. FFI latency is ~0.5–2.2 µs per call, so avoid calling simple property accessors in tight loops.
+
+### TypeScript layer (`js/`)
+
+- `loader.ts` — tries to `require` the native `.node` binary; falls back to Wasm if not available
+- `api.ts` — free functions with NumPy-like signatures (`sum(a, { axis: 0, keepdims: true })`)
+- `ndarray.ts` — instance method wrappers on top of the napi-rs NdArray class
+- `dtypes.ts` — `DType` string literals, `isDType()`, `isIntegerLike()`, dtype promotion tables
+
+When importing in test/benchmark code, use `'../js/index.js'` (TypeScript source; vitest handles transpilation). The standalone `memory-check.mjs` must import the root `index.js` via `pathToFileURL` (Windows requires this for dynamic imports with drive letters).
+
+### Test infrastructure
+
+| Suite | Location | Framework |
+|-------|----------|-----------|
+| JS spec | `tests/spec/*.test.ts` | vitest |
+| Gold (NumPy fixture) | `tests/gold/gold.test.ts` | vitest |
+| Cross-validation | `tests/crossval/crossval.test.ts` | vitest |
+| Rust unit | `crates/core/src/*.rs` | cargo test |
+
+Gold fixtures are binary `.npy` files read by `tests/harness/npy-reader.ts`. Tolerance: `rtol=1e-7`, `atol=1e-14` for floats; exact match for integers/booleans.
+
+## Workspace Layout
+
+```
+crates/core/   Pure Rust engine (ndarx-core crate)
+crates/wasm/   WebAssembly bindings (wasm-bindgen)
+src/           napi-rs Node.js binding (ndarx-node crate, compiles to .node)
+js/            TypeScript API layer
+dist/          Compiled TS output (gitignored, generated by build:ts)
+tests/
+  spec/        JS spec tests
+  gold/        NumPy gold fixtures + generator
+  crossval/    Cross-validation fixtures + generator
+  harness/     npy-reader utility
+benchmarks/    vitest bench files + memory-check.mjs
+npm/           Per-platform npm package stubs (for distribution)
+wasm-dist/     wasm-pack output (gitignored)
+index.js       Auto-generated napi-rs platform loader (do not edit)
+index.d.ts     Auto-generated type declarations (do not edit)
+```
+
+## Key Constraints
+
+- **Node.js ≥ 18** required.
+- **`cargo clippy` is set to deny warnings** (`-D warnings`). All lint errors are build errors.
+- **`#[deny(clippy::unwrap_used)]`** is active — never use `.unwrap()` in Rust source; use `?` or explicit error handling.
+- The `parallel` feature (rayon) is enabled by default in `ndarx-core`. Disable with `--no-default-features` if testing single-threaded behavior.
+- After adding new exports in `src/lib.rs`, run `build:rs` and `build:ts` — `index.js`/`index.d.ts` regenerate automatically.
+- `sumAxis`, `meanAxis`, etc. are **methods** on `NdArray` instances, not standalone exports. Free function wrappers live in `js/api.ts`.
