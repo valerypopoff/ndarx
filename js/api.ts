@@ -28,6 +28,26 @@ import {
   empty as nativeEmpty,
   full as nativeFull,
   array as nativeArray,
+  eye as nativeEye,
+  sort as nativeSort,
+  argsort as nativeArgsort,
+  searchsorted as nativeSearchsorted,
+  concatenate as nativeConcatenate,
+  stack as nativeStack,
+  vstack as nativeVstack,
+  hstack as nativeHstack,
+  split as nativeSplit,
+  splitEqual as nativeSplitEqual,
+  linalgSolve,
+  linalgInv,
+  linalgDet,
+  linalgNorm,
+  linalgSvd,
+  linalgQr,
+  linalgCholesky,
+  linalgLstsq,
+  linalgMatrixRank,
+  linalgPinv,
 } from './loader.js';
 
 // The native NdArray class is imported at runtime from the generated binding.
@@ -311,3 +331,152 @@ export function arrayNested(data: unknown, dtype?: DTypeLike): NdArrayLike {
   const { flat, shape } = inferShapeAndFlatten(data);
   return nativeArray(flat, shape, dtype);
 }
+
+// ---------------------------------------------------------------------------
+// Statistical free functions (P2-C)
+// ---------------------------------------------------------------------------
+
+/** Options for statistical operations with ddof. */
+export interface StatsOptions extends ReduceOpts {
+  ddof?: number;
+}
+
+/** Variance of array elements. */
+export function variance(a: NdArrayLike): number;
+export function variance(a: NdArrayLike, opts: StatsOptions): number | NdArrayLike;
+export function variance(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
+  if (opts?.axis !== undefined) return a.varAxis(opts.axis, opts.ddof ?? 0, opts.keepdims ?? false);
+  return a.varAll(opts?.ddof ?? 0);
+}
+
+/** Standard deviation of array elements. */
+export function std(a: NdArrayLike): number;
+export function std(a: NdArrayLike, opts: StatsOptions): number | NdArrayLike;
+export function std(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
+  if (opts?.axis !== undefined) return a.stdAxis(opts.axis, opts.ddof ?? 0, opts.keepdims ?? false);
+  return a.stdAll(opts?.ddof ?? 0);
+}
+
+/** Cumulative sum (flattened or along an axis). */
+export function cumsum(a: NdArrayLike, opts?: { axis?: number }): NdArrayLike {
+  return a.cumsum(opts?.axis ?? null);
+}
+
+/** Cumulative product (flattened or along an axis). */
+export function cumprod(a: NdArrayLike, opts?: { axis?: number }): NdArrayLike {
+  return a.cumprod(opts?.axis ?? null);
+}
+
+/** Median of all array elements. */
+export function median(a: NdArrayLike): number {
+  return a.medianAll();
+}
+
+// ---------------------------------------------------------------------------
+// Sorting and searching free functions (P2-B)
+// ---------------------------------------------------------------------------
+
+/** Sort an array along an axis (or flattened). Returns a new sorted array. */
+export function sort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
+  return nativeSort(a, opts?.axis ?? null);
+}
+
+/** Return the indices that would sort an array. */
+export function argsort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
+  return nativeArgsort(a, opts?.axis ?? null);
+}
+
+/** Binary search in a sorted 1-D array. */
+export function searchsorted(a: NdArrayLike, v: NdArrayLike, side?: 'left' | 'right'): NdArrayLike {
+  return nativeSearchsorted(a, v, side ?? 'left');
+}
+
+// ---------------------------------------------------------------------------
+// Concatenation and stacking free functions (P2-E)
+// ---------------------------------------------------------------------------
+
+/** Concatenate arrays along an existing axis. */
+export function concatenate(arrays: NdArrayLike[], opts?: { axis?: number }): NdArrayLike {
+  return nativeConcatenate(arrays, opts?.axis ?? 0);
+}
+
+/** Stack arrays along a new axis. */
+export function stack(arrays: NdArrayLike[], opts?: { axis?: number }): NdArrayLike {
+  return nativeStack(arrays, opts?.axis ?? 0);
+}
+
+/** Vertical stack (row-wise). */
+export function vstack(arrays: NdArrayLike[]): NdArrayLike {
+  return nativeVstack(arrays);
+}
+
+/** Horizontal stack (column-wise). */
+export function hstack(arrays: NdArrayLike[]): NdArrayLike {
+  return nativeHstack(arrays);
+}
+
+/** Split an array into sub-arrays at given indices. */
+export function split(a: NdArrayLike, indices: number[], opts?: { axis?: number }): NdArrayLike[] {
+  return nativeSplit(a, indices, opts?.axis ?? 0);
+}
+
+/** Split an array into equal sections. */
+export function splitEqual(a: NdArrayLike, sections: number, opts?: { axis?: number }): NdArrayLike[] {
+  return nativeSplitEqual(a, sections, opts?.axis ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Creation free functions (P2-D)
+// ---------------------------------------------------------------------------
+
+/** Create a 2-D identity/diagonal matrix. */
+export function eye(n: number, m?: number, k?: number, dtype?: DTypeLike): NdArrayLike {
+  return nativeEye(n, m ?? null, k ?? 0, dtype);
+}
+
+// ---------------------------------------------------------------------------
+// Linear algebra free functions (P2-A) — np.linalg namespace
+// ---------------------------------------------------------------------------
+
+export const linalg = {
+  /** Solve a linear system Ax = b. */
+  solve(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+    return linalgSolve(a, b);
+  },
+  /** Compute the matrix inverse. */
+  inv(a: NdArrayLike): NdArrayLike {
+    return linalgInv(a);
+  },
+  /** Compute the determinant. */
+  det(a: NdArrayLike): number {
+    return linalgDet(a);
+  },
+  /** Compute the matrix or vector norm. */
+  norm(a: NdArrayLike, ord?: string): number {
+    return linalgNorm(a, ord ?? null);
+  },
+  /** Singular Value Decomposition. Returns [u, s, vh]. */
+  svd(a: NdArrayLike): [NdArrayLike, NdArrayLike, NdArrayLike] {
+    return linalgSvd(a);
+  },
+  /** QR decomposition. Returns [q, r]. */
+  qr(a: NdArrayLike): [NdArrayLike, NdArrayLike] {
+    return linalgQr(a);
+  },
+  /** Cholesky decomposition. Returns lower-triangular L. */
+  cholesky(a: NdArrayLike): NdArrayLike {
+    return linalgCholesky(a);
+  },
+  /** Least-squares solution to Ax = b. */
+  lstsq(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+    return linalgLstsq(a, b);
+  },
+  /** Compute the numerical rank of a matrix. */
+  matrix_rank(a: NdArrayLike, tol?: number): number {
+    return linalgMatrixRank(a, tol ?? null);
+  },
+  /** Moore-Penrose pseudoinverse. */
+  pinv(a: NdArrayLike): NdArrayLike {
+    return linalgPinv(a);
+  },
+};

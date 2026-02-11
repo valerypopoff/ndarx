@@ -30,6 +30,16 @@ export {
   // Reduction free functions (options-object pattern)
   sum, mean, min, max, prod, argmin, argmax,
   nansum, nanmean, nanmin, nanmax,
+  // Statistical free functions (P2-C)
+  variance, std, cumsum, cumprod, median,
+  // Sorting & searching free functions (P2-B)
+  sort, argsort, searchsorted,
+  // Concatenation & stacking free functions (P2-E)
+  concatenate, stack, vstack, hstack, split, splitEqual,
+  // Creation free functions (P2-D)
+  eye,
+  // Linear algebra namespace (P2-A)
+  linalg,
   // Creation helpers
   zerosLike, onesLike, emptyLike, fullLike,
   // Utility free functions
@@ -37,6 +47,7 @@ export {
   // Nested array creation
   arrayNested, inferShapeAndFlatten,
 } from './api.js';
+export type { StatsOptions } from './api.js';
 
 // Binding loader — tries native .node addon first, falls back to Wasm.
 // The loader handles platform detection and tier selection transparently.
@@ -47,6 +58,8 @@ export {
   zeros, ones, empty, fromFloat64Array, fromInt32Array, array, arange, linspace, full,
   // NdArray class
   NdArray,
+  // Array creation P2-D (raw bindings)
+  diag, tril, triu,
   // Binary ufuncs
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
   divide, divideScalar, power, powerScalar,
@@ -56,7 +69,7 @@ export {
   negative, abs, sqrt, exp, log,
   // Comparison ufuncs
   equal, notEqual, less, lessEqual, greater, greaterEqual,
-  // Linear algebra
+  // Linear algebra (basic)
   dot, matmul,
   // Conditional & clipping
   where_, clipArray, clip,

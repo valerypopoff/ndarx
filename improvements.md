@@ -38,7 +38,7 @@ P3 — Ecosystem, DX, packaging improvements
 
 ---
 
-## P0: Fix Slower-Than-Pure-JS Regressions
+## P0: Fix Slower-Than-Pure-JS Regressions (DONE)
 
 These must be fixed before any public promotion of the library. Being slower than a vanilla JS loop undermines the entire value proposition of using Rust.
 
@@ -163,7 +163,7 @@ Add `bytemuck = "1"` to Cargo.toml for safe buffer reinterpretation.
 
 ---
 
-## P1: Performance Leadership — Reach or Beat TF.js / NumPy
+## P1: Performance Leadership — Reach or Beat TF.js / NumPy (DONE)
 
 ---
 
@@ -274,15 +274,21 @@ This would enable true zero-overhead small-array operations for the most perform
 
 ---
 
-## P2: API Completeness — Close the NumPy Gap
+## P2: API Completeness — Close the NumPy Gap (In Progress)
 
 ndarx currently covers roughly 60% of NumPy's commonly-used surface. The gaps below represent real user blockers for scientific computing workloads.
 
+**Status:** P2-A (linalg), P2-B (sort), P2-C (stats), P2-E (concat) are done. P2-D (creation) is partially done. P2-F (fancy indexing), P2-G (broadcasting assignment), P2-H (einsum) are not yet started.
+
 ---
 
-### P2-A: LAPACK Routines (Linear Algebra)
+### P2-A: LAPACK Routines (Linear Algebra) ✅ Done
 
-**Missing:** SVD, eigendecomposition, QR, LU, Cholesky, solve, lstsq, inv, det.
+**Implemented:** solve, inv, det, norm, svd, qr, cholesky, lstsq, pinv, matrix_rank via `nalgebra` crate in `crates/core/src/linalg.rs`. Exposed through `linalg` namespace in JS API.
+
+**Not yet implemented:** eig (eigendecomposition), lu (LU factorization).
+
+**Original scope:**
 
 These are required for ML (PCA, linear regression, systems of equations) and signal processing. Without them, users must reach for TF.js or call Python.
 
@@ -326,7 +332,9 @@ linalg.norm(a, ord?): number         // matrix/vector norm
 
 ---
 
-### P2-B: Sorting and Searching
+### P2-B: Sorting and Searching ✅ Done
+
+**Implemented:** `sort`, `argsort`, `searchsorted` in `crates/core/src/sort.rs`. Not yet implemented: `unique`, `uniqueWithIndices`.
 
 ```typescript
 // Array methods
@@ -345,7 +353,9 @@ searchsorted(a, v, side?): NdArray   // binary search (like np.searchsorted)
 
 ---
 
-### P2-C: Statistical Functions
+### P2-C: Statistical Functions ✅ Done
+
+**Implemented:** `var`, `std` (full + axis, with ddof), `cumsum`, `cumprod`, `median` in `crates/core/src/stats.rs`. Not yet implemented: `percentile`, `quantile`, `histogram`, `corrcoef`, `cov`.
 
 ```typescript
 // On NdArray instances
@@ -369,7 +379,9 @@ cov(m, y?, rowvar?, ddof?): NdArray
 
 ---
 
-### P2-D: Array Creation Completeness
+### P2-D: Array Creation Completeness ✅ Partial
+
+**Implemented:** `eye`, `diag`, `tril`, `triu` in `crates/core/src/creation.rs`. Not yet implemented: `diagflat`, `tri`, random module (`rand`, `randn`, `randint`, etc.), `tile`, `repeat`.
 
 Currently missing vs NumPy:
 
@@ -398,7 +410,9 @@ repeat(a, repeats, axis?): NdArray         // np.repeat
 
 ---
 
-### P2-E: Concatenation and Stacking
+### P2-E: Concatenation and Stacking ✅ Done
+
+**Implemented:** `concatenate`, `stack`, `vstack`, `hstack`, `split`, `splitEqual` in `crates/core/src/concat.rs`. Not yet implemented: `dstack`, `column_stack`, `row_stack`, `vsplit`, `hsplit`.
 
 ```typescript
 concatenate(arrays, axis?): NdArray

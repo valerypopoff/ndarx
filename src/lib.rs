@@ -6,9 +6,14 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 use ndarx_core::blas;
+use ndarx_core::concat;
+use ndarx_core::creation;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
+use ndarx_core::linalg;
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
+use ndarx_core::sort;
+use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_into, binary_ufunc_inplace, binary_ufunc_scalar,
     binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
@@ -680,6 +685,82 @@ impl NdArray {
         )
         .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    // -- Statistical methods (P2-C) -------------------------------------------
+
+    /// Variance of all elements. ddof = degrees of freedom (0 = population, 1 = sample).
+    #[napi(js_name = "varAll")]
+    pub fn var_all(&self, ddof: Option<f64>) -> Result<f64> {
+        let ddof = ddof.unwrap_or(0.0) as usize;
+        stats::var_all(&self.inner, ddof).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Standard deviation of all elements.
+    #[napi(js_name = "stdAll")]
+    pub fn std_all(&self, ddof: Option<f64>) -> Result<f64> {
+        let ddof = ddof.unwrap_or(0.0) as usize;
+        stats::std_all(&self.inner, ddof).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Variance along an axis.
+    #[napi(js_name = "varAxis")]
+    pub fn var_axis(&self, axis: f64, ddof: Option<f64>, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let ddof = ddof.unwrap_or(0.0) as usize;
+        stats::var_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Standard deviation along an axis.
+    #[napi(js_name = "stdAxis")]
+    pub fn std_axis(&self, axis: f64, ddof: Option<f64>, keepdims: Option<bool>) -> Result<NdArray> {
+        let axis_isize = parse_js_integer(axis, "axis")?;
+        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
+        let ddof = ddof.unwrap_or(0.0) as usize;
+        stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Cumulative sum (flattened or along an axis).
+    #[napi(js_name = "cumsum")]
+    pub fn cumsum_js(&self, axis: Option<f64>) -> Result<NdArray> {
+        let ax = match axis {
+            Some(a) => {
+                let a_isize = parse_js_integer(a, "axis")?;
+                let norm = normalize_axis(a_isize, self.inner.ndim())?;
+                Some(norm)
+            }
+            None => None,
+        };
+        stats::cumsum(&self.inner, ax)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Cumulative product (flattened or along an axis).
+    #[napi(js_name = "cumprod")]
+    pub fn cumprod_js(&self, axis: Option<f64>) -> Result<NdArray> {
+        let ax = match axis {
+            Some(a) => {
+                let a_isize = parse_js_integer(a, "axis")?;
+                let norm = normalize_axis(a_isize, self.inner.ndim())?;
+                Some(norm)
+            }
+            None => None,
+        };
+        stats::cumprod(&self.inner, ax)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Median of all elements.
+    #[napi(js_name = "medianAll")]
+    pub fn median_all(&self) -> Result<f64> {
+        stats::median_all(&self.inner).map_err(|e| Error::from_reason(e.to_string()))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,6 +1268,225 @@ pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdA
 #[napi(js_name = "clipArray")]
 pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray> {
     core_clip(&a.inner, a_min, a_max)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Array creation — P2-D: eye, diag, tril, triu
+// ---------------------------------------------------------------------------
+
+/// Create a 2-D identity/diagonal matrix.
+#[napi(js_name = "eye")]
+pub fn eye_array(n: u32, m: Option<u32>, k: Option<i32>, dtype: Option<String>) -> Result<NdArray> {
+    let dt = parse_dtype(dtype)?;
+    let m_usize = m.map(|v| v as usize);
+    let k_val = k.unwrap_or(0) as isize;
+    creation::eye(n as usize, m_usize, k_val, dt)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Extract a diagonal or construct a diagonal matrix.
+#[napi(js_name = "diag")]
+pub fn diag_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
+    creation::diag(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Lower triangle of a matrix.
+#[napi(js_name = "tril")]
+pub fn tril_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
+    creation::tril(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Upper triangle of a matrix.
+#[napi(js_name = "triu")]
+pub fn triu_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
+    creation::triu(&a.inner, k.unwrap_or(0) as isize)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Sorting and searching — P2-B: sort, argsort, searchsorted
+// ---------------------------------------------------------------------------
+
+/// Sort an array along an axis (or flattened if axis is null).
+#[napi(js_name = "sort")]
+pub fn sort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray> {
+    let ax = match axis {
+        Some(a) => Some(parse_js_integer(a, "axis")?),
+        None => None,
+    };
+    sort::sort(&a.inner, ax)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Return the indices that would sort an array.
+#[napi(js_name = "argsort")]
+pub fn argsort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray> {
+    let ax = match axis {
+        Some(a) => Some(parse_js_integer(a, "axis")?),
+        None => None,
+    };
+    sort::argsort(&a.inner, ax)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Binary search in a sorted 1-D array.
+#[napi(js_name = "searchsorted")]
+pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Result<NdArray> {
+    let side_str = side.as_deref().unwrap_or("left");
+    sort::searchsorted(&a.inner, &v.inner, side_str)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Concatenation and stacking — P2-E
+// ---------------------------------------------------------------------------
+
+/// Concatenate arrays along an existing axis.
+#[napi(js_name = "concatenate")]
+pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
+    let axis = axis.unwrap_or(0.0) as usize;
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::concatenate(&inner_refs, axis)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Stack arrays along a new axis.
+#[napi(js_name = "stack")]
+pub fn stack_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
+    let axis = axis.unwrap_or(0.0) as usize;
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::stack(&inner_refs, axis)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Vertical stack (row-wise concatenation).
+#[napi(js_name = "vstack")]
+pub fn vstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::vstack(&inner_refs)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Horizontal stack (column-wise concatenation).
+#[napi(js_name = "hstack")]
+pub fn hstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
+    let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
+    concat::hstack(&inner_refs)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Split an array into sub-arrays at given indices along an axis.
+#[napi(js_name = "split")]
+pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<Vec<NdArray>> {
+    let axis = axis.unwrap_or(0.0) as usize;
+    let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    concat::split(&a.inner, &indices_usize, axis)
+        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Split an array into equal sections along an axis.
+#[napi(js_name = "splitEqual")]
+pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Result<Vec<NdArray>> {
+    let axis = axis.unwrap_or(0.0) as usize;
+    concat::split_equal(&a.inner, sections as usize, axis)
+        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// ---------------------------------------------------------------------------
+// Linear algebra — P2-A: solve, inv, det, norm, svd, qr, cholesky, etc.
+// ---------------------------------------------------------------------------
+
+/// Solve a linear system Ax = b.
+#[napi(js_name = "linalgSolve")]
+pub fn linalg_solve(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    linalg::solve(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Compute the matrix inverse.
+#[napi(js_name = "linalgInv")]
+pub fn linalg_inv(a: &NdArray) -> Result<NdArray> {
+    linalg::inv(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Compute the determinant of a square matrix.
+#[napi(js_name = "linalgDet")]
+pub fn linalg_det(a: &NdArray) -> Result<f64> {
+    linalg::det(&a.inner).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Compute the matrix or vector norm.
+#[napi(js_name = "linalgNorm")]
+pub fn linalg_norm(a: &NdArray, ord: Option<String>) -> Result<f64> {
+    linalg::norm(&a.inner, ord.as_deref()).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Singular Value Decomposition. Returns [u, s, vh].
+#[napi(js_name = "linalgSvd")]
+pub fn linalg_svd(a: &NdArray) -> Result<Vec<NdArray>> {
+    let (u, s, vh) = linalg::svd(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![
+        NdArray { inner: u },
+        NdArray { inner: s },
+        NdArray { inner: vh },
+    ])
+}
+
+/// QR decomposition. Returns [q, r].
+#[napi(js_name = "linalgQr")]
+pub fn linalg_qr(a: &NdArray) -> Result<Vec<NdArray>> {
+    let (q, r) = linalg::qr(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: q }, NdArray { inner: r }])
+}
+
+/// Cholesky decomposition. Returns lower-triangular matrix L.
+#[napi(js_name = "linalgCholesky")]
+pub fn linalg_cholesky(a: &NdArray) -> Result<NdArray> {
+    linalg::cholesky(&a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Least-squares solution to Ax = b.
+#[napi(js_name = "linalgLstsq")]
+pub fn linalg_lstsq(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    linalg::lstsq(&a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Compute the numerical rank of a matrix.
+#[napi(js_name = "linalgMatrixRank")]
+pub fn linalg_matrix_rank(a: &NdArray, tol: Option<f64>) -> Result<u32> {
+    linalg::matrix_rank(&a.inner, tol)
+        .map(|r| r as u32)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Moore-Penrose pseudoinverse.
+#[napi(js_name = "linalgPinv")]
+pub fn linalg_pinv(a: &NdArray) -> Result<NdArray> {
+    linalg::pinv(&a.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

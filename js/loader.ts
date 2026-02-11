@@ -64,6 +64,55 @@ if (!binding) {
   throw new Error(msg);
 }
 
+// ---------------------------------------------------------------------------
+// P1-C: JS-side metadata caching
+//
+// Shape, strides, dtype, ndim, size, and nbytes are immutable for a given
+// NdArray instance (mutations change data values, not array metadata).
+// Caching them on the JS side eliminates ~0.57 µs FFI cost per repeated
+// access — critical for tight loops like `for (let i = 0; i < a.shape[0]; i++)`.
+// ---------------------------------------------------------------------------
+
+const _shapeCache = new WeakMap<object, readonly number[]>();
+const _stridesCache = new WeakMap<object, readonly number[]>();
+const _dtypeCache = new WeakMap<object, string>();
+const _ndimCache = new WeakMap<object, number>();
+const _sizeCache = new WeakMap<object, number>();
+const _nbytesCache = new WeakMap<object, number>();
+
+const NdArrayProto = binding.NdArray?.prototype;
+
+if (NdArrayProto) {
+  const patchGetter = <T>(
+    name: string,
+    cache: WeakMap<object, T>,
+  ) => {
+    const desc = Object.getOwnPropertyDescriptor(NdArrayProto, name);
+    if (desc?.get) {
+      const origGet = desc.get;
+      Object.defineProperty(NdArrayProto, name, {
+        get() {
+          let v = cache.get(this) as T | undefined;
+          if (v === undefined) {
+            v = origGet.call(this) as T;
+            cache.set(this, v);
+          }
+          return v;
+        },
+        configurable: true,
+        enumerable: desc.enumerable,
+      });
+    }
+  };
+
+  patchGetter<readonly number[]>('shape', _shapeCache);
+  patchGetter<readonly number[]>('strides', _stridesCache);
+  patchGetter<string>('dtype', _dtypeCache);
+  patchGetter<number>('ndim', _ndimCache);
+  patchGetter<number>('size', _sizeCache);
+  patchGetter<number>('nbytes', _nbytesCache);
+}
+
 /** Which binding tier is active: 'native' or 'wasm'. */
 export const tier: 'native' | 'wasm' = bindingTier!;
 
@@ -82,6 +131,11 @@ export const {
   arange,
   linspace,
   full,
+  // Array creation P2-D
+  eye,
+  diag,
+  tril,
+  triu,
   // Binary ufuncs
   add,
   addScalar,
@@ -111,9 +165,31 @@ export const {
   lessEqual,
   greater,
   greaterEqual,
-  // Linear algebra
+  // Linear algebra (basic)
   dot,
   matmul,
+  // Sorting & searching (P2-B)
+  sort,
+  argsort,
+  searchsorted,
+  // Concatenation & stacking (P2-E)
+  concatenate,
+  stack,
+  vstack,
+  hstack,
+  split,
+  splitEqual,
+  // Linear algebra (P2-A)
+  linalgSolve,
+  linalgInv,
+  linalgDet,
+  linalgNorm,
+  linalgSvd,
+  linalgQr,
+  linalgCholesky,
+  linalgLstsq,
+  linalgMatrixRank,
+  linalgPinv,
   // Conditional & clipping
   where: whereBinding,
   clipArray,

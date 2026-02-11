@@ -249,6 +249,242 @@ fn reduce_typed_slice_f64_via<T>(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Parallel full-reduction fast path (P1-B)
+// ---------------------------------------------------------------------------
+
+/// Parallel contiguous reduction for arrays ≥500K elements.
+/// Uses rayon to split the work across threads.
+#[cfg(feature = "parallel")]
+fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
+    let buf = a.buffer();
+    let offset = a.offset();
+    let size = a.size();
+
+    if a.dtype() != DType::Float64 {
+        return None;
+    }
+
+    let slice = try_as_f64(buf, offset, size)?;
+
+    use rayon::prelude::*;
+
+    match op {
+        ReduceOp::Sum => Some(Ok(slice.par_iter().copied().sum())),
+        ReduceOp::Mean => Some(Ok(slice.par_iter().copied().sum::<f64>() / size as f64)),
+        ReduceOp::Prod => Some(Ok(slice.par_iter().copied().product())),
+        ReduceOp::Min => {
+            let result = slice
+                .par_iter()
+                .copied()
+                .fold(
+                    || f64::INFINITY,
+                    |acc, v| if v < acc || v.is_nan() { v } else { acc },
+                )
+                .reduce(
+                    || f64::INFINITY,
+                    |a, b| if b < a || b.is_nan() { b } else { a },
+                );
+            Some(Ok(result))
+        }
+        ReduceOp::Max => {
+            let result = slice
+                .par_iter()
+                .copied()
+                .fold(
+                    || f64::NEG_INFINITY,
+                    |acc, v| if v > acc || v.is_nan() { v } else { acc },
+                )
+                .reduce(
+                    || f64::NEG_INFINITY,
+                    |a, b| if b > a || b.is_nan() { b } else { a },
+                );
+            Some(Ok(result))
+        }
+        ReduceOp::NanSum => {
+            let r: f64 = slice
+                .par_iter()
+                .copied()
+                .filter(|v| !v.is_nan())
+                .sum();
+            Some(Ok(r + 0.0))
+        }
+        _ => None, // ArgMin, ArgMax, NanMean, NanMin, NanMax need sequential logic
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Contiguous axis-reduction fast paths (P1-B)
+// ---------------------------------------------------------------------------
+
+/// Contiguous fast path for axis reduction.
+///
+/// For C-contiguous Float64 arrays:
+/// - Reducing last axis: rows are contiguous chunks — use SIMD-friendly iter
+/// - Reducing axis 0 of 2D: column-wise reduction — iterate rows sequentially
+///
+/// Returns `Some(reduced_f64_values)` if the fast path was taken, `None` to fall
+/// back to the generic strided loop.
+fn reduce_axis_contiguous(
+    op: ReduceOp,
+    a: &NdArray,
+    axis: usize,
+    axis_len: usize,
+    out_size: usize,
+) -> Option<NdarxResult<Vec<f64>>> {
+    if !a.is_c_contiguous() {
+        return None;
+    }
+
+    let dtype = a.dtype();
+    if dtype != DType::Float64 {
+        return None;
+    }
+
+    let ndim = a.ndim();
+    let buf = a.buffer();
+    let offset = a.offset();
+    let size = a.size();
+    let slice = try_as_f64(buf, offset, size)?;
+
+    // Case 1: Reducing the last axis — rows are contiguous chunks
+    if axis == ndim - 1 {
+        #[cfg(feature = "parallel")]
+        if out_size > 1000 {
+            use rayon::prelude::*;
+            let results: std::result::Result<Vec<f64>, _> = slice
+                .par_chunks_exact(axis_len)
+                .map(|chunk| reduce_typed_slice_f64(op, chunk))
+                .collect();
+            return match results {
+                Ok(v) => Some(Ok(v)),
+                Err(e) => Some(Err(e)),
+            };
+        }
+
+        let mut results = Vec::with_capacity(out_size);
+        for chunk in slice.chunks_exact(axis_len) {
+            match reduce_typed_slice_f64(op, chunk) {
+                Ok(v) => results.push(v),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        return Some(Ok(results));
+    }
+
+    // Case 2: Reducing axis 0 of a 2D array — column-wise reduction
+    if axis == 0 && ndim == 2 {
+        let cols = a.shape()[1];
+        return reduce_axis0_2d_f64(op, slice, axis_len, cols);
+    }
+
+    None
+}
+
+/// Column-wise reduction for C-contiguous 2D f64 arrays (reduce axis 0).
+///
+/// Iterates through rows sequentially (cache-friendly) and accumulates
+/// each column independently.
+fn reduce_axis0_2d_f64(
+    op: ReduceOp,
+    slice: &[f64],
+    rows: usize,
+    cols: usize,
+) -> Option<NdarxResult<Vec<f64>>> {
+    // Only handle the common ops in the fast path
+    match op {
+        ReduceOp::Sum | ReduceOp::Mean | ReduceOp::Min | ReduceOp::Max | ReduceOp::Prod => {}
+        ReduceOp::NanSum | ReduceOp::NanMin | ReduceOp::NanMax => {}
+        _ => return None, // ArgMin, ArgMax, NanMean need index tracking
+    }
+
+    let mut acc = slice[..cols].to_vec();
+
+    match op {
+        ReduceOp::Sum | ReduceOp::Mean => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    *a += v;
+                }
+            }
+            if matches!(op, ReduceOp::Mean) {
+                let rows_f = rows as f64;
+                for a in acc.iter_mut() {
+                    *a /= rows_f;
+                }
+            }
+        }
+        ReduceOp::Min => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    if v < *a || v.is_nan() {
+                        *a = v;
+                    }
+                }
+            }
+        }
+        ReduceOp::Max => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    if v > *a || v.is_nan() {
+                        *a = v;
+                    }
+                }
+            }
+        }
+        ReduceOp::Prod => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    *a *= v;
+                }
+            }
+        }
+        ReduceOp::NanSum => {
+            // Re-initialize: treat NaN as 0
+            for a in acc.iter_mut() {
+                if a.is_nan() {
+                    *a = 0.0;
+                }
+            }
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    if !v.is_nan() {
+                        *a += v;
+                    }
+                }
+            }
+        }
+        ReduceOp::NanMin => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    if a.is_nan() || (!v.is_nan() && v < *a) {
+                        *a = v;
+                    }
+                }
+            }
+        }
+        ReduceOp::NanMax => {
+            for r in 1..rows {
+                let row = &slice[r * cols..(r + 1) * cols];
+                for (a, &v) in acc.iter_mut().zip(row.iter()) {
+                    if a.is_nan() || (!v.is_nan() && v > *a) {
+                        *a = v;
+                    }
+                }
+            }
+        }
+        _ => return None,
+    }
+
+    Some(Ok(acc))
+}
+
 /// Supported reduction operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReduceOp {
@@ -452,6 +688,15 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
         };
     }
 
+    // --- Parallel contiguous fast path (P1-B) ---
+    // For large C-contiguous Float64 arrays, use rayon for parallel reduction.
+    #[cfg(feature = "parallel")]
+    if a.is_c_contiguous() && size > 500_000 {
+        if let Some(result) = reduce_all_contiguous_parallel(op, a) {
+            return result;
+        }
+    }
+
     // --- Contiguous fast path (P0-B) ---
     // For C-contiguous arrays, bypass the strided decode loop and operate
     // directly on typed slices. LLVM auto-vectorizes iter().sum() etc.
@@ -648,6 +893,31 @@ fn reduce_axis(
 
     let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
     let itemsize = result_dtype.itemsize();
+
+    // --- Contiguous axis-reduction fast path (P1-B) ---
+    if let Some(result) = reduce_axis_contiguous(op, a, axis, axis_len, out_size) {
+        let values = result?;
+        let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+        for &v in &values {
+            encode_element(v, result_dtype, &mut out_buffer);
+        }
+        let strides = NdArray::c_strides(&out_shape, itemsize);
+        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
+        return NdArray::from_raw_parts(
+            Arc::new(out_buffer),
+            out_shape,
+            strides,
+            0,
+            result_dtype,
+            ArrayFlags {
+                c_contiguous: c,
+                f_contiguous: f,
+                writeable: true,
+                owns_data: true,
+            },
+        );
+    }
+
     let mut out_buffer = Vec::with_capacity(out_size * itemsize);
 
     let buf = a.buffer();

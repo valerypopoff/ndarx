@@ -156,4 +156,21 @@ export interface INdArray {
   multiplyScalarInPlace(scalar: number): void;
   /** In-place scalar division: `this /= scalar`. */
   divideScalarInPlace(scalar: number): void;
+
+  // -- Statistical methods (P2-C) --
+
+  /** Variance of all elements. ddof = degrees of freedom correction. */
+  varAll(ddof?: number): number;
+  /** Variance along an axis. */
+  varAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray;
+  /** Standard deviation of all elements. */
+  stdAll(ddof?: number): number;
+  /** Standard deviation along an axis. */
+  stdAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray;
+  /** Cumulative sum (flattened or along an axis). */
+  cumsum(axis?: number | null): INdArray;
+  /** Cumulative product (flattened or along an axis). */
+  cumprod(axis?: number | null): INdArray;
+  /** Median of all elements. */
+  medianAll(): number;
 }

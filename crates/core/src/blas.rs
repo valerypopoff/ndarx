@@ -23,6 +23,84 @@ use crate::ndarray::NdArray;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
+// Parallel DGEMM helper (P1-A)
+// ---------------------------------------------------------------------------
+
+/// Perform DGEMM (C = A × B) on f64 slices.
+///
+/// For matrices larger than ~1M FLOPs, splits output rows across rayon
+/// threads. Each thread runs its own GEMM on a disjoint subset of rows,
+/// reading all of B. The output regions never overlap, so this is safe.
+fn dgemm_auto(
+    a_data: &[f64],
+    b_data: &[f64],
+    c_data: &mut [f64],
+    m: usize,
+    k: usize,
+    n: usize,
+) {
+    #[cfg(feature = "parallel")]
+    {
+        let flops = m.saturating_mul(k).saturating_mul(n);
+        if flops > 1_000_000 && n > 0 && m > 1 {
+            use rayon::prelude::*;
+
+            let num_threads = rayon::current_num_threads().max(1);
+            let chunk_rows = m.div_ceil(num_threads);
+
+            c_data
+                .par_chunks_mut(chunk_rows * n)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk)| {
+                    let row_start = chunk_idx * chunk_rows;
+                    let rows_in_chunk = chunk.len() / n;
+                    if rows_in_chunk > 0 {
+                        unsafe {
+                            matrixmultiply::dgemm(
+                                rows_in_chunk,
+                                k,
+                                n,
+                                1.0,
+                                a_data.as_ptr().add(row_start * k),
+                                k as isize,
+                                1,
+                                b_data.as_ptr(),
+                                n as isize,
+                                1,
+                                0.0,
+                                chunk.as_mut_ptr(),
+                                n as isize,
+                                1,
+                            );
+                        }
+                    }
+                });
+            return;
+        }
+    }
+
+    // Single-threaded GEMM for small matrices or when parallel feature is off
+    unsafe {
+        matrixmultiply::dgemm(
+            m,
+            k,
+            n,
+            1.0,
+            a_data.as_ptr(),
+            k as isize,
+            1,
+            b_data.as_ptr(),
+            n as isize,
+            1,
+            0.0,
+            c_data.as_mut_ptr(),
+            n as isize,
+            1,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Element decode helper (f64 space, matching ufunc/reduce pattern)
 // ---------------------------------------------------------------------------
 
@@ -562,25 +640,8 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let out_size = m * n;
     let mut c_vals = vec![0.0f64; out_size];
 
-    // Use matrixmultiply::dgemm on the f64 arrays
-    unsafe {
-        matrixmultiply::dgemm(
-            m,
-            k,
-            n,
-            1.0, // alpha
-            a_vals.as_ptr(),
-            k as isize, // rsa (row stride of a)
-            1,          // csa (column stride of a)
-            b_vals.as_ptr(),
-            n as isize, // rsb
-            1,          // csb
-            0.0,        // beta
-            c_vals.as_mut_ptr(),
-            n as isize, // rsc
-            1,          // csc
-        );
-    }
+    // Use dgemm_auto (parallelized for large matrices)
+    dgemm_auto(&a_vals, &b_vals, &mut c_vals, m, k, n);
 
     let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
     for &v in &c_vals {
@@ -619,32 +680,27 @@ fn matmul_2d_2d_dgemm(
 
     let a_buf = a.buffer();
     let b_buf = b.buffer();
-    let a_ptr = unsafe { a_buf.as_ptr().add(a.offset()) as *const f64 };
-    let b_ptr = unsafe { b_buf.as_ptr().add(b.offset()) as *const f64 };
 
-    unsafe {
-        matrixmultiply::dgemm(
-            m,
-            k,
-            n,
-            1.0,
-            a_ptr,
-            k as isize,
-            1,
-            b_ptr,
-            n as isize,
-            1,
-            0.0,
-            c_vals.as_mut_ptr(),
-            n as isize,
-            1,
-        );
-    }
+    // Create safe slices from the C-contiguous f64 buffers.
+    // SAFETY: Both arrays are verified C-contiguous Float64 before this call.
+    let a_slice =
+        unsafe { std::slice::from_raw_parts(a_buf.as_ptr().add(a.offset()) as *const f64, m * k) };
+    let b_slice =
+        unsafe { std::slice::from_raw_parts(b_buf.as_ptr().add(b.offset()) as *const f64, k * n) };
 
-    let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
-    for &v in &c_vals {
-        encode_element(v, result_dtype, &mut buf);
-    }
+    // Use dgemm_auto (parallelized for large matrices)
+    dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
+
+    // For Float64 result, use bulk copy instead of per-element encoding
+    let buf = if result_dtype == DType::Float64 {
+        bytemuck::cast_slice::<f64, u8>(&c_vals).to_vec()
+    } else {
+        let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
+        for &v in &c_vals {
+            encode_element(v, result_dtype, &mut buf);
+        }
+        buf
+    };
 
     let shape = vec![m, n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
@@ -801,55 +857,98 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     debug_assert_eq!(total_out, actual_size);
     let mut out_flat = vec![0.0f64; total_out];
 
-    // Iterate over batch indices
+    // Pre-compute batch offsets for both a and b (handles broadcasting)
     let batch_ndim = batch_shape.len();
-    let mut batch_indices = vec![0usize; batch_ndim];
+    let (a_offsets, b_offsets) = {
+        let mut a_offs = Vec::with_capacity(batch_size);
+        let mut b_offs = Vec::with_capacity(batch_size);
+        let mut batch_indices = vec![0usize; batch_ndim];
+        for _ in 0..batch_size {
+            a_offs.push(if a_batch.is_empty() {
+                0
+            } else {
+                batch_linear_index(&batch_indices, &a_batch)
+            });
+            b_offs.push(if b_batch.is_empty() {
+                0
+            } else {
+                batch_linear_index(&batch_indices, &b_batch)
+            });
+            for d in (0..batch_ndim).rev() {
+                batch_indices[d] += 1;
+                if batch_indices[d] < batch_shape[d] {
+                    break;
+                }
+                batch_indices[d] = 0;
+            }
+        }
+        (a_offs, b_offs)
+    };
 
-    for batch_idx in 0..batch_size {
-        // Compute linear index into a's batch
-        let a_linear = if a_batch.is_empty() {
-            0
-        } else {
-            batch_linear_index(&batch_indices, &a_batch)
-        };
-        let b_linear = if b_batch.is_empty() {
-            0
-        } else {
-            batch_linear_index(&batch_indices, &b_batch)
-        };
+    // Parallel batch loop when there are enough batches and the per-batch
+    // matmul is non-trivial.
+    #[cfg(feature = "parallel")]
+    if batch_size > 1 && mat_c_size > 0 {
+        use rayon::prelude::*;
 
-        let a_offset = a_linear * mat_a_size;
-        let b_offset = b_linear * mat_b_size;
-        let c_offset = batch_idx * mat_c_size;
+        out_flat
+            .par_chunks_mut(mat_c_size)
+            .enumerate()
+            .for_each(|(batch_idx, chunk)| {
+                let a_off = a_offsets[batch_idx] * mat_a_size;
+                let b_off = b_offsets[batch_idx] * mat_b_size;
+                unsafe {
+                    matrixmultiply::dgemm(
+                        a_m,
+                        a_k,
+                        b_n,
+                        1.0,
+                        a_flat.as_ptr().add(a_off),
+                        a_k as isize,
+                        1,
+                        b_flat.as_ptr().add(b_off),
+                        b_n as isize,
+                        1,
+                        0.0,
+                        chunk.as_mut_ptr(),
+                        b_n as isize,
+                        1,
+                    );
+                }
+            });
+    }
 
-        // GEMM for this batch element
-        unsafe {
-            matrixmultiply::dgemm(
+    // Serial fallback (single batch or parallel feature disabled)
+    #[cfg(feature = "parallel")]
+    if batch_size <= 1 || mat_c_size == 0 {
+        for batch_idx in 0..batch_size {
+            let a_off = a_offsets[batch_idx] * mat_a_size;
+            let b_off = b_offsets[batch_idx] * mat_b_size;
+            let c_off = batch_idx * mat_c_size;
+            dgemm_auto(
+                &a_flat[a_off..a_off + mat_a_size],
+                &b_flat[b_off..b_off + mat_b_size],
+                &mut out_flat[c_off..c_off + mat_c_size],
                 a_m,
                 a_k,
                 b_n,
-                1.0,
-                a_flat.as_ptr().add(a_offset),
-                a_k as isize,
-                1,
-                b_flat.as_ptr().add(b_offset),
-                b_n as isize,
-                1,
-                0.0,
-                out_flat.as_mut_ptr().add(c_offset),
-                b_n as isize,
-                1,
             );
         }
+    }
 
-        // Increment batch indices
-        for d in (0..batch_ndim).rev() {
-            batch_indices[d] += 1;
-            if batch_indices[d] < batch_shape[d] {
-                break;
-            }
-            batch_indices[d] = 0;
-        }
+    #[cfg(not(feature = "parallel"))]
+    for batch_idx in 0..batch_size {
+        let a_off = a_offsets[batch_idx] * mat_a_size;
+        let b_off = b_offsets[batch_idx] * mat_b_size;
+        let c_off = batch_idx * mat_c_size;
+        dgemm_auto(
+            &a_flat[a_off..a_off + mat_a_size],
+            &b_flat[b_off..b_off + mat_b_size],
+            &mut out_flat[c_off..c_off + mat_c_size],
+            a_m,
+            a_k,
+            b_n,
+        );
     }
 
     // Encode result

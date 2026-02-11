@@ -1,0 +1,256 @@
+// Sorting and searching operations
+//
+// Implements: sort, argsort, searchsorted
+
+use crate::dtype::DType;
+use crate::error::{NdarxError, NdarxResult};
+use crate::ndarray::NdArray;
+
+/// Sort an array along an axis (or flattened).
+/// Returns a new sorted array.
+pub fn sort(a: &NdArray, axis: Option<isize>) -> NdarxResult<NdArray> {
+    match axis {
+        None => sort_flat(a),
+        Some(ax) => {
+            let ndim = a.ndim();
+            let norm_ax = normalize_axis(ax, ndim)?;
+            sort_axis(a, norm_ax)
+        }
+    }
+}
+
+/// Return the indices that would sort an array.
+pub fn argsort(a: &NdArray, axis: Option<isize>) -> NdarxResult<NdArray> {
+    match axis {
+        None => argsort_flat(a),
+        Some(ax) => {
+            let ndim = a.ndim();
+            let norm_ax = normalize_axis(ax, ndim)?;
+            argsort_axis(a, norm_ax)
+        }
+    }
+}
+
+/// Binary search in a sorted 1-D array.
+///
+/// Returns indices where values should be inserted to maintain order.
+/// `side`: "left" or "right" (default "left").
+pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray> {
+    if a.ndim() != 1 {
+        return Err(NdarxError::ValueError(
+            "searchsorted requires a 1-D sorted array".to_string(),
+        ));
+    }
+
+    let n = a.shape()[0];
+    let sorted_vals: Vec<f64> = (0..n).map(|i| a.item(&[i])).collect::<NdarxResult<Vec<_>>>()?;
+
+    let v_size = v.size();
+    let mut result = Vec::with_capacity(v_size);
+
+    for i in 0..v_size {
+        let indices = unflatten_index(i, v.shape());
+        let val = v.item(&indices)?;
+
+        let idx = match side {
+            "right" => {
+                // Find rightmost position where val could be inserted
+                sorted_vals.partition_point(|&x| x <= val || (x.is_nan() && val.is_nan()))
+            }
+            _ => {
+                // "left" — find leftmost position
+                sorted_vals.partition_point(|&x| x < val)
+            }
+        };
+        result.push(idx as f64);
+    }
+
+    let out_shape = if v.ndim() == 0 { vec![1] } else { v.shape().to_vec() };
+    NdArray::from_f64_vec(&result, &out_shape, DType::Float64)
+}
+
+fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
+    let size = a.size();
+    let mut values = Vec::with_capacity(size);
+    for i in 0..size {
+        let indices = unflatten_index(i, a.shape());
+        values.push(a.item(&indices)?);
+    }
+    values.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    NdArray::from_f64_vec(&values, &[size], DType::Float64)
+}
+
+fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
+    let shape = a.shape().to_vec();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+
+    // Compute the number of "lines" along the axis
+    let outer_size: usize = shape.iter().product::<usize>() / axis_len;
+
+    let mut out_data = vec![0.0; a.size()];
+
+    // For each line along the axis, extract, sort, write back
+    let mut base_indices = vec![0usize; ndim];
+    for _ in 0..outer_size {
+        // Extract values along this axis line
+        let mut line = Vec::with_capacity(axis_len);
+        for k in 0..axis_len {
+            base_indices[axis] = k;
+            line.push(a.item(&base_indices)?);
+        }
+        line.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+        // Write back
+        for (k, &val) in line.iter().enumerate() {
+            base_indices[axis] = k;
+            let flat = flat_index_from_indices(&base_indices, &shape);
+            out_data[flat] = val;
+        }
+
+        // Increment base_indices (skip axis dimension)
+        for d in (0..ndim).rev() {
+            if d == axis {
+                continue;
+            }
+            base_indices[d] += 1;
+            if base_indices[d] < shape[d] {
+                break;
+            }
+            base_indices[d] = 0;
+        }
+    }
+
+    NdArray::from_f64_vec(&out_data, &shape, DType::Float64)
+}
+
+fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
+    let size = a.size();
+    let mut indexed: Vec<(usize, f64)> = Vec::with_capacity(size);
+    for i in 0..size {
+        let indices = unflatten_index(i, a.shape());
+        indexed.push((i, a.item(&indices)?));
+    }
+    indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    let result: Vec<f64> = indexed.iter().map(|(i, _)| *i as f64).collect();
+    NdArray::from_f64_vec(&result, &[size], DType::Float64)
+}
+
+fn argsort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
+    let shape = a.shape().to_vec();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+    let outer_size: usize = shape.iter().product::<usize>() / axis_len;
+
+    let mut out_data = vec![0.0; a.size()];
+
+    let mut base_indices = vec![0usize; ndim];
+    for _ in 0..outer_size {
+        let mut indexed: Vec<(usize, f64)> = Vec::with_capacity(axis_len);
+        for k in 0..axis_len {
+            base_indices[axis] = k;
+            indexed.push((k, a.item(&base_indices)?));
+        }
+        indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+
+        for (k, &(orig_idx, _)) in indexed.iter().enumerate() {
+            base_indices[axis] = k;
+            let flat = flat_index_from_indices(&base_indices, &shape);
+            out_data[flat] = orig_idx as f64;
+        }
+
+        for d in (0..ndim).rev() {
+            if d == axis {
+                continue;
+            }
+            base_indices[d] += 1;
+            if base_indices[d] < shape[d] {
+                break;
+            }
+            base_indices[d] = 0;
+        }
+    }
+
+    NdArray::from_f64_vec(&out_data, &shape, DType::Float64)
+}
+
+fn normalize_axis(axis: isize, ndim: usize) -> NdarxResult<usize> {
+    let ndim_isize = ndim as isize;
+    let normalized = if axis < 0 { axis + ndim_isize } else { axis };
+    if normalized < 0 || normalized >= ndim_isize {
+        return Err(NdarxError::AxisError { axis: axis as usize, ndim });
+    }
+    Ok(normalized as usize)
+}
+
+fn unflatten_index(flat: usize, shape: &[usize]) -> Vec<usize> {
+    let ndim = shape.len();
+    if ndim == 0 {
+        return vec![];
+    }
+    let mut indices = vec![0usize; ndim];
+    let mut remaining = flat;
+    for d in (0..ndim).rev() {
+        indices[d] = remaining % shape[d];
+        remaining /= shape[d];
+    }
+    indices
+}
+
+fn flat_index_from_indices(indices: &[usize], shape: &[usize]) -> usize {
+    let mut flat = 0;
+    let mut stride = 1;
+    for d in (0..shape.len()).rev() {
+        flat += indices[d] * stride;
+        stride *= shape[d];
+    }
+    flat
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sort_flat() {
+        let a = NdArray::from_f64_vec(&[3.0, 1.0, 4.0, 1.0, 5.0], &[5], DType::Float64).unwrap();
+        let s = sort(&a, None).unwrap();
+        assert_eq!(s.shape(), &[5]);
+        assert!((s.item(&[0]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((s.item(&[1]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((s.item(&[2]).unwrap() - 3.0).abs() < 1e-10);
+        assert!((s.item(&[3]).unwrap() - 4.0).abs() < 1e-10);
+        assert!((s.item(&[4]).unwrap() - 5.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_sort_axis() {
+        let a =
+            NdArray::from_f64_vec(&[3.0, 1.0, 2.0, 6.0, 4.0, 5.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let s = sort(&a, Some(1)).unwrap();
+        assert_eq!(s.shape(), &[2, 3]);
+        assert!((s.item(&[0, 0]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((s.item(&[0, 1]).unwrap() - 2.0).abs() < 1e-10);
+        assert!((s.item(&[0, 2]).unwrap() - 3.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_argsort_flat() {
+        let a = NdArray::from_f64_vec(&[3.0, 1.0, 2.0], &[3], DType::Float64).unwrap();
+        let idx = argsort(&a, None).unwrap();
+        assert!((idx.item(&[0]).unwrap() - 1.0).abs() < 1e-10); // index of 1.0
+        assert!((idx.item(&[1]).unwrap() - 2.0).abs() < 1e-10); // index of 2.0
+        assert!((idx.item(&[2]).unwrap() - 0.0).abs() < 1e-10); // index of 3.0
+    }
+
+    #[test]
+    fn test_searchsorted() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0], &[5], DType::Float64).unwrap();
+        let v = NdArray::from_f64_vec(&[2.5, 0.0, 5.5], &[3], DType::Float64).unwrap();
+        let idx = searchsorted(&a, &v, "left").unwrap();
+        assert!((idx.item(&[0]).unwrap() - 2.0).abs() < 1e-10);
+        assert!((idx.item(&[1]).unwrap() - 0.0).abs() < 1e-10);
+        assert!((idx.item(&[2]).unwrap() - 5.0).abs() < 1e-10);
+    }
+}

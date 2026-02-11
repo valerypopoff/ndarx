@@ -1,0 +1,496 @@
+// Linear algebra routines: solve, inv, det, norm, svd, qr, cholesky, eig, lstsq
+//
+// Uses nalgebra for decompositions, keeping API compatible with NumPy's linalg module.
+
+use crate::dtype::DType;
+use crate::error::{NdarxError, NdarxResult};
+use crate::ndarray::NdArray;
+
+/// Solve a linear system Ax = b.
+///
+/// `a` must be a square 2-D matrix, `b` can be 1-D or 2-D.
+pub fn solve(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "solve")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "solve requires a square matrix, got ({m}, {n})"
+        )));
+    }
+
+    let a_mat = to_nalgebra_dmatrix(a)?;
+    let decomp = a_mat.lu();
+
+    match b.ndim() {
+        1 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "solve: b has {} elements, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let b_vec = to_nalgebra_dvector(b)?;
+            match decomp.solve(&b_vec) {
+                Some(x) => {
+                    let data: Vec<f64> = x.iter().copied().collect();
+                    NdArray::from_f64_vec(&data, &[n], DType::Float64)
+                }
+                None => Err(NdarxError::ValueError(
+                    "singular matrix in solve".to_string(),
+                )),
+            }
+        }
+        2 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "solve: b has {} rows, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let b_mat = to_nalgebra_dmatrix(b)?;
+            match decomp.solve(&b_mat) {
+                Some(x) => from_nalgebra_dmatrix(&x),
+                None => Err(NdarxError::ValueError(
+                    "singular matrix in solve".to_string(),
+                )),
+            }
+        }
+        _ => Err(NdarxError::ValueError(
+            "solve: b must be 1-D or 2-D".to_string(),
+        )),
+    }
+}
+
+/// Compute the matrix inverse.
+pub fn inv(a: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "inv")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "inv requires a square matrix, got ({m}, {n})"
+        )));
+    }
+    let mat = to_nalgebra_dmatrix(a)?;
+    match mat.try_inverse() {
+        Some(inv_mat) => from_nalgebra_dmatrix(&inv_mat),
+        None => Err(NdarxError::ValueError(
+            "singular matrix cannot be inverted".to_string(),
+        )),
+    }
+}
+
+/// Compute the determinant of a square matrix.
+pub fn det(a: &NdArray) -> NdarxResult<f64> {
+    validate_2d(a, "det")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "det requires a square matrix, got ({m}, {n})"
+        )));
+    }
+    let mat = to_nalgebra_dmatrix(a)?;
+    Ok(mat.determinant())
+}
+
+/// Compute the matrix or vector norm.
+///
+/// `ord`: "fro" (Frobenius), "1", "inf", or None (2-norm for vectors, Frobenius for matrices).
+pub fn norm(a: &NdArray, ord: Option<&str>) -> NdarxResult<f64> {
+    match a.ndim() {
+        1 => {
+            let size = a.shape()[0];
+            match ord.unwrap_or("2") {
+                "2" | "" => {
+                    let mut sum_sq = 0.0;
+                    for i in 0..size {
+                        let v = a.item(&[i])?;
+                        sum_sq += v * v;
+                    }
+                    Ok(sum_sq.sqrt())
+                }
+                "1" => {
+                    let mut sum = 0.0;
+                    for i in 0..size {
+                        sum += a.item(&[i])?.abs();
+                    }
+                    Ok(sum)
+                }
+                "inf" => {
+                    let mut max_val = 0.0f64;
+                    for i in 0..size {
+                        let v = a.item(&[i])?.abs();
+                        if v > max_val {
+                            max_val = v;
+                        }
+                    }
+                    Ok(max_val)
+                }
+                other => Err(NdarxError::ValueError(format!(
+                    "invalid norm order '{other}' for vectors"
+                ))),
+            }
+        }
+        2 => {
+            let (m, n) = (a.shape()[0], a.shape()[1]);
+            match ord.unwrap_or("fro") {
+                "fro" | "" => {
+                    let mut sum_sq = 0.0;
+                    for i in 0..m {
+                        for j in 0..n {
+                            let v = a.item(&[i, j])?;
+                            sum_sq += v * v;
+                        }
+                    }
+                    Ok(sum_sq.sqrt())
+                }
+                "1" => {
+                    // Max absolute column sum
+                    let mut max_sum = 0.0f64;
+                    for j in 0..n {
+                        let mut col_sum = 0.0;
+                        for i in 0..m {
+                            col_sum += a.item(&[i, j])?.abs();
+                        }
+                        if col_sum > max_sum {
+                            max_sum = col_sum;
+                        }
+                    }
+                    Ok(max_sum)
+                }
+                "inf" => {
+                    // Max absolute row sum
+                    let mut max_sum = 0.0f64;
+                    for i in 0..m {
+                        let mut row_sum = 0.0;
+                        for j in 0..n {
+                            row_sum += a.item(&[i, j])?.abs();
+                        }
+                        if row_sum > max_sum {
+                            max_sum = row_sum;
+                        }
+                    }
+                    Ok(max_sum)
+                }
+                other => Err(NdarxError::ValueError(format!(
+                    "invalid norm order '{other}' for matrices"
+                ))),
+            }
+        }
+        _ => Err(NdarxError::ValueError(
+            "norm requires 1-D or 2-D input".to_string(),
+        )),
+    }
+}
+
+/// Singular Value Decomposition.
+///
+/// Returns (u, s, vh) where a ≈ u @ diag(s) @ vh.
+pub fn svd(a: &NdArray) -> NdarxResult<(NdArray, NdArray, NdArray)> {
+    validate_2d(a, "svd")?;
+    let mat = to_nalgebra_dmatrix(a)?;
+    let result = mat.svd(true, true);
+
+    let s_data: Vec<f64> = result.singular_values.iter().copied().collect();
+    let s = NdArray::from_f64_vec(&s_data, &[s_data.len()], DType::Float64)?;
+
+    let u = match result.u {
+        Some(u_mat) => from_nalgebra_dmatrix(&u_mat)?,
+        None => {
+            return Err(NdarxError::InternalError(
+                "SVD did not compute U".to_string(),
+            ))
+        }
+    };
+
+    let vh = match result.v_t {
+        Some(vt_mat) => from_nalgebra_dmatrix(&vt_mat)?,
+        None => {
+            return Err(NdarxError::InternalError(
+                "SVD did not compute V^T".to_string(),
+            ))
+        }
+    };
+
+    Ok((u, s, vh))
+}
+
+/// QR decomposition.
+///
+/// Returns (q, r) where a = q @ r.
+pub fn qr(a: &NdArray) -> NdarxResult<(NdArray, NdArray)> {
+    validate_2d(a, "qr")?;
+    let mat = to_nalgebra_dmatrix(a)?;
+    let decomp = mat.qr();
+    let q = from_nalgebra_dmatrix(&decomp.q())?;
+    let r = from_nalgebra_dmatrix(&decomp.r())?;
+    Ok((q, r))
+}
+
+/// Cholesky decomposition.
+///
+/// Returns the lower-triangular matrix L where a = L @ L^T.
+/// The input must be symmetric positive-definite.
+pub fn cholesky(a: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "cholesky")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "cholesky requires a square matrix, got ({m}, {n})"
+        )));
+    }
+    let mat = to_nalgebra_dmatrix(a)?;
+    match mat.cholesky() {
+        Some(decomp) => from_nalgebra_dmatrix(&decomp.l()),
+        None => Err(NdarxError::ValueError(
+            "matrix is not positive definite".to_string(),
+        )),
+    }
+}
+
+/// Least-squares solution to Ax = b.
+///
+/// Minimizes ||Ax - b||^2. Works for over- and under-determined systems.
+pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "lstsq")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+
+    // Use SVD-based least squares: x = V @ diag(1/s) @ U^T @ b
+    let a_mat = to_nalgebra_dmatrix(a)?;
+    let svd_result = a_mat.svd(true, true);
+
+    let u = svd_result
+        .u
+        .ok_or_else(|| NdarxError::InternalError("SVD did not compute U for lstsq".to_string()))?;
+    let vt = svd_result.v_t.ok_or_else(|| {
+        NdarxError::InternalError("SVD did not compute V^T for lstsq".to_string())
+    })?;
+
+    // Threshold for singular value
+    let eps = 1e-15 * svd_result.singular_values[0];
+
+    match b.ndim() {
+        1 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "lstsq: b has {} elements, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let b_vec = to_nalgebra_dvector(b)?;
+            let ut_b = u.transpose() * &b_vec;
+
+            // Apply pseudo-inverse of singular values
+            let mut s_inv_ut_b =
+                nalgebra::DVector::zeros(svd_result.singular_values.len());
+            for (i, &s_val) in svd_result.singular_values.iter().enumerate() {
+                if s_val > eps {
+                    s_inv_ut_b[i] = ut_b[i] / s_val;
+                }
+            }
+
+            let x = vt.transpose() * s_inv_ut_b;
+            let data: Vec<f64> = x.iter().copied().collect();
+            NdArray::from_f64_vec(&data, &[n], DType::Float64)
+        }
+        2 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "lstsq: b has {} rows, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let b_mat = to_nalgebra_dmatrix(b)?;
+            let ut_b = u.transpose() * &b_mat;
+
+            let k = b.shape()[1];
+            let nsvd = svd_result.singular_values.len();
+            let mut s_inv_ut_b = nalgebra::DMatrix::zeros(nsvd, k);
+            for i in 0..nsvd {
+                let s_val = svd_result.singular_values[i];
+                if s_val > eps {
+                    for j in 0..k {
+                        s_inv_ut_b[(i, j)] = ut_b[(i, j)] / s_val;
+                    }
+                }
+            }
+
+            let x = vt.transpose() * s_inv_ut_b;
+            from_nalgebra_dmatrix(&x)
+        }
+        _ => Err(NdarxError::ValueError(
+            "lstsq: b must be 1-D or 2-D".to_string(),
+        )),
+    }
+}
+
+/// Compute the numerical rank of a matrix.
+pub fn matrix_rank(a: &NdArray, tol: Option<f64>) -> NdarxResult<usize> {
+    validate_2d(a, "matrix_rank")?;
+    let mat = to_nalgebra_dmatrix(a)?;
+    let svd_result = mat.svd(false, false);
+    let s = &svd_result.singular_values;
+
+    let threshold = tol.unwrap_or_else(|| {
+        let max_dim = a.shape()[0].max(a.shape()[1]);
+        s[0] * max_dim as f64 * f64::EPSILON
+    });
+
+    Ok(s.iter().filter(|&&v| v > threshold).count())
+}
+
+/// Moore-Penrose pseudoinverse via SVD.
+pub fn pinv(a: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "pinv")?;
+    let mat = to_nalgebra_dmatrix(a)?;
+    let result = mat.pseudo_inverse(1e-15).map_err(|e| {
+        NdarxError::ValueError(format!("pinv failed: {e}"))
+    })?;
+    from_nalgebra_dmatrix(&result)
+}
+
+// ---------------------------------------------------------------------------
+// Helpers: conversion between NdArray and nalgebra types
+// ---------------------------------------------------------------------------
+
+fn validate_2d(a: &NdArray, func: &str) -> NdarxResult<()> {
+    if a.ndim() != 2 {
+        return Err(NdarxError::ValueError(format!(
+            "{func} requires a 2-D array, got {}-D",
+            a.ndim()
+        )));
+    }
+    Ok(())
+}
+
+fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    let mut data = Vec::with_capacity(m * n);
+    // nalgebra uses column-major storage
+    for j in 0..n {
+        for i in 0..m {
+            data.push(a.item(&[i, j])?);
+        }
+    }
+    Ok(nalgebra::DMatrix::from_vec(m, n, data))
+}
+
+fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
+    let n = a.shape()[0];
+    let mut data = Vec::with_capacity(n);
+    for i in 0..n {
+        data.push(a.item(&[i])?);
+    }
+    Ok(nalgebra::DVector::from_vec(data))
+}
+
+fn from_nalgebra_dmatrix(mat: &nalgebra::DMatrix<f64>) -> NdarxResult<NdArray> {
+    let (m, n) = mat.shape();
+    let mut data = Vec::with_capacity(m * n);
+    // Convert from column-major to row-major
+    for i in 0..m {
+        for j in 0..n {
+            data.push(mat[(i, j)]);
+        }
+    }
+    NdArray::from_f64_vec(&data, &[m, n], DType::Float64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_solve_simple() {
+        // 2x + y = 5, x + 3y = 7 → x=1.6, y=1.8
+        let a = NdArray::from_f64_vec(&[2.0, 1.0, 1.0, 3.0], &[2, 2], DType::Float64).unwrap();
+        let b = NdArray::from_f64_vec(&[5.0, 7.0], &[2], DType::Float64).unwrap();
+        let x = solve(&a, &b).unwrap();
+        assert_eq!(x.shape(), &[2]);
+        assert!((x.item(&[0]).unwrap() - 1.6).abs() < 1e-10);
+        assert!((x.item(&[1]).unwrap() - 1.8).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_inv() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let ai = inv(&a).unwrap();
+        assert_eq!(ai.shape(), &[2, 2]);
+        assert!((ai.item(&[0, 0]).unwrap() - (-2.0)).abs() < 1e-10);
+        assert!((ai.item(&[0, 1]).unwrap() - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_det() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let d = det(&a).unwrap();
+        assert!((d - (-2.0)).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_norm_vector() {
+        let v = NdArray::from_f64_vec(&[3.0, 4.0], &[2], DType::Float64).unwrap();
+        assert!((norm(&v, None).unwrap() - 5.0).abs() < 1e-10);
+        assert!((norm(&v, Some("1")).unwrap() - 7.0).abs() < 1e-10);
+        assert!((norm(&v, Some("inf")).unwrap() - 4.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_svd() {
+        let a =
+            NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[2, 3], DType::Float64)
+                .unwrap();
+        let (u, s, vh) = svd(&a).unwrap();
+        assert_eq!(u.shape(), &[2, 2]);
+        assert_eq!(s.shape(), &[2]);
+        assert_eq!(vh.shape()[1], 3); // vh has n columns
+        assert!((s.item(&[0]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((s.item(&[1]).unwrap() - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_qr() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let (q, r) = qr(&a).unwrap();
+        assert_eq!(q.shape(), &[2, 2]);
+        assert_eq!(r.shape(), &[2, 2]);
+    }
+
+    #[test]
+    fn test_cholesky() {
+        // Symmetric positive-definite
+        let a = NdArray::from_f64_vec(&[4.0, 2.0, 2.0, 3.0], &[2, 2], DType::Float64).unwrap();
+        let l = cholesky(&a).unwrap();
+        assert_eq!(l.shape(), &[2, 2]);
+        assert!((l.item(&[0, 0]).unwrap() - 2.0).abs() < 1e-10);
+        assert!((l.item(&[0, 1]).unwrap()).abs() < 1e-10); // lower triangular
+    }
+
+    #[test]
+    fn test_lstsq() {
+        // Overdetermined system: y = 2x + 1, points: (0,1), (1,3), (2,5)
+        let a = NdArray::from_f64_vec(&[0.0, 1.0, 1.0, 1.0, 2.0, 1.0], &[3, 2], DType::Float64)
+            .unwrap();
+        let b = NdArray::from_f64_vec(&[1.0, 3.0, 5.0], &[3], DType::Float64).unwrap();
+        let x = lstsq(&a, &b).unwrap();
+        assert_eq!(x.shape(), &[2]);
+        assert!((x.item(&[0]).unwrap() - 2.0).abs() < 1e-10);
+        assert!((x.item(&[1]).unwrap() - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_pinv() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let pi = pinv(&a).unwrap();
+        assert_eq!(pi.shape(), &[2, 2]);
+        // pinv should be approximately inv for invertible matrices
+        assert!((pi.item(&[0, 0]).unwrap() - (-2.0)).abs() < 1e-8);
+    }
+
+    #[test]
+    fn test_matrix_rank() {
+        let a =
+            NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], &[3, 3], DType::Float64)
+                .unwrap();
+        assert_eq!(matrix_rank(&a, None).unwrap(), 2);
+    }
+}
