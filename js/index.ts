@@ -18,6 +18,7 @@ export type { INdArray, ReduceOptions } from './ndarray.js';
 export type { IndexKey, Slice, IndexSpecObject } from './indexing.js';
 export type { UfuncOptions } from './ufunc.js';
 export type { ReduceOpts } from './api.js';
+export { add, subtract, multiply, divide } from './ufunc.js';
 
 // Re-export indexing helpers
 export { newaxis, ellipsis, s, parseIndexString, toSpecObjects } from './indexing.js';
@@ -38,8 +39,6 @@ export {
   concatenate, stack, vstack, hstack, split, splitEqual,
   // Creation free functions (P2-D)
   eye,
-  // Linear algebra namespace (P2-A)
-  linalg,
   // Creation helpers
   zerosLike, onesLike, emptyLike, fullLike,
   // Utility free functions
@@ -48,6 +47,24 @@ export {
   arrayNested, inferShapeAndFlatten,
 } from './api.js';
 export type { StatsOptions } from './api.js';
+
+// Re-export remaining P2 completeness APIs implemented at JS layer
+export {
+  // Linear algebra namespace (P2-A + missing eig/lu)
+  linalg,
+  // Sorting/searching completeness (P2-B)
+  unique, uniqueWithIndices,
+  // Statistical completeness (P2-C)
+  percentile, quantile, histogram, corrcoef, cov,
+  // Creation completeness (P2-D)
+  diagflat, tri, tile, repeat,
+  // Concatenation completeness (P2-E)
+  dstack, columnStack, rowStack, vsplit, hsplit,
+  // Einsum (P2-H)
+  einsum,
+  // Random module (P2-D)
+  random,
+} from './p2.js';
 
 // Re-export Arena for memory management (P3-B)
 export { Arena, currentArena } from './arena.js';
@@ -81,8 +98,8 @@ export {
   // Array creation P2-D (raw bindings)
   diag, tril, triu,
   // Binary ufuncs
-  add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
-  divide, divideScalar, power, powerScalar,
+  addScalar, subtractScalar, multiplyScalar,
+  divideScalar, power, powerScalar,
   // Binary ufuncs with `out` parameter (P0-A)
   addInto, subtractInto, multiplyInto, divideInto,
   // Unary ufuncs

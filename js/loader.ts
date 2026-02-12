@@ -98,6 +98,23 @@ const trackArenaResult = <T>(value: T): T => {
   return value;
 };
 
+const isNumberArray = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((v) => typeof v === 'number' && Number.isFinite(v));
+
+const normalizeFancyIndex = (index: number, size: number): number => {
+  if (!Number.isInteger(index)) {
+    throw new Error(`fancy index must be an integer, got ${index}`);
+  }
+  const idx = index < 0 ? index + size : index;
+  if (idx < 0 || idx >= size) {
+    throw new Error(`index ${index} is out of bounds for axis with size ${size}`);
+  }
+  return idx;
+};
+
+const asNumberArray = (v: number[] | Float64Array): number[] =>
+  Array.isArray(v) ? v : Array.from(v);
+
 const wrapBindingFunction = (name: string): void => {
   const fn = binding[name];
   if (typeof fn !== 'function') return;
@@ -229,6 +246,188 @@ if (NdArrayProto) {
   patchGetter<number>('ndim', _ndimCache);
   patchGetter<number>('size', _sizeCache);
   patchGetter<number>('nbytes', _nbytesCache);
+}
+
+// ---------------------------------------------------------------------------
+// P2-F / P2-G: convenience fancy indexing + unified assignment
+//
+// Adds:
+//   - getItem(number[])                   -> fancy indexing on axis 0
+//   - getItem([rows, cols]) for 2-D       -> paired "choose" indexing
+//   - setItem(index, value)               -> scalar/array assignment wrapper
+// ---------------------------------------------------------------------------
+
+if (NdArrayProto) {
+  const proto = NdArrayProto as Record<string, unknown>;
+  const origGetItem = proto.getItem as ((index: unknown) => unknown) | undefined;
+
+  if (typeof origGetItem === 'function') {
+    proto.getItem = function patchedGetItem(this: Record<string, unknown>, index: unknown) {
+      // Existing behavior: string-based indexing handled by native binding.
+      if (typeof index === 'string') {
+        return origGetItem.call(this, index);
+      }
+
+      // 1-D fancy indexing along axis 0: a.getItem([0, 2, 4])
+      if (isNumberArray(index)) {
+        const result = (this.take as (indices: number[], axis: number) => unknown).call(
+          this,
+          index,
+          0,
+        );
+        return trackArenaResult(result);
+      }
+
+      // 2-D paired fancy indexing: m.getItem([[0,1], [2,0]])
+      if (
+        Array.isArray(index)
+        && index.length === 2
+        && isNumberArray(index[0])
+        && isNumberArray(index[1])
+      ) {
+        const rows = index[0];
+        const cols = index[1];
+        if (rows.length !== cols.length) {
+          throw new Error(
+            `paired fancy indices must have the same length, got ${rows.length} and ${cols.length}`,
+          );
+        }
+        const shape = this.shape as number[];
+        if (shape.length !== 2) {
+          throw new Error(`paired fancy indexing requires a 2-D array, got ${shape.length}-D`);
+        }
+
+        const gathered = new Array<number>(rows.length);
+        for (let i = 0; i < rows.length; i++) {
+          const r = normalizeFancyIndex(rows[i], shape[0]);
+          const c = normalizeFancyIndex(cols[i], shape[1]);
+          gathered[i] = (this.item as (indices: number[]) => number).call(this, [r, c]);
+        }
+
+        const arr = (binding.array as (
+          data: number[],
+          shape: number[],
+          dtype?: string | null,
+        ) => unknown)(gathered, [gathered.length], this.dtype as string);
+        return trackArenaResult(arr);
+      }
+
+      throw new Error('unsupported getItem index type');
+    };
+  }
+
+  if (typeof proto.setItem !== 'function') {
+    Object.defineProperty(proto, 'setItem', {
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: function setItem(
+        this: Record<string, unknown>,
+        index: unknown,
+        value: unknown,
+      ): void {
+        // String/basic indexing assignment wrappers.
+        if (typeof index === 'string') {
+          if (typeof value === 'number') {
+            (this.setSliceScalar as (indexStr: string, scalar: number) => void).call(this, index, value);
+            return;
+          }
+          if (isNdArrayInstance(value)) {
+            (this.setSliceArray as (indexStr: string, src: unknown) => void).call(this, index, value);
+            return;
+          }
+          if (isNumberArray(value)) {
+            const src = (binding.array as (
+              data: number[],
+              shape: number[],
+              dtype?: string | null,
+            ) => unknown)(value, [value.length], this.dtype as string);
+            (this.setSliceArray as (indexStr: string, src: unknown) => void).call(this, index, src);
+            return;
+          }
+          throw new Error('setItem(string, value): value must be number, NdArray, or number[]');
+        }
+
+        // 1-D fancy assignment: a.setItem([0,2,4], values)
+        if (isNumberArray(index)) {
+          const shape = this.shape as number[];
+          if (shape.length !== 1) {
+            throw new Error(`setItem(number[]) currently supports only 1-D arrays, got ${shape.length}-D`);
+          }
+          const dst = index.map((v) => normalizeFancyIndex(v, shape[0]));
+          const vals: number[] = [];
+          if (typeof value === 'number') {
+            for (let i = 0; i < dst.length; i++) vals.push(value);
+          } else if (isNumberArray(value)) {
+            if (value.length !== 1 && value.length !== dst.length) {
+              throw new Error(`value length ${value.length} does not match target length ${dst.length}`);
+            }
+            for (let i = 0; i < dst.length; i++) vals.push(value.length === 1 ? value[0] : value[i]);
+          } else if (isNdArrayInstance(value)) {
+            const src = asNumberArray((value as { toF64Array(): number[] | Float64Array }).toF64Array());
+            if (src.length !== 1 && src.length !== dst.length) {
+              throw new Error(`value size ${src.length} does not match target length ${dst.length}`);
+            }
+            for (let i = 0; i < dst.length; i++) vals.push(src.length === 1 ? src[0] : src[i]);
+          } else {
+            throw new Error('setItem(number[], value): value must be number, NdArray, or number[]');
+          }
+
+          for (let i = 0; i < dst.length; i++) {
+            (this.setItemScalar as (indices: number[], scalar: number) => void).call(this, [dst[i]], vals[i]);
+          }
+          return;
+        }
+
+        // 2-D paired fancy assignment: m.setItem([[rows], [cols]], values)
+        if (
+          Array.isArray(index)
+          && index.length === 2
+          && isNumberArray(index[0])
+          && isNumberArray(index[1])
+        ) {
+          const rows = index[0];
+          const cols = index[1];
+          if (rows.length !== cols.length) {
+            throw new Error(
+              `paired fancy indices must have the same length, got ${rows.length} and ${cols.length}`,
+            );
+          }
+          const shape = this.shape as number[];
+          if (shape.length !== 2) {
+            throw new Error(`paired fancy assignment requires a 2-D array, got ${shape.length}-D`);
+          }
+
+          const vals: number[] = [];
+          if (typeof value === 'number') {
+            for (let i = 0; i < rows.length; i++) vals.push(value);
+          } else if (isNumberArray(value)) {
+            if (value.length !== 1 && value.length !== rows.length) {
+              throw new Error(`value length ${value.length} does not match target length ${rows.length}`);
+            }
+            for (let i = 0; i < rows.length; i++) vals.push(value.length === 1 ? value[0] : value[i]);
+          } else if (isNdArrayInstance(value)) {
+            const src = asNumberArray((value as { toF64Array(): number[] | Float64Array }).toF64Array());
+            if (src.length !== 1 && src.length !== rows.length) {
+              throw new Error(`value size ${src.length} does not match target length ${rows.length}`);
+            }
+            for (let i = 0; i < rows.length; i++) vals.push(src.length === 1 ? src[0] : src[i]);
+          } else {
+            throw new Error('setItem([[rows],[cols]], value): value must be number, NdArray, or number[]');
+          }
+
+          for (let i = 0; i < rows.length; i++) {
+            const r = normalizeFancyIndex(rows[i], shape[0]);
+            const c = normalizeFancyIndex(cols[i], shape[1]);
+            (this.setItemScalar as (indices: number[], scalar: number) => void).call(this, [r, c], vals[i]);
+          }
+          return;
+        }
+
+        throw new Error('unsupported setItem index type');
+      },
+    });
+  }
 }
 
 /** Which binding tier is active: 'native' or 'wasm'. */

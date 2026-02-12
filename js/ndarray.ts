@@ -62,8 +62,8 @@ export interface INdArray {
 
   /** Read a single element by multi-dimensional index, returned as f64. */
   item(indices: number[]): number;
-  /** Return all elements as a flat Float64Array. */
-  toF64Array(): Float64Array;
+  /** Return all elements as a flat number array. */
+  toF64Array(): number[] | Float64Array;
   /** Flatten to 1-D copy. */
   flatten(): INdArray;
 
@@ -80,6 +80,10 @@ export interface INdArray {
   indexAxis(axis: number, index: number): INdArray;
   /** Multi-dimensional basic indexing from a string like "1:3, :, 0". */
   getItem(indexStr: string): INdArray;
+  /** 1-D fancy indexing along axis 0. */
+  getItem(indices: number[]): INdArray;
+  /** 2-D paired fancy indexing (rows, cols). */
+  getItem(indices: [number[], number[]]): INdArray;
   /** Multi-dimensional basic indexing from structured specs. */
   getItemSpecs(specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>): INdArray;
   /** Boolean mask indexing — select elements where mask is True. */
@@ -97,6 +101,17 @@ export interface INdArray {
   setSliceArray(indexStr: string, source: INdArray): void;
   /** Set elements selected by a boolean mask to a scalar value. */
   setBooleanMaskScalar(mask: INdArray, value: number): void;
+  /**
+   * Unified assignment helper for basic and fancy indexing.
+   * Supports:
+   * - `setItem('0:3', value)`
+   * - `setItem([0, 2, 4], value)` for 1-D
+   * - `setItem([[rows], [cols]], value)` for paired 2-D indexing
+   */
+  setItem(
+    index: string | number[] | [number[], number[]],
+    value: number | number[] | INdArray,
+  ): void;
 
   // -- Clipping --
 

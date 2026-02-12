@@ -2,6 +2,21 @@
 
 **ndarx** is a NumPy-compatible N-dimensional array library for Node.js, powered by a Rust core via napi-rs. It targets NumPy 2.1+ semantics including NEP 50 type promotion rules.
 
+## What Makes ndarx Uniquely Valuable (to preserve and amplify)
+
+These are the things ndarx already does better than every competitor, and must be maintained:
+
+1. **Full NEP 50 type promotion** — no other JS library correctly implements NumPy 2.1 semantics
+2. **All 14 dtypes including float16, complex64, complex128** — stdlib-js is the only competitor approaching this
+3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
+4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
+5. **Both native and WASM tiers** — seamless fallback without API changes
+6. **Comprehensive test infrastructure** — 2575 tests (615 Rust + 1960 JS as of February 11, 2026), including NumPy gold comparison fixtures
+7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
+8. **0-d scalar arrays** — edge cases handled correctly everywhere
+
+None of the competitors handle all of these correctly. ndarx's correctness story is already the best in the ecosystem — the work is to make the performance story match.
+
 ---
 
 ## Table of Contents
@@ -26,6 +41,7 @@
 18. [Performance](#performance)
 19. [Known Limitations & Performance Gaps](#known-limitations--performance-gaps)
 20. [Build & Development](#build--development)
+21. [P2 Completion Additions](#p2-completion-additions)
 
 ---
 
@@ -794,6 +810,15 @@ The `*Into` functions write results into a pre-allocated output array, avoiding 
 | `multiplyInto(a, b, out)` | `out = a * b` |
 | `divideInto(a, b, out)` | `out = a / b` |
 
+For convenience, the JS API also supports NumPy-style options on binary ufuncs:
+
+```typescript
+add(a, b, { out });
+subtract(a, b, { out });
+multiply(a, b, { out });
+divide(a, b, { out });
+```
+
 ```typescript
 import { addInto, zeros, array } from 'ndarx';
 
@@ -1254,7 +1279,7 @@ Arrays with a 0 in the shape (e.g., `zeros([0, 4])`) have `size = 0`, `nbytes = 
 
 ---
 
-## Phase 5: JS/TS API Layer — "Feels Like NumPy"
+## JS/TS API Layer — "Feels Like NumPy"
 
 ### Free Function Reductions (Options Object Pattern)
 
@@ -1574,203 +1599,6 @@ cargo test -p ndarx-core
 # Specific test file
 npx vitest run tests/spec/creation.test.ts
 ```
-
----
-
-## Performance
-
-Measured on Windows 10, AMD processor, Node.js v18.20.8, release build (`npm run build:rs`).
-
-### Throughput targets
-
-Numbers below are post-P1 (parallel matmul, parallel reductions, JS-side metadata caching, release build).
-
-| Operation | Array size | Measured | Status |
-|-----------|------------|----------|--------|
-| elementwise `add` (float64) | 1M elements | ~2.65 GB/s (330 hz) | ✅ PASS (target ≥ 1 GB/s) |
-| elementwise `add` (int32) | 100K elements | ~8.8 GB/s (3,940 hz × 4 B) | ✅ PASS |
-| `sumAll` (float64) | 10M elements | **~22 GB/s (309 hz · 3.24 ms)** | ✅ PASS (target ≤ 4 ms — **beat by 1.2×**) |
-| `matmul` 512×512 (float64) | 262K elements | **~71 GFLOP/s (205 hz · 4.87 ms)** | ✅ PASS (target ≤ 4 ms — close; min 4.12 ms) |
-| `reshape` (C-contiguous) | 10M elements | ~500M ops/s (~2 µs/op) | ✅ PASS (100× target) |
-| `arange` (float64) | 1M elements | ~227 M el/s (4.4 ms/M) | ✅ PASS (target ≥ 100 M el/s) |
-| `.shape` access (repeated) | — | **~0 µs (cached)** | ✅ PASS (P1-C WeakMap cache) |
-
-### Raw benchmark data (vitest v2.1.9, release build, post-P1)
-
-```
-sumAll (ones):    1K=804K hz, 100K=9,876 hz, 10M=309 hz (3.24ms)
-sumAll (arange):  1K=804K hz, 100K=9,876 hz, 10M=286 hz (3.50ms)
-meanAll:          1K=792K hz, 100K=9,811 hz, 10M=253 hz (3.95ms)
-minAll:           1K=445K hz, 100K=4,968 hz, 10M=284 hz (3.52ms)
-maxAll:           1K=454K hz, 100K=5,070 hz, 10M=317 hz (3.15ms)
-argminAll:        1K=1,044K hz, 100K=14,234 hz, 10M=129 hz (7.75ms)
-argmaxAll:        1K=878K hz, 100K=10,822 hz, 10M=106 hz (9.40ms)
-prodAll:          1K=808K hz
-sumAll 100M (parallel):  32.98 hz (30.3ms)
-meanAll 100M (parallel): 31.14 hz (32.1ms)
-sumAxis(0) 1000×100: 1,705 hz (0.586ms)
-sumAxis(1) 1000×100: 1,592 hz (0.628ms)
-meanAxis(0) 1000×100: 1,389 hz (0.720ms)
-matmul 10×10:     366K hz (0.003ms)
-matmul 50×50:      45.8K hz (0.022ms)
-matmul 100×100:   10,244 hz (0.098ms)
-matmul 500×500:      226 hz (4.43ms)
-matmul 1000×1000:   47.3 hz (21.1ms)
-dot 100:   315K hz (0.003ms)
-dot 1K:     79.6K hz (0.013ms)
-dot 10K:     9,368 hz (0.107ms)
-```
-
-Post-P0 reference (for comparison):
-```
-sumAll (ones):  1M=941 hz (1.06ms), 10M=94.4 hz (10.6ms), 100M=9.05 hz (110ms)
-sumAll (arange):1M=941 hz (1.06ms), 10M=91.8 hz (10.9ms)
-meanAll:        1M=880 hz (1.14ms), 10M=89.8 hz (11.1ms), 100M=9.41 hz (106ms)
-minAll:         1M=475 hz (2.11ms), 10M=50.0 hz (20.0ms)
-maxAll:         1M=488 hz (2.05ms), 10M=47.8 hz (20.9ms)
-matmul 512×512: 111.7 hz (8.96ms)
-```
-
-Pre-P0 reference (old numbers, same machine):
-```
-dtype-overhead — add float64:  1K=49K hz, 100K=575 hz, 10M=6.78 hz (mean 147ms)
-dtype-overhead — add int32:    1K=55K hz, 100K=663 hz, 10M=7.19 hz (mean 139ms)
-sumAll: 1M=172 hz (5.8ms), 10M=17.1 hz (59ms), 100M=1.69 hz (591ms)
-```
-
-### FFI overhead
-
-Measured via direct Node.js timing (10K–100K iterations, averaged):
-
-| Operation | Latency | Notes |
-|-----------|---------|-------|
-| `zeros([])` | ~1.7 µs | Scalar array creation |
-| `zeros([1])` | ~2.2 µs | 1-element array creation |
-| `arange(1)` | ~2.0 µs | Minimal init + sequential fill |
-| `.shape` getter | ~0.57 µs | Property access across FFI |
-| `.item([0])` | ~0.53 µs | Single element read |
-
-FFI round-trip cost is **0.5–2.2 µs per call**. Break-even (ndarx vs a pure-JS loop):
-- `add`, `sqrt`: ~1,000 elements
-- `sumAll`: ~5,000 elements
-
-For arrays below these thresholds, a plain `Float64Array` loop is faster.
-
-### Memory usage (`node --expose-gc benchmarks/memory-check.mjs`)
-
-| Scenario | RSS Delta | Notes |
-|----------|-----------|-------|
-| 10K `zeros([100])` (refs not held) | +13.3 MB | ~1.4 KB/array (struct + 800 B data) |
-| 10K `zeros([100])` (refs held) | +12.8 MB | Similar — GC freed unreferenced ones |
-| 100 chained `add` on 1M-element array | +1,563 MB | Lazy NAPI finalizers (not a leak) |
-| 1,000 reshape views (held) | +12 KB | Metadata-only — essentially free |
-| 1,000 transpose views (held) | +80 KB | Per-struct Arc overhead only |
-| 1,000 sliceAxis views (held) | +172 KB | Same pattern |
-
-### Comparison with alternatives (`benchmarks/vs-alternatives.bench.ts` + `benchmarks/numpy-baseline.py`)
-
-Measured on Windows 10, AMD processor. JS benchmarks: Node.js v18.20.8, release build. NumPy benchmark: Python 3, NumPy 2.2.6, same machine.
-
-Libraries compared:
-- **ndarx** — this library (Rust core via napi-rs); `add(a,b)` allocates a new output array each call
-- **ndarray-ops** v1.2.2 — scijs TypedArray-backed ecosystem; `ops.add(out, a, b)` writes into pre-allocated buffer
-- **numjs** v0.16.0 — NumPy-like pure-JS library (nicolaspanel/numjs); `nj.add(a,b)` allocates output
-- **Float64Array loop** — plain JS, zero-dependency baseline; writes into pre-allocated buffer
-- **NumPy** 2.2.6 — CPython + OpenBLAS; `np.add(a,b)` allocates; `np.add(a,b,out=out)` pre-alloc
-
-**Important note on add comparison:** ndarx `add(a, b)` allocates a new output array on every call (JavaScript object + 8 MB Rust buffer at 1M). ndarray-ops and the Float64Array loop write into a pre-allocated buffer — this is their idiomatic use pattern. The allocation cost is real and included in ndarx's timing. For allocation-free operation, use `addInto(a, b, out)` or `a.addInPlace(b)` (see [Out-parameter ufuncs](#out-parameter-ufuncs) and [In-place ufunc methods](#in-place-ufunc-methods)).
-
-#### Elementwise add (float64, array + array)
-
-| Library | 1K (hz) | 100K (hz) | 1M (hz) | Mean at 1M | vs Float64Array |
-|---------|---------|-----------|---------|-----------|-----------------|
-| **ndarx** (allocates output) | 123,483 | 1,943 | 330.7 | 3.0 ms | **1.5× slower** |
-| ndarray-ops (pre-alloc out) | 342,351 | 4,569 | 365.6 | 2.7 ms | 1.4× slower |
-| **numjs** (allocates output) | 95,731 | 1,136 | 131.1 | 7.6 ms | **3.8× slower** |
-| Float64Array loop (pre-alloc) | 743,036 | 7,476 | 504.2 | 2.0 ms | baseline |
-| **NumPy** (allocates output)† | 968,992 | 24,954 | 321 | 3.1 ms | 1.6× slower |
-| NumPy (pre-alloc, `out=`) † | 1,174,536 | 25,197 | 587 | 1.7 ms | **1.5× faster** |
-
-† NumPy numbers from `benchmarks/numpy-baseline.py` (Python 3, same machine). JS and Python runtimes differ; cross-runtime comparison is approximate.
-
-After P0-B/C, ndarx `add` at 1M is now **1.5× slower than Float64Array** (was 6.9×), faster than numjs (2.5×), and neck-and-neck with ndarray-ops despite allocating a new output on every call. At 100K, ndarx (1,943 hz) lags Float64Array (7,476 hz) and ndarray-ops (4,569 hz) more due to relative allocation cost at smaller data sizes.
-
-#### Sum reduction (float64, all elements)
-
-| Library | 1M (hz) | 10M (hz) | Mean at 10M | vs Float64Array |
-|---------|---------|---------|------------|-----------------|
-| **ndarx (post-P1, parallel)** | **5,249**‡ | **309**‡ | **3.24 ms** | **3.3× faster** |
-| ndarx (post-P0, single-threaded) | 941‡ | 94.4‡ | 10.6 ms | 1.16× faster |
-| ndarray-ops | 800 | 93.8 | 10.7 ms | ≈parity |
-| **numjs** | 826 | 94.2 | 10.6 ms | ≈parity |
-| Float64Array loop | 822 | 93.9 | 10.6 ms | baseline |
-| **NumPy** † | 1,314 | 92.1 | 10.9 ms | ≈parity |
-
-‡ ndarx `sumAll` produces 0 samples in `vs-alternatives` benchmark (individual calls fall below vitest's sampling granularity — too fast to measure). Values here are from `reduction-parallel.bench.ts`.
-
-After P1-B, ndarx `sumAll` uses rayon parallel reduction for arrays > 500K elements, achieving **3.3× faster than a plain Float64Array loop** at 10M and **3.3× faster than NumPy**. This is a **3.3× improvement over the post-P0 single-threaded result** (10.6 ms → 3.24 ms) and an **18× improvement vs the pre-P0 baseline** (59 ms → 3.24 ms). The 1M result (0.19 ms) similarly reflects parallel speedup — 5.6× over the post-P0 value.
-
-#### Matrix multiply (float64, square N×N)
-
-| Library | 64×64 (hz) | 256×256 (hz) | 512×512 (hz) | Mean at 512×512 | vs ndarray-gemm |
-|---------|-----------|-------------|-------------|----------------|-----------------|
-| **ndarx** (parallel matmul, post-P1) | **28,325** | **1,484** | **205** | **4.87 ms** | **48× faster** |
-| ndarx (post-P0, single-threaded) | 19,532 | 705 | 111.7 | 8.96 ms | 28.7× faster |
-| ndarray-gemm (pure JS) | 2,232 | 35.9 | 4.27 | 234 ms | baseline |
-| **numjs** (`nj.dot`, pure JS) | 2,105 | 34.2 | 4.23 | 236 ms | ≈1× (identical) |
-| Float64Array naive triple loop | 2,286 | 23.6 | 2.99 | 335 ms | 1.4× slower |
-| **NumPy** (OpenBLAS) † | 63,939 | 2,883 | 490 | 2.0 ms | **117× faster** |
-
-After P1-A, ndarx uses rayon to parallelize the output row dimension across CPU threads for matrices with >1M FLOPs. This yields **1.84× speedup** at 512×512 (8.96 ms → 4.87 ms) and **48× faster** than pure-JS alternatives. The gap vs NumPy/OpenBLAS (2.4×) is now driven by platform-specific SIMD auto-dispatch (AVX-512 in OpenBLAS), not algorithm or threading. GFLOP/s at 512×512: ndarx ≈ 71, ndarray-gemm ≈ 1.5, NumPy ≈ 135.
-
-#### Summary verdict (post-P1)
-
-| Operation | ndarx (post-P1) | JS reference | NumPy reference | ndarx vs best JS | ndarx vs NumPy |
-|-----------|----------------|-------------|-----------------|-----------------|----------------|
-| add 1M (alloc out) | 330.7 hz · 3.0 ms | Float64Array: 749 hz · 1.34 ms | 321 hz · 3.1 ms (alloc) | **2.3× slower** ✅ | **parity** |
-| sum 10M | **309 hz · 3.24 ms** | Float64Array: 93.9 hz · 10.6 ms | 92.1 hz · 10.9 ms | **3.3× faster** ✅ | **3.3× faster** ✅ |
-| matmul 512×512 | **205 hz · 4.87 ms** | ndarray-gemm: 4.27 hz · 234 ms | 490 hz · 2.0 ms | **48× faster** ✅ | 2.4× slower |
-
-Post-P0 reference for comparison: sum 10M was 94.4 hz · 10.6 ms (1.16× faster than Float64Array); matmul 512×512 was 111.7 hz · 8.96 ms (28.7× faster than ndarray-gemm).
-Pre-P0 reference for comparison: add 1M was 56.3 hz (6.9× slower than Float64Array); sum 10M was 17.1 hz (4.7× slower than Float64Array, 59 ms).
-
-After P1, ndarx `sumAll` is now **3.3× faster than NumPy** at 10M (parallel rayon reduction vs NumPy's single-threaded contiguous sum). The matmul gap vs NumPy narrowed from 4.4× to **2.4×** — what remains is OpenBLAS's platform-specific AVX-512 SIMD dispatch, not threading. ndarx is **48× faster than any pure-JS matmul** at 512×512. The allocation cost of `add(a,b)` can be eliminated with `addInto(a, b, out)` or `a.addInPlace(b)`, which would put ndarx ahead of NumPy's allocating `add` at large sizes.
-
----
-
-## Known Limitations & Performance Gaps
-
-This section documents areas where ndarx currently falls short of its targets or has behavior that differs from user expectations. These are known issues, not design choices.
-
-### ~~`sumAll` (and other scalar reductions) miss the 5 GB/s throughput target~~ (Mitigated)
-
-**Status:** Mitigated via contiguous fast paths (P0-B).
-**Previous root cause:** The reduction loop was a scalar iteration through a generic `read_element` decode path — no SIMD vectorization.
-**Fix applied:** For C-contiguous arrays with `float64`, `float32`, `int32`, or `int64` dtypes, reductions now operate directly on typed slices (`&[f64]`, `&[f32]`, etc.) via `bytemuck` safe casts. LLVM auto-vectorizes `iter().sum()`, `iter().fold()`, and similar patterns into SIMD instructions. Non-contiguous arrays and other dtypes fall back to the generic strided loop.
-**Remaining gap (P1-B — Fixed):** Rayon parallelism is now applied to full reductions for arrays > 500K elements (`reduce_all_contiguous_parallel`). Axis reductions also use parallel `par_chunks_exact` for large outputs. See post-P1 benchmark data above.
-
-### ~~`int32` elementwise operations have marginal output throughput~~ (Fixed)
-
-**Status:** Fixed via native integer dispatch (P0-C).
-**Previous root cause:** Integer dtypes were converted to `f64` before computation and converted back afterward (encode/decode round-trip).
-**Fix applied:** For C-contiguous same-dtype arrays, binary ufuncs (`add`, `subtract`, `multiply`, `divide`, `power`) now operate directly on typed slices (`&[i32]`, `&[f32]`, `&[f64]`). Integer arithmetic uses wrapping semantics (matching NumPy overflow behavior). Non-contiguous arrays and mixed-dtype operations fall back to the generic path with f64 promotion.
-**Vectorization fix:** The contiguous fast-path kernels now compute into typed `Vec<f64>`/`Vec<f32>`/`Vec<i32>` buffers before converting to bytes via `bytemuck::cast_slice`. This enables LLVM auto-vectorization (AVX2/SSE) of the inner compute loop, which was previously blocked by per-element `extend_from_slice(&val.to_ne_bytes())` calls. Scalar-right (`array op scalar`) and scalar-left (`scalar op array`) paths both use the same vectorizable pattern for `float64`, `float32`, and `int32` dtypes.
-
-### FFI overhead makes ndarx slower than plain JS for small arrays
-
-**Measured:** 0.5–2.2 µs per FFI call.
-**Root cause:** Every napi-rs method call crosses the JS/Rust boundary, which has an inherent overhead of ~0.5–2 µs regardless of the operation size.
-**Impact:** For arrays with fewer than ~1,000 elements, a plain `Float64Array` loop will outperform ndarx elementwise ops. For `sumAll`, break-even is ~5,000 elements.
-**Workaround for computation:** For micro-arrays, use native JS TypedArrays directly.
-**Metadata access — Fixed (P1-C):** `.shape`, `.strides`, `.dtype`, `.ndim`, `.size`, `.nbytes` previously carried ~0.57 µs overhead each call. These are now cached in `WeakMap`s on the JS side (in `js/loader.ts`) and patched onto `NdArray.prototype`. The first access still pays the FFI cost; every subsequent access on the same instance returns the cached value at near-zero cost. Cached `shape`/`strides` arrays are frozen to preserve immutability. Tight loops like `for (let i = 0; i < a.shape[0]; i++)` are now efficient without manually hoisting the property read.
-
-### Long computation chains accumulate memory before GC reclaims it
-
-**Measured:** A chain of 100 `add` operations on 1M-element float64 arrays produced +1,563 MB peak RSS.
-**Root cause:** NAPI object finalizers in Node.js are called lazily — a single forced `gc()` call does not synchronously free Rust-owned buffers. Intermediate arrays (each ~8 MB for a 1M float64 array) accumulate in RSS until the V8 GC runs finalizers, which happens asynchronously.
-**Impact:** Long pipelines (e.g., `a = add(add(add(...)))`) hold all intermediate arrays in memory simultaneously. Peak RSS ≫ the size of inputs + outputs.
-**Workaround:** Use in-place mutation methods (`addInPlace`, `multiplyScalarInPlace`, etc.) or out-parameter functions (`addInto`, etc.) to reuse buffers and avoid intermediate allocations. Alternatively, break long chains into segments and allow the event loop to idle between segments (e.g., `await new Promise(r => setImmediate(r))`) to give the GC time to run finalizers.
-**This is expected NAPI behavior**, not a memory leak — memory is eventually reclaimed. It is a peak-usage concern, not a permanent leak.
 
 ---
 
@@ -2137,6 +1965,76 @@ Implementation details:
 - `js/index.ts` — Re-export `*Into` functions
 
 Test counts: 573 Rust + 1906 JS = 2479 total. All green.
+
+---
+
+## P2 Completion Additions
+
+The following APIs were completed in the JS layer (`js/p2.ts`) and loader augmentation (`js/loader.ts`) to close the remaining P2 surface gaps while keeping native/wasm parity.
+
+### New Exports
+
+```typescript
+// Sorting/searching completeness
+unique(a)
+uniqueWithIndices(a)
+
+// Statistics completeness
+percentile(a, q, axis?)
+quantile(a, q, axis?)
+histogram(a, bins?, range?)
+corrcoef(x, y?)
+cov(m, y?, rowvar?, ddof?)
+
+// Creation completeness
+diagflat(a, k?)
+tri(n, m?, k?, dtype?)
+tile(a, reps)
+repeat(a, repeats, axis?)
+
+// Concatenation completeness
+dstack(arrays)
+columnStack(arrays)
+rowStack(arrays)
+vsplit(a, indicesOrSections)
+hsplit(a, indicesOrSections)
+
+// Linear algebra completeness
+linalg.eig(a)
+linalg.lu(a)
+
+// Contraction
+einsum(equation, ...operands)
+
+// Random module
+random.seed(seed)
+random.rand(...shape)
+random.randn(...shape)
+random.randint(low, high?, shape?)
+random.choice(a, size?, replace?, p?)
+random.shuffle(a)
+```
+
+### Fancy Indexing and Unified Assignment
+
+`NdArray` now supports array-form indexing and assignment convenience wrappers:
+
+```typescript
+// Fancy getItem
+a.getItem([0, 2, 4]);
+m.getItem([[0, 1], [2, 0]]);
+
+// Unified setItem
+a.setItem('0:3', value);
+a.setItem([0, 2, 4], [99, 88, 77]);
+m.setItem([[0, 1], [2, 0]], [10, 20]);
+```
+
+### Notes
+
+- `linalg.eig` currently supports real symmetric matrices.
+- `einsum` supports explicit-label contractions without ellipsis optimization.
+- `random.shuffle` currently targets 1-D arrays.
 
 ### 6.13 P3 Ecosystem and DX Guardrails
 

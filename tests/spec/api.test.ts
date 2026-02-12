@@ -1285,6 +1285,26 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(items(fromFloat64Array(new Float64Array([1, 2]), [2]))).toEqual([1, 2]);
     expect(items(fromInt32Array(new Int32Array([10, 20]), [2]))).toEqual([10, 20]);
   });
+
+  it('binary ufuncs support opts.out (NumPy-style out parameter)', () => {
+    const a = array([8, 6, 4], [3]);
+    const b = array([2, 3, 4], [3]);
+
+    const addOut = zeros([3]);
+    const subOut = zeros([3]);
+    const mulOut = zeros([3]);
+    const divOut = zeros([3]);
+
+    expect(add(a, b, { out: addOut })).toBe(addOut);
+    expect(subtract(a, b, { out: subOut })).toBe(subOut);
+    expect(multiply(a, b, { out: mulOut })).toBe(mulOut);
+    expect(divide(a, b, { out: divOut })).toBe(divOut);
+
+    expect(items(addOut)).toEqual([10, 9, 8]);
+    expect(items(subOut)).toEqual([6, 3, 0]);
+    expect(items(mulOut)).toEqual([16, 18, 16]);
+    expect(items(divOut)).toEqual([4, 2, 1]);
+  });
 });
 
 // =========================================================================
