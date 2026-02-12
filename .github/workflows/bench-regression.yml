@@ -22,6 +22,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -40,8 +42,17 @@ jobs:
       - name: Build native addon (release)
         run: npx napi build --platform --release
 
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Build Wasm binding
+        run: npm run build:wasm
+
       - name: Build TypeScript
         run: npm run build:ts
+
+      - name: Run full benchmark suite
+        run: npx vitest bench benchmarks/ --run
 
       - name: Ensure baseline exists
         run: |
@@ -56,9 +67,22 @@ jobs:
         if: always()
         run: node benchmarks/regression.mjs --save
 
+      - name: Generate Wasm slowdown report
+        if: always()
+        run: npm run bench:wasm:report
+
       - name: Upload benchmark baseline artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-baseline-${{ github.run_id }}
           path: benchmarks/baseline.json
+
+      - name: Upload Wasm slowdown report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-slowdown-report-${{ github.run_id }}
+          path: |
+            benchmarks/reports/wasm-slowdown.md
+            benchmarks/reports/wasm-slowdown.json

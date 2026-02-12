@@ -286,8 +286,7 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
             let ut_b = u.transpose() * &b_vec;
 
             // Apply pseudo-inverse of singular values
-            let mut s_inv_ut_b =
-                nalgebra::DVector::zeros(svd_result.singular_values.len());
+            let mut s_inv_ut_b = nalgebra::DVector::zeros(svd_result.singular_values.len());
             for (i, &s_val) in svd_result.singular_values.iter().enumerate() {
                 if s_val > eps {
                     s_inv_ut_b[i] = ut_b[i] / s_val;
@@ -349,9 +348,9 @@ pub fn matrix_rank(a: &NdArray, tol: Option<f64>) -> NdarxResult<usize> {
 pub fn pinv(a: &NdArray) -> NdarxResult<NdArray> {
     validate_2d(a, "pinv")?;
     let mat = to_nalgebra_dmatrix(a)?;
-    let result = mat.pseudo_inverse(1e-15).map_err(|e| {
-        NdarxError::ValueError(format!("pinv failed: {e}"))
-    })?;
+    let result = mat
+        .pseudo_inverse(1e-15)
+        .map_err(|e| NdarxError::ValueError(format!("pinv failed: {e}")))?;
     from_nalgebra_dmatrix(&result)
 }
 
@@ -385,7 +384,6 @@ pub fn eigvals_complex(a: &NdArray) -> NdarxResult<(NdArray, NdArray)> {
     let imag_arr = NdArray::from_f64_vec(&values_imag, &[values_imag.len()], DType::Float64)?;
     Ok((real_arr, imag_arr))
 }
-
 
 // ---------------------------------------------------------------------------
 // Helpers: conversion between NdArray and nalgebra types
@@ -475,9 +473,8 @@ mod tests {
 
     #[test]
     fn test_svd() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[2, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0], &[2, 3], DType::Float64)
+            .unwrap();
         let (u, s, vh) = svd(&a).unwrap();
         assert_eq!(u.shape(), &[2, 2]);
         assert_eq!(s.shape(), &[2]);
@@ -527,9 +524,12 @@ mod tests {
 
     #[test]
     fn test_matrix_rank() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], &[3, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            &[3, 3],
+            DType::Float64,
+        )
+        .unwrap();
         assert_eq!(matrix_rank(&a, None).unwrap(), 2);
     }
 

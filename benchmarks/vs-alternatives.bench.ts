@@ -22,7 +22,7 @@ const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
 const nj = require('numjs');
 
-import { add, sumAll, matmul, arange, zeros } from '../js/index.js';
+import { add, matmul, arange, zeros } from '../js/index.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +114,7 @@ const njS = sumSizes.map((n) => nj.arange(n));
 describe('sum — ndarx', () => {
   for (let i = 0; i < sumSizes.length; i++) {
     bench(sumLabels[i], () => {
-      sumAll(ndarxS[i]);
+      ndarxS[i].sumAll();
     });
   }
 });

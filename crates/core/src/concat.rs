@@ -23,10 +23,7 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         ));
     }
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
 
     // Validate shapes match on all non-concat axes
@@ -212,17 +209,10 @@ pub fn hstack(arrays: &[&NdArray]) -> NdarxResult<NdArray> {
 ///
 /// `indices_or_sections`: if a single number, split into that many equal parts.
 /// If a list of indices, split at those positions.
-pub fn split(
-    a: &NdArray,
-    indices: &[usize],
-    axis: usize,
-) -> NdarxResult<Vec<NdArray>> {
+pub fn split(a: &NdArray, indices: &[usize], axis: usize) -> NdarxResult<Vec<NdArray>> {
     let ndim = a.ndim();
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
 
     let axis_len = a.shape()[axis];
@@ -249,10 +239,7 @@ pub fn split_equal(a: &NdArray, sections: usize, axis: usize) -> NdarxResult<Vec
     }
     let ndim = a.ndim();
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
     let axis_len = a.shape()[axis];
     if !axis_len.is_multiple_of(sections) {
@@ -316,9 +303,8 @@ mod tests {
 
     #[test]
     fn test_concatenate_2d_axis0() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
         let b = NdArray::from_f64_vec(&[7.0, 8.0, 9.0], &[1, 3], DType::Float64).unwrap();
         let result = concatenate(&[&a, &b], 0).unwrap();
         assert_eq!(result.shape(), &[3, 3]);
@@ -353,8 +339,8 @@ mod tests {
 
     #[test]
     fn test_split() {
-        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[6], DType::Float64)
-            .unwrap();
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[6], DType::Float64).unwrap();
         let parts = split(&a, &[2, 4], 0).unwrap();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[0].shape(), &[2]);
@@ -364,8 +350,8 @@ mod tests {
 
     #[test]
     fn test_split_equal() {
-        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[6], DType::Float64)
-            .unwrap();
+        let a =
+            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[6], DType::Float64).unwrap();
         let parts = split_equal(&a, 3, 0).unwrap();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[0].shape(), &[2]);

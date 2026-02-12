@@ -52,6 +52,47 @@ fn try_as_i64(buf: &[u8], offset: usize, count: usize) -> Option<&[i64]> {
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
+#[inline]
+fn try_full_as_f64(buf: &[u8]) -> Option<&[f64]> {
+    bytemuck::try_cast_slice(buf).ok()
+}
+
+#[inline]
+fn try_offset_in_elements(offset: usize, itemsize: usize) -> Option<isize> {
+    if itemsize == 0 || !offset.is_multiple_of(itemsize) {
+        return None;
+    }
+    isize::try_from(offset / itemsize).ok()
+}
+
+#[inline]
+fn try_strides_in_elements(strides_bytes: &[isize], itemsize: usize) -> Option<Vec<isize>> {
+    let itemsize_isize = isize::try_from(itemsize).ok()?;
+    if itemsize_isize == 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(strides_bytes.len());
+    for &stride in strides_bytes {
+        if stride % itemsize_isize != 0 {
+            return None;
+        }
+        out.push(stride / itemsize_isize);
+    }
+    Some(out)
+}
+
+#[inline]
+fn checked_stride_offset(base: isize, step: usize, stride: isize) -> Option<isize> {
+    let step = isize::try_from(step).ok()?;
+    let delta = step.checked_mul(stride)?;
+    base.checked_add(delta)
+}
+
+#[inline]
+fn checked_stride_index(base: isize, step: usize, stride: isize) -> Option<usize> {
+    usize::try_from(checked_stride_offset(base, step, stride)?).ok()
+}
+
 /// Contiguous fast-path reduction for all elements.
 /// Returns `Some(result)` if the fast path was taken, `None` to fall back.
 fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
@@ -514,6 +555,208 @@ fn reduce_axis0_2d_f64(
     Some(Ok(acc))
 }
 
+#[inline]
+fn reduce_line_strided_f64(
+    op: ReduceOp,
+    slice: &[f64],
+    base: isize,
+    stride: isize,
+    len: usize,
+) -> Option<f64> {
+    if len == 0 {
+        return None;
+    }
+
+    let first_idx = checked_stride_index(base, 0, stride)?;
+    let first = *slice.get(first_idx)?;
+
+    match op {
+        ReduceOp::Sum => {
+            let mut acc = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                acc += *slice.get(idx)?;
+            }
+            Some(acc)
+        }
+        ReduceOp::Prod => {
+            let mut acc = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                acc *= *slice.get(idx)?;
+            }
+            Some(acc)
+        }
+        ReduceOp::Mean => {
+            let mut acc = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                acc += *slice.get(idx)?;
+            }
+            Some(acc / len as f64)
+        }
+        ReduceOp::Min => {
+            let mut best = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if v < best || v.is_nan() {
+                    best = v;
+                }
+            }
+            Some(best)
+        }
+        ReduceOp::Max => {
+            let mut best = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if v > best || v.is_nan() {
+                    best = v;
+                }
+            }
+            Some(best)
+        }
+        ReduceOp::ArgMin => {
+            let mut best = first;
+            let mut best_idx = 0usize;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if v < best || (v.is_nan() && !best.is_nan()) {
+                    best = v;
+                    best_idx = i;
+                }
+            }
+            Some(best_idx as f64)
+        }
+        ReduceOp::ArgMax => {
+            let mut best = first;
+            let mut best_idx = 0usize;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if v > best || (v.is_nan() && !best.is_nan()) {
+                    best = v;
+                    best_idx = i;
+                }
+            }
+            Some(best_idx as f64)
+        }
+        ReduceOp::NanSum => {
+            let mut acc = if first.is_nan() { 0.0 } else { first };
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if !v.is_nan() {
+                    acc += v;
+                }
+            }
+            Some(acc + 0.0)
+        }
+        ReduceOp::NanMean => {
+            let mut acc = 0.0f64;
+            let mut count = 0usize;
+            if !first.is_nan() {
+                acc += first;
+                count += 1;
+            }
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if !v.is_nan() {
+                    acc += v;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                Some(f64::NAN)
+            } else {
+                Some(acc / count as f64)
+            }
+        }
+        ReduceOp::NanMin => {
+            let mut best = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if best.is_nan() || (!v.is_nan() && v < best) {
+                    best = v;
+                }
+            }
+            Some(best)
+        }
+        ReduceOp::NanMax => {
+            let mut best = first;
+            for i in 1..len {
+                let idx = checked_stride_index(base, i, stride)?;
+                let v = *slice.get(idx)?;
+                if best.is_nan() || (!v.is_nan() && v > best) {
+                    best = v;
+                }
+            }
+            Some(best)
+        }
+    }
+}
+
+/// Fast path for 2-D Float64 axis reductions on non-C-contiguous arrays.
+///
+/// Handles common high-impact layouts:
+/// - transposed views (F-contiguous)
+/// - strided row/column slices
+fn reduce_axis2d_strided_f64(
+    op: ReduceOp,
+    a: &NdArray,
+    axis: usize,
+) -> Option<NdarxResult<Vec<f64>>> {
+    if a.ndim() != 2 || a.dtype() != DType::Float64 || a.is_c_contiguous() {
+        return None;
+    }
+    if axis > 1 {
+        return None;
+    }
+
+    let shape = a.shape();
+    let rows = shape[0];
+    let cols = shape[1];
+    let (line_len, out_len) = if axis == 0 {
+        (rows, cols)
+    } else {
+        (cols, rows)
+    };
+    if line_len == 0 {
+        return None;
+    }
+
+    let itemsize = DType::Float64.itemsize();
+    let base = try_offset_in_elements(a.offset(), itemsize)?;
+    let strides = try_strides_in_elements(a.strides_bytes(), itemsize)?;
+    if strides.len() != 2 {
+        return None;
+    }
+    let row_stride = strides[0];
+    let col_stride = strides[1];
+    let slice = try_full_as_f64(a.buffer())?;
+
+    let mut values = Vec::with_capacity(out_len);
+    if axis == 0 {
+        for c in 0..cols {
+            let line_base = checked_stride_offset(base, c, col_stride)?;
+            let v = reduce_line_strided_f64(op, slice, line_base, row_stride, rows)?;
+            values.push(v);
+        }
+    } else {
+        for r in 0..rows {
+            let line_base = checked_stride_offset(base, r, row_stride)?;
+            let v = reduce_line_strided_f64(op, slice, line_base, col_stride, cols)?;
+            values.push(v);
+        }
+    }
+
+    Some(Ok(values))
+}
+
 /// Supported reduction operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReduceOp {
@@ -545,10 +788,12 @@ pub struct ReduceOptions {
 // Element decode helper (reused from ufunc pattern)
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::expect_used)]
 fn expect_byte(bytes: &[u8], message: &'static str) -> u8 {
     *bytes.first().expect(message)
 }
 
+#[allow(clippy::expect_used)]
 fn expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
     bytes
         .get(..N)
@@ -662,6 +907,7 @@ fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
 }
 
 #[inline]
+#[allow(clippy::expect_used)]
 fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
     let itemsize = dtype.itemsize();
     let end = byte_offset
@@ -1017,6 +1263,30 @@ fn reduce_axis(
         );
     }
 
+    // --- Non-contiguous 2-D Float64 axis fast path (P1-C) ---
+    if let Some(result) = reduce_axis2d_strided_f64(op, a, axis) {
+        let values = result?;
+        let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+        for &v in &values {
+            encode_element(v, result_dtype, &mut out_buffer);
+        }
+        let strides = NdArray::c_strides(&out_shape, itemsize);
+        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
+        return NdArray::from_raw_parts(
+            Arc::new(out_buffer),
+            out_shape,
+            strides,
+            0,
+            result_dtype,
+            ArrayFlags {
+                c_contiguous: c,
+                f_contiguous: f,
+                writeable: true,
+                owns_data: true,
+            },
+        );
+    }
+
     let mut out_buffer = Vec::with_capacity(out_size * itemsize);
 
     let buf = a.buffer();
@@ -1333,9 +1603,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(
-        expected = "reduce decode invariant violated: element byte range out of bounds"
-    )]
+    #[should_panic(expected = "reduce decode invariant violated: element byte range out of bounds")]
     fn test_read_element_invariant_panics_with_explicit_range_message() {
         let _ = read_element(&[], 0, DType::Float64);
     }
@@ -1575,6 +1843,70 @@ mod tests {
         assert_eq!(r.shape(), &[2]);
         assert_eq!(r.item(&[0]).unwrap(), 6.0);
         assert_eq!(r.item(&[1]).unwrap(), 15.0);
+    }
+
+    #[test]
+    fn test_sum_axis0_strided_slice_2d() {
+        // base shape (4,3), slice rows [::2] -> [[1,2,3],[4,5,6]]
+        let base = NdArray::from_f64_vec(
+            &[
+                1.0, 2.0, 3.0, 10.0, 20.0, 30.0, 4.0, 5.0, 6.0, 40.0, 50.0, 60.0,
+            ],
+            &[4, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let s = base.slice_axis(0, None, None, 2).unwrap(); // shape [2,3], non-contiguous
+        let r = reduce_axis(ReduceOp::Sum, &s, 0, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 5.0);
+        assert_eq!(r.item(&[1]).unwrap(), 7.0);
+        assert_eq!(r.item(&[2]).unwrap(), 9.0);
+    }
+
+    #[test]
+    fn test_mean_axis1_transposed() {
+        // a = [[1,2,3],[4,5,6]], t = a.T = [[1,4],[2,5],[3,6]]
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let t = a.transpose();
+        let r = reduce_axis(ReduceOp::Mean, &t, 1, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 2.5);
+        assert_eq!(r.item(&[1]).unwrap(), 3.5);
+        assert_eq!(r.item(&[2]).unwrap(), 4.5);
+    }
+
+    #[test]
+    fn test_nanmean_axis1_transposed() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, f64::NAN],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let t = a.transpose();
+        let r = reduce_axis(ReduceOp::NanMean, &t, 1, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert!((r.item(&[0]).unwrap() - 2.5).abs() < 1e-12);
+        assert_eq!(r.item(&[1]).unwrap(), 5.0);
+        assert_eq!(r.item(&[2]).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn test_argmin_axis1_transposed_with_nan() {
+        let a = NdArray::from_f64_vec(
+            &[1.0, f64::NAN, 3.0, 4.0, 5.0, f64::NAN],
+            &[2, 3],
+            DType::Float64,
+        )
+        .unwrap();
+        let t = a.transpose();
+        let r = reduce_axis(ReduceOp::ArgMin, &t, 1, None).unwrap();
+        assert_eq!(r.shape(), &[3]);
+        assert_eq!(r.item(&[0]).unwrap(), 0.0);
+        assert_eq!(r.item(&[1]).unwrap(), 0.0);
+        assert_eq!(r.item(&[2]).unwrap(), 1.0);
     }
 
     // -- keepdims with single axis --

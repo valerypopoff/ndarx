@@ -48,7 +48,9 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
     }
 
     let n = a.shape()[0];
-    let sorted_vals: Vec<f64> = (0..n).map(|i| a.item(&[i])).collect::<NdarxResult<Vec<_>>>()?;
+    let sorted_vals: Vec<f64> = (0..n)
+        .map(|i| a.item(&[i]))
+        .collect::<NdarxResult<Vec<_>>>()?;
 
     let v_size = v.size();
     let mut result = Vec::with_capacity(v_size);
@@ -63,20 +65,12 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
                 // NaN sorts to end: all non-NaN values come before NaN,
                 // and NaN <= NaN is treated as true.
                 // Predicate must be monotonic: true, ..., true, false, ..., false.
-                sorted_vals.partition_point(|&x| {
-                    x <= val || val.is_nan()
-                })
+                sorted_vals.partition_point(|&x| x <= val || val.is_nan())
             }
             _ => {
                 // "left" — find leftmost position.
                 // NaN sorts to end: non-NaN < NaN is true, NaN < NaN is false.
-                sorted_vals.partition_point(|&x| {
-                    if val.is_nan() {
-                        !x.is_nan()
-                    } else {
-                        x < val
-                    }
-                })
+                sorted_vals.partition_point(|&x| if val.is_nan() { !x.is_nan() } else { x < val })
             }
         };
         result.push(idx as f64);
@@ -244,9 +238,8 @@ mod tests {
 
     #[test]
     fn test_sort_axis() {
-        let a =
-            NdArray::from_f64_vec(&[3.0, 1.0, 2.0, 6.0, 4.0, 5.0], &[2, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(&[3.0, 1.0, 2.0, 6.0, 4.0, 5.0], &[2, 3], DType::Float64)
+            .unwrap();
         let s = sort(&a, Some(1)).unwrap();
         assert_eq!(s.shape(), &[2, 3]);
         assert!((s.item(&[0, 0]).unwrap() - 1.0).abs() < 1e-10);

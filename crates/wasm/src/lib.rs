@@ -584,9 +584,14 @@ impl NdArray {
         keepdims: Option<bool>,
     ) -> Result<NdArray, JsError> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        stats::var_axis(&self.inner, axis, ddof.unwrap_or(0) as usize, keepdims.unwrap_or(false))
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+        stats::var_axis(
+            &self.inner,
+            axis,
+            ddof.unwrap_or(0) as usize,
+            keepdims.unwrap_or(false),
+        )
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "stdAll")]
@@ -602,15 +607,23 @@ impl NdArray {
         keepdims: Option<bool>,
     ) -> Result<NdArray, JsError> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        stats::std_axis(&self.inner, axis, ddof.unwrap_or(0) as usize, keepdims.unwrap_or(false))
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+        stats::std_axis(
+            &self.inner,
+            axis,
+            ddof.unwrap_or(0) as usize,
+            keepdims.unwrap_or(false),
+        )
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
     }
 
     #[wasm_bindgen]
     pub fn cumsum(&self, axis: Option<f64>) -> Result<NdArray, JsError> {
         let ax = match axis {
-            Some(a) => Some(normalize_axis(parse_js_integer(a, "axis")?, self.inner.ndim())?),
+            Some(a) => Some(normalize_axis(
+                parse_js_integer(a, "axis")?,
+                self.inner.ndim(),
+            )?),
             None => None,
         };
         stats::cumsum(&self.inner, ax)
@@ -621,7 +634,10 @@ impl NdArray {
     #[wasm_bindgen]
     pub fn cumprod(&self, axis: Option<f64>) -> Result<NdArray, JsError> {
         let ax = match axis {
-            Some(a) => Some(normalize_axis(parse_js_integer(a, "axis")?, self.inner.ndim())?),
+            Some(a) => Some(normalize_axis(
+                parse_js_integer(a, "axis")?,
+                self.inner.ndim(),
+            )?),
             None => None,
         };
         stats::cumprod(&self.inner, ax)
@@ -1027,7 +1043,11 @@ pub fn argsort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray, JsError>
 }
 
 #[wasm_bindgen(js_name = "searchsorted")]
-pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Result<NdArray, JsError> {
+pub fn searchsorted_array(
+    a: &NdArray,
+    v: &NdArray,
+    side: Option<String>,
+) -> Result<NdArray, JsError> {
     let side_str = side.as_deref().unwrap_or("left");
     sort::searchsorted(&a.inner, &v.inner, side_str)
         .map(|arr| NdArray { inner: arr })
@@ -1093,7 +1113,11 @@ pub fn hstack_arrays(arrays: Vec<NdArray>) -> Result<NdArray, JsError> {
 }
 
 #[wasm_bindgen(js_name = "split")]
-pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<Vec<NdArray>, JsError> {
+pub fn split_array(
+    a: &NdArray,
+    indices: Vec<u32>,
+    axis: Option<f64>,
+) -> Result<Vec<NdArray>, JsError> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
@@ -1103,7 +1127,11 @@ pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<
 }
 
 #[wasm_bindgen(js_name = "splitEqual")]
-pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Result<Vec<NdArray>, JsError> {
+pub fn split_equal_array(
+    a: &NdArray,
+    sections: u32,
+    axis: Option<f64>,
+) -> Result<Vec<NdArray>, JsError> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     concat::split_equal(&a.inner, sections as usize, axis)
@@ -1116,7 +1144,12 @@ pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Resul
 // ---------------------------------------------------------------------------
 
 #[wasm_bindgen(js_name = "eye")]
-pub fn eye_array(n: u32, m: Option<u32>, k: Option<i32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn eye_array(
+    n: u32,
+    m: Option<u32>,
+    k: Option<i32>,
+    dtype: Option<String>,
+) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
     let m_usize = m.map(|v| v as usize);
     let k_val = k.unwrap_or(0) as isize;

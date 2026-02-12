@@ -11,7 +11,7 @@ These are the things ndarx already does better than every competitor, and must b
 3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
 4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
 5. **Both native and WASM tiers** — seamless fallback without API changes
-6. **Comprehensive test infrastructure** — 2575 tests (615 Rust + 1960 JS as of February 11, 2026), including NumPy gold comparison fixtures
+6. **Comprehensive test infrastructure** — 2621 tests (629 Rust + 1992 JS as of February 13, 2026), including NumPy gold comparison fixtures
 7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
 8. **0-d scalar arrays** — edge cases handled correctly everywhere
 
@@ -1997,7 +1997,77 @@ Implementation details:
 - `js/ndarray.ts` — INdArray interface extended with 8 in-place method declarations
 - `js/index.ts` — Re-export `*Into` functions
 
-Test counts: 573 Rust + 1906 JS = 2479 total. All green.
+Test counts: 629 Rust + 1992 JS = 2621 total. All green.
+
+### 6.15 Phase C: Performance and Memory Leadership
+
+Phase C closes the performance/memory execution items tracked in `improvements.md` with concrete CI/benchmark automation and strided fast paths.
+
+**C1: Benchmark reliability (`creation-views.bench.ts`)**
+
+- The previous OOM-prone benchmark profile was stabilized by bounding run-time per benchmark case and reducing pathological large-allocation cases in this suite to 256K elements.
+- Full benchmark sweep now completes successfully in local validation:
+  - `npx vitest bench benchmarks/creation-views.bench.ts --run`
+  - `npx vitest bench benchmarks/ --run`
+- Weekly benchmark CI now runs the full suite as part of `.github/workflows/bench-regression.yml`.
+
+**C2: Dedicated Wasm slowdown report**
+
+- Added:
+  - `benchmarks/wasm-report-worker.mjs`
+  - `benchmarks/wasm-report.mjs`
+  - npm script: `npm run bench:wasm:report`
+- Report artifacts:
+  - `benchmarks/reports/wasm-slowdown.md`
+  - `benchmarks/reports/wasm-slowdown.json`
+- The report includes per-op/per-size native vs Wasm slowdown ratios (mean-time and ops/sec ratio) for:
+  - `add_100K`, `add_1M`, `sum_all_1M`, `sum_all_10M`, `matmul_128x128`, `matmul_256x256`, `index_take_1K_from_100K`
+
+**C3: CI regression guard for core KPIs**
+
+- Extended `benchmarks/regression.mjs` with indexing KPI: `index_take_1K_100K`.
+- Added CI perf guard job:
+  - `.github/workflows/ci.yml` -> `perf-guard`
+  - Runs `node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline`
+  - `--strict-baseline` makes metadata mismatch fail fast instead of silently skipping regression checks.
+- Added CI baseline file:
+  - `benchmarks/baseline.ci.native.linux-x64-node20.json`
+
+**C4: Non-contiguous / strided fast paths**
+
+- `crates/core/src/ufunc.rs`
+  - Added same-shape 2-D strided binary fast path for `float64`, `float32`, `int32`.
+  - Added 2-D strided unary fast path for `float64`.
+  - Targets transposed and regularly strided views (for example, stepped row slices).
+- `crates/core/src/reduce.rs`
+  - Added 2-D `float64` strided axis-reduction fast path for non-C-contiguous layouts.
+- Added Rust tests validating transposed/sliced correctness for the new strided paths.
+
+**C5: Allocation-control guidance and APIs**
+
+- Allocation-control APIs are first-class and recommended for hot loops:
+  - `addInto/subtractInto/multiplyInto/divideInto` (`out`-style writes)
+  - In-place methods (`addInPlace`, `multiplyInPlace`, etc.)
+  - `Arena` scoped lifecycle management for temporary arrays
+- Practical usage patterns are now tied to benchmark and CI workflows to keep memory/perf behavior observable over time.
+
+**C6: Audit fixes (February 13, 2026)**
+
+- `.gitignore`: added entries for generated benchmark artifacts (`benchmarks/baseline.json`, `benchmarks/reports/`). The CI baseline file (`benchmarks/baseline.ci.*.json`) is intentionally tracked.
+- `performance.md`: updated stale NumPy Feature Gaps table — seven items resolved in Phase B were still listed as unsupported. Added regression guard and Wasm report commands to the "How to Run Benchmarks" section.
+- `.github/workflows/bench-regression.yml`: added missing `wasm-pack` installation step and `wasm32-unknown-unknown` Rust target. Without these, the `Build Wasm binding` step would fail in CI because `wasm-pack` was never installed on the runner.
+- `documentation.md`: updated test counts to reflect Phase C Rust test additions (629 Rust + 1992 JS = 2621 total).
+
+**Phase C validation run (February 12, 2026)**
+
+- `cargo test -p ndarx-core`
+- `npm run test:ci`
+- `npx vitest bench benchmarks/creation-views.bench.ts --run`
+- `npx vitest bench benchmarks/ --run`
+- `node benchmarks/regression.mjs --threshold 10`
+- `node benchmarks/wasm-report.mjs`
+
+Test counts: 629 Rust + 1992 JS = 2621 total. All green.
 
 ---
 
@@ -2140,10 +2210,58 @@ Six `WeakMap<object, T>` caches are set up at binding load time for `shape`, `st
 
 Performance gain: **~0.57 µs → ~0 µs** on repeated property access. Tight loops reading `a.shape[0]` no longer accumulate FFI overhead.
 
-**Modified files:**
+**Modified files (P1-A/B/C):**
 - `crates/core/src/blas.rs` — `dgemm_auto()`, parallel batch loop
 - `crates/core/src/reduce.rs` — `reduce_all_contiguous_parallel()`, `reduce_axis_contiguous()`, `reduce_axis0_2d_f64()`
 - `js/loader.ts` — WeakMap metadata cache patched onto `NdArray.prototype`
 
-Test counts: 573 Rust + 1906 JS = 2479 total. All green.
+### 6.15 Phase C: Performance and Memory Leadership
+
+Phase C expanded fast paths from contiguous-only to high-impact non-contiguous/strided scenarios, stabilized benchmark reliability, and added CI regression guards.
+
+**Strided 2-D binary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
+
+`try_binary_strided_2d()` handles same-shape 2-D arrays that are not C-contiguous (transposed views, stepped slices). Converts byte strides to element strides, iterates row-by-row with checked arithmetic, and writes a C-contiguous result. Covers `float64`, `float32`, and `int32` dtypes. Falls through to the generic strided loop for other dtypes, broadcast cases, or >2-D arrays. The guard `a.dtype() != result_dtype` ensures division on integer inputs (which promotes to `float64`) correctly skips this path.
+
+**Strided 2-D unary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
+
+`try_unary_strided_2d()` handles non-contiguous 2-D `float64` arrays for all unary ops (`Negative`, `Abs`, `Sqrt`, `Exp`, `Log`). Same stride-conversion pattern as the binary fast path.
+
+**Strided 2-D axis reduction fast path ([reduce.rs](crates/core/src/reduce.rs))**
+
+`reduce_axis2d_strided_f64()` handles non-C-contiguous 2-D `float64` axis reductions. Delegates per-line work to `reduce_line_strided_f64()`, which supports all 11 `ReduceOp` variants including NaN-aware ops (`NanSum`, `NanMean`, `NanMin`, `NanMax`) and arg-ops (`ArgMin`, `ArgMax`). Activated for transposed/sliced views where the contiguous fast path cannot apply.
+
+**Benchmark stabilization ([creation-views.bench.ts](benchmarks/creation-views.bench.ts))**
+
+Replaced unbounded vitest adaptive bench runs with a `safeBench` wrapper that caps `time` to 80ms and `warmupTime` to 0. Large-allocation cases (256K+) use fixed `iterations` and `warmupIterations` to prevent OOM under long adaptive runs. The full bench suite (`npx vitest bench benchmarks/ --run`) now completes reliably.
+
+**Wasm slowdown report ([wasm-report.mjs](benchmarks/wasm-report.mjs), [wasm-report-worker.mjs](benchmarks/wasm-report-worker.mjs))**
+
+New `npm run bench:wasm:report` command. Spawns separate native and wasm worker processes, collects ops/s and mean timing for a fixed set of operations (add, sum, matmul, indexing at various sizes), computes slowdown ratios, and writes both markdown (`benchmarks/reports/wasm-slowdown.md`) and JSON (`benchmarks/reports/wasm-slowdown.json`) reports. The CI weekly benchmark workflow uploads these as artifacts.
+
+**CI perf-guard job ([ci.yml](.github/workflows/ci.yml))**
+
+Added `perf-guard` job to the main CI workflow. Builds a release native addon, runs `node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline`. The CI baseline file contains conservative reference numbers so the guard catches large regressions without false positives from environment variance.
+
+**CI benchmark regression workflow ([bench-regression.yml](.github/workflows/bench-regression.yml))**
+
+Weekly scheduled workflow that runs the full vitest bench suite, the regression check, and the Wasm slowdown report. Uploads baseline and Wasm report as artifacts.
+
+**Regression KPI expansion ([regression.mjs](benchmarks/regression.mjs))**
+
+Added `index_take_1K_100K` benchmark to the tracked KPI set, covering fancy indexing performance.
+
+**Modified files (Phase C):**
+- `crates/core/src/ufunc.rs` — `try_binary_strided_2d()`, `try_unary_strided_2d()`
+- `crates/core/src/reduce.rs` — `reduce_line_strided_f64()`, `reduce_axis2d_strided_f64()`
+- `benchmarks/creation-views.bench.ts` — `safeBench` wrapper, bounded large-alloc cases
+- `benchmarks/regression.mjs` — `index_take_1K_100K` KPI
+- `benchmarks/wasm-report.mjs` — orchestrator (new)
+- `benchmarks/wasm-report-worker.mjs` — tier worker (new)
+- `benchmarks/baseline.ci.native.linux-x64-node20.json` — CI baseline (new)
+- `.github/workflows/ci.yml` — `perf-guard` job
+- `.github/workflows/bench-regression.yml` — weekly benchmark + Wasm report workflow
+- `package.json` — `bench:wasm:report` script
+
+Test counts: 629 Rust + 1992 JS = 2621 total. All green.
 

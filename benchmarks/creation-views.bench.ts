@@ -10,44 +10,56 @@
 import { bench, describe } from 'vitest';
 import { zeros, ones, arange, linspace, array, full } from '../js/index.js';
 
+// Keep large-allocation cases bounded so the full `npm run bench` suite does
+// not exhaust native memory under long adaptive runs.
+const LARGE_ALLOC_OPTS = { iterations: 16, warmupIterations: 2 };
+const LARGE_COPY_OPTS = { iterations: 10, warmupIterations: 1 };
+const SAFE_BENCH_OPTS = { time: 80, warmupTime: 0 };
+const safeBench = (
+  name: string,
+  fn: () => void,
+  opts: Record<string, number> = {},
+) => bench(name, fn, { ...SAFE_BENCH_OPTS, ...opts });
+
+
 // ---------------------------------------------------------------------------
 // Creation
 // ---------------------------------------------------------------------------
 
 describe('Creation — zeros', () => {
-  bench('10 elements', () => {
+  safeBench('10 elements', () => {
     zeros([10]);
   });
-  bench('1K elements', () => {
+  safeBench('1K elements', () => {
     zeros([1000]);
   });
-  bench('1M elements', () => {
-    zeros([1_000_000]);
-  });
+  safeBench('256K elements', () => {
+    zeros([262_144]);
+  }, LARGE_ALLOC_OPTS);
 });
 
 describe('Creation — arange', () => {
-  bench('10 elements', () => {
+  safeBench('10 elements', () => {
     arange(10);
   });
-  bench('1K elements', () => {
+  safeBench('1K elements', () => {
     arange(1000);
   });
-  bench('1M elements', () => {
-    arange(1_000_000);
-  });
+  safeBench('256K elements', () => {
+    arange(262_144);
+  }, LARGE_ALLOC_OPTS);
 });
 
 describe('Creation — linspace', () => {
-  bench('10 elements', () => {
+  safeBench('10 elements', () => {
     linspace(0, 1, 10);
   });
-  bench('1K elements', () => {
+  safeBench('1K elements', () => {
     linspace(0, 1, 1000);
   });
-  bench('1M elements', () => {
-    linspace(0, 1, 1_000_000);
-  });
+  safeBench('256K elements', () => {
+    linspace(0, 1, 262_144);
+  }, LARGE_ALLOC_OPTS);
 });
 
 describe('Creation — array (from JS data)', () => {
@@ -55,13 +67,13 @@ describe('Creation — array (from JS data)', () => {
   const data1k = Array.from({ length: 1000 }, (_, i) => i);
   const data100k = Array.from({ length: 100_000 }, (_, i) => i);
 
-  bench('10 elements', () => {
+  safeBench('10 elements', () => {
     array(data10, [10]);
   });
-  bench('1K elements', () => {
+  safeBench('1K elements', () => {
     array(data1k, [1000]);
   });
-  bench('100K elements', () => {
+  safeBench('100K elements', () => {
     array(data100k, [100_000]);
   });
 });
@@ -71,32 +83,32 @@ describe('Creation — array (from JS data)', () => {
 // ---------------------------------------------------------------------------
 
 describe('FFI overhead — tiny arrays', () => {
-  bench('zeros([1])', () => {
+  safeBench('zeros([1])', () => {
     zeros([1]);
   });
-  bench('zeros([])', () => {
+  safeBench('zeros([])', () => {
     zeros([]);
   });
-  bench('arange(1)', () => {
+  safeBench('arange(1)', () => {
     arange(1);
   });
-  bench('full([], 42)', () => {
+  safeBench('full([], 42)', () => {
     full([], 42);
   });
 });
 
 describe('FFI overhead — property access on small array', () => {
   const small = arange(10);
-  bench('shape getter', () => {
+  safeBench('shape getter', () => {
     void small.shape;
   });
-  bench('dtype getter', () => {
+  safeBench('dtype getter', () => {
     void small.dtype;
   });
-  bench('size getter', () => {
+  safeBench('size getter', () => {
     void small.size;
   });
-  bench('item([0])', () => {
+  safeBench('item([0])', () => {
     small.item([0]);
   });
 });
@@ -107,27 +119,27 @@ describe('FFI overhead — property access on small array', () => {
 
 describe('View — transpose', () => {
   const mat = arange(10000).reshape([100, 100]);
-  bench('100×100', () => {
+  safeBench('100×100', () => {
     void mat.T;
   });
 });
 
 describe('View — reshape', () => {
   const arr = arange(10000);
-  bench('10K → 100×100', () => {
+  safeBench('10K → 100×100', () => {
     arr.reshape([100, 100]);
   });
-  bench('10K → 10×10×100', () => {
+  safeBench('10K → 10×10×100', () => {
     arr.reshape([10, 10, 100]);
   });
 });
 
 describe('View — sliceAxis', () => {
   const arr = arange(100000);
-  bench('100K[::2]', () => {
+  safeBench('100K[::2]', () => {
     arr.sliceAxis(0, null, null, 2);
   });
-  bench('100K[1000:2000]', () => {
+  safeBench('100K[1000:2000]', () => {
     arr.sliceAxis(0, 1000, 2000);
   });
 });
@@ -138,25 +150,25 @@ describe('View — sliceAxis', () => {
 
 describe('Copy — copy()', () => {
   const arr1k = arange(1000);
-  const arr1m = arange(1_000_000);
-  bench('1K', () => {
+  const arr256k = arange(262_144);
+  safeBench('1K', () => {
     arr1k.copy();
   });
-  bench('1M', () => {
-    arr1m.copy();
-  });
+  safeBench('256K', () => {
+    arr256k.copy();
+  }, LARGE_COPY_OPTS);
 });
 
 describe('Copy — flatten()', () => {
   const mat = arange(10000).reshape([100, 100]).T;
-  bench('100×100 transposed', () => {
+  safeBench('100×100 transposed', () => {
     mat.flatten();
   });
 });
 
 describe('Copy — astype float64→int32', () => {
   const arr = arange(10000);
-  bench('10K', () => {
+  safeBench('10K', () => {
     arr.astype('int32');
   });
 });

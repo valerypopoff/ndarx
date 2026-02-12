@@ -41,6 +41,10 @@ npm/*/*.node
 .cargo-cache/
 .cargo/
 
+# Benchmark generated artifacts (CI baseline is tracked; local baseline is not)
+benchmarks/baseline.json
+benchmarks/reports/
+
 # Environment
 .env
 .env.local

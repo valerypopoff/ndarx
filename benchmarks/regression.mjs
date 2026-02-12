@@ -22,6 +22,7 @@ const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
 
 const args = process.argv.slice(2);
 const saveMode = args.includes('--save');
+const strictBaseline = args.includes('--strict-baseline');
 const thresholdIdx = args.indexOf('--threshold');
 const baselineIdx = args.indexOf('--baseline');
 const threshold = thresholdIdx >= 0 ? Number(args[thresholdIdx + 1]) : 10;
@@ -110,11 +111,15 @@ const ndA1m = ones([n1m]);
 const ndB1m = ones([n1m]);
 const ndA10m = ones([n10m]);
 const ndM256 = ones([256, 256]);
+const ndIdx100k = arange(100_000);
+const ndTake1k = Array.from({ length: 1000 }, (_, i) => i);
 
 const jsA1m = new Float64Array(n1m).fill(1);
 const jsB1m = new Float64Array(n1m).fill(1);
 const jsOut1m = new Float64Array(n1m);
 const jsA10m = new Float64Array(n10m).fill(1);
+const jsIdx100k = new Float64Array(100_000).map((_, i) => i);
+const jsTakeOut1k = new Float64Array(1000);
 
 const ndaA1m = ndarray(new Float64Array(n1m).fill(1), [n1m]);
 const ndaB1m = ndarray(new Float64Array(n1m).fill(1), [n1m]);
@@ -189,6 +194,20 @@ const benchmarks = [
       numjs: null,
     },
   },
+  {
+    name: 'index_take_1K_100K',
+    run: {
+      ndarx: () => ndIdx100k.take(ndTake1k, 0),
+      plain_js: () => {
+        for (let i = 0; i < ndTake1k.length; i++) {
+          jsTakeOut1k[i] = jsIdx100k[ndTake1k[i]];
+        }
+        return jsTakeOut1k[0];
+      },
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
 ];
 
 const results = {};
@@ -248,6 +267,10 @@ if (!baselineIsComparable(baseline, tier)) {
   console.log(`  baseline platform/arch/node/tier: ${baseline.platform}/${baseline.arch}/${baseline.node}/${baseline.tier}`);
   console.log(`  current  platform/arch/node/tier: ${process.platform}/${process.arch}/${process.version}/${tier}`);
   console.log(`  refresh baseline: node benchmarks/regression.mjs --save --baseline ${baselinePath}`);
+  if (strictBaseline) {
+    console.log('  strict mode: failing because --strict-baseline was provided');
+    process.exit(2);
+  }
   process.exit(0);
 }
 

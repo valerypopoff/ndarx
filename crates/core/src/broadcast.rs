@@ -232,7 +232,8 @@ mod tests {
     #[test]
     fn test_broadcast_multi_5_shapes() {
         // 5 shapes, each contributing one non-1 dimension
-        let r = broadcast_shapes_multi(&[&[3, 1, 1], &[1, 4, 1], &[1, 1, 5], &[1, 1, 1], &[3, 4, 5]]);
+        let r =
+            broadcast_shapes_multi(&[&[3, 1, 1], &[1, 4, 1], &[1, 1, 5], &[1, 1, 1], &[3, 4, 5]]);
         assert_eq!(r.ok(), Some(vec![3, 4, 5]));
     }
 }

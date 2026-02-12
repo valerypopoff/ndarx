@@ -40,10 +40,7 @@ pub fn std_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
 pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxResult<NdArray> {
     let ndim = a.ndim();
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
 
     let axis_len = a.shape()[axis];
@@ -97,7 +94,11 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
         } else {
             (axis_len - ddof) as f64
         };
-        let variance = if denom == 0.0 { f64::NAN } else { sum_sq / denom };
+        let variance = if denom == 0.0 {
+            f64::NAN
+        } else {
+            sum_sq / denom
+        };
         out_data.push(variance);
 
         // Increment indices (skip axis dimension)
@@ -172,10 +173,7 @@ fn cumprod_flat(a: &NdArray) -> NdarxResult<NdArray> {
 fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let ndim = a.ndim();
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
 
     let shape = a.shape().to_vec();
@@ -213,10 +211,7 @@ fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
 fn cumprod_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let ndim = a.ndim();
     if axis >= ndim {
-        return Err(NdarxError::AxisError {
-            axis,
-            ndim,
-        });
+        return Err(NdarxError::AxisError { axis, ndim });
     }
 
     let shape = a.shape().to_vec();
@@ -362,9 +357,8 @@ mod tests {
 
     #[test]
     fn test_cumsum_axis() {
-        let a =
-            NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
-                .unwrap();
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
         let result = cumsum(&a, Some(1)).unwrap();
         assert_eq!(result.shape(), &[2, 3]);
         assert!((result.item(&[0, 0]).unwrap() - 1.0).abs() < 1e-10);

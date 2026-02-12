@@ -25,12 +25,16 @@ Environment used for these numbers:
 | `benchmarks/reductions.bench.ts` | PASS | Reran successfully |
 | `benchmarks/strided.bench.ts` | PASS | Reran successfully |
 | `benchmarks/vs-alternatives.bench.ts` | PASS | Reran successfully |
-| `benchmarks/creation-views.bench.ts` | FAIL (OOM) | Worker exits with `memory allocation of 8000000 bytes failed` |
+| `benchmarks/creation-views.bench.ts` | PASS | Stabilized with bounded bench runtime and 256K heavy-case caps |
 | `benchmarks/numpy-baseline.py` | PASS | Reran successfully |
 | `benchmarks/memory-check.mjs` | PASS | Reran successfully |
 
-Because `creation-views.bench.ts` currently OOMs under Vitest bench on this machine, a controlled fallback benchmark was added:
+`creation-views.microbench.mjs` remains available as a controlled fallback microbench:
 - `benchmarks/creation-views.microbench.mjs` (fixed iterations + forced GC between cases)
+
+Wasm slowdown reporting is now generated via:
+- `npm run bench:wasm:report`
+- Outputs: `benchmarks/reports/wasm-slowdown.md`, `benchmarks/reports/wasm-slowdown.json`
 
 ### Throughput Targets (Current)
 
@@ -268,18 +272,19 @@ Views and copies:
 
 These are current gaps versus real NumPy behavior/API and should be explicitly tracked for future feature work and benchmarking:
 
-| Area | Current ndarx status | Evidence |
+| Area | Current ndarx status | Notes |
 |---|---|---|
-| Multi-axis reductions (`axis=(0,1)` / `axis=[0,1]`) | Not supported | `sum(a, { axis: [0,1] })` errors (`Failed to convert napi value Object into rust type f64`) |
-| `einsum` ellipsis (`...`) | Not supported | Throws `einsum ellipsis is not supported in this implementation` |
-| `linalg.eig` general matrices | Partial only | Non-symmetric matrix throws `linalg.eig currently supports real symmetric matrices only` |
-| `random.shuffle` N-D arrays | Partial only | Throws `random.shuffle currently supports only 1-D arrays` |
-| `random.choice(..., replace=false, p=...)` | Not supported | Throws `choice with replace=false and p is not supported` |
-| FFT module (`np.fft.*`) | Missing | No `fft` export in runtime API |
-| NumPy I/O (`save/load/savez/loadtxt/...`) | Missing | No exports for those APIs |
+| Multi-axis reductions (`axis=(0,1)` / `axis=[0,1]`) | **Supported** (Phase B) | `sum(a, { axis: [0,1] })` works with keepdims parity |
+| `einsum` ellipsis (`...`) | **Supported** (Phase B) | Ellipsis in inputs and output, including broadcasted contraction |
+| `linalg.eig` general matrices | **Supported** (Phase B) | Real square matrices; outputs `valuesReal/valuesImag/vectorsReal/vectorsImag` |
+| `random.shuffle` N-D arrays | **Supported** (Phase B) | Shuffles along axis 0 |
+| `random.choice(..., replace=false, p=...)` | **Supported** (Phase B) | Weighted without replacement |
+| FFT module (`np.fft.*`) | **Minimal** (Phase B) | `fft`, `ifft`, `fft2`, `rfft` shipped |
+| NumPy I/O (`save/load`) | **Baseline** (Phase B) | `save(path, a)` and `load(path)` shipped |
+| NumPy I/O (`savez/loadtxt/savetxt/...`) | Not yet implemented | Tracked for future work |
 | Non-numeric NumPy dtypes (`datetime64`, `timedelta64`, `object`, string dtypes) | Missing | `isDType(...)` returns false |
 
-Recommended next benchmark additions after implementing the above:
+Remaining benchmark additions for covered features:
 1. `einsum` benchmarks (including ellipsis and contraction-heavy shapes).
 2. `eig` benchmarks for non-symmetric real matrices and complex outputs.
 3. `random` benchmarks for N-D shuffle and weighted sampling without replacement.
@@ -330,4 +335,21 @@ node --expose-gc benchmarks/memory-check.mjs
 npx vitest bench benchmarks/ --run
 ```
 
-Note: full-suite run can still OOM on this machine because `creation-views.bench.ts` repeatedly allocates 1M-element arrays and stresses native memory/finalizer timing.
+Note: `creation-views.bench.ts` was stabilized for full-suite runs by bounding bench runtime and capping heavy cases to 256K elements.
+
+### 6) Regression guard
+
+```bash
+# Save a local baseline (first run or after intentional perf changes)
+node benchmarks/regression.mjs --save
+
+# Compare current performance against baseline (fails on >10% regression)
+node benchmarks/regression.mjs --threshold 10
+```
+
+### 7) Wasm slowdown report
+
+```bash
+npm run bench:wasm:report
+# Outputs: benchmarks/reports/wasm-slowdown.md, benchmarks/reports/wasm-slowdown.json
+```

@@ -15,7 +15,7 @@ use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
-    binary_ufunc, binary_ufunc_into, binary_ufunc_inplace, binary_ufunc_scalar,
+    binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
     binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
     where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
@@ -393,11 +393,7 @@ impl NdArray {
 
     /// Sum along an axis, returning a new array.
     #[napi(js_name = "sumAxis")]
-    pub fn sum_axis(
-        &self,
-        axis: Either<f64, Vec<f64>>,
-        keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    pub fn sum_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
         self.reduce_with_axis_argument(ReduceOp::Sum, axis, keepdims)
     }
 
@@ -425,11 +421,7 @@ impl NdArray {
 
     /// Min along an axis.
     #[napi(js_name = "minAxis")]
-    pub fn min_axis(
-        &self,
-        axis: Either<f64, Vec<f64>>,
-        keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    pub fn min_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
         self.reduce_with_axis_argument(ReduceOp::Min, axis, keepdims)
     }
 
@@ -441,11 +433,7 @@ impl NdArray {
 
     /// Max along an axis.
     #[napi(js_name = "maxAxis")]
-    pub fn max_axis(
-        &self,
-        axis: Either<f64, Vec<f64>>,
-        keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    pub fn max_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
         self.reduce_with_axis_argument(ReduceOp::Max, axis, keepdims)
     }
 
@@ -666,7 +654,12 @@ impl NdArray {
 
     /// Variance along an axis.
     #[napi(js_name = "varAxis")]
-    pub fn var_axis(&self, axis: f64, ddof: Option<f64>, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn var_axis(
+        &self,
+        axis: f64,
+        ddof: Option<f64>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let ddof = ddof.unwrap_or(0.0) as usize;
@@ -677,7 +670,12 @@ impl NdArray {
 
     /// Standard deviation along an axis.
     #[napi(js_name = "stdAxis")]
-    pub fn std_axis(&self, axis: f64, ddof: Option<f64>, keepdims: Option<bool>) -> Result<NdArray> {
+    pub fn std_axis(
+        &self,
+        axis: f64,
+        ddof: Option<f64>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let ddof = ddof.unwrap_or(0.0) as usize;

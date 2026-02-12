@@ -31,14 +31,7 @@ use std::sync::Arc;
 /// For matrices larger than ~1M FLOPs, splits output rows across rayon
 /// threads. Each thread runs its own GEMM on a disjoint subset of rows,
 /// reading all of B. The output regions never overlap, so this is safe.
-fn dgemm_auto(
-    a_data: &[f64],
-    b_data: &[f64],
-    c_data: &mut [f64],
-    m: usize,
-    k: usize,
-    n: usize,
-) {
+fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     #[cfg(feature = "parallel")]
     {
         let flops = m.saturating_mul(k).saturating_mul(n);
