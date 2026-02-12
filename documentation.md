@@ -195,16 +195,30 @@ const b = full([2, 2], 42, 'int32');
 const c = full([], 99.5);           // 0-d scalar
 ```
 
-### `array(data, shape, dtype?)`
+### `array(data, dtype?)`
 
-Create an array from a flat JS number array with a given shape.
+Primary NumPy-style constructor. Accepts nested JS arrays or a scalar.
 
 ```typescript
 import { array } from 'ndarx';
 
-const a = array([1, 2, 3, 4, 5, 6], [2, 3]);          // 2×3 float64
-const b = array([10, 20, 30], [3], 'int32');           // 1D int32
-const c = array([42], []);                              // 0-d scalar
+const a = array([[1, 2, 3], [4, 5, 6]]);              // shape [2, 3], float64
+const b = array([[10, 20], [30, 40]], 'int32');       // shape [2, 2], int32
+const c = array(42);                                    // 0-d scalar
+```
+
+Backward-compatible legacy form `array(flatData, shape, dtype?)` is still supported.
+
+### `arrayFromFlat(data, shape, dtype?)`
+
+Explicit low-level flat constructor with shape.
+
+```typescript
+import { arrayFromFlat } from 'ndarx';
+
+const a = arrayFromFlat([1, 2, 3, 4, 5, 6], [2, 3]);  // shape [2, 3], float64
+const b = arrayFromFlat([10, 20, 30], [3], 'int32');  // 1-D int32
+const c = arrayFromFlat([42], []);                     // 0-d scalar
 ```
 
 Data values are cast to the target dtype. See [Known Deviations](#known-deviations-from-numpy) for integer overflow behavior.
@@ -934,7 +948,7 @@ These skip NaN values instead of propagating them, matching NumPy's `np.nansum`,
 | `.nanminAll()` | `number` | throws | `NaN` |
 | `.nanmaxAll()` | `number` | throws | `NaN` |
 
-Axis variants: `.nansumAxis(axis, keepdims?)`, `.nanmeanAxis(axis, keepdims?)`, `.nanminAxis(axis, keepdims?)`, `.nanmaxAxis(axis, keepdims?)`.
+Axis variants: `.nansumAxis(axis, keepdims?)`, `.nanmeanAxis(axis, keepdims?)`, `.nanminAxis(axis, keepdims?)`, `.nanmaxAxis(axis, keepdims?)` where `axis` can be a single integer or an axis tuple (`number[]`).
 For `nanmean`, empty slices also produce `NaN` (NumPy-compatible value behavior; NumPy additionally emits a warning).
 
 ```typescript
@@ -955,7 +969,7 @@ For scalar arrays, `nansumAll()` follows NumPy semantics: a scalar `NaN` reduces
 
 **argmin/argmax on 0-d arrays:** `argminAll` and `argmaxAll` correctly return `0` (the flat index of the single element) for 0-dimensional arrays.
 
-### Axis reductions (reduce along one axis → array)
+### Axis reductions (reduce along one or more axes → array)
 
 | Method | Signature | Result dtype |
 |--------|-----------|----------------------------|
@@ -967,7 +981,10 @@ For scalar arrays, `nansumAll()` follows NumPy semantics: a scalar `NaN` reduces
 | `.argmaxAxis(axis, keepdims?)` | → `NdArray` | `int64` |
 | `.prodAxis(axis, keepdims?)` | → `NdArray` | int→int64, uint→uint64, else same |
 
-`axis` accepts negative values (for example `-1` means the last axis).
+`axis` accepts:
+- a single integer (including negatives, e.g. `-1` for last axis)
+- an axis tuple (`number[]`) for multi-axis reduction
+- an empty tuple (`[]`) for a no-op reduction shape-wise while still applying reduction dtype rules
 
 ```typescript
 const m = array([1,2,3,4,5,6], [2, 3]);
@@ -976,6 +993,10 @@ m.sumAxis(1);           // shape [2]: [6, 15]
 m.sumAxis(0, true);     // shape [1, 3]: [[5, 7, 9]] (keepdims)
 m.meanAxis(1);          // shape [2]: [2, 5]
 m.argminAxis(1);        // shape [2]: [0, 0]
+
+const t = arange(24).reshape([2, 3, 4]);
+t.sumAxis([0, 2]);        // shape [3]
+t.meanAxis([0, 2], true); // shape [1, 3, 1]
 ```
 
 ### Statistical methods (P2-C)
@@ -1291,6 +1312,7 @@ import { sum, mean, min, max, prod, argmin, argmax } from 'ndarx';
 sum(a);                              // full reduction → number
 sum(a, { axis: 0 });                 // axis reduction → NdArray
 sum(a, { axis: 1, keepdims: true }); // keepdims
+sum(a, { axis: [0, 2] });            // multi-axis reduction
 
 mean(a);                 min(a);                 max(a);
 prod(a);                 argmin(a);              argmax(a);
@@ -1325,18 +1347,21 @@ clipArray(a, 0, 255);      // free function variant
 - NaN passes through (NaN compares false with `<` and `>`).
 - Result dtype matches input dtype.
 
-### `tolist()` — Nested JS Arrays
+### `tolist()` - Nested JS Arrays
 
 ```ts
-import { tolist, arrayNested } from 'ndarx';
+import { array, tolist } from 'ndarx';
 
-tolist(array([1, 2, 3], [3]));                  // [1, 2, 3]
-tolist(array([1, 2, 3, 4, 5, 6], [2, 3]));     // [[1,2,3],[4,5,6]]
-tolist(array([42], []));                         // 42 (number)
+const a = array([[1, 2, 3], [4, 5, 6]]);
+a.tolist();                  // [[1,2,3],[4,5,6]]
+tolist(a);                   // convenience wrapper, same result
+const s = array(42);
+s.tolist();                  // 42 (number)
 ```
 
-- 0-d → `number`, 1-d → `number[]`, 2-d → `number[][]`, N-d → recursively nested.
-- Built in JS from flat data + shape (native `tolistFlat()` returns `number[]`).
+- `NdArray.prototype.tolist()` is the primary NumPy-style method.
+- Free `tolist(a)` remains as a convenience wrapper.
+- 0-d -> `number`, 1-d -> `number[]`, 2-d -> `number[][]`, N-d -> recursively nested.
 
 ### `toString()` — NumPy-Style Repr
 
@@ -1367,7 +1392,7 @@ fullLike(a, 42);           // filled with 42
 emptyLike(a);              // zero-filled (same shape + dtype)
 ```
 
-### `arrayNested` — Create from Nested JS Arrays
+### `arrayNested` - Compatibility Alias
 
 ```ts
 import { arrayNested } from 'ndarx';
@@ -1377,9 +1402,9 @@ arrayNested([[1, 2], [3, 4]], 'int32');         // shape [2, 2], int32
 arrayNested(42);                                 // 0-d scalar
 ```
 
-- Infers shape from nesting depth. Validates consistent sub-array lengths.
+- `arrayNested(data, dtype?)` is kept for backwards compatibility.
+- Prefer `array(data, dtype?)` for new code.
 - `inferShapeAndFlatten(data)` is also exported for manual use.
-
 ### Free Function Statistics
 
 ```ts
@@ -1750,9 +1775,11 @@ ndarx ships prebuilt native `.node` binaries for 7 platform targets via npm `opt
 **Tier 2 (Wasm):** WebAssembly build from the **same Rust core** crate via `wasm-pack` + `wasm-bindgen`. Runs anywhere Node.js 18+ runs, no native compilation needed. ~2-5x slower than native due to Wasm overhead and no BLAS.
 
 The `js/loader.ts` module handles automatic tier selection:
-1. Try to load the native `.node` addon
-2. If unavailable, fall back to the Wasm binding (`wasm-dist/ndarx_wasm.js`)
-3. If both fail, throw a descriptive error with fix instructions
+1. Try to load the native `.node` addon.
+2. If unavailable, fall back to the Wasm binding (`wasm-dist/ndarx_wasm.js`).
+3. If both fail, throw a descriptive error with fix instructions.
+
+For parity testing, set `NDARX_FORCE_WASM=1` (or `NDARX_FORCE_WASM=true`) to skip native loading and force Wasm.
 
 The active tier is exposed as `tier` in the public API:
 
@@ -1760,6 +1787,12 @@ The active tier is exposed as `tier` in the public API:
 import { tier } from 'ndarx';
 console.log(tier); // 'native' or 'wasm'
 ```
+
+Useful local scripts:
+- `npm run test:ci` - full Vitest suite on native tier (clears `NDARX_FORCE_WASM` for deterministic baseline runs).
+- `npm run test:ci:native` - Phase A API/error contract suite on native tier.
+- `npm run test:ci:wasm` - same suite with forced Wasm tier.
+- `npm run test:ci:wasm:all` - full suite with forced Wasm tier (diagnostic parity sweep; may expose non-Phase-A tier gaps).
 
 **Wasm build:** The `crates/wasm/` crate wraps `ndarx-core` (with `default-features = false` to disable `rayon` threading) and exposes the same API surface via `wasm-bindgen`. Built with `wasm-pack build crates/wasm --target nodejs`.
 
@@ -2013,6 +2046,16 @@ random.randn(...shape)
 random.randint(low, high?, shape?)
 random.choice(a, size?, replace?, p?)
 random.shuffle(a)
+
+// FFT (complex outputs as split real/imag arrays)
+fft(aOrComplex)
+ifft(aOrComplex)
+fft2(aOrComplex)
+rfft(a)
+
+// I/O baseline
+save(path, a)
+load(path)
 ```
 
 ### Fancy Indexing and Unified Assignment
@@ -2032,9 +2075,19 @@ m.setItem([[0, 1], [2, 0]], [10, 20]);
 
 ### Notes
 
-- `linalg.eig` currently supports real symmetric matrices.
-- `einsum` supports explicit-label contractions without ellipsis optimization.
-- `random.shuffle` currently targets 1-D arrays.
+- `linalg.eig` now supports general real square matrices and returns split complex outputs:
+  - `valuesReal`, `valuesImag`, `vectorsReal`, `vectorsImag`
+  - Backward-compatible aliases: `values` = `valuesReal`, `vectors` = `vectorsReal`
+  - Edge cases: `0x0` input returns empty outputs, and real-eigenvalue vectors are phase-normalized so `vectorsReal` remains usable.
+- `einsum` supports ellipsis (`...`) in both input and output terms.
+  - In implicit mode (no `->`), output labels follow NumPy ordering: ellipsis first, then single-occurrence labels in alphabetical order.
+- `random.shuffle` now follows NumPy semantics for N-D arrays (shuffle axis 0).
+- `random.choice(..., replace=false, p)` supports weighted sampling without replacement.
+- `random.choice(a, ...)` now throws a clear error when `a` is empty and samples are requested (`"a cannot be empty unless no samples are taken"`).
+- FFT APIs return complex values as `{ real: NdArray, imag: NdArray }`.
+  - `fft`, `ifft`, and `fft2` accept either real input arrays or split-complex input (`{ real, imag }`).
+- `save/load` use ndarx JSON format (`ndarx.save.v1`) as the initial NumPy-style baseline.
+  - Non-finite floating values are preserved (`NaN`, `Infinity`, `-Infinity`) via tagged JSON tokens.
 
 ### 6.13 P3 Ecosystem and DX Guardrails
 
@@ -2093,3 +2146,4 @@ Performance gain: **~0.57 µs → ~0 µs** on repeated property access. Tight lo
 - `js/loader.ts` — WeakMap metadata cache patched onto `NdArray.prototype`
 
 Test counts: 573 Rust + 1906 JS = 2479 total. All green.
+

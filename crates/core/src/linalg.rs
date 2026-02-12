@@ -355,6 +355,38 @@ pub fn pinv(a: &NdArray) -> NdarxResult<NdArray> {
     from_nalgebra_dmatrix(&result)
 }
 
+/// Compute complex eigenvalues of a real square matrix.
+///
+/// Returns split real/imag outputs as float64 1-D arrays:
+/// `(values_real, values_imag)`.
+pub fn eigvals_complex(a: &NdArray) -> NdarxResult<(NdArray, NdArray)> {
+    validate_2d(a, "eigvals_complex")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "eigvals_complex requires a square matrix, got ({m}, {n})"
+        )));
+    }
+    if n == 0 {
+        let empty = NdArray::from_f64_vec(&[], &[0], DType::Float64)?;
+        return Ok((empty.clone(), empty));
+    }
+
+    let mat = to_nalgebra_dmatrix(a)?;
+    let eig = mat.complex_eigenvalues();
+    let mut values_real = Vec::with_capacity(eig.len());
+    let mut values_imag = Vec::with_capacity(eig.len());
+    for val in eig.iter() {
+        values_real.push(val.re);
+        values_imag.push(val.im);
+    }
+
+    let real_arr = NdArray::from_f64_vec(&values_real, &[values_real.len()], DType::Float64)?;
+    let imag_arr = NdArray::from_f64_vec(&values_imag, &[values_imag.len()], DType::Float64)?;
+    Ok((real_arr, imag_arr))
+}
+
+
 // ---------------------------------------------------------------------------
 // Helpers: conversion between NdArray and nalgebra types
 // ---------------------------------------------------------------------------
@@ -499,5 +531,32 @@ mod tests {
             NdArray::from_f64_vec(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], &[3, 3], DType::Float64)
                 .unwrap();
         assert_eq!(matrix_rank(&a, None).unwrap(), 2);
+    }
+
+    #[test]
+    fn test_eigvals_complex_rotation_matrix() {
+        let a = NdArray::from_f64_vec(&[0.0, -1.0, 1.0, 0.0], &[2, 2], DType::Float64).unwrap();
+        let (re, im) = eigvals_complex(&a).unwrap();
+        assert_eq!(re.shape(), &[2]);
+        assert_eq!(im.shape(), &[2]);
+
+        let mut pairs = [
+            (re.item(&[0]).unwrap(), im.item(&[0]).unwrap()),
+            (re.item(&[1]).unwrap(), im.item(&[1]).unwrap()),
+        ];
+        pairs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+
+        assert!(pairs[0].0.abs() < 1e-10);
+        assert!((pairs[0].1 + 1.0).abs() < 1e-10);
+        assert!(pairs[1].0.abs() < 1e-10);
+        assert!((pairs[1].1 - 1.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_eigvals_complex_empty_matrix() {
+        let a = NdArray::from_f64_vec(&[], &[0, 0], DType::Float64).unwrap();
+        let (re, im) = eigvals_complex(&a).unwrap();
+        assert_eq!(re.shape(), &[0]);
+        assert_eq!(im.shape(), &[0]);
     }
 }

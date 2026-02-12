@@ -19,28 +19,36 @@ use std::sync::Arc;
 #[inline]
 fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
     let end = offset.checked_add(count.checked_mul(8)?)?;
-    if end > buf.len() { return None; }
+    if end > buf.len() {
+        return None;
+    }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
     let end = offset.checked_add(count.checked_mul(4)?)?;
-    if end > buf.len() { return None; }
+    if end > buf.len() {
+        return None;
+    }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_i32(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
     let end = offset.checked_add(count.checked_mul(4)?)?;
-    if end > buf.len() { return None; }
+    if end > buf.len() {
+        return None;
+    }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
 #[inline]
 fn try_as_i64(buf: &[u8], offset: usize, count: usize) -> Option<&[i64]> {
     let end = offset.checked_add(count.checked_mul(8)?)?;
-    if end > buf.len() { return None; }
+    if end > buf.len() {
+        return None;
+    }
     bytemuck::try_cast_slice(&buf[offset..end]).ok()
 }
 
@@ -306,11 +314,7 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
             Some(Ok(result))
         }
         ReduceOp::NanSum => {
-            let r: f64 = slice
-                .par_iter()
-                .copied()
-                .filter(|v| !v.is_nan())
-                .sum();
+            let r: f64 = slice.par_iter().copied().filter(|v| !v.is_nan()).sum();
             Some(Ok(r + 0.0))
         }
         _ => None, // ArgMin, ArgMax, NanMean, NanMin, NanMax need sequential logic
@@ -541,30 +545,83 @@ pub struct ReduceOptions {
 // Element decode helper (reused from ufunc pattern)
 // ---------------------------------------------------------------------------
 
+fn expect_byte(bytes: &[u8], message: &'static str) -> u8 {
+    *bytes.first().expect(message)
+}
+
+fn expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
+    bytes
+        .get(..N)
+        .and_then(|slice| slice.try_into().ok())
+        .expect(message)
+}
+
 fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
     match dtype {
         DType::Bool => {
-            if bytes[0] != 0 {
+            if expect_byte(
+                bytes,
+                "reduce decode invariant violated: bool requires 1 byte",
+            ) != 0
+            {
                 1.0
             } else {
                 0.0
             }
         }
-        DType::Int8 => i8::from_ne_bytes([bytes[0]]) as f64,
-        DType::Int16 => i16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
-        DType::Int32 => i32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Int64 => i64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
-        DType::Uint8 => bytes[0] as f64,
-        DType::Uint16 => u16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
-        DType::Uint32 => u32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Uint64 => u64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
-        DType::Float16 => {
-            half::f16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])).to_f64()
-        }
-        DType::Float32 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Float64 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
-        DType::Complex64 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Complex128 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
+        DType::Int8 => i8::from_ne_bytes([expect_byte(
+            bytes,
+            "reduce decode invariant violated: int8 requires 1 byte",
+        )]) as f64,
+        DType::Int16 => i16::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: int16 requires 2 bytes",
+        )) as f64,
+        DType::Int32 => i32::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: int32 requires 4 bytes",
+        )) as f64,
+        DType::Int64 => i64::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: int64 requires 8 bytes",
+        )) as f64,
+        DType::Uint8 => expect_byte(
+            bytes,
+            "reduce decode invariant violated: uint8 requires 1 byte",
+        ) as f64,
+        DType::Uint16 => u16::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: uint16 requires 2 bytes",
+        )) as f64,
+        DType::Uint32 => u32::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: uint32 requires 4 bytes",
+        )) as f64,
+        DType::Uint64 => u64::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: uint64 requires 8 bytes",
+        )) as f64,
+        DType::Float16 => half::f16::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: float16 requires 2 bytes",
+        ))
+        .to_f64(),
+        DType::Float32 => f32::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: float32 requires 4 bytes",
+        )) as f64,
+        DType::Float64 => f64::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: float64 requires 8 bytes",
+        )),
+        DType::Complex64 => f32::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: complex64 real part requires 4 bytes",
+        )) as f64,
+        DType::Complex128 => f64::from_ne_bytes(expect_prefix(
+            bytes,
+            "reduce decode invariant violated: complex128 real part requires 8 bytes",
+        )),
     }
 }
 
@@ -607,7 +664,13 @@ fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
 #[inline]
 fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
     let itemsize = dtype.itemsize();
-    decode_element(&buffer[byte_offset..byte_offset + itemsize], dtype)
+    let end = byte_offset
+        .checked_add(itemsize)
+        .expect("reduce decode invariant violated: byte offset overflow");
+    let bytes = buffer
+        .get(byte_offset..end)
+        .expect("reduce decode invariant violated: element byte range out of bounds");
+    decode_element(bytes, dtype)
 }
 
 #[inline]
@@ -1255,6 +1318,26 @@ mod tests {
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    #[test]
+    #[should_panic(expected = "reduce decode invariant violated: uint8 requires 1 byte")]
+    fn test_decode_invariant_panics_with_explicit_uint8_message() {
+        let _ = decode_element(&[], DType::Uint8);
+    }
+
+    #[test]
+    #[should_panic(expected = "reduce decode invariant violated: float64 requires 8 bytes")]
+    fn test_decode_invariant_panics_with_explicit_float64_message() {
+        let _ = decode_element(&[1, 2, 3], DType::Float64);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "reduce decode invariant violated: element byte range out of bounds"
+    )]
+    fn test_read_element_invariant_panics_with_explicit_range_message() {
+        let _ = read_element(&[], 0, DType::Float64);
     }
 
     #[test]

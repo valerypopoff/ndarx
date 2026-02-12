@@ -58,6 +58,28 @@ fn parse_js_integer(value: f64, field: &str) -> Result<isize, JsError> {
     Ok(value as isize)
 }
 
+fn parse_axis_argument(axis: &JsValue, ndim: usize) -> Result<Vec<usize>, JsError> {
+    if js_sys::Array::is_array(axis) {
+        let arr = js_sys::Array::from(axis);
+        let mut out = Vec::with_capacity(arr.length() as usize);
+        for i in 0..arr.length() {
+            let value = arr
+                .get(i)
+                .as_f64()
+                .ok_or_else(|| JsError::new(&format!("axis[{i}] must be an integer")))?;
+            let axis_isize = parse_js_integer(value, &format!("axis[{i}]"))?;
+            out.push(normalize_axis(axis_isize, ndim)?);
+        }
+        return Ok(out);
+    }
+
+    let axis_num = axis
+        .as_f64()
+        .ok_or_else(|| JsError::new("axis must be an integer or an array of integers"))?;
+    let axis_isize = parse_js_integer(axis_num, "axis")?;
+    Ok(vec![normalize_axis(axis_isize, ndim)?])
+}
+
 // ---------------------------------------------------------------------------
 // Serde-based IndexSpec deserialization for getItemSpecs
 // ---------------------------------------------------------------------------
@@ -157,6 +179,23 @@ pub struct NdArray {
 
 #[wasm_bindgen]
 impl NdArray {
+    fn reduce_with_axis_argument(
+        &self,
+        op: ReduceOp,
+        axis: JsValue,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray, JsError> {
+        let axes = parse_axis_argument(&axis, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(axes),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(op, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
+    }
+
     // -- Properties --
 
     #[wasm_bindgen(getter)]
@@ -424,16 +463,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "sumAxis")]
-    pub fn sum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Sum, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn sum_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::Sum, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "meanAll")]
@@ -442,16 +473,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "meanAxis")]
-    pub fn mean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Mean, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn mean_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::Mean, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "minAll")]
@@ -460,16 +483,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "minAxis")]
-    pub fn min_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Min, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn min_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::Min, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "maxAll")]
@@ -478,16 +493,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "maxAxis")]
-    pub fn max_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Max, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn max_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::Max, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "argminAll")]
@@ -496,16 +503,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "argminAxis")]
-    pub fn argmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::ArgMin, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn argmin_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::ArgMin, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "argmaxAll")]
@@ -514,16 +513,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "argmaxAxis")]
-    pub fn argmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::ArgMax, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn argmax_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::ArgMax, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "prodAll")]
@@ -532,16 +523,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "prodAxis")]
-    pub fn prod_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Prod, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn prod_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::Prod, axis, keepdims)
     }
 
     // -- NaN-aware reductions --
@@ -552,16 +535,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "nansumAxis")]
-    pub fn nansum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanSum, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn nansum_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::NanSum, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "nanmeanAll")]
@@ -570,16 +545,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "nanmeanAxis")]
-    pub fn nanmean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMean, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn nanmean_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::NanMean, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "nanminAll")]
@@ -588,16 +555,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "nanminAxis")]
-    pub fn nanmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMin, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn nanmin_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::NanMin, axis, keepdims)
     }
 
     #[wasm_bindgen(js_name = "nanmaxAll")]
@@ -606,16 +565,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "nanmaxAxis")]
-    pub fn nanmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray, JsError> {
-        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMax, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(to_js_err)
+    pub fn nanmax_axis(&self, axis: JsValue, keepdims: Option<bool>) -> Result<NdArray, JsError> {
+        self.reduce_with_axis_argument(ReduceOp::NanMax, axis, keepdims)
     }
 
     // -- Statistics methods (P2-C) --
@@ -1265,4 +1216,13 @@ pub fn linalg_pinv(a: &NdArray) -> Result<NdArray, JsError> {
     linalg::pinv(&a.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "linalgEigvalsComplex")]
+pub fn linalg_eigvals_complex(a: &NdArray) -> Result<Vec<NdArray>, JsError> {
+    let (values_real, values_imag) = linalg::eigvals_complex(&a.inner).map_err(to_js_err)?;
+    Ok(vec![
+        NdArray { inner: values_real },
+        NdArray { inner: values_imag },
+    ])
 }

@@ -21,3 +21,9 @@ wide = "0.7"
 unwrap_used = "deny"
 expect_used = "warn"
 panic = "warn"
+
+[package.metadata.wasm-pack.profile.release]
+# The default wasm-opt validator settings can reject modules that use
+# instructions emitted by modern Rust/LLVM (for example memory.copy/fill and
+# trunc_sat). Enable the corresponding WebAssembly features explicitly.
+wasm-opt = ["-O", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]

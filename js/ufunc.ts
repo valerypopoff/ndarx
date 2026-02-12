@@ -28,15 +28,29 @@ export interface UfuncOptions {
 
 type NativeArray = INdArray & object;
 
+function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
+  const setter = (out as { setSliceArray?: unknown }).setSliceArray;
+  if (typeof setter !== 'function') {
+    throw new Error('opts.out must be an NdArray-compatible object');
+  }
+  // Use full-slice assignment so this works even when a tier lacks native *Into exports.
+  (setter as (indexStr: string, source: NativeArray) => void).call(out, '...', computed);
+}
+
 function withOptionalOut(
   op: (a: NativeArray, b: NativeArray) => NativeArray,
-  opInto: (a: NativeArray, b: NativeArray, out: NativeArray) => void,
+  opInto: ((a: NativeArray, b: NativeArray, out: NativeArray) => void) | undefined,
   a: INdArray,
   b: INdArray,
   opts?: UfuncOptions,
 ): INdArray {
   if (opts?.out) {
-    opInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+    if (typeof opInto === 'function') {
+      opInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+      return opts.out;
+    }
+    const computed = op(a as NativeArray, b as NativeArray);
+    assignComputedIntoOut(opts.out as NativeArray, computed);
     return opts.out;
   }
   return op(a as NativeArray, b as NativeArray);

@@ -21,15 +21,20 @@ const _projectRoot = join(__dirname, '..');
 let binding: any = null;
 let bindingTier: 'native' | 'wasm' | null = null;
 let loadError: Error | null = null;
+const forceWasm =
+  process.env.NDARX_FORCE_WASM === '1'
+  || process.env.NDARX_FORCE_WASM === 'true';
 
 // --- Tier 1: Native addon ---
-try {
-  // The napi-rs auto-generated index.js handles platform detection
-  // and loads the correct .node binary.
-  binding = require(join(_projectRoot, 'index.js'));
-  bindingTier = 'native';
-} catch (e) {
-  loadError = e instanceof Error ? e : new Error(String(e));
+if (!forceWasm) {
+  try {
+    // The napi-rs auto-generated index.js handles platform detection
+    // and loads the correct .node binary.
+    binding = require(join(_projectRoot, 'index.js'));
+    bindingTier = 'native';
+  } catch (e) {
+    loadError = e instanceof Error ? e : new Error(String(e));
+  }
 }
 
 // --- Tier 2: Wasm fallback ---
@@ -49,12 +54,19 @@ if (!binding) {
 }
 
 if (!binding) {
+  const failureSummary = forceWasm
+    ? 'The WebAssembly binding could not be loaded (native loading was skipped).'
+    : 'Neither the native addon nor the WebAssembly fallback could be loaded.';
+  const primaryErrorLabel = forceWasm ? 'Wasm error:' : 'Native error:';
   const msg = [
     'Failed to load ndarx binding.',
     '',
-    'Neither the native addon nor the WebAssembly fallback could be loaded.',
+    failureSummary,
+    ...(forceWasm
+      ? ['', 'NDARX_FORCE_WASM is enabled; native loading was skipped.']
+      : []),
     '',
-    'Native error:',
+    primaryErrorLabel,
     loadError?.message ?? 'unknown',
     '',
     'To fix this:',
@@ -115,6 +127,36 @@ const normalizeFancyIndex = (index: number, size: number): number => {
 const asNumberArray = (v: number[] | Float64Array): number[] =>
   Array.isArray(v) ? v : Array.from(v);
 
+type UnaryFallbackInput = {
+  readonly dtype: string;
+  readonly shape: readonly number[];
+  toF64Array(): number[] | Float64Array;
+};
+
+const FLOAT_OUTPUT_DTYPES = new Set(['float16', 'float32', 'float64']);
+
+const unaryOutputDType = (dtype: string): string =>
+  FLOAT_OUTPUT_DTYPES.has(dtype) ? dtype : 'float64';
+
+const isWasmUnreachableTrap = (error: unknown): boolean =>
+  bindingTier === 'wasm'
+  && error instanceof Error
+  && /unreachable/i.test(error.message);
+
+const unaryFallbackCompute = (
+  input: UnaryFallbackInput,
+  op: 'exp' | 'log',
+): any => {
+  const src = asNumberArray(input.toF64Array());
+  const out = src.map((x) => (op === 'exp' ? Math.exp(x) : Math.log(x)));
+  const result = (binding.array as (
+    data: number[],
+    shape: number[],
+    dtype?: string | null,
+  ) => any)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype)));
+  return trackArenaResult(result);
+};
+
 const wrapBindingFunction = (name: string): void => {
   const fn = binding[name];
   if (typeof fn !== 'function') return;
@@ -174,7 +216,7 @@ const ARENA_RESULT_FUNCTIONS = [
   'sort', 'argsort', 'searchsorted',
   'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
   // Linalg namespace functions
-  'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv',
+  'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
 ];
 
 for (const name of ARENA_RESULT_FUNCTIONS) {
@@ -209,6 +251,35 @@ const _dtypeCache = new WeakMap<object, string>();
 const _ndimCache = new WeakMap<object, number>();
 const _sizeCache = new WeakMap<object, number>();
 const _nbytesCache = new WeakMap<object, number>();
+
+const buildNestedList = (
+  flat: number[],
+  shape: readonly number[],
+  depth: number,
+  offset: number,
+): unknown => {
+  const dimSize = shape[depth];
+
+  if (depth === shape.length - 1) {
+    return flat.slice(offset, offset + dimSize);
+  }
+
+  const innerSize = shape.slice(depth + 1).reduce((a, b) => a * b, 1);
+  const out: unknown[] = [];
+  for (let i = 0; i < dimSize; i++) {
+    out.push(buildNestedList(flat, shape, depth + 1, offset + i * innerSize));
+  }
+  return out;
+};
+
+const tolistFromNdArrayLike = (
+  a: { tolistFlat(): number[]; shape: readonly number[] },
+): unknown => {
+  const flat = a.tolistFlat();
+  const shape = a.shape;
+  if (shape.length === 0) return flat.length > 0 ? flat[0] : 0;
+  return buildNestedList(flat, shape, 0, 0);
+};
 
 const NdArrayProto = binding.NdArray?.prototype;
 
@@ -246,6 +317,17 @@ if (NdArrayProto) {
   patchGetter<number>('ndim', _ndimCache);
   patchGetter<number>('size', _sizeCache);
   patchGetter<number>('nbytes', _nbytesCache);
+
+  if (typeof (NdArrayProto as { tolist?: unknown }).tolist !== 'function') {
+    Object.defineProperty(NdArrayProto, 'tolist', {
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: function tolist(this: { tolistFlat(): number[]; shape: readonly number[] }) {
+        return tolistFromNdArrayLike(this);
+      },
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -473,8 +555,8 @@ export const {
   negative,
   abs,
   sqrt,
-  exp,
-  log,
+  exp: expBinding,
+  log: logBinding,
   // Comparison ufuncs
   equal,
   notEqual,
@@ -507,10 +589,33 @@ export const {
   linalgLstsq,
   linalgMatrixRank,
   linalgPinv,
+  linalgEigvalsComplex,
   // Conditional & clipping
   where: whereBinding,
   clipArray,
 } = binding;
+
+export const exp = (a: UnaryFallbackInput): any => {
+  try {
+    return expBinding(a);
+  } catch (error) {
+    if (isWasmUnreachableTrap(error)) {
+      return unaryFallbackCompute(a, 'exp');
+    }
+    throw error;
+  }
+};
+
+export const log = (a: UnaryFallbackInput): any => {
+  try {
+    return logBinding(a);
+  } catch (error) {
+    if (isWasmUnreachableTrap(error)) {
+      return unaryFallbackCompute(a, 'log');
+    }
+    throw error;
+  }
+};
 
 /** Alias for clipArray to match NumPy's np.clip naming. */
 export const clip = clipArray;

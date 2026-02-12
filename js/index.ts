@@ -4,10 +4,10 @@
  * Main entry point. Provides the `np.*` namespace matching NumPy's API.
  *
  * ```js
- * import { zeros, array, sum, where_, zerosLike, arrayNested } from 'ndarx';
+ * import { zeros, array, sum, where_, zerosLike } from 'ndarx';
  *
  * const a = zeros([3, 4]);
- * const b = arrayNested([[1, 2, 3], [4, 5, 6]]);
+ * const b = array([[1, 2, 3], [4, 5, 6]]);
  * const s = sum(a, { axis: 0 });
  * ```
  */
@@ -43,6 +43,8 @@ export {
   zerosLike, onesLike, emptyLike, fullLike,
   // Utility free functions
   reshape, transpose, flatten, tolist,
+  // Primary array constructors
+  array, arrayFromFlat,
   // Nested array creation
   arrayNested, inferShapeAndFlatten,
 } from './api.js';
@@ -64,7 +66,11 @@ export {
   einsum,
   // Random module (P2-D)
   random,
+  // FFT + I/O (Phase B)
+  fft, ifft, fft2, rfft,
+  save, load,
 } from './p2.js';
+export type { ComplexArray } from './p2.js';
 
 // Re-export Arena for memory management (P3-B)
 export { Arena, currentArena } from './arena.js';
@@ -92,7 +98,7 @@ export {
   // Binding tier info
   tier,
   // Array creation
-  zeros, ones, empty, fromFloat64Array, fromInt32Array, array, arange, linspace, full,
+  zeros, ones, empty, fromFloat64Array, fromInt32Array, arange, linspace, full,
   // NdArray class
   NdArray,
   // Array creation P2-D (raw bindings)

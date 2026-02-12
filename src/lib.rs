@@ -37,6 +37,23 @@ pub struct NdArray {
 
 #[napi]
 impl NdArray {
+    fn reduce_with_axis_argument(
+        &self,
+        op: ReduceOp,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        let axes = parse_axis_argument(axis, self.inner.ndim())?;
+        let opts = ReduceOptions {
+            axis: Some(axes),
+            keepdims: keepdims.unwrap_or(false),
+            dtype: None,
+        };
+        reduce(op, &self.inner, &opts)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Shape of the array as a JS array of numbers.
     #[napi(getter)]
     pub fn shape(&self) -> Result<Vec<u32>> {
@@ -376,17 +393,12 @@ impl NdArray {
 
     /// Sum along an axis, returning a new array.
     #[napi(js_name = "sumAxis")]
-    pub fn sum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Sum, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn sum_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::Sum, axis, keepdims)
     }
 
     /// Mean of array elements. Full reduction returns f64.
@@ -397,17 +409,12 @@ impl NdArray {
 
     /// Mean along an axis.
     #[napi(js_name = "meanAxis")]
-    pub fn mean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Mean, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn mean_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::Mean, axis, keepdims)
     }
 
     /// Minimum of array elements. Full reduction returns f64.
@@ -418,17 +425,12 @@ impl NdArray {
 
     /// Min along an axis.
     #[napi(js_name = "minAxis")]
-    pub fn min_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Min, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn min_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::Min, axis, keepdims)
     }
 
     /// Maximum of array elements. Full reduction returns f64.
@@ -439,17 +441,12 @@ impl NdArray {
 
     /// Max along an axis.
     #[napi(js_name = "maxAxis")]
-    pub fn max_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Max, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn max_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::Max, axis, keepdims)
     }
 
     /// Argmin of array elements. Full reduction returns f64 (index).
@@ -461,17 +458,12 @@ impl NdArray {
 
     /// Argmin along an axis.
     #[napi(js_name = "argminAxis")]
-    pub fn argmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::ArgMin, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn argmin_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::ArgMin, axis, keepdims)
     }
 
     /// Argmax of array elements. Full reduction returns f64 (index).
@@ -483,17 +475,12 @@ impl NdArray {
 
     /// Argmax along an axis.
     #[napi(js_name = "argmaxAxis")]
-    pub fn argmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::ArgMax, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn argmax_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::ArgMax, axis, keepdims)
     }
 
     /// Product of array elements. Full reduction returns f64.
@@ -504,17 +491,12 @@ impl NdArray {
 
     /// Product along an axis.
     #[napi(js_name = "prodAxis")]
-    pub fn prod_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::Prod, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn prod_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::Prod, axis, keepdims)
     }
 
     // -- NaN-aware reduction methods --
@@ -528,17 +510,12 @@ impl NdArray {
 
     /// NaN-safe sum along an axis.
     #[napi(js_name = "nansumAxis")]
-    pub fn nansum_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanSum, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn nansum_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::NanSum, axis, keepdims)
     }
 
     /// NaN-safe mean of array elements.
@@ -550,17 +527,12 @@ impl NdArray {
 
     /// NaN-safe mean along an axis.
     #[napi(js_name = "nanmeanAxis")]
-    pub fn nanmean_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMean, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn nanmean_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::NanMean, axis, keepdims)
     }
 
     /// NaN-safe minimum of array elements.
@@ -572,17 +544,12 @@ impl NdArray {
 
     /// NaN-safe minimum along an axis.
     #[napi(js_name = "nanminAxis")]
-    pub fn nanmin_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMin, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn nanmin_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::NanMin, axis, keepdims)
     }
 
     /// NaN-safe maximum of array elements.
@@ -594,17 +561,12 @@ impl NdArray {
 
     /// NaN-safe maximum along an axis.
     #[napi(js_name = "nanmaxAxis")]
-    pub fn nanmax_axis(&self, axis: f64, keepdims: Option<bool>) -> Result<NdArray> {
-        let axis_isize = parse_js_integer(axis, "axis")?;
-        let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let opts = ReduceOptions {
-            axis: Some(vec![axis]),
-            keepdims: keepdims.unwrap_or(false),
-            dtype: None,
-        };
-        reduce(ReduceOp::NanMax, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn nanmax_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<NdArray> {
+        self.reduce_with_axis_argument(ReduceOp::NanMax, axis, keepdims)
     }
 
     // -- In-place arithmetic methods (P0-A) -----------------------------------
@@ -1518,6 +1480,19 @@ pub fn linalg_pinv(a: &NdArray) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Complex eigenvalues of a real square matrix.
+///
+/// Returns `[valuesReal, valuesImag]`, both float64 arrays of shape `[n]`.
+#[napi(js_name = "linalgEigvalsComplex")]
+pub fn linalg_eigvals_complex(a: &NdArray) -> Result<Vec<NdArray>> {
+    let (values_real, values_imag) =
+        linalg::eigvals_complex(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![
+        NdArray { inner: values_real },
+        NdArray { inner: values_imag },
+    ])
+}
+
 // ---------------------------------------------------------------------------
 // Helper: parse JS spec objects into IndexSpec values
 // ---------------------------------------------------------------------------
@@ -1591,6 +1566,23 @@ fn parse_js_integer(value: f64, field: &str) -> Result<isize> {
         )));
     }
     Ok(value as isize)
+}
+
+fn parse_axis_argument(axis: Either<f64, Vec<f64>>, ndim: usize) -> Result<Vec<usize>> {
+    match axis {
+        Either::A(single) => {
+            let axis_isize = parse_js_integer(single, "axis")?;
+            Ok(vec![normalize_axis(axis_isize, ndim)?])
+        }
+        Either::B(list) => {
+            let mut out = Vec::with_capacity(list.len());
+            for (i, value) in list.iter().enumerate() {
+                let axis_isize = parse_js_integer(*value, &format!("axis[{i}]"))?;
+                out.push(normalize_axis(axis_isize, ndim)?);
+            }
+            Ok(out)
+        }
+    }
 }
 
 fn normalize_axis(axis: isize, ndim: usize) -> Result<usize> {

@@ -7,6 +7,7 @@
 
 import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { linalg as baseLinalg } from './api.js';
 import {
   NdArray,
@@ -17,6 +18,7 @@ import {
   hstack as nativeHstack,
   split as nativeSplit,
   splitEqual as nativeSplitEqual,
+  linalgEigvalsComplex,
 } from './loader.js';
 
 type NdArrayLike = INdArray & {
@@ -26,7 +28,7 @@ type NdArrayLike = INdArray & {
   item(indices: number[]): number;
   toF64Array(): number[] | Float64Array;
   reshape(shape: number[]): NdArrayLike;
-  sumAxis(axis: number, keepdims?: boolean): NdArrayLike;
+  sumAxis(axis: number | number[], keepdims?: boolean): NdArrayLike;
   setItemScalar(indices: number[], value: number): void;
 };
 
@@ -538,6 +540,100 @@ function squareMatrixData(a: NdArrayLike): { n: number; data: number[] } {
   return { n, data: flatData(a) };
 }
 
+function estimateEigenvaluesFallback(
+  mat: readonly number[],
+  n: number,
+): { valuesReal: number[]; valuesImag: number[] } {
+  if (n === 0) {
+    return { valuesReal: [], valuesImag: [] };
+  }
+  if (n === 1) {
+    return { valuesReal: [mat[0] ?? 0], valuesImag: [0] };
+  }
+
+  const idx = (r: number, c: number): number => r * n + c;
+  const tol = 1e-12;
+  const blockTol = 1e-9;
+  const maxIter = Math.max(4096, 2048 * n);
+
+  const matmul = (left: readonly number[], right: readonly number[]): number[] => {
+    const out = new Array<number>(n * n).fill(0);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < n; k++) {
+        const lv = left[idx(i, k)];
+        if (lv === 0) continue;
+        for (let j = 0; j < n; j++) out[idx(i, j)] += lv * right[idx(k, j)];
+      }
+    }
+    return out;
+  };
+
+  let ak = Array.from(mat);
+  for (let iter = 0; iter < maxIter; iter++) {
+    let converged = true;
+    for (let i = 1; i < n; i++) {
+      const sub = Math.abs(ak[idx(i, i - 1)]);
+      const scale = Math.abs(ak[idx(i - 1, i - 1)]) + Math.abs(ak[idx(i, i)]) + 1;
+      if (sub <= tol * scale) ak[idx(i, i - 1)] = 0;
+      else converged = false;
+    }
+    if (converged) break;
+
+    const a = ak[idx(n - 2, n - 2)];
+    const b = ak[idx(n - 2, n - 1)];
+    const c = ak[idx(n - 1, n - 2)];
+    const d = ak[idx(n - 1, n - 1)];
+    const tr = a + d;
+    const det = a * d - b * c;
+    const disc = tr * tr - 4 * det;
+    let mu = d;
+    if (disc >= 0) {
+      const root = Math.sqrt(disc);
+      const lam1 = (tr + root) / 2;
+      const lam2 = (tr - root) / 2;
+      mu = Math.abs(lam1 - d) < Math.abs(lam2 - d) ? lam1 : lam2;
+    }
+
+    const shifted = ak.slice();
+    for (let i = 0; i < n; i++) shifted[idx(i, i)] -= mu;
+    const [q, r] = baseLinalg.qr(makeArray(shifted, [n, n], 'float64'));
+    ak = matmul(flatData(r), flatData(q));
+    for (let i = 0; i < n; i++) ak[idx(i, i)] += mu;
+  }
+
+  const valuesReal: number[] = [];
+  const valuesImag: number[] = [];
+  for (let i = 0; i < n;) {
+    const sub = i < n - 1 ? Math.abs(ak[idx(i + 1, i)]) : 0;
+    const scale = Math.abs(ak[idx(i, i)]) + (i < n - 1 ? Math.abs(ak[idx(i + 1, i + 1)]) : 0) + 1;
+    if (i < n - 1 && sub > blockTol * scale) {
+      const a00 = ak[idx(i, i)];
+      const a01 = ak[idx(i, i + 1)];
+      const a10 = ak[idx(i + 1, i)];
+      const a11 = ak[idx(i + 1, i + 1)];
+      const tr = a00 + a11;
+      const det = a00 * a11 - a01 * a10;
+      const disc = tr * tr - 4 * det;
+      if (disc >= 0) {
+        const root = Math.sqrt(disc);
+        valuesReal.push((tr + root) / 2, (tr - root) / 2);
+        valuesImag.push(0, 0);
+      } else {
+        valuesReal.push(tr / 2, tr / 2);
+        const im = Math.sqrt(-disc) / 2;
+        valuesImag.push(im, -im);
+      }
+      i += 2;
+    } else {
+      valuesReal.push(ak[idx(i, i)]);
+      valuesImag.push(0);
+      i += 1;
+    }
+  }
+
+  return { valuesReal, valuesImag };
+}
+
 export function lu(a: NdArrayLike): {
   p: NdArrayLike;
   l: NdArrayLike;
@@ -592,80 +688,131 @@ export function lu(a: NdArrayLike): {
 export function eig(a: NdArrayLike): {
   values: NdArrayLike;
   vectors: NdArrayLike;
+  valuesReal: NdArrayLike;
+  valuesImag: NdArrayLike;
+  vectorsReal: NdArrayLike;
+  vectorsImag: NdArrayLike;
 } {
   const { n, data } = squareMatrixData(a);
   const mat = data.slice();
+  const values = typeof linalgEigvalsComplex === 'function'
+    ? (() => {
+      const [valuesRealRaw, valuesImagRaw] = linalgEigvalsComplex(
+        makeArray(mat, [n, n], 'float64'),
+      ) as [NdArrayLike, NdArrayLike];
+      const valuesReal = flatData(valuesRealRaw);
+      const valuesImag = flatData(valuesImagRaw);
+      if (valuesReal.length !== n || valuesImag.length !== n) {
+        throw new Error('linalg.eig invariant violated: complex eigenvalue output length mismatch');
+      }
+      return { valuesReal, valuesImag };
+    })()
+    : estimateEigenvaluesFallback(mat, n);
+  const { valuesReal, valuesImag } = values;
 
-  // Real-valued symmetric-only eigendecomposition (Jacobi).
-  const symTol = 1e-10;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      if (Math.abs(mat[i * n + j] - mat[j * n + i]) > symTol) {
-        throw new Error('linalg.eig currently supports real symmetric matrices only');
+  const cAbs2 = (re: number, im: number): number => re * re + im * im;
+
+  const solveEigenvector = (lambdaRe: number, lambdaIm: number): { re: number[]; im: number[] } => {
+    const mr = new Array<number>(n * n);
+    const mi = new Array<number>(n * n).fill(0);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const idx = r * n + c;
+        mr[idx] = mat[idx] - (r === c ? lambdaRe : 0);
+      }
+      mi[r * n + r] = -lambdaIm;
+    }
+
+    // Convert complex system Mv=0 into a real block system:
+    // [Mr -Mi; Mi Mr] [Re(v); Im(v)] = 0
+    const dim = 2 * n;
+    const block = new Array<number>(dim * dim).fill(0);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const idx = r * n + c;
+        const b00 = r * dim + c;
+        const b01 = r * dim + (c + n);
+        const b10 = (r + n) * dim + c;
+        const b11 = (r + n) * dim + (c + n);
+        block[b00] = mr[idx];
+        block[b01] = -mi[idx];
+        block[b10] = mi[idx];
+        block[b11] = mr[idx];
       }
     }
-  }
 
-  const v = new Array<number>(n * n).fill(0);
-  for (let i = 0; i < n; i++) v[i * n + i] = 1;
+    const [, , vh] = baseLinalg.svd(makeArray(block, [dim, dim], 'float64'));
+    const vhFlat = flatData(vh);
+    const smallestRow = dim - 1;
 
-  const maxIter = 100 * n * n;
-  const tol = 1e-12;
-  for (let iter = 0; iter < maxIter; iter++) {
-    let p = 0;
-    let q = 1;
-    let maxOff = 0;
+    const vr = new Array<number>(n);
+    const vi = new Array<number>(n);
     for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const val = Math.abs(mat[i * n + j]);
-        if (val > maxOff) {
-          maxOff = val;
-          p = i;
-          q = j;
-        }
-      }
+      vr[i] = vhFlat[smallestRow * dim + i];
+      vi[i] = vhFlat[smallestRow * dim + (i + n)];
     }
-    if (maxOff < tol) break;
-
-    const app = mat[p * n + p];
-    const aqq = mat[q * n + q];
-    const apq = mat[p * n + q];
-    if (apq === 0) continue;
-
-    const theta = (aqq - app) / (2 * apq);
-    const t = Math.sign(theta) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
-    const c = 1 / Math.sqrt(1 + t * t);
-    const s = t * c;
-
-    for (let k = 0; k < n; k++) {
-      if (k !== p && k !== q) {
-        const akp = mat[k * n + p];
-        const akq = mat[k * n + q];
-        mat[k * n + p] = c * akp - s * akq;
-        mat[p * n + k] = mat[k * n + p];
-        mat[k * n + q] = s * akp + c * akq;
-        mat[q * n + k] = mat[k * n + q];
+    let norm = 0;
+    for (let i = 0; i < n; i++) norm += cAbs2(vr[i], vi[i]);
+    norm = Math.sqrt(norm);
+    if (!(norm > 0)) {
+      vr.fill(0);
+      vi.fill(0);
+      vr[0] = 1;
+      norm = 1;
+    }
+    if (norm > 0) {
+      for (let i = 0; i < n; i++) {
+        vr[i] /= norm;
+        vi[i] /= norm;
       }
     }
 
-    mat[p * n + p] = c * c * app - 2 * s * c * apq + s * s * aqq;
-    mat[q * n + q] = s * s * app + 2 * s * c * apq + c * c * aqq;
-    mat[p * n + q] = 0;
-    mat[q * n + p] = 0;
+    // Fix eigenvector phase to make the dominant component real and >= 0.
+    // This stabilizes `vectorsReal` aliases for real-eigenvalue cases.
+    let pivot = 0;
+    let pivotAbs2 = cAbs2(vr[0], vi[0]);
+    for (let i = 1; i < n; i++) {
+      const mag2 = cAbs2(vr[i], vi[i]);
+      if (mag2 > pivotAbs2) {
+        pivot = i;
+        pivotAbs2 = mag2;
+      }
+    }
+    if (pivotAbs2 > 0) {
+      const pr = vr[pivot];
+      const pi = vi[pivot];
+      const invMag = 1 / Math.sqrt(pivotAbs2);
+      for (let i = 0; i < n; i++) {
+        const re = vr[i];
+        const im = vi[i];
+        vr[i] = (re * pr + im * pi) * invMag;
+        vi[i] = (im * pr - re * pi) * invMag;
+      }
+    }
+    return { re: vr, im: vi };
+  };
 
-    for (let k = 0; k < n; k++) {
-      const vkp = v[k * n + p];
-      const vkq = v[k * n + q];
-      v[k * n + p] = c * vkp - s * vkq;
-      v[k * n + q] = s * vkp + c * vkq;
+  const vectorsReal = new Array<number>(n * n).fill(0);
+  const vectorsImag = new Array<number>(n * n).fill(0);
+  for (let j = 0; j < n; j++) {
+    const vec = solveEigenvector(valuesReal[j], valuesImag[j]);
+    for (let i = 0; i < n; i++) {
+      vectorsReal[i * n + j] = vec.re[i];
+      vectorsImag[i * n + j] = vec.im[i];
     }
   }
 
-  const values = new Array<number>(n);
-  for (let i = 0; i < n; i++) values[i] = mat[i * n + i];
+  const valuesRealArr = makeArray(valuesReal, [n], 'float64');
+  const valuesImagArr = makeArray(valuesImag, [n], 'float64');
+  const vectorsRealArr = makeArray(vectorsReal, [n, n], 'float64');
+  const vectorsImagArr = makeArray(vectorsImag, [n, n], 'float64');
   return {
-    values: makeArray(values, [n], 'float64'),
-    vectors: makeArray(v, [n, n], 'float64'),
+    values: valuesRealArr,
+    vectors: vectorsRealArr,
+    valuesReal: valuesRealArr,
+    valuesImag: valuesImagArr,
+    vectorsReal: vectorsRealArr,
+    vectorsImag: vectorsImagArr,
   };
 }
 
@@ -684,6 +831,58 @@ function forEachIndex(shape: readonly number[], fn: (indices: number[]) => void)
   for (let i = 0; i < total; i++) fn(unflattenIndex(i, shape));
 }
 
+type ParsedEinsumTerm = {
+  before: string[];
+  after: string[];
+  hasEllipsis: boolean;
+};
+
+function parseEinsumTerm(term: string): ParsedEinsumTerm {
+  const before: string[] = [];
+  const after: string[] = [];
+  let hasEllipsis = false;
+  let i = 0;
+
+  while (i < term.length) {
+    if (term.slice(i, i + 3) === '...') {
+      if (hasEllipsis) {
+        throw new Error(`invalid einsum term '${term}': multiple ellipsis are not allowed`);
+      }
+      hasEllipsis = true;
+      i += 3;
+      continue;
+    }
+    const label = term[i];
+    if (!/[A-Za-z]/.test(label)) {
+      throw new Error(`invalid einsum label '${label}' in term '${term}'`);
+    }
+    if (hasEllipsis) after.push(label);
+    else before.push(label);
+    i += 1;
+  }
+
+  return { before, after, hasEllipsis };
+}
+
+function applyLabelDimBroadcast(
+  labelDim: Map<string, number>,
+  label: string,
+  dim: number,
+): void {
+  const prev = labelDim.get(label);
+  if (prev === undefined) {
+    labelDim.set(label, dim);
+    return;
+  }
+  if (prev === dim) return;
+  if (prev === 1) {
+    labelDim.set(label, dim);
+    return;
+  }
+  if (dim === 1) return;
+  throw new Error(`dimension mismatch for label '${label}': ${prev} vs ${dim}`);
+}
+
 export function einsum(equation: string, ...operands: NdArrayLike[]): NdArrayLike {
   const parts = equation.split('->');
   if (parts.length > 2) throw new Error(`invalid einsum equation: ${equation}`);
@@ -691,38 +890,97 @@ export function einsum(equation: string, ...operands: NdArrayLike[]): NdArrayLik
   if (inputTerms.length !== operands.length) {
     throw new Error(`equation expects ${inputTerms.length} operands, got ${operands.length}`);
   }
-  if (inputTerms.some((t) => t.includes('.')) || (parts[1]?.includes('.') ?? false)) {
-    throw new Error('einsum ellipsis is not supported in this implementation');
-  }
+  const parsedTerms = inputTerms.map(parseEinsumTerm);
+  const ellipsisDimsPerOperand = parsedTerms.map((parsed, opi) => {
+    const explicit = parsed.before.length + parsed.after.length;
+    const ndim = operands[opi].shape.length;
+    const dims = ndim - explicit;
+    if (dims < 0) {
+      throw new Error(
+        `operand ${opi} has ndim=${ndim} but equation term '${inputTerms[opi]}' has ${explicit} explicit labels`,
+      );
+    }
+    if (!parsed.hasEllipsis && dims !== 0) {
+      throw new Error(
+        `operand ${opi} has ndim=${ndim} but equation term '${inputTerms[opi]}' has ${explicit} labels`,
+      );
+    }
+    return dims;
+  });
+  const ellipsisLen = ellipsisDimsPerOperand.reduce((mx, cur) => Math.max(mx, cur), 0);
+  const ellipsisLabels = Array.from({ length: ellipsisLen }, (_, i) => `@ellipsis${i}`);
 
+  const operandAxisLabels: string[][] = [];
   const labelDim = new Map<string, number>();
   const labelCount = new Map<string, number>();
 
   for (let opi = 0; opi < operands.length; opi++) {
-    const labels = inputTerms[opi].split('');
-    const shape = operands[opi].shape;
-    if (labels.length !== shape.length) {
-      throw new Error(
-        `operand ${opi} has ndim=${shape.length} but equation term '${inputTerms[opi]}' has ${labels.length} labels`,
-      );
+    const parsed = parsedTerms[opi];
+    const shape = Array.from(operands[opi].shape);
+    const ellipsisDims = ellipsisDimsPerOperand[opi];
+    const axisLabels = new Array<string>(shape.length);
+    const localDims = new Map<string, number>();
+
+    let axis = 0;
+    for (const label of parsed.before) {
+      axisLabels[axis] = label;
+      axis += 1;
     }
-    for (let i = 0; i < labels.length; i++) {
-      const label = labels[i];
+
+    if (parsed.hasEllipsis) {
+      const offset = ellipsisLen - ellipsisDims;
+      for (let i = 0; i < ellipsisDims; i++) {
+        axisLabels[axis] = ellipsisLabels[offset + i];
+        axis += 1;
+      }
+    }
+
+    for (const label of parsed.after) {
+      axisLabels[axis] = label;
+      axis += 1;
+    }
+
+    operandAxisLabels.push(axisLabels);
+
+    for (let i = 0; i < axisLabels.length; i++) {
+      const label = axisLabels[i];
       const dim = shape[i];
+      const local = localDims.get(label);
+      if (local !== undefined && local !== dim) {
+        throw new Error(`repeated label '${label}' must have identical dimensions, got ${local} and ${dim}`);
+      }
+      localDims.set(label, dim);
       labelCount.set(label, (labelCount.get(label) ?? 0) + 1);
-      const prev = labelDim.get(label);
-      if (prev === undefined) labelDim.set(label, dim);
-      else if (prev !== dim && prev !== 1 && dim !== 1) {
-        throw new Error(`dimension mismatch for label '${label}': ${prev} vs ${dim}`);
-      } else labelDim.set(label, Math.max(prev, dim));
+      applyLabelDimBroadcast(labelDim, label, dim);
     }
   }
 
-  const outLabels = parts[1] !== undefined
-    ? parts[1].trim().split('').filter((x) => x.length > 0)
-    : Array.from(labelCount.entries())
-      .filter(([, count]) => count === 1)
-      .map(([label]) => label);
+  const outLabels = (() => {
+    if (parts[1] === undefined) {
+      return [
+        ...ellipsisLabels,
+        ...Array.from(labelCount.entries())
+          .filter(([label, count]) => count === 1 && !label.startsWith('@ellipsis'))
+          .map(([label]) => label)
+          .sort(),
+      ];
+    }
+    const parsedOut = parseEinsumTerm(parts[1].trim());
+    const labels = [
+      ...parsedOut.before,
+      ...(parsedOut.hasEllipsis ? ellipsisLabels : []),
+      ...parsedOut.after,
+    ];
+    const seen = new Set<string>();
+    for (const label of labels) {
+      if (seen.has(label)) throw new Error(`output term has duplicate label '${label}'`);
+      if (!labelDim.has(label)) {
+        throw new Error(`output label '${label}' does not appear in any input`);
+      }
+      seen.add(label);
+    }
+    return labels;
+  })();
 
   const allLabels = Array.from(labelDim.keys());
   const contracted = allLabels.filter((l) => !outLabels.includes(l));
@@ -739,8 +997,8 @@ export function einsum(equation: string, ...operands: NdArrayLike[]): NdArrayLik
       for (let i = 0; i < contracted.length; i++) env.set(contracted[i], ctrIdx[i]);
       let term = 1;
       for (let opi = 0; opi < operands.length; opi++) {
-        const labels = inputTerms[opi].split('');
         const shape = operands[opi].shape;
+        const labels = operandAxisLabels[opi];
         const idx = labels.map((label, axis) => {
           const dim = shape[axis];
           const raw = env.get(label) ?? 0;
@@ -810,6 +1068,37 @@ function drawCategorical(prob: readonly number[]): number {
   return prob.length - 1;
 }
 
+function validateProbabilities(prob: number[], populationLen: number): number[] {
+  if (prob.length !== populationLen) {
+    throw new Error(`probability vector length ${prob.length} does not match population ${populationLen}`);
+  }
+  for (let i = 0; i < prob.length; i++) {
+    const p = prob[i];
+    if (!Number.isFinite(p) || p < 0) {
+      throw new Error(`probabilities must be finite and non-negative, got p[${i}]=${p}`);
+    }
+  }
+  const total = prob.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) {
+    throw new Error('probabilities must sum to a positive value');
+  }
+  return prob.slice();
+}
+
+function weightedSampleWithoutReplacement(prob: readonly number[], count: number): number[] {
+  const positive = prob.reduce((acc, p) => acc + (p > 0 ? 1 : 0), 0);
+  if (count > positive) {
+    throw new Error('cannot take a larger sample than the number of non-zero probabilities when replace=false');
+  }
+  const keys = prob.map((w, idx) => {
+    if (w <= 0) return { idx, key: Number.POSITIVE_INFINITY };
+    const u = Math.max(nextUniform(), Number.MIN_VALUE);
+    return { idx, key: -Math.log(u) / w };
+  });
+  keys.sort((a, b) => a.key - b.key);
+  return keys.slice(0, count).map((x) => x.idx);
+}
+
 export const random = {
   seed(s: number): void {
     if (!Number.isFinite(s)) throw new Error(`seed must be finite, got ${s}`);
@@ -869,45 +1158,298 @@ export const random = {
 
     const shp = parseShape(size);
     const n = product(shp.length === 0 ? [1] : shp);
+    if (population.length === 0 && n > 0) {
+      throw new Error('a cannot be empty unless no samples are taken');
+    }
     if (!replace && n > population.length) {
       throw new Error('cannot take a larger sample than population when replace=false');
     }
-    if (p && p.length !== population.length) {
-      throw new Error(`probability vector length ${p.length} does not match population ${population.length}`);
-    }
-    if (p && !replace) {
-      throw new Error('choice with replace=false and p is not supported');
-    }
+    const prob = p ? validateProbabilities(p, population.length) : undefined;
 
     const out = new Array<number>(n);
     if (replace) {
       for (let i = 0; i < n; i++) {
-        const idx = p ? drawCategorical(p) : Math.floor(nextUniform() * population.length);
+        const idx = prob ? drawCategorical(prob) : Math.floor(nextUniform() * population.length);
         out[i] = population[idx];
       }
     } else {
-      const pool = population.slice();
-      for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(nextUniform() * (i + 1));
-        [pool[i], pool[j]] = [pool[j], pool[i]];
+      if (prob) {
+        const picks = weightedSampleWithoutReplacement(prob, n);
+        for (let i = 0; i < n; i++) out[i] = population[picks[i]];
+      } else {
+        const pool = population.slice();
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(nextUniform() * (i + 1));
+          [pool[i], pool[j]] = [pool[j], pool[i]];
+        }
+        for (let i = 0; i < n; i++) out[i] = pool[i];
       }
-      for (let i = 0; i < n; i++) out[i] = pool[i];
     }
 
     return makeArray(out, shp.length === 0 ? [] : shp, dtype);
   },
 
   shuffle(a: NdArrayLike): void {
-    if (a.ndim !== 1) throw new Error('random.shuffle currently supports only 1-D arrays');
+    if (a.ndim === 0) throw new Error('random.shuffle requires an array with at least 1 dimension');
     const n = a.shape[0];
+    if (a.ndim === 1) {
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(nextUniform() * (i + 1));
+        if (i === j) continue;
+        const vi = a.item([i]);
+        const vj = a.item([j]);
+        a.setItemScalar([i], vj);
+        a.setItemScalar([j], vi);
+      }
+      return;
+    }
+
+    // NumPy semantics: shuffle along the first axis, preserving sub-array contents.
     for (let i = n - 1; i > 0; i--) {
       const j = Math.floor(nextUniform() * (i + 1));
       if (i === j) continue;
-      const vi = a.item([i]);
-      const vj = a.item([j]);
-      a.setItemScalar([i], vj);
-      a.setItemScalar([j], vi);
+      const vi = a.getItem(`${i}, ...`).copy();
+      const vj = a.getItem(`${j}, ...`).copy();
+      a.setSliceArray(`${i}, ...`, vj);
+      a.setSliceArray(`${j}, ...`, vi);
     }
   },
 };
 
+// ---------------------------------------------------------------------------
+// FFT (minimal API surface)
+// ---------------------------------------------------------------------------
+
+export type ComplexArray = {
+  real: NdArrayLike;
+  imag: NdArrayLike;
+};
+
+function isComplexArray(value: unknown): value is ComplexArray {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ComplexArray>;
+  return !!candidate.real && !!candidate.imag
+    && isNdArrayLike(candidate.real)
+    && isNdArrayLike(candidate.imag);
+}
+
+function dft1d(
+  realIn: readonly number[],
+  imagIn: readonly number[],
+  inverse: boolean,
+): { real: number[]; imag: number[] } {
+  const n = realIn.length;
+  const outR = new Array<number>(n).fill(0);
+  const outI = new Array<number>(n).fill(0);
+  const sign = inverse ? 1 : -1;
+  const scale = inverse ? 1 / n : 1;
+
+  for (let k = 0; k < n; k++) {
+    let sumR = 0;
+    let sumI = 0;
+    for (let t = 0; t < n; t++) {
+      const angle = sign * 2 * Math.PI * k * t / n;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const xr = realIn[t];
+      const xi = imagIn[t];
+      sumR += xr * c - xi * s;
+      sumI += xr * s + xi * c;
+    }
+    outR[k] = sumR * scale;
+    outI[k] = sumI * scale;
+  }
+  return { real: outR, imag: outI };
+}
+
+function asComplexInput(a: NdArrayLike | ComplexArray): {
+  shape: number[];
+  real: number[];
+  imag: number[];
+} {
+  if (isComplexArray(a)) {
+    if (a.real.shape.length !== a.imag.shape.length) {
+      throw new Error('complex input real/imag shape rank mismatch');
+    }
+    for (let i = 0; i < a.real.shape.length; i++) {
+      if (a.real.shape[i] !== a.imag.shape[i]) {
+        throw new Error('complex input real/imag shapes must match');
+      }
+    }
+    return {
+      shape: Array.from(a.real.shape),
+      real: flatData(a.real),
+      imag: flatData(a.imag),
+    };
+  }
+  const shape = Array.from(a.shape);
+  const real = flatData(a);
+  return {
+    shape,
+    real,
+    imag: new Array<number>(real.length).fill(0),
+  };
+}
+
+function fftLastAxis(
+  input: NdArrayLike | ComplexArray,
+  inverse: boolean,
+  outLen?: number,
+): ComplexArray {
+  const { shape, real, imag } = asComplexInput(input);
+  if (shape.length === 0) {
+    return {
+      real: makeArray(real, [], 'float64'),
+      // n=1 DFT is identity for both forward and inverse transforms.
+      imag: makeArray(imag, [], 'float64'),
+    };
+  }
+
+  const n = shape[shape.length - 1];
+  if (n <= 0) throw new Error('fft length along the last axis must be > 0');
+  const outer = product(shape.slice(0, -1));
+  const outAxis = outLen ?? n;
+  const outShape = shape.slice(0, -1).concat([outAxis]);
+  const outR = new Array<number>(outer * outAxis);
+  const outI = new Array<number>(outer * outAxis);
+
+  for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
+    const offset = outerIdx * n;
+    const rowR = real.slice(offset, offset + n);
+    const rowI = imag.slice(offset, offset + n);
+    const transformed = dft1d(rowR, rowI, inverse);
+    for (let k = 0; k < outAxis; k++) {
+      outR[outerIdx * outAxis + k] = transformed.real[k];
+      outI[outerIdx * outAxis + k] = transformed.imag[k];
+    }
+  }
+
+  return {
+    real: makeArray(outR, outShape, 'float64'),
+    imag: makeArray(outI, outShape, 'float64'),
+  };
+}
+
+export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
+  return fftLastAxis(a, false);
+}
+
+export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
+  return fftLastAxis(a, true);
+}
+
+export function rfft(a: NdArrayLike): ComplexArray {
+  const shape = Array.from(a.shape);
+  const n = shape.length === 0 ? 1 : shape[shape.length - 1];
+  if (n <= 0) throw new Error('rfft length along the last axis must be > 0');
+  return fftLastAxis(a, false, Math.floor(n / 2) + 1);
+}
+
+export function fft2(a: NdArrayLike | ComplexArray): ComplexArray {
+  const { shape, real, imag } = asComplexInput(a);
+  if (shape.length < 2) {
+    throw new Error(`fft2 expects an array with at least 2 dimensions, got ${shape.length}-D`);
+  }
+  const rows = shape[shape.length - 2];
+  const cols = shape[shape.length - 1];
+  if (rows <= 0 || cols <= 0) {
+    throw new Error('fft2 lengths along the last two axes must be > 0');
+  }
+
+  const batch = product(shape.slice(0, -2));
+  const planeSize = rows * cols;
+  const tmpR = new Array<number>(real.length);
+  const tmpI = new Array<number>(imag.length);
+  const outR = new Array<number>(real.length);
+  const outI = new Array<number>(imag.length);
+
+  for (let b = 0; b < batch; b++) {
+    const base = b * planeSize;
+
+    for (let r = 0; r < rows; r++) {
+      const rowStart = base + r * cols;
+      const rowR = real.slice(rowStart, rowStart + cols);
+      const rowI = imag.slice(rowStart, rowStart + cols);
+      const t = dft1d(rowR, rowI, false);
+      for (let c = 0; c < cols; c++) {
+        tmpR[rowStart + c] = t.real[c];
+        tmpI[rowStart + c] = t.imag[c];
+      }
+    }
+
+    for (let c = 0; c < cols; c++) {
+      const colR = new Array<number>(rows);
+      const colI = new Array<number>(rows);
+      for (let r = 0; r < rows; r++) {
+        const idx = base + r * cols + c;
+        colR[r] = tmpR[idx];
+        colI[r] = tmpI[idx];
+      }
+      const t = dft1d(colR, colI, false);
+      for (let r = 0; r < rows; r++) {
+        const idx = base + r * cols + c;
+        outR[idx] = t.real[r];
+        outI[idx] = t.imag[r];
+      }
+    }
+  }
+
+  return {
+    real: makeArray(outR, shape, 'float64'),
+    imag: makeArray(outI, shape, 'float64'),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// I/O (save/load baseline)
+// ---------------------------------------------------------------------------
+
+type SavePayloadV1 = {
+  format: 'ndarx.save.v1';
+  shape: number[];
+  dtype: string;
+  data: Array<number | 'NaN' | 'Infinity' | '-Infinity'>;
+};
+
+function encodeNumberForSave(value: number): number | 'NaN' | 'Infinity' | '-Infinity' {
+  if (Number.isNaN(value)) return 'NaN';
+  if (value === Number.POSITIVE_INFINITY) return 'Infinity';
+  if (value === Number.NEGATIVE_INFINITY) return '-Infinity';
+  return value;
+}
+
+function decodeNumberFromLoad(value: unknown, index: number): number {
+  if (typeof value === 'number') return value;
+  if (value === 'NaN') return Number.NaN;
+  if (value === 'Infinity') return Number.POSITIVE_INFINITY;
+  if (value === '-Infinity') return Number.NEGATIVE_INFINITY;
+  throw new Error(
+    `load() file is malformed: data[${index}] must be a number or one of "NaN", "Infinity", "-Infinity"`,
+  );
+}
+
+export function save(path: string, a: NdArrayLike): void {
+  const payload: SavePayloadV1 = {
+    format: 'ndarx.save.v1',
+    shape: Array.from(a.shape),
+    dtype: String(a.dtype),
+    data: flatData(a).map(encodeNumberForSave),
+  };
+  writeFileSync(path, JSON.stringify(payload));
+}
+
+export function load(path: string): NdArrayLike {
+  const raw = readFileSync(path, 'utf8');
+  const parsed = JSON.parse(raw) as Partial<SavePayloadV1>;
+  if (parsed.format !== 'ndarx.save.v1') {
+    throw new Error('load() expected ndarx.save.v1 file');
+  }
+  if (!Array.isArray(parsed.shape) || !Array.isArray(parsed.data) || typeof parsed.dtype !== 'string') {
+    throw new Error('load() file is malformed');
+  }
+  if (!parsed.shape.every((d) => Number.isInteger(d) && d >= 0)) {
+    throw new Error('load() file is malformed: shape must be an array of non-negative integers');
+  }
+  const decodedData = parsed.data.map((value, i) => decodeNumberFromLoad(value, i));
+  return makeArray(decodedData, parsed.shape, parsed.dtype);
+}

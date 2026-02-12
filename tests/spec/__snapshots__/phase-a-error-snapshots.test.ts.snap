@@ -1,0 +1,36 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Phase A - top 30 invalid-call error snapshots > captures explicit error messages for common invalid calls 1`] = `
+{
+  "case01_array_data_not_nested": "array(): data must be a number or nested array of numbers",
+  "case02_array_ragged_nested": "array(): inconsistent array size at depth 1: expected 2, got 1",
+  "case03_array_non_number_leaf": "array(): expected number at depth 2, got string",
+  "case04_array_mixed_depth": "array(): expected number at depth 1, got object",
+  "case05_array_invalid_signature": "array(): invalid signature. Use array(data, dtype?) or array(flatData, shape, dtype?)",
+  "case06_array_from_flat_non_array_data": "arrayFromFlat(): data must be a flat number[]",
+  "case07_array_from_flat_shape_mismatch": "data length (3) does not match shape product (4)",
+  "case08_array_from_flat_invalid_dtype": "data type 'float128' not understood",
+  "case09_infer_shape_non_array": "array(): data must be a number or nested array of numbers",
+  "case10_infer_shape_ragged": "array(): inconsistent array size at depth 1: expected 1, got 2",
+  "case11_infer_shape_non_number_leaf": "array(): expected number at depth 2, got string",
+  "case12_chunked_non_1d_input": "chunked: input must be 1-D, got 2-D array with shape [2,2]",
+  "case13_chunked_invalid_chunk_size": "chunked: chunkSize must be a positive integer, got 0",
+  "case14_chunked_callback_non_array": "chunked: callback must return an NdArray-like object for chunk [0:2]",
+  "case15_chunked_callback_ndim_mismatch": "chunked: callback must return a 1-D array, got 2-D for chunk [0:2]",
+  "case16_chunked_callback_size_mismatch": "chunked: callback output size must match input chunk size (2), got 1 for chunk [0:2]",
+  "case17_chunked_callback_dtype_mismatch": "chunked: callback output dtype must stay consistent across chunks (expected int32, got float64)",
+  "case18_arena_run_async_callback": "Arena.run() does not support async callbacks",
+  "case19_getitem_unsupported_index_type": "unsupported getItem index type",
+  "case20_setitem_unsupported_index_type": "unsupported setItem index type",
+  "case21_setitem_string_invalid_value": "setItem(string, value): value must be number, NdArray, or number[]",
+  "case22_setitem_number_index_on_2d": "setItem(number[]) currently supports only 1-D arrays, got 2-D",
+  "case23_setitem_number_index_value_len_mismatch": "value length 3 does not match target length 2",
+  "case24_setitem_paired_index_len_mismatch": "paired fancy indices must have the same length, got 2 and 1",
+  "case25_setitem_paired_index_on_1d": "paired fancy assignment requires a 2-D array, got 1-D",
+  "case26_setitem_paired_value_len_mismatch": "value length 3 does not match target length 2",
+  "case27_from_typed_array_shape_mismatch": "fromTypedArray: shape [3] requires 3 elements, got 2",
+  "case28_from_buffer_unsupported_dtype": "fromBuffer: binary conversion for dtype 'complex64' is not supported in this helper",
+  "case29_to_stream_invalid_chunk_elements": "toStream: chunkElements must be a positive integer, got 0",
+  "case30_from_stream_invalid_mode": "invalid stream mode: csv (expected 'text' or 'binary')",
+}
+`;

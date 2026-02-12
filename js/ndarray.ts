@@ -13,7 +13,7 @@ import type { DTypeLike } from './dtypes.js';
 
 /** Options for reduction operations. */
 export interface ReduceOptions {
-  axis?: number;
+  axis?: number | number[];
   keepdims?: boolean;
 }
 
@@ -64,6 +64,8 @@ export interface INdArray {
   item(indices: number[]): number;
   /** Return all elements as a flat number array. */
   toF64Array(): number[] | Float64Array;
+  /** Convert array contents to nested JS arrays (NumPy-style). */
+  tolist(): unknown;
   /** Flatten to 1-D copy. */
   flatten(): INdArray;
 
@@ -128,30 +130,30 @@ export interface INdArray {
   // -- Reduction methods (low-level) --
 
   sumAll(): number;
-  sumAxis(axis: number, keepdims?: boolean): INdArray;
+  sumAxis(axis: number | number[], keepdims?: boolean): INdArray;
   meanAll(): number;
-  meanAxis(axis: number, keepdims?: boolean): INdArray;
+  meanAxis(axis: number | number[], keepdims?: boolean): INdArray;
   minAll(): number;
-  minAxis(axis: number, keepdims?: boolean): INdArray;
+  minAxis(axis: number | number[], keepdims?: boolean): INdArray;
   maxAll(): number;
-  maxAxis(axis: number, keepdims?: boolean): INdArray;
+  maxAxis(axis: number | number[], keepdims?: boolean): INdArray;
   argminAll(): number;
-  argminAxis(axis: number, keepdims?: boolean): INdArray;
+  argminAxis(axis: number | number[], keepdims?: boolean): INdArray;
   argmaxAll(): number;
-  argmaxAxis(axis: number, keepdims?: boolean): INdArray;
+  argmaxAxis(axis: number | number[], keepdims?: boolean): INdArray;
   prodAll(): number;
-  prodAxis(axis: number, keepdims?: boolean): INdArray;
+  prodAxis(axis: number | number[], keepdims?: boolean): INdArray;
 
   // -- NaN-aware reductions (low-level) --
 
   nansumAll(): number;
-  nansumAxis(axis: number, keepdims?: boolean): INdArray;
+  nansumAxis(axis: number | number[], keepdims?: boolean): INdArray;
   nanmeanAll(): number;
-  nanmeanAxis(axis: number, keepdims?: boolean): INdArray;
+  nanmeanAxis(axis: number | number[], keepdims?: boolean): INdArray;
   nanminAll(): number;
-  nanminAxis(axis: number, keepdims?: boolean): INdArray;
+  nanminAxis(axis: number | number[], keepdims?: boolean): INdArray;
   nanmaxAll(): number;
-  nanmaxAxis(axis: number, keepdims?: boolean): INdArray;
+  nanmaxAxis(axis: number | number[], keepdims?: boolean): INdArray;
 
   // -- In-place arithmetic (P0-A) --
 

@@ -14,19 +14,19 @@ ndarx should be considered ready when all of the following are true:
 
 
 High-priority gaps:
-- Multi-axis reductions are still unsupported.
-- `einsum` lacks ellipsis support.
-- `linalg.eig` is partial (real symmetric only).
-- `random.shuffle` is 1-D only.
-- `random.choice(..., replace=false, p=...)` unsupported.
-- FFT API is missing.
-- NumPy-style I/O APIs (`save/load/savez/loadtxt/...`) are missing.
+- Multi-axis reductions were still unsupported. (resolved in Phase B)
+- `einsum` lacked ellipsis support. (resolved in Phase B)
+- `linalg.eig` was partial (real symmetric only). (resolved in Phase B with explicit real/imag outputs)
+- `random.shuffle` was 1-D only. (resolved in Phase B)
+- `random.choice(..., replace=false, p=...)` was unsupported. (resolved in Phase B)
+- FFT API was missing. (resolved in Phase B)
+- NumPy-style I/O APIs (`save/load/savez/loadtxt/...`) were missing. (`save/load` resolved in Phase B)
 - `creation-views.bench.ts` still OOMs in full bench run.
 
 
 ## Execution Plan
 
-### Phase A (P0): API and Correctness Contract Completion
+### Phase A (P0): API and Correctness Contract Completion (DONE)
 
 1. Finalize NumPy-facing API compatibility surface.
 2. Harden invariant/error behavior so failures are explicit and actionable.
@@ -34,13 +34,19 @@ High-priority gaps:
 
 Deliverables:
 
-- Add `array()` nested-input behavior as primary NumPy-style entrypoint.
-- Keep current low-level constructor but rename/export as `arrayFromFlat(data, shape, dtype?)` (or equivalent explicit name).
-- Add `NdArray.prototype.tolist()` and keep free `tolist(a)` as convenience wrapper.
-- Replace all `unwrap_or([0;N])` decode fallbacks in `crates/core/src/reduce.rs` with invariant-failing `expect(...)` messages.
-- Add import contract tests for ESM named import, ESM namespace import (`import * as np from 'ndarx'`), and CommonJS require.
-- Add explicit error-message snapshot tests for top 30 invalid-call scenarios.
-- Add forced-Wasm local test mode (env flag) and tier-specific test script.
+- [x] Add `array()` nested-input behavior as primary NumPy-style entrypoint.
+- [x] Keep current low-level constructor but rename/export as `arrayFromFlat(data, shape, dtype?)` (or equivalent explicit name).
+- [x] Add `NdArray.prototype.tolist()` and keep free `tolist(a)` as convenience wrapper.
+- [x] Replace all `unwrap_or([0;N])` decode fallbacks in `crates/core/src/reduce.rs` with invariant-failing `expect(...)` messages.
+- [x] Add import contract tests for ESM named import, ESM namespace import (`import * as np from 'ndarx'`), and CommonJS require.
+- [x] Add explicit error-message snapshot tests for top 30 invalid-call scenarios.
+- [x] Add forced-Wasm local test mode (env flag) and tier-specific test script.
+- [x] Update `documentation.md` for the new public contract (`array(data, dtype?)`, `arrayFromFlat(...)`, `NdArray.prototype.tolist()`, forced-Wasm parity mode).
+
+Validation completed (February 12, 2026):
+- [x] `npm run test:ci` (full native suite)
+- [x] `npm run test:ci:native` (Phase A contract suite)
+- [x] `npm run test:ci:wasm` (Phase A contract suite with `NDARX_FORCE_WASM=1`)
 
 Acceptance criteria:
 
@@ -48,7 +54,7 @@ Acceptance criteria:
 - No silent zero fallback in core decode paths.
 - `array(...)` and `a.tolist()` are available in public API and documented.
 
-### Phase B (P0/P1): Fill Highest-Value NumPy Feature Gaps
+### Phase B (P0/P1): Fill Highest-Value NumPy Feature Gaps (DONE)
 
 1. Multi-axis reductions (`axis: number[] | tuple-like`) with keepdims.
 2. `einsum` ellipsis support.
@@ -57,11 +63,34 @@ Acceptance criteria:
 5. FFT module (`fft`, `ifft`, `fft2`, `rfft` minimal first slice).
 6. NumPy I/O essentials (`save/load` first, then `savez/loadtxt`).
 
+Deliverables completed (February 12, 2026):
+
+- [x] Multi-axis reductions exposed on public JS API (`axis: number | number[]`) for `sum/mean/min/max/prod/argmin/argmax` and NaN-aware variants, with keepdims parity.
+- [x] `einsum` supports ellipsis in inputs and output (`...`) including broadcasted contraction cases.
+- [x] `linalg.eig` generalized to real square matrices with explicit output semantics:
+  - `valuesReal`, `valuesImag`, `vectorsReal`, `vectorsImag`
+  - Backward-compatible aliases: `values` → `valuesReal`, `vectors` → `vectorsReal`
+- [x] Random parity gaps closed:
+  - `random.shuffle(a)` now supports N-D arrays (shuffles axis 0).
+  - `random.choice(a, size, replace=false, p)` now supports weighted without replacement.
+- [x] FFT minimal module shipped: `fft`, `ifft`, `fft2`, `rfft`.
+- [x] NumPy-style I/O baseline shipped: `save(path, a)`, `load(path)`.
+- [x] NumPy cross-validation fixtures added for Phase B deterministic features (`tests/crossval/phase_b_fixtures.json`, `tests/crossval/phase-b-crossval.test.ts`).
+
 Acceptance criteria:
 
-- Each new feature has cross-validation fixtures vs NumPy.
-- Wasm/native parity tests include all new APIs.
-- Public compatibility matrix in docs updates automatically from test coverage.
+- [x] Each new deterministic feature has cross-validation fixtures vs NumPy.
+- [x] Wasm/native parity tests include the new APIs (`tests/crossval/phase-b-crossval.test.ts`, `tests/spec/phase-b-parity.test.ts`).
+- [ ] Public compatibility matrix in docs updates automatically from test coverage. (tracked follow-up in Phase D)
+
+Validation completed:
+
+- [x] `npm run build:debug`
+- [x] `npm run test:ci`
+- [x] `node scripts/run-vitest.mjs --force-wasm tests/spec/p2-completeness.test.ts tests/spec/phase-b-parity.test.ts tests/crossval/phase-b-crossval.test.ts`
+- [x] `cargo test -p ndarx-core`
+- [x] `npm run test:ci:wasm:all`
+
 
 ### Phase C (P1): Performance and Memory Leadership
 
@@ -122,4 +151,3 @@ Acceptance criteria:
 - `linalg.eig` generalization.
 - NumPy I/O (`save/load`) baseline.
 - Stabilize OOM-prone benchmark workflow.
-

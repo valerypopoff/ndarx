@@ -27,7 +27,7 @@ import {
   ones as nativeOnes,
   empty as nativeEmpty,
   full as nativeFull,
-  array as nativeArray,
+  array as nativeArrayFromFlat,
   eye as nativeEye,
   sort as nativeSort,
   argsort as nativeArgsort,
@@ -184,6 +184,71 @@ export function fullLike(
 }
 
 // ---------------------------------------------------------------------------
+// array / arrayFromFlat
+// ---------------------------------------------------------------------------
+
+function isFlatNumberArray(data: unknown): data is number[] {
+  if (!Array.isArray(data)) return false;
+  for (let i = 0; i < data.length; i++) {
+    // Reject sparse arrays and non-number values.
+    if (!(i in data) || typeof data[i] !== 'number') return false;
+  }
+  return true;
+}
+
+/**
+ * Low-level flat constructor with explicit shape.
+ *
+ * This mirrors the native binding directly:
+ * `arrayFromFlat(data, shape, dtype?)`.
+ */
+export function arrayFromFlat(
+  data: number[],
+  shape: number[],
+  dtype?: DTypeLike,
+): NdArrayLike {
+  if (!isFlatNumberArray(data)) {
+    throw new Error('arrayFromFlat(): data must be a flat number[]');
+  }
+  return nativeArrayFromFlat(data, shape, dtype);
+}
+
+/**
+ * NumPy-style array constructor.
+ *
+ * Preferred forms:
+ * - `array(nestedData, dtype?)`
+ * - `array(scalar, dtype?)`
+ *
+ * Backward-compatible legacy form:
+ * - `array(flatData, shape, dtype?)`
+ */
+export function array(data: unknown, dtype?: DTypeLike): NdArrayLike;
+export function array(
+  data: number[],
+  shape: number[],
+  dtype?: DTypeLike,
+): NdArrayLike;
+export function array(
+  data: unknown,
+  shapeOrDtype?: number[] | DTypeLike,
+  dtype?: DTypeLike,
+): NdArrayLike {
+  if (Array.isArray(shapeOrDtype)) {
+    return arrayFromFlat(data as number[], shapeOrDtype, dtype);
+  }
+
+  if (dtype !== undefined) {
+    throw new Error(
+      'array(): invalid signature. Use array(data, dtype?) or array(flatData, shape, dtype?)',
+    );
+  }
+
+  const { flat, shape } = inferShapeAndFlatten(data);
+  return nativeArrayFromFlat(flat, shape, shapeOrDtype);
+}
+
+// ---------------------------------------------------------------------------
 // tolist — build nested JS arrays from flat data + shape
 // ---------------------------------------------------------------------------
 
@@ -196,6 +261,10 @@ export function fullLike(
  * - N-d → recursively nested
  */
 export function tolist(a: NdArrayLike): unknown {
+  if (typeof a.tolist === 'function') {
+    return a.tolist();
+  }
+
   const flat: number[] = a.tolistFlat();
   const shape: number[] = a.shape;
 
@@ -328,8 +397,7 @@ function flattenRecursive(
  * ```
  */
 export function arrayNested(data: unknown, dtype?: DTypeLike): NdArrayLike {
-  const { flat, shape } = inferShapeAndFlatten(data);
-  return nativeArray(flat, shape, dtype);
+  return array(data, dtype);
 }
 
 // ---------------------------------------------------------------------------
