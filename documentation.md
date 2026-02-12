@@ -1,4 +1,4 @@
-# ndarx Documentation
+﻿# ndarx Documentation
 
 **ndarx** is a NumPy-compatible N-dimensional array library for Node.js, powered by a Rust core via napi-rs. It targets NumPy 2.1+ semantics including NEP 50 type promotion rules.
 
@@ -15,7 +15,7 @@ These are the things ndarx already does better than every competitor, and must b
 7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
 8. **0-d scalar arrays** — edge cases handled correctly everywhere
 
-None of the competitors handle all of these correctly. ndarx's correctness story is already the best in the ecosystem — the work is to make the performance story match.
+None of the competitors handle all of these correctly.
 
 ---
 
@@ -38,10 +38,8 @@ None of the competitors handle all of these correctly. ndarx's correctness story
 15. [Phase 6: Packaging, Distribution & CI/CD](#phase-6-packaging-distribution--cicd)
 16. [Known Deviations from NumPy](#known-deviations-from-numpy)
 17. [Testing Infrastructure](#testing-infrastructure)
-18. [Performance](#performance)
-19. [Known Limitations & Performance Gaps](#known-limitations--performance-gaps)
-20. [Build & Development](#build--development)
-21. [P2 Completion Additions](#p2-completion-additions)
+18. [Build & Development](#build--development)
+19. [P2 Completion Additions](#p2-completion-additions)
 
 ---
 
@@ -357,7 +355,7 @@ Binary search in a sorted 1-D array. Returns indices where values should be inse
 ```typescript
 import { searchsorted, array } from 'ndarx';
 
-const a = array([1, 2, 3, 4, 5], [5]);
+const a = array([1, 2, 3, 4, 5, 6], [6]);
 const v = array([2.5, 0, 5.5], [3]);
 searchsorted(a, v, 'left');   // [2, 0, 5]
 searchsorted(a, v, 'right');  // [2, 0, 5]
@@ -1405,6 +1403,7 @@ arrayNested(42);                                 // 0-d scalar
 - `arrayNested(data, dtype?)` is kept for backwards compatibility.
 - Prefer `array(data, dtype?)` for new code.
 - `inferShapeAndFlatten(data)` is also exported for manual use.
+
 ### Free Function Statistics
 
 ```ts
@@ -1664,9 +1663,7 @@ ndarx/
 │   │   ├── blas.rs        # Linear algebra: dot, matmul (via matrixmultiply crate)
 │   │   ├── stats.rs       # Statistical functions: var, std, cumsum, cumprod, median
 │   │   ├── creation.rs    # Array creation: eye, diag, tril, triu
-│   │   ├── concat.rs      # Concatenation: concatenate, stack, vstack, hstack, split
-│   │   ├── sort.rs        # Sorting: sort, argsort, searchsorted
-│   │   └── linalg.rs      # Linear algebra (nalgebra): solve, inv, det, svd, qr, cholesky, lstsq, pinv
+│   │   └── concat.rs      # Concatenation: concatenate, stack, vstack, hstack, split
 │   └── wasm/src/          # WebAssembly bindings (wasm-bindgen, same API as native)
 │       └── lib.rs         # wasm-bindgen wrapper around ndarx-core
 ├── src/lib.rs             # napi-rs bindings (native .node addon)
@@ -1686,13 +1683,6 @@ ndarx/
 │   ├── darwin-x64/        # @ndarx/darwin-x64
 │   ├── darwin-arm64/      # @ndarx/darwin-arm64
 │   └── win32-x64-msvc/    # @ndarx/win32-x64-msvc
-├── benchmarks/            # Performance benchmark suite (vitest bench)
-│   ├── dtype-overhead.bench.ts   # int32 vs float64 at 1K/100K/10M
-│   ├── strided.bench.ts          # C-contiguous vs F-contiguous vs strided-slice
-│   ├── reduction-parallel.bench.ts # sumAll/meanAll/minAll/maxAll at 1M–100M
-│   ├── vs-alternatives.bench.ts  # ndarx vs ndarray-ops vs numjs vs Float64Array
-│   ├── numpy-baseline.py         # NumPy (Python) reference benchmark
-│   └── memory-check.mjs          # Memory usage scenarios (run with --expose-gc)
 ├── tests/
 │   ├── spec/              # Specification tests
 │   ├── gold/              # Gold comparison tests
@@ -1742,332 +1732,6 @@ npx vitest run --coverage --coverage.provider=v8
 | JS/TS `ndarx/js` | **90.09%** | 96.81% | 100% |
 
 Notable gaps: `blas.rs` function coverage is 47.97% — many dispatch paths are only reachable via Wasm or specific dtype combinations not exercised in Rust unit tests. `loader.ts` line coverage is 62.82% — the uncovered lines are error-handling paths for when native bindings fail to load (only reachable in non-native environments).
-
----
-
-## Phase 6: Packaging, Distribution & CI/CD
-
-### 6.1 Prebuilt Binaries via napi-rs
-
-ndarx ships prebuilt native `.node` binaries for 7 platform targets via npm `optionalDependencies`. Each platform has its own scoped package (e.g., `@ndarx/linux-x64-gnu`) that contains only the binary for that platform. At `npm install` time, npm automatically downloads only the package matching the user's platform.
-
-**Target matrix:**
-
-| Target | OS | Arch | Notes |
-|--------|------|------|-------|
-| `x86_64-unknown-linux-gnu` | Linux | x64 | glibc (Ubuntu, Debian, etc.) |
-| `x86_64-unknown-linux-musl` | Linux | x64 | musl (Alpine, Docker scratch) |
-| `aarch64-unknown-linux-gnu` | Linux | arm64 | glibc (AWS Graviton, RPi 64-bit) |
-| `aarch64-unknown-linux-musl` | Linux | arm64 | musl (Alpine arm64) |
-| `x86_64-apple-darwin` | macOS | x64 | Intel Macs |
-| `aarch64-apple-darwin` | macOS | arm64 | Apple Silicon (M1/M2/M3+) |
-| `x86_64-pc-windows-msvc` | Windows | x64 | MSVC toolchain |
-
-**Release build optimizations** (`Cargo.toml [profile.release]`):
-- LTO enabled (`lto = true`)
-- Debug symbols stripped (`strip = "symbols"`)
-- Maximum optimization (`opt-level = 3`)
-
-### 6.2 Fallback Tiers
-
-**Tier 1 (Native):** Prebuilt `.node` addon — full speed with SIMD auto-vectorization and threading support.
-
-**Tier 2 (Wasm):** WebAssembly build from the **same Rust core** crate via `wasm-pack` + `wasm-bindgen`. Runs anywhere Node.js 18+ runs, no native compilation needed. ~2-5x slower than native due to Wasm overhead and no BLAS.
-
-The `js/loader.ts` module handles automatic tier selection:
-1. Try to load the native `.node` addon.
-2. If unavailable, fall back to the Wasm binding (`wasm-dist/ndarx_wasm.js`).
-3. If both fail, throw a descriptive error with fix instructions.
-
-For parity testing, set `NDARX_FORCE_WASM=1` (or `NDARX_FORCE_WASM=true`) to skip native loading and force Wasm.
-
-The active tier is exposed as `tier` in the public API:
-
-```typescript
-import { tier } from 'ndarx';
-console.log(tier); // 'native' or 'wasm'
-```
-
-Useful local scripts:
-- `npm run test:ci` - full Vitest suite on native tier (clears `NDARX_FORCE_WASM` for deterministic baseline runs).
-- `npm run test:ci:native` - Phase A API/error contract suite on native tier.
-- `npm run test:ci:wasm` - same suite with forced Wasm tier.
-- `npm run test:ci:wasm:all` - full suite with forced Wasm tier (diagnostic parity sweep; may expose non-Phase-A tier gaps).
-
-**Wasm build:** The `crates/wasm/` crate wraps `ndarx-core` (with `default-features = false` to disable `rayon` threading) and exposes the same API surface via `wasm-bindgen`. Built with `wasm-pack build crates/wasm --target nodejs`.
-
-### 6.3 CI/CD Pipelines
-
-**CI workflow** (`.github/workflows/ci.yml`) — runs on PRs and pushes to `main`:
-- **Lint job:** `cargo fmt --check` + `cargo clippy -D warnings`
-- **Rust test job:** `cargo test -p ndarx-core`
-- **JS test job:** Matrix of Linux/macOS/Windows, debug build + `vitest run`
-
-**Release workflow** (`.github/workflows/release.yml`) — runs on `v*` tags:
-- **Build matrix:** 7 native targets (Docker-based for Linux, native for macOS/Windows) + Wasm
-- **Test matrix:** Release binaries tested on Linux/Windows/macOS x64 + macOS arm64
-- **Publish:** Automated `npm publish` for the main package and all platform packages
-- **GitHub Release:** Auto-generated release notes
-
-**Cost control:** Full 7-target matrix only on release tags. PRs build debug on the host platform only.
-
-### 6.4 Benchmark Suite
-
-Benchmarks in `benchmarks/` using vitest's built-in bench (`.bench.ts`) or standalone Node.js scripts (`.mjs`):
-
-| File | Covers |
-|------|--------|
-| `dtype-overhead.bench.ts` | elementwise add, addScalar, multiply for int32 vs float64 at 1K/100K/10M |
-| `strided.bench.ts` | ufuncs on C-contiguous, F-contiguous (transpose), and strided-slice inputs at 1M |
-| `reduction-parallel.bench.ts` | sumAll/meanAll/minAll/maxAll at 1M/10M/100M; throughput scaling |
-| `vs-alternatives.bench.ts` | ndarx vs ndarray-ops vs numjs vs plain Float64Array: add, sum, matmul |
-| `numpy-baseline.py` | NumPy (Python) reference numbers for add, sum, matmul — same sizes as vs-alternatives |
-| `memory-check.mjs` | memory usage scenarios: creation overhead, computation chains, view overhead |
-
-Run benchmarks with `npm run bench`. Run the memory check and NumPy baseline separately:
-
-```bash
-node --expose-gc benchmarks/memory-check.mjs
-python benchmarks/numpy-baseline.py
-```
-
-> **Note:** Do not compile `.bench.ts` files to `.bench.js`. Vitest imports `.ts` directly; pre-compiled CJS artifacts cause `Vitest cannot be imported in a CommonJS module` errors.
-
-### 6.5 Phase 6 Audit
-
-**Bugs found and fixed:**
-
-1. **Erroneous `napi.package` field in `package.json`**: The `"package": { "name": "@ndarx/cli" }` sub-field is not a standard `@napi-rs/cli` config option and the value `@ndarx/cli` doesn't match any package in the project. The `napi artifacts` command uses `napi.name` to derive platform package directory names. Removed the erroneous field.
-
-2. **`[profile.release]` in `crates/wasm/Cargo.toml` silently ignored**: Cargo only respects `[profile.*]` sections in the workspace root `Cargo.toml`. The `opt-level = "s"` and `lto = true` settings in the wasm member crate had no effect — the workspace root's `opt-level = 3` was always used. Removed the ineffective section.
-
-3. **`aarch64-unknown-linux-musl` cross-compilation would fail in CI**: The release workflow's cross-compile step ran inside the `lts-alpine` (x86_64) Docker image without configuring the aarch64-musl cross-linker. The napi CLI tries zig first (not installed in the image), then falls back to the host `cc` (x86_64), which produces "Relocations in generic ELF (EM: 183)" link errors. Fixed by setting `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc` in the Docker run step.
-
-4. **Wasm `NdArray` missing `getItemSpecs` method (API surface gap)**: The native (napi-rs) binding exposes `getItemSpecs(specs)` for structured multi-dimensional indexing via spec objects (`{ type: "index", value: N }`, `{ type: "slice", ... }`, etc.). The Wasm binding lacked this method entirely, meaning `getItemSpecs` calls would silently fail at runtime on the Wasm tier. Added the method using `serde-wasm-bindgen` (already a dependency) to deserialize JS spec objects into `IndexSpec` values.
-
-### 6.6 Phase 6 Audit v2
-
-**Bugs found and fixed (3):**
-
-1. **`package.json` `files` array missing `index.js` and `index.d.ts`**: The napi-rs auto-generated `index.js` at the project root is the platform detection loader that `js/loader.ts` requires at runtime via `require(join(_projectRoot, 'index.js'))`. Without it in the `files` array, the published npm tarball would exclude this file, causing the native tier to always fail to load. Added `"index.js"` and `"index.d.ts"` to the `files` array.
-
-2. **`prepublishOnly` script would fail in the CI publish job**: The `prepublishOnly` script ran `npm run build` which includes `npm run build:rs` (i.e., `napi build --platform --release`), requiring a Rust toolchain. The release workflow's publish job only has Node.js installed — no Rust. This would cause `npm publish` to crash before publishing. Changed `prepublishOnly` to `npm run build:ts` (TypeScript-only), since native binaries are pre-built by the matrix build jobs.
-
-3. **Missing `napi prepublish` step in release.yml publish job**: The publish job downloaded pre-built `.node` artifacts and ran `napi artifacts` to move them to `npm/` directories, but never generated the `index.js` platform detection loader. The `napi artifacts` command only moves binaries — it does not generate `index.js`. Without this file, the published package would be unable to load any native binding. Added `npx napi prepublish --skip-gh-release` step before `npm publish`.
-
-**Modified files:**
-- `package.json` — Added `"index.js"` and `"index.d.ts"` to `files` array; changed `prepublishOnly` from `"npm run build"` to `"npm run build:ts"`
-- `.github/workflows/release.yml` — Added `npx napi prepublish --skip-gh-release` step in the publish job
-
-Test counts unchanged: 563 Rust + 1202 JS (838 spec + 74 gold + 290 crossval) = 1765 total. All green.
-
-### 6.7 Phase 6 Audit v3
-
-**Bugs found and fixed (2):**
-
-1. **Wasm tier not tested in CI release workflow**: The plan explicitly requires: *"Run the full gold test suite against both tiers in CI. This doubles test time but is non-negotiable for correctness."* The `release.yml` `test` job only tested native bindings — there was no job that tested the Wasm tier. A regression in the Wasm bindings (e.g., a missing method, wrong argument mapping) would ship undetected. Added a `test-wasm` job that depends on `build-wasm`, downloads the Wasm artifact to `wasm-dist/`, builds TypeScript, and runs the full test suite. Without a native `.node` file present, the loader automatically falls back to the Wasm tier. The `publish` job now depends on `[build, build-wasm, test, test-wasm]`.
-
-2. **Unused `RUSTFLAGS="--cfg wasm"` in release.yml Wasm build**: The `build-wasm` job set `RUSTFLAGS: "--cfg wasm"` but no code anywhere in the codebase uses `#[cfg(wasm)]`. This was dead config that created a false inconsistency with the local `build:wasm` npm script (which does not set this flag). Removed the env var from the workflow step.
-
-**Modified files:**
-- `.github/workflows/release.yml` — Added `test-wasm` job; added `test-wasm` to publish job dependencies; removed unused `RUSTFLAGS` env var from `build-wasm` job
-
-Test counts unchanged: 563 Rust + 1202 JS (838 spec + 74 gold + 290 crossval) = 1765 total. All green.
-
-### 6.8 Phase 6 Audit v4
-
-**Issues found and fixed (2):**
-
-1. **Unused `js-sys` dependency in `crates/wasm/Cargo.toml`**: The `js-sys = "0.3"` dependency was listed but never imported anywhere in `crates/wasm/src/lib.rs`. All JS interop types (`JsValue`, `JsError`) come from `wasm_bindgen::prelude`, not `js-sys`. The unused dependency increases Wasm build time and binary size unnecessarily. Removed.
-
-2. **Redundant Wasm artifact download in release.yml publish job**: The "Download all artifacts" step already downloads every artifact (including `wasm-binding`) to `artifacts/`. A separate "Download Wasm artifact" step then downloaded the same artifact again from GitHub's API to `wasm-dist/`. Replaced the redundant download with a local `cp -r artifacts/wasm-binding/* wasm-dist/`.
-
-**New JS tests added (11 new, 1213 total — 849 spec + 74 gold + 290 crossval):**
-- api.test.ts: 11 new in 2 new describe blocks:
-  - Phase 6 — Loader & tier (2): tier is 'native', tier is a valid string
-  - Phase 6 — Loader re-exports are all defined (9): NdArray class, creation functions, binary ufuncs, unary ufuncs, comparison ufuncs, linear algebra, conditional & clipping, NdArray instance method surface completeness, smoke test for all loader exports
-
-**Modified files:**
-- `crates/wasm/Cargo.toml` — Removed unused `js-sys` dependency
-- `.github/workflows/release.yml` — Replaced redundant Wasm artifact download with local copy
-- `tests/spec/api.test.ts` — Added 11 Phase 6 audit tests
-
-Test counts: 563 Rust + 1213 JS (849 spec + 74 gold + 290 crossval) = 1776 total. All green.
-
-### 6.9 Phase 6 Audit v5
-
-**Bug found and fixed (1):**
-
-1. **Wasm binding returned TypedArrays instead of regular JS Arrays for 4 methods**: In `wasm-bindgen`, returning `Vec<u32>` produces a `Uint32Array`, `Vec<i32>` produces an `Int32Array`, and `Vec<f64>` produces a `Float64Array`. The native napi-rs binding returns regular JS `Array` for all of these. This meant the Wasm tier had **incompatible return types** that would cause the entire test suite to fail on the Wasm tier (`test-wasm` job in `release.yml`):
-   - `shape()` → `Uint32Array` instead of `number[]` — `expect(a.shape).toEqual([2, 3])` would fail
-   - `strides()` → `Int32Array` instead of `number[]` — same issue
-   - `tolistFlat()` → `Float64Array` instead of `number[]` — breaks `tolist()` in `api.ts` (`.slice()` returns TypedArray, not Array)
-   - `toF64Array()` → `Float64Array` instead of `number[]` — breaks all test helpers using `items()`
-
-   Fixed by re-adding the `js-sys` dependency (removed in audit v4 as "unused" — but actually needed) and converting all 4 return types to `js_sys::Array`, which produces regular JS Arrays matching the native tier.
-
-**New JS tests added (4 new, 1217 total — 853 spec + 74 gold + 290 crossval):**
-- api.test.ts: 4 new in Phase 6 — Loader re-exports are all defined:
-  - shape returns a regular Array (not TypedArray)
-  - strides returns a regular Array (not TypedArray)
-  - toF64Array returns a regular Array (not TypedArray)
-  - tolistFlat returns a regular Array (not TypedArray)
-
-**Modified files:**
-- `crates/wasm/Cargo.toml` — Re-added `js-sys = "0.3"` dependency
-- `crates/wasm/src/lib.rs` — Changed `shape()`, `strides()`, `tolist_flat_js()`, `to_f64_array()` to return `js_sys::Array` instead of `Vec<T>`
-- `tests/spec/api.test.ts` — Added 4 return-type compatibility tests
-
-Test counts: 563 Rust + 1217 JS (853 spec + 74 gold + 290 crossval) = 1780 total. All green.
-
-### 6.10 Phase 6 Audit v6
-
-**Bugs found and fixed (2):**
-
-1. **Release `test` jobs lack `index.js` platform loader generation** (release.yml): The `test` job downloads pre-built `.node` binaries from the build matrix but never generates the `index.js` platform detection loader. The loader in `js/loader.ts` tries `require(join(_projectRoot, 'index.js'))` — but this file is gitignored and only created by `napi build` or `napi prepublish`. Since the Wasm artifact is also not downloaded in native test jobs, both tiers fail and the tests would crash with "Failed to load ndarx binding." Fixed by adding `npx napi prepublish --skip-gh-release` step before TypeScript build in the `test` job (matching the existing step in the `publish` job).
-
-2. **`tier is "native"` test will fail on Wasm tier CI job** (api.test.ts): The test hardcoded `expect(tier).toBe('native')`, but the `test-wasm` job (added in audit v3) runs the full test suite against the Wasm tier where `tier` is `'wasm'`. This test would fail in CI every release. Changed to `expect(['native', 'wasm']).toContain(tier)` so both tiers are accepted, matching the existing second test in the same describe block.
-
-**Modified files:**
-- `.github/workflows/release.yml` — Added `npx napi prepublish --skip-gh-release` step in the `test` job before TypeScript build
-- `tests/spec/api.test.ts` — Changed tier assertion from hardcoded `'native'` to accept both valid values
-
-Test counts unchanged: 563 Rust + 1217 JS (853 spec + 74 gold + 290 crossval) = 1780 total. All green.
-
-### 6.11 Phase 6 Audit v7
-
-**Bug found and fixed (1):**
-
-1. **`test:gold` npm script has wrong path** (package.json): The script `"test:gold": "vitest run tests/spec/gold"` pointed to a non-existent directory. Gold tests are at `tests/gold/`, not `tests/spec/gold`. The script silently ran zero tests and reported success — masking any gold test regressions when run standalone. Fixed to `"test:gold": "vitest run tests/gold/"`.
-
-**Cleanup:**
-- Removed unnecessary `benchmarks/.gitkeep` — the directory now has 6 real benchmark files.
-
-**New JS tests added (10 new, 1227 total — 863 spec + 74 gold + 290 crossval):**
-- api.test.ts: 10 new in 1 new describe block:
-  - Phase 6 — Return type contracts (cross-tier safety) (10): shape elements are plain numbers, strides elements are plain numbers, tolistFlat elements are plain numbers, toF64Array elements are plain numbers, size returns plain number, nbytes returns plain number, item returns plain number, sumAll returns plain number, fromFloat64Array accepts TypedArray input, fromInt32Array accepts TypedArray input
-
-**Modified files:**
-- `package.json` — Fixed `test:gold` script path from `tests/spec/gold` to `tests/gold/`
-- `benchmarks/.gitkeep` — Removed (unnecessary with real benchmark files present)
-- `tests/spec/api.test.ts` — Added 10 cross-tier return type contract tests
-
-Test counts: 563 Rust + 1227 JS (863 spec + 74 gold + 290 crossval) = 1790 total. All green.
-
-### 6.12 P0: Fix Slower-Than-Pure-JS Regressions
-
-Three performance-critical changes addressing the top regressions identified in the competitive landscape evaluation:
-
-**P0-A: In-place / out-parameter ufunc API**
-
-Added 12 new APIs to eliminate allocation overhead in hot loops:
-- 4 out-parameter free functions: `addInto(a, b, out)`, `subtractInto`, `multiplyInto`, `divideInto` — write into a pre-allocated output array (analogous to NumPy `out=`)
-- 8 in-place NdArray methods: `addInPlace(b)`, `subtractInPlace`, `multiplyInPlace`, `divideInPlace`, `addScalarInPlace(s)`, `subtractScalarInPlace`, `multiplyScalarInPlace`, `divideScalarInPlace` — mutate the array directly
-
-Implementation details:
-- Rust core (`ufunc.rs`): `binary_ufunc_into()`, `binary_ufunc_inplace()`, `binary_ufunc_scalar_inplace()` with shape/dtype/writeable validation
-- Aliasing safety: when `a` and `b` share the same underlying buffer, `b`'s data is copied before mutation
-- napi-rs layer (`src/lib.rs`): 4 `#[napi]` free functions + 8 `#[napi]` methods on `NdArray`
-- TypeScript layer: exports in `loader.ts`, `index.ts`; interface declarations in `ndarray.ts`
-
-**P0-B: SIMD-vectorized reductions (contiguous fast path)**
-
-For C-contiguous arrays with `float64`, `float32`, `int32`, or `int64` dtypes, all 11 reduction ops (`sum`, `mean`, `min`, `max`, `prod`, `argmin`, `argmax`, `nansum`, `nanmean`, `nanmin`, `nanmax`) now bypass the generic strided decode loop and operate directly on typed slices via `bytemuck` safe casts. LLVM auto-vectorizes `iter().sum()`, `iter().fold()`, etc. into SIMD instructions.
-
-Implementation details:
-- `reduce.rs`: `try_as_f64/f32/i32/i64()` safe slice cast helpers, `reduce_all_contiguous()` dispatcher, `reduce_typed_slice_f64()` and `reduce_typed_slice_f64_via()` typed kernels
-- Falls back to generic strided path if: array is not C-contiguous, dtype is not one of the 4 supported types, or `bytemuck` alignment cast fails
-- NaN semantics preserved: NaN propagates correctly in min/max/sum; `nansum` of all-NaN returns `+0.0` (not `-0.0`)
-
-**P0-C: Native integer dispatch in ufuncs**
-
-For C-contiguous same-dtype arrays, binary ufuncs (`add`, `subtract`, `multiply`, `divide`, `power`) now operate directly on typed slices instead of going through the f64 encode/decode round-trip. Supported types: `float64`, `float32`, `int32`.
-
-Implementation details:
-- `ufunc.rs`: `binary_f64_contiguous()`, `binary_f32_contiguous()`, `binary_i32_contiguous()` typed kernels, `try_binary_contiguous()` and `try_binary_scalar_contiguous()` dispatchers
-- Integer arithmetic uses wrapping semantics (`wrapping_add`, `wrapping_sub`, `wrapping_mul`) matching NumPy overflow behavior
-- Falls back to generic path if: arrays differ in dtype/shape, are not C-contiguous, or dtype is not one of the 3 supported types
-
-**Modified files:**
-- `crates/core/src/reduce.rs` — Contiguous fast-path reduction helpers and dispatcher
-- `crates/core/src/ufunc.rs` — Native typed binary kernels, in-place/into functions
-- `crates/core/src/ndarray.rs` — Added `is_writeable()` method
-- `src/lib.rs` — napi-rs bindings for 4 `*Into` free functions + 8 in-place methods
-- `js/loader.ts` — Export `addInto`, `subtractInto`, `multiplyInto`, `divideInto`
-- `js/ndarray.ts` — INdArray interface extended with 8 in-place method declarations
-- `js/index.ts` — Re-export `*Into` functions
-
-Test counts: 629 Rust + 1992 JS = 2621 total. All green.
-
-### 6.15 Phase C: Performance and Memory Leadership
-
-Phase C closes the performance/memory execution items tracked in `improvements.md` with concrete CI/benchmark automation and strided fast paths.
-
-**C1: Benchmark reliability (`creation-views.bench.ts`)**
-
-- The previous OOM-prone benchmark profile was stabilized by bounding run-time per benchmark case and reducing pathological large-allocation cases in this suite to 256K elements.
-- Full benchmark sweep now completes successfully in local validation:
-  - `npx vitest bench benchmarks/creation-views.bench.ts --run`
-  - `npx vitest bench benchmarks/ --run`
-- Weekly benchmark CI now runs the full suite as part of `.github/workflows/bench-regression.yml`.
-
-**C2: Dedicated Wasm slowdown report**
-
-- Added:
-  - `benchmarks/wasm-report-worker.mjs`
-  - `benchmarks/wasm-report.mjs`
-  - npm script: `npm run bench:wasm:report`
-- Report artifacts:
-  - `benchmarks/reports/wasm-slowdown.md`
-  - `benchmarks/reports/wasm-slowdown.json`
-- The report includes per-op/per-size native vs Wasm slowdown ratios (mean-time and ops/sec ratio) for:
-  - `add_100K`, `add_1M`, `sum_all_1M`, `sum_all_10M`, `matmul_128x128`, `matmul_256x256`, `index_take_1K_from_100K`
-
-**C3: CI regression guard for core KPIs**
-
-- Extended `benchmarks/regression.mjs` with indexing KPI: `index_take_1K_100K`.
-- Added CI perf guard job:
-  - `.github/workflows/ci.yml` -> `perf-guard`
-  - Runs `node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline`
-  - `--strict-baseline` makes metadata mismatch fail fast instead of silently skipping regression checks.
-- Added CI baseline file:
-  - `benchmarks/baseline.ci.native.linux-x64-node20.json`
-
-**C4: Non-contiguous / strided fast paths**
-
-- `crates/core/src/ufunc.rs`
-  - Added same-shape 2-D strided binary fast path for `float64`, `float32`, `int32`.
-  - Added 2-D strided unary fast path for `float64`.
-  - Targets transposed and regularly strided views (for example, stepped row slices).
-- `crates/core/src/reduce.rs`
-  - Added 2-D `float64` strided axis-reduction fast path for non-C-contiguous layouts.
-- Added Rust tests validating transposed/sliced correctness for the new strided paths.
-
-**C5: Allocation-control guidance and APIs**
-
-- Allocation-control APIs are first-class and recommended for hot loops:
-  - `addInto/subtractInto/multiplyInto/divideInto` (`out`-style writes)
-  - In-place methods (`addInPlace`, `multiplyInPlace`, etc.)
-  - `Arena` scoped lifecycle management for temporary arrays
-- Practical usage patterns are now tied to benchmark and CI workflows to keep memory/perf behavior observable over time.
-
-**C6: Audit fixes (February 13, 2026)**
-
-- `.gitignore`: added entries for generated benchmark artifacts (`benchmarks/baseline.json`, `benchmarks/reports/`). The CI baseline file (`benchmarks/baseline.ci.*.json`) is intentionally tracked.
-- `performance.md`: updated stale NumPy Feature Gaps table — seven items resolved in Phase B were still listed as unsupported. Added regression guard and Wasm report commands to the "How to Run Benchmarks" section.
-- `.github/workflows/bench-regression.yml`: added missing `wasm-pack` installation step and `wasm32-unknown-unknown` Rust target. Without these, the `Build Wasm binding` step would fail in CI because `wasm-pack` was never installed on the runner.
-- `documentation.md`: updated test counts to reflect Phase C Rust test additions (629 Rust + 1992 JS = 2621 total).
-
-**Phase C validation run (February 12, 2026)**
-
-- `cargo test -p ndarx-core`
-- `npm run test:ci`
-- `npx vitest bench benchmarks/creation-views.bench.ts --run`
-- `npx vitest bench benchmarks/ --run`
-- `node benchmarks/regression.mjs --threshold 10`
-- `node benchmarks/wasm-report.mjs`
-
-Test counts: 629 Rust + 1992 JS = 2621 total. All green.
 
 ---
 
@@ -2161,7 +1825,7 @@ m.setItem([[0, 1], [2, 0]], [10, 20]);
 
 ### 6.13 P3 Ecosystem and DX Guardrails
 
-P3 introduced Arena tracking, chunked processing, stream/buffer interop, and benchmark regression automation. The following guardrails are now enforced to prevent silent data corruption and misleading CI results.
+P3 introduced Arena tracking, chunked processing, and stream/buffer interop. The following guardrails are now enforced to prevent silent data corruption and misleading CI results.
 
 **Arena (`js/arena.ts`)**
 - `Arena.run()` is intentionally **synchronous-only**.
@@ -2178,90 +1842,4 @@ P3 introduced Arena tracking, chunked processing, stream/buffer interop, and ben
 - `toStream()` now validates `chunkElements` as a positive integer (prevents infinite loops).
 - `toStream()` text mode now preserves separators across chunk boundaries when `trailingNewline: false`.
 - `fromBuffer()` now handles misaligned `Buffer` slices by copying to an aligned buffer when needed before creating typed views.
-
-**Benchmark regression script (`benchmarks/regression.mjs`)**
-- Added `--baseline <path>` option (default: `benchmarks/baseline.json`).
-- Baseline comparison now checks metadata compatibility (platform, arch, node major, tier) before diffing performance.
-- On metadata mismatch, regression comparison is skipped with a clear refresh command instead of reporting false regressions.
-
-### 6.14 P1: Performance Leadership
-
-Three performance-critical changes targeting parity with or better than TF.js / NumPy for the operations ndarx supports:
-
-**P1-A: Parallel matmul ([blas.rs](crates/core/src/blas.rs))**
-
-Added `dgemm_auto()` helper that inspects the FLOPs estimate (`m × k × n`) at runtime. When FLOPs > 1M and the matrix has more than one row, it splits the output row dimension across rayon worker threads, each calling `matrixmultiply::dgemm` independently on its row slice. For batch matmul (`nd × nd`), the batch dimension is also parallelized via `par_iter` when batch size > 1. Both paths fall back to single-threaded `dgemm` when the array is too small to amortize thread-spawn cost.
-
-Performance gain at 512×512: **8.96 ms → 4.87 ms (1.84× speedup)**. ndarx is now **48× faster** than ndarray-gemm / numjs, and within **2.4×** of NumPy+OpenBLAS.
-
-**P1-B: Parallel + contiguous axis reductions ([reduce.rs](crates/core/src/reduce.rs))**
-
-Three new fast paths added before the generic strided loop:
-
-1. **`reduce_all_contiguous_parallel()`** (guarded by `#[cfg(feature = "parallel")]`): for C-contiguous float64 arrays > 500K elements, uses `par_iter().copied().sum()` / `par_iter().copied().product()` / fold-reduce pattern for min/max/nansum. ArgMin, ArgMax, NanMean, NanMin, NanMax require sequential tracking logic and are not parallelized here — they fall through to the serial path.
-2. **`reduce_axis_contiguous()`**: for C-contiguous arrays, detects last-axis reductions (uses `chunks_exact`, parallelized with `par_chunks_exact` for `out_size > 1000`) and axis-0 of 2D arrays (delegates to `reduce_axis0_2d_f64`).
-3. **`reduce_axis0_2d_f64()`**: column-wise reduction of C-contiguous 2D float64. Iterates rows sequentially for cache-friendliness, accumulates into a pre-allocated output column buffer.
-
-Performance gain at 10M: **10.6 ms → 3.24 ms (3.3× speedup)**. 100M: **110 ms → 30.3 ms (3.6× speedup)**.
-
-**P1-C: JS-side metadata caching ([loader.ts](js/loader.ts))**
-
-Six `WeakMap<object, T>` caches are set up at binding load time for `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`. The `NdArray.prototype` getters are patched via `Object.defineProperty` to check the cache before calling the native getter. Cached `shape`/`strides` arrays are frozen so user code cannot mutate metadata through the cached references. Since these properties are immutable for a given array instance (only the data buffer changes on mutation, never the shape or dtype), the cache remains valid for the lifetime of the object. GC safety is guaranteed by `WeakMap` — the entry is freed automatically when the `NdArray` instance is collected.
-
-Performance gain: **~0.57 µs → ~0 µs** on repeated property access. Tight loops reading `a.shape[0]` no longer accumulate FFI overhead.
-
-**Modified files (P1-A/B/C):**
-- `crates/core/src/blas.rs` — `dgemm_auto()`, parallel batch loop
-- `crates/core/src/reduce.rs` — `reduce_all_contiguous_parallel()`, `reduce_axis_contiguous()`, `reduce_axis0_2d_f64()`
-- `js/loader.ts` — WeakMap metadata cache patched onto `NdArray.prototype`
-
-### 6.15 Phase C: Performance and Memory Leadership
-
-Phase C expanded fast paths from contiguous-only to high-impact non-contiguous/strided scenarios, stabilized benchmark reliability, and added CI regression guards.
-
-**Strided 2-D binary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
-
-`try_binary_strided_2d()` handles same-shape 2-D arrays that are not C-contiguous (transposed views, stepped slices). Converts byte strides to element strides, iterates row-by-row with checked arithmetic, and writes a C-contiguous result. Covers `float64`, `float32`, and `int32` dtypes. Falls through to the generic strided loop for other dtypes, broadcast cases, or >2-D arrays. The guard `a.dtype() != result_dtype` ensures division on integer inputs (which promotes to `float64`) correctly skips this path.
-
-**Strided 2-D unary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
-
-`try_unary_strided_2d()` handles non-contiguous 2-D `float64` arrays for all unary ops (`Negative`, `Abs`, `Sqrt`, `Exp`, `Log`). Same stride-conversion pattern as the binary fast path.
-
-**Strided 2-D axis reduction fast path ([reduce.rs](crates/core/src/reduce.rs))**
-
-`reduce_axis2d_strided_f64()` handles non-C-contiguous 2-D `float64` axis reductions. Delegates per-line work to `reduce_line_strided_f64()`, which supports all 11 `ReduceOp` variants including NaN-aware ops (`NanSum`, `NanMean`, `NanMin`, `NanMax`) and arg-ops (`ArgMin`, `ArgMax`). Activated for transposed/sliced views where the contiguous fast path cannot apply.
-
-**Benchmark stabilization ([creation-views.bench.ts](benchmarks/creation-views.bench.ts))**
-
-Replaced unbounded vitest adaptive bench runs with a `safeBench` wrapper that caps `time` to 80ms and `warmupTime` to 0. Large-allocation cases (256K+) use fixed `iterations` and `warmupIterations` to prevent OOM under long adaptive runs. The full bench suite (`npx vitest bench benchmarks/ --run`) now completes reliably.
-
-**Wasm slowdown report ([wasm-report.mjs](benchmarks/wasm-report.mjs), [wasm-report-worker.mjs](benchmarks/wasm-report-worker.mjs))**
-
-New `npm run bench:wasm:report` command. Spawns separate native and wasm worker processes, collects ops/s and mean timing for a fixed set of operations (add, sum, matmul, indexing at various sizes), computes slowdown ratios, and writes both markdown (`benchmarks/reports/wasm-slowdown.md`) and JSON (`benchmarks/reports/wasm-slowdown.json`) reports. The CI weekly benchmark workflow uploads these as artifacts.
-
-**CI perf-guard job ([ci.yml](.github/workflows/ci.yml))**
-
-Added `perf-guard` job to the main CI workflow. Builds a release native addon, runs `node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline`. The CI baseline file contains conservative reference numbers so the guard catches large regressions without false positives from environment variance.
-
-**CI benchmark regression workflow ([bench-regression.yml](.github/workflows/bench-regression.yml))**
-
-Weekly scheduled workflow that runs the full vitest bench suite, the regression check, and the Wasm slowdown report. Uploads baseline and Wasm report as artifacts.
-
-**Regression KPI expansion ([regression.mjs](benchmarks/regression.mjs))**
-
-Added `index_take_1K_100K` benchmark to the tracked KPI set, covering fancy indexing performance.
-
-**Modified files (Phase C):**
-- `crates/core/src/ufunc.rs` — `try_binary_strided_2d()`, `try_unary_strided_2d()`
-- `crates/core/src/reduce.rs` — `reduce_line_strided_f64()`, `reduce_axis2d_strided_f64()`
-- `benchmarks/creation-views.bench.ts` — `safeBench` wrapper, bounded large-alloc cases
-- `benchmarks/regression.mjs` — `index_take_1K_100K` KPI
-- `benchmarks/wasm-report.mjs` — orchestrator (new)
-- `benchmarks/wasm-report-worker.mjs` — tier worker (new)
-- `benchmarks/baseline.ci.native.linux-x64-node20.json` — CI baseline (new)
-- `.github/workflows/ci.yml` — `perf-guard` job
-- `.github/workflows/bench-regression.yml` — weekly benchmark + Wasm report workflow
-- `package.json` — `bench:wasm:report` script
-
-Test counts: 629 Rust + 1992 JS = 2621 total. All green.
 

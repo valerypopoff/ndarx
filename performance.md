@@ -36,6 +36,25 @@ Wasm slowdown reporting is now generated via:
 - `npm run bench:wasm:report`
 - Outputs: `benchmarks/reports/wasm-slowdown.md`, `benchmarks/reports/wasm-slowdown.json`
 
+### Benchmark Suite Overview
+
+Benchmarks live in `benchmarks/` using Vitest bench (`.bench.ts`) or standalone Node.js scripts (`.mjs`):
+
+| File | Covers |
+|------|--------|
+| `dtype-overhead.bench.ts` | elementwise add, addScalar, multiply for int32 vs float64 at 1K/100K/10M |
+| `strided.bench.ts` | ufuncs on C-contiguous, F-contiguous (transpose), and strided-slice inputs at 1M |
+| `reduction-parallel.bench.ts` | sumAll/meanAll/minAll/maxAll at 1M/10M/100M; throughput scaling |
+| `vs-alternatives.bench.ts` | ndarx vs ndarray-ops vs numjs vs plain Float64Array: add, sum, matmul |
+| `numpy-baseline.py` | NumPy (Python) reference numbers for add, sum, matmul — same sizes as vs-alternatives |
+| `memory-check.mjs` | memory usage scenarios: creation overhead, computation chains, view overhead |
+
+> **Note:** Do not compile `.bench.ts` files to `.bench.js`. Vitest imports `.ts` directly; pre-compiled CJS artifacts cause `Vitest cannot be imported in a CommonJS module` errors.
+
+### Known Performance Gaps
+
+- **Wasm tier:** ~2–5× slower than native due to Wasm overhead and lack of BLAS. Use `npm run bench:wasm:report` to track ratios.
+
 ### Throughput Targets (Current)
 
 | Operation | Size | Measured | Status |
@@ -353,3 +372,81 @@ node benchmarks/regression.mjs --threshold 10
 npm run bench:wasm:report
 # Outputs: benchmarks/reports/wasm-slowdown.md, benchmarks/reports/wasm-slowdown.json
 ```
+
+---
+
+## Performance Guardrails & CI Automation
+
+**Benchmark regression script (`benchmarks/regression.mjs`)**
+- Added `--baseline <path>` option (default: `benchmarks/baseline.json`).
+- Baseline comparison checks metadata compatibility (platform, arch, node major, tier) before diffing performance.
+- On metadata mismatch, regression comparison is skipped with a clear refresh command instead of reporting false regressions.
+
+**CI perf-guard job** (`.github/workflows/ci.yml`)
+- Runs `node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline`.
+- `--strict-baseline` fails fast on metadata mismatch instead of silently skipping checks.
+
+**Weekly benchmark workflow** (`.github/workflows/bench-regression.yml`)
+- Runs the full vitest bench suite, regression check, and Wasm slowdown report.
+- Uploads baseline and Wasm report artifacts for historical tracking.
+
+---
+
+## Performance Initiatives & Improvements
+
+### P0: Fix Slower-Than-Pure-JS Regressions
+
+**P0-A: In-place / out-parameter ufunc API**
+- Added out-parameter free functions: `addInto`, `subtractInto`, `multiplyInto`, `divideInto`.
+- Added in-place NdArray methods: `addInPlace`, `subtractInPlace`, `multiplyInPlace`, `divideInPlace`, plus scalar variants.
+- Aliasing safety: when `a` and `b` share the same buffer, `b` is copied before mutation.
+
+**P0-B: SIMD-vectorized reductions (contiguous fast path)**
+- For C-contiguous `float64`, `float32`, `int32`, `int64`, reduction ops bypass the generic strided loop and operate on typed slices.
+- NaN semantics preserved (including `nansum` returning `+0.0` for all-NaN inputs).
+
+**P0-C: Native integer dispatch in ufuncs**
+- For C-contiguous same-dtype arrays, binary ufuncs operate on typed slices instead of f64 encode/decode.
+- Supported types: `float64`, `float32`, `int32`.
+
+### P1: Performance Leadership
+
+**P1-A: Parallel matmul ([blas.rs](crates/core/src/blas.rs))**
+- `dgemm_auto()` parallelizes by output rows when FLOPs > 1M; batch matmul parallelizes by batch dimension.
+- 512×512 improvement: **8.96 ms → 4.87 ms (1.84×)**; within **2.4×** of NumPy+OpenBLAS.
+
+**P1-B: Parallel + contiguous axis reductions ([reduce.rs](crates/core/src/reduce.rs))**
+- Added `reduce_all_contiguous_parallel()`, `reduce_axis_contiguous()`, `reduce_axis0_2d_f64()`.
+- 10M improvement: **10.6 ms → 3.24 ms (3.3×)**; 100M: **110 ms → 30.3 ms (3.6×)**.
+
+**P1-C: JS-side metadata caching ([loader.ts](js/loader.ts))**
+- WeakMap caches for `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`.
+- Repeated property access overhead effectively removed (~0.57 µs → ~0 µs).
+
+### Phase C: Performance & Memory Leadership
+
+**Strided 2-D binary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
+- Handles non-C-contiguous same-shape 2-D arrays (transposed/strided) for `float64`, `float32`, `int32`.
+
+**Strided 2-D unary ufunc fast path ([ufunc.rs](crates/core/src/ufunc.rs))**
+- Handles non-contiguous 2-D `float64` arrays for unary ops (`Negative`, `Abs`, `Sqrt`, `Exp`, `Log`).
+
+**Strided 2-D axis reduction fast path ([reduce.rs](crates/core/src/reduce.rs))**
+- `reduce_axis2d_strided_f64()` handles non-C-contiguous `float64` axis reductions (including NaN-aware ops).
+
+**Benchmark stabilization ([creation-views.bench.ts](benchmarks/creation-views.bench.ts))**
+- `safeBench` caps time and warmup; large allocations use fixed iterations to prevent OOM.
+
+**Wasm slowdown report**
+- `npm run bench:wasm:report` generates markdown and JSON slowdown reports.
+
+**Regression KPI expansion**
+- Added `index_take_1K_100K` to the tracked KPI set (fancy indexing).
+
+**Phase C validation run (February 12, 2026)**
+- `cargo test -p ndarx-core`
+- `npm run test:ci`
+- `npx vitest bench benchmarks/creation-views.bench.ts --run`
+- `npx vitest bench benchmarks/ --run`
+- `node benchmarks/regression.mjs --threshold 10`
+- `node benchmarks/wasm-report.mjs`
