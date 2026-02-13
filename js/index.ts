@@ -68,7 +68,7 @@ export {
   outer, tensordot, kron, cross,
   vdot, inner, vecdot, matvec, vecmat, einsum_path,
   // P0 creation aliases/helpers
-  asarray, asanyarray, ascontiguousarray, asfortranarray, requireArray as require,
+  asarray, asanyarray, asarray_chkfinite, ascontiguousarray, asfortranarray, requireArray as require,
   atleast_1d, atleast_2d, atleast_3d,
   logspace, geomspace, indices, ix_, ogrid, mgrid, vander,
   // Sorting/searching completeness (P2-B)

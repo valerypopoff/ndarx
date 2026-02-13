@@ -711,6 +711,17 @@ export function asanyarray(a: unknown, dtype?: DTypeLike | string): NdArrayLike 
   return asNdArray(a, dtype);
 }
 
+export function asarray_chkfinite(a: unknown, dtype?: DTypeLike | string): NdArrayLike {
+  const arr = asNdArray(a, dtype);
+  const data = flatData(arr);
+  for (let i = 0; i < data.length; i++) {
+    if (!Number.isFinite(data[i])) {
+      throw new Error('array must not contain infs or NaNs');
+    }
+  }
+  return arr;
+}
+
 export function ascontiguousarray(a: unknown, dtype?: DTypeLike | string): NdArrayLike {
   const arr = asNdArray(a, dtype);
   return arr.isCContiguous ? arr : arr.copy();

@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 452 | 96.8% |
+| ✅ Implemented | 453 | 97.0% |
 | ⚠️ Partial | 0 | 0.0% |
-| ❌ Unsupported (not intentionally omitted) | 2 | 0.4% |
-| 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
+| ❌ Unsupported (not intentionally omitted) | 0 | 0.0% |
+| 🚫 Intentionally omitted (JS runtime constraints) | 14 | 3.0% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1538 test definitions across 39 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1539 test definitions across 39 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -59,10 +59,10 @@
 | `np.fromstring` | `fromstring(str, { sep? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fromfunction` | `fromfunction(fn, shape, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.identity` | `eye(n)` | ✅ implemented | High: same behavior, different API name. | Equivalent semantics via eye(n). |
-| `np.bmat` | `—` | ❌ unsupported | Not supported in ndarx. | Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx. |
+| `np.bmat` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx (intentional deviation). |
 | `np.asarray` | `asarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asanyarray` | `asanyarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.asarray_chkfinite` | `—` | ❌ unsupported | Not supported in ndarx. | Finite-checking constructor is not currently exposed as a dedicated helper. |
+| `np.asarray_chkfinite` | `asarray_chkfinite(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NumPy-compatible constructor that rejects NaN and infinite values. |
 | `np.asmatrix` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Matrix class semantics are intentionally not provided (intentional deviation). |
 | `np.ascontiguousarray` | `ascontiguousarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asfortranarray` | `asfortranarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |

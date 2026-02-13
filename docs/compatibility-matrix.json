@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T22:11:40.937Z",
+  "generated": "2026-02-13T22:18:53.327Z",
   "totalTracked": 467,
-  "implemented": 452,
+  "implemented": 453,
   "partial": 0,
-  "unsupported": 15,
-  "unsupportedOnly": 2,
-  "intentionallyOmitted": 13,
-  "totalTests": 1538,
+  "unsupported": 14,
+  "unsupportedOnly": 0,
+  "intentionallyOmitted": 14,
+  "totalTests": 1539,
   "entries": [
     {
       "numpy": "np.pi",
@@ -262,7 +262,7 @@
       "category": "Creation",
       "status": "unsupported",
       "similarity": "",
-      "notes": "Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx."
+      "notes": "Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx (intentional deviation)."
     },
     {
       "numpy": "np.asarray",
@@ -282,11 +282,11 @@
     },
     {
       "numpy": "np.asarray_chkfinite",
-      "ndarx": "—",
+      "ndarx": "asarray_chkfinite(a, dtype?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Finite-checking constructor is not currently exposed as a dedicated helper."
+      "notes": "NumPy-compatible constructor that rejects NaN and infinite values."
     },
     {
       "numpy": "np.asmatrix",

@@ -8,6 +8,7 @@ import {
   arange,
   asarray,
   asanyarray,
+  asarray_chkfinite,
   ascontiguousarray,
   asfortranarray,
   require,
@@ -57,6 +58,14 @@ describe('P0 4.1 creation parity', () => {
     expect(vals(ascontiguousarray(base.T))).toEqual([1, 3, 2, 4]);
     expect(vals(asfortranarray(base))).toEqual([1, 2, 3, 4]);
     expect(vals(require(base, { requirements: ['C'] }))).toEqual([1, 2, 3, 4]);
+  });
+
+  it('asarray_chkfinite rejects NaN and infinities', () => {
+    const finite = asarray_chkfinite([[1, 2], [3, 4]]);
+    expect(vals(finite)).toEqual([1, 2, 3, 4]);
+
+    expect(() => asarray_chkfinite([1, Number.NaN, 3])).toThrow(/infs or NaNs/i);
+    expect(() => asarray_chkfinite([1, Number.POSITIVE_INFINITY, 3])).toThrow(/infs or NaNs/i);
   });
 
   it('atleast_* helpers', () => {
