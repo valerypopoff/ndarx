@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 388 | 89.8% |
-| ⚠️ Partial | 0 | 0.0% |
-| ❌ Unsupported (not intentionally omitted) | 33 | 7.6% |
-| 🚫 Intentionally omitted (JS runtime constraints) | 11 | 2.5% |
-| **Total tracked** | **432** | |
+| ✅ Implemented | 394 | 84.4% |
+| ⚠️ Partial | 1 | 0.2% |
+| ❌ Unsupported (not intentionally omitted) | 59 | 12.6% |
+| 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
+| **Total tracked** | **467** | |
 
-**Test coverage:** 1491 test definitions across 35 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1492 test definitions across 36 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -59,6 +59,7 @@
 | `np.fromstring` | `fromstring(str, { sep? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fromfunction` | `fromfunction(fn, shape, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.identity` | `eye(n)` | ✅ implemented | High: same behavior, different API name. | Equivalent semantics via eye(n). |
+| `np.bmat` | `—` | ❌ unsupported | Not supported in ndarx. | Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx. |
 | `np.asarray` | `asarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asanyarray` | `asanyarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asarray_chkfinite` | `—` | ❌ unsupported | Not supported in ndarx. | Finite-checking constructor is not currently exposed as a dedicated helper. |
@@ -89,6 +90,8 @@
 | `np.moveaxis` | `moveaxis(a, source, destination)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.broadcast_to` | `broadcastTo(a, shape)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.broadcast_arrays` | `broadcastArrays(...arrays)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
+| `np.broadcast` | `—` | ❌ unsupported | Not supported in ndarx. | Broadcast iterator object is not currently exposed as a public API type. |
+| `np.broadcast_shapes` | `—` | ❌ unsupported | Not supported in ndarx. | Shape-only broadcast resolution helper is not currently exposed. |
 | `np.flip` | `flip` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fliplr` | `fliplr` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.flipud` | `flipud` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -98,6 +101,7 @@
 | `np.rollaxis` | `rollaxis(a, axis, start?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.permute_dims` | `permute_dims(a, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.matrix_transpose` | `matrix_transpose(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.copy` | `a.copy()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Equivalent copy semantics via ndarray method. |
 | `np.copyto` | `copyto(dst, src, { casting?, where? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasted in-place copy with optional casting rule and where-mask. |
 | `np.delete` | `—` | ❌ unsupported | Not supported in ndarx. | Deletion helper is not currently exposed as a dedicated free function. |
 | `np.insert` | `—` | ❌ unsupported | Not supported in ndarx. | Insertion helper is not currently exposed as a dedicated free function. |
@@ -136,6 +140,9 @@
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
+| `np.shape` | `a.shape` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Shape helper is available as ndarray property. |
+| `np.ndim` | `a.ndim` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Dimension-count helper is available as ndarray property. |
+| `np.size` | `a.size` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Element-count helper is available as ndarray property. |
 | `ndarray.shape` | `a.shape` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `ndarray.strides` | `a.strides` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Element-based (not byte-based) in JS API. |
 | `ndarray.ndim` | `a.ndim` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -161,6 +168,8 @@
 | `ndarray.copy` | `a.copy()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `ndarray.item` | `a.item(indices)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `ndarray.tolist` | `a.tolist()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `ndarray.flat` | `—` | ❌ unsupported | Not supported in ndarx. | NumPy flat iterator property is not currently exposed as a public API type. |
+| `ndarray.sort` | `sort(a, { axis? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Equivalent behavior is available via sort(...) free function. |
 
 ## Indexing
 
@@ -214,6 +223,8 @@
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
 | `np.add` | `add(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasting + out= support. |
+| `np.positive` | `—` | ❌ unsupported | Not supported in ndarx. | Unary positive helper is not currently exposed as a dedicated API. |
+| `np.reciprocal` | `—` | ❌ unsupported | Not supported in ndarx. | Reciprocal helper is not currently exposed as a dedicated API. |
 | `np.subtract` | `subtract(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.multiply` | `multiply(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.divide` | `divide(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | True division (always float result for int inputs). |
@@ -252,6 +263,9 @@
 | `np.sinh` | `sinh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.cosh` | `cosh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.tanh` | `tanh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.arcsinh / np.asinh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic sine helpers are not currently exposed. |
+| `np.arccosh / np.acosh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic cosine helpers are not currently exposed. |
+| `np.arctanh / np.atanh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic tangent helpers are not currently exposed. |
 | `np.isfinite` | `isfinite` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.isnan` | `isnan` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.isinf` | `isinf` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -267,14 +281,25 @@
 | `np.fmod` | `fmod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.mod` | `mod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.remainder` | `remainder` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.floor_divide` | `—` | ❌ unsupported | Not supported in ndarx. | Floor-division helper is not currently exposed as a dedicated API. |
+| `np.float_power` | `—` | ❌ unsupported | Not supported in ndarx. | float_power(...) helper is not currently exposed. |
+| `np.modf` | `—` | ❌ unsupported | Not supported in ndarx. | Fractional/integer split helper is not currently exposed. |
+| `np.divmod` | `—` | ❌ unsupported | Not supported in ndarx. | Elementwise quotient/remainder helper is not currently exposed. |
 | `np.floor` | `floor` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.ceil` | `ceil` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.round` | `round` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.around` | `round` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Alias semantics are provided via round. |
+| `np.rint` | `—` | ❌ unsupported | Not supported in ndarx. | rint(...) helper is not currently exposed. |
+| `np.fix` | `—` | ❌ unsupported | Not supported in ndarx. | fix(...) helper is not currently exposed. |
+| `np.trunc` | `—` | ❌ unsupported | Not supported in ndarx. | trunc(...) helper is not currently exposed. |
 | `np.maximum` | `maximum` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.minimum` | `minimum` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fmax` | `fmax` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fmin` | `fmin` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.heaviside` | `heaviside(x1, x2)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.real` | `—` | ❌ unsupported | Not supported in ndarx. | real(...) accessor helper is not currently exposed as a dedicated API. |
+| `np.imag` | `—` | ❌ unsupported | Not supported in ndarx. | imag(...) accessor helper is not currently exposed as a dedicated API. |
+| `np.conj / np.conjugate` | `—` | ❌ unsupported | Not supported in ndarx. | Complex-conjugation helpers are not currently exposed as dedicated APIs. |
 
 ## Reductions
 
@@ -385,6 +410,10 @@
 | `np.einsum` | `einsum(equation, ...operands)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Einstein summation with ellipsis support. |
 | `np.vdot` | `vdot(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Flattened vector dot product. |
 | `np.inner` | `inner(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Contracts over last dimensions. |
+| `np.outer` | `—` | ❌ unsupported | Not supported in ndarx. | Outer-product helper is not currently exposed in the public ndarx API. |
+| `np.tensordot` | `—` | ❌ unsupported | Not supported in ndarx. | Tensor contraction helper is not currently exposed in the public ndarx API. |
+| `np.kron` | `—` | ❌ unsupported | Not supported in ndarx. | Kronecker-product helper is not currently exposed in the public ndarx API. |
+| `np.cross` | `—` | ❌ unsupported | Not supported in ndarx. | Cross-product helper is not currently exposed in the public ndarx API. |
 | `np.vecdot` | `vecdot(a, b, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector dot over selected axis. |
 | `np.matvec` | `matvec(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Matrix-vector helper over matmul kernel. |
 | `np.vecmat` | `vecmat(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector-matrix helper over matmul kernel. |
@@ -469,6 +498,7 @@
 |-------|-------|--------|---------------------|-------|
 | `ndarray.flags` | `a.isCContiguous / a.isFContiguous / a.isView` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.shares_memory` | `a.sharesMemory(b)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
+| `np.may_share_memory` | `a.sharesMemory(b)` | ⚠️ partial | Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ. | Exact share check is available; conservative may-share probe helper is not separately exposed. |
 | `Buffer interop` | `toTypedArray / fromTypedArray / toBuffer / fromBuffer` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `Stream interop` | `fromStream / toStream` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
@@ -593,6 +623,11 @@
 | `np.real_if_close` | `real_if_close` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.packbits` | `packbits` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unpackbits` | `unpackbits` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.setbufsize` | `—` | ❌ unsupported | Not supported in ndarx. | Global ufunc buffer-size tuning helper is not currently exposed. |
+| `np.getbufsize` | `—` | ❌ unsupported | Not supported in ndarx. | Global ufunc buffer-size query helper is not currently exposed. |
+| `np.get_include` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | NumPy C-header location helper is not applicable in ndarx JS runtime (intentional deviation). |
+| `np.show_config` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Build-time config introspection helper is not applicable in ndarx JS runtime (intentional deviation). |
+| `np.show_runtime` | `—` | ❌ unsupported | Not supported in ndarx. | Runtime backend introspection helper is not currently exposed. |
 | `np.info` | `info` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |
 | `np.source` | `source` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |
 | `np.lookfor` | `lookfor` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |

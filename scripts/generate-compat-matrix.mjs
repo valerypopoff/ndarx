@@ -67,6 +67,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.fromstring', ndarx: 'fromstring(str, { sep? })', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.fromfunction', ndarx: 'fromfunction(fn, shape, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.identity', ndarx: 'eye(n)', category: 'Creation', status: 'implemented', notes: 'Equivalent semantics via eye(n).', similarity: 'High: same behavior, different API name.' },
+  { numpy: 'np.bmat', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx.' },
   { numpy: 'np.asarray', ndarx: 'asarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asanyarray', ndarx: 'asanyarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asarray_chkfinite', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Finite-checking constructor is not currently exposed as a dedicated helper.' },
@@ -94,6 +95,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.moveaxis', ndarx: 'moveaxis(a, source, destination)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.broadcast_to', ndarx: 'broadcastTo(a, shape)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.broadcast_arrays', ndarx: 'broadcastArrays(...arrays)', category: 'Array Manipulation', status: 'implemented', notes: '' },
+  { numpy: 'np.broadcast', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Broadcast iterator object is not currently exposed as a public API type.' },
+  { numpy: 'np.broadcast_shapes', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Shape-only broadcast resolution helper is not currently exposed.' },
   { numpy: 'np.flip', ndarx: 'flip', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.fliplr', ndarx: 'fliplr', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.flipud', ndarx: 'flipud', category: 'Array Manipulation', status: 'implemented', notes: '' },
@@ -103,6 +106,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.rollaxis', ndarx: 'rollaxis(a, axis, start?)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.permute_dims', ndarx: 'permute_dims(a, axes?)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.matrix_transpose', ndarx: 'matrix_transpose(a)', category: 'Array Manipulation', status: 'implemented', notes: '' },
+  { numpy: 'np.copy', ndarx: 'a.copy()', category: 'Array Manipulation', status: 'implemented', notes: 'Equivalent copy semantics via ndarray method.' },
   { numpy: 'np.copyto', ndarx: 'copyto(dst, src, { casting?, where? })', category: 'Array Manipulation', status: 'implemented', notes: 'Broadcasted in-place copy with optional casting rule and where-mask.' },
   { numpy: 'np.delete', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Deletion helper is not currently exposed as a dedicated free function.' },
   { numpy: 'np.insert', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Insertion helper is not currently exposed as a dedicated free function.' },
@@ -135,6 +139,9 @@ const COMPAT_ENTRIES = [
   { numpy: 'ndarray.astype', ndarx: 'a.astype(dtype)', category: 'Data Types', status: 'implemented', notes: 'Saturating casts (see Deviations).' },
 
   // -- Array Properties --
+  { numpy: 'np.shape', ndarx: 'a.shape', category: 'Properties', status: 'implemented', notes: 'Shape helper is available as ndarray property.' },
+  { numpy: 'np.ndim', ndarx: 'a.ndim', category: 'Properties', status: 'implemented', notes: 'Dimension-count helper is available as ndarray property.' },
+  { numpy: 'np.size', ndarx: 'a.size', category: 'Properties', status: 'implemented', notes: 'Element-count helper is available as ndarray property.' },
   { numpy: 'ndarray.shape', ndarx: 'a.shape', category: 'Properties', status: 'implemented', notes: '' },
   { numpy: 'ndarray.strides', ndarx: 'a.strides', category: 'Properties', status: 'implemented', notes: 'Element-based (not byte-based) in JS API.' },
   { numpy: 'ndarray.ndim', ndarx: 'a.ndim', category: 'Properties', status: 'implemented', notes: '' },
@@ -157,6 +164,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'ndarray.copy', ndarx: 'a.copy()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.item', ndarx: 'a.item(indices)', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.tolist', ndarx: 'a.tolist()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
+  { numpy: 'ndarray.flat', ndarx: '—', category: 'Shape Manipulation', status: 'unsupported', notes: 'NumPy flat iterator property is not currently exposed as a public API type.' },
+  { numpy: 'ndarray.sort', ndarx: 'sort(a, { axis? })', category: 'Shape Manipulation', status: 'implemented', notes: 'Equivalent behavior is available via sort(...) free function.' },
 
   // -- Indexing --
   { numpy: 'a[i]  (integer)', ndarx: 'a.indexAxis(axis, i)', category: 'Indexing', status: 'implemented', notes: '' },
@@ -201,6 +210,8 @@ const COMPAT_ENTRIES = [
 
   // -- Ufuncs (Elementwise) --
   { numpy: 'np.add', ndarx: 'add(a, b)', category: 'Ufuncs', status: 'implemented', notes: 'Broadcasting + out= support.' },
+  { numpy: 'np.positive', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Unary positive helper is not currently exposed as a dedicated API.' },
+  { numpy: 'np.reciprocal', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Reciprocal helper is not currently exposed as a dedicated API.' },
   { numpy: 'np.subtract', ndarx: 'subtract(a, b)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.multiply', ndarx: 'multiply(a, b)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.divide', ndarx: 'divide(a, b)', category: 'Ufuncs', status: 'implemented', notes: 'True division (always float result for int inputs).' },
@@ -239,6 +250,9 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.sinh', ndarx: 'sinh', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.cosh', ndarx: 'cosh', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.tanh', ndarx: 'tanh', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.arcsinh / np.asinh', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Inverse hyperbolic sine helpers are not currently exposed.' },
+  { numpy: 'np.arccosh / np.acosh', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Inverse hyperbolic cosine helpers are not currently exposed.' },
+  { numpy: 'np.arctanh / np.atanh', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Inverse hyperbolic tangent helpers are not currently exposed.' },
   { numpy: 'np.isfinite', ndarx: 'isfinite', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.isnan', ndarx: 'isnan', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.isinf', ndarx: 'isinf', category: 'Ufuncs', status: 'implemented', notes: '' },
@@ -254,14 +268,25 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.fmod', ndarx: 'fmod', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.mod', ndarx: 'mod', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.remainder', ndarx: 'remainder', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.floor_divide', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Floor-division helper is not currently exposed as a dedicated API.' },
+  { numpy: 'np.float_power', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'float_power(...) helper is not currently exposed.' },
+  { numpy: 'np.modf', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Fractional/integer split helper is not currently exposed.' },
+  { numpy: 'np.divmod', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Elementwise quotient/remainder helper is not currently exposed.' },
   { numpy: 'np.floor', ndarx: 'floor', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.ceil', ndarx: 'ceil', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.round', ndarx: 'round', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.around', ndarx: 'round', category: 'Ufuncs', status: 'implemented', notes: 'Alias semantics are provided via round.' },
+  { numpy: 'np.rint', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'rint(...) helper is not currently exposed.' },
+  { numpy: 'np.fix', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'fix(...) helper is not currently exposed.' },
+  { numpy: 'np.trunc', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'trunc(...) helper is not currently exposed.' },
   { numpy: 'np.maximum', ndarx: 'maximum', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.minimum', ndarx: 'minimum', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.fmax', ndarx: 'fmax', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.fmin', ndarx: 'fmin', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.heaviside', ndarx: 'heaviside(x1, x2)', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.real', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'real(...) accessor helper is not currently exposed as a dedicated API.' },
+  { numpy: 'np.imag', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'imag(...) accessor helper is not currently exposed as a dedicated API.' },
+  { numpy: 'np.conj / np.conjugate', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Complex-conjugation helpers are not currently exposed as dedicated APIs.' },
 
   // -- Reductions --
   { numpy: 'np.sum', ndarx: 'sum(a, { axis?, keepdims? })', category: 'Reductions', status: 'implemented', notes: 'Multi-axis supported.' },
@@ -360,6 +385,10 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.einsum', ndarx: 'einsum(equation, ...operands)', category: 'Linear Algebra', status: 'implemented', notes: 'Einstein summation with ellipsis support.' },
   { numpy: 'np.vdot', ndarx: 'vdot(a, b)', category: 'Linear Algebra', status: 'implemented', notes: 'Flattened vector dot product.' },
   { numpy: 'np.inner', ndarx: 'inner(a, b)', category: 'Linear Algebra', status: 'implemented', notes: 'Contracts over last dimensions.' },
+  { numpy: 'np.outer', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: 'Outer-product helper is not currently exposed in the public ndarx API.' },
+  { numpy: 'np.tensordot', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: 'Tensor contraction helper is not currently exposed in the public ndarx API.' },
+  { numpy: 'np.kron', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: 'Kronecker-product helper is not currently exposed in the public ndarx API.' },
+  { numpy: 'np.cross', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: 'Cross-product helper is not currently exposed in the public ndarx API.' },
   { numpy: 'np.vecdot', ndarx: 'vecdot(a, b, axis?)', category: 'Linear Algebra', status: 'implemented', notes: 'Vector dot over selected axis.' },
   { numpy: 'np.matvec', ndarx: 'matvec(a, b)', category: 'Linear Algebra', status: 'implemented', notes: 'Matrix-vector helper over matmul kernel.' },
   { numpy: 'np.vecmat', ndarx: 'vecmat(a, b)', category: 'Linear Algebra', status: 'implemented', notes: 'Vector-matrix helper over matmul kernel.' },
@@ -432,6 +461,7 @@ const COMPAT_ENTRIES = [
   // -- Memory & Interop --
   { numpy: 'ndarray.flags', ndarx: 'a.isCContiguous / a.isFContiguous / a.isView', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'np.shares_memory', ndarx: 'a.sharesMemory(b)', category: 'Memory', status: 'implemented', notes: '' },
+  { numpy: 'np.may_share_memory', ndarx: 'a.sharesMemory(b)', category: 'Memory', status: 'partial', notes: 'Exact share check is available; conservative may-share probe helper is not separately exposed.' },
   { numpy: 'Buffer interop', ndarx: 'toTypedArray / fromTypedArray / toBuffer / fromBuffer', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'Stream interop', ndarx: 'fromStream / toStream', category: 'Memory', status: 'implemented', notes: '' },
 
@@ -495,6 +525,11 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.real_if_close', ndarx: 'real_if_close', category: 'Miscellaneous', status: 'implemented', notes: '' },
   { numpy: 'np.packbits', ndarx: 'packbits', category: 'Miscellaneous', status: 'implemented', notes: '' },
   { numpy: 'np.unpackbits', ndarx: 'unpackbits', category: 'Miscellaneous', status: 'implemented', notes: '' },
+  { numpy: 'np.setbufsize', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Global ufunc buffer-size tuning helper is not currently exposed.' },
+  { numpy: 'np.getbufsize', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Global ufunc buffer-size query helper is not currently exposed.' },
+  { numpy: 'np.get_include', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'NumPy C-header location helper is not applicable in ndarx JS runtime (intentional deviation).' },
+  { numpy: 'np.show_config', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Build-time config introspection helper is not applicable in ndarx JS runtime (intentional deviation).' },
+  { numpy: 'np.show_runtime', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Runtime backend introspection helper is not currently exposed.' },
   { numpy: 'np.info', ndarx: 'info', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
   { numpy: 'np.source', ndarx: 'source', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
   { numpy: 'np.lookfor', ndarx: 'lookfor', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
@@ -545,6 +580,27 @@ function loadManualNotesBlock() {
 function isIntentionalOmission(entry) {
   const notes = String(entry.notes || '').toLowerCase();
   return notes.includes('intentional deviation') || notes.includes('not applicable to js runtime');
+}
+
+function computeStatusCounts(entries) {
+  const implemented = entries.filter(e => e.status === 'implemented').length;
+  const partial = entries.filter(e => e.status === 'partial').length;
+  const unsupported = entries.filter(e => e.status === 'unsupported').length;
+  const intentionallyOmitted = entries.filter(e => e.status === 'unsupported' && isIntentionalOmission(e)).length;
+  const unsupportedOnly = unsupported - intentionallyOmitted;
+
+  return {
+    implemented,
+    partial,
+    unsupported,
+    intentionallyOmitted,
+    unsupportedOnly,
+  };
+}
+
+function percent(count, total) {
+  if (total === 0) return '0.0%';
+  return `${(count / total * 100).toFixed(1)}%`;
 }
 
 function inferSimilarity(entry) {
@@ -623,14 +679,7 @@ function validateCompatEntries(entries) {
 function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
-
-  const counts = {
-    implemented: entries.filter(e => e.status === 'implemented').length,
-    partial: entries.filter(e => e.status === 'partial').length,
-    unsupported: entries.filter(e => e.status === 'unsupported').length,
-  };
-  const intentionallyOmitted = entries.filter(e => e.status === 'unsupported' && isIntentionalOmission(e)).length;
-  const unsupportedOnly = counts.unsupported - intentionallyOmitted;
+  const counts = computeStatusCounts(entries);
 
   const statusIcon = (s) => {
     if (s === 'implemented') return '✅';
@@ -647,10 +696,10 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | ${counts.implemented} | ${(counts.implemented / entries.length * 100).toFixed(1)}% |
-| ⚠️ Partial | ${counts.partial} | ${(counts.partial / entries.length * 100).toFixed(1)}% |
-| ❌ Unsupported (not intentionally omitted) | ${unsupportedOnly} | ${(unsupportedOnly / entries.length * 100).toFixed(1)}% |
-| 🚫 Intentionally omitted (JS runtime constraints) | ${intentionallyOmitted} | ${(intentionallyOmitted / entries.length * 100).toFixed(1)}% |
+| ✅ Implemented | ${counts.implemented} | ${percent(counts.implemented, entries.length)} |
+| ⚠️ Partial | ${counts.partial} | ${percent(counts.partial, entries.length)} |
+| ❌ Unsupported (not intentionally omitted) | ${counts.unsupportedOnly} | ${percent(counts.unsupportedOnly, entries.length)} |
+| 🚫 Intentionally omitted (JS runtime constraints) | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, entries.length)} |
 | **Total tracked** | **${entries.length}** | |
 
 **Test coverage:** ${testInfo.totalTests} test definitions across ${Object.keys(testInfo.testCounts).length} test files (runtime count is higher due to parameterized tests).
@@ -715,12 +764,15 @@ node scripts/generate-compat-matrix.mjs
 // ---------------------------------------------------------------------------
 
 function generateJSON(entries, testInfo) {
-  return JSON.stringify({
+  const counts = computeStatusCounts(entries);
+  return {
     generated: new Date().toISOString(),
     totalTracked: entries.length,
-    implemented: entries.filter(e => e.status === 'implemented').length,
-    partial: entries.filter(e => e.status === 'partial').length,
-    unsupported: entries.filter(e => e.status === 'unsupported').length,
+    implemented: counts.implemented,
+    partial: counts.partial,
+    unsupported: counts.unsupported,
+    unsupportedOnly: counts.unsupportedOnly,
+    intentionallyOmitted: counts.intentionallyOmitted,
     totalTests: testInfo.totalTests,
     entries: entries.map(e => ({
       numpy: e.numpy,
@@ -730,7 +782,45 @@ function generateJSON(entries, testInfo) {
       similarity: e.similarity || '',
       notes: e.notes || '',
     })),
-  }, null, 2);
+  };
+}
+
+function validateGeneratedArtifacts(entries, markdown, jsonData) {
+  const counts = computeStatusCounts(entries);
+  const total = entries.length;
+
+  if (counts.unsupportedOnly < 0) {
+    throw new Error('Generated counts are invalid: unsupportedOnly is negative.');
+  }
+  if ((counts.implemented + counts.partial + counts.unsupported) !== total) {
+    throw new Error('Generated counts are invalid: status counts do not sum to total tracked entries.');
+  }
+
+  const expectedSummaryLines = [
+    `| ✅ Implemented | ${counts.implemented} | ${percent(counts.implemented, total)} |`,
+    `| ⚠️ Partial | ${counts.partial} | ${percent(counts.partial, total)} |`,
+    `| ❌ Unsupported (not intentionally omitted) | ${counts.unsupportedOnly} | ${percent(counts.unsupportedOnly, total)} |`,
+    `| 🚫 Intentionally omitted (JS runtime constraints) | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, total)} |`,
+  ];
+
+  for (const line of expectedSummaryLines) {
+    if (!markdown.includes(line)) {
+      throw new Error(`Generated markdown summary mismatch: missing line "${line}".`);
+    }
+  }
+
+  if (jsonData.totalTracked !== total) {
+    throw new Error(`Generated JSON mismatch: totalTracked=${jsonData.totalTracked}, expected ${total}.`);
+  }
+  if (jsonData.implemented !== counts.implemented || jsonData.partial !== counts.partial || jsonData.unsupported !== counts.unsupported) {
+    throw new Error('Generated JSON mismatch: implemented/partial/unsupported counts are inconsistent.');
+  }
+  if (jsonData.unsupportedOnly !== counts.unsupportedOnly || jsonData.intentionallyOmitted !== counts.intentionallyOmitted) {
+    throw new Error('Generated JSON mismatch: unsupported split counts are inconsistent.');
+  }
+  if (!Array.isArray(jsonData.entries) || jsonData.entries.length !== total) {
+    throw new Error('Generated JSON mismatch: entries array size is inconsistent with totalTracked.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +833,9 @@ const testInfo = scanTestFiles();
 const manualNotes = loadManualNotesBlock();
 validateCompatEntries(COMPAT_ENTRIES);
 const md = generateMarkdown(COMPAT_ENTRIES, testInfo, manualNotes);
-const json = generateJSON(COMPAT_ENTRIES, testInfo);
+const jsonData = generateJSON(COMPAT_ENTRIES, testInfo);
+validateGeneratedArtifacts(COMPAT_ENTRIES, md, jsonData);
+const json = JSON.stringify(jsonData, null, 2);
 
 writeFileSync(MATRIX_MD_PATH, md);
 writeFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), json);
