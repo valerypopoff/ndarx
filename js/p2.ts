@@ -1866,15 +1866,24 @@ export function insert(
   const src = axis === undefined ? ravel(a) : a;
   const ax = axis === undefined ? 0 : normalizeAxis(axis, src.ndim);
   const axisLen = src.shape[ax];
-  const positions = inferInsertPositions(obj, axisLen);
+  const objIsScalar = typeof obj === 'number';
+  let positions = inferInsertPositions(obj, axisLen);
+  const valsInput = asNdArray(values);
+
+  if (objIsScalar && valsInput.ndim === src.ndim) {
+    const axisVals = valsInput.shape[ax] ?? 0;
+    if (axisVals > 1) {
+      positions = new Array<number>(axisVals).fill(positions[0] ?? 0);
+    }
+  }
+
   const insertCount = positions.length;
   if (insertCount === 0) return src.copy();
 
-  const dtype = result_type(src, asNdArray(values));
+  const dtype = result_type(src, valsInput);
   const srcCast = castArrayToDtype(src, dtype);
   const srcShape = Array.from(srcCast.shape);
   const nonAxisShape = srcShape.slice(0, ax).concat(srcShape.slice(ax + 1));
-  const valsInput = asNdArray(values);
 
   let vals: NdArrayLike;
   if (valsInput.ndim === 0) {
@@ -3786,8 +3795,9 @@ export function trace(a: NdArrayLike, offset = 0): number {
 }
 
 export function outer(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
-  const aFlat = flatData(ravel(a));
-  const bFlat = flatData(ravel(b));
+  const dtype = result_type(a, b);
+  const aFlat = flatData(ravel(castArrayToDtype(a, dtype)));
+  const bFlat = flatData(ravel(castArrayToDtype(b, dtype)));
   const m = aFlat.length;
   const n = bFlat.length;
   const out = new Array<number>(m * n);
@@ -3796,43 +3806,49 @@ export function outer(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
       out[i * n + j] = aFlat[i] * bFlat[j];
     }
   }
-  return makeArray(out, [m, n], 'float64');
+  return makeArray(out, [m, n], dtype);
 }
 
 export function cross(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
-  const aFlat = flatData(a);
-  const bFlat = flatData(b);
+  const dtype = result_type(a, b);
+  const aa = castArrayToDtype(a, dtype);
+  const bb = castArrayToDtype(b, dtype);
+  const aFlat = flatData(aa);
+  const bFlat = flatData(bb);
   if (aFlat.length === 3 && bFlat.length === 3) {
     return makeArray([
       aFlat[1] * bFlat[2] - aFlat[2] * bFlat[1],
       aFlat[2] * bFlat[0] - aFlat[0] * bFlat[2],
       aFlat[0] * bFlat[1] - aFlat[1] * bFlat[0],
-    ], [3], 'float64');
+    ], [3], dtype);
   }
   if (aFlat.length === 2 && bFlat.length === 2) {
-    return makeArray([aFlat[0] * bFlat[1] - aFlat[1] * bFlat[0]], [], 'float64');
+    return makeArray([aFlat[0] * bFlat[1] - aFlat[1] * bFlat[0]], [], dtype);
   }
   throw new Error('cross product requires 2-D or 3-D vectors');
 }
 
 export function kron(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
   if (a.ndim !== 2 || b.ndim !== 2) throw new Error('kron requires 2-D arrays');
-  const [am, an] = a.shape;
-  const [bm, bn] = b.shape;
+  const dtype = result_type(a, b);
+  const aa = castArrayToDtype(a, dtype);
+  const bb = castArrayToDtype(b, dtype);
+  const [am, an] = aa.shape;
+  const [bm, bn] = bb.shape;
   const outRows = am * bm;
   const outCols = an * bn;
   const out = new Array<number>(outRows * outCols);
   for (let i = 0; i < am; i++) {
     for (let j = 0; j < an; j++) {
-      const aVal = a.item([i, j]);
+      const aVal = aa.item([i, j]);
       for (let k = 0; k < bm; k++) {
         for (let l = 0; l < bn; l++) {
-          out[(i * bm + k) * outCols + (j * bn + l)] = aVal * b.item([k, l]);
+          out[(i * bm + k) * outCols + (j * bn + l)] = aVal * bb.item([k, l]);
         }
       }
     }
   }
-  return makeArray(out, [outRows, outCols], 'float64');
+  return makeArray(out, [outRows, outCols], dtype);
 }
 
 export function tensordot(a: NdArrayLike, b: NdArrayLike, axes: number | [number[], number[]] = 2): NdArrayLike {

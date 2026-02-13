@@ -213,6 +213,12 @@ describe('Phase 1 convenience layer: array manipulation + indexing wrappers', ()
     expect(items(b)).toEqual([0, 9, 9, 1, 2, 3, 9]);
   });
 
+  it('insert with scalar obj inserts all provided values before the same index', () => {
+    const a = arange(0, 3, 1);
+    const b = insert(a, 1, array([9, 8], [2], 'int32'));
+    expect(items(b)).toEqual([0, 9, 8, 1, 2]);
+  });
+
   it('resize follows NumPy repeat semantics including empty source', () => {
     const a = array([1, 2, 3], [3], 'int32');
     const b = resize(a, [8]);
@@ -779,10 +785,26 @@ describe('P2 completeness: linalg extensions', () => {
     expect(items(r)).toEqual([4, 5, 8, 10, 12, 15]);
   });
 
+  it('outer preserves promoted dtype', () => {
+    const a = array([1, 2], [2], 'int32');
+    const b = array([3, 4], [2], 'int32');
+    const r = linalg.outer(a, b);
+    expect(r.dtype).toBe('int32');
+    expect(items(r)).toEqual([3, 4, 6, 8]);
+  });
+
   it('cross computes 3D cross product', () => {
     const a = array([1, 0, 0], [3]);
     const b = array([0, 1, 0], [3]);
     const c = linalg.cross(a, b);
+    expect(items(c)).toEqual([0, 0, 1]);
+  });
+
+  it('cross preserves promoted dtype', () => {
+    const a = array([1, 0, 0], [3], 'int32');
+    const b = array([0, 1, 0], [3], 'int32');
+    const c = linalg.cross(a, b);
+    expect(c.dtype).toBe('int32');
     expect(items(c)).toEqual([0, 0, 1]);
   });
 
@@ -791,6 +813,14 @@ describe('P2 completeness: linalg extensions', () => {
     const b = array([1, 2, 3, 4], [2, 2]);
     const r = linalg.kron(a, b);
     expect(r.shape).toEqual([4, 4]);
+    expect(items(r)).toEqual([1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
+  });
+
+  it('kron preserves promoted dtype', () => {
+    const a = array([1, 0, 0, 1], [2, 2], 'int32');
+    const b = array([1, 2, 3, 4], [2, 2], 'int32');
+    const r = linalg.kron(a, b);
+    expect(r.dtype).toBe('int32');
     expect(items(r)).toEqual([1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
   });
 

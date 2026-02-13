@@ -2,13 +2,17 @@
 
 ## Why this plan
 
-`docs/compatibility-matrix.md` shows:
+`docs/compatibility-matrix.md` currently shows:
 
 - **467 tracked** APIs
-- **55 unsupported (not intentionally omitted)**
+- **451 implemented**
+- **1 partial**
+- **2 unsupported (not intentionally omitted)**
 - **13 intentionally omitted** (JS/runtime design constraints)
 
-This plan focuses on reducing the **55 actionable unsupported features** while preserving ndarx design choices.
+This plan focused on reducing actionable unsupported features while preserving ndarx design choices.
+
+Current status: **IMPLEMENTED / ARCHIVED (maintenance guidance remains below).**
 
 ---
 
@@ -212,12 +216,12 @@ All P0-P3 items below are implemented, exported in `js/index.ts`, reflected as i
 
 ---
 
-## 4) Engineering improvements to accelerate unsupported feature delivery
+## 4) Engineering follow-ups for parity maintenance (optional)
 
-1. **Create a “compat adapters” module**
+1. **Create a “compat adapters” module** *(optional if a new large parity wave starts)*
    - Place thin wrappers in one area (e.g., `js/compat-adapters.ts`) to avoid polluting low-level kernels.
 
-2. **Standardize option parsing utilities**
+2. **Standardize option parsing utilities** *(optional if many new wrappers are added)*
    - Shared normalization for `axis`, negative indices, `mode` enums, and shape args.
    - Reduces bugs across append/delete/insert/pad/put-family APIs.
 
@@ -234,16 +238,7 @@ All P0-P3 items below are implemented, exported in `js/index.ts`, reflected as i
 
 ---
 
-## 5) Proposed milestone targets
-
-- **Milestone A (1-2 releases):** close easy parity gaps and export-ready linalg features.
-- **Milestone B (next 1-2 releases):** finish array/indexing convenience + pad core modes.
-- **Milestone C:** complete ufunc long tail and lightweight iteration helpers.
-- **Milestone D:** advanced iterator/runtime polish.
-
----
-
-## 6) Out of scope (intentional omissions)
+## 5) Out of scope (intentional omissions)
 
 Keep excluded unless project direction changes:
 
@@ -251,16 +246,4 @@ Keep excluded unless project direction changes:
 - Non-JS-native dtype families (`object_`, `void_`, structured/flexible dtypes, etc.)
 - C-runtime-specific NumPy helpers (`get_include`, `show_config`)
 - Full masked-array subsystem (`np.ma`)
-
----
-
-## Bottom line
-
-The fastest path to major compatibility gains is:
-
-1. **Flip hidden existing implementations to public/support status** (`outer/tensordot/kron/cross`).
-2. **Add array/indexing convenience APIs as wrappers over existing primitives.**
-3. **Systematically clear ufunc long-tail gaps with shared kernel scaffolding and parity tests.**
-
-This sequence should remove a large fraction of the 59 unsupported entries without destabilizing core ndarx internals.
 
