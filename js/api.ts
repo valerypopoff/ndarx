@@ -308,8 +308,57 @@ export function reshape(a: NdArrayLike, shape: number[]): NdArrayLike {
 }
 
 /** Transpose array (free function). Returns a view. */
-export function transpose(a: NdArrayLike): NdArrayLike {
-  return a.T;
+export function transpose(a: NdArrayLike, axes?: number[]): NdArrayLike {
+  if (axes === undefined) return a.T;
+
+  const shape = Array.from(a.shape as number[]);
+  if (axes.length !== shape.length) {
+    throw new Error(`transpose axes length ${axes.length} must match ndim ${shape.length}`);
+  }
+
+  const normalizeAxis = (axis: number, ndim: number): number => {
+    const out = axis < 0 ? axis + ndim : axis;
+    if (out < 0 || out >= ndim) {
+      throw new Error(`axis ${axis} is out of bounds for array of dimension ${ndim}`);
+    }
+    return out;
+  };
+
+  const normalized = axes.map((ax) => normalizeAxis(ax, shape.length));
+  if (new Set(normalized).size !== normalized.length) {
+    throw new Error('transpose axes must be a permutation');
+  }
+
+  const outShape = normalized.map((ax) => shape[ax]);
+  const product = (dims: number[]): number => dims.reduce((acc, d) => acc * d, 1);
+  const cStrides = (dims: number[]): number[] => {
+    if (dims.length === 0) return [];
+    const strides = new Array<number>(dims.length);
+    let stride = 1;
+    for (let i = dims.length - 1; i >= 0; i--) {
+      strides[i] = stride;
+      stride *= dims[i];
+    }
+    return strides;
+  };
+  const outStrides = cStrides(outShape);
+  const total = product(outShape);
+  const outData = new Array<number>(total);
+  for (let flat = 0; flat < total; flat++) {
+    const outIdx = new Array<number>(outShape.length);
+    let rem = flat;
+    for (let i = 0; i < outShape.length; i++) {
+      const stride = outStrides[i];
+      outIdx[i] = stride === 0 ? 0 : Math.floor(rem / stride);
+      rem = stride === 0 ? 0 : rem % stride;
+    }
+    const srcIdx = new Array<number>(shape.length);
+    for (let i = 0; i < normalized.length; i++) {
+      srcIdx[normalized[i]] = outIdx[i];
+    }
+    outData[flat] = a.item(srcIdx);
+  }
+  return nativeArrayFromFlat(outData, outShape, a.dtype);
 }
 
 /** Flatten array to 1-D (free function). Always returns a copy. */
@@ -455,8 +504,17 @@ export function argsort(a: NdArrayLike, opts?: { axis?: number | null }): NdArra
 }
 
 /** Binary search in a sorted 1-D array. */
-export function searchsorted(a: NdArrayLike, v: NdArrayLike, side?: 'left' | 'right'): NdArrayLike {
-  return nativeSearchsorted(a, v, side ?? 'left');
+export function searchsorted(
+  a: NdArrayLike,
+  v: NdArrayLike,
+  side?: 'left' | 'right',
+  sorter?: number[] | null,
+): NdArrayLike {
+  if (sorter === undefined || sorter === null) {
+    return nativeSearchsorted(a, v, side ?? 'left');
+  }
+  const sorted = a.take(sorter, 0);
+  return nativeSearchsorted(sorted, v, side ?? 'left');
 }
 
 // ---------------------------------------------------------------------------

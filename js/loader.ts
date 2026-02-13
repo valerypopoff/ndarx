@@ -11,7 +11,7 @@
  */
 
 import { join } from 'path';
-import { currentArena } from './arena.js';
+import { currentArena, activeArenaDepth } from './arena.js';
 
 // Resolve project root: works from both js/ (vitest source) and dist/ (compiled)
 // __dirname is always available in Node.js CJS modules.
@@ -93,17 +93,15 @@ const isNdArrayInstance = (value: unknown): value is object => {
   return value instanceof NdArrayClass;
 };
 
-const trackArenaResult = <T>(value: T): T => {
-  const arena = currentArena();
+const trackArenaResultIn = <T>(value: T, arena: ReturnType<typeof currentArena>): T => {
   if (!arena) return value;
-
   if (isNdArrayInstance(value)) {
     arena.track(value);
     return value;
   }
-
   if (Array.isArray(value)) {
-    for (const item of value) {
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
       if (isNdArrayInstance(item)) arena.track(item);
     }
   }
@@ -154,7 +152,8 @@ const unaryFallbackCompute = (
     shape: number[],
     dtype?: string | null,
   ) => any)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype)));
-  return trackArenaResult(result);
+  if (activeArenaDepth === 0) return result;
+  return trackArenaResultIn(result, currentArena());
 };
 
 const wrapBindingFunction = (name: string): void => {
@@ -162,7 +161,11 @@ const wrapBindingFunction = (name: string): void => {
   if (typeof fn !== 'function') return;
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
-  const wrapped = (...args: unknown[]) => trackArenaResult(fn(...args));
+  const wrapped = function wrappedBinding(this: unknown): unknown {
+    const result = (fn as (...inner: unknown[]) => unknown).apply(this, arguments as unknown as unknown[]);
+    if (activeArenaDepth === 0) return result;
+    return trackArenaResultIn(result, currentArena());
+  };
   Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
   binding[name] = wrapped;
 };
@@ -174,8 +177,10 @@ const wrapPrototypeMethod = (name: string): void => {
   if (typeof fn !== 'function') return;
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
-  const wrapped = function (this: unknown, ...args: unknown[]) {
-    return trackArenaResult((fn as (...inner: unknown[]) => unknown).apply(this, args));
+  const wrapped = function wrappedMethod(this: unknown): unknown {
+    const result = (fn as (...inner: unknown[]) => unknown).apply(this, arguments as unknown as unknown[]);
+    if (activeArenaDepth === 0) return result;
+    return trackArenaResultIn(result, currentArena());
   };
   Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
   proto[name] = wrapped;
@@ -190,7 +195,9 @@ const wrapPrototypeGetter = (name: string): void => {
 
   const origGet = desc.get;
   const wrappedGet = function (this: unknown) {
-    return trackArenaResult(origGet.call(this));
+    const result = origGet.call(this);
+    if (activeArenaDepth === 0) return result;
+    return trackArenaResultIn(result, currentArena());
   };
   Object.defineProperty(wrappedGet, '__ndarxArenaWrapped', { value: true });
   Object.defineProperty(proto, name, {
@@ -203,11 +210,11 @@ const wrapPrototypeGetter = (name: string): void => {
 
 const ARENA_RESULT_FUNCTIONS = [
   // Creation
-  'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'arange', 'linspace', 'full',
+  'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
   'eye', 'diag', 'tril', 'triu',
   // Ufuncs / comparisons
-  'add', 'addScalar', 'subtract', 'subtractScalar', 'multiply', 'multiplyScalar',
-  'divide', 'divideScalar', 'power', 'powerScalar',
+  'addScalar', 'subtractScalar', 'multiplyScalar',
+  'divideScalar', 'power', 'powerScalar',
   'negative', 'abs', 'sqrt', 'exp', 'log',
   'equal', 'notEqual', 'less', 'lessEqual', 'greater', 'greaterEqual',
   // Linalg / where / clip
@@ -357,7 +364,8 @@ if (NdArrayProto) {
           index,
           0,
         );
-        return trackArenaResult(result);
+        if (activeArenaDepth === 0) return result;
+        return trackArenaResultIn(result, currentArena());
       }
 
       // 2-D paired fancy indexing: m.getItem([[0,1], [2,0]])
@@ -391,7 +399,8 @@ if (NdArrayProto) {
           shape: number[],
           dtype?: string | null,
         ) => unknown)(gathered, [gathered.length], this.dtype as string);
-        return trackArenaResult(arr);
+        if (activeArenaDepth === 0) return arr;
+        return trackArenaResultIn(arr, currentArena());
       }
 
       throw new Error('unsupported getItem index type');
@@ -527,7 +536,7 @@ export const {
   fromFloat64Array,
   fromInt32Array,
   array,
-  arange,
+  arange: arangeBinding,
   linspace,
   full,
   // Array creation P2-D
@@ -536,13 +545,13 @@ export const {
   tril,
   triu,
   // Binary ufuncs
-  add,
+  add: addBinding,
   addScalar,
-  subtract,
+  subtract: subtractBinding,
   subtractScalar,
-  multiply,
+  multiply: multiplyBinding,
   multiplyScalar,
-  divide,
+  divide: divideBinding,
   divideScalar,
   power,
   powerScalar,
@@ -594,6 +603,36 @@ export const {
   where: whereBinding,
   clipArray,
 } = binding;
+
+const trackIfArenaActive = <T>(value: T): T => {
+  if (activeArenaDepth === 0) return value;
+  return trackArenaResultIn(value, currentArena());
+};
+
+export const arange = (
+  start: number,
+  stop?: number | null,
+  step?: number | null,
+  dtype?: string | null,
+): any => arangeBinding(start, stop ?? null, step ?? null, dtype ?? null);
+
+export const add = (a: unknown, b: unknown): any =>
+  trackIfArenaActive(addBinding(a, b));
+
+export const subtract = (a: unknown, b: unknown): any =>
+  trackIfArenaActive(subtractBinding(a, b));
+
+export const multiply = (a: unknown, b: unknown): any =>
+  trackIfArenaActive(multiplyBinding(a, b));
+
+export const divide = (a: unknown, b: unknown): any =>
+  trackIfArenaActive(divideBinding(a, b));
+
+// Internal raw exports for hot paths that handle arena tracking separately.
+export const __rawAdd = addBinding;
+export const __rawSubtract = subtractBinding;
+export const __rawMultiply = multiplyBinding;
+export const __rawDivide = divideBinding;
 
 export const exp = (a: UnaryFallbackInput): any => {
   try {

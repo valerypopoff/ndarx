@@ -1,10 +1,10 @@
 {
-  "generated": "2026-02-13T13:01:38.021Z",
+  "generated": "2026-02-13T13:21:10.467Z",
   "totalTracked": 398,
-  "implemented": 312,
-  "partial": 23,
-  "unsupported": 63,
-  "totalTests": 1441,
+  "implemented": 350,
+  "partial": 3,
+  "unsupported": 45,
+  "totalTests": 1452,
   "entries": [
     {
       "numpy": "np.pi",
@@ -256,123 +256,123 @@
     },
     {
       "numpy": "np.asarray",
-      "ndarx": "array(data, dtype?)",
+      "ndarx": "asarray(a, dtype?)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed.",
-      "notes": "Core coercion exists; no subclass-preservation distinction."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.asanyarray",
-      "ndarx": "array(data, dtype?)",
+      "ndarx": "asanyarray(a, dtype?)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed.",
-      "notes": "Core coercion exists; no subclass-preservation distinction."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.ascontiguousarray",
-      "ndarx": "array(data, dtype?)",
+      "ndarx": "ascontiguousarray(a, dtype?)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed.",
-      "notes": "Basic conversion exists; memory-order flags are not exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.asfortranarray",
-      "ndarx": "array(data, dtype?)",
+      "ndarx": "asfortranarray(a, dtype?)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed.",
-      "notes": "Basic conversion exists; Fortran-order behavior is not exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.require",
-      "ndarx": "array(data, dtype?)",
+      "ndarx": "require(a, { dtype?, requirements? })",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: conversion behavior overlaps, but NumPy requirement flags are not exposed.",
-      "notes": "Requirement flags are not exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.atleast_1d",
-      "ndarx": "expandDims / reshape",
+      "ndarx": "atleast_1d(...a)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: same effect is achievable, but convenience API differs.",
-      "notes": "Composition available; dedicated helper not exported."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.atleast_2d",
-      "ndarx": "expandDims / reshape",
+      "ndarx": "atleast_2d(...a)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: same effect is achievable, but convenience API differs.",
-      "notes": "Composition available; dedicated helper not exported."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.atleast_3d",
-      "ndarx": "expandDims / reshape",
+      "ndarx": "atleast_3d(...a)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: same effect is achievable, but convenience API differs.",
-      "notes": "Composition available; dedicated helper not exported."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.logspace",
-      "ndarx": "—",
+      "ndarx": "logspace(start, stop, num?, endpoint?, base?, dtype?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Not currently exposed in ndarx API."
+      "notes": ""
     },
     {
       "numpy": "np.geomspace",
-      "ndarx": "—",
+      "ndarx": "geomspace(start, stop, num?, endpoint?, dtype?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Not currently exposed in ndarx API."
+      "notes": ""
     },
     {
       "numpy": "np.indices",
-      "ndarx": "—",
+      "ndarx": "indices(dimensions, dtype?, sparse?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Index-grid helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.ix_",
-      "ndarx": "—",
+      "ndarx": "ix_(...args)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Open mesh helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.ogrid",
-      "ndarx": "meshgrid(...xi)",
+      "ndarx": "ogrid(...sliceSpecs)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: related behavior exists, but API shape differs.",
-      "notes": "Related grid creation exists, but open-grid API is not exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Slice specs use tuple or \"start:stop:step\" strings."
     },
     {
       "numpy": "np.mgrid",
-      "ndarx": "meshgrid(...xi)",
+      "ndarx": "mgrid(...sliceSpecs)",
       "category": "Creation",
-      "status": "partial",
-      "similarity": "Partial: related behavior exists, but API shape differs.",
-      "notes": "Related grid creation exists, but mgrid API is not exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Slice specs use tuple or \"start:stop:step\" strings."
     },
     {
       "numpy": "np.vander",
-      "ndarx": "—",
+      "ndarx": "vander(x, N?, increasing?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Vandermonde matrix helper not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.reshape",
@@ -480,35 +480,35 @@
     },
     {
       "numpy": "np.transpose(a, axes?)",
-      "ndarx": "transpose(a) / swapaxes / moveaxis",
+      "ndarx": "transpose(a, axes?)",
       "category": "Array Manipulation",
-      "status": "partial",
-      "similarity": "Partial: core transpose exists, but direct axes signature differs.",
-      "notes": "transpose(a) supports default reversal; explicit axes via composition."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.rollaxis",
-      "ndarx": "moveaxis / swapaxes",
+      "ndarx": "rollaxis(a, axis, start?)",
       "category": "Array Manipulation",
-      "status": "partial",
-      "similarity": "Partial: behavior can be reproduced, but name/signature differs.",
-      "notes": "Equivalent transformation is available through adjacent APIs."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.permute_dims",
-      "ndarx": "moveaxis / swapaxes / transpose",
+      "ndarx": "permute_dims(a, axes?)",
       "category": "Array Manipulation",
-      "status": "partial",
-      "similarity": "Partial: behavior can be reproduced, but names/entrypoints differ.",
-      "notes": "Equivalent transformations are available through adjacent APIs."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.matrix_transpose",
-      "ndarx": "transpose / a.T",
+      "ndarx": "matrix_transpose(a)",
       "category": "Array Manipulation",
-      "status": "partial",
-      "similarity": "Partial: behavior can be reproduced, but dedicated entrypoint differs.",
-      "notes": "Equivalent matrix transpose behavior is available through adjacent APIs."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.copyto",
@@ -936,43 +936,43 @@
     },
     {
       "numpy": "np.take",
-      "ndarx": "a.take(indices, axis)",
+      "ndarx": "take(a, indices, axis?)",
       "category": "Indexing",
-      "status": "partial",
-      "similarity": "Partial: equivalent functionality exists, but API form/options differ from NumPy.",
-      "notes": "Core indexed gather exists via method form."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.nonzero",
-      "ndarx": "—",
+      "ndarx": "nonzero(a)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Direct index-return helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.argwhere",
-      "ndarx": "—",
+      "ndarx": "argwhere(a)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Direct index-return helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.flatnonzero",
-      "ndarx": "—",
+      "ndarx": "flatnonzero(a)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Direct index-return helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.extract",
-      "ndarx": "—",
+      "ndarx": "extract(condition, a)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Selection helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.choose",
@@ -984,75 +984,75 @@
     },
     {
       "numpy": "np.compress",
-      "ndarx": "—",
+      "ndarx": "compress(condition, a, axis?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Selection helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.ravel_multi_index",
-      "ndarx": "—",
+      "ndarx": "ravel_multi_index(multi_index, dims, mode?, order?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Coordinate conversion helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.unravel_index",
-      "ndarx": "—",
+      "ndarx": "unravel_index(indices, dims, order?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Coordinate conversion helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.diag_indices",
-      "ndarx": "—",
+      "ndarx": "diag_indices(n, ndim?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Diagonal index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.diag_indices_from",
-      "ndarx": "—",
+      "ndarx": "diag_indices_from(arr)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Diagonal index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.tril_indices",
-      "ndarx": "—",
+      "ndarx": "tril_indices(n, k?, m?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Lower-triangle index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.tril_indices_from",
-      "ndarx": "—",
+      "ndarx": "tril_indices_from(arr, k?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Lower-triangle index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.triu_indices",
-      "ndarx": "—",
+      "ndarx": "triu_indices(n, k?, m?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Upper-triangle index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.triu_indices_from",
-      "ndarx": "—",
+      "ndarx": "triu_indices_from(arr, k?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Upper-triangle index tuple helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.add",
@@ -1864,19 +1864,19 @@
     },
     {
       "numpy": "np.unique(..., return_index/return_inverse/return_counts, axis)",
-      "ndarx": "unique / uniqueWithIndices",
+      "ndarx": "unique(a, { axis?, return_*? })",
       "category": "Sorting",
-      "status": "partial",
-      "similarity": "Partial: substantial overlap, but option surface is narrower than NumPy.",
-      "notes": "Index/inverse/count forms exist; axis and full NumPy keyword set differ."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.searchsorted(..., sorter=...)",
-      "ndarx": "searchsorted(a, v, side?)",
+      "ndarx": "searchsorted(a, v, side?, sorter?)",
       "category": "Sorting",
-      "status": "partial",
-      "similarity": "Partial: core insertion-point behavior matches, but advanced parameter support differs.",
-      "notes": "sorter argument not currently exposed."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.concatenate",
@@ -2376,19 +2376,19 @@
     },
     {
       "numpy": "Generator.choice(axis=..., shuffle=...)",
-      "ndarx": "random.choice(a, size?, replace?, p?)",
+      "ndarx": "Generator.choice(a, size?, replace?, p?, axis?, shuffle?)",
       "category": "Random",
-      "status": "partial",
+      "status": "implemented",
       "similarity": "",
-      "notes": "axis/shuffle kwargs are not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "Generator.integers(dtype=..., endpoint=...)",
-      "ndarx": "Generator.integers(low, high?, size?)",
+      "ndarx": "Generator.integers(low, high?, size?, { dtype?, endpoint? })",
       "category": "Random",
-      "status": "partial",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Core integer sampling exists; dtype/endpoint options differ."
+      "notes": ""
     },
     {
       "numpy": "Generator.bytes",
@@ -2592,11 +2592,11 @@
     },
     {
       "numpy": "np.savez_compressed",
-      "ndarx": "savez",
+      "ndarx": "savez_compressed",
       "category": "I/O",
-      "status": "partial",
-      "similarity": "Partial: conceptually similar, but file format and interoperability differ.",
-      "notes": "Archive save exists, but not NumPy-compatible compressed .npz binary format."
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Compressed JSON archive via gzip; not NumPy .npz binary format."
     },
     {
       "numpy": "np.loadz (.npz equivalent)",

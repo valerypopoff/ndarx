@@ -1,1 +1,233 @@
-empty
+# ndarx Improvement Plan: NumPy Parity + JS Performance
+
+Last updated: 2026-02-13  
+Primary input: `docs/compatibility-matrix.md` / `docs/compatibility-matrix.json`
+
+## 1. Current State (From Compatibility Matrix)
+
+- Total tracked NumPy APIs: `398`
+- Implemented: `350` (`87.9%`)
+- Partial: `3` (`0.8%`)
+- Unsupported: `45` (`11.3%`)
+
+Gap concentration:
+- Partial gaps are mostly API-shape gaps (`Creation`, `Array Manipulation`, `Linear Algebra`, `Random`, `Sorting`).
+- Unsupported gaps are concentrated in `Indexing` (`14`), `Linear Algebra` (`10`), `Reductions` (`9`), and `Random` (`6`).
+- Some unsupported entries are intentional JS/runtime deviations (non-numeric dtypes, masked arrays, etc.) and should be tracked separately from parity KPIs.
+
+## 2. Strategic Targets
+
+## 2.1 Parity Targets
+
+- Target A (strictly feasible parity): `>=95% implemented` for tracked APIs excluding explicit intentional deviations.
+- Target B (API ergonomics): reduce `partial` from `23` to `<=5` by adding NumPy-compatible aliases/options.
+- Target C (cross-validation): every new parity API validated against NumPy fixtures and edge cases.
+
+## 2.2 Performance Targets
+
+- Keep ndarx leadership on reductions while closing remaining gaps:
+  - `add` float64 1M: improve toward NumPy alloc/prealloc range.
+  - `matmul` 512x512: reduce mean from ~`5.50 ms` toward NumPy-level (~`3.69 ms` baseline in report).
+  - Strided/F-contiguous operations: shrink C-vs-F penalty in ufuncs and axis reductions.
+- New APIs must ship with benchmark coverage; no parity-only additions that regress core throughput.
+
+## 3. Prioritization Model
+
+Each API gap is prioritized by:
+
+- NumPy usage frequency and ecosystem impact.
+- Performance leverage (ability to reuse fast Rust kernels vs JS loops).
+- Dependency unlocks (e.g., indexing helpers enable many higher-level operations).
+- Implementation risk/complexity.
+
+Priority tiers:
+
+- P0: High user value + low/medium implementation risk + no major architecture blockers.
+- P1: High value but needs kernel work or more design.
+- P2: Niche, high complexity, or intentional deviation candidates.
+
+## 4. Execution Roadmap
+
+## 4.1 Milestone P0 (Immediate): Eliminate Easy Partials, Fill Core Gaps (DONE)
+
+Goal: rapid jump in parity score with low risk.
+
+Status: **Completed (functional scope)** on `2026-02-13`.
+
+### A) API-shape completion (current partials)
+
+- Creation aliases/options: [x]
+  - `asarray`, `asanyarray`, `ascontiguousarray`, `asfortranarray`, `require`
+  - `atleast_1d`, `atleast_2d`, `atleast_3d`
+  - `ogrid`, `mgrid` (NumPy-like entrypoints over existing mesh primitives)
+- Array manipulation signatures: [x]
+  - `transpose(a, axes?)`
+  - `rollaxis`, `permute_dims`, `matrix_transpose`
+- Sorting/random partials: [x]
+  - `unique(axis=..., return_index, return_inverse, return_counts)` full options
+  - `searchsorted(..., sorter=...)`
+  - `Generator.choice(axis, shuffle)` and `Generator.integers(dtype, endpoint)`
+- Indexing/API completeness: [x]
+  - `np.take` function form as full wrapper over method behavior
+- I/O: [x]
+  - `savez_compressed` parity options (retain JSON path plus compressed variant)
+
+### B) Core missing creation/indexing helpers (high leverage)
+
+- Creation: [x] `logspace`, `geomspace`, `indices`, `ix_`, `vander`
+- Indexing: [x] `nonzero`, `argwhere`, `flatnonzero`, `extract`, `compress`
+- Index transforms: [x] `ravel_multi_index`, `unravel_index`
+- Diagonal/triangular index helpers: [x]
+  - `diag_indices`, `diag_indices_from`
+  - `tril_indices`, `tril_indices_from`
+  - `triu_indices`, `triu_indices_from`
+
+Acceptance criteria:
+- [x] All above moved to `implemented` in compatibility matrix.
+- [x] Unit/spec + crossval suite is green after implementation (`2481` JS tests passed; `629` Rust tests passed).
+- [~] Performance regression KPI gate (`benchmarks/regression.mjs`) re-run on `2026-02-13` after hot-path fixes and release rebuild:
+  - `arange_1M`: recovered and now improved vs baseline, `+21.1%` (`200.0 -> 242.3 ops/s`)
+  - `add_1M`: still below threshold, `-10.8%` (`222.1 -> 198.2 ops/s`)
+  - `sumAll_10M`: still below threshold, `-17.6%` (`339.2 -> 279.5 ops/s`)
+
+## 4.2 Milestone P1 (Core Numerical Completeness): Reductions + Linalg + FFT + Random
+
+Goal: close impactful numerical gaps and ensure native-speed execution paths.
+
+### A) Reduction parity block
+
+- Add:
+  - `nanmedian`, `nanstd`, `nanvar`
+  - `nanpercentile`, `nanquantile`
+  - `nanprod`, `nancumsum`, `nancumprod`
+  - `histogram_bin_edges`
+- Implementation direction:
+  - Move heavy `nan*` and quantile logic to Rust kernels for contiguous + strided fast paths.
+  - Preserve NumPy NaN semantics and dtype behavior.
+
+### B) Linear algebra parity block
+
+- Add missing APIs:
+  - `vdot`, `inner`, `vecdot`, `matvec`, `vecmat`
+  - `einsum_path`
+  - `linalg.slogdet`, `linalg.matrix_power`, `linalg.tensorinv`, `linalg.tensorsolve`
+  - Complete partials: `matrix_norm`, `vector_norm`, `svdvals`
+- Implementation direction:
+  - Route compute-heavy operations to Rust (`crates/core/src/linalg.rs`, `crates/core/src/blas.rs`) rather than JS loops.
+  - Reuse existing `matmul`/BLAS acceleration and parallelization patterns.
+
+### C) FFT + Random missing APIs
+
+- FFT: `fftshift`, `ifftshift`, `hfft`, `ihfft`
+- Random:
+  - `Generator.bytes`, `Generator.spawn`, `Generator.permuted`
+  - `random.multivariate_normal`, `random.exponential`, `random.standard_t`
+- Implementation direction:
+  - Deterministic RNG behavior with explicit seed controls.
+  - Use numerically stable transforms and test distribution properties.
+
+Acceptance criteria:
+- Unsupported count reduced by at least 50% (excluding intentional deviations).
+- New functions benchmarked (not just correctness-tested).
+
+## 4.3 Milestone P2 (Interop + Advanced APIs)
+
+Goal: improve interoperability and optional advanced parity.
+
+- I/O:
+  - `np.lib.npyio.NpzFile`-like lazy archive object
+  - `fromregex`
+  - `ndarray.tofile`
+- Array API interop:
+  - DLPack import/export (`from_dlpack` path)
+- Array manipulation:
+  - `copyto` with broadcast semantics
+
+Acceptance criteria:
+- Interop functions documented with explicit compatibility caveats.
+- Binary/format behavior covered by golden tests.
+
+## 4.4 Performance Recovery Follow-up (Post-P0)
+
+Goal: recover benchmark regressions that remain after P0 functional completion.
+
+- `add_1M` recovery item:
+  - Current status: `-10.8%` (`222.1 -> 198.2 ops/s`)
+  - Target: return to within regression gate (`>= -10%`) or beat baseline.
+  - Focus: JS wrapper overhead audit (`js/loader.ts`, `js/ufunc.ts`) and Rust kernel path verification.
+- `sumAll_10M` recovery item:
+  - Current status: `-17.6%` (`339.2 -> 279.5 ops/s`)
+  - Target: return to within regression gate (`>= -10%`) or beat baseline.
+  - Focus: reduction kernel hot path profiling in Rust and cross-check release build configuration.
+
+Acceptance criteria:
+- `npm run bench:regression` passes on native tier with current baseline and threshold.
+- `docs/improvements.md` and performance notes are updated with final measured deltas and date.
+
+## 5. Performance Workstreams (Run in Parallel with Parity Work)
+
+## 5.1 Move JS-heavy hot paths into Rust kernels
+
+Current `js/p2.ts` contains many pure-JS loops for parity helpers. Keep JS wrappers, but shift heavy numeric kernels to Rust:
+
+- Quantile/percentile/histogram internals
+- Higher-cost indexing transforms
+- Random distribution sampling
+- Linalg helpers that currently use fallback JS math
+
+Outcome: parity features without sacrificing throughput.
+
+## 5.2 Kernel specialization matrix
+
+For each new kernel, provide:
+
+- C-contiguous fast path
+- Strided/F-contiguous path
+- Small-array fallback (low overhead)
+- Dtype-specialized path where meaningful (`float64`, `float32`, `int32`)
+
+## 5.3 Memory and allocation discipline
+
+- Prefer view-based operations where NumPy does.
+- Add `out`/in-place variants for newly introduced elementwise/reduction-style APIs when feasible.
+- Reduce temporary allocations in chaining scenarios to improve GC pressure (aligned with memory-check findings).
+
+## 5.4 Native vs Wasm strategy
+
+- Native tier remains performance target.
+- Wasm tier: add SIMD/relaxed-SIMD kernels for common operations and track slowdown report per release.
+
+## 6. Testing and Validation Plan
+
+- Matrix-driven CI gate:
+  - regenerate compatibility matrix in CI and fail on untracked status regressions.
+- Correctness:
+  - spec tests + crossval against NumPy + property/fuzz tests for indexing and shape transforms.
+- Performance:
+  - every milestone includes benchmark deltas in `docs/performance-reports.md`.
+  - enforce regression guard (`benchmarks/regression.mjs`) on key KPIs.
+- Numerical robustness:
+  - explicit tolerance policy per API (`allclose`-style thresholds by dtype/algorithm).
+
+## 7. Definition of Done per API
+
+An API is considered done only when all are true:
+
+- Added to public API and typings.
+- Semantics aligned to NumPy for documented behavior (including edge/error cases).
+- Cross-validated against NumPy fixtures.
+- Benchmarked on representative sizes/shapes.
+- Reflected as `implemented` in compatibility matrix.
+
+## 8. Explicit Deviation Policy (Do Not Mix with Missing Work)
+
+Track intentional deviations separately so parity KPI stays honest:
+
+- Non-numeric NumPy dtype families (`object`, `void`, `bytes`, structured dtype descriptors, etc.)
+- Runtime-constrained features where JS model differs materially
+
+For each such item:
+- mark as intentional with rationale,
+- provide nearest ndarx equivalent,
+- avoid counting it as "accidental gap".
+

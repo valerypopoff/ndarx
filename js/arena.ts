@@ -12,6 +12,9 @@ type NdArrayLike = unknown;
 /** Active arena stack used by arena-aware wrappers to auto-register arrays. */
 const _arenaStack: Arena[] = [];
 
+/** Public live binding for ultra-cheap hot-path checks. */
+export let activeArenaDepth = 0;
+
 export class Arena {
   private _arrays: Set<NdArrayLike> = new Set();
   private _freed = false;
@@ -44,6 +47,7 @@ export class Arena {
       throw new Error('Arena has been freed and cannot be reused');
     }
     _arenaStack.push(this);
+    activeArenaDepth += 1;
     try {
       const result = fn_();
       if (
@@ -56,6 +60,7 @@ export class Arena {
       return result;
     } finally {
       _arenaStack.pop();
+      activeArenaDepth -= 1;
     }
   }
 
@@ -83,4 +88,9 @@ export class Arena {
 /** Return the currently active arena, if any. */
 export function currentArena(): Arena | null {
   return _arenaStack.length > 0 ? _arenaStack[_arenaStack.length - 1] : null;
+}
+
+/** Fast check used in hot paths to skip tracking work when no arena is active. */
+export function hasActiveArena(): boolean {
+  return activeArenaDepth > 0;
 }

@@ -7,12 +7,12 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 312 | 78.4% |
-| ⚠️ Partial | 23 | 5.8% |
-| ❌ Unsupported | 63 | 15.8% |
+| ✅ Implemented | 350 | 87.9% |
+| ⚠️ Partial | 3 | 0.8% |
+| ❌ Unsupported | 45 | 11.3% |
 | **Total tracked** | **398** | |
 
-**Test coverage:** 1441 test definitions across 31 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1452 test definitions across 32 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -58,21 +58,21 @@
 | `np.fromstring` | `fromstring(str, { sep? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fromfunction` | `fromfunction(fn, shape, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.identity` | `eye(n)` | ✅ implemented | High: same behavior, different API name. | Equivalent semantics via eye(n). |
-| `np.asarray` | `array(data, dtype?)` | ⚠️ partial | Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed. | Core coercion exists; no subclass-preservation distinction. |
-| `np.asanyarray` | `array(data, dtype?)` | ⚠️ partial | Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed. | Core coercion exists; no subclass-preservation distinction. |
-| `np.ascontiguousarray` | `array(data, dtype?)` | ⚠️ partial | Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed. | Basic conversion exists; memory-order flags are not exposed. |
-| `np.asfortranarray` | `array(data, dtype?)` | ⚠️ partial | Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed. | Basic conversion exists; Fortran-order behavior is not exposed. |
-| `np.require` | `array(data, dtype?)` | ⚠️ partial | Partial: conversion behavior overlaps, but NumPy requirement flags are not exposed. | Requirement flags are not exposed. |
-| `np.atleast_1d` | `expandDims / reshape` | ⚠️ partial | Partial: same effect is achievable, but convenience API differs. | Composition available; dedicated helper not exported. |
-| `np.atleast_2d` | `expandDims / reshape` | ⚠️ partial | Partial: same effect is achievable, but convenience API differs. | Composition available; dedicated helper not exported. |
-| `np.atleast_3d` | `expandDims / reshape` | ⚠️ partial | Partial: same effect is achievable, but convenience API differs. | Composition available; dedicated helper not exported. |
-| `np.logspace` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not currently exposed in ndarx API. |
-| `np.geomspace` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not currently exposed in ndarx API. |
-| `np.indices` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Index-grid helper is not currently exposed. |
-| `np.ix_` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Open mesh helper is not currently exposed. |
-| `np.ogrid` | `meshgrid(...xi)` | ⚠️ partial | Partial: related behavior exists, but API shape differs. | Related grid creation exists, but open-grid API is not exposed. |
-| `np.mgrid` | `meshgrid(...xi)` | ⚠️ partial | Partial: related behavior exists, but API shape differs. | Related grid creation exists, but mgrid API is not exposed. |
-| `np.vander` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Vandermonde matrix helper not currently exposed. |
+| `np.asarray` | `asarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.asanyarray` | `asanyarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.ascontiguousarray` | `ascontiguousarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.asfortranarray` | `asfortranarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.require` | `require(a, { dtype?, requirements? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.atleast_1d` | `atleast_1d(...a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.atleast_2d` | `atleast_2d(...a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.atleast_3d` | `atleast_3d(...a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.logspace` | `logspace(start, stop, num?, endpoint?, base?, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.geomspace` | `geomspace(start, stop, num?, endpoint?, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.indices` | `indices(dimensions, dtype?, sparse?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.ix_` | `ix_(...args)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.ogrid` | `ogrid(...sliceSpecs)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Slice specs use tuple or "start:stop:step" strings. |
+| `np.mgrid` | `mgrid(...sliceSpecs)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Slice specs use tuple or "start:stop:step" strings. |
+| `np.vander` | `vander(x, N?, increasing?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Array Manipulation
 
@@ -91,10 +91,10 @@
 | `np.flipud` | `flipud` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.rot90` | `rot90(a, k?, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.roll` | `roll(a, shift, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.transpose(a, axes?)` | `transpose(a) / swapaxes / moveaxis` | ⚠️ partial | Partial: core transpose exists, but direct axes signature differs. | transpose(a) supports default reversal; explicit axes via composition. |
-| `np.rollaxis` | `moveaxis / swapaxes` | ⚠️ partial | Partial: behavior can be reproduced, but name/signature differs. | Equivalent transformation is available through adjacent APIs. |
-| `np.permute_dims` | `moveaxis / swapaxes / transpose` | ⚠️ partial | Partial: behavior can be reproduced, but names/entrypoints differ. | Equivalent transformations are available through adjacent APIs. |
-| `np.matrix_transpose` | `transpose / a.T` | ⚠️ partial | Partial: behavior can be reproduced, but dedicated entrypoint differs. | Equivalent matrix transpose behavior is available through adjacent APIs. |
+| `np.transpose(a, axes?)` | `transpose(a, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.rollaxis` | `rollaxis(a, axis, start?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.permute_dims` | `permute_dims(a, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.matrix_transpose` | `matrix_transpose(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.copyto` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Broadcasted copy helper is not currently exposed. |
 
 ## Data Types
@@ -168,21 +168,21 @@
 | `a[mask] = value` | `a.setBooleanMaskScalar(mask, v)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.take_along_axis` | `takeAlongAxis` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.put_along_axis` | `putAlongAxis` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
-| `np.take` | `a.take(indices, axis)` | ⚠️ partial | Partial: equivalent functionality exists, but API form/options differ from NumPy. | Core indexed gather exists via method form. |
-| `np.nonzero` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Direct index-return helper is not currently exposed. |
-| `np.argwhere` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Direct index-return helper is not currently exposed. |
-| `np.flatnonzero` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Direct index-return helper is not currently exposed. |
-| `np.extract` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Selection helper is not currently exposed. |
+| `np.take` | `take(a, indices, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.nonzero` | `nonzero(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.argwhere` | `argwhere(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.flatnonzero` | `flatnonzero(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.extract` | `extract(condition, a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.choose` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Selection helper is not currently exposed. |
-| `np.compress` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Selection helper is not currently exposed. |
-| `np.ravel_multi_index` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Coordinate conversion helper is not currently exposed. |
-| `np.unravel_index` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Coordinate conversion helper is not currently exposed. |
-| `np.diag_indices` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Diagonal index tuple helper is not currently exposed. |
-| `np.diag_indices_from` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Diagonal index tuple helper is not currently exposed. |
-| `np.tril_indices` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Lower-triangle index tuple helper is not currently exposed. |
-| `np.tril_indices_from` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Lower-triangle index tuple helper is not currently exposed. |
-| `np.triu_indices` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Upper-triangle index tuple helper is not currently exposed. |
-| `np.triu_indices_from` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Upper-triangle index tuple helper is not currently exposed. |
+| `np.compress` | `compress(condition, a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.ravel_multi_index` | `ravel_multi_index(multi_index, dims, mode?, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.unravel_index` | `unravel_index(indices, dims, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.diag_indices` | `diag_indices(n, ndim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.diag_indices_from` | `diag_indices_from(arr)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.tril_indices` | `tril_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.tril_indices_from` | `tril_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.triu_indices` | `triu_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.triu_indices_from` | `triu_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Ufuncs
 
@@ -299,8 +299,8 @@
 | `np.argpartition` | `argpartition(a, kth)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Flattened 1-D partition. |
 | `np.lexsort` | `lexsort(keys)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.sort_complex` | `sortComplex(a)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
-| `np.unique(..., return_index/return_inverse/return_counts, axis)` | `unique / uniqueWithIndices` | ⚠️ partial | Partial: substantial overlap, but option surface is narrower than NumPy. | Index/inverse/count forms exist; axis and full NumPy keyword set differ. |
-| `np.searchsorted(..., sorter=...)` | `searchsorted(a, v, side?)` | ⚠️ partial | Partial: core insertion-point behavior matches, but advanced parameter support differs. | sorter argument not currently exposed. |
+| `np.unique(..., return_index/return_inverse/return_counts, axis)` | `unique(a, { axis?, return_*? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.searchsorted(..., sorter=...)` | `searchsorted(a, v, side?, sorter?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Concatenation
 
@@ -378,8 +378,8 @@
 | `np.random.poisson` | `random.poisson` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.random.beta` | `random.beta` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.random.gamma` | `random.gamma` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `Generator.choice(axis=..., shuffle=...)` | `random.choice(a, size?, replace?, p?)` | ⚠️ partial | Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ. | axis/shuffle kwargs are not currently exposed. |
-| `Generator.integers(dtype=..., endpoint=...)` | `Generator.integers(low, high?, size?)` | ⚠️ partial | Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ. | Core integer sampling exists; dtype/endpoint options differ. |
+| `Generator.choice(axis=..., shuffle=...)` | `Generator.choice(a, size?, replace?, p?, axis?, shuffle?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `Generator.integers(dtype=..., endpoint=...)` | `Generator.integers(low, high?, size?, { dtype?, endpoint? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `Generator.bytes` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
 | `Generator.spawn` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
 | `Generator.permuted` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
@@ -415,7 +415,7 @@
 | `np.save` | `save(path, a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | ndarx JSON format (not .npy binary). |
 | `np.load` | `load(path)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.savez` | `savez` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | JSON-based multi-array archives. |
-| `np.savez_compressed` | `savez` | ⚠️ partial | Partial: conceptually similar, but file format and interoperability differ. | Archive save exists, but not NumPy-compatible compressed .npz binary format. |
+| `np.savez_compressed` | `savez_compressed` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Compressed JSON archive via gzip; not NumPy .npz binary format. |
 | `np.loadz (.npz equivalent)` | `loadz` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | ndarx JSON archive reader. |
 | `np.loadtxt` | `loadtxt` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.savetxt` | `savetxt` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |

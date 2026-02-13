@@ -65,6 +65,10 @@ export type { StatsOptions } from './api.js';
 export {
   // Linear algebra namespace (P2-A + missing eig/lu)
   linalg,
+  // P0 creation aliases/helpers
+  asarray, asanyarray, ascontiguousarray, asfortranarray, requireArray as require,
+  atleast_1d, atleast_2d, atleast_3d,
+  logspace, geomspace, indices, ix_, ogrid, mgrid, vander,
   // Sorting/searching completeness (P2-B)
   unique, uniqueWithIndices,
   // Statistical completeness (P2-C)
@@ -73,9 +77,13 @@ export {
   diagflat, tri, tile, repeat,
   // Array manipulation completeness
   ravel, squeeze, expandDims, swapaxes, moveaxis, broadcastTo, broadcastArrays,
-  flip, fliplr, flipud, rot90, roll,
+  flip, fliplr, flipud, rot90, roll, rollaxis, permute_dims, matrix_transpose,
   // Advanced indexing completeness
-  takeAlongAxis, putAlongAxis,
+  takeAlongAxis, putAlongAxis, take,
+  nonzero, argwhere, flatnonzero, extract, compress,
+  ravel_multi_index, unravel_index,
+  diag_indices, diag_indices_from,
+  tril_indices, tril_indices_from, triu_indices, triu_indices_from,
   // Ufunc/math completeness
   square, log2, log10, log1p, expm1,
   sin, cos, tan, arcsin, arccos, arctan, arctan2,
@@ -120,7 +128,7 @@ export {
   // Phase I: FFT long tail
   fftn, ifftn, rfftn, irfftn, fftfreq, rfftfreq,
   // Phase I: I/O long tail
-  savez, loadz, savetxt, loadtxt, genfromtxt, memmap,
+  savez, savez_compressed, loadz, savetxt, loadtxt, genfromtxt, memmap,
   // Phase J: Domain-specific modules
   char, datetime_as_string, busday_offset, busday_count, is_busday,
   polynomial,

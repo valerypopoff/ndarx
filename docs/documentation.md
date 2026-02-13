@@ -351,7 +351,7 @@ import { argsort, array } from 'ndarx';
 argsort(array([3, 1, 2], [3]));  // [1, 2, 0]
 ```
 
-### `searchsorted(a, v, side?)`
+### `searchsorted(a, v, side?, sorter?)`
 
 Binary search in a sorted 1-D array. Returns indices where values should be inserted. The output shape matches `v`'s shape (including 0-d scalar output for scalar input).
 
@@ -362,6 +362,7 @@ const a = array([1, 2, 3, 4, 5, 6], [6]);
 const v = array([2.5, 0, 5.5], [3]);
 searchsorted(a, v, 'left');   // [2, 0, 5]
 searchsorted(a, v, 'right');  // [2, 0, 5]
+searchsorted(array([30, 10, 20]), array([15, 25]), 'left', [1, 2, 0]); // [1, 2]
 ```
 
 `side` must be `'left'` or `'right'`; other values throw a `ValueError`.
@@ -2326,6 +2327,8 @@ const rng = default_rng(42);        // Seeded generator
 rng.random(5);                       // 5 uniform [0, 1) values
 rng.standard_normal([3, 3]);         // 3x3 standard normal
 rng.integers(0, 10, 20);            // 20 integers in [0, 10)
+rng.integers(0, 10, 20, { endpoint: true, dtype: 'int32' }); // [0, 10], int32
+rng.choice(array([[1,2],[3,4],[5,6]]), 2, false, undefined, 0, true); // sample rows
 rng.normal(0, 1, [2, 3]);           // 2x3 normal(0, 1)
 rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
 ```
@@ -2349,6 +2352,7 @@ Notes:
 | Function | Description |
 |----------|-------------|
 | `savez(path, { name: array, ... })` | Save multiple arrays to JSON archive |
+| `savez_compressed(path, { name: array, ... })` | Save multiple arrays to gzip-compressed JSON archive |
 | `loadz(path)` | Load multiple arrays from JSON archive |
 | `savetxt(path, a, { delimiter?, header?, footer? })` | Save array to text file |
 | `loadtxt(path, { delimiter?, skiprows?, comments? })` | Load array from text file |
@@ -2358,6 +2362,7 @@ Notes:
 Notes:
 - With string delimiters, `loadtxt` treats empty fields as invalid numeric data and throws.
 - With string delimiters, `genfromtxt` preserves empty fields and fills them using `filling_values` (default `NaN`).
+- `loadz` auto-detects plain JSON and gzip-compressed JSON archives.
 
 ## Domain-Specific Modules
 
@@ -2456,6 +2461,17 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `unwrap(p, discont?)` | Unwrap phase angles |
 | `angle(z)` | Compute angle of complex numbers |
 | `real_if_close(a, tol?)` | Return real array if imaginary parts are near zero |
+| `asarray / asanyarray / ascontiguousarray / asfortranarray / require` | NumPy-style conversion and layout helpers |
+| `atleast_1d / atleast_2d / atleast_3d` | Ensure minimum dimensionality (single input returns array, multiple inputs return array list) |
+| `logspace / geomspace` | Geometric/logarithmic spaced sampling helpers |
+| `indices / ix_ / vander` | Grid and Vandermonde creation helpers |
+| `ogrid(...sliceSpecs)` | Open-grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
+| `mgrid(...sliceSpecs)` | Dense grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
+| `rollaxis / permute_dims / matrix_transpose` | Additional axis-reordering helpers |
+| `unique(a, { axis?, return_index?, return_inverse?, return_counts? })` | NumPy-style unique options in one entrypoint |
+| `take / nonzero / argwhere / flatnonzero / extract / compress` | Indexing selection helpers |
+| `ravel_multi_index / unravel_index` | Coordinate <-> flat index conversion |
+| `diag_indices* / tril_indices* / triu_indices*` | Diagonal/triangle index tuple helpers |
 | `meshgrid(...xi)` | Create coordinate matrices from coordinate vectors (NumPy default Cartesian/`indexing='xy'`) |
 | `fromfunction(fn, shape)` | Construct array by executing function over each coordinate (`shape` dims must be non-negative integers) |
 | `fromiter(iter, dtype?, count?)` | Create array from iterable (`count` must be `-1` or a non-negative integer; values must be numeric) |
@@ -2463,6 +2479,7 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `apply_over_axes(fn, a, axes)` | Apply function over multiple axes |
 | `frompyfunc(fn, nin, nout)` | Create vectorized function (`nout=1` currently supported) |
 | `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function (matching list lengths required) |
+| `savez_compressed(path, arrays)` | Gzip-compressed ndarx JSON multi-array archive |
 | `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
 
 Notes:

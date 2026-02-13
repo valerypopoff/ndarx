@@ -7,11 +7,12 @@
 
 import type { INdArray } from './ndarray.js';
 import type { DTypeLike } from './dtypes.js';
+import { currentArena, activeArenaDepth } from './arena.js';
 import {
-  add as nativeAdd,
-  subtract as nativeSubtract,
-  multiply as nativeMultiply,
-  divide as nativeDivide,
+  __rawAdd as nativeAdd,
+  __rawSubtract as nativeSubtract,
+  __rawMultiply as nativeMultiply,
+  __rawDivide as nativeDivide,
   addInto as nativeAddInto,
   subtractInto as nativeSubtractInto,
   multiplyInto as nativeMultiplyInto,
@@ -27,6 +28,7 @@ export interface UfuncOptions {
 }
 
 type NativeArray = INdArray & object;
+type MaybeArena = ReturnType<typeof currentArena>;
 
 function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
   const setter = (out as { setSliceArray?: unknown }).setSliceArray;
@@ -37,41 +39,78 @@ function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
   (setter as (indexStr: string, source: NativeArray) => void).call(out, '...', computed);
 }
 
-function withOptionalOut(
-  op: (a: NativeArray, b: NativeArray) => NativeArray,
-  opInto: ((a: NativeArray, b: NativeArray, out: NativeArray) => void) | undefined,
-  a: INdArray,
-  b: INdArray,
-  opts?: UfuncOptions,
-): INdArray {
-  if (opts?.out) {
-    if (typeof opInto === 'function') {
-      opInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
-      return opts.out;
-    }
-    const computed = op(a as NativeArray, b as NativeArray);
-    assignComputedIntoOut(opts.out as NativeArray, computed);
-    return opts.out;
-  }
-  return op(a as NativeArray, b as NativeArray);
-}
-
 /** Elementwise addition. Supports `opts.out` for in-place output. */
 export function add(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  return withOptionalOut(nativeAdd, nativeAddInto, a, b, opts);
+  if (!opts?.out) {
+    const result = nativeAdd(a as NativeArray, b as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(result);
+    }
+    return result;
+  }
+  if (typeof nativeAddInto === 'function') {
+    nativeAddInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+    return opts.out;
+  }
+  const computed = nativeAdd(a as NativeArray, b as NativeArray);
+  assignComputedIntoOut(opts.out as NativeArray, computed);
+  return opts.out;
 }
 
 /** Elementwise subtraction. Supports `opts.out` for in-place output. */
 export function subtract(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  return withOptionalOut(nativeSubtract, nativeSubtractInto, a, b, opts);
+  if (!opts?.out) {
+    const result = nativeSubtract(a as NativeArray, b as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(result);
+    }
+    return result;
+  }
+  if (typeof nativeSubtractInto === 'function') {
+    nativeSubtractInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+    return opts.out;
+  }
+  const computed = nativeSubtract(a as NativeArray, b as NativeArray);
+  assignComputedIntoOut(opts.out as NativeArray, computed);
+  return opts.out;
 }
 
 /** Elementwise multiplication. Supports `opts.out` for in-place output. */
 export function multiply(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  return withOptionalOut(nativeMultiply, nativeMultiplyInto, a, b, opts);
+  if (!opts?.out) {
+    const result = nativeMultiply(a as NativeArray, b as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(result);
+    }
+    return result;
+  }
+  if (typeof nativeMultiplyInto === 'function') {
+    nativeMultiplyInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+    return opts.out;
+  }
+  const computed = nativeMultiply(a as NativeArray, b as NativeArray);
+  assignComputedIntoOut(opts.out as NativeArray, computed);
+  return opts.out;
 }
 
 /** Elementwise division. Supports `opts.out` for in-place output. */
 export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  return withOptionalOut(nativeDivide, nativeDivideInto, a, b, opts);
+  if (!opts?.out) {
+    const result = nativeDivide(a as NativeArray, b as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(result);
+    }
+    return result;
+  }
+  if (typeof nativeDivideInto === 'function') {
+    nativeDivideInto(a as NativeArray, b as NativeArray, opts.out as NativeArray);
+    return opts.out;
+  }
+  const computed = nativeDivide(a as NativeArray, b as NativeArray);
+  assignComputedIntoOut(opts.out as NativeArray, computed);
+  return opts.out;
 }
