@@ -2341,6 +2341,9 @@ rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
 | `fftfreq(n, d?)` | DFT sample frequencies |
 | `rfftfreq(n, d?)` | DFT sample frequencies (real FFT) |
 
+Notes:
+- `d` must be a finite non-zero number for both `fftfreq` and `rfftfreq`.
+
 ## I/O Long Tail
 
 | Function | Description |
@@ -2351,6 +2354,10 @@ rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
 | `loadtxt(path, { delimiter?, skiprows?, comments? })` | Load array from text file |
 | `genfromtxt(path, { delimiter?, skip_header?, comments?, filling_values?, missing_values? })` | Load with missing value handling |
 | `memmap(path)` | Stub — throws (not applicable to JS runtime) |
+
+Notes:
+- With string delimiters, `loadtxt` treats empty fields as invalid numeric data and throws.
+- With string delimiters, `genfromtxt` preserves empty fields and fills them using `filling_values` (default `NaN`).
 
 ## Domain-Specific Modules
 
@@ -2373,6 +2380,10 @@ datetime_as_string(new Date());       // ISO string
 busday_offset('2024-01-19', 1);       // '2024-01-22' (skips weekend)
 is_busday('2024-01-15');              // true (Monday)
 ```
+
+Notes:
+- `busday_offset`, `busday_count`, and `is_busday` expect `YYYY-MM-DD` date strings.
+- Business-day calculations are UTC-based for timezone-stable behavior.
 
 ### Polynomial
 

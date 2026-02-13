@@ -3406,6 +3406,7 @@ export function irfftn(a: NdArrayLike | ComplexArray, s?: number[], axes?: numbe
 
 export function fftfreq(n: number, d = 1.0): NdArrayLike {
   if (!Number.isInteger(n) || n <= 0) throw new Error(`fftfreq: n must be a positive integer, got ${n}`);
+  if (!Number.isFinite(d) || d === 0) throw new Error(`fftfreq: d must be a finite non-zero number, got ${d}`);
   const out = new Array<number>(n);
   const half = Math.floor(n / 2);
   for (let i = 0; i <= half; i++) out[i] = i / (n * d);
@@ -3415,6 +3416,7 @@ export function fftfreq(n: number, d = 1.0): NdArrayLike {
 
 export function rfftfreq(n: number, d = 1.0): NdArrayLike {
   if (!Number.isInteger(n) || n <= 0) throw new Error(`rfftfreq: n must be a positive integer, got ${n}`);
+  if (!Number.isFinite(d) || d === 0) throw new Error(`rfftfreq: d must be a finite non-zero number, got ${d}`);
   const m = Math.floor(n / 2) + 1;
   const out = new Array<number>(m);
   for (let i = 0; i < m; i++) out[i] = i / (n * d);
@@ -3448,6 +3450,15 @@ export function loadz(path: string): Record<string, NdArrayLike> {
   for (const [key, entry] of Object.entries(parsed.arrays)) {
     if (!Array.isArray(entry.shape) || !Array.isArray(entry.data) || typeof entry.dtype !== 'string') {
       throw new Error(`loadz() file is malformed for key '${key}'`);
+    }
+    if (!entry.shape.every((d) => Number.isInteger(d) && d >= 0)) {
+      throw new Error(`loadz() file is malformed for key '${key}': shape must be an array of non-negative integers`);
+    }
+    const expectedSize = entry.shape.length === 0 ? 1 : entry.shape.reduce((a, b) => a * b, 1);
+    if (entry.data.length !== expectedSize) {
+      throw new Error(
+        `loadz() file is malformed for key '${key}': data length ${entry.data.length} does not match shape [${entry.shape}] (expected ${expectedSize} elements)`,
+      );
     }
     result[key] = makeArray(
       entry.data.map((v, i) => decodeNumberFromLoad(v, i)),
@@ -3491,7 +3502,12 @@ export function loadtxt(path: string, opts: { delimiter?: string; skiprows?: num
     if (trimmed.length === 0) continue;
     if (trimmed.startsWith(comments)) continue;
     if (skipped < skiprows) { skipped++; continue; }
-    const parts = trimmed.split(delimiter).filter((s) => s.length > 0).map(Number);
+    const rawParts = trimmed.split(delimiter);
+    const tokens = typeof delimiter === 'string' ? rawParts : rawParts.filter((s) => s.length > 0);
+    const parts = tokens.map((token) => {
+      const s = token.trim();
+      return s.length === 0 ? Number.NaN : Number(s);
+    });
     if (parts.some(Number.isNaN)) throw new Error(`loadtxt: non-numeric data in line '${trimmed}'`);
     dataLines.push(parts);
   }
@@ -3526,8 +3542,11 @@ export function genfromtxt(path: string, opts: {
     if (trimmed.length === 0) continue;
     if (trimmed.startsWith(comments)) continue;
     if (skipped < skipHeader) { skipped++; continue; }
-    const parts = trimmed.split(delimiter).filter((s) => s.length > 0).map((s) => {
-      if (missingSet.has(s.trim())) return fillVal;
+    const rawParts = trimmed.split(delimiter);
+    const tokens = typeof delimiter === 'string' ? rawParts : rawParts.filter((s) => s.length > 0);
+    const parts = tokens.map((token) => {
+      const s = token.trim();
+      if (missingSet.has(s)) return fillVal;
       const n = Number(s);
       return Number.isNaN(n) ? fillVal : n;
     });
@@ -3583,34 +3602,60 @@ export function datetime_as_string(dt: string | Date): string {
   if (dt instanceof Date) return dt.toISOString();
   return String(dt);
 }
+
+function parseIsoDateOnly(input: string, fnName: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+  if (!m) {
+    throw new Error(`${fnName}: expected YYYY-MM-DD date string, got '${input}'`);
+  }
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    throw new Error(`${fnName}: invalid calendar date '${input}'`);
+  }
+  return d;
+}
+
+function isBusinessDayUtc(date: Date): boolean {
+  const day = date.getUTCDay();
+  return day !== 0 && day !== 6;
+}
+
+function formatIsoDateOnly(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 export function busday_offset(dates: string, offsets: number): string {
-  const d = new Date(dates);
+  const d = parseIsoDateOnly(dates, 'busday_offset');
   let remaining = Math.abs(offsets);
   const dir = offsets >= 0 ? 1 : -1;
   while (remaining > 0) {
-    d.setDate(d.getDate() + dir);
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) remaining--;
+    d.setUTCDate(d.getUTCDate() + dir);
+    if (isBusinessDayUtc(d)) remaining--;
   }
-  return d.toISOString().slice(0, 10);
+  return formatIsoDateOnly(d);
 }
 export function busday_count(begindates: string, enddates: string): number {
-  const start = new Date(begindates);
-  const end = new Date(enddates);
+  const start = parseIsoDateOnly(begindates, 'busday_count');
+  const end = parseIsoDateOnly(enddates, 'busday_count');
   let count = 0;
   const d = new Date(start);
   const dir = end >= start ? 1 : -1;
   while ((dir > 0 ? d < end : d > end)) {
-    d.setDate(d.getDate() + dir);
-    const day = d.getDay();
-    if (day !== 0 && day !== 6) count += dir;
+    if (isBusinessDayUtc(d)) count += dir;
+    d.setUTCDate(d.getUTCDate() + dir);
   }
   return count;
 }
 export function is_busday(dates: string): boolean {
-  const d = new Date(dates);
-  const day = d.getDay();
-  return day !== 0 && day !== 6;
+  const d = parseIsoDateOnly(dates, 'is_busday');
+  return isBusinessDayUtc(d);
 }
 
 // -- Polynomial functions --

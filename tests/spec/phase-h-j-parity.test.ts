@@ -517,6 +517,11 @@ describe('Phase I: fftfreq', () => {
     expect(data[4]).toBeCloseTo(0.5);
     expect(data[5]).toBeCloseTo(-0.375);
   });
+
+  it('rejects invalid sample spacing', () => {
+    expect(() => fftfreq(8, 0)).toThrow(/finite non-zero/);
+    expect(() => fftfreq(8, Number.POSITIVE_INFINITY)).toThrow(/finite non-zero/);
+  });
 });
 
 describe('Phase I: rfftfreq', () => {
@@ -526,6 +531,11 @@ describe('Phase I: rfftfreq', () => {
     expect(data.length).toBe(5);
     expect(data[0]).toBeCloseTo(0);
     expect(data[4]).toBeCloseTo(0.5);
+  });
+
+  it('rejects invalid sample spacing', () => {
+    expect(() => rfftfreq(8, 0)).toThrow(/finite non-zero/);
+    expect(() => rfftfreq(8, Number.NaN)).toThrow(/finite non-zero/);
   });
 });
 
@@ -545,6 +555,26 @@ describe('Phase I: savez / loadz', () => {
     expect(f64(loaded.b)).toEqual([4, 5, 6, 7]);
     expect(Array.from(loaded.b.shape)).toEqual([2, 2]);
     if (existsSync(tmpPath)) unlinkSync(tmpPath);
+  });
+
+  it('validates malformed entry shape/data size', () => {
+    const badPath = join(tmpdir(), `ndarx_test_savez_bad_${Date.now()}.json`);
+    writeFileSync(badPath, JSON.stringify({
+      format: 'ndarx.savez.v1',
+      arrays: {
+        a: { format: 'ndarx.save.v1', shape: [2, -1], dtype: 'float64', data: [1, 2] },
+      },
+    }));
+    expect(() => loadz(badPath)).toThrow(/shape must be an array of non-negative integers/);
+
+    writeFileSync(badPath, JSON.stringify({
+      format: 'ndarx.savez.v1',
+      arrays: {
+        a: { format: 'ndarx.save.v1', shape: [2, 2], dtype: 'float64', data: [1, 2, 3] },
+      },
+    }));
+    expect(() => loadz(badPath)).toThrow(/does not match shape/);
+    if (existsSync(badPath)) unlinkSync(badPath);
   });
 });
 
@@ -567,6 +597,13 @@ describe('Phase I: savetxt / loadtxt', () => {
     expect(f64(loaded)).toEqual([1, 2, 3, 4, 5, 6]);
     if (existsSync(csvPath)) unlinkSync(csvPath);
   });
+
+  it('throws on missing field for string delimiter', () => {
+    const csvPath = join(tmpdir(), `ndarx_test_csv_missing_${Date.now()}.csv`);
+    writeFileSync(csvPath, '1,2,3\n4,,6\n');
+    expect(() => loadtxt(csvPath, { delimiter: ',' })).toThrow(/non-numeric data/);
+    if (existsSync(csvPath)) unlinkSync(csvPath);
+  });
 });
 
 describe('Phase I: genfromtxt', () => {
@@ -579,6 +616,21 @@ describe('Phase I: genfromtxt', () => {
     expect(data[3]).toBe(4);
     expect(Number.isNaN(data[4])).toBe(true);
     expect(data[5]).toBe(6);
+    if (existsSync(tmpPath)) unlinkSync(tmpPath);
+  });
+
+  it('preserves empty fields for string delimiter and fills them', () => {
+    const tmpPath = join(tmpdir(), `ndarx_test_genfrom_csv_${Date.now()}.txt`);
+    writeFileSync(tmpPath, '1,,3\n4,5,\n');
+    const loaded = genfromtxt(tmpPath, { delimiter: ',' });
+    const data = f64(loaded);
+    expect(Array.from(loaded.shape)).toEqual([2, 3]);
+    expect(data[0]).toBe(1);
+    expect(Number.isNaN(data[1])).toBe(true);
+    expect(data[2]).toBe(3);
+    expect(data[3]).toBe(4);
+    expect(data[4]).toBe(5);
+    expect(Number.isNaN(data[5])).toBe(true);
     if (existsSync(tmpPath)) unlinkSync(tmpPath);
   });
 });
@@ -661,6 +713,17 @@ describe('Phase J: datetime', () => {
   it('busday_count counts business days', () => {
     const count = busday_count('2024-01-15', '2024-01-19');
     expect(count).toBe(4); // Mon-Thu
+  });
+
+  it('busday_count excludes end date and handles weekend starts', () => {
+    expect(busday_count('2024-01-20', '2024-01-22')).toBe(0); // Sat->Mon includes Sat/Sun only
+    expect(busday_count('2024-01-22', '2024-01-20')).toBe(-1); // NumPy parity for reverse direction
+  });
+
+  it('busday APIs validate date format and invalid dates', () => {
+    expect(() => busday_offset('2024/01/15', 1)).toThrow(/YYYY-MM-DD/);
+    expect(() => busday_count('2024-02-30', '2024-03-01')).toThrow(/invalid calendar date/);
+    expect(() => is_busday('not-a-date')).toThrow(/YYYY-MM-DD/);
   });
 });
 
