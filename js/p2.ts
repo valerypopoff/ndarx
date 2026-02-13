@@ -34,6 +34,15 @@ type NdArrayLike = INdArray & {
   setItemScalar(indices: number[], value: number): void;
 };
 
+export type DLPackCapsuleLike = {
+  __ndarx_dlpack__: true;
+  version: 1;
+  dtype: string;
+  shape: number[];
+  data: number[];
+  device: [1, 0];
+};
+
 const DTYPE_ORDER = [
   'bool',
   'int8',
@@ -86,6 +95,99 @@ function asNumberArray(v: number[] | Float64Array): number[] {
 function flatData(a: NdArrayLike): number[] {
   return asNumberArray(a.toF64Array());
 }
+
+function binaryTofileBuffer(a: NdArrayLike): Buffer {
+  const data = flatData(a);
+  const dtype = String(a.dtype);
+  switch (dtype) {
+    case 'float64': {
+      const view = new Float64Array(data);
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'float32': {
+      const view = new Float32Array(data);
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'int32': {
+      const view = new Int32Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'int16': {
+      const view = new Int16Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'int8': {
+      const view = new Int8Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'uint32': {
+      const view = new Uint32Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'uint16': {
+      const view = new Uint16Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    case 'uint8':
+    case 'bool': {
+      const view = new Uint8Array(data.map((v) => (v !== 0 ? 1 : 0)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
+    default:
+      throw new Error(
+        `tofile(binary) does not support dtype '${dtype}'. Use text mode via { sep: ' ' } for this dtype.`,
+      );
+  }
+}
+
+function installNdArrayInteropMethods(): void {
+  const proto = (NdArray as unknown as { prototype?: Record<string, unknown> }).prototype;
+  if (!proto) return;
+
+  if (typeof proto.tofile !== 'function') {
+    Object.defineProperty(proto, 'tofile', {
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: function tofile(
+        this: NdArrayLike,
+        path: string,
+        opts: { sep?: string } = {},
+      ): void {
+        const sep = opts.sep ?? '';
+        if (sep.length > 0) {
+          writeFileSync(path, flatData(this).join(sep));
+          return;
+        }
+        writeFileSync(path, binaryTofileBuffer(this));
+      },
+    });
+  }
+
+  if (typeof proto.__dlpack__ !== 'function') {
+    Object.defineProperty(proto, '__dlpack__', {
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: function __dlpack__(this: NdArrayLike): DLPackCapsuleLike {
+        return to_dlpack(this);
+      },
+    });
+  }
+
+  if (typeof proto.__dlpack_device__ !== 'function') {
+    Object.defineProperty(proto, '__dlpack_device__', {
+      enumerable: false,
+      configurable: true,
+      writable: true,
+      value: function __dlpack_device__(): [1, 0] {
+        return [1, 0];
+      },
+    });
+  }
+}
+
+installNdArrayInteropMethods();
 
 function product(shape: readonly number[]): number {
   if (shape.length === 0) return 1;
@@ -1314,6 +1416,44 @@ export function broadcastArrays(...arrays: NdArrayLike[]): NdArrayLike[] {
     shape = computeBroadcastShape(shape, arrays[i].shape);
   }
   return arrays.map((a) => broadcastTo(a, shape));
+}
+
+export function copyto(
+  dst: NdArrayLike,
+  src: unknown,
+  opts: { casting?: 'no' | 'equiv' | 'safe' | 'same_kind' | 'unsafe'; where?: unknown } = {},
+): void {
+  const srcArr = asNdArray(src, String(dst.dtype));
+  const whereOpt = opts.where;
+  const whereArr = whereOpt === undefined
+    ? makeArray([1], [], 'bool')
+    : asNdArray(whereOpt, 'bool');
+
+  const outShape = computeBroadcastShape(
+    computeBroadcastShape(Array.from(dst.shape), Array.from(srcArr.shape)),
+    Array.from(whereArr.shape),
+  );
+  const dstShape = Array.from(dst.shape);
+  const dstMatches = outShape.length === dstShape.length && outShape.every((v, i) => v === dstShape[i]);
+  if (!dstMatches) {
+    throw new Error(`copyto destination shape [${dstShape}] is not broadcast-compatible with source/where shape [${outShape}]`);
+  }
+
+  const casting = opts.casting ?? 'same_kind';
+  if (!can_cast(String(srcArr.dtype), String(dst.dtype), casting)) {
+    throw new Error(`Cannot cast from ${String(srcArr.dtype)} to ${String(dst.dtype)} according to casting rule '${casting}'`);
+  }
+
+  const bSrc = broadcastTo(srcArr, dstShape);
+  const bWhere = broadcastTo(whereArr, dstShape);
+  const srcData = flatData(bSrc);
+  const whereData = flatData(bWhere);
+  const size = product(dstShape);
+  for (let flat = 0; flat < size; flat++) {
+    if (whereData[flat] !== 0) {
+      dst.setItemScalar(unflattenIndex(flat, dstShape), srcData[flat]);
+    }
+  }
 }
 
 export function flip(a: NdArrayLike, axis?: number | number[]): NdArrayLike {
@@ -4752,7 +4892,7 @@ export function savez_compressed(path: string, arrays: Record<string, NdArrayLik
   writeFileSync(path, gzipSync(raw));
 }
 
-export function loadz(path: string): Record<string, NdArrayLike> {
+function parseSavezFile(path: string): { format?: string; arrays?: Record<string, Partial<SavePayloadV1>> } {
   const buf = readFileSync(path);
   let parsed: { format?: string; arrays?: Record<string, Partial<SavePayloadV1>> };
   try {
@@ -4763,27 +4903,114 @@ export function loadz(path: string): Record<string, NdArrayLike> {
   if (parsed.format !== 'ndarx.savez.v1' || !parsed.arrays) {
     throw new Error('loadz() expected ndarx.savez.v1 file');
   }
+  return parsed;
+}
+
+function validateSaveEntry(key: string, entry: Partial<SavePayloadV1>): void {
+  if (!Array.isArray(entry.shape) || !Array.isArray(entry.data) || typeof entry.dtype !== 'string') {
+    throw new Error(`loadz() file is malformed for key '${key}'`);
+  }
+  if (!entry.shape.every((d) => Number.isInteger(d) && d >= 0)) {
+    throw new Error(`loadz() file is malformed for key '${key}': shape must be an array of non-negative integers`);
+  }
+  const expectedSize = entry.shape.length === 0 ? 1 : entry.shape.reduce((a, b) => a * b, 1);
+  if (entry.data.length !== expectedSize) {
+    throw new Error(
+      `loadz() file is malformed for key '${key}': data length ${entry.data.length} does not match shape [${entry.shape}] (expected ${expectedSize} elements)`,
+    );
+  }
+}
+
+export class NpzFile {
+  private readonly entries: Record<string, Partial<SavePayloadV1>>;
+  private readonly cache = new Map<string, NdArrayLike>();
+
+  constructor(path: string) {
+    const parsed = parseSavezFile(path);
+    this.entries = parsed.arrays ?? {};
+  }
+
+  get files(): string[] {
+    return Object.keys(this.entries);
+  }
+
+  keys(): string[] {
+    return this.files;
+  }
+
+  has(name: string): boolean {
+    return name in this.entries;
+  }
+
+  get(name: string): NdArrayLike {
+    if (!this.has(name)) {
+      throw new Error(`NpzFile key '${name}' does not exist`);
+    }
+    const cached = this.cache.get(name);
+    if (cached) return cached;
+    const entry = this.entries[name];
+    validateSaveEntry(name, entry);
+    const arr = makeArray(
+      (entry.data ?? []).map((v, i) => decodeNumberFromLoad(v, i)),
+      entry.shape ?? [],
+      entry.dtype,
+    );
+    this.cache.set(name, arr);
+    return arr;
+  }
+
+  close(): void {
+    this.cache.clear();
+  }
+}
+
+export function npzfile(path: string): NpzFile {
+  return new NpzFile(path);
+}
+
+export function loadz(path: string): Record<string, NdArrayLike> {
+  const parsed = parseSavezFile(path);
   const result: Record<string, NdArrayLike> = {};
-  for (const [key, entry] of Object.entries(parsed.arrays)) {
-    if (!Array.isArray(entry.shape) || !Array.isArray(entry.data) || typeof entry.dtype !== 'string') {
-      throw new Error(`loadz() file is malformed for key '${key}'`);
-    }
-    if (!entry.shape.every((d) => Number.isInteger(d) && d >= 0)) {
-      throw new Error(`loadz() file is malformed for key '${key}': shape must be an array of non-negative integers`);
-    }
-    const expectedSize = entry.shape.length === 0 ? 1 : entry.shape.reduce((a, b) => a * b, 1);
-    if (entry.data.length !== expectedSize) {
-      throw new Error(
-        `loadz() file is malformed for key '${key}': data length ${entry.data.length} does not match shape [${entry.shape}] (expected ${expectedSize} elements)`,
-      );
-    }
+  for (const [key, entry] of Object.entries(parsed.arrays ?? {})) {
+    validateSaveEntry(key, entry);
     result[key] = makeArray(
-      entry.data.map((v, i) => decodeNumberFromLoad(v, i)),
-      entry.shape,
+      (entry.data ?? []).map((v, i) => decodeNumberFromLoad(v, i)),
+      entry.shape ?? [],
       entry.dtype,
     );
   }
   return result;
+}
+
+export function fromregex(
+  path: string,
+  regexp: RegExp | string,
+  dtype: DTypeLike | string = 'float64',
+): NdArrayLike {
+  const source = typeof regexp === 'string' ? regexp : regexp.source;
+  const flags = typeof regexp === 'string' ? 'g' : regexp.flags.includes('g') ? regexp.flags : `${regexp.flags}g`;
+  const rx = new RegExp(source, flags);
+  const text = readFileSync(path, 'utf8');
+
+  const rows: number[] = [];
+  let width = 0;
+  for (const match of text.matchAll(rx)) {
+    const fields = match.length > 1 ? match.slice(1) : [match[0]];
+    if (width === 0) width = fields.length;
+    if (fields.length !== width) {
+      throw new Error(`fromregex: inconsistent capture group count, expected ${width} and got ${fields.length}`);
+    }
+    for (let i = 0; i < fields.length; i++) {
+      const n = Number(fields[i]);
+      if (Number.isNaN(n)) {
+        throw new Error(`fromregex: capture '${fields[i]}' is not numeric`);
+      }
+      rows.push(n);
+    }
+  }
+
+  if (width === 0) return makeArray([], [0, 1], dtype);
+  return makeArray(rows, [rows.length / width, width], dtype);
 }
 
 export function savetxt(path: string, a: NdArrayLike, opts: { delimiter?: string; header?: string; footer?: string; fmt?: string } = {}): void {
@@ -5342,6 +5569,42 @@ export const exceptions = {
   DTypePromotionError,
 };
 
+function isDlpackCapsuleLike(value: unknown): value is DLPackCapsuleLike {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Partial<DLPackCapsuleLike>;
+  return v.__ndarx_dlpack__ === true
+    && v.version === 1
+    && typeof v.dtype === 'string'
+    && Array.isArray(v.shape)
+    && Array.isArray(v.data);
+}
+
+export function to_dlpack(a: NdArrayLike): DLPackCapsuleLike {
+  return {
+    __ndarx_dlpack__: true,
+    version: 1,
+    dtype: String(a.dtype),
+    shape: Array.from(a.shape),
+    data: flatData(a),
+    device: [1, 0],
+  };
+}
+
+export function from_dlpack(source: unknown): NdArrayLike {
+  if (isDlpackCapsuleLike(source)) {
+    return makeArray(source.data, source.shape, source.dtype);
+  }
+
+  if (source && typeof source === 'object') {
+    const maybeProtocol = source as { __dlpack__?: () => unknown };
+    if (typeof maybeProtocol.__dlpack__ === 'function') {
+      return from_dlpack(maybeProtocol.__dlpack__());
+    }
+  }
+
+  throw new Error('from_dlpack expected a DLPack-like capsule or object with __dlpack__()');
+}
+
 // -- Array API standard namespace (stub) --
 export const array_api = {
   __array_namespace_info__(): { default_device: string; default_dtypes: Record<string, string>; devices: string[] } {
@@ -5350,6 +5613,9 @@ export const array_api = {
       default_dtypes: { 'real floating': 'float64', 'complex floating': 'complex128', integral: 'int32', indexing: 'int32' },
       devices: ['cpu'],
     };
+  },
+  from_dlpack(source: unknown): NdArrayLike {
+    return from_dlpack(source);
   },
 };
 

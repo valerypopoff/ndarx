@@ -7,12 +7,12 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 382 | 96.0% |
+| ✅ Implemented | 387 | 97.2% |
 | ⚠️ Partial | 0 | 0.0% |
-| ❌ Unsupported | 16 | 4.0% |
+| ❌ Unsupported | 11 | 2.8% |
 | **Total tracked** | **398** | |
 
-**Test coverage:** 1463 test definitions across 33 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1472 test definitions across 34 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -95,7 +95,7 @@
 | `np.rollaxis` | `rollaxis(a, axis, start?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.permute_dims` | `permute_dims(a, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.matrix_transpose` | `matrix_transpose(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.copyto` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Broadcasted copy helper is not currently exposed. |
+| `np.copyto` | `copyto(dst, src, { casting?, where? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasted in-place copy with optional casting rule and where-mask. |
 
 ## Data Types
 
@@ -421,9 +421,9 @@
 | `np.savetxt` | `savetxt` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.genfromtxt` | `genfromtxt(path, opts?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Missing value handling supported. |
 | `np.memmap` | `memmap (stub)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Stub that throws — not applicable to JS runtime (intentional deviation). |
-| `np.lib.npyio.NpzFile` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NumPy .npz lazy-loader object is not exposed. |
-| `np.fromregex` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Regex-based text parser is not currently exposed. |
-| `ndarray.tofile` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Direct ndarray file writer is not currently exposed. |
+| `np.lib.npyio.NpzFile` | `NpzFile / npzfile(path)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Lazy ndarx archive object; arrays materialize on first access by key. |
+| `np.fromregex` | `fromregex(path, regexp, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Regex capture groups parsed into numeric arrays (structured dtypes are not supported). |
+| `ndarray.tofile` | `a.tofile(path, { sep? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Binary writer for core numeric dtypes and text mode via separator option. |
 
 ## Memory
 
@@ -574,7 +574,7 @@
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
 | `Array API standard namespace (__array_namespace__)` | `array_api.__array_namespace_info__()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Info stub returning device/dtype defaults. |
-| `Array API data exchange (np.from_dlpack)` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | DLPack import/export path is not currently exposed. |
+| `Array API data exchange (np.from_dlpack)` | `from_dlpack / to_dlpack / array_api.from_dlpack` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | DLPack-like capsule protocol for JS runtime interop (CPU-only). |
 
 ---
 

@@ -101,7 +101,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.rollaxis', ndarx: 'rollaxis(a, axis, start?)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.permute_dims', ndarx: 'permute_dims(a, axes?)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.matrix_transpose', ndarx: 'matrix_transpose(a)', category: 'Array Manipulation', status: 'implemented', notes: '' },
-  { numpy: 'np.copyto', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Broadcasted copy helper is not currently exposed.' },
+  { numpy: 'np.copyto', ndarx: 'copyto(dst, src, { casting?, where? })', category: 'Array Manipulation', status: 'implemented', notes: 'Broadcasted in-place copy with optional casting rule and where-mask.' },
 
   // -- Data Types --
   { numpy: 'np.dtype (14 core types)', ndarx: 'dtypes.*', category: 'Data Types', status: 'implemented', notes: 'bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128.' },
@@ -391,9 +391,9 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.savetxt', ndarx: 'savetxt', category: 'I/O', status: 'implemented', notes: '' },
   { numpy: 'np.genfromtxt', ndarx: 'genfromtxt(path, opts?)', category: 'I/O', status: 'implemented', notes: 'Missing value handling supported.' },
   { numpy: 'np.memmap', ndarx: 'memmap (stub)', category: 'I/O', status: 'implemented', notes: 'Stub that throws — not applicable to JS runtime (intentional deviation).' },
-  { numpy: 'np.lib.npyio.NpzFile', ndarx: '—', category: 'I/O', status: 'unsupported', notes: 'NumPy .npz lazy-loader object is not exposed.' },
-  { numpy: 'np.fromregex', ndarx: '—', category: 'I/O', status: 'unsupported', notes: 'Regex-based text parser is not currently exposed.' },
-  { numpy: 'ndarray.tofile', ndarx: '—', category: 'I/O', status: 'unsupported', notes: 'Direct ndarray file writer is not currently exposed.' },
+  { numpy: 'np.lib.npyio.NpzFile', ndarx: 'NpzFile / npzfile(path)', category: 'I/O', status: 'implemented', notes: 'Lazy ndarx archive object; arrays materialize on first access by key.' },
+  { numpy: 'np.fromregex', ndarx: 'fromregex(path, regexp, dtype?)', category: 'I/O', status: 'implemented', notes: 'Regex capture groups parsed into numeric arrays (structured dtypes are not supported).' },
+  { numpy: 'ndarray.tofile', ndarx: 'a.tofile(path, { sep? })', category: 'I/O', status: 'implemented', notes: 'Binary writer for core numeric dtypes and text mode via separator option.' },
 
   // -- Memory & Interop --
   { numpy: 'ndarray.flags', ndarx: 'a.isCContiguous / a.isFContiguous / a.isView', category: 'Memory', status: 'implemented', notes: '' },
@@ -465,7 +465,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.testing.* assertions', ndarx: 'testing.assert_array_equal / assert_allclose / etc.', category: 'Testing', status: 'implemented', notes: '' },
   { numpy: 'numpy.typing (NDArray, DTypeLike, etc.)', ndarx: 'NDArray / NumpyDTypeLike / AxisLike / ShapeLike / NumpyArrayLike / NumpyFromBufferOptions', category: 'Typing', status: 'implemented', notes: 'NumPy-like TS aliases exported from public API.' },
   { numpy: 'Array API standard namespace (__array_namespace__)', ndarx: 'array_api.__array_namespace_info__()', category: 'Array API Standard', status: 'implemented', notes: 'Info stub returning device/dtype defaults.' },
-  { numpy: 'Array API data exchange (np.from_dlpack)', ndarx: '—', category: 'Array API Standard', status: 'unsupported', notes: 'DLPack import/export path is not currently exposed.' },
+  { numpy: 'Array API data exchange (np.from_dlpack)', ndarx: 'from_dlpack / to_dlpack / array_api.from_dlpack', category: 'Array API Standard', status: 'implemented', notes: 'DLPack-like capsule protocol for JS runtime interop (CPU-only).' },
 ];
 
 // ---------------------------------------------------------------------------

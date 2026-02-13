@@ -184,7 +184,7 @@ describe('Audit: FFT long tail', () => {
 
 // ---- 7. I/O long tail ----
 describe('Audit: I/O long tail', () => {
-  const fns = ['savez', 'loadz', 'savetxt', 'loadtxt', 'genfromtxt', 'memmap'];
+  const fns = ['savez', 'loadz', 'NpzFile', 'npzfile', 'fromregex', 'savetxt', 'loadtxt', 'genfromtxt', 'memmap'];
   for (const name of fns) {
     it(`${name} is exported`, () => { expect(typeof ns[name]).toBe('function'); });
   }
@@ -270,6 +270,9 @@ describe('Audit: array_api module', () => {
   it('__array_namespace_info__ is a function', () => {
     expect(typeof ns.array_api.__array_namespace_info__).toBe('function');
   });
+  it('array_api.from_dlpack is a function', () => {
+    expect(typeof ns.array_api.from_dlpack).toBe('function');
+  });
 });
 
 describe('Audit: additional helpers', () => {
@@ -277,6 +280,7 @@ describe('Audit: additional helpers', () => {
     'unwrap', 'angle', 'real_if_close',
     'meshgrid', 'fromfunction', 'fromiter', 'fromstring',
     'apply_over_axes', 'frompyfunc', 'piecewise',
+    'copyto', 'to_dlpack', 'from_dlpack',
   ];
   for (const name of fns) {
     it(`${name} is exported`, () => { expect(typeof ns[name]).toBe('function'); });

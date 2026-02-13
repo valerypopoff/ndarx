@@ -80,7 +80,7 @@ export {
   diagflat, tri, tile, repeat,
   // Array manipulation completeness
   ravel, squeeze, expandDims, swapaxes, moveaxis, broadcastTo, broadcastArrays,
-  flip, fliplr, flipud, rot90, roll, rollaxis, permute_dims, matrix_transpose,
+  flip, fliplr, flipud, rot90, roll, rollaxis, permute_dims, matrix_transpose, copyto,
   // Advanced indexing completeness
   takeAlongAxis, putAlongAxis, take,
   nonzero, argwhere, flatnonzero, extract, compress,
@@ -132,14 +132,14 @@ export {
   fftn, ifftn, rfftn, irfftn, fftfreq, rfftfreq,
   fftshift, ifftshift, hfft, ihfft,
   // Phase I: I/O long tail
-  savez, savez_compressed, loadz, savetxt, loadtxt, genfromtxt, memmap,
+  savez, savez_compressed, loadz, NpzFile, npzfile, fromregex, savetxt, loadtxt, genfromtxt, memmap,
   // Phase J: Domain-specific modules
   char, datetime_as_string, busday_offset, busday_count, is_busday,
   polynomial,
   bartlett, hanning, hamming, blackman, kaiser,
   emath, seterr, geterr, errstate,
   packbits, unpackbits,
-  testing, exceptions, array_api,
+  testing, exceptions, array_api, to_dlpack, from_dlpack,
   // Phase J: Remaining partials
   unwrap, angle, real_if_close,
   meshgrid, fromfunction, fromiter, fromstring,

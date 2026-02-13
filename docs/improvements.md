@@ -154,22 +154,26 @@ Acceptance criteria:
       - `Generator.bytes_100K`: `2,789.6 hz` (mean `0.3585 ms`)
       - `Generator.permuted_2Kx4`: `371.1 hz` (mean `2.6948 ms`)
 
-## 4.3 Milestone P2 (Interop + Advanced APIs)
+## 4.3 Milestone P2 (Interop + Advanced APIs) (DONE)
 
 Goal: improve interoperability and optional advanced parity.
 
-- I/O:
-  - `np.lib.npyio.NpzFile`-like lazy archive object
+Status: **Completed (functional scope)** on `2026-02-13`.
+
+- I/O: [x]
+  - `np.lib.npyio.NpzFile`-like lazy archive object (`NpzFile`, `npzfile(path)`)
   - `fromregex`
   - `ndarray.tofile`
-- Array API interop:
-  - DLPack import/export (`from_dlpack` path)
-- Array manipulation:
+- Array API interop: [x]
+  - DLPack import/export (`from_dlpack`, `to_dlpack`, `array_api.from_dlpack`, `ndarray.__dlpack__`)
+- Array manipulation: [x]
   - `copyto` with broadcast semantics
 
 Acceptance criteria:
-- Interop functions documented with explicit compatibility caveats.
-- Binary/format behavior covered by golden tests.
+- [x] Interop functions documented with explicit compatibility caveats.
+- [x] Binary/format behavior covered by golden tests.
+  - Added milestone test coverage in `tests/spec/p2-milestone-4-3.test.ts` (8 tests).
+  - Full JS CI test suite re-run on `2026-02-13`: `2535` tests passed.
 
 ## 4.4 Performance Recovery Follow-up (Post-P0)
 

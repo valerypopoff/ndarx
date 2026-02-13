@@ -2380,6 +2380,9 @@ Notes:
 | `savez(path, { name: array, ... })` | Save multiple arrays to JSON archive |
 | `savez_compressed(path, { name: array, ... })` | Save multiple arrays to gzip-compressed JSON archive |
 | `loadz(path)` | Load multiple arrays from JSON archive |
+| `NpzFile` / `npzfile(path)` | Lazy archive reader; arrays are materialized on first `get(name)` |
+| `fromregex(path, regexp, dtype?)` | Parse regex capture groups from text into a numeric array |
+| `a.tofile(path, { sep? })` | Write ndarray data to file (binary by default, text when `sep` is set) |
 | `savetxt(path, a, { delimiter?, header?, footer? })` | Save array to text file |
 | `loadtxt(path, { delimiter?, skiprows?, comments? })` | Load array from text file |
 | `genfromtxt(path, { delimiter?, skip_header?, comments?, filling_values?, missing_values? })` | Load with missing value handling |
@@ -2389,6 +2392,22 @@ Notes:
 - With string delimiters, `loadtxt` treats empty fields as invalid numeric data and throws.
 - With string delimiters, `genfromtxt` preserves empty fields and fills them using `filling_values` (default `NaN`).
 - `loadz` auto-detects plain JSON and gzip-compressed JSON archives.
+- `NpzFile` is lazy by array key, but archive JSON is still parsed eagerly.
+- `fromregex` returns numeric arrays only (NumPy structured dtypes are not supported in ndarx).
+- `tofile` binary mode supports core primitive numeric dtypes; use text mode for unsupported dtypes.
+
+## Array API / DLPack Interop
+
+| Function | Description |
+|----------|-------------|
+| `to_dlpack(a)` | Export an ndarray to a DLPack-like capsule object |
+| `from_dlpack(x)` | Import from a DLPack-like capsule or object implementing `__dlpack__()` |
+| `array_api.from_dlpack(x)` | Array API namespace entrypoint for DLPack import |
+| `a.__dlpack__()` / `a.__dlpack_device__()` | NdArray protocol methods (CPU device only) |
+
+Notes:
+- The current DLPack path is a JS-level DLPack-like capsule for portability across native/wasm tiers.
+- Device support is CPU-only.
 
 ## Domain-Specific Modules
 
@@ -2494,6 +2513,7 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `ogrid(...sliceSpecs)` | Open-grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
 | `mgrid(...sliceSpecs)` | Dense grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
 | `rollaxis / permute_dims / matrix_transpose` | Additional axis-reordering helpers |
+| `copyto(dst, src, { casting?, where? })` | Broadcasted in-place copy with optional casting rule and where mask |
 | `unique(a, { axis?, return_index?, return_inverse?, return_counts? })` | NumPy-style unique options in one entrypoint |
 | `take / nonzero / argwhere / flatnonzero / extract / compress` | Indexing selection helpers |
 | `ravel_multi_index / unravel_index` | Coordinate <-> flat index conversion |
@@ -2506,6 +2526,7 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `frompyfunc(fn, nin, nout)` | Create vectorized function (`nout=1` currently supported) |
 | `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function (matching list lengths required) |
 | `savez_compressed(path, arrays)` | Gzip-compressed ndarx JSON multi-array archive |
+| `to_dlpack(a) / from_dlpack(x)` | DLPack-like interop helpers for Array API data exchange |
 | `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
 
 Notes:

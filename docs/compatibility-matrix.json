@@ -1,10 +1,10 @@
 {
-  "generated": "2026-02-13T13:51:14.406Z",
+  "generated": "2026-02-13T14:21:35.831Z",
   "totalTracked": 398,
-  "implemented": 382,
+  "implemented": 387,
   "partial": 0,
-  "unsupported": 16,
-  "totalTests": 1463,
+  "unsupported": 11,
+  "totalTests": 1472,
   "entries": [
     {
       "numpy": "np.pi",
@@ -512,11 +512,11 @@
     },
     {
       "numpy": "np.copyto",
-      "ndarx": "—",
+      "ndarx": "copyto(dst, src, { casting?, where? })",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Broadcasted copy helper is not currently exposed."
+      "notes": "Broadcasted in-place copy with optional casting rule and where-mask."
     },
     {
       "numpy": "np.dtype (14 core types)",
@@ -2640,27 +2640,27 @@
     },
     {
       "numpy": "np.lib.npyio.NpzFile",
-      "ndarx": "—",
+      "ndarx": "NpzFile / npzfile(path)",
       "category": "I/O",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NumPy .npz lazy-loader object is not exposed."
+      "notes": "Lazy ndarx archive object; arrays materialize on first access by key."
     },
     {
       "numpy": "np.fromregex",
-      "ndarx": "—",
+      "ndarx": "fromregex(path, regexp, dtype?)",
       "category": "I/O",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Regex-based text parser is not currently exposed."
+      "notes": "Regex capture groups parsed into numeric arrays (structured dtypes are not supported)."
     },
     {
       "numpy": "ndarray.tofile",
-      "ndarx": "—",
+      "ndarx": "a.tofile(path, { sep? })",
       "category": "I/O",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Direct ndarray file writer is not currently exposed."
+      "notes": "Binary writer for core numeric dtypes and text mode via separator option."
     },
     {
       "numpy": "ndarray.flags",
@@ -3184,11 +3184,11 @@
     },
     {
       "numpy": "Array API data exchange (np.from_dlpack)",
-      "ndarx": "—",
+      "ndarx": "from_dlpack / to_dlpack / array_api.from_dlpack",
       "category": "Array API Standard",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "DLPack import/export path is not currently exposed."
+      "notes": "DLPack-like capsule protocol for JS runtime interop (CPU-only)."
     }
   ]
 }

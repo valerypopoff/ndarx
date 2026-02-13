@@ -66,6 +66,8 @@ export interface INdArray {
   item(indices: number[]): number;
   /** Return all elements as a flat number array. */
   toF64Array(): number[] | Float64Array;
+  /** Write array data to a file (binary by default, text when sep is provided). */
+  tofile(path: string, opts?: { sep?: string }): void;
   /** Convert array contents to nested JS arrays (NumPy-style). */
   tolist(): unknown;
   /** Flatten to 1-D copy. */
@@ -128,6 +130,10 @@ export interface INdArray {
   bufferPtr(): number;
   /** Check if two arrays share the same underlying buffer. */
   sharesMemory(other: INdArray): boolean;
+  /** DLPack-like capsule export for Array API interop. */
+  __dlpack__(): unknown;
+  /** DLPack-like device descriptor (CPU only). */
+  __dlpack_device__(): [1, 0];
 
   // -- Reduction methods (low-level) --
 
