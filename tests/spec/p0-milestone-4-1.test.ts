@@ -150,9 +150,14 @@ describe('P0 4.1 indexing helpers', () => {
 
   it('ravel_multi_index/unravel_index and diagonal/triangle index helpers', () => {
     expect(vals(ravel_multi_index([[0, 1, 1], [0, 1, 2]], [2, 3]))).toEqual([0, 4, 5]);
+    expect(vals(ravel_multi_index([[2, -1], [1, 5]], [3, 4], 'wrap', 'F'))).toEqual([5, 5]);
+    expect(vals(ravel_multi_index([[-1, 99], [1, 2]], [3, 4], 'clip'))).toEqual([1, 10]);
     const unr = unravel_index([0, 4, 5], [2, 3]);
     expect(vals(unr[0])).toEqual([0, 1, 1]);
     expect(vals(unr[1])).toEqual([0, 1, 2]);
+    const unrF = unravel_index([0, 5, 11], [3, 4], 'F');
+    expect(vals(unrF[0])).toEqual([0, 2, 2]);
+    expect(vals(unrF[1])).toEqual([0, 1, 3]);
 
     expect(diag_indices(3).length).toBe(2);
     expect(diag_indices_from(array([[1, 2], [3, 4]])).length).toBe(2);

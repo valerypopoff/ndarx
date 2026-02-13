@@ -211,10 +211,23 @@ Acceptance criteria:
 
 Current `js/p2.ts` contains many pure-JS loops for parity helpers. Keep JS wrappers, but shift heavy numeric kernels to Rust:
 
-- Quantile/percentile/histogram internals
-- Higher-cost indexing transforms
-- Random distribution sampling
-- Linalg helpers that currently use fallback JS math
+- Quantile/percentile/histogram internals: [x]
+- Higher-cost indexing transforms: [x]
+- Random distribution sampling: [x]
+- Linalg helpers that currently use fallback JS math: [x]
+
+Status: **Completed** on `2026-02-13` (native tier, JS fallbacks retained for wasm compatibility).
+
+Implemented native kernels (`src/lib.rs`) and JS routing (`js/p2.ts`, `js/loader.ts`) for:
+- `kernelQuantileAll` / `kernelQuantileAxis` (used by `quantile`, `percentile`, `nanquantile`, `nanpercentile`)
+- `kernelHistogramFromEdges` (used by `histogram` count accumulation)
+- `kernelRavelMultiIndex` / `kernelUnravelIndex`
+- `kernelVdot` / `kernelVecdot`
+- `kernelRandomExponential` / `kernelRandomStandardT` / `kernelRandomMultivariateNormal` with RNG state handoff to preserve seeded determinism
+
+Validation updates:
+- Added deterministic distribution regression tests in `tests/spec/p1-milestone-4-2.test.ts`.
+- Added indexing transform mode/order coverage in `tests/spec/p0-milestone-4-1.test.ts`.
 
 Outcome: parity features without sacrificing throughput.
 

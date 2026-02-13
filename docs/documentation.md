@@ -2139,6 +2139,8 @@ Run `npm run bench:wasm:report` to generate a detailed native:wasm ratio report 
 
 7. **Full-array `sum`/`mean` fast path** — On large C-contiguous `float64` arrays, ndarx uses chunked native parallel reduction; avoid forcing strided views when reduction throughput matters.
 
+8. **P2 hot-path kernels are native-backed** — `quantile`/`nanquantile`, histogram count accumulation, `ravel_multi_index`/`unravel_index`, `vdot`/`vecdot`, and core random distributions (`exponential`, `standard_t`, `multivariate_normal`) run through Rust kernels on native tier.
+
 ### Benchmark Infrastructure
 
 | Command | Purpose |

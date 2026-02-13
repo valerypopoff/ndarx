@@ -1599,3 +1599,625 @@ fn normalize_axis(axis: isize, ndim: usize) -> Result<usize> {
     }
     Ok(normalized as usize)
 }
+
+// ---------------------------------------------------------------------------
+// 5.1 native kernels for JS hot paths
+// ---------------------------------------------------------------------------
+
+fn c_strides(shape: &[usize]) -> Vec<usize> {
+    if shape.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![0usize; shape.len()];
+    let mut stride = 1usize;
+    for i in (0..shape.len()).rev() {
+        out[i] = stride;
+        stride *= shape[i];
+    }
+    out
+}
+
+fn unflatten_index(mut flat: usize, shape: &[usize]) -> Vec<usize> {
+    if shape.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![0usize; shape.len()];
+    for i in (0..shape.len()).rev() {
+        let dim = shape[i];
+        if dim == 0 {
+            out[i] = 0;
+        } else {
+            out[i] = flat % dim;
+            flat /= dim;
+        }
+    }
+    out
+}
+
+fn parse_index_mode(mode: Option<String>) -> Result<&'static str> {
+    match mode.as_deref().unwrap_or("raise") {
+        "raise" => Ok("raise"),
+        "wrap" => Ok("wrap"),
+        "clip" => Ok("clip"),
+        other => Err(Error::from_reason(format!(
+            "mode must be 'raise', 'wrap', or 'clip', got '{other}'"
+        ))),
+    }
+}
+
+fn parse_order(order: Option<String>) -> Result<&'static str> {
+    match order.as_deref().unwrap_or("C") {
+        "C" => Ok("C"),
+        "F" => Ok("F"),
+        other => Err(Error::from_reason(format!(
+            "order must be 'C' or 'F', got '{other}'"
+        ))),
+    }
+}
+
+fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
+    if q.is_nan() || !(0.0..=1.0).contains(&q) {
+        return Err(Error::from_reason(format!(
+            "quantile q must be in [0, 1], got {q}"
+        )));
+    }
+    let mut sorted: Vec<f64> = if ignore_nan {
+        values.iter().copied().filter(|v| !v.is_nan()).collect()
+    } else {
+        values.to_vec()
+    };
+    if sorted.is_empty() {
+        return Ok(f64::NAN);
+    }
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let pos = (sorted.len() as f64 - 1.0) * q;
+    let lo = pos.floor() as usize;
+    let hi = pos.ceil() as usize;
+    if lo == hi {
+        return Ok(sorted[lo]);
+    }
+    let t = pos - lo as f64;
+    Ok(sorted[lo] * (1.0 - t) + sorted[hi] * t)
+}
+
+fn quantile_all_core(a: &CoreNdArray, q: &[f64], ignore_nan: bool) -> Result<CoreNdArray> {
+    let src = a
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut out = Vec::with_capacity(q.len());
+    for &qq in q {
+        out.push(quantile_1d(&src, qq, ignore_nan)?);
+    }
+    CoreNdArray::from_f64_vec(&out, &[out.len()], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+fn quantile_axis_core(
+    a: &CoreNdArray,
+    q: &[f64],
+    axis: usize,
+    ignore_nan: bool,
+) -> Result<CoreNdArray> {
+    let shape = a.shape();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+    let outer_shape: Vec<usize> = shape
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &d)| if i == axis { None } else { Some(d) })
+        .collect();
+    let outer_size = if outer_shape.is_empty() {
+        1
+    } else {
+        outer_shape.iter().product()
+    };
+    let mut out_shape = Vec::with_capacity(outer_shape.len() + 1);
+    out_shape.push(q.len());
+    out_shape.extend_from_slice(&outer_shape);
+    let mut out = vec![0.0; q.len() * outer_size];
+    let src = a
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let strides = c_strides(shape);
+
+    for outer_flat in 0..outer_size {
+        let outer_idx = unflatten_index(outer_flat, &outer_shape);
+        let mut vals = Vec::with_capacity(axis_len);
+        for k in 0..axis_len {
+            let mut full = vec![0usize; ndim];
+            let mut oi = 0usize;
+            for d in 0..ndim {
+                if d == axis {
+                    full[d] = k;
+                } else {
+                    full[d] = outer_idx[oi];
+                    oi += 1;
+                }
+            }
+            let mut flat = 0usize;
+            for d in 0..ndim {
+                flat += full[d] * strides[d];
+            }
+            vals.push(src[flat]);
+        }
+        for (qi, &qq) in q.iter().enumerate() {
+            out[qi * outer_size + outer_flat] = quantile_1d(&vals, qq, ignore_nan)?;
+        }
+    }
+
+    CoreNdArray::from_f64_vec(&out, &out_shape, DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelQuantileAll")]
+pub fn kernel_quantile_all(a: &NdArray, q: Vec<f64>, ignore_nan: Option<bool>) -> Result<NdArray> {
+    let arr = quantile_all_core(&a.inner, &q, ignore_nan.unwrap_or(false))?;
+    Ok(NdArray { inner: arr })
+}
+
+#[napi(js_name = "kernelQuantileAxis")]
+pub fn kernel_quantile_axis(
+    a: &NdArray,
+    q: Vec<f64>,
+    axis: f64,
+    ignore_nan: Option<bool>,
+) -> Result<NdArray> {
+    let axis_isize = parse_js_integer(axis, "axis")?;
+    let ax = normalize_axis(axis_isize, a.inner.ndim())?;
+    let arr = quantile_axis_core(&a.inner, &q, ax, ignore_nan.unwrap_or(false))?;
+    Ok(NdArray { inner: arr })
+}
+
+#[napi(js_name = "kernelHistogramFromEdges")]
+pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<NdArray> {
+    if edges.len() < 2 {
+        return Err(Error::from_reason(
+            "bins array must have at least two edges".to_string(),
+        ));
+    }
+    let src = a
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut counts = vec![0.0; edges.len() - 1];
+    let first = edges[0];
+    let last = edges[edges.len() - 1];
+
+    for &v in &src {
+        if !v.is_finite() || v < first || v > last {
+            continue;
+        }
+        if v == last {
+            let tail = counts.len() - 1;
+            counts[tail] += 1.0;
+            continue;
+        }
+        let mut lo = 0usize;
+        let mut hi = edges.len() - 1;
+        while lo + 1 < hi {
+            let mid = (lo + hi) >> 1;
+            if v >= edges[mid] {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        counts[lo] += 1.0;
+    }
+
+    let out = CoreNdArray::from_f64_vec(&counts, &[counts.len()], DType::Int32)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(NdArray { inner: out })
+}
+
+fn normalize_ravel_index(v: isize, dim: usize, mode: &str) -> Result<usize> {
+    if dim == 0 {
+        return Err(Error::from_reason(
+            "dims entries must be positive for ravel_multi_index".to_string(),
+        ));
+    }
+    let dim_i = dim as isize;
+    match mode {
+        "wrap" => Ok(v.rem_euclid(dim_i) as usize),
+        "clip" => Ok(v.clamp(0, dim_i - 1) as usize),
+        _ => {
+            if v < 0 || v >= dim_i {
+                Err(Error::from_reason(format!(
+                    "invalid entry in coordinates array ({v})"
+                )))
+            } else {
+                Ok(v as usize)
+            }
+        }
+    }
+}
+
+#[napi(js_name = "kernelRavelMultiIndex")]
+pub fn kernel_ravel_multi_index(
+    coords: Vec<Vec<f64>>,
+    dims: Vec<u32>,
+    mode: Option<String>,
+    order: Option<String>,
+) -> Result<NdArray> {
+    let dims_usize: Vec<usize> = dims.iter().map(|&d| d as usize).collect();
+    if coords.len() != dims_usize.len() {
+        return Err(Error::from_reason(
+            "parameter multi_index must provide one index array per dimension".to_string(),
+        ));
+    }
+    let n = coords.first().map_or(0, Vec::len);
+    for c in &coords {
+        if c.len() != n {
+            return Err(Error::from_reason(
+                "all coordinate arrays must have the same length".to_string(),
+            ));
+        }
+    }
+    let m = parse_index_mode(mode)?;
+    let ord = parse_order(order)?;
+    let strides = if ord == "C" {
+        c_strides(&dims_usize)
+    } else {
+        (0..dims_usize.len())
+            .map(|i| {
+                if i == 0 {
+                    1
+                } else {
+                    dims_usize[..i].iter().product()
+                }
+            })
+            .collect()
+    };
+    let mut out = vec![0.0; n];
+    for i in 0..n {
+        let mut flat = 0usize;
+        for d in 0..dims_usize.len() {
+            let coord = normalize_ravel_index(coords[d][i].trunc() as isize, dims_usize[d], m)?;
+            flat += coord * strides[d];
+        }
+        out[i] = flat as f64;
+    }
+    let arr = CoreNdArray::from_f64_vec(&out, &[out.len()], DType::Int32)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(NdArray { inner: arr })
+}
+
+#[napi(js_name = "kernelUnravelIndex")]
+pub fn kernel_unravel_index(
+    indices: Vec<f64>,
+    dims: Vec<u32>,
+    order: Option<String>,
+) -> Result<Vec<NdArray>> {
+    let dims_usize: Vec<usize> = dims.iter().map(|&d| d as usize).collect();
+    let total: usize = if dims_usize.is_empty() {
+        1
+    } else {
+        dims_usize.iter().product()
+    };
+    let ord = parse_order(order)?;
+    let mut coords = vec![vec![0.0; indices.len()]; dims_usize.len()];
+    for (i, raw) in indices.iter().enumerate() {
+        let mut v = raw.trunc() as isize;
+        if v < 0 || v as usize >= total {
+            return Err(Error::from_reason(format!(
+                "index {} is out of bounds for array with size {total}",
+                raw.trunc()
+            )));
+        }
+        if ord == "C" {
+            for d in (0..dims_usize.len()).rev() {
+                let dim = dims_usize[d] as isize;
+                coords[d][i] = (v % dim) as f64;
+                v /= dim;
+            }
+        } else {
+            for d in 0..dims_usize.len() {
+                let dim = dims_usize[d] as isize;
+                coords[d][i] = (v % dim) as f64;
+                v /= dim;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(coords.len());
+    for c in coords {
+        let arr = CoreNdArray::from_f64_vec(&c, &[c.len()], DType::Int32)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        out.push(NdArray { inner: arr });
+    }
+    Ok(out)
+}
+
+#[napi(js_name = "kernelVdot")]
+pub fn kernel_vdot(a: &NdArray, b: &NdArray) -> Result<f64> {
+    let av = a
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let bv = b
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    if av.len() != bv.len() {
+        return Err(Error::from_reason(format!(
+            "vdot requires vectors of the same length, got {} and {}",
+            av.len(),
+            bv.len()
+        )));
+    }
+    let mut acc = 0.0;
+    for i in 0..av.len() {
+        acc += av[i] * bv[i];
+    }
+    Ok(acc)
+}
+
+#[napi(js_name = "kernelVecdot")]
+pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
+    let ax_a = normalize_axis(parse_js_integer(axis, "axis")?, a.inner.ndim())?;
+    let ax_b = normalize_axis(parse_js_integer(axis, "axis")?, b.inner.ndim())?;
+    let shape_a = a.inner.shape();
+    let shape_b = b.inner.shape();
+    if shape_a[ax_a] != shape_b[ax_b] {
+        return Err(Error::from_reason(format!(
+            "vecdot: axis dimensions must match, got {} and {}",
+            shape_a[ax_a], shape_b[ax_b]
+        )));
+    }
+    let rem_a: Vec<usize> = shape_a
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &d)| if i == ax_a { None } else { Some(d) })
+        .collect();
+    let rem_b: Vec<usize> = shape_b
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &d)| if i == ax_b { None } else { Some(d) })
+        .collect();
+    if rem_a != rem_b {
+        return Err(Error::from_reason(
+            "vecdot currently requires broadcast-equal non-contracted dimensions".to_string(),
+        ));
+    }
+    let outer = if rem_a.is_empty() {
+        1
+    } else {
+        rem_a.iter().product()
+    };
+    let k = shape_a[ax_a];
+    let av = a
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let bv = b
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let sa = c_strides(shape_a);
+    let sb = c_strides(shape_b);
+    let mut out = vec![0.0; outer];
+    for o in 0..outer {
+        let ridx = unflatten_index(o, &rem_a);
+        let mut acc = 0.0;
+        for i in 0..k {
+            let mut ia = vec![0usize; shape_a.len()];
+            let mut ib = vec![0usize; shape_b.len()];
+            let mut rp = 0usize;
+            for d in 0..shape_a.len() {
+                if d == ax_a {
+                    ia[d] = i;
+                } else {
+                    ia[d] = ridx[rp];
+                    rp += 1;
+                }
+            }
+            rp = 0;
+            for d in 0..shape_b.len() {
+                if d == ax_b {
+                    ib[d] = i;
+                } else {
+                    ib[d] = ridx[rp];
+                    rp += 1;
+                }
+            }
+            let mut fa = 0usize;
+            for d in 0..shape_a.len() {
+                fa += ia[d] * sa[d];
+            }
+            let mut fb = 0usize;
+            for d in 0..shape_b.len() {
+                fb += ib[d] * sb[d];
+            }
+            acc += av[fa] * bv[fb];
+        }
+        out[o] = acc;
+    }
+    let out_shape = if rem_a.is_empty() {
+        Vec::new()
+    } else {
+        rem_a
+    };
+    let arr = CoreNdArray::from_f64_vec(&out, &out_shape, DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(NdArray { inner: arr })
+}
+
+struct KernelRng {
+    seed: u32,
+    spare: Option<f64>,
+}
+
+impl KernelRng {
+    fn new(seed: u32, spare: Option<f64>) -> Self {
+        let normalized = if seed == 0 { 1 } else { seed };
+        Self {
+            seed: normalized,
+            spare,
+        }
+    }
+
+    fn next_u32(&mut self) -> u32 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        self.seed
+    }
+
+    fn next_uniform(&mut self) -> f64 {
+        self.next_u32() as f64 / 4_294_967_296.0
+    }
+
+    fn next_normal(&mut self) -> f64 {
+        if let Some(v) = self.spare.take() {
+            return v;
+        }
+        let u1 = self.next_uniform().max(f64::MIN_POSITIVE);
+        let u2 = self.next_uniform();
+        let r = (-2.0 * u1.ln()).sqrt();
+        let theta = 2.0 * std::f64::consts::PI * u2;
+        self.spare = Some(r * theta.sin());
+        r * theta.cos()
+    }
+
+    fn gamma_variate(&mut self, shape: f64) -> f64 {
+        if shape < 1.0 {
+            let g = self.gamma_variate(shape + 1.0);
+            return g * self.next_uniform().max(f64::MIN_POSITIVE).powf(1.0 / shape);
+        }
+        let d = shape - 1.0 / 3.0;
+        let c = 1.0 / (9.0 * d).sqrt();
+        loop {
+            let mut x;
+            let mut v;
+            loop {
+                x = self.next_normal();
+                v = 1.0 + c * x;
+                if v > 0.0 {
+                    break;
+                }
+            }
+            v = v * v * v;
+            let u = self.next_uniform();
+            if u < 1.0 - 0.0331 * (x * x) * (x * x) {
+                return d * v;
+            }
+            if u.ln() < 0.5 * x * x + d * (1.0 - v + v.ln()) {
+                return d * v;
+            }
+        }
+    }
+
+    fn state_array(&self) -> Result<NdArray> {
+        let spare = self.spare.unwrap_or(f64::NAN);
+        let state = CoreNdArray::from_f64_vec(&[self.seed as f64, spare], &[2], DType::Float64)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(NdArray { inner: state })
+    }
+}
+
+fn parse_seed(seed: f64) -> Result<u32> {
+    if !seed.is_finite() {
+        return Err(Error::from_reason(format!(
+            "seed must be finite, got {seed}"
+        )));
+    }
+    let s = seed.trunc() as i64;
+    let u = (s as u32).max(1);
+    Ok(u)
+}
+
+#[napi(js_name = "kernelRandomExponential")]
+pub fn kernel_random_exponential(
+    scale: f64,
+    size: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    if !(scale > 0.0) {
+        return Err(Error::from_reason(format!(
+            "scale must be positive, got {scale}"
+        )));
+    }
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let mut data = vec![0.0; size as usize];
+    for v in &mut data {
+        let u = rng.next_uniform().max(f64::MIN_POSITIVE);
+        *v = -u.ln() * scale;
+    }
+    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+}
+
+#[napi(js_name = "kernelRandomStandardT")]
+pub fn kernel_random_standard_t(
+    df: f64,
+    size: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    if !(df > 0.0) {
+        return Err(Error::from_reason(format!("df must be positive, got {df}")));
+    }
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let mut data = vec![0.0; size as usize];
+    for v in &mut data {
+        let z = rng.next_normal();
+        let chi2 = 2.0 * rng.gamma_variate(df / 2.0);
+        *v = z / (chi2 / df).sqrt();
+    }
+    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+}
+
+#[napi(js_name = "kernelRandomMultivariateNormal")]
+pub fn kernel_random_multivariate_normal(
+    mean: &NdArray,
+    cov: &NdArray,
+    samples: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    if mean.inner.ndim() != 1 {
+        return Err(Error::from_reason(
+            "multivariate_normal: mean must be 1-D".to_string(),
+        ));
+    }
+    if cov.inner.ndim() != 2 {
+        return Err(Error::from_reason(
+            "multivariate_normal: cov must be 2-D".to_string(),
+        ));
+    }
+    let d = mean.inner.shape()[0];
+    if cov.inner.shape()[0] != d || cov.inner.shape()[1] != d {
+        return Err(Error::from_reason(format!(
+            "multivariate_normal: cov shape must be [{d}, {d}]"
+        )));
+    }
+
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let mu = mean
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let l = linalg::cholesky(&cov.inner).map_err(|e| Error::from_reason(e.to_string()))?;
+    let l_data = l.to_f64_vec().map_err(|e| Error::from_reason(e.to_string()))?;
+    let n = samples as usize;
+    let mut out = vec![0.0; n * d];
+    for s in 0..n {
+        let mut z = vec![0.0; d];
+        for zi in &mut z {
+            *zi = rng.next_normal();
+        }
+        for i in 0..d {
+            let mut acc = 0.0;
+            for j in 0..=i {
+                acc += l_data[i * d + j] * z[j];
+            }
+            out[s * d + i] = mu[i] + acc;
+        }
+    }
+    let arr = CoreNdArray::from_f64_vec(&out, &[n, d], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: arr }, rng.state_array()?])
+}

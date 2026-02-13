@@ -21,6 +21,16 @@ import {
   splitEqual as nativeSplitEqual,
   linalgEigvalsComplex,
   matmul as nativeMatmul,
+  kernelQuantileAll as nativeKernelQuantileAll,
+  kernelQuantileAxis as nativeKernelQuantileAxis,
+  kernelHistogramFromEdges as nativeKernelHistogramFromEdges,
+  kernelRavelMultiIndex as nativeKernelRavelMultiIndex,
+  kernelUnravelIndex as nativeKernelUnravelIndex,
+  kernelVdot as nativeKernelVdot,
+  kernelVecdot as nativeKernelVecdot,
+  kernelRandomExponential as nativeKernelRandomExponential,
+  kernelRandomStandardT as nativeKernelRandomStandardT,
+  kernelRandomMultivariateNormal as nativeKernelRandomMultivariateNormal,
 } from './loader.js';
 
 type NdArrayLike = INdArray & {
@@ -673,6 +683,17 @@ function quantile1d(values: readonly number[], q: number): number {
 }
 
 function quantileAxis(a: NdArrayLike, qVals: readonly number[], axis: number): NdArrayLike {
+  if (typeof nativeKernelQuantileAxis === 'function') {
+    const nativeOut = nativeKernelQuantileAxis(a, Array.from(qVals), axis, false) as NdArrayLike;
+    if (qVals.length === 1) {
+      const ax = normalizeAxis(axis, a.ndim);
+      const shape = Array.from(a.shape);
+      const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
+      return nativeOut.reshape(outShape);
+    }
+    return nativeOut;
+  }
+
   const shape = Array.from(a.shape);
   const ndim = shape.length;
   const ax = normalizeAxis(axis, ndim);
@@ -713,6 +734,11 @@ export function quantile(
   axis?: number,
 ): number | NdArrayLike {
   const qVals = Array.isArray(q) ? q.slice() : [q];
+  if (typeof nativeKernelQuantileAll === 'function' && axis === undefined) {
+    const nativeOut = nativeKernelQuantileAll(a, qVals, false) as NdArrayLike;
+    if (Array.isArray(q)) return nativeOut;
+    return nativeOut.item([0]);
+  }
   if (axis === undefined) {
     const src = flatData(a);
     const out = qVals.map((qq) => quantile1d(src, qq));
@@ -816,6 +842,21 @@ export function nanquantile(
   axis?: number,
 ): number | NdArrayLike {
   const qVals = Array.isArray(q) ? q.slice() : [q];
+  if (typeof nativeKernelQuantileAll === 'function' && axis === undefined) {
+    const nativeOut = nativeKernelQuantileAll(a, qVals, true) as NdArrayLike;
+    if (Array.isArray(q)) return nativeOut;
+    return nativeOut.item([0]);
+  }
+  if (typeof nativeKernelQuantileAxis === 'function' && axis !== undefined) {
+    const nativeOut = nativeKernelQuantileAxis(a, qVals, axis, true) as NdArrayLike;
+    if (qVals.length === 1) {
+      const ax = normalizeAxis(axis, a.ndim);
+      const shape = Array.from(a.shape);
+      const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
+      return nativeOut.reshape(outShape);
+    }
+    return nativeOut;
+  }
   if (axis === undefined) {
     const src = flatData(a);
     const out = qVals.map((qq) => nanQuantile1d(src, qq));
@@ -967,6 +1008,13 @@ export function histogram(
   } else {
     if (bins.length < 2) throw new Error('bins array must have at least two edges');
     edges = bins.slice();
+  }
+
+  if (typeof nativeKernelHistogramFromEdges === 'function') {
+    return {
+      hist: nativeKernelHistogramFromEdges(a, edges.slice()) as NdArrayLike,
+      edges: makeArray(edges, [edges.length], 'float64'),
+    };
   }
 
   const counts = new Array<number>(edges.length - 1).fill(0);
@@ -1701,6 +1749,10 @@ export function ravel_multi_index(
   mode: 'raise' | 'wrap' | 'clip' = 'raise',
   order: 'C' | 'F' = 'C',
 ): NdArrayLike {
+  if (typeof nativeKernelRavelMultiIndex === 'function') {
+    const coords = multi_index.map((idx) => (Array.isArray(idx) ? idx.slice() : flatData(idx)));
+    return nativeKernelRavelMultiIndex(coords, dims, mode, order) as NdArrayLike;
+  }
   if (multi_index.length !== dims.length) {
     throw new Error('parameter multi_index must provide one index array per dimension');
   }
@@ -1731,6 +1783,12 @@ export function unravel_index(
   dims: number[],
   order: 'C' | 'F' = 'C',
 ): NdArrayLike[] {
+  if (typeof nativeKernelUnravelIndex === 'function') {
+    const idxs = typeof indices === 'number'
+      ? [indices]
+      : Array.isArray(indices) ? indices.slice() : flatData(indices);
+    return nativeKernelUnravelIndex(idxs, dims, order) as NdArrayLike[];
+  }
   const idxs = typeof indices === 'number'
     ? [indices]
     : Array.isArray(indices) ? indices.slice() : flatData(indices);
@@ -2769,6 +2827,9 @@ export function eigvalsh(a: NdArrayLike): NdArrayLike {
 }
 
 export function vdot(a: NdArrayLike, b: NdArrayLike): number {
+  if (typeof nativeKernelVdot === 'function') {
+    return nativeKernelVdot(a, b) as number;
+  }
   const av = flatData(ravel(a));
   const bv = flatData(ravel(b));
   if (av.length !== bv.length) {
@@ -2792,6 +2853,10 @@ export function vecdot(
   b: NdArrayLike,
   axis = -1,
 ): number | NdArrayLike {
+  if (typeof nativeKernelVecdot === 'function') {
+    const out = nativeKernelVecdot(a, b, axis) as NdArrayLike;
+    return out.ndim === 0 ? out.item([]) : out;
+  }
   const axA = normalizeAxis(axis, a.ndim);
   const axB = normalizeAxis(axis, b.ndim);
   if (a.shape[axA] !== b.shape[axB]) {
@@ -3184,6 +3249,14 @@ function nextNormal(): number {
   return r * Math.cos(theta);
 }
 
+function applyNativeRandomState(stateArr: NdArrayLike): void {
+  const state = flatData(stateArr);
+  const nextSeed = Math.trunc(state[0]) >>> 0;
+  rngState = nextSeed || 1;
+  const spare = state[1];
+  spareGaussian = Number.isNaN(spare) ? null : spare;
+}
+
 function parseShape(shape: number | number[] | undefined): number[] {
   if (shape === undefined) return [];
   const out = typeof shape === 'number' ? [shape] : shape.slice();
@@ -3491,6 +3564,16 @@ export const random = {
     if (!(scale > 0)) throw new Error(`scale must be positive, got ${scale}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
+    if (typeof nativeKernelRandomExponential === 'function') {
+      const [data, state] = nativeKernelRandomExponential(
+        scale,
+        size,
+        rngState,
+        spareGaussian,
+      ) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return data.reshape(shp.length === 0 ? [] : shp);
+    }
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) {
       const u = Math.max(nextUniform(), Number.MIN_VALUE);
@@ -3504,6 +3587,16 @@ export const random = {
     if (!(df > 0)) throw new Error(`df must be positive, got ${df}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
+    if (typeof nativeKernelRandomStandardT === 'function') {
+      const [data, state] = nativeKernelRandomStandardT(
+        df,
+        size,
+        rngState,
+        spareGaussian,
+      ) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return data.reshape(shp.length === 0 ? [] : shp);
+    }
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) {
       const z = nextNormal();
@@ -3529,6 +3622,19 @@ export const random = {
     const shp = parseShape(size);
     const samples = product(shp.length === 0 ? [1] : shp);
     const outShape = shp.length === 0 ? [d] : [...shp, d];
+
+    if (typeof nativeKernelRandomMultivariateNormal === 'function') {
+      const [nativeOut, state] = nativeKernelRandomMultivariateNormal(
+        meanArr,
+        covArr,
+        samples,
+        rngState,
+        spareGaussian,
+      ) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return nativeOut.reshape(outShape);
+    }
+
     const out = new Array<number>(samples * d);
 
     const L = baseLinalg.cholesky(covArr);

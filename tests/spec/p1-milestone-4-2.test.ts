@@ -156,4 +156,20 @@ describe('P1 4.2 fft + random', () => {
     const mvn = random.multivariate_normal([0, 1], [[1, 0], [0, 4]], [10]);
     expect(mvn.shape).toEqual([10, 2]);
   });
+
+  it('random distribution kernels remain seed-deterministic', () => {
+    random.seed(101);
+    const e1 = vals(random.exponential(1.5, [32]));
+    const t1 = vals(random.standard_t(7, [32]));
+    const m1 = vals(random.multivariate_normal([0, 1], [[1, 0], [0, 2]], [8]));
+
+    random.seed(101);
+    const e2 = vals(random.exponential(1.5, [32]));
+    const t2 = vals(random.standard_t(7, [32]));
+    const m2 = vals(random.multivariate_normal([0, 1], [[1, 0], [0, 2]], [8]));
+
+    expect(e1).toEqual(e2);
+    expect(t1).toEqual(t2);
+    expect(m1).toEqual(m2);
+  });
 });

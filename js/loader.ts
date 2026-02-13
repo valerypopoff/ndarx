@@ -224,6 +224,10 @@ const ARENA_RESULT_FUNCTIONS = [
   'concatenate', 'stack', 'vstack', 'hstack', 'split', 'splitEqual',
   // Linalg namespace functions
   'linalgSolve', 'linalgInv', 'linalgSvd', 'linalgQr', 'linalgCholesky', 'linalgLstsq', 'linalgPinv', 'linalgEigvalsComplex',
+  // 5.1 native hot-path kernels
+  'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
+  'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
+  'kernelRandomExponential', 'kernelRandomStandardT', 'kernelRandomMultivariateNormal',
 ];
 
 for (const name of ARENA_RESULT_FUNCTIONS) {
@@ -599,6 +603,17 @@ export const {
   linalgMatrixRank,
   linalgPinv,
   linalgEigvalsComplex,
+  // 5.1 native hot-path kernels (optional on wasm tier)
+  kernelQuantileAll,
+  kernelQuantileAxis,
+  kernelHistogramFromEdges,
+  kernelRavelMultiIndex,
+  kernelUnravelIndex,
+  kernelVdot,
+  kernelVecdot,
+  kernelRandomExponential,
+  kernelRandomStandardT,
+  kernelRandomMultivariateNormal,
   // Conditional & clipping
   where: whereBinding,
   clipArray,
