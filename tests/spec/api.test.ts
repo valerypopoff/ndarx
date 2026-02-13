@@ -29,6 +29,7 @@ import {
   negative, abs, sqrt, exp, log,
   notEqual, less, lessEqual, greaterEqual,
   dot, matmul,
+  outer, tensordot, kron, cross,
 } from '../../js/index.js';
 
 /** Helper: read all elements as flat f64 array */
@@ -1173,6 +1174,10 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
   it('linear algebra functions are all defined', () => {
     expect(typeof dot).toBe('function');
     expect(typeof matmul).toBe('function');
+    expect(typeof outer).toBe('function');
+    expect(typeof tensordot).toBe('function');
+    expect(typeof kron).toBe('function');
+    expect(typeof cross).toBe('function');
   });
 
   it('conditional & clipping are all defined', () => {
@@ -1289,6 +1294,10 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     // Linear algebra
     const d = dot(a, b);
     expect(d.item([])).toBe(6); // 0+1+2+3
+    expect(items(outer(array([1, 2], [2]), array([3, 4], [2])))).toEqual([3, 4, 6, 8]);
+    expect(items(tensordot(array([1, 2, 3, 4], [2, 2]), array([5, 6, 7, 8], [2, 2]), 1))).toEqual([19, 22, 43, 50]);
+    expect(items(kron(array([1, 0, 0, 1], [2, 2]), array([1, 2, 3, 4], [2, 2])))).toEqual([1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
+    expect(items(cross(array([1, 0, 0], [3]), array([0, 1, 0], [3])))).toEqual([0, 0, 1]);
     // Creation
     expect(empty([2]).shape).toEqual([2]);
     expect(items(linspace(0, 1, 3))).toEqual([0, 0.5, 1]);

@@ -5,10 +5,10 @@
 `docs/compatibility-matrix.md` shows:
 
 - **467 tracked** APIs
-- **59 unsupported (not intentionally omitted)**
+- **55 unsupported (not intentionally omitted)**
 - **13 intentionally omitted** (JS/runtime design constraints)
 
-This plan focuses on reducing the **59 actionable unsupported features** while preserving ndarx design choices.
+This plan focuses on reducing the **55 actionable unsupported features** while preserving ndarx design choices.
 
 ---
 
@@ -67,18 +67,20 @@ Unsupported ufunc/scalar helpers include:
 
 ## 2) Concrete improvement roadmap
 
-## Phase 0 — Consistency fixes (very high ROI)
+## Phase 0 — Consistency fixes (very high ROI) (DONE)
 
-1. **Expose already-present linear algebra helpers**
-   - Export `outer`, `tensordot`, `kron`, `cross` from public API (`js/index.ts`) and ensure loader/api plumbing is complete.
-   - Add/extend tests for signatures and NumPy-equivalent behavior.
-   - Update matrix generator entries from unsupported to implemented.
+Status: **DONE**
 
-2. **Add compatibility drift check in CI**
-   - Introduce a script that compares exported API symbols vs `generate-compat-matrix.mjs` statuses for obvious mismatches.
-   - Fail CI if a feature is marked unsupported but function is publicly exported and tested.
+1. [x] **Expose already-present linear algebra helpers**
+   - [x] Exported `outer`, `tensordot`, `kron`, `cross` from public API (`js/index.ts`).
+   - [x] Added tests for top-level signatures and NumPy-equivalent behavior.
+   - [x] Updated matrix generator entries from unsupported to implemented.
 
-**Expected result:** immediate drop from 59 unsupported with minimal kernel changes.
+2. [x] **Add compatibility drift check in CI**
+   - [x] Added `scripts/check-compat-drift.mjs` to detect exported+tested APIs still marked unsupported.
+   - [x] Added `npm run compat:drift` and CI step in `.github/workflows/ci.yml`.
+
+**Result:** unsupported actionable entries dropped by 4 (59 → 55) with no kernel-level changes.
 
 ## Phase 1 — Array/indexing convenience layer
 

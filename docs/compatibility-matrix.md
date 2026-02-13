@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 394 | 84.4% |
+| ✅ Implemented | 398 | 85.2% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 59 | 12.6% |
+| ❌ Unsupported (not intentionally omitted) | 55 | 11.8% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1492 test definitions across 36 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1496 test definitions across 37 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -410,10 +410,10 @@
 | `np.einsum` | `einsum(equation, ...operands)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Einstein summation with ellipsis support. |
 | `np.vdot` | `vdot(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Flattened vector dot product. |
 | `np.inner` | `inner(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Contracts over last dimensions. |
-| `np.outer` | `—` | ❌ unsupported | Not supported in ndarx. | Outer-product helper is not currently exposed in the public ndarx API. |
-| `np.tensordot` | `—` | ❌ unsupported | Not supported in ndarx. | Tensor contraction helper is not currently exposed in the public ndarx API. |
-| `np.kron` | `—` | ❌ unsupported | Not supported in ndarx. | Kronecker-product helper is not currently exposed in the public ndarx API. |
-| `np.cross` | `—` | ❌ unsupported | Not supported in ndarx. | Cross-product helper is not currently exposed in the public ndarx API. |
+| `np.outer` | `outer(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Also available via linalg.outer(a, b). |
+| `np.tensordot` | `tensordot(a, b, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Also available via linalg.tensordot(a, b, axes?). |
+| `np.kron` | `kron(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Also available via linalg.kron(a, b). |
+| `np.cross` | `cross(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Also available via linalg.cross(a, b). |
 | `np.vecdot` | `vecdot(a, b, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector dot over selected axis. |
 | `np.matvec` | `matvec(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Matrix-vector helper over matmul kernel. |
 | `np.vecmat` | `vecmat(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector-matrix helper over matmul kernel. |

@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T17:04:45.073Z",
+  "generated": "2026-02-13T20:34:42.261Z",
   "totalTracked": 467,
-  "implemented": 394,
+  "implemented": 398,
   "partial": 1,
-  "unsupported": 72,
-  "unsupportedOnly": 59,
+  "unsupported": 68,
+  "unsupportedOnly": 55,
   "intentionallyOmitted": 13,
-  "totalTests": 1492,
+  "totalTests": 1496,
   "entries": [
     {
       "numpy": "np.pi",
@@ -2626,35 +2626,35 @@
     },
     {
       "numpy": "np.outer",
-      "ndarx": "—",
+      "ndarx": "outer(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Outer-product helper is not currently exposed in the public ndarx API."
+      "notes": "Also available via linalg.outer(a, b)."
     },
     {
       "numpy": "np.tensordot",
-      "ndarx": "—",
+      "ndarx": "tensordot(a, b, axes?)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Tensor contraction helper is not currently exposed in the public ndarx API."
+      "notes": "Also available via linalg.tensordot(a, b, axes?)."
     },
     {
       "numpy": "np.kron",
-      "ndarx": "—",
+      "ndarx": "kron(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Kronecker-product helper is not currently exposed in the public ndarx API."
+      "notes": "Also available via linalg.kron(a, b)."
     },
     {
       "numpy": "np.cross",
-      "ndarx": "—",
+      "ndarx": "cross(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Cross-product helper is not currently exposed in the public ndarx API."
+      "notes": "Also available via linalg.cross(a, b)."
     },
     {
       "numpy": "np.vecdot",

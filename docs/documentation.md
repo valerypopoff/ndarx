@@ -1102,6 +1102,15 @@ matmul(a, array([1,2,3], [3]));  // shape [2, 2]
 matmul(array([1,2,3,4,5,6], [1, 2, 3]), b);  // shape [2, 2, 2]
 ```
 
+### Additional top-level linear algebra helpers
+
+These helpers are available both at the top level and under `linalg.*`:
+
+- `outer(a, b)` / `linalg.outer(a, b)`
+- `tensordot(a, b, axes?)` / `linalg.tensordot(a, b, axes?)`
+- `kron(a, b)` / `linalg.kron(a, b)`
+- `cross(a, b)` / `linalg.cross(a, b)`
+
 ### `linalg` namespace (P2-A)
 
 The `linalg` namespace provides NumPy-compatible linear algebra routines, backed by the `nalgebra` crate (pure Rust, no external LAPACK dependency).
@@ -2219,7 +2228,7 @@ node scripts/generate-compat-matrix.mjs
 
 **JSON format:** `docs/compatibility-matrix.json` provides machine-readable data for tooling integration.
 
-**CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies the committed matrix entries match what the script would generate. If you add or change API entries in the script, re-run `npm run compat:matrix` and commit the updated output.
+**CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies both: (1) the committed matrix entries match what the generator would produce, and (2) compatibility drift checks pass (`npm run compat:drift`) so exported + tested APIs are not left marked as unsupported.
 
 ### API Completion Criteria (Parity "Definition of Done")
 

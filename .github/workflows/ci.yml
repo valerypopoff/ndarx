@@ -124,6 +124,12 @@ jobs:
             }
             console.log('Compatibility matrix entries are up to date.');
           "
+
+      - name: Verify compatibility drift checks
+        run: npm run compat:drift
+
+      - name: Restore generated docs changes
+        run: |
           git checkout -- docs/
 
   perf-guard:

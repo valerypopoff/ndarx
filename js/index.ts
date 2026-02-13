@@ -65,6 +65,7 @@ export type { StatsOptions } from './api.js';
 export {
   // Linear algebra namespace (P2-A + missing eig/lu)
   linalg,
+  outer, tensordot, kron, cross,
   vdot, inner, vecdot, matvec, vecmat, einsum_path,
   // P0 creation aliases/helpers
   asarray, asanyarray, ascontiguousarray, asfortranarray, requireArray as require,
