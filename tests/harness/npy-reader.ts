@@ -172,6 +172,53 @@ export interface FixtureMeta {
   [key: string]: unknown;
 }
 
+export type ToleranceContext = 'default' | 'reduction' | 'linalg' | 'fft' | 'random';
+
+export interface TolerancePolicy {
+  rtol: number;
+  atol: number;
+}
+
+const BASE_TOLERANCE_BY_DTYPE: Record<string, TolerancePolicy> = {
+  bool: { rtol: 0, atol: 0 },
+  int8: { rtol: 0, atol: 0 },
+  int16: { rtol: 0, atol: 0 },
+  int32: { rtol: 0, atol: 0 },
+  int64: { rtol: 0, atol: 0 },
+  uint8: { rtol: 0, atol: 0 },
+  uint16: { rtol: 0, atol: 0 },
+  uint32: { rtol: 0, atol: 0 },
+  uint64: { rtol: 0, atol: 0 },
+  float16: { rtol: 5e-3, atol: 5e-4 },
+  float32: { rtol: 1e-5, atol: 1e-6 },
+  float64: { rtol: 1e-7, atol: 1e-14 },
+};
+
+const CONTEXT_SCALE: Record<ToleranceContext, number> = {
+  default: 1,
+  reduction: 2,
+  linalg: 4,
+  fft: 4,
+  random: 3,
+};
+
+/**
+ * Return tolerance policy by dtype and algorithm class.
+ * Integer and boolean dtypes always use exact comparison.
+ */
+export function toleranceFor(dtype: string, context: ToleranceContext = 'default'): TolerancePolicy {
+  const base = BASE_TOLERANCE_BY_DTYPE[dtype] ?? BASE_TOLERANCE_BY_DTYPE.float64;
+  if (base.rtol === 0 && base.atol === 0) {
+    return base;
+  }
+
+  const scale = CONTEXT_SCALE[context] ?? 1;
+  return {
+    rtol: base.rtol * scale,
+    atol: base.atol * scale,
+  };
+}
+
 /**
  * Load a gold test fixture (result.npy + meta.json) from the fixtures directory.
  */
@@ -227,4 +274,17 @@ export function allClose(
   }
 
   return { close: failIndex === -1, maxDiff, failIndex };
+}
+
+/**
+ * Compare arrays using a dtype/context-derived tolerance policy.
+ */
+export function allCloseWithPolicy(
+  actual: number[],
+  expected: number[],
+  dtype: string,
+  context: ToleranceContext = 'default',
+): { close: boolean; maxDiff: number; failIndex: number } {
+  const tol = toleranceFor(dtype, context);
+  return allClose(actual, expected, tol.rtol, tol.atol);
 }

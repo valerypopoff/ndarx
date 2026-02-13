@@ -22,6 +22,10 @@ const arbShape = fc.array(fc.integer({ min: 1, max: 10 }), { minLength: 1, maxLe
 /** Generate a valid dtype string. */
 const arbTier1Dtype = fc.constantFrom('float64', 'float32', 'int32', 'uint8', 'bool');
 
+function valuesOf(arr: { toF64Array: () => Float64Array | number[] }): number[] {
+  return Array.from(arr.toF64Array());
+}
+
 // ---------------------------------------------------------------------------
 // Broadcasting properties
 // ---------------------------------------------------------------------------
@@ -315,5 +319,89 @@ describe('Property: index string parsing', () => {
   it('slice ":" always produces full slice', () => {
     const result = parseIndexString(':');
     expect(result).toEqual([{ start: undefined, stop: undefined, step: undefined }]);
+  });
+
+  it('sliceAxis/getItem agree on randomized 1D slices', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 64 }),
+        fc.option(fc.integer({ min: -80, max: 80 }), { nil: undefined }),
+        fc.option(fc.integer({ min: -80, max: 80 }), { nil: undefined }),
+        fc.integer({ min: -8, max: 8 }).filter((v) => v !== 0),
+        (size, start, stop, step) => {
+          const a = arange(size);
+
+          const viaSliceAxis = a.sliceAxis(0, start ?? null, stop ?? null, step);
+
+          const startStr = start === undefined ? '' : String(start);
+          const stopStr = stop === undefined ? '' : String(stop);
+          const spec = `${startStr}:${stopStr}:${step}`;
+          const viaGetItem = a.getItem(spec);
+
+          expect(viaSliceAxis.shape).toEqual(viaGetItem.shape);
+          expect(valuesOf(viaSliceAxis)).toEqual(valuesOf(viaGetItem));
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('indexAxis/getItem agree on randomized row selection', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 20 }),
+        fc.integer({ min: 1, max: 20 }),
+        fc.integer({ min: -20, max: 19 }),
+        (rows, cols, rawIdx) => {
+          const idx = ((rawIdx % rows) + rows) % rows;
+          const signedIdx = rawIdx < 0 ? idx - rows : idx;
+
+          const a = arange(rows * cols).reshape([rows, cols]);
+          const viaIndexAxis = a.indexAxis(0, signedIdx);
+          const viaGetItem = a.getItem(`${signedIdx}`);
+
+          expect(viaIndexAxis.shape).toEqual(viaGetItem.shape);
+          expect(valuesOf(viaIndexAxis)).toEqual(valuesOf(viaGetItem));
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+});
+
+describe('Property: shape transforms', () => {
+  it('reshape->transpose->transpose preserves flattened values', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 25 }),
+        fc.integer({ min: 1, max: 25 }),
+        (rows, cols) => {
+          const base = arange(rows * cols).reshape([rows, cols]);
+          const roundTrip = base.T.T;
+
+          expect(roundTrip.shape).toEqual(base.shape);
+          expect(valuesOf(roundTrip)).toEqual(valuesOf(base));
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it('flatten after reshape([rows, cols]) matches original arange order', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 1, max: 40 }),
+        (rows, cols) => {
+          const n = rows * cols;
+          const base = arange(n);
+          const flattened = base.reshape([rows, cols]).flatten();
+
+          expect(flattened.shape).toEqual([n]);
+          expect(valuesOf(flattened)).toEqual(valuesOf(base));
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });

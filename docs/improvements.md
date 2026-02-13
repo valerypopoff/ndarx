@@ -326,15 +326,28 @@ Validation updates:
 
 ## 6. Testing and Validation Plan
 
-- Matrix-driven CI gate:
-  - regenerate compatibility matrix in CI and fail on untracked status regressions.
-- Correctness:
-  - spec tests + crossval against NumPy + property/fuzz tests for indexing and shape transforms.
-- Performance:
-  - every milestone includes benchmark deltas in `docs/performance-reports.md`.
-  - enforce regression guard (`benchmarks/regression.mjs`) on key KPIs.
-- Numerical robustness:
-  - explicit tolerance policy per API (`allclose`-style thresholds by dtype/algorithm).
+Status: **Completed** on `2026-02-13`.
+
+- Matrix-driven CI gate: [x]
+  - Compatibility matrix freshness gate is active in CI (`.github/workflows/ci.yml`, `compat-matrix` job).
+  - Matrix regenerated in this pass (`npm run compat:matrix`) with updated coverage totals.
+- Correctness: [x]
+  - JS spec + gold + crossval suites re-validated in CI mode.
+  - Added property/fuzz coverage for indexing and shape transforms in `tests/spec/property.test.ts`:
+    - randomized `sliceAxis` vs `getItem` equivalence,
+    - randomized `indexAxis` vs `getItem` equivalence,
+    - shape-transform round-trip and flatten-order invariants.
+- Performance: [x]
+  - Milestone benchmark deltas are documented in `docs/performance-reports.md`.
+  - Regression guard remains enforced via `benchmarks/regression.mjs` in CI (`perf-guard` job).
+- Numerical robustness: [x]
+  - Explicit dtype/context tolerance policy wired for cross-validation assertions (`tests/crossval/crossval.test.ts`).
+  - Shared harness tolerance policy utilities added in `tests/harness/npy-reader.ts` (`toleranceFor`, `allCloseWithPolicy`).
+
+Validation run summary (this pass):
+- `npm run test:ci -- tests/spec/property.test.ts tests/crossval/crossval.test.ts` → `711` passed.
+- `npm run test:ci` → `2554` passed.
+- `npm run compat:matrix` → matrix regenerated, summary now reports `1491` test definitions across `35` files.
 
 ## 7. Definition of Done per API
 

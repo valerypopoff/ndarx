@@ -66,6 +66,49 @@ interface Fixtures {
   cases: Case[];
 }
 
+type ToleranceContext = 'default' | 'reduction' | 'linalg' | 'fft' | 'random';
+
+interface TolerancePolicy {
+  rtol: number;
+  atol: number;
+}
+
+const BASE_TOLERANCE_BY_DTYPE: Record<string, TolerancePolicy> = {
+  bool: { rtol: 0, atol: 0 },
+  int8: { rtol: 0, atol: 0 },
+  int16: { rtol: 0, atol: 0 },
+  int32: { rtol: 0, atol: 0 },
+  int64: { rtol: 0, atol: 0 },
+  uint8: { rtol: 0, atol: 0 },
+  uint16: { rtol: 0, atol: 0 },
+  uint32: { rtol: 0, atol: 0 },
+  uint64: { rtol: 0, atol: 0 },
+  float16: { rtol: 5e-3, atol: 5e-4 },
+  float32: { rtol: 1e-5, atol: 1e-6 },
+  float64: { rtol: 1e-7, atol: 1e-14 },
+};
+
+const CONTEXT_SCALE: Record<ToleranceContext, number> = {
+  default: 1,
+  reduction: 2,
+  linalg: 4,
+  fft: 4,
+  random: 3,
+};
+
+function toleranceFor(dtype: string, context: ToleranceContext = 'default'): TolerancePolicy {
+  const base = BASE_TOLERANCE_BY_DTYPE[dtype] ?? BASE_TOLERANCE_BY_DTYPE.float64;
+  if (base.rtol === 0 && base.atol === 0) {
+    return base;
+  }
+
+  const scale = CONTEXT_SCALE[context] ?? 1;
+  return {
+    rtol: base.rtol * scale,
+    atol: base.atol * scale,
+  };
+}
+
 const fixtures: Fixtures = JSON.parse(readFileSync(FIXTURES_FILE, 'utf-8'));
 
 // ---------------------------------------------------------------------------
@@ -131,6 +174,22 @@ function scalarClose(actual: number, expected: number, rtol = 1e-7, atol = 1e-14
   return { pass: true, message: 'within tolerance' };
 }
 
+function toleranceContextForCase(c: Case): ToleranceContext {
+  if (
+    c.group === 'reductions' ||
+    c.group === 'nan_reductions' ||
+    c.group === 'reduction_keepdims_3d' ||
+    c.group === 'large_array' ||
+    c.group === 'empty_arrays'
+  ) {
+    return 'reduction';
+  }
+  if (c.group === 'dot' || c.group === 'matmul') {
+    return 'linalg';
+  }
+  return 'default';
+}
+
 /** Map NumPy dtype string to ndarx dtype string. */
 function mapDtype(numpyDtype: string): string {
   // NumPy and ndarx use the same dtype strings for the types we test
@@ -150,7 +209,7 @@ function mapDtype(numpyDtype: string): string {
 function makeArray(data: (number | string)[], shape: number[], dtype?: string) {
   const parsed = parseValues(data);
   if (dtype) {
-    return array(parsed, shape, dtype);
+    return array(parsed, shape, dtype as Parameters<typeof array>[2]);
   }
   return array(parsed, shape);
 }
@@ -508,7 +567,8 @@ function assertCase(c: Case) {
     // Scalar result
     const actualScalar = (actual as { scalar: number }).scalar;
     const expectedVal = parseVal(expected.value);
-    const check = scalarClose(actualScalar, expectedVal);
+    const scalarTol = toleranceFor('float64', toleranceContextForCase(c));
+    const check = scalarClose(actualScalar, expectedVal, scalarTol.rtol, scalarTol.atol);
     if (!check.pass) {
       throw new Error(`[${c.id}] scalar mismatch: ${check.message}`);
     }
@@ -531,7 +591,8 @@ function assertCase(c: Case) {
   // Check values
   const actualValues = extractValues(arr);
   const expectedValues = parseValues(exp.values);
-  const check = valuesClose(actualValues, expectedValues);
+  const tol = toleranceFor(expectedDtype, toleranceContextForCase(c));
+  const check = valuesClose(actualValues, expectedValues, tol.rtol, tol.atol);
   if (!check.pass) {
     throw new Error(`[${c.id}] ${check.message}`);
   }
