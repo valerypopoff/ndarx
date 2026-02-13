@@ -7,101 +7,106 @@ Reach practical **full NumPy surface parity** against the tracked compatibility 
 
 Current matrix status (`docs/compatibility-matrix.md`):
 - 221 tracked APIs
-- 115 implemented
-- 3 partial
-- 103 unsupported
+- 169 implemented
+- 8 partial
+- 44 unsupported
 
 ## Scope of Remaining Work
 
 Only items still not fully implemented in the matrix are in scope.
 
-### Partial items to complete first
+### Completed items (February 13, 2026)
 
-1. Constants namespace parity
-   - `np.inf / np.nan` currently only via JS constants; expose NumPy-style constants surface.
-2. `frombuffer` parity
-   - Align signature/semantics with NumPy (`dtype`, count/offset-like behavior, view/copy expectations as feasible in JS).
-3. `numpy.typing` parity layer
-   - Expand TS types toward NumPy-compatible typing contracts (or publish explicit compatibility subset).
+#### ✅ Partial items (constants, frombuffer, typing)
+- Implemented NumPy-style constants: `pi`, `e`, `euler_gamma`, `inf`, `nan`.
+- Implemented `frombuffer(buffer, { dtype?, count?, offset? })`.
+- Added/exported NumPy-like TS aliases: `NDArray`, `NumpyDTypeLike`, etc.
 
-### Unsupported items (grouped by matrix category)
+#### ✅ Core array manipulation/indexing gaps
+- `ravel`, `squeeze`, `expandDims`, `swapaxes`, `moveaxis`, `broadcastTo`, `broadcastArrays`
+- `flip`, `fliplr`, `flipud`, `rot90`, `roll`
+- `takeAlongAxis`, `putAlongAxis`
 
-1. Core array manipulation/indexing gaps
-   - `ravel`, `squeeze`, `expand_dims`, `swapaxes`, `moveaxis`, `broadcast_to`, `broadcast_arrays`, `flip*`, `rot90`, `roll`
-   - `take_along_axis`, `put_along_axis`
+#### ✅ Math/ufunc expansion
+- Trig: `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan`, `arctan2`, `sinh`, `cosh`, `tanh`
+- Finite checks: `isfinite`, `isnan`, `isinf`, `sign`, `signbit`
+- Extended: `square`, `log2`, `log10`, `log1p`, `expm1`
+- Remainder/rounding: `mod`, `remainder`, `fmod`, `floor`, `ceil`, `round`
+- Elementwise: `maximum`, `minimum`, `fmax`, `fmin`, `heaviside`
 
-2. Math/ufunc expansion
-   - Trig/inverse/hyperbolic families, finite/NaN checks, sign/signbit
-   - `square`, extended log/exp family (`log2`, `log10`, `log1p`, `expm1`)
-   - remainder/mod families, `fmax/fmin`, `heaviside`, rounding family
+#### ✅ Logic + reduction completeness
+- `logicalAnd`, `logicalOr`, `logicalXor`, `logicalNot`, `isclose`, `allclose`
+- `any`, `all`, `countNonzero`, `ptp`, `nanargmin`, `nanargmax`
 
-3. Reductions/statistics/counting
-   - `any/all`, `count_nonzero`, `ptp`, `nanargmin/nanargmax`
-   - `average`, `bincount`, `digitize`, `histogram2d`, `histogramdd`
+#### ✅ Set routines + bitwise + sorting gaps
+- Set: `isin`, `in1d`, `intersect1d`, `union1d`, `setdiff1d`, `setxor1d`
+- Bitwise: `bitwiseAnd`, `bitwiseOr`, `bitwiseXor`, `bitwiseInvert`, `leftShift`, `rightShift`
+- Sorting: `partition`, `argpartition`, `lexsort`
 
-4. Sorting/searching/set logic/bitwise
-   - `partition/argpartition`, `lexsort`, `sort_complex`
-   - set routines (`isin`, `intersect1d`, `union1d`, `setdiff1d`, `setxor1d`)
-   - logical routines (`logical_*`, `allclose`, `isclose`)
-   - bitwise routines and shifts
+#### ✅ Linalg extensions
+- `trace`, `outer`, `cross`, `kron`, `tensordot`, `multiDot`, `cond`
+- `eigh`, `eigvals`, `eigvalsh`
 
-5. Dtype ecosystem parity
-   - aliases and families (`intp/uintp`, `longdouble`, flexible/object/string, datetime/timedelta)
+#### ✅ Random extensions
+- `permutation`, `normal`, `uniform`, `binomial`, `poisson`, `beta`, `gamma`
+
+#### ✅ FFT extensions
+- `irfft`, `ifft2`
+
+#### ✅ Miscellaneous helpers
+- `nanToNum`, `average`, `applyAlongAxis`, `vectorize`, `select`
+- `convolve`, `correlate`, `interp`, `block`
+
+### Remaining unsupported items (44 APIs)
+
+1. Dtype ecosystem parity
+   - aliases/families: `intp/uintp`, `longdouble`, flexible/object/string, datetime/timedelta
    - structured/subarray/endianness-aware descriptors
-   - dtype utility routines (`can_cast`, `promote_types`, `result_type`, `finfo`, `iinfo`)
+   - dtype routines: `can_cast`, `promote_types`, `result_type`, `finfo`, `iinfo`
 
-6. Linalg + random + FFT + I/O completeness
-   - linalg: `eigh`, `eigvalsh`, `eigvals`, `multi_dot`, `cond`, `trace`, `diagonal`, `outer`, `cross`, `tensordot`, `kron`
-   - random: `permutation`, Generator/default_rng model, distribution family (`uniform`, `binomial`, `poisson`, `beta`, `gamma`, `normal` alias parity)
-   - FFT: `irfft`, `ifft2`, `fftn` family and frequency helpers
-   - I/O: `savez`, `savez_compressed`, `loadtxt`, `savetxt`, `genfromtxt`, `memmap`
+2. Reductions gaps
+   - `average` (axis support), `bincount`, `digitize`, `histogram2d`, `histogramdd`
+   - Axis/keepdims support for `any/all`, `countNonzero`, `ptp`, `nanargmin/nanargmax`
 
-7. Extended NumPy namespaces/modules
-   - `np.char.*` string functionality
-   - datetime business-day helpers (`busday_*`, formatting helpers)
-   - polynomial legacy + `numpy.polynomial.*`
-   - window functions, masked arrays
-   - `np.emath.*`, functional programming helpers, miscellaneous helpers
-   - NumPy exception hierarchy compatibility
-   - Array API standard namespace support (`__array_namespace__`)
-   - NumPy testing helper surface (`np.testing.*`)
+3. Sorting: `sort_complex`
+
+4. Linalg: `linalg.diagonal` (use `diag()` as workaround)
+
+5. Random: Generator/default_rng model
+
+6. FFT long tail: `fftn`, `ifftn`, `rfftn`, `irfftn`, `fftfreq`
+
+7. I/O long tail: `savez*`, `loadtxt/savetxt`, `genfromtxt`, `memmap`
+
+8. Domain-specific modules (not expected for core parity)
+   - `np.char.*` string routines
+   - `datetime_as_string`, `busday_*`
+   - Polynomial legacy + `numpy.polynomial.*`
+   - Window functions, masked arrays
+   - `np.emath.*`, `np.errstate`/`seterr`/`geterr`
+   - `packbits/unpackbits`, `info/source/lookfor`
+   - `np.testing.*` assertions
+   - NumPy exceptions hierarchy
+   - Array API standard namespace
 
 ## Execution Plan (Remaining Only)
 
-### Phase E (P0): High-usage numerical parity
+### Phase H (P0): Reduction axis options + dtype utilities
 
-Focus: highest practical impact first.
+- Extend `any/all/countNonzero/ptp/nanargmin/nanargmax` with axis/keepdims
+- Implement `bincount`, `digitize`, `histogram2d/dd`
+- Implement `finfo`, `iinfo`, `can_cast`, `promote_types`, `result_type`
 
-- Array manipulation essentials: `ravel`, `squeeze`, `expand_dims`, `swapaxes`, `moveaxis`, `broadcast_to`
-- Core logic/reductions: `any`, `all`, `count_nonzero`, `isfinite`, `isnan`, `isinf`
-- Ufunc essentials: trig, rounding, remainder/mod, `maximum/minimum` family
-- Random essentials: `permutation`, `normal`, `uniform`
-- FFT essentials: `irfft`, `ifft2`
+### Phase I (P1): FFT/I-O/Random long tail
 
-Acceptance:
-- Crossval fixtures added for all deterministic additions.
-- New APIs available on both native and Wasm tiers with parity tests.
+- FFT: `fftn` family, `fftfreq`
+- I/O: `savez*`, text I/O helpers
+- Random: Generator/default_rng adapter
 
-### Phase F (P1): dtype + indexing + linalg completeness
+### Phase J (P2): Domain-specific modules + tooling
 
-- Dtype routine APIs and descriptor support where feasible in JS runtime model
-- `take_along_axis`, `put_along_axis`
-- Remaining high-value linalg gaps (`eigh`, `eigvalsh`, `eigvals`, `multi_dot`, `cond`, `trace`, `outer`, `cross`, `tensordot`, `kron`)
-
-Acceptance:
-- Matrix moves all Phase F items to implemented/partial with explicit notes.
-- Compatibility behavior documented per API where semantics intentionally differ.
-
-### Phase G (P2): long-tail NumPy modules + tooling parity
-
-- I/O long tail (`savez*`, text I/O, `memmap` strategy)
-- Set/string/datetime/polynomial/window/masked-array modules
-- `numpy.typing` compatibility improvements
-- `np.testing.*`, exceptions namespace, Array API namespace
-
-Acceptance:
-- No unsupported items remain in targeted phase scope.
-- Generated matrix and migration docs updated in same PRs.
+- String, datetime, polynomial, window, masked-array modules
+- Testing helpers, exceptions namespace, Array API standard
 
 ## Quality Gates (unchanged)
 

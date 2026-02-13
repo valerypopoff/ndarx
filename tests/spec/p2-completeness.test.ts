@@ -14,6 +14,93 @@ import {
   tri,
   tile,
   repeat,
+  ravel,
+  squeeze,
+  expandDims,
+  swapaxes,
+  moveaxis,
+  broadcastTo,
+  broadcastArrays,
+  flip,
+  fliplr,
+  flipud,
+  rot90,
+  roll,
+  takeAlongAxis,
+  putAlongAxis,
+  square,
+  log2,
+  log10,
+  log1p,
+  expm1,
+  sin,
+  cos,
+  tan,
+  arcsin,
+  arccos,
+  arctan,
+  arctan2,
+  sinh,
+  cosh,
+  tanh,
+  isfinite,
+  isnan,
+  isinf,
+  sign,
+  signbit,
+  mod,
+  remainder,
+  fmod,
+  floor,
+  ceil,
+  round,
+  maximum,
+  minimum,
+  fmax,
+  fmin,
+  heaviside,
+  logicalAnd,
+  logicalOr,
+  logicalXor,
+  logicalNot,
+  isclose,
+  allclose,
+  any,
+  all,
+  countNonzero,
+  ptp,
+  nanargmin,
+  nanargmax,
+  isin,
+  in1d,
+  intersect1d,
+  union1d,
+  setdiff1d,
+  setxor1d,
+  bitwiseAnd,
+  bitwiseOr,
+  bitwiseXor,
+  bitwiseInvert,
+  leftShift,
+  rightShift,
+  partition,
+  argpartition,
+  lexsort,
+  nanToNum,
+  average,
+  applyAlongAxis,
+  vectorize,
+  select,
+  convolve,
+  correlate,
+  interp,
+  block,
+  irfft,
+  ifft2,
+  fft,
+  fft2,
+  rfft,
+  zeros,
   dstack,
   columnStack,
   rowStack,
@@ -72,6 +159,450 @@ describe('P2 completeness: sorting/statistics', () => {
     expect(r.shape).toEqual([2, 2]);
     expect(r.item([0, 0])).toBeCloseTo(1, 10);
     expect(r.item([1, 1])).toBeCloseTo(1, 10);
+  });
+});
+
+describe('P2 completeness: ufunc + logic + reduction helpers', () => {
+  it('advanced unary ufuncs map correctly', () => {
+    const a = array([0, 1, 4], [3]);
+    expect(items(square(a))).toEqual([0, 1, 16]);
+    expect(items(log2(array([1, 2, 4], [3])))).toEqual([0, 1, 2]);
+    expect(items(log10(array([1, 10, 100], [3])))).toEqual([0, 1, 2]);
+    expect(items(log1p(array([0, 1, 3], [3])))).toEqual([0, Math.log(2), Math.log(4)]);
+    expect(items(expm1(array([0, 1], [2])))[0]).toBeCloseTo(0, 12);
+  });
+
+  it('trig/hyperbolic families produce expected values', () => {
+    const a = array([0], [1]);
+    expect(items(sin(a))[0]).toBeCloseTo(0, 12);
+    expect(items(cos(a))[0]).toBeCloseTo(1, 12);
+    expect(items(tan(a))[0]).toBeCloseTo(0, 12);
+    expect(items(arcsin(a))[0]).toBeCloseTo(0, 12);
+    expect(items(arccos(array([1], [1])))[0]).toBeCloseTo(0, 12);
+    expect(items(arctan(a))[0]).toBeCloseTo(0, 12);
+    expect(items(arctan2(array([1], [1]), array([1], [1])))[0]).toBeCloseTo(Math.PI / 4, 12);
+    expect(items(sinh(a))[0]).toBeCloseTo(0, 12);
+    expect(items(cosh(a))[0]).toBeCloseTo(1, 12);
+    expect(items(tanh(a))[0]).toBeCloseTo(0, 12);
+  });
+
+  it('finite/sign/remainder/rounding helpers work', () => {
+    const a = array([Number.NaN, Number.POSITIVE_INFINITY, -2, -0], [4]);
+    expect(items(isfinite(a))).toEqual([0, 0, 1, 1]);
+    expect(items(isnan(a))).toEqual([1, 0, 0, 0]);
+    expect(items(isinf(a))).toEqual([0, 1, 0, 0]);
+    expect(items(sign(a))).toEqual([Number.NaN, 1, -1, -0]);
+    expect(items(signbit(a))).toEqual([0, 0, 1, 1]);
+
+    const x = array([-5, 5], [2]);
+    const y = array([3, 3], [2]);
+    expect(items(mod(x, y))).toEqual([1, 2]);
+    expect(items(remainder(x, y))).toEqual([1, 2]);
+    expect(items(fmod(x, y))).toEqual([-2, 2]);
+    expect(items(floor(array([1.9, -1.1], [2])))).toEqual([1, -2]);
+    expect(items(ceil(array([1.1, -1.9], [2])))).toEqual([2, -1]);
+    expect(items(round(array([1.4, 1.5, -1.5], [3])))).toEqual([1, 2, -1]);
+  });
+
+  it('max/min/heaviside and logical helpers work', () => {
+    const a = array([1, Number.NaN, 3], [3]);
+    const b = array([2, 2, Number.NaN], [3]);
+    expect(items(maximum(a, b))).toEqual([2, Number.NaN, Number.NaN]);
+    expect(items(minimum(a, b))).toEqual([1, Number.NaN, Number.NaN]);
+    expect(items(fmax(a, b))).toEqual([2, 2, 3]);
+    expect(items(fmin(a, b))).toEqual([1, 2, 3]);
+    expect(items(heaviside(array([-1, 0, 2], [3]), array([9, 8, 7], [3])))).toEqual([0, 8, 1]);
+
+    const x = array([0, 1, 2], [3]);
+    const y = array([0, 0, 3], [3]);
+    expect(items(logicalAnd(x, y))).toEqual([0, 0, 1]);
+    expect(items(logicalOr(x, y))).toEqual([0, 1, 1]);
+    expect(items(logicalXor(x, y))).toEqual([0, 1, 0]);
+    expect(items(logicalNot(x))).toEqual([1, 0, 0]);
+    expect(items(isclose(array([1, 2], [2]), array([1 + 1e-9, 3], [2])))).toEqual([1, 0]);
+    expect(allclose(array([1, 2], [2]), array([1 + 1e-9, 2], [2]))).toBe(true);
+  });
+
+  it('any/all/count_nonzero/ptp/nanargmin/nanargmax work', () => {
+    const a = array([0, 1, 2], [3]);
+    expect(any(a)).toBe(true);
+    expect(all(a)).toBe(false);
+    expect(countNonzero(a)).toBe(2);
+    expect(ptp(a)).toBe(2);
+
+    const b = array([Number.NaN, 3, 1, 2], [4]);
+    expect(nanargmin(b)).toBe(2);
+    expect(nanargmax(b)).toBe(1);
+  });
+});
+
+describe('P2 completeness: array manipulation + advanced indexing', () => {
+  it('ravel returns 1-D view-compatible flattening', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const out = ravel(a);
+    expect(out.shape).toEqual([4]);
+    expect(items(out)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('squeeze removes unit dimensions and supports explicit axis', () => {
+    const a = array([1, 2, 3], [1, 3, 1]);
+    const all = squeeze(a);
+    expect(all.shape).toEqual([3]);
+    expect(items(all)).toEqual([1, 2, 3]);
+
+    const onlyLast = squeeze(a, 2);
+    expect(onlyLast.shape).toEqual([1, 3]);
+    expect(items(onlyLast)).toEqual([1, 2, 3]);
+  });
+
+  it('expandDims inserts axes at requested positions', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const b = expandDims(a, 0);
+    expect(b.shape).toEqual([1, 2, 2]);
+    const c = expandDims(a, [0, 3]);
+    expect(c.shape).toEqual([1, 2, 2, 1]);
+  });
+
+  it('swapaxes and moveaxis reorder dimensions', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [1, 2, 3]);
+    const s = swapaxes(a, 1, 2);
+    expect(s.shape).toEqual([1, 3, 2]);
+    expect(items(s)).toEqual([1, 4, 2, 5, 3, 6]);
+
+    const m = moveaxis(a, 2, 0);
+    expect(m.shape).toEqual([3, 1, 2]);
+    expect(items(m)).toEqual([1, 4, 2, 5, 3, 6]);
+  });
+
+  it('broadcastTo and broadcastArrays follow NumPy broadcasting rules', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = broadcastTo(a, [2, 3]);
+    expect(b.shape).toEqual([2, 3]);
+    expect(items(b)).toEqual([1, 2, 3, 1, 2, 3]);
+
+    const x = array([1, 2, 3], [3]);
+    const y = array([10, 20], [2, 1]);
+    const [bx, by] = broadcastArrays(x, y);
+    expect(bx.shape).toEqual([2, 3]);
+    expect(by.shape).toEqual([2, 3]);
+    expect(items(bx)).toEqual([1, 2, 3, 1, 2, 3]);
+    expect(items(by)).toEqual([10, 10, 10, 20, 20, 20]);
+  });
+
+  it('flip variants and rot90 produce expected orientations', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    expect(items(flip(a))).toEqual([6, 5, 4, 3, 2, 1]);
+    expect(items(fliplr(a))).toEqual([3, 2, 1, 6, 5, 4]);
+    expect(items(flipud(a))).toEqual([4, 5, 6, 1, 2, 3]);
+
+    const r1 = rot90(a, 1);
+    expect(r1.shape).toEqual([3, 2]);
+    expect(items(r1)).toEqual([3, 6, 2, 5, 1, 4]);
+  });
+
+  it('roll supports flattened and axis-aware rolling', () => {
+    const a = array([1, 2, 3, 4], [4]);
+    expect(items(roll(a, 1))).toEqual([4, 1, 2, 3]);
+
+    const b = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const rb = roll(b, 1, 1);
+    expect(rb.shape).toEqual([2, 3]);
+    expect(items(rb)).toEqual([3, 1, 2, 6, 4, 5]);
+  });
+
+  it('takeAlongAxis and putAlongAxis work for axis-based gather/scatter', () => {
+    const a = array([10, 20, 30, 40, 50, 60], [2, 3]);
+    const idx = array([2, 1, 0, 0, 2, 1], [2, 3], 'int32');
+    const taken = takeAlongAxis(a, idx, 1);
+    expect(taken.shape).toEqual([2, 3]);
+    expect(items(taken)).toEqual([30, 20, 10, 40, 60, 50]);
+
+    const out = array([0, 0, 0, 0, 0, 0], [2, 3]);
+    putAlongAxis(out, idx, taken, 1);
+    expect(items(out)).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+});
+
+describe('P2 completeness: set routines', () => {
+  it('isin / in1d check membership', () => {
+    const a = array([1, 2, 3, 4, 5], [5]);
+    const test = array([2, 4], [2]);
+    expect(items(isin(a, test))).toEqual([0, 1, 0, 1, 0]);
+    expect(items(in1d(a, test))).toEqual([0, 1, 0, 1, 0]);
+  });
+
+  it('intersect1d / union1d / setdiff1d / setxor1d', () => {
+    const a = array([1, 2, 3, 4], [4]);
+    const b = array([3, 4, 5, 6], [4]);
+    expect(items(intersect1d(a, b))).toEqual([3, 4]);
+    expect(items(union1d(a, b))).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(items(setdiff1d(a, b))).toEqual([1, 2]);
+    expect(items(setxor1d(a, b))).toEqual([1, 2, 5, 6]);
+  });
+});
+
+describe('P2 completeness: bitwise operations', () => {
+  it('bitwise and/or/xor/invert/shift', () => {
+    const a = array([0b1010, 0b1100], [2]);
+    const b = array([0b1100, 0b0110], [2]);
+    expect(items(bitwiseAnd(a, b))).toEqual([0b1000, 0b0100]);
+    expect(items(bitwiseOr(a, b))).toEqual([0b1110, 0b1110]);
+    expect(items(bitwiseXor(a, b))).toEqual([0b0110, 0b1010]);
+    expect(items(bitwiseInvert(array([0], [1])))[0]).toBe(-1);
+    expect(items(leftShift(array([1], [1]), array([3], [1])))).toEqual([8]);
+    expect(items(rightShift(array([8], [1]), array([2], [1])))).toEqual([2]);
+  });
+});
+
+describe('P2 completeness: sorting gaps', () => {
+  it('partition places kth element correctly', () => {
+    const a = array([3, 1, 4, 1, 5], [5]);
+    const p = partition(a, 2);
+    const pItems = items(p);
+    // Element at index 2 should be same as sorted[2]
+    const sorted = items(a).slice().sort((x, y) => x - y);
+    expect(pItems[2]).toBe(sorted[2]);
+    // Everything before kth <= kth element
+    for (let i = 0; i < 2; i++) expect(pItems[i]).toBeLessThanOrEqual(pItems[2]);
+    // Everything after kth >= kth element
+    for (let i = 3; i < 5; i++) expect(pItems[i]).toBeGreaterThanOrEqual(pItems[2]);
+  });
+
+  it('argpartition returns valid indices', () => {
+    const a = array([3, 1, 4, 1, 5], [5]);
+    const ap = argpartition(a, 2);
+    const apItems = items(ap);
+    expect(apItems.length).toBe(5);
+    // All indices should be present
+    expect(apItems.slice().sort((x, y) => x - y)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('lexsort sorts by last key primary', () => {
+    const keys = [
+      array([1, 2, 1, 2], [4]),
+      array([10, 10, 20, 20], [4]),
+    ];
+    const idx = lexsort(keys);
+    const idxItems = items(idx);
+    // Primary key is keys[1] (last), secondary is keys[0]
+    // Expected sort: (10,1)=idx0, (10,2)=idx1, (20,1)=idx2, (20,2)=idx3
+    expect(idxItems).toEqual([0, 1, 2, 3]);
+  });
+});
+
+describe('P2 completeness: misc helpers', () => {
+  it('nanToNum replaces NaN/inf correctly', () => {
+    const a = array([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1], [4]);
+    const r = nanToNum(a, 0, 999, -999);
+    expect(items(r)).toEqual([0, 999, -999, 1]);
+  });
+
+  it('average with and without weights', () => {
+    const a = array([1, 2, 3, 4], [4]);
+    expect(average(a)).toBe(2.5);
+    const w = array([1, 1, 1, 5], [4]);
+    expect(average(a, w)).toBeCloseTo(3.25, 10);
+  });
+
+  it('applyAlongAxis applies function along axis', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const sums = applyAlongAxis(
+      (slice) => {
+        const d = items(slice);
+        return d.reduce((s, v) => s + v, 0);
+      },
+      1,
+      a,
+    );
+    expect(items(sums)).toEqual([6, 15]);
+  });
+
+  it('vectorize wraps scalar function for arrays', () => {
+    const vfn = vectorize((x: number, y: number) => x + y * 2);
+    const a = array([1, 2, 3], [3]);
+    const b = array([10, 20, 30], [3]);
+    expect(items(vfn(a, b))).toEqual([21, 42, 63]);
+  });
+
+  it('select picks from condlist/choicelist', () => {
+    const x = array([0, 1, 2, 3, 4], [5]);
+    const c1 = array([1, 0, 0, 0, 0], [5]);
+    const c2 = array([0, 0, 0, 0, 1], [5]);
+    const ch1 = array([10, 10, 10, 10, 10], [5]);
+    const ch2 = array([20, 20, 20, 20, 20], [5]);
+    const r = select([c1, c2], [ch1, ch2], -1);
+    expect(items(r)).toEqual([10, -1, -1, -1, 20]);
+  });
+
+  it('convolve and correlate', () => {
+    const a = array([1, 2, 3], [3]);
+    const v = array([0, 1, 0.5], [3]);
+    const full = convolve(a, v, 'full');
+    expect(full.shape).toEqual([5]);
+    expect(items(full)[2]).toBeCloseTo(2.5, 10);
+
+    const valid = correlate(a, v, 'valid');
+    expect(valid.shape).toEqual([1]);
+  });
+
+  it('interp performs linear interpolation', () => {
+    const x = array([0.5, 1.5, 2.5], [3]);
+    const xp = array([0, 1, 2, 3], [4]);
+    const fp = array([0, 10, 20, 30], [4]);
+    const r = interp(x, xp, fp);
+    expect(items(r)).toEqual([5, 15, 25]);
+  });
+
+  it('block concatenates nested arrays', () => {
+    const a = array([1, 2], [1, 2]);
+    const b = array([3, 4], [1, 2]);
+    const r = block([a, b]);
+    expect(r.shape).toEqual([2, 2]);
+    expect(items(r)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('P2 completeness: linalg extensions', () => {
+  it('trace computes matrix diagonal sum', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    expect(linalg.trace(a)).toBe(5);
+    expect(linalg.trace(a, 1)).toBe(2);
+  });
+
+  it('outer computes outer product', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = array([4, 5], [2]);
+    const r = linalg.outer(a, b);
+    expect(r.shape).toEqual([3, 2]);
+    expect(items(r)).toEqual([4, 5, 8, 10, 12, 15]);
+  });
+
+  it('cross computes 3D cross product', () => {
+    const a = array([1, 0, 0], [3]);
+    const b = array([0, 1, 0], [3]);
+    const c = linalg.cross(a, b);
+    expect(items(c)).toEqual([0, 0, 1]);
+  });
+
+  it('kron computes Kronecker product', () => {
+    const a = array([1, 0, 0, 1], [2, 2]);
+    const b = array([1, 2, 3, 4], [2, 2]);
+    const r = linalg.kron(a, b);
+    expect(r.shape).toEqual([4, 4]);
+    expect(items(r)).toEqual([1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
+  });
+
+  it('multiDot chains matrix multiplications', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const b = array([5, 6, 7, 8], [2, 2]);
+    const r = linalg.multiDot([a, b]);
+    expect(r.shape).toEqual([2, 2]);
+    expect(items(r)).toEqual([19, 22, 43, 50]);
+  });
+
+  it('cond computes condition number', () => {
+    const a = array([1, 0, 0, 1], [2, 2]);
+    expect(linalg.cond(a)).toBeCloseTo(1, 10);
+  });
+
+  it('eigh/eigvals/eigvalsh work for symmetric matrix', () => {
+    const a = array([2, 0, 0, 3], [2, 2]);
+    const { values, vectors } = linalg.eigh(a);
+    expect(values.shape).toEqual([2]);
+    expect(vectors.shape).toEqual([2, 2]);
+
+    const ev = linalg.eigvals(a);
+    expect(ev.real.shape).toEqual([2]);
+    expect(ev.imag.shape).toEqual([2]);
+
+    const evh = linalg.eigvalsh(a);
+    expect(evh.shape).toEqual([2]);
+  });
+
+  it('tensordot contracts specified axes', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const b = array([5, 6, 7, 8], [2, 2]);
+    const r = linalg.tensordot(a, b, 1);
+    expect(r.shape).toEqual([2, 2]);
+    expect(items(r)).toEqual([19, 22, 43, 50]);
+  });
+});
+
+describe('P2 completeness: random extensions', () => {
+  it('random.permutation returns shuffled range or array', () => {
+    random.seed(42);
+    const p = random.permutation(5);
+    expect(p.shape).toEqual([5]);
+    const pItems = items(p).sort((a, b) => a - b);
+    expect(pItems).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('random.normal produces samples with correct shape', () => {
+    random.seed(42);
+    const n = random.normal(0, 1, [10]);
+    expect(n.shape).toEqual([10]);
+  });
+
+  it('random.uniform produces samples in range', () => {
+    random.seed(42);
+    const u = random.uniform(2, 5, [100]);
+    const vals = items(u);
+    for (const v of vals) {
+      expect(v).toBeGreaterThanOrEqual(2);
+      expect(v).toBeLessThan(5);
+    }
+  });
+
+  it('random.binomial/poisson/beta/gamma produce correct shapes', () => {
+    random.seed(42);
+    const bn = random.binomial(10, 0.5, [5]);
+    expect(bn.shape).toEqual([5]);
+    for (const v of items(bn)) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(10);
+    }
+
+    const po = random.poisson(3, [5]);
+    expect(po.shape).toEqual([5]);
+    for (const v of items(po)) expect(v).toBeGreaterThanOrEqual(0);
+
+    const be = random.beta(2, 5, [5]);
+    expect(be.shape).toEqual([5]);
+    for (const v of items(be)) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+
+    const ga = random.gamma(2, 1, [5]);
+    expect(ga.shape).toEqual([5]);
+    for (const v of items(ga)) expect(v).toBeGreaterThan(0);
+  });
+});
+
+describe('P2 completeness: FFT extensions', () => {
+  it('irfft inverts rfft', () => {
+    const a = array([1, 2, 3, 4], [4]);
+    const spectrum = rfft(a);
+    const reconstructed = irfft(spectrum);
+    const vals = items(reconstructed);
+    expect(vals.length).toBe(4);
+    for (let i = 0; i < 4; i++) {
+      expect(vals[i]).toBeCloseTo([1, 2, 3, 4][i], 10);
+    }
+  });
+
+  it('ifft2 inverts fft2', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const spectrum = fft2(a);
+    const inv = ifft2(spectrum);
+    const realVals = items(inv.real);
+    for (let i = 0; i < 4; i++) {
+      expect(realVals[i]).toBeCloseTo([1, 2, 3, 4][i], 10);
+    }
+    const imagVals = items(inv.imag);
+    for (const v of imagVals) {
+      expect(Math.abs(v)).toBeLessThan(1e-10);
+    }
   });
 });
 

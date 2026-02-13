@@ -1825,6 +1825,13 @@ m.setItem([[0, 1], [2, 0]], [10, 20]);
   - `fft`, `ifft`, and `fft2` accept either real input arrays or split-complex input (`{ real, imag }`).
 - `save/load` use ndarx JSON format (`ndarx.save.v1`) as the initial NumPy-style baseline.
   - Non-finite floating values are preserved (`NaN`, `Infinity`, `-Infinity`) via tagged JSON tokens.
+- NumPy-style constants are exported from the main API: `pi`, `e`, `euler_gamma`, `inf`, `nan`.
+- NumPy-style `frombuffer` is available in JS interop:
+  - `frombuffer(buffer, { dtype?, count?, offset? })`
+  - Defaults match NumPy (`dtype='float64'`, `count=-1`, `offset=0`) and returns a 1-D array.
+  - Note: ndarx currently materializes an owned array rather than exposing a mutable zero-copy view.
+- NumPy-like typing aliases are exported for TS users:
+  - `NDArray`, `NumpyDTypeLike`, `AxisLike`, `ShapeLike`, `NumpyArrayLike`, `NumpyFromBufferOptions`.
 
 ### 6.13 P3 Ecosystem and DX Guardrails
 
@@ -1883,11 +1890,22 @@ const np = require('ndarx');
 | `np.arange(0, 10, 2)` | `arange(0, 10, 2)` |
 | `np.linspace(0, 1, 50)` | `linspace(0, 1, 50)` |
 | `np.eye(3)` | `eye(3)` |
+| `np.frombuffer(buf, dtype=np.float64, count=2, offset=8)` | `frombuffer(buf, { dtype: 'float64', count: 2, offset: 8 })` |
 | `np.zeros_like(a)` | `zerosLike(a)` |
 | `np.tile(a, (2,3))` | `tile(a, [2,3])` |
 | `np.repeat(a, 3, axis=0)` | `repeat(a, 3, 0)` |
 
 **Key difference:** NumPy uses tuples `(3, 4)` for shapes; ndarx uses arrays `[3, 4]`.
+
+### Constants
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.pi` | `pi` |
+| `np.e` | `e` |
+| `np.euler_gamma` | `euler_gamma` |
+| `np.inf` | `inf` |
+| `np.nan` | `nan` |
 
 ### Indexing & Slicing
 

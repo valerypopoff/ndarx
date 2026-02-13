@@ -18,6 +18,14 @@ export type { INdArray, ReduceOptions } from './ndarray.js';
 export type { IndexKey, Slice, IndexSpecObject } from './indexing.js';
 export type { UfuncOptions } from './ufunc.js';
 export type { ReduceOpts } from './api.js';
+export type {
+  NDArray,
+  DTypeLikeT as NumpyDTypeLike,
+  AxisLike,
+  ShapeLike,
+  ArrayLike as NumpyArrayLike,
+  FromBufferOptions as NumpyFromBufferOptions,
+} from './typing.js';
 export { add, subtract, multiply, divide } from './ufunc.js';
 
 // Re-export indexing helpers
@@ -25,6 +33,9 @@ export { newaxis, ellipsis, s, parseIndexString, toSpecObjects } from './indexin
 
 // Re-export dtype utilities
 export { dtypes, isDType, isIntegerLike } from './dtypes.js';
+
+// Re-export NumPy-style constants
+export { pi, e, euler_gamma, inf, nan } from './constants.js';
 
 // Re-export Phase 5 API: free function wrappers, _like helpers, nested array
 export {
@@ -60,6 +71,32 @@ export {
   percentile, quantile, histogram, corrcoef, cov,
   // Creation completeness (P2-D)
   diagflat, tri, tile, repeat,
+  // Array manipulation completeness
+  ravel, squeeze, expandDims, swapaxes, moveaxis, broadcastTo, broadcastArrays,
+  flip, fliplr, flipud, rot90, roll,
+  // Advanced indexing completeness
+  takeAlongAxis, putAlongAxis,
+  // Ufunc/math completeness
+  square, log2, log10, log1p, expm1,
+  sin, cos, tan, arcsin, arccos, arctan, arctan2,
+  sinh, cosh, tanh,
+  isfinite, isnan, isinf, sign, signbit,
+  mod, remainder, fmod,
+  floor, ceil, round,
+  maximum, minimum, fmax, fmin, heaviside,
+  // Logic + reduction completeness
+  logicalAnd, logicalOr, logicalXor, logicalNot,
+  isclose, allclose,
+  any, all, countNonzero, ptp, nanargmin, nanargmax,
+  // Set routines
+  isin, in1d, intersect1d, union1d, setdiff1d, setxor1d,
+  // Bitwise operations
+  bitwiseAnd, bitwiseOr, bitwiseXor, bitwiseInvert, leftShift, rightShift,
+  // Sorting gaps
+  partition, argpartition, lexsort,
+  // Miscellaneous helpers
+  nanToNum, average, applyAlongAxis, vectorize, select,
+  convolve, correlate, interp, block,
   // Concatenation completeness (P2-E)
   dstack, columnStack, rowStack, vsplit, hsplit,
   // Einsum (P2-H)
@@ -67,7 +104,7 @@ export {
   // Random module (P2-D)
   random,
   // FFT + I/O (Phase B)
-  fft, ifft, fft2, rfft,
+  fft, ifft, fft2, rfft, irfft, ifft2,
   save, load,
 } from './p2.js';
 export type { ComplexArray } from './p2.js';
@@ -86,6 +123,7 @@ export {
   fromInt32ArrayView,
   toBuffer,
   fromBuffer,
+  frombuffer,
   fromStream,
   toStream,
   toArrowTable,

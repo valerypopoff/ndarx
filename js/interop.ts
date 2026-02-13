@@ -42,6 +42,12 @@ export interface StreamWriteOptions {
   trailingNewline?: boolean;
 }
 
+export interface FromBufferOptions {
+  dtype?: DTypeLike;
+  count?: number;
+  offset?: number;
+}
+
 function parseStreamMode(mode: StreamReadOptions['mode'] | StreamWriteOptions['mode']): 'text' | 'binary' {
   const finalMode = mode ?? 'text';
   if (finalMode !== 'text' && finalMode !== 'binary') {
@@ -62,6 +68,55 @@ function validateShape(shape: number[]): void {
       throw new Error(`invalid shape dimension at index ${i}: ${dim}`);
     }
   }
+}
+
+/**
+ * NumPy-style binary constructor.
+ *
+ * Mirrors `np.frombuffer(buffer, dtype=float, count=-1, offset=0)` as closely
+ * as practical in JS. Returns a 1-D array.
+ */
+export function frombuffer(
+  buffer: Buffer | ArrayBufferLike | ArrayBufferView,
+  opts: FromBufferOptions = {},
+): NdArrayLike {
+  const dtype = opts.dtype ?? 'float64';
+  const count = opts.count ?? -1;
+  const offset = opts.offset ?? 0;
+
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new Error(`frombuffer: offset must be a non-negative integer, got ${offset}`);
+  }
+  if (!Number.isInteger(count) || count < -1) {
+    throw new Error(`frombuffer: count must be -1 or a non-negative integer, got ${count}`);
+  }
+
+  const raw = toNodeBuffer(buffer);
+  if (offset > raw.byteLength) {
+    throw new Error(
+      `frombuffer: offset ${offset} exceeds buffer length ${raw.byteLength}`,
+    );
+  }
+
+  const itemsize = itemsizeForDtype(dtype);
+  const sliced = raw.subarray(offset);
+  const available = Math.floor(sliced.byteLength / itemsize);
+
+  if (count === -1 && sliced.byteLength % itemsize !== 0) {
+    throw new Error(
+      `frombuffer: buffer length ${sliced.byteLength} after offset must be divisible by itemsize ${itemsize} for dtype ${dtype}`,
+    );
+  }
+
+  const finalCount = count === -1 ? available : count;
+  if (finalCount > available) {
+    throw new Error(
+      `frombuffer: requested count ${finalCount} exceeds available elements ${available} for dtype ${dtype}`,
+    );
+  }
+
+  const used = sliced.subarray(0, finalCount * itemsize);
+  return fromBuffer(used, dtype, [finalCount]);
 }
 
 function inferDtypeFromTypedArray(data: SupportedTypedArray): DTypeLike {
@@ -135,6 +190,14 @@ function withAlignedBuffer(buffer: Buffer, itemsize: number): Buffer {
   }
   // TypedArray constructors require aligned byte offsets; copy misaligned slices.
   return Buffer.from(buffer);
+}
+
+function toNodeBuffer(input: Buffer | ArrayBufferLike | ArrayBufferView): Buffer {
+  if (Buffer.isBuffer(input)) return input;
+  if (ArrayBuffer.isView(input)) {
+    return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  }
+  return Buffer.from(input);
 }
 
 /**

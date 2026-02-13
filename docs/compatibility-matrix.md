@@ -7,12 +7,12 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 115 | 52.0% |
-| ⚠️ Partial | 3 | 1.4% |
-| ❌ Unsupported | 103 | 46.6% |
+| ✅ Implemented | 169 | 76.5% |
+| ⚠️ Partial | 8 | 3.6% |
+| ❌ Unsupported | 44 | 19.9% |
 | **Total tracked** | **221** | |
 
-**Test coverage:** 1186 test definitions across 28 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1234 test definitions across 29 test files (runtime count is higher due to parameterized tests).
 
 ---
 
@@ -20,8 +20,8 @@
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.pi / np.e / np.euler_gamma` | `—` | ❌ unsupported | Numeric constants namespace not yet exposed. |
-| `np.inf / np.nan` | `Via JS Number constants only` | ⚠️ partial | No dedicated ndarx constants module. |
+| `np.pi / np.e / np.euler_gamma` | `pi / e / euler_gamma` | ✅ implemented | Exported as NumPy-style constants. |
+| `np.inf / np.nan` | `inf / nan` | ✅ implemented | Exported as NumPy-style constants. |
 
 ## Creation
 
@@ -48,7 +48,7 @@
 | `np.repeat` | `repeat(a, repeats, axis?)` | ✅ implemented | — |
 | `np.meshgrid` | `—` | ❌ unsupported | Not yet implemented. |
 | `np.fromiter` | `—` | ❌ unsupported | — |
-| `np.frombuffer` | `fromBuffer(buffer, dtype, shape?)` | ⚠️ partial | Not NumPy-compatible signature/semantics. |
+| `np.frombuffer` | `frombuffer(buffer, { dtype?, count?, offset? })` | ✅ implemented | NumPy-style defaults and options; returns 1-D array. |
 | `np.fromfile` | `—` | ❌ unsupported | — |
 | `np.fromstring` | `—` | ❌ unsupported | — |
 | `np.fromfunction` | `—` | ❌ unsupported | — |
@@ -58,16 +58,16 @@
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
 | `np.reshape` | `reshape(a, shape)` | ✅ implemented | Also via a.reshape(shape). |
-| `np.ravel` | `—` | ❌ unsupported | — |
-| `np.squeeze` | `—` | ❌ unsupported | — |
-| `np.expand_dims` | `—` | ❌ unsupported | — |
-| `np.swapaxes` | `—` | ❌ unsupported | — |
-| `np.moveaxis` | `—` | ❌ unsupported | — |
-| `np.broadcast_to` | `—` | ❌ unsupported | — |
-| `np.broadcast_arrays` | `—` | ❌ unsupported | — |
-| `np.flip / np.fliplr / np.flipud` | `—` | ❌ unsupported | — |
-| `np.rot90` | `—` | ❌ unsupported | — |
-| `np.roll` | `—` | ❌ unsupported | — |
+| `np.ravel` | `ravel(a)` | ✅ implemented | Returns 1-D array. |
+| `np.squeeze` | `squeeze(a, axis?)` | ✅ implemented | — |
+| `np.expand_dims` | `expandDims(a, axis)` | ✅ implemented | — |
+| `np.swapaxes` | `swapaxes(a, axis1, axis2)` | ✅ implemented | — |
+| `np.moveaxis` | `moveaxis(a, source, destination)` | ✅ implemented | — |
+| `np.broadcast_to` | `broadcastTo(a, shape)` | ✅ implemented | — |
+| `np.broadcast_arrays` | `broadcastArrays(...arrays)` | ✅ implemented | — |
+| `np.flip / np.fliplr / np.flipud` | `flip / fliplr / flipud` | ✅ implemented | — |
+| `np.rot90` | `rot90(a, k?, axes?)` | ✅ implemented | — |
+| `np.roll` | `roll(a, shift, axis?)` | ✅ implemented | — |
 
 ## Data Types
 
@@ -128,7 +128,7 @@
 | `a[[0,2,4]]  (fancy)` | `a.take(indices, axis)` | ✅ implemented | Returns copy. |
 | `a[idx] = value` | `a.setItemScalar / setSliceScalar / setSliceArray` | ✅ implemented | — |
 | `a[mask] = value` | `a.setBooleanMaskScalar(mask, v)` | ✅ implemented | — |
-| `np.take_along_axis / np.put_along_axis` | `—` | ❌ unsupported | — |
+| `np.take_along_axis / np.put_along_axis` | `takeAlongAxis / putAlongAxis` | ✅ implemented | — |
 
 ## Ufuncs
 
@@ -142,25 +142,25 @@
 | `np.negative` | `negative(a)` | ✅ implemented | — |
 | `np.abs / np.absolute` | `abs(a)` | ✅ implemented | — |
 | `np.sqrt` | `sqrt(a)` | ✅ implemented | — |
-| `np.square` | `—` | ❌ unsupported | — |
+| `np.square` | `square(a)` | ✅ implemented | — |
 | `np.exp` | `exp(a)` | ✅ implemented | — |
 | `np.log` | `log(a)` | ✅ implemented | — |
-| `np.log2 / np.log10 / np.log1p / np.expm1` | `—` | ❌ unsupported | — |
+| `np.log2 / np.log10 / np.log1p / np.expm1` | `log2 / log10 / log1p / expm1` | ✅ implemented | — |
 | `np.equal / != / < / <= / > / >=` | `equal / notEqual / less / lessEqual / greater / greaterEqual` | ✅ implemented | All return bool dtype. |
 | `np.where` | `where_(cond, x, y)` | ✅ implemented | Trailing underscore (JS reserved word). |
 | `np.clip` | `a.clip(min, max) / clipArray(a, min, max)` | ✅ implemented | — |
 | `out= parameter` | `addInto / subtractInto / multiplyInto / divideInto` | ✅ implemented | Also via add(a, b, { out }). |
 | `In-place +=, -=, *=, /=` | `a.addInPlace(b) etc.` | ✅ implemented | — |
-| `np.sin / np.cos / np.tan` | `—` | ❌ unsupported | Trigonometric functions not yet implemented. |
-| `np.arcsin / np.arccos / np.arctan / np.arctan2` | `—` | ❌ unsupported | — |
-| `np.sinh / np.cosh / np.tanh` | `—` | ❌ unsupported | — |
-| `np.isfinite / np.isnan / np.isinf` | `—` | ❌ unsupported | — |
-| `np.sign / np.signbit` | `—` | ❌ unsupported | — |
-| `np.fmod / np.mod / np.remainder` | `—` | ❌ unsupported | — |
-| `np.floor / np.ceil / np.round` | `—` | ❌ unsupported | — |
-| `np.maximum / np.minimum` | `—` | ❌ unsupported | Elementwise max/min (not reductions). |
-| `np.fmax / np.fmin` | `—` | ❌ unsupported | — |
-| `np.heaviside` | `—` | ❌ unsupported | — |
+| `np.sin / np.cos / np.tan` | `sin / cos / tan` | ✅ implemented | — |
+| `np.arcsin / np.arccos / np.arctan / np.arctan2` | `arcsin / arccos / arctan / arctan2` | ✅ implemented | — |
+| `np.sinh / np.cosh / np.tanh` | `sinh / cosh / tanh` | ✅ implemented | — |
+| `np.isfinite / np.isnan / np.isinf` | `isfinite / isnan / isinf` | ✅ implemented | — |
+| `np.sign / np.signbit` | `sign / signbit` | ✅ implemented | — |
+| `np.fmod / np.mod / np.remainder` | `fmod / mod / remainder` | ✅ implemented | — |
+| `np.floor / np.ceil / np.round` | `floor / ceil / round` | ✅ implemented | — |
+| `np.maximum / np.minimum` | `maximum / minimum` | ✅ implemented | — |
+| `np.fmax / np.fmin` | `fmax / fmin` | ✅ implemented | — |
+| `np.heaviside` | `heaviside(x1, x2)` | ✅ implemented | — |
 
 ## Reductions
 
@@ -174,9 +174,9 @@
 | `np.nansum / nanmean / nanmin / nanmax` | `nansum / nanmean / nanmin / nanmax` | ✅ implemented | — |
 | `np.var / np.std` | `variance(a, { ddof?, axis? }) / std(a)` | ✅ implemented | — |
 | `np.cumsum / np.cumprod` | `cumsum(a) / cumprod(a)` | ✅ implemented | — |
-| `np.count_nonzero` | `—` | ❌ unsupported | — |
-| `np.ptp` | `—` | ❌ unsupported | — |
-| `np.nanargmin / np.nanargmax` | `—` | ❌ unsupported | — |
+| `np.count_nonzero` | `countNonzero(a)` | ⚠️ partial | Full reduction implemented; axis options not yet exposed. |
+| `np.ptp` | `ptp(a)` | ⚠️ partial | Full reduction implemented; axis options not yet exposed. |
+| `np.nanargmin / np.nanargmax` | `nanargmin / nanargmax` | ⚠️ partial | Full reduction implemented; axis options not yet exposed. |
 | `np.median` | `median(a)` | ✅ implemented | Full reduction only (no axis). |
 | `np.percentile / np.quantile` | `percentile(a, q) / quantile(a, q)` | ✅ implemented | Supports axis parameter. |
 | `np.average` | `—` | ❌ unsupported | Weighted average API not implemented. |
@@ -184,7 +184,7 @@
 | `np.histogram2d / np.histogramdd` | `—` | ❌ unsupported | Only 1-D histogram currently implemented. |
 | `np.histogram` | `histogram(a, bins?, range?)` | ✅ implemented | — |
 | `np.cov / np.corrcoef` | `cov(m) / corrcoef(x)` | ✅ implemented | — |
-| `np.any / np.all` | `—` | ❌ unsupported | Boolean reductions not yet implemented. |
+| `np.any / np.all` | `any(a) / all(a)` | ⚠️ partial | Full reduction implemented; axis/keepdims options not yet exposed. |
 
 ## Sorting
 
@@ -194,8 +194,8 @@
 | `np.argsort` | `argsort(a, { axis? })` | ✅ implemented | — |
 | `np.searchsorted` | `searchsorted(a, v, side?)` | ✅ implemented | — |
 | `np.unique` | `unique(a) / uniqueWithIndices(a)` | ✅ implemented | — |
-| `np.partition / np.argpartition` | `—` | ❌ unsupported | — |
-| `np.lexsort` | `—` | ❌ unsupported | — |
+| `np.partition / np.argpartition` | `partition(a, kth) / argpartition(a, kth)` | ✅ implemented | Flattened 1-D partition. |
+| `np.lexsort` | `lexsort(keys)` | ✅ implemented | — |
 | `np.sort_complex` | `—` | ❌ unsupported | — |
 
 ## Concatenation
@@ -209,7 +209,7 @@
 | `np.column_stack / np.row_stack` | `columnStack(arrays) / rowStack(arrays)` | ✅ implemented | — |
 | `np.split / np.array_split` | `split(a, indices) / splitEqual(a, n)` | ✅ implemented | — |
 | `np.vsplit / np.hsplit` | `vsplit(a, n) / hsplit(a, n)` | ✅ implemented | — |
-| `np.block` | `—` | ❌ unsupported | — |
+| `np.block` | `block(arrays)` | ✅ implemented | Recursive nested list assembly. |
 
 ## Linear Algebra
 
@@ -228,18 +228,18 @@
 | `np.linalg.pinv` | `linalg.pinv(A)` | ✅ implemented | — |
 | `np.linalg.matrix_rank` | `linalg.matrix_rank(A)` | ✅ implemented | — |
 | `np.linalg.eig` | `linalg.eig(A)` | ✅ implemented | General real square matrices. Returns split real/imag. |
-| `np.linalg.eigh` | `—` | ❌ unsupported | — |
-| `np.linalg.eigvals` | `—` | ❌ unsupported | Use linalg.eig and discard vectors. |
-| `np.linalg.eigvalsh` | `—` | ❌ unsupported | — |
-| `np.linalg.multi_dot` | `—` | ❌ unsupported | — |
-| `np.linalg.cond` | `—` | ❌ unsupported | — |
-| `np.linalg.trace` | `—` | ❌ unsupported | — |
-| `np.linalg.diagonal` | `—` | ❌ unsupported | — |
-| `np.linalg.outer` | `—` | ❌ unsupported | — |
-| `np.linalg.cross` | `—` | ❌ unsupported | — |
-| `np.linalg.tensordot` | `—` | ❌ unsupported | — |
-| `np.trace` | `—` | ❌ unsupported | — |
-| `np.kron` | `—` | ❌ unsupported | — |
+| `np.linalg.eigh` | `linalg.eigh(A)` | ✅ implemented | Delegates to eig for real symmetric matrices. |
+| `np.linalg.eigvals` | `linalg.eigvals(A)` | ✅ implemented | Returns { real, imag }. |
+| `np.linalg.eigvalsh` | `linalg.eigvalsh(A)` | ✅ implemented | — |
+| `np.linalg.multi_dot` | `linalg.multiDot(arrays)` | ✅ implemented | Sequential chain (no optimization). |
+| `np.linalg.cond` | `linalg.cond(A, p?)` | ✅ implemented | Default p=2 via SVD. |
+| `np.linalg.trace` | `linalg.trace(A, offset?)` | ✅ implemented | — |
+| `np.linalg.diagonal` | `—` | ❌ unsupported | Use diag() for diagonal extraction. |
+| `np.linalg.outer` | `linalg.outer(a, b)` | ✅ implemented | — |
+| `np.linalg.cross` | `linalg.cross(a, b)` | ✅ implemented | 2-D and 3-D vectors. |
+| `np.linalg.tensordot` | `linalg.tensordot(a, b, axes?)` | ✅ implemented | Delegates to einsum. |
+| `np.trace` | `linalg.trace(A, offset?)` | ✅ implemented | — |
+| `np.kron` | `linalg.kron(a, b)` | ✅ implemented | 2-D Kronecker product. |
 | `scipy.linalg.lu` | `linalg.lu(A)` | ✅ implemented | Returns { p, l, u }. |
 | `np.einsum` | `einsum(equation, ...operands)` | ✅ implemented | Ellipsis supported. |
 
@@ -253,10 +253,10 @@
 | `np.random.randint` | `random.randint(low, high?, shape?)` | ✅ implemented | — |
 | `np.random.choice` | `random.choice(a, size?, replace?, p?)` | ✅ implemented | Weighted without replacement supported. |
 | `np.random.shuffle` | `random.shuffle(a)` | ✅ implemented | N-D shuffle along axis 0. |
-| `np.random.permutation` | `—` | ❌ unsupported | — |
+| `np.random.permutation` | `random.permutation(x)` | ✅ implemented | — |
 | `np.random.Generator / default_rng` | `—` | ❌ unsupported | Legacy RandomState-like surface only. |
-| `np.random.normal` | `—` | ❌ unsupported | Use random.randn for standard normal. |
-| `np.random.uniform / binomial / poisson / beta / gamma` | `—` | ❌ unsupported | — |
+| `np.random.normal` | `random.normal(loc?, scale?, shape?)` | ✅ implemented | — |
+| `np.random.uniform / binomial / poisson / beta / gamma` | `random.uniform / binomial / poisson / beta / gamma` | ✅ implemented | — |
 
 ## FFT
 
@@ -266,8 +266,8 @@
 | `np.fft.ifft` | `ifft(a)` | ✅ implemented | — |
 | `np.fft.fft2` | `fft2(a)` | ✅ implemented | — |
 | `np.fft.rfft` | `rfft(a)` | ✅ implemented | — |
-| `np.fft.irfft` | `—` | ❌ unsupported | — |
-| `np.fft.ifft2` | `—` | ❌ unsupported | — |
+| `np.fft.irfft` | `irfft(a, n?)` | ✅ implemented | — |
+| `np.fft.ifft2` | `ifft2(a)` | ✅ implemented | — |
 | `np.fft.fftn` | `—` | ❌ unsupported | — |
 | `np.fft.ifftn / rfftn / irfftn / fftfreq` | `—` | ❌ unsupported | — |
 
@@ -295,22 +295,22 @@
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.logical_and / or / xor / not` | `—` | ❌ unsupported | — |
-| `np.allclose / np.isclose` | `—` | ❌ unsupported | — |
+| `np.logical_and / or / xor / not` | `logicalAnd / logicalOr / logicalXor / logicalNot` | ✅ implemented | — |
+| `np.allclose / np.isclose` | `allclose / isclose` | ✅ implemented | — |
 
 ## Set Routines
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.isin / np.in1d` | `—` | ❌ unsupported | — |
-| `np.intersect1d / np.union1d / np.setdiff1d / np.setxor1d` | `—` | ❌ unsupported | — |
+| `np.isin / np.in1d` | `isin / in1d` | ✅ implemented | — |
+| `np.intersect1d / np.union1d / np.setdiff1d / np.setxor1d` | `intersect1d / union1d / setdiff1d / setxor1d` | ✅ implemented | — |
 
 ## Bitwise
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.bitwise_and / or / xor / invert` | `—` | ❌ unsupported | — |
-| `np.left_shift / np.right_shift` | `—` | ❌ unsupported | — |
+| `np.bitwise_and / or / xor / invert` | `bitwiseAnd / bitwiseOr / bitwiseXor / bitwiseInvert` | ✅ implemented | — |
+| `np.left_shift / np.right_shift` | `leftShift / rightShift` | ✅ implemented | — |
 
 ## String
 
@@ -365,17 +365,17 @@
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.apply_along_axis / apply_over_axes` | `—` | ❌ unsupported | — |
-| `np.vectorize / frompyfunc / piecewise` | `—` | ❌ unsupported | — |
-| `np.select` | `—` | ❌ unsupported | — |
+| `np.apply_along_axis / apply_over_axes` | `applyAlongAxis(fn, axis, a)` | ⚠️ partial | apply_along_axis implemented; apply_over_axes not yet. |
+| `np.vectorize / frompyfunc / piecewise` | `vectorize(fn)` | ⚠️ partial | vectorize implemented; frompyfunc/piecewise not yet. |
+| `np.select` | `select(condlist, choicelist, default?)` | ✅ implemented | — |
 
 ## Miscellaneous
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `np.convolve / correlate` | `—` | ❌ unsupported | — |
-| `np.interp / np.unwrap / np.angle` | `—` | ❌ unsupported | — |
-| `np.nan_to_num / np.real_if_close` | `—` | ❌ unsupported | — |
+| `np.convolve / correlate` | `convolve / correlate` | ✅ implemented | 1-D with full/same/valid modes. |
+| `np.interp / np.unwrap / np.angle` | `interp(x, xp, fp)` | ⚠️ partial | interp implemented; unwrap/angle not yet. |
+| `np.nan_to_num / np.real_if_close` | `nanToNum(a, nan?, posinf?, neginf?)` | ⚠️ partial | nan_to_num implemented; real_if_close not yet. |
 | `np.packbits / np.unpackbits` | `—` | ❌ unsupported | — |
 | `np.info / np.source / np.lookfor` | `—` | ❌ unsupported | Documentation/introspection helpers not provided. |
 
@@ -389,7 +389,7 @@
 
 | NumPy | ndarx | Status | Notes |
 |-------|-------|--------|-------|
-| `numpy.typing (NDArray, DTypeLike, etc.)` | `Partial TS typings` | ⚠️ partial | TypeScript type surface exists but not NumPy typing-compatible. |
+| `numpy.typing (NDArray, DTypeLike, etc.)` | `NDArray / NumpyDTypeLike / AxisLike / ShapeLike / NumpyArrayLike / NumpyFromBufferOptions` | ✅ implemented | NumPy-like TS aliases exported from public API. |
 
 ## Array API Standard
 

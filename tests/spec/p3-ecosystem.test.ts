@@ -12,6 +12,7 @@ import {
   fromInt32ArrayView,
   toBuffer,
   fromBuffer,
+  frombuffer,
   fromStream,
   toStream,
   toArrowTable,
@@ -216,6 +217,37 @@ describe('P3-D: TypedArray and Buffer interop', () => {
 
     const a = fromBuffer(sliced, 'float64', [2]);
     expect(a.toF64Array()).toEqual([1.25, 2.5]);
+  });
+
+  it('frombuffer supports dtype/count/offset NumPy-style options', () => {
+    const raw = Buffer.alloc(8 * 4);
+    raw.writeDoubleLE(10, 0);
+    raw.writeDoubleLE(20, 8);
+    raw.writeDoubleLE(30, 16);
+    raw.writeDoubleLE(40, 24);
+
+    const a = frombuffer(raw, { dtype: 'float64', count: 2, offset: 8 });
+    expect(a.shape).toEqual([2]);
+    expect(a.dtype).toBe('float64');
+    expect(a.toF64Array()).toEqual([20, 30]);
+  });
+
+  it('frombuffer infers full element count when count is omitted', () => {
+    const raw = Buffer.from(new Uint8Array([4, 3, 2, 1]).buffer);
+    const a = frombuffer(raw, { dtype: 'uint8' });
+    expect(a.shape).toEqual([4]);
+    expect(a.dtype).toBe('uint8');
+    expect(a.toF64Array()).toEqual([4, 3, 2, 1]);
+  });
+
+  it('frombuffer throws when offset and dtype itemsize are incompatible', () => {
+    const raw = Buffer.alloc(10);
+    expect(() => frombuffer(raw, { dtype: 'float64', offset: 1 })).toThrow(/divisible by itemsize/i);
+  });
+
+  it('frombuffer throws when requested count exceeds available elements', () => {
+    const raw = Buffer.alloc(8);
+    expect(() => frombuffer(raw, { dtype: 'float64', count: 2 })).toThrow(/exceeds available/i);
   });
 });
 
