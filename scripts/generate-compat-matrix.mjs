@@ -542,10 +542,18 @@ function loadManualNotesBlock() {
   return existing.slice(contentStart, endIdx).trim();
 }
 
+function isIntentionalOmission(entry) {
+  const notes = String(entry.notes || '').toLowerCase();
+  return notes.includes('intentional deviation') || notes.includes('not applicable to js runtime');
+}
+
 function inferSimilarity(entry) {
   if (entry.similarity && entry.similarity.trim().length > 0) return entry.similarity;
   if (entry.status === 'unsupported') {
-    return 'Not supported in ndarx (or intentionally omitted for JS runtime constraints).';
+    if (isIntentionalOmission(entry)) {
+      return 'Intentionally omitted in ndarx for JS runtime constraints.';
+    }
+    return 'Not supported in ndarx.';
   }
   if (entry.status === 'partial') {
     return 'Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ.';
@@ -621,6 +629,8 @@ function generateMarkdown(entries, testInfo, manualNotes) {
     partial: entries.filter(e => e.status === 'partial').length,
     unsupported: entries.filter(e => e.status === 'unsupported').length,
   };
+  const intentionallyOmitted = entries.filter(e => e.status === 'unsupported' && isIntentionalOmission(e)).length;
+  const unsupportedOnly = counts.unsupported - intentionallyOmitted;
 
   const statusIcon = (s) => {
     if (s === 'implemented') return '✅';
@@ -639,7 +649,8 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 |--------|-------|------------|
 | ✅ Implemented | ${counts.implemented} | ${(counts.implemented / entries.length * 100).toFixed(1)}% |
 | ⚠️ Partial | ${counts.partial} | ${(counts.partial / entries.length * 100).toFixed(1)}% |
-| ❌ Unsupported | ${counts.unsupported} | ${(counts.unsupported / entries.length * 100).toFixed(1)}% |
+| ❌ Unsupported (not intentionally omitted) | ${unsupportedOnly} | ${(unsupportedOnly / entries.length * 100).toFixed(1)}% |
+| 🚫 Intentionally omitted (JS runtime constraints) | ${intentionallyOmitted} | ${(intentionallyOmitted / entries.length * 100).toFixed(1)}% |
 | **Total tracked** | **${entries.length}** | |
 
 **Test coverage:** ${testInfo.totalTests} test definitions across ${Object.keys(testInfo.testCounts).length} test files (runtime count is higher due to parameterized tests).
@@ -669,6 +680,7 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 - **✅ Implemented** — Full NumPy-compatible behavior, tested against NumPy fixtures.
 - **⚠️ Partial** — Core functionality works but some edge cases or options differ.
 - **❌ Unsupported** — Not yet available in ndarx.
+- **🚫 Intentionally omitted** — Deliberately excluded due to JS runtime constraints or ndarx design decisions.
 
 ## Intentional Deviations from NumPy
 

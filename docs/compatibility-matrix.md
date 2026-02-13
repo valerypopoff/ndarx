@@ -9,7 +9,8 @@
 |--------|-------|------------|
 | ✅ Implemented | 388 | 89.8% |
 | ⚠️ Partial | 0 | 0.0% |
-| ❌ Unsupported | 44 | 10.2% |
+| ❌ Unsupported (not intentionally omitted) | 33 | 7.6% |
+| 🚫 Intentionally omitted (JS runtime constraints) | 11 | 2.5% |
 | **Total tracked** | **432** | |
 
 **Test coverage:** 1491 test definitions across 35 test files (runtime count is higher due to parameterized tests).
@@ -60,8 +61,8 @@
 | `np.identity` | `eye(n)` | ✅ implemented | High: same behavior, different API name. | Equivalent semantics via eye(n). |
 | `np.asarray` | `asarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asanyarray` | `asanyarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.asarray_chkfinite` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Finite-checking constructor is not currently exposed as a dedicated helper. |
-| `np.asmatrix` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Matrix class semantics are intentionally not provided (intentional deviation). |
+| `np.asarray_chkfinite` | `—` | ❌ unsupported | Not supported in ndarx. | Finite-checking constructor is not currently exposed as a dedicated helper. |
+| `np.asmatrix` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Matrix class semantics are intentionally not provided (intentional deviation). |
 | `np.ascontiguousarray` | `ascontiguousarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.asfortranarray` | `asfortranarray(a, dtype?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.require` | `require(a, { dtype?, requirements? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -98,12 +99,12 @@
 | `np.permute_dims` | `permute_dims(a, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.matrix_transpose` | `matrix_transpose(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.copyto` | `copyto(dst, src, { casting?, where? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasted in-place copy with optional casting rule and where-mask. |
-| `np.delete` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Deletion helper is not currently exposed as a dedicated free function. |
-| `np.insert` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Insertion helper is not currently exposed as a dedicated free function. |
-| `np.append` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Use concatenate/stack helpers; append convenience API is not currently exposed. |
-| `np.resize` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Resize-with-repeat semantics are not currently exposed as a dedicated helper. |
-| `np.trim_zeros` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Trim helper is not currently exposed. |
-| `np.pad` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Padding helper is not currently exposed. |
+| `np.delete` | `—` | ❌ unsupported | Not supported in ndarx. | Deletion helper is not currently exposed as a dedicated free function. |
+| `np.insert` | `—` | ❌ unsupported | Not supported in ndarx. | Insertion helper is not currently exposed as a dedicated free function. |
+| `np.append` | `—` | ❌ unsupported | Not supported in ndarx. | Use concatenate/stack helpers; append convenience API is not currently exposed. |
+| `np.resize` | `—` | ❌ unsupported | Not supported in ndarx. | Resize-with-repeat semantics are not currently exposed as a dedicated helper. |
+| `np.trim_zeros` | `—` | ❌ unsupported | Not supported in ndarx. | Trim helper is not currently exposed. |
+| `np.pad` | `—` | ❌ unsupported | Not supported in ndarx. | Padding helper is not currently exposed. |
 
 ## Data Types
 
@@ -112,17 +113,17 @@
 | `np.dtype (14 core types)` | `dtypes.*` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128. |
 | `np.intp` | `intp` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Mapped to int32 for JS runtime. |
 | `np.uintp` | `uintp` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Mapped to uint32 for JS runtime. |
-| `np.longdouble` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable to JS runtime (intentional deviation). |
-| `np.clongdouble` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable to JS runtime (intentional deviation). |
-| `np.bytes_` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
-| `np.str_` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
-| `np.void_` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
-| `np.object_` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
+| `np.longdouble` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable to JS runtime (intentional deviation). |
+| `np.clongdouble` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable to JS runtime (intentional deviation). |
+| `np.bytes_` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
+| `np.str_` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
+| `np.void_` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
+| `np.object_` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Non-numeric dtype not applicable to JS runtime (intentional deviation). |
 | `np.datetime64` | `datetime_as_string / busday_*` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | JS Date-based helpers; no native dtype (intentional deviation). |
 | `np.timedelta64` | `datetime_as_string / busday_*` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | JS Date-based helpers; no native dtype (intentional deviation). |
-| `Structured / record dtypes` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable to JS runtime (intentional deviation). |
-| `Subarray / flexible dtypes` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable to JS runtime (intentional deviation). |
-| `Endianness-aware dtype descriptors` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable to JS runtime (intentional deviation). |
+| `Structured / record dtypes` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable to JS runtime (intentional deviation). |
+| `Subarray / flexible dtypes` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable to JS runtime (intentional deviation). |
+| `Endianness-aware dtype descriptors` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable to JS runtime (intentional deviation). |
 | `np.can_cast` | `can_cast` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NumPy-style cast checks. |
 | `np.promote_types` | `promote_types` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NumPy-style type promotion rules. |
 | `np.result_type` | `result_type` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NumPy-style result type inference. |
@@ -181,32 +182,32 @@
 | `np.argwhere` | `argwhere(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.flatnonzero` | `flatnonzero(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.extract` | `extract(condition, a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.choose` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Selection helper is not currently exposed. |
+| `np.choose` | `—` | ❌ unsupported | Not supported in ndarx. | Selection helper is not currently exposed. |
 | `np.compress` | `compress(condition, a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.ravel_multi_index` | `ravel_multi_index(multi_index, dims, mode?, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unravel_index` | `unravel_index(indices, dims, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.diag_indices` | `diag_indices(n, ndim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.diag_indices_from` | `diag_indices_from(arr)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.mask_indices` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Mask-index generation helper is not currently exposed. |
+| `np.mask_indices` | `—` | ❌ unsupported | Not supported in ndarx. | Mask-index generation helper is not currently exposed. |
 | `np.tril_indices` | `tril_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.tril_indices_from` | `tril_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.triu_indices` | `triu_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.triu_indices_from` | `triu_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.place` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | place(...) convenience helper is not currently exposed as a dedicated free function. |
-| `np.put` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Flattened-index put helper is not currently exposed as a dedicated free function. |
-| `np.putmask` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | putmask(...) helper is not currently exposed as a dedicated free function. |
-| `np.fill_diagonal` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | fill_diagonal(...) helper is not currently exposed as a dedicated free function. |
+| `np.place` | `—` | ❌ unsupported | Not supported in ndarx. | place(...) convenience helper is not currently exposed as a dedicated free function. |
+| `np.put` | `—` | ❌ unsupported | Not supported in ndarx. | Flattened-index put helper is not currently exposed as a dedicated free function. |
+| `np.putmask` | `—` | ❌ unsupported | Not supported in ndarx. | putmask(...) helper is not currently exposed as a dedicated free function. |
+| `np.fill_diagonal` | `—` | ❌ unsupported | Not supported in ndarx. | fill_diagonal(...) helper is not currently exposed as a dedicated free function. |
 
 ## Iteration
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
-| `np.nditer` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Low-level multi-array iterator protocol is not currently exposed. |
-| `np.ndenumerate` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Iterator helper is not currently exposed. |
-| `np.ndindex` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Iterator helper is not currently exposed. |
-| `np.nested_iters` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Nested iterator helper is not currently exposed. |
-| `np.flatiter` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NumPy flat iterator object is not currently exposed as a public API type. |
-| `np.iterable` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | iterable(...) helper is not currently exposed. |
+| `np.nditer` | `—` | ❌ unsupported | Not supported in ndarx. | Low-level multi-array iterator protocol is not currently exposed. |
+| `np.ndenumerate` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
+| `np.ndindex` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
+| `np.nested_iters` | `—` | ❌ unsupported | Not supported in ndarx. | Nested iterator helper is not currently exposed. |
+| `np.flatiter` | `—` | ❌ unsupported | Not supported in ndarx. | NumPy flat iterator object is not currently exposed as a public API type. |
+| `np.iterable` | `—` | ❌ unsupported | Not supported in ndarx. | iterable(...) helper is not currently exposed. |
 
 ## Ufuncs
 
@@ -228,9 +229,9 @@
 | `np.log10` | `log10` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.log1p` | `log1p` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.expm1` | `expm1` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.exp2` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Base-2 exponent helper is not currently exposed. |
-| `np.logaddexp` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Stable log-sum-exp helper is not currently exposed. |
-| `np.logaddexp2` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Base-2 log-sum-exp helper is not currently exposed. |
+| `np.exp2` | `—` | ❌ unsupported | Not supported in ndarx. | Base-2 exponent helper is not currently exposed. |
+| `np.logaddexp` | `—` | ❌ unsupported | Not supported in ndarx. | Stable log-sum-exp helper is not currently exposed. |
+| `np.logaddexp2` | `—` | ❌ unsupported | Not supported in ndarx. | Base-2 log-sum-exp helper is not currently exposed. |
 | `np.equal` | `equal` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns bool dtype. |
 | `np.not_equal` | `notEqual` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Returns bool dtype. |
 | `np.less` | `less` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns bool dtype. |
@@ -256,13 +257,13 @@
 | `np.isinf` | `isinf` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.sign` | `sign` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.signbit` | `signbit` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.copysign` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | copysign(...) helper is not currently exposed. |
-| `np.frexp` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Mantissa/exponent decomposition helper is not currently exposed. |
-| `np.ldexp` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | ldexp(...) helper is not currently exposed. |
-| `np.nextafter` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | nextafter(...) helper is not currently exposed. |
-| `np.spacing` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | spacing(...) helper is not currently exposed. |
-| `np.gcd` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | gcd(...) helper is not currently exposed. |
-| `np.lcm` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | lcm(...) helper is not currently exposed. |
+| `np.copysign` | `—` | ❌ unsupported | Not supported in ndarx. | copysign(...) helper is not currently exposed. |
+| `np.frexp` | `—` | ❌ unsupported | Not supported in ndarx. | Mantissa/exponent decomposition helper is not currently exposed. |
+| `np.ldexp` | `—` | ❌ unsupported | Not supported in ndarx. | ldexp(...) helper is not currently exposed. |
+| `np.nextafter` | `—` | ❌ unsupported | Not supported in ndarx. | nextafter(...) helper is not currently exposed. |
+| `np.spacing` | `—` | ❌ unsupported | Not supported in ndarx. | spacing(...) helper is not currently exposed. |
+| `np.gcd` | `—` | ❌ unsupported | Not supported in ndarx. | gcd(...) helper is not currently exposed. |
+| `np.lcm` | `—` | ❌ unsupported | Not supported in ndarx. | lcm(...) helper is not currently exposed. |
 | `np.fmod` | `fmod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.mod` | `mod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.remainder` | `remainder` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -352,8 +353,8 @@
 | `np.array_split` | `splitEqual(a, n)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.vsplit` | `vsplit(a, n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.hsplit` | `hsplit(a, n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.dsplit` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Depth-wise split helper is not currently exposed. |
-| `np.unstack` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | unstack(...) helper is not currently exposed. |
+| `np.dsplit` | `—` | ❌ unsupported | Not supported in ndarx. | Depth-wise split helper is not currently exposed. |
+| `np.unstack` | `—` | ❌ unsupported | Not supported in ndarx. | unstack(...) helper is not currently exposed. |
 | `np.block` | `block(arrays)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Recursive nested list assembly. |
 
 ## Linear Algebra
@@ -540,7 +541,7 @@
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
-| `np.ma masked arrays` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Not applicable — use boolean masking via booleanMask (intentional deviation). |
+| `np.ma masked arrays` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Not applicable — use boolean masking via booleanMask (intentional deviation). |
 
 ## Error Handling
 
@@ -584,8 +585,8 @@
 | `np.convolve` | `convolve` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | 1-D with full/same/valid modes. |
 | `np.correlate` | `correlate` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | 1-D with full/same/valid modes. |
 | `np.interp` | `interp` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.i0` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Modified Bessel i0 helper is not currently exposed. |
-| `np.sinc` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | sinc(...) helper is not currently exposed. |
+| `np.i0` | `—` | ❌ unsupported | Not supported in ndarx. | Modified Bessel i0 helper is not currently exposed. |
+| `np.sinc` | `—` | ❌ unsupported | Not supported in ndarx. | sinc(...) helper is not currently exposed. |
 | `np.unwrap` | `unwrap` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.angle` | `angle` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.nan_to_num` | `nanToNum` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
@@ -622,6 +623,7 @@
 - **✅ Implemented** — Full NumPy-compatible behavior, tested against NumPy fixtures.
 - **⚠️ Partial** — Core functionality works but some edge cases or options differ.
 - **❌ Unsupported** — Not yet available in ndarx.
+- **🚫 Intentionally omitted** — Deliberately excluded due to JS runtime constraints or ndarx design decisions.
 
 ## Intentional Deviations from NumPy
 
