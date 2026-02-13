@@ -1,23 +1,49 @@
 {
-  "generated": "2026-02-13T11:47:20.653Z",
-  "totalTracked": 222,
-  "implemented": 216,
-  "partial": 0,
-  "unsupported": 6,
-  "totalTests": 1360,
+  "generated": "2026-02-13T13:01:38.021Z",
+  "totalTracked": 398,
+  "implemented": 312,
+  "partial": 23,
+  "unsupported": 63,
+  "totalTests": 1441,
   "entries": [
     {
-      "numpy": "np.pi / np.e / np.euler_gamma",
-      "ndarx": "pi / e / euler_gamma",
+      "numpy": "np.pi",
+      "ndarx": "pi",
       "category": "Constants",
       "status": "implemented",
+      "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
     {
-      "numpy": "np.inf / np.nan",
-      "ndarx": "inf / nan",
+      "numpy": "np.e",
+      "ndarx": "e",
       "category": "Constants",
       "status": "implemented",
+      "similarity": "",
+      "notes": "Exported as NumPy-style constants."
+    },
+    {
+      "numpy": "np.euler_gamma",
+      "ndarx": "euler_gamma",
+      "category": "Constants",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Exported as NumPy-style constants."
+    },
+    {
+      "numpy": "np.inf",
+      "ndarx": "inf",
+      "category": "Constants",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Exported as NumPy-style constants."
+    },
+    {
+      "numpy": "np.nan",
+      "ndarx": "nan",
+      "category": "Constants",
+      "status": "implemented",
+      "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
     {
@@ -25,6 +51,7 @@
       "ndarx": "array(data, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Nested & flat forms supported."
     },
     {
@@ -32,6 +59,7 @@
       "ndarx": "zeros(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -39,6 +67,7 @@
       "ndarx": "ones(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -46,6 +75,7 @@
       "ndarx": "full(shape, value, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -53,6 +83,7 @@
       "ndarx": "empty(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Zero-filled for safety (see Deviations)."
     },
     {
@@ -60,6 +91,7 @@
       "ndarx": "arange(start, stop?, step?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -67,6 +99,7 @@
       "ndarx": "linspace(start, stop, num?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -74,6 +107,7 @@
       "ndarx": "eye(n, m?, k?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -81,6 +115,7 @@
       "ndarx": "diag(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": "1-D→2-D and 2-D→1-D."
     },
     {
@@ -88,6 +123,7 @@
       "ndarx": "diagflat(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -95,6 +131,7 @@
       "ndarx": "tri(n, m?, k?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -102,6 +139,7 @@
       "ndarx": "tril(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -109,6 +147,7 @@
       "ndarx": "triu(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -116,6 +155,7 @@
       "ndarx": "zerosLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -123,6 +163,7 @@
       "ndarx": "onesLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -130,6 +171,7 @@
       "ndarx": "emptyLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -137,6 +179,7 @@
       "ndarx": "fullLike(a, value, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -144,6 +187,7 @@
       "ndarx": "tile(a, reps)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -151,6 +195,7 @@
       "ndarx": "repeat(a, repeats, axis?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -158,6 +203,7 @@
       "ndarx": "meshgrid(...xi)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -165,6 +211,7 @@
       "ndarx": "fromiter(iter, dtype?, count?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -172,6 +219,7 @@
       "ndarx": "frombuffer(buffer, { dtype?, count?, offset? })",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": "NumPy-style defaults and options; returns 1-D array."
     },
     {
@@ -179,6 +227,7 @@
       "ndarx": "fromstring(str, { sep? })",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Text parsing via fromstring."
     },
     {
@@ -186,6 +235,7 @@
       "ndarx": "fromstring(str, { sep? })",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -193,13 +243,143 @@
       "ndarx": "fromfunction(fn, shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.identity",
+      "ndarx": "eye(n)",
+      "category": "Creation",
+      "status": "implemented",
+      "similarity": "High: same behavior, different API name.",
+      "notes": "Equivalent semantics via eye(n)."
+    },
+    {
+      "numpy": "np.asarray",
+      "ndarx": "array(data, dtype?)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed.",
+      "notes": "Core coercion exists; no subclass-preservation distinction."
+    },
+    {
+      "numpy": "np.asanyarray",
+      "ndarx": "array(data, dtype?)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: basic conversion behavior matches, but NumPy subclass/like semantics are not exposed.",
+      "notes": "Core coercion exists; no subclass-preservation distinction."
+    },
+    {
+      "numpy": "np.ascontiguousarray",
+      "ndarx": "array(data, dtype?)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed.",
+      "notes": "Basic conversion exists; memory-order flags are not exposed."
+    },
+    {
+      "numpy": "np.asfortranarray",
+      "ndarx": "array(data, dtype?)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: conversion behavior overlaps, but NumPy memory-layout options are not exposed.",
+      "notes": "Basic conversion exists; Fortran-order behavior is not exposed."
+    },
+    {
+      "numpy": "np.require",
+      "ndarx": "array(data, dtype?)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: conversion behavior overlaps, but NumPy requirement flags are not exposed.",
+      "notes": "Requirement flags are not exposed."
+    },
+    {
+      "numpy": "np.atleast_1d",
+      "ndarx": "expandDims / reshape",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: same effect is achievable, but convenience API differs.",
+      "notes": "Composition available; dedicated helper not exported."
+    },
+    {
+      "numpy": "np.atleast_2d",
+      "ndarx": "expandDims / reshape",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: same effect is achievable, but convenience API differs.",
+      "notes": "Composition available; dedicated helper not exported."
+    },
+    {
+      "numpy": "np.atleast_3d",
+      "ndarx": "expandDims / reshape",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: same effect is achievable, but convenience API differs.",
+      "notes": "Composition available; dedicated helper not exported."
+    },
+    {
+      "numpy": "np.logspace",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Not currently exposed in ndarx API."
+    },
+    {
+      "numpy": "np.geomspace",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Not currently exposed in ndarx API."
+    },
+    {
+      "numpy": "np.indices",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Index-grid helper is not currently exposed."
+    },
+    {
+      "numpy": "np.ix_",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Open mesh helper is not currently exposed."
+    },
+    {
+      "numpy": "np.ogrid",
+      "ndarx": "meshgrid(...xi)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: related behavior exists, but API shape differs.",
+      "notes": "Related grid creation exists, but open-grid API is not exposed."
+    },
+    {
+      "numpy": "np.mgrid",
+      "ndarx": "meshgrid(...xi)",
+      "category": "Creation",
+      "status": "partial",
+      "similarity": "Partial: related behavior exists, but API shape differs.",
+      "notes": "Related grid creation exists, but mgrid API is not exposed."
+    },
+    {
+      "numpy": "np.vander",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Vandermonde matrix helper not currently exposed."
     },
     {
       "numpy": "np.reshape",
       "ndarx": "reshape(a, shape)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Also via a.reshape(shape)."
     },
     {
@@ -207,6 +387,7 @@
       "ndarx": "ravel(a)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns 1-D array."
     },
     {
@@ -214,6 +395,7 @@
       "ndarx": "squeeze(a, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -221,6 +403,7 @@
       "ndarx": "expandDims(a, axis)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -228,6 +411,7 @@
       "ndarx": "swapaxes(a, axis1, axis2)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -235,6 +419,7 @@
       "ndarx": "moveaxis(a, source, destination)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -242,6 +427,7 @@
       "ndarx": "broadcastTo(a, shape)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -249,13 +435,31 @@
       "ndarx": "broadcastArrays(...arrays)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.flip / np.fliplr / np.flipud",
-      "ndarx": "flip / fliplr / flipud",
+      "numpy": "np.flip",
+      "ndarx": "flip",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fliplr",
+      "ndarx": "fliplr",
+      "category": "Array Manipulation",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.flipud",
+      "ndarx": "flipud",
+      "category": "Array Manipulation",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -263,6 +467,7 @@
       "ndarx": "rot90(a, k?, axes?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -270,41 +475,135 @@
       "ndarx": "roll(a, shift, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.transpose(a, axes?)",
+      "ndarx": "transpose(a) / swapaxes / moveaxis",
+      "category": "Array Manipulation",
+      "status": "partial",
+      "similarity": "Partial: core transpose exists, but direct axes signature differs.",
+      "notes": "transpose(a) supports default reversal; explicit axes via composition."
+    },
+    {
+      "numpy": "np.rollaxis",
+      "ndarx": "moveaxis / swapaxes",
+      "category": "Array Manipulation",
+      "status": "partial",
+      "similarity": "Partial: behavior can be reproduced, but name/signature differs.",
+      "notes": "Equivalent transformation is available through adjacent APIs."
+    },
+    {
+      "numpy": "np.permute_dims",
+      "ndarx": "moveaxis / swapaxes / transpose",
+      "category": "Array Manipulation",
+      "status": "partial",
+      "similarity": "Partial: behavior can be reproduced, but names/entrypoints differ.",
+      "notes": "Equivalent transformations are available through adjacent APIs."
+    },
+    {
+      "numpy": "np.matrix_transpose",
+      "ndarx": "transpose / a.T",
+      "category": "Array Manipulation",
+      "status": "partial",
+      "similarity": "Partial: behavior can be reproduced, but dedicated entrypoint differs.",
+      "notes": "Equivalent matrix transpose behavior is available through adjacent APIs."
+    },
+    {
+      "numpy": "np.copyto",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Broadcasted copy helper is not currently exposed."
     },
     {
       "numpy": "np.dtype (14 core types)",
       "ndarx": "dtypes.*",
       "category": "Data Types",
       "status": "implemented",
+      "similarity": "",
       "notes": "bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128."
     },
     {
-      "numpy": "np.intp / np.uintp",
-      "ndarx": "intp / uintp",
+      "numpy": "np.intp",
+      "ndarx": "intp",
       "category": "Data Types",
       "status": "implemented",
-      "notes": "Mapped to int32/uint32 for JS runtime."
+      "similarity": "",
+      "notes": "Mapped to int32 for JS runtime."
     },
     {
-      "numpy": "np.longdouble / np.clongdouble",
+      "numpy": "np.uintp",
+      "ndarx": "uintp",
+      "category": "Data Types",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Mapped to uint32 for JS runtime."
+    },
+    {
+      "numpy": "np.longdouble",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
-      "numpy": "np.bytes_ / np.str_ / np.void_ / np.object_",
+      "numpy": "np.clongdouble",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": "Non-numeric dtypes not applicable to JS runtime (intentional deviation)."
+      "similarity": "",
+      "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
-      "numpy": "np.datetime64 / np.timedelta64",
+      "numpy": "np.bytes_",
+      "ndarx": "—",
+      "category": "Data Types",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
+    },
+    {
+      "numpy": "np.str_",
+      "ndarx": "—",
+      "category": "Data Types",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
+    },
+    {
+      "numpy": "np.void_",
+      "ndarx": "—",
+      "category": "Data Types",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
+    },
+    {
+      "numpy": "np.object_",
+      "ndarx": "—",
+      "category": "Data Types",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
+    },
+    {
+      "numpy": "np.datetime64",
       "ndarx": "datetime_as_string / busday_*",
       "category": "Data Types",
       "status": "implemented",
+      "similarity": "",
+      "notes": "JS Date-based helpers; no native dtype (intentional deviation)."
+    },
+    {
+      "numpy": "np.timedelta64",
+      "ndarx": "datetime_as_string / busday_*",
+      "category": "Data Types",
+      "status": "implemented",
+      "similarity": "",
       "notes": "JS Date-based helpers; no native dtype (intentional deviation)."
     },
     {
@@ -312,6 +611,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
@@ -319,6 +619,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
@@ -326,27 +627,55 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
-      "numpy": "np.can_cast / np.promote_types / np.result_type",
-      "ndarx": "can_cast / promote_types / result_type",
+      "numpy": "np.can_cast",
+      "ndarx": "can_cast",
       "category": "Data Types",
       "status": "implemented",
-      "notes": "Full NumPy-style type promotion rules."
+      "similarity": "",
+      "notes": "NumPy-style cast checks."
     },
     {
-      "numpy": "np.finfo / np.iinfo",
-      "ndarx": "finfo / iinfo",
+      "numpy": "np.promote_types",
+      "ndarx": "promote_types",
       "category": "Data Types",
       "status": "implemented",
-      "notes": "Machine limits for float16/32/64 and all integer types."
+      "similarity": "",
+      "notes": "NumPy-style type promotion rules."
+    },
+    {
+      "numpy": "np.result_type",
+      "ndarx": "result_type",
+      "category": "Data Types",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "NumPy-style result type inference."
+    },
+    {
+      "numpy": "np.finfo",
+      "ndarx": "finfo",
+      "category": "Data Types",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Machine limits for float16/32/64."
+    },
+    {
+      "numpy": "np.iinfo",
+      "ndarx": "iinfo",
+      "category": "Data Types",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Machine limits for all integer types."
     },
     {
       "numpy": "NEP 50 type promotion",
       "ndarx": "Automatic",
       "category": "Data Types",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full NEP 50 including JS weak scalar rule."
     },
     {
@@ -354,6 +683,7 @@
       "ndarx": "a.astype(dtype)",
       "category": "Data Types",
       "status": "implemented",
+      "similarity": "",
       "notes": "Saturating casts (see Deviations)."
     },
     {
@@ -361,6 +691,7 @@
       "ndarx": "a.shape",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -368,6 +699,7 @@
       "ndarx": "a.strides",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": "Element-based (not byte-based) in JS API."
     },
     {
@@ -375,6 +707,7 @@
       "ndarx": "a.ndim",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -382,6 +715,7 @@
       "ndarx": "a.size",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -389,6 +723,7 @@
       "ndarx": "a.dtype",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -396,6 +731,7 @@
       "ndarx": "a.nbytes",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -403,20 +739,31 @@
       "ndarx": "a.itemSize",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "ndarray.real / ndarray.imag",
-      "ndarx": "angle(z) / real_if_close(z)",
+      "numpy": "ndarray.real",
+      "ndarx": "real_if_close(z)",
       "category": "Properties",
       "status": "implemented",
-      "notes": "Via ComplexArray helpers."
+      "similarity": "",
+      "notes": "Via ComplexArray helper."
+    },
+    {
+      "numpy": "ndarray.imag",
+      "ndarx": "angle(z)",
+      "category": "Properties",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Via ComplexArray helper."
     },
     {
       "numpy": "ndarray.base",
       "ndarx": "a.isView",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": "isView boolean; no base reference (intentional deviation)."
     },
     {
@@ -424,6 +771,7 @@
       "ndarx": "a.T",
       "category": "Properties",
       "status": "implemented",
+      "similarity": "",
       "notes": "Always a view."
     },
     {
@@ -431,6 +779,7 @@
       "ndarx": "a.reshape(shape)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "View when C-contiguous, copy otherwise."
     },
     {
@@ -438,6 +787,7 @@
       "ndarx": "a.T / transpose(a)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -445,6 +795,7 @@
       "ndarx": "a.flatten()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Always C-order copy."
     },
     {
@@ -452,6 +803,7 @@
       "ndarx": "ravel(a)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Free function form."
     },
     {
@@ -459,6 +811,7 @@
       "ndarx": "squeeze(a, axis?)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Free function form."
     },
     {
@@ -466,6 +819,7 @@
       "ndarx": "swapaxes(a, ax1, ax2)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Free function form."
     },
     {
@@ -473,6 +827,7 @@
       "ndarx": "a.copy()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -480,6 +835,7 @@
       "ndarx": "a.item(indices)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -487,6 +843,7 @@
       "ndarx": "a.tolist()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -494,6 +851,7 @@
       "ndarx": "a.indexAxis(axis, i)",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -501,6 +859,7 @@
       "ndarx": "a.sliceAxis(axis, start, stop, step)",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -508,6 +867,7 @@
       "ndarx": "a.getItem(\"i, j:k, ...\")",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": "String-based and structured spec indexing."
     },
     {
@@ -515,6 +875,7 @@
       "ndarx": "newaxis",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -522,6 +883,7 @@
       "ndarx": "ellipsis",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -529,6 +891,7 @@
       "ndarx": "a.booleanMask(mask)",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns 1-D copy."
     },
     {
@@ -536,6 +899,7 @@
       "ndarx": "a.take(indices, axis)",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns copy."
     },
     {
@@ -543,6 +907,7 @@
       "ndarx": "a.setItemScalar / setSliceScalar / setSliceArray",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -550,20 +915,151 @@
       "ndarx": "a.setBooleanMaskScalar(mask, v)",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.take_along_axis / np.put_along_axis",
-      "ndarx": "takeAlongAxis / putAlongAxis",
+      "numpy": "np.take_along_axis",
+      "ndarx": "takeAlongAxis",
       "category": "Indexing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.put_along_axis",
+      "ndarx": "putAlongAxis",
+      "category": "Indexing",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.take",
+      "ndarx": "a.take(indices, axis)",
+      "category": "Indexing",
+      "status": "partial",
+      "similarity": "Partial: equivalent functionality exists, but API form/options differ from NumPy.",
+      "notes": "Core indexed gather exists via method form."
+    },
+    {
+      "numpy": "np.nonzero",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Direct index-return helper is not currently exposed."
+    },
+    {
+      "numpy": "np.argwhere",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Direct index-return helper is not currently exposed."
+    },
+    {
+      "numpy": "np.flatnonzero",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Direct index-return helper is not currently exposed."
+    },
+    {
+      "numpy": "np.extract",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Selection helper is not currently exposed."
+    },
+    {
+      "numpy": "np.choose",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Selection helper is not currently exposed."
+    },
+    {
+      "numpy": "np.compress",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Selection helper is not currently exposed."
+    },
+    {
+      "numpy": "np.ravel_multi_index",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Coordinate conversion helper is not currently exposed."
+    },
+    {
+      "numpy": "np.unravel_index",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Coordinate conversion helper is not currently exposed."
+    },
+    {
+      "numpy": "np.diag_indices",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Diagonal index tuple helper is not currently exposed."
+    },
+    {
+      "numpy": "np.diag_indices_from",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Diagonal index tuple helper is not currently exposed."
+    },
+    {
+      "numpy": "np.tril_indices",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Lower-triangle index tuple helper is not currently exposed."
+    },
+    {
+      "numpy": "np.tril_indices_from",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Lower-triangle index tuple helper is not currently exposed."
+    },
+    {
+      "numpy": "np.triu_indices",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Upper-triangle index tuple helper is not currently exposed."
+    },
+    {
+      "numpy": "np.triu_indices_from",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Upper-triangle index tuple helper is not currently exposed."
     },
     {
       "numpy": "np.add",
       "ndarx": "add(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": "Broadcasting + out= support."
     },
     {
@@ -571,6 +1067,7 @@
       "ndarx": "subtract(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -578,6 +1075,7 @@
       "ndarx": "multiply(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -585,6 +1083,7 @@
       "ndarx": "divide(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": "True division (always float result for int inputs)."
     },
     {
@@ -592,6 +1091,7 @@
       "ndarx": "power(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -599,20 +1099,31 @@
       "ndarx": "negative(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.abs / np.absolute",
+      "numpy": "np.abs",
       "ndarx": "abs(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.absolute",
+      "ndarx": "abs(a)",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Alias mapped to abs."
     },
     {
       "numpy": "np.sqrt",
       "ndarx": "sqrt(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -620,6 +1131,7 @@
       "ndarx": "square(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -627,6 +1139,7 @@
       "ndarx": "exp(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -634,27 +1147,95 @@
       "ndarx": "log(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.log2 / np.log10 / np.log1p / np.expm1",
-      "ndarx": "log2 / log10 / log1p / expm1",
+      "numpy": "np.log2",
+      "ndarx": "log2",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.equal / != / < / <= / > / >=",
-      "ndarx": "equal / notEqual / less / lessEqual / greater / greaterEqual",
+      "numpy": "np.log10",
+      "ndarx": "log10",
       "category": "Ufuncs",
       "status": "implemented",
-      "notes": "All return bool dtype."
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.log1p",
+      "ndarx": "log1p",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.expm1",
+      "ndarx": "expm1",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.equal",
+      "ndarx": "equal",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
+    },
+    {
+      "numpy": "np.not_equal",
+      "ndarx": "notEqual",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
+    },
+    {
+      "numpy": "np.less",
+      "ndarx": "less",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
+    },
+    {
+      "numpy": "np.less_equal",
+      "ndarx": "lessEqual",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
+    },
+    {
+      "numpy": "np.greater",
+      "ndarx": "greater",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
+    },
+    {
+      "numpy": "np.greater_equal",
+      "ndarx": "greaterEqual",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns bool dtype."
     },
     {
       "numpy": "np.where",
       "ndarx": "where_(cond, x, y)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": "Trailing underscore (JS reserved word)."
     },
     {
@@ -662,6 +1243,7 @@
       "ndarx": "a.clip(min, max) / clipArray(a, min, max)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -669,6 +1251,7 @@
       "ndarx": "addInto / subtractInto / multiplyInto / divideInto",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": "Also via add(a, b, { out })."
     },
     {
@@ -676,69 +1259,207 @@
       "ndarx": "a.addInPlace(b) etc.",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.sin / np.cos / np.tan",
-      "ndarx": "sin / cos / tan",
+      "numpy": "np.sin",
+      "ndarx": "sin",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.arcsin / np.arccos / np.arctan / np.arctan2",
-      "ndarx": "arcsin / arccos / arctan / arctan2",
+      "numpy": "np.cos",
+      "ndarx": "cos",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.sinh / np.cosh / np.tanh",
-      "ndarx": "sinh / cosh / tanh",
+      "numpy": "np.tan",
+      "ndarx": "tan",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.isfinite / np.isnan / np.isinf",
-      "ndarx": "isfinite / isnan / isinf",
+      "numpy": "np.arcsin",
+      "ndarx": "arcsin",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.sign / np.signbit",
-      "ndarx": "sign / signbit",
+      "numpy": "np.arccos",
+      "ndarx": "arccos",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.fmod / np.mod / np.remainder",
-      "ndarx": "fmod / mod / remainder",
+      "numpy": "np.arctan",
+      "ndarx": "arctan",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.floor / np.ceil / np.round",
-      "ndarx": "floor / ceil / round",
+      "numpy": "np.arctan2",
+      "ndarx": "arctan2",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.maximum / np.minimum",
-      "ndarx": "maximum / minimum",
+      "numpy": "np.sinh",
+      "ndarx": "sinh",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.fmax / np.fmin",
-      "ndarx": "fmax / fmin",
+      "numpy": "np.cosh",
+      "ndarx": "cosh",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.tanh",
+      "ndarx": "tanh",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.isfinite",
+      "ndarx": "isfinite",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.isnan",
+      "ndarx": "isnan",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.isinf",
+      "ndarx": "isinf",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.sign",
+      "ndarx": "sign",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.signbit",
+      "ndarx": "signbit",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fmod",
+      "ndarx": "fmod",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.mod",
+      "ndarx": "mod",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.remainder",
+      "ndarx": "remainder",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.floor",
+      "ndarx": "floor",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.ceil",
+      "ndarx": "ceil",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.round",
+      "ndarx": "round",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.maximum",
+      "ndarx": "maximum",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.minimum",
+      "ndarx": "minimum",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fmax",
+      "ndarx": "fmax",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fmin",
+      "ndarx": "fmin",
+      "category": "Ufuncs",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -746,6 +1467,7 @@
       "ndarx": "heaviside(x1, x2)",
       "category": "Ufuncs",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -753,6 +1475,7 @@
       "ndarx": "sum(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Multi-axis supported."
     },
     {
@@ -760,13 +1483,23 @@
       "ndarx": "mean(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.min / np.max",
-      "ndarx": "min(a) / max(a)",
+      "numpy": "np.min",
+      "ndarx": "min(a)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.max",
+      "ndarx": "max(a)",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -774,34 +1507,87 @@
       "ndarx": "prod(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.argmin / np.argmax",
-      "ndarx": "argmin(a) / argmax(a)",
+      "numpy": "np.argmin",
+      "ndarx": "argmin(a)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.nansum / nanmean / nanmin / nanmax",
-      "ndarx": "nansum / nanmean / nanmin / nanmax",
+      "numpy": "np.argmax",
+      "ndarx": "argmax(a)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.var / np.std",
-      "ndarx": "variance(a, { ddof?, axis? }) / std(a)",
+      "numpy": "np.nansum",
+      "ndarx": "nansum",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.cumsum / np.cumprod",
-      "ndarx": "cumsum(a) / cumprod(a)",
+      "numpy": "np.nanmean",
+      "ndarx": "nanmean",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.nanmin",
+      "ndarx": "nanmin",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.nanmax",
+      "ndarx": "nanmax",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.var",
+      "ndarx": "variance(a, { ddof?, axis? })",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.std",
+      "ndarx": "std(a)",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.cumsum",
+      "ndarx": "cumsum(a)",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.cumprod",
+      "ndarx": "cumprod(a)",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -809,6 +1595,7 @@
       "ndarx": "countNonzero / countNonzeroWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full + axis/keepdims via countNonzeroWithAxis."
     },
     {
@@ -816,27 +1603,47 @@
       "ndarx": "ptp / ptpWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full + axis/keepdims via ptpWithAxis."
     },
     {
-      "numpy": "np.nanargmin / np.nanargmax",
-      "ndarx": "nanargmin / nanargminWithAxis / nanargmaxWithAxis",
+      "numpy": "np.nanargmin",
+      "ndarx": "nanargmin / nanargminWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full + axis/keepdims support."
+    },
+    {
+      "numpy": "np.nanargmax",
+      "ndarx": "nanargmaxWithAxis",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Axis/keepdims support."
     },
     {
       "numpy": "np.median",
       "ndarx": "median(a)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full reduction only (no axis)."
     },
     {
-      "numpy": "np.percentile / np.quantile",
-      "ndarx": "percentile(a, q) / quantile(a, q)",
+      "numpy": "np.percentile",
+      "ndarx": "percentile(a, q)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
+      "notes": "Supports axis parameter."
+    },
+    {
+      "numpy": "np.quantile",
+      "ndarx": "quantile(a, q)",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
       "notes": "Supports axis parameter."
     },
     {
@@ -844,20 +1651,39 @@
       "ndarx": "average / averageWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": "Weighted average with axis support."
     },
     {
-      "numpy": "np.bincount / np.digitize",
-      "ndarx": "bincount / digitize",
+      "numpy": "np.bincount",
+      "ndarx": "bincount",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.histogram2d / np.histogramdd",
-      "ndarx": "histogram2d / histogramdd",
+      "numpy": "np.digitize",
+      "ndarx": "digitize",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.histogram2d",
+      "ndarx": "histogram2d",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.histogramdd",
+      "ndarx": "histogramdd",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -865,27 +1691,119 @@
       "ndarx": "histogram(a, bins?, range?)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.cov / np.corrcoef",
-      "ndarx": "cov(m) / corrcoef(x)",
+      "numpy": "np.cov",
+      "ndarx": "cov(m)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.any / np.all",
-      "ndarx": "any / anyWithAxis / all / allWithAxis",
+      "numpy": "np.corrcoef",
+      "ndarx": "corrcoef(x)",
       "category": "Reductions",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.any",
+      "ndarx": "any / anyWithAxis",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
       "notes": "Full + axis/keepdims support."
+    },
+    {
+      "numpy": "np.all",
+      "ndarx": "all / allWithAxis",
+      "category": "Reductions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Full + axis/keepdims support."
+    },
+    {
+      "numpy": "np.nanmedian",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware variant is not currently exposed."
+    },
+    {
+      "numpy": "np.nanstd",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware variant is not currently exposed."
+    },
+    {
+      "numpy": "np.nanvar",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware variant is not currently exposed."
+    },
+    {
+      "numpy": "np.nanpercentile",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware percentile routine is not currently exposed."
+    },
+    {
+      "numpy": "np.nanquantile",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware quantile routine is not currently exposed."
+    },
+    {
+      "numpy": "np.nanprod",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware product routine is not currently exposed."
+    },
+    {
+      "numpy": "np.nancumsum",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware cumulative sum routine is not currently exposed."
+    },
+    {
+      "numpy": "np.nancumprod",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NaN-aware cumulative product routine is not currently exposed."
+    },
+    {
+      "numpy": "np.histogram_bin_edges",
+      "ndarx": "—",
+      "category": "Reductions",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Standalone bin edge strategy helper is not currently exposed."
     },
     {
       "numpy": "np.sort",
       "ndarx": "sort(a, { axis? })",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -893,6 +1811,7 @@
       "ndarx": "argsort(a, { axis? })",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -900,6 +1819,7 @@
       "ndarx": "searchsorted(a, v, side?)",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -907,13 +1827,23 @@
       "ndarx": "unique(a) / uniqueWithIndices(a)",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.partition / np.argpartition",
-      "ndarx": "partition(a, kth) / argpartition(a, kth)",
+      "numpy": "np.partition",
+      "ndarx": "partition(a, kth)",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
+      "notes": "Flattened 1-D partition."
+    },
+    {
+      "numpy": "np.argpartition",
+      "ndarx": "argpartition(a, kth)",
+      "category": "Sorting",
+      "status": "implemented",
+      "similarity": "",
       "notes": "Flattened 1-D partition."
     },
     {
@@ -921,6 +1851,7 @@
       "ndarx": "lexsort(keys)",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -928,13 +1859,31 @@
       "ndarx": "sortComplex(a)",
       "category": "Sorting",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.unique(..., return_index/return_inverse/return_counts, axis)",
+      "ndarx": "unique / uniqueWithIndices",
+      "category": "Sorting",
+      "status": "partial",
+      "similarity": "Partial: substantial overlap, but option surface is narrower than NumPy.",
+      "notes": "Index/inverse/count forms exist; axis and full NumPy keyword set differ."
+    },
+    {
+      "numpy": "np.searchsorted(..., sorter=...)",
+      "ndarx": "searchsorted(a, v, side?)",
+      "category": "Sorting",
+      "status": "partial",
+      "similarity": "Partial: core insertion-point behavior matches, but advanced parameter support differs.",
+      "notes": "sorter argument not currently exposed."
     },
     {
       "numpy": "np.concatenate",
       "ndarx": "concatenate(arrays, { axis? })",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -942,13 +1891,23 @@
       "ndarx": "stack(arrays, { axis? })",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.vstack / np.hstack",
-      "ndarx": "vstack(arrays) / hstack(arrays)",
+      "numpy": "np.vstack",
+      "ndarx": "vstack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.hstack",
+      "ndarx": "hstack(arrays)",
+      "category": "Concatenation",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -956,27 +1915,55 @@
       "ndarx": "dstack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.column_stack / np.row_stack",
-      "ndarx": "columnStack(arrays) / rowStack(arrays)",
+      "numpy": "np.column_stack",
+      "ndarx": "columnStack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.split / np.array_split",
-      "ndarx": "split(a, indices) / splitEqual(a, n)",
+      "numpy": "np.row_stack",
+      "ndarx": "rowStack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.vsplit / np.hsplit",
-      "ndarx": "vsplit(a, n) / hsplit(a, n)",
+      "numpy": "np.split",
+      "ndarx": "split(a, indices)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.array_split",
+      "ndarx": "splitEqual(a, n)",
+      "category": "Concatenation",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.vsplit",
+      "ndarx": "vsplit(a, n)",
+      "category": "Concatenation",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.hsplit",
+      "ndarx": "hsplit(a, n)",
+      "category": "Concatenation",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -984,6 +1971,7 @@
       "ndarx": "block(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "similarity": "",
       "notes": "Recursive nested list assembly."
     },
     {
@@ -991,13 +1979,23 @@
       "ndarx": "dot(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Full N-D dispatch."
     },
     {
-      "numpy": "np.matmul / @",
+      "numpy": "np.matmul",
       "ndarx": "matmul(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
+      "notes": "Batched broadcast supported."
+    },
+    {
+      "numpy": "@ operator",
+      "ndarx": "matmul(a, b)",
+      "category": "Linear Algebra",
+      "status": "implemented",
+      "similarity": "",
       "notes": "Batched broadcast supported."
     },
     {
@@ -1005,6 +2003,7 @@
       "ndarx": "linalg.solve(A, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1012,6 +2011,7 @@
       "ndarx": "linalg.inv(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1019,6 +2019,7 @@
       "ndarx": "linalg.det(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1026,6 +2027,7 @@
       "ndarx": "linalg.norm(a, ord?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "1-D: L2/L1/Inf. 2-D: Fro/1/Inf."
     },
     {
@@ -1033,6 +2035,7 @@
       "ndarx": "linalg.svd(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns [U, S, Vh]."
     },
     {
@@ -1040,6 +2043,7 @@
       "ndarx": "linalg.qr(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1047,6 +2051,7 @@
       "ndarx": "linalg.cholesky(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1054,6 +2059,7 @@
       "ndarx": "linalg.lstsq(A, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1061,6 +2067,7 @@
       "ndarx": "linalg.pinv(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1068,6 +2075,7 @@
       "ndarx": "linalg.matrix_rank(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1075,6 +2083,7 @@
       "ndarx": "linalg.eig(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "General real square matrices. Returns split real/imag."
     },
     {
@@ -1082,6 +2091,7 @@
       "ndarx": "linalg.eigh(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Delegates to eig for real symmetric matrices."
     },
     {
@@ -1089,6 +2099,7 @@
       "ndarx": "linalg.eigvals(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns { real, imag }."
     },
     {
@@ -1096,6 +2107,7 @@
       "ndarx": "linalg.eigvalsh(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1103,6 +2115,7 @@
       "ndarx": "linalg.multiDot(arrays)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Sequential chain (no optimization)."
     },
     {
@@ -1110,6 +2123,7 @@
       "ndarx": "linalg.cond(A, p?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": "Default p=2 via SVD."
     },
     {
@@ -1117,6 +2131,7 @@
       "ndarx": "linalg.trace(A, offset?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1124,62 +2139,127 @@
       "ndarx": "linalg.diagonal(a, offset?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
-    },
-    {
-      "numpy": "np.linalg.outer",
-      "ndarx": "linalg.outer(a, b)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": ""
-    },
-    {
-      "numpy": "np.linalg.cross",
-      "ndarx": "linalg.cross(a, b)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": "2-D and 3-D vectors."
-    },
-    {
-      "numpy": "np.linalg.tensordot",
-      "ndarx": "linalg.tensordot(a, b, axes?)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": "Delegates to einsum."
-    },
-    {
-      "numpy": "np.trace",
-      "ndarx": "linalg.trace(A, offset?)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": ""
-    },
-    {
-      "numpy": "np.kron",
-      "ndarx": "linalg.kron(a, b)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": "2-D Kronecker product."
-    },
-    {
-      "numpy": "scipy.linalg.lu",
-      "ndarx": "linalg.lu(A)",
-      "category": "Linear Algebra",
-      "status": "implemented",
-      "notes": "Returns { p, l, u }."
     },
     {
       "numpy": "np.einsum",
       "ndarx": "einsum(equation, ...operands)",
       "category": "Linear Algebra",
       "status": "implemented",
-      "notes": "Ellipsis supported."
+      "similarity": "",
+      "notes": "Einstein summation with ellipsis support."
+    },
+    {
+      "numpy": "np.vdot",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Dedicated dot-variant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.inner",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Dedicated dot-variant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.vecdot",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Dedicated dot-variant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.matvec",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Dedicated dot-variant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.vecmat",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Dedicated dot-variant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.einsum_path",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Explicit contraction-path planner is not currently exposed."
+    },
+    {
+      "numpy": "np.linalg.slogdet",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Sign/log-determinant helper is not currently exposed."
+    },
+    {
+      "numpy": "np.linalg.matrix_power",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Integer matrix power helper is not currently exposed."
+    },
+    {
+      "numpy": "np.linalg.tensorinv",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Tensor inverse helper is not currently exposed."
+    },
+    {
+      "numpy": "np.linalg.tensorsolve",
+      "ndarx": "—",
+      "category": "Linear Algebra",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Tensor solve helper is not currently exposed."
+    },
+    {
+      "numpy": "np.linalg.matrix_norm",
+      "ndarx": "linalg.norm",
+      "category": "Linear Algebra",
+      "status": "partial",
+      "similarity": "Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing.",
+      "notes": "Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ."
+    },
+    {
+      "numpy": "np.linalg.vector_norm",
+      "ndarx": "linalg.norm",
+      "category": "Linear Algebra",
+      "status": "partial",
+      "similarity": "Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing.",
+      "notes": "Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ."
+    },
+    {
+      "numpy": "np.linalg.svdvals",
+      "ndarx": "linalg.svd",
+      "category": "Linear Algebra",
+      "status": "partial",
+      "similarity": "Partial: underlying capability overlaps, but NumPy-specific entrypoint is missing.",
+      "notes": "Singular values are derivable via linalg.svd, but dedicated helper is missing."
     },
     {
       "numpy": "np.random.seed",
       "ndarx": "random.seed(s)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": "Deterministic xorshift PRNG."
     },
     {
@@ -1187,6 +2267,7 @@
       "ndarx": "random.rand(...shape)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": ""
     },
     {
@@ -1194,6 +2275,7 @@
       "ndarx": "random.randn(...shape)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": "Box-Muller transform."
     },
     {
@@ -1201,6 +2283,7 @@
       "ndarx": "random.randint(low, high?, shape?)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1208,6 +2291,7 @@
       "ndarx": "random.choice(a, size?, replace?, p?)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": "Weighted without replacement supported."
     },
     {
@@ -1215,6 +2299,7 @@
       "ndarx": "random.shuffle(a)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": "N-D shuffle along axis 0."
     },
     {
@@ -1222,34 +2307,143 @@
       "ndarx": "random.permutation(x)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.random.Generator / default_rng",
-      "ndarx": "Generator / default_rng(seed?)",
+      "numpy": "np.random.Generator",
+      "ndarx": "Generator",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": "Generator with random/standard_normal/integers/normal/uniform."
+    },
+    {
+      "numpy": "np.random.default_rng",
+      "ndarx": "default_rng(seed?)",
+      "category": "Random",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Generator constructor helper."
     },
     {
       "numpy": "np.random.normal",
       "ndarx": "random.normal(loc?, scale?, shape?)",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.random.uniform / binomial / poisson / beta / gamma",
-      "ndarx": "random.uniform / binomial / poisson / beta / gamma",
+      "numpy": "np.random.uniform",
+      "ndarx": "random.uniform",
       "category": "Random",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.random.binomial",
+      "ndarx": "random.binomial",
+      "category": "Random",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.random.poisson",
+      "ndarx": "random.poisson",
+      "category": "Random",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.random.beta",
+      "ndarx": "random.beta",
+      "category": "Random",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.random.gamma",
+      "ndarx": "random.gamma",
+      "category": "Random",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "Generator.choice(axis=..., shuffle=...)",
+      "ndarx": "random.choice(a, size?, replace?, p?)",
+      "category": "Random",
+      "status": "partial",
+      "similarity": "",
+      "notes": "axis/shuffle kwargs are not currently exposed."
+    },
+    {
+      "numpy": "Generator.integers(dtype=..., endpoint=...)",
+      "ndarx": "Generator.integers(low, high?, size?)",
+      "category": "Random",
+      "status": "partial",
+      "similarity": "",
+      "notes": "Core integer sampling exists; dtype/endpoint options differ."
+    },
+    {
+      "numpy": "Generator.bytes",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Generator API is not currently exposed."
+    },
+    {
+      "numpy": "Generator.spawn",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Generator API is not currently exposed."
+    },
+    {
+      "numpy": "Generator.permuted",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Generator API is not currently exposed."
+    },
+    {
+      "numpy": "np.random.multivariate_normal",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Distribution helper is not currently exposed."
+    },
+    {
+      "numpy": "np.random.exponential",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Distribution helper is not currently exposed."
+    },
+    {
+      "numpy": "np.random.standard_t",
+      "ndarx": "—",
+      "category": "Random",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Distribution helper is not currently exposed."
     },
     {
       "numpy": "np.fft.fft",
       "ndarx": "fft(a)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns { real, imag }."
     },
     {
@@ -1257,6 +2451,7 @@
       "ndarx": "ifft(a)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1264,6 +2459,7 @@
       "ndarx": "fft2(a)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1271,6 +2467,7 @@
       "ndarx": "rfft(a)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1278,6 +2475,7 @@
       "ndarx": "irfft(a, n?)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1285,6 +2483,7 @@
       "ndarx": "ifft2(a)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1292,27 +2491,87 @@
       "ndarx": "fftn(a, axes?)",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.fft.ifftn / rfftn / irfftn",
-      "ndarx": "ifftn / rfftn / irfftn",
+      "numpy": "np.fft.ifftn",
+      "ndarx": "ifftn",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.fft.fftfreq / rfftfreq",
-      "ndarx": "fftfreq / rfftfreq",
+      "numpy": "np.fft.rfftn",
+      "ndarx": "rfftn",
       "category": "FFT",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.fft.irfftn",
+      "ndarx": "irfftn",
+      "category": "FFT",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fft.fftfreq",
+      "ndarx": "fftfreq",
+      "category": "FFT",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fft.rfftfreq",
+      "ndarx": "rfftfreq",
+      "category": "FFT",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fft.fftshift",
+      "ndarx": "—",
+      "category": "FFT",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Frequency-bin shift helper is not currently exposed."
+    },
+    {
+      "numpy": "np.fft.ifftshift",
+      "ndarx": "—",
+      "category": "FFT",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Frequency-bin shift helper is not currently exposed."
+    },
+    {
+      "numpy": "np.fft.hfft",
+      "ndarx": "—",
+      "category": "FFT",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Hermitian FFT helper is not currently exposed."
+    },
+    {
+      "numpy": "np.fft.ihfft",
+      "ndarx": "—",
+      "category": "FFT",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Hermitian FFT helper is not currently exposed."
     },
     {
       "numpy": "np.save",
       "ndarx": "save(path, a)",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
       "notes": "ndarx JSON format (not .npy binary)."
     },
     {
@@ -1320,20 +2579,47 @@
       "ndarx": "load(path)",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.savez / np.savez_compressed",
-      "ndarx": "savez / loadz",
+      "numpy": "np.savez",
+      "ndarx": "savez",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
       "notes": "JSON-based multi-array archives."
     },
     {
-      "numpy": "np.loadtxt / np.savetxt",
-      "ndarx": "loadtxt / savetxt",
+      "numpy": "np.savez_compressed",
+      "ndarx": "savez",
+      "category": "I/O",
+      "status": "partial",
+      "similarity": "Partial: conceptually similar, but file format and interoperability differ.",
+      "notes": "Archive save exists, but not NumPy-compatible compressed .npz binary format."
+    },
+    {
+      "numpy": "np.loadz (.npz equivalent)",
+      "ndarx": "loadz",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
+      "notes": "ndarx JSON archive reader."
+    },
+    {
+      "numpy": "np.loadtxt",
+      "ndarx": "loadtxt",
+      "category": "I/O",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.savetxt",
+      "ndarx": "savetxt",
+      "category": "I/O",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1341,6 +2627,7 @@
       "ndarx": "genfromtxt(path, opts?)",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
       "notes": "Missing value handling supported."
     },
     {
@@ -1348,13 +2635,39 @@
       "ndarx": "memmap (stub)",
       "category": "I/O",
       "status": "implemented",
+      "similarity": "",
       "notes": "Stub that throws — not applicable to JS runtime (intentional deviation)."
+    },
+    {
+      "numpy": "np.lib.npyio.NpzFile",
+      "ndarx": "—",
+      "category": "I/O",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NumPy .npz lazy-loader object is not exposed."
+    },
+    {
+      "numpy": "np.fromregex",
+      "ndarx": "—",
+      "category": "I/O",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Regex-based text parser is not currently exposed."
+    },
+    {
+      "numpy": "ndarray.tofile",
+      "ndarx": "—",
+      "category": "I/O",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Direct ndarray file writer is not currently exposed."
     },
     {
       "numpy": "ndarray.flags",
       "ndarx": "a.isCContiguous / a.isFContiguous / a.isView",
       "category": "Memory",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1362,6 +2675,7 @@
       "ndarx": "a.sharesMemory(b)",
       "category": "Memory",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1369,6 +2683,7 @@
       "ndarx": "toTypedArray / fromTypedArray / toBuffer / fromBuffer",
       "category": "Memory",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1376,48 +2691,151 @@
       "ndarx": "fromStream / toStream",
       "category": "Memory",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.logical_and / or / xor / not",
-      "ndarx": "logicalAnd / logicalOr / logicalXor / logicalNot",
+      "numpy": "np.logical_and",
+      "ndarx": "logicalAnd",
       "category": "Logic",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.allclose / np.isclose",
-      "ndarx": "allclose / isclose",
+      "numpy": "np.logical_or",
+      "ndarx": "logicalOr",
       "category": "Logic",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.isin / np.in1d",
-      "ndarx": "isin / in1d",
+      "numpy": "np.logical_xor",
+      "ndarx": "logicalXor",
+      "category": "Logic",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.logical_not",
+      "ndarx": "logicalNot",
+      "category": "Logic",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.allclose",
+      "ndarx": "allclose",
+      "category": "Logic",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.isclose",
+      "ndarx": "isclose",
+      "category": "Logic",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.isin",
+      "ndarx": "isin",
       "category": "Set Routines",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.intersect1d / np.union1d / np.setdiff1d / np.setxor1d",
-      "ndarx": "intersect1d / union1d / setdiff1d / setxor1d",
+      "numpy": "np.in1d",
+      "ndarx": "in1d",
       "category": "Set Routines",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.bitwise_and / or / xor / invert",
-      "ndarx": "bitwiseAnd / bitwiseOr / bitwiseXor / bitwiseInvert",
-      "category": "Bitwise",
+      "numpy": "np.intersect1d",
+      "ndarx": "intersect1d",
+      "category": "Set Routines",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.left_shift / np.right_shift",
-      "ndarx": "leftShift / rightShift",
+      "numpy": "np.union1d",
+      "ndarx": "union1d",
+      "category": "Set Routines",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.setdiff1d",
+      "ndarx": "setdiff1d",
+      "category": "Set Routines",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.setxor1d",
+      "ndarx": "setxor1d",
+      "category": "Set Routines",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.bitwise_and",
+      "ndarx": "bitwiseAnd",
       "category": "Bitwise",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.bitwise_or",
+      "ndarx": "bitwiseOr",
+      "category": "Bitwise",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.bitwise_xor",
+      "ndarx": "bitwiseXor",
+      "category": "Bitwise",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.bitwise_invert",
+      "ndarx": "bitwiseInvert",
+      "category": "Bitwise",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.left_shift",
+      "ndarx": "leftShift",
+      "category": "Bitwise",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.right_shift",
+      "ndarx": "rightShift",
+      "category": "Bitwise",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1425,13 +2843,39 @@
       "ndarx": "char.*",
       "category": "String",
       "status": "implemented",
+      "similarity": "",
       "notes": "add, multiply, upper, lower, capitalize, strip, count, find, replace, etc."
     },
     {
-      "numpy": "np.datetime_as_string / busday_*",
-      "ndarx": "datetime_as_string / busday_offset / busday_count / is_busday",
+      "numpy": "np.datetime_as_string",
+      "ndarx": "datetime_as_string",
       "category": "Datetime",
       "status": "implemented",
+      "similarity": "",
+      "notes": "JS Date-based implementation."
+    },
+    {
+      "numpy": "np.busday_offset",
+      "ndarx": "busday_offset",
+      "category": "Datetime",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "JS Date-based implementation."
+    },
+    {
+      "numpy": "np.busday_count",
+      "ndarx": "busday_count",
+      "category": "Datetime",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "JS Date-based implementation."
+    },
+    {
+      "numpy": "np.is_busday",
+      "ndarx": "is_busday",
+      "category": "Datetime",
+      "status": "implemented",
+      "similarity": "",
       "notes": "JS Date-based implementation."
     },
     {
@@ -1439,6 +2883,7 @@
       "ndarx": "polynomial.polyval / polyfit / polyder / polyint / roots",
       "category": "Polynomial",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1446,13 +2891,47 @@
       "ndarx": "polynomial.*",
       "category": "Polynomial",
       "status": "implemented",
+      "similarity": "",
       "notes": "Functional API (no Polynomial class objects)."
     },
     {
-      "numpy": "np.window functions (bartlett/hanning/hamming/blackman/kaiser)",
-      "ndarx": "bartlett / hanning / hamming / blackman / kaiser",
+      "numpy": "np.bartlett",
+      "ndarx": "bartlett",
       "category": "Window Functions",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.hanning",
+      "ndarx": "hanning",
+      "category": "Window Functions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.hamming",
+      "ndarx": "hamming",
+      "category": "Window Functions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.blackman",
+      "ndarx": "blackman",
+      "category": "Window Functions",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.kaiser",
+      "ndarx": "kaiser",
+      "category": "Window Functions",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1460,13 +2939,31 @@
       "ndarx": "—",
       "category": "Masked Arrays",
       "status": "unsupported",
+      "similarity": "",
       "notes": "Not applicable — use boolean masking via booleanMask (intentional deviation)."
     },
     {
-      "numpy": "np.errstate / np.seterr / np.geterr",
-      "ndarx": "errstate / seterr / geterr",
+      "numpy": "np.errstate",
+      "ndarx": "errstate",
       "category": "Error Handling",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.seterr",
+      "ndarx": "seterr",
+      "category": "Error Handling",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.geterr",
+      "ndarx": "geterr",
+      "category": "Error Handling",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1474,27 +2971,87 @@
       "ndarx": "exceptions.NumpyError / AxisError / DTypePromotionError",
       "category": "Exceptions",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.emath.* (automatic-domain math)",
-      "ndarx": "emath.sqrt / log / power / arccos / arcsin",
+      "numpy": "np.emath.sqrt",
+      "ndarx": "emath.sqrt",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
     {
-      "numpy": "np.apply_along_axis / apply_over_axes",
-      "ndarx": "applyAlongAxis / apply_over_axes",
+      "numpy": "np.emath.log",
+      "ndarx": "emath.log",
+      "category": "Automatic Domain Math",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns complex objects for negative inputs."
+    },
+    {
+      "numpy": "np.emath.power",
+      "ndarx": "emath.power",
+      "category": "Automatic Domain Math",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns complex objects for negative inputs."
+    },
+    {
+      "numpy": "np.emath.arccos",
+      "ndarx": "emath.arccos",
+      "category": "Automatic Domain Math",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns complex objects for negative inputs."
+    },
+    {
+      "numpy": "np.emath.arcsin",
+      "ndarx": "emath.arcsin",
+      "category": "Automatic Domain Math",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Returns complex objects for negative inputs."
+    },
+    {
+      "numpy": "np.apply_along_axis",
+      "ndarx": "applyAlongAxis",
       "category": "Functional Programming",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.vectorize / frompyfunc / piecewise",
-      "ndarx": "vectorize / frompyfunc / piecewise",
+      "numpy": "np.apply_over_axes",
+      "ndarx": "apply_over_axes",
       "category": "Functional Programming",
       "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.vectorize",
+      "ndarx": "vectorize",
+      "category": "Functional Programming",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.frompyfunc",
+      "ndarx": "frompyfunc",
+      "category": "Functional Programming",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.piecewise",
+      "ndarx": "piecewise",
+      "category": "Functional Programming",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1502,48 +3059,111 @@
       "ndarx": "select(condlist, choicelist, default?)",
       "category": "Functional Programming",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.convolve / correlate",
-      "ndarx": "convolve / correlate",
+      "numpy": "np.convolve",
+      "ndarx": "convolve",
       "category": "Miscellaneous",
       "status": "implemented",
+      "similarity": "",
       "notes": "1-D with full/same/valid modes."
     },
     {
-      "numpy": "np.interp / np.unwrap / np.angle",
-      "ndarx": "interp / unwrap / angle",
+      "numpy": "np.correlate",
+      "ndarx": "correlate",
       "category": "Miscellaneous",
       "status": "implemented",
+      "similarity": "",
+      "notes": "1-D with full/same/valid modes."
+    },
+    {
+      "numpy": "np.interp",
+      "ndarx": "interp",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.nan_to_num / np.real_if_close",
-      "ndarx": "nanToNum / real_if_close",
+      "numpy": "np.unwrap",
+      "ndarx": "unwrap",
       "category": "Miscellaneous",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.packbits / np.unpackbits",
-      "ndarx": "packbits / unpackbits",
+      "numpy": "np.angle",
+      "ndarx": "angle",
       "category": "Miscellaneous",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
-      "numpy": "np.info / np.source / np.lookfor",
-      "ndarx": "info / source / lookfor",
+      "numpy": "np.nan_to_num",
+      "ndarx": "nanToNum",
       "category": "Miscellaneous",
       "status": "implemented",
-      "notes": "Basic introspection stubs."
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.real_if_close",
+      "ndarx": "real_if_close",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.packbits",
+      "ndarx": "packbits",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.unpackbits",
+      "ndarx": "unpackbits",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
+    },
+    {
+      "numpy": "np.info",
+      "ndarx": "info",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Basic introspection stub."
+    },
+    {
+      "numpy": "np.source",
+      "ndarx": "source",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Basic introspection stub."
+    },
+    {
+      "numpy": "np.lookfor",
+      "ndarx": "lookfor",
+      "category": "Miscellaneous",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Basic introspection stub."
     },
     {
       "numpy": "np.testing.* assertions",
       "ndarx": "testing.assert_array_equal / assert_allclose / etc.",
       "category": "Testing",
       "status": "implemented",
+      "similarity": "",
       "notes": ""
     },
     {
@@ -1551,6 +3171,7 @@
       "ndarx": "NDArray / NumpyDTypeLike / AxisLike / ShapeLike / NumpyArrayLike / NumpyFromBufferOptions",
       "category": "Typing",
       "status": "implemented",
+      "similarity": "",
       "notes": "NumPy-like TS aliases exported from public API."
     },
     {
@@ -1558,7 +3179,16 @@
       "ndarx": "array_api.__array_namespace_info__()",
       "category": "Array API Standard",
       "status": "implemented",
+      "similarity": "",
       "notes": "Info stub returning device/dtype defaults."
+    },
+    {
+      "numpy": "Array API data exchange (np.from_dlpack)",
+      "ndarx": "—",
+      "category": "Array API Standard",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "DLPack import/export path is not currently exposed."
     }
   ]
 }
