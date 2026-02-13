@@ -2289,14 +2289,14 @@ The following reductions now accept `{ axis, keepdims }` options:
 | `nanargminWithAxis(a, { axis?, keepdims? })` | Index of min ignoring NaN along axis |
 | `nanargmaxWithAxis(a, { axis?, keepdims? })` | Index of max ignoring NaN along axis |
 | `averageWithAxis(a, weights?, axis?)` | Weighted average along axis |
-| `nanvar(a, { axis?, ddof?, keepdims? })` | NaN-aware variance |
-| `nanstd(a, { axis?, ddof?, keepdims? })` | NaN-aware standard deviation |
+| `nanvar(a, { axis?, ddof?, keepdims?, out? })` | NaN-aware variance |
+| `nanstd(a, { axis?, ddof?, keepdims?, out? })` | NaN-aware standard deviation |
 | `nanmedian(a, axis?)` | NaN-aware median |
 | `nanquantile(a, q, axis?)` | NaN-aware quantile |
 | `nanpercentile(a, q, axis?)` | NaN-aware percentile |
-| `nanprod(a, { axis?, keepdims? })` | NaN-aware product (NaN treated as 1) |
-| `nancumsum(a, { axis? })` | NaN-aware cumulative sum (NaN treated as 0) |
-| `nancumprod(a, { axis? })` | NaN-aware cumulative product (NaN treated as 1) |
+| `nanprod(a, { axis?, keepdims?, out? })` | NaN-aware product (NaN treated as 1) |
+| `nancumsum(a, { axis?, out? })` | NaN-aware cumulative sum (NaN treated as 0) |
+| `nancumprod(a, { axis?, out? })` | NaN-aware cumulative product (NaN treated as 1) |
 | `histogram_bin_edges(a, bins?, range?)` | Standalone histogram edge computation |
 
 ```typescript
@@ -2543,6 +2543,8 @@ Notes:
 - `apply_over_axes` re-inserts reduced dimensions as singleton axes (NumPy-like keepdims shape behavior).
 - `frompyfunc` validates declared arity (`nin`) at call time.
 - `piecewise` validates that each condition matches `x` element count.
+- `permute_dims`, `rollaxis`, and `matrix_transpose` preserve view semantics (share memory) on native tier.
+- `broadcastTo` uses read-only broadcast views on native tier; `copyto(dst, src)` is the write path when materialization/mutation is needed.
 - `copyto` enforces `casting` rules before writing (`same_kind` by default); use `casting: 'unsafe'` for narrowing conversions.
 
 ### `emath` automatic-domain behavior

@@ -266,13 +266,13 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.any', ndarx: 'any / anyWithAxis', category: 'Reductions', status: 'implemented', notes: 'Full + axis/keepdims support.' },
   { numpy: 'np.all', ndarx: 'all / allWithAxis', category: 'Reductions', status: 'implemented', notes: 'Full + axis/keepdims support.' },
   { numpy: 'np.nanmedian', ndarx: 'nanmedian(a, axis?)', category: 'Reductions', status: 'implemented', notes: 'NaN-aware median with axis support.' },
-  { numpy: 'np.nanstd', ndarx: 'nanstd(a, { axis?, ddof?, keepdims? })', category: 'Reductions', status: 'implemented', notes: 'NaN-aware std with ddof/axis support.' },
-  { numpy: 'np.nanvar', ndarx: 'nanvar(a, { axis?, ddof?, keepdims? })', category: 'Reductions', status: 'implemented', notes: 'NaN-aware variance with ddof/axis support.' },
+  { numpy: 'np.nanstd', ndarx: 'nanstd(a, { axis?, ddof?, keepdims?, out? })', category: 'Reductions', status: 'implemented', notes: 'NaN-aware std with ddof/axis support.' },
+  { numpy: 'np.nanvar', ndarx: 'nanvar(a, { axis?, ddof?, keepdims?, out? })', category: 'Reductions', status: 'implemented', notes: 'NaN-aware variance with ddof/axis support.' },
   { numpy: 'np.nanpercentile', ndarx: 'nanpercentile(a, q, axis?)', category: 'Reductions', status: 'implemented', notes: 'NaN-aware percentile with axis support.' },
   { numpy: 'np.nanquantile', ndarx: 'nanquantile(a, q, axis?)', category: 'Reductions', status: 'implemented', notes: 'NaN-aware quantile with axis support.' },
-  { numpy: 'np.nanprod', ndarx: 'nanprod(a, { axis?, keepdims? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as multiplicative identity.' },
-  { numpy: 'np.nancumsum', ndarx: 'nancumsum(a, { axis? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as additive identity.' },
-  { numpy: 'np.nancumprod', ndarx: 'nancumprod(a, { axis? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as multiplicative identity.' },
+  { numpy: 'np.nanprod', ndarx: 'nanprod(a, { axis?, keepdims?, out? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as multiplicative identity.' },
+  { numpy: 'np.nancumsum', ndarx: 'nancumsum(a, { axis?, out? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as additive identity.' },
+  { numpy: 'np.nancumprod', ndarx: 'nancumprod(a, { axis?, out? })', category: 'Reductions', status: 'implemented', notes: 'Treats NaN as multiplicative identity.' },
   { numpy: 'np.histogram_bin_edges', ndarx: 'histogram_bin_edges(a, bins?, range?)', category: 'Reductions', status: 'implemented', notes: 'Supports integer, explicit edge array, and common string strategies.' },
 
   // -- Sorting & Searching --

@@ -25,6 +25,7 @@ import {
   vecdot,
   vecmat,
   einsum_path,
+  zeros,
 } from '../../js/index.js';
 
 function vals(a: InstanceType<typeof NdArray>): number[] {
@@ -64,6 +65,28 @@ describe('P1 4.2 reductions', () => {
     expect(nanprod(a)).toBe(24);
     expect(vals(nancumsum(a))).toEqual([2, 2, 5, 9]);
     expect(vals(nancumprod(a))).toEqual([2, 2, 6, 24]);
+  });
+
+  it('nan* helpers support out= for array-returning paths', () => {
+    const a = array([1, Number.NaN, 3, 5], [2, 2]);
+
+    const varOut = zeros([2]);
+    const stdOut = zeros([2]);
+    const prodOut = zeros([2]);
+    const csumOut = zeros([2, 2]);
+    const cprodOut = zeros([2, 2]);
+
+    expect(nanvar(a, { axis: 1, out: varOut })).toBe(varOut);
+    expect(nanstd(a, { axis: 1, out: stdOut })).toBe(stdOut);
+    expect(nanprod(a, { axis: 1, out: prodOut })).toBe(prodOut);
+    expect(nancumsum(a, { axis: 1, out: csumOut })).toBe(csumOut);
+    expect(nancumprod(a, { axis: 1, out: cprodOut })).toBe(cprodOut);
+
+    expect(vals(varOut)).toEqual([0, 1]);
+    expect(vals(stdOut)).toEqual([0, 1]);
+    expect(vals(prodOut)).toEqual([1, 15]);
+    expect(vals(csumOut)).toEqual([1, 1, 3, 8]);
+    expect(vals(cprodOut)).toEqual([1, 1, 3, 15]);
   });
 
   it('histogram_bin_edges supports integer bins and strategy strings', () => {

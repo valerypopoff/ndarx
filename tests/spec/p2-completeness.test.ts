@@ -19,6 +19,9 @@ import {
   expandDims,
   swapaxes,
   moveaxis,
+  permute_dims,
+  rollaxis,
+  matrix_transpose,
   broadcastTo,
   broadcastArrays,
   flip,
@@ -95,6 +98,7 @@ import {
   correlate,
   interp,
   block,
+  copyto,
   irfft,
   ifft2,
   fft,
@@ -272,6 +276,34 @@ describe('P2 completeness: array manipulation + advanced indexing', () => {
     const m = moveaxis(a, 2, 0);
     expect(m.shape).toEqual([3, 1, 2]);
     expect(items(m)).toEqual([1, 4, 2, 5, 3, 6]);
+  });
+
+  it('axis reordering helpers preserve view semantics (no copy)', () => {
+    const a = arange(24).reshape([2, 3, 4]);
+    const t = permute_dims(a, [2, 0, 1]);
+    const r = rollaxis(a, 2, 1);
+    const mSrc = arange(12).reshape([3, 4]);
+    const m = matrix_transpose(mSrc);
+
+    expect(t.sharesMemory(a)).toBe(true);
+    expect(r.sharesMemory(a)).toBe(true);
+    expect(m.sharesMemory(mSrc)).toBe(true);
+  });
+
+  it('broadcastTo returns read-only view over shared storage', () => {
+    const src = array([1, 2, 3], [1, 3]);
+    const b = broadcastTo(src, [4, 3]);
+    expect(b.sharesMemory(src)).toBe(true);
+    expect(items(b)).toEqual([1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3]);
+
+    expect(() => b.setItemScalar([0, 0], 99)).toThrow(/writeable|writeable|read-only/i);
+  });
+
+  it('copyto writes into broadcast materialized destination when needed', () => {
+    const dst = zeros([2, 3]);
+    const src = array([5, 6, 7], [3]);
+    copyto(dst, src);
+    expect(items(dst)).toEqual([5, 6, 7, 5, 6, 7]);
   });
 
   it('moveaxis rejects duplicate source/destination axes', () => {

@@ -165,6 +165,70 @@ impl NdArray {
         }
     }
 
+    /// Transpose with an explicit axis permutation. Returns a view.
+    #[napi(js_name = "transposeAxes")]
+    pub fn transpose_axes_js(&self, axes: Vec<f64>) -> Result<NdArray> {
+        let parsed: Vec<isize> = axes
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| parse_js_integer(v, &format!("axes[{i}]")))
+            .collect::<Result<Vec<_>>>()?;
+        self.inner
+            .transpose_axes(&parsed)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Swap two axes. Returns a view.
+    #[napi(js_name = "swapAxes")]
+    pub fn swap_axes_js(&self, axis1: f64, axis2: f64) -> Result<NdArray> {
+        let a1 = parse_js_integer(axis1, "axis1")?;
+        let a2 = parse_js_integer(axis2, "axis2")?;
+        self.inner
+            .swapaxes(a1, a2)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Move source axis/axes to destination positions. Returns a view.
+    #[napi(js_name = "moveAxis")]
+    pub fn move_axis_js(
+        &self,
+        source: Either<f64, Vec<f64>>,
+        destination: Either<f64, Vec<f64>>,
+    ) -> Result<NdArray> {
+        let src = parse_axis_argument(source, self.inner.ndim())?;
+        let dst = parse_axis_argument(destination, self.inner.ndim())?;
+        let src_isize: Vec<isize> = src
+            .into_iter()
+            .map(|v| {
+                isize::try_from(v)
+                    .map_err(|_| Error::from_reason("axis value exceeds platform index size".to_string()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let dst_isize: Vec<isize> = dst
+            .into_iter()
+            .map(|v| {
+                isize::try_from(v)
+                    .map_err(|_| Error::from_reason("axis value exceeds platform index size".to_string()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.inner
+            .moveaxis(&src_isize, &dst_isize)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Broadcast to target shape as a read-only view.
+    #[napi(js_name = "broadcastTo")]
+    pub fn broadcast_to_js(&self, shape: Vec<u32>) -> Result<NdArray> {
+        let shape: Vec<usize> = shape.into_iter().map(|v| v as usize).collect();
+        self.inner
+            .broadcast_to(&shape)
+            .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Reshape the array. Returns a view if data is contiguous.
     /// Supports `-1` for exactly one dimension to auto-infer its size.
     #[napi]

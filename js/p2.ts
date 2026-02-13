@@ -40,6 +40,10 @@ type NdArrayLike = INdArray & {
   item(indices: number[]): number;
   toF64Array(): number[] | Float64Array;
   reshape(shape: number[]): NdArrayLike;
+  transposeAxes?(axes: number[]): NdArrayLike;
+  swapAxes?(axis1: number, axis2: number): NdArrayLike;
+  moveAxis?(source: number | number[], destination: number | number[]): NdArrayLike;
+  broadcastTo?(shape: number[]): NdArrayLike;
   sumAxis(axis: number | number[], keepdims?: boolean): NdArrayLike;
   setItemScalar(indices: number[], value: number): void;
 };
@@ -910,28 +914,34 @@ export function nanmedian(a: NdArrayLike, axis?: number): number | NdArrayLike {
 
 export function nanvar(
   a: NdArrayLike,
-  opts: { axis?: number | number[]; ddof?: number; keepdims?: boolean } = {},
+  opts: { axis?: number | number[]; ddof?: number; keepdims?: boolean; out?: NdArrayLike } = {},
 ): number | NdArrayLike {
   const ddof = opts.ddof ?? 0;
   if (!Number.isFinite(ddof)) throw new Error(`ddof must be finite, got ${ddof}`);
   const axes = normalizeAxes(opts.axis, a.ndim);
   if (axes.length === 0) return nanVar1d(flatData(a), ddof);
-  return reduceNaNAlongAxes(a, axes, opts.keepdims ?? false, (slice) => nanVar1d(slice, ddof));
+  const reduced = reduceNaNAlongAxes(a, axes, opts.keepdims ?? false, (slice) => nanVar1d(slice, ddof));
+  if (!opts.out) return reduced;
+  copyto(opts.out, reduced, { casting: 'unsafe' });
+  return opts.out;
 }
 
 export function nanstd(
   a: NdArrayLike,
-  opts: { axis?: number | number[]; ddof?: number; keepdims?: boolean } = {},
+  opts: { axis?: number | number[]; ddof?: number; keepdims?: boolean; out?: NdArrayLike } = {},
 ): number | NdArrayLike {
   const v = nanvar(a, opts);
   if (typeof v === 'number') return Math.sqrt(v);
   const data = flatData(v).map((x) => Math.sqrt(x));
-  return makeArray(data, Array.from(v.shape), 'float64');
+  const result = makeArray(data, Array.from(v.shape), 'float64');
+  if (!opts.out) return result;
+  copyto(opts.out, result, { casting: 'unsafe' });
+  return opts.out;
 }
 
 export function nanprod(
   a: NdArrayLike,
-  opts: { axis?: number | number[]; keepdims?: boolean } = {},
+  opts: { axis?: number | number[]; keepdims?: boolean; out?: NdArrayLike } = {},
 ): number | NdArrayLike {
   const axes = normalizeAxes(opts.axis, a.ndim);
   const reducer = (slice: number[]): number => {
@@ -939,8 +949,16 @@ export function nanprod(
     for (const v of slice) acc *= Number.isNaN(v) ? 1 : v;
     return acc;
   };
-  if (axes.length === 0) return reducer(flatData(a));
-  return reduceNaNAlongAxes(a, axes, opts.keepdims ?? false, reducer);
+  if (axes.length === 0) {
+    if (opts.out) {
+      throw new Error('nanprod(..., { out }) requires an axis reduction (array result)');
+    }
+    return reducer(flatData(a));
+  }
+  const reduced = reduceNaNAlongAxes(a, axes, opts.keepdims ?? false, reducer);
+  if (!opts.out) return reduced;
+  copyto(opts.out, reduced, { casting: 'unsafe' });
+  return opts.out;
 }
 
 function nanCumCore(a: NdArrayLike, axis: number | null, op: 'sum' | 'prod'): NdArrayLike {
@@ -978,12 +996,18 @@ function nanCumCore(a: NdArrayLike, axis: number | null, op: 'sum' | 'prod'): Nd
   return makeArray(out, shape, 'float64');
 }
 
-export function nancumsum(a: NdArrayLike, opts: { axis?: number } = {}): NdArrayLike {
-  return nanCumCore(a, opts.axis ?? null, 'sum');
+export function nancumsum(a: NdArrayLike, opts: { axis?: number; out?: NdArrayLike } = {}): NdArrayLike {
+  const result = nanCumCore(a, opts.axis ?? null, 'sum');
+  if (!opts.out) return result;
+  copyto(opts.out, result, { casting: 'unsafe' });
+  return opts.out;
 }
 
-export function nancumprod(a: NdArrayLike, opts: { axis?: number } = {}): NdArrayLike {
-  return nanCumCore(a, opts.axis ?? null, 'prod');
+export function nancumprod(a: NdArrayLike, opts: { axis?: number; out?: NdArrayLike } = {}): NdArrayLike {
+  const result = nanCumCore(a, opts.axis ?? null, 'prod');
+  if (!opts.out) return result;
+  copyto(opts.out, result, { casting: 'unsafe' });
+  return opts.out;
 }
 
 export function histogram(
@@ -1311,22 +1335,21 @@ function transposeWithAxes(a: NdArrayLike, axes: number[]): NdArrayLike {
     if (seen.has(ax)) throw new Error('transpose axes must be a permutation');
     seen.add(ax);
   }
+  const normalized = axes.map((axRaw) => normalizeAxis(axRaw, shape.length));
+  if (typeof a.transposeAxes === 'function') {
+    return a.transposeAxes(normalized);
+  }
 
-  const outShape = axes.map((axRaw) => shape[normalizeAxis(axRaw, shape.length)]);
+  const outShape = normalized.map((ax) => shape[ax]);
   const outSize = product(outShape);
   const src = flatData(a);
   const out = new Array<number>(outSize);
-
   for (let flat = 0; flat < outSize; flat++) {
     const outIdx = unflattenIndex(flat, outShape);
     const srcIdx = new Array<number>(shape.length);
-    for (let i = 0; i < axes.length; i++) {
-      const srcAxis = normalizeAxis(axes[i], shape.length);
-      srcIdx[srcAxis] = outIdx[i];
-    }
+    for (let i = 0; i < normalized.length; i++) srcIdx[normalized[i]] = outIdx[i];
     out[flat] = src[flatIndex(srcIdx, shape)] ?? 0;
   }
-
   return makeArray(out, outShape, a.dtype);
 }
 
@@ -1401,6 +1424,9 @@ export function swapaxes(a: NdArrayLike, axis1: number, axis2: number): NdArrayL
   const ndim = a.shape.length;
   const ax1 = normalizeAxis(axis1, ndim);
   const ax2 = normalizeAxis(axis2, ndim);
+  if (typeof a.swapAxes === 'function') {
+    return a.swapAxes(ax1, ax2);
+  }
   const axes = Array.from({ length: ndim }, (_, i) => i);
   [axes[ax1], axes[ax2]] = [axes[ax2], axes[ax1]];
   return transposeWithAxes(a, axes);
@@ -1423,7 +1449,9 @@ export function moveaxis(
   if (new Set(dst).size !== dst.length) {
     throw new Error('destination axes must be unique');
   }
-
+  if (typeof a.moveAxis === 'function') {
+    return a.moveAxis(src, dst);
+  }
   const remaining = Array.from({ length: ndim }, (_, i) => i).filter((ax) => !src.includes(ax));
   const pairs = src.map((ax, i) => ({ ax, dst: dst[i] })).sort((a0, b0) => a0.dst - b0.dst);
   for (const pair of pairs) remaining.splice(pair.dst, 0, pair.ax);
@@ -1447,6 +1475,9 @@ export function broadcastTo(a: NdArrayLike, shape: number[]): NdArrayLike {
     if (alignedSrc[i] !== outShape[i] && alignedSrc[i] !== 1) {
       throw new Error(`cannot broadcast shape [${srcShape}] to [${outShape}]`);
     }
+  }
+  if (typeof a.broadcastTo === 'function') {
+    return a.broadcastTo(outShape);
   }
 
   const outSize = product(outShape);

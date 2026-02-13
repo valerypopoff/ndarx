@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::broadcast::broadcast_shapes;
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
@@ -29,6 +30,19 @@ fn encode_f64_as_dtype(val: f64, dtype: DType, out: &mut Vec<u8>) {
             out.extend_from_slice(&0.0f64.to_ne_bytes());
         }
     }
+}
+
+fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
+    let ndim_isize = isize::try_from(ndim)
+        .map_err(|_| NdarxError::ValueError("ndim too large for axis normalization".to_string()))?;
+    let normalized = if axis < 0 { axis + ndim_isize } else { axis };
+    if normalized < 0 || normalized >= ndim_isize {
+        return Err(NdarxError::ValueError(format!(
+            "axis {axis} is out of bounds for array of dimension {ndim}"
+        )));
+    }
+    usize::try_from(normalized)
+        .map_err(|_| NdarxError::ValueError("axis normalization failed".to_string()))
 }
 
 /// Core N-dimensional array structure.
@@ -527,6 +541,165 @@ impl NdArray {
             dtype: self.dtype,
             flags: self.derived_view_flags(c_contig, f_contig),
         }
+    }
+
+    /// Transpose the array with an explicit axis permutation. Returns a view.
+    pub fn transpose_axes(&self, axes: &[isize]) -> NdarxResult<Self> {
+        let ndim = self.ndim();
+        if axes.len() != ndim {
+            return Err(NdarxError::ValueError(format!(
+                "transpose axes length {} must match ndim {}",
+                axes.len(),
+                ndim
+            )));
+        }
+
+        let mut normalized = Vec::with_capacity(ndim);
+        let mut seen = vec![false; ndim];
+        for &ax in axes {
+            let axis = normalize_axis_like(ax, ndim)?;
+            if seen[axis] {
+                return Err(NdarxError::ValueError(
+                    "transpose axes must be a permutation".to_string(),
+                ));
+            }
+            seen[axis] = true;
+            normalized.push(axis);
+        }
+
+        let mut new_shape = Vec::with_capacity(ndim);
+        let mut new_strides = Vec::with_capacity(ndim);
+        for &axis in &normalized {
+            new_shape.push(self.shape[axis]);
+            new_strides.push(self.strides[axis]);
+        }
+
+        let (c_contig, f_contig) =
+            compute_contiguity(&new_shape, &new_strides, self.dtype.itemsize());
+        Ok(Self {
+            buffer: Arc::clone(&self.buffer),
+            shape: new_shape,
+            strides: new_strides,
+            offset: self.offset,
+            dtype: self.dtype,
+            flags: self.derived_view_flags(c_contig, f_contig),
+        })
+    }
+
+    /// Swap two axes. Returns a view.
+    pub fn swapaxes(&self, axis1: isize, axis2: isize) -> NdarxResult<Self> {
+        let ndim = self.ndim();
+        let ax1 = normalize_axis_like(axis1, ndim)?;
+        let ax2 = normalize_axis_like(axis2, ndim)?;
+        let mut axes: Vec<isize> = (0..ndim)
+            .map(|i| {
+                isize::try_from(i)
+                    .map_err(|_| NdarxError::ValueError("ndim too large for axis conversion".to_string()))
+            })
+            .collect::<NdarxResult<Vec<_>>>()?;
+        axes.swap(ax1, ax2);
+        self.transpose_axes(&axes)
+    }
+
+    /// Move source axis/axes to destination positions. Returns a view.
+    pub fn moveaxis(&self, source: &[isize], destination: &[isize]) -> NdarxResult<Self> {
+        let ndim = self.ndim();
+        if source.len() != destination.len() {
+            return Err(NdarxError::ValueError(
+                "source and destination must have the same number of axes".to_string(),
+            ));
+        }
+
+        let mut src = Vec::with_capacity(source.len());
+        let mut dst = Vec::with_capacity(destination.len());
+        let mut src_seen = vec![false; ndim];
+        let mut dst_seen = vec![false; ndim];
+
+        for &s in source {
+            let ax = normalize_axis_like(s, ndim)?;
+            if src_seen[ax] {
+                return Err(NdarxError::ValueError(
+                    "source axes must be unique".to_string(),
+                ));
+            }
+            src_seen[ax] = true;
+            src.push(ax);
+        }
+        for &d in destination {
+            let ax = normalize_axis_like(d, ndim)?;
+            if dst_seen[ax] {
+                return Err(NdarxError::ValueError(
+                    "destination axes must be unique".to_string(),
+                ));
+            }
+            dst_seen[ax] = true;
+            dst.push(ax);
+        }
+
+        let mut order: Vec<usize> = (0..ndim).filter(|ax| !src.contains(ax)).collect();
+        let mut pairs: Vec<(usize, usize)> = src.into_iter().zip(dst).collect();
+        pairs.sort_by_key(|(_, d)| *d);
+        for (axis, dest) in pairs {
+            order.insert(dest, axis);
+        }
+
+        let order_isize: Vec<isize> = order
+            .into_iter()
+            .map(|i| {
+                isize::try_from(i)
+                    .map_err(|_| NdarxError::ValueError("ndim too large for axis conversion".to_string()))
+            })
+            .collect::<NdarxResult<Vec<_>>>()?;
+        self.transpose_axes(&order_isize)
+    }
+
+    /// Broadcast to a target shape as a read-only view.
+    pub fn broadcast_to(&self, shape: &[usize]) -> NdarxResult<Self> {
+        let out_shape = broadcast_shapes(self.shape(), shape)?;
+        if out_shape != shape {
+            return Err(NdarxError::ValueError(format!(
+                "cannot broadcast shape {:?} to {:?}",
+                self.shape(),
+                shape
+            )));
+        }
+
+        let ndim_out = out_shape.len();
+        let ndim_in = self.ndim();
+        let mut out_strides = vec![0isize; ndim_out];
+        for (i, out_stride) in out_strides.iter_mut().enumerate() {
+            let in_idx = i as isize - (ndim_out as isize - ndim_in as isize);
+            if in_idx < 0 {
+                *out_stride = 0;
+                continue;
+            }
+            let ii = usize::try_from(in_idx).map_err(|_| {
+                NdarxError::ValueError("broadcast index conversion failed".to_string())
+            })?;
+            let in_dim = self.shape[ii];
+            let out_dim = out_shape[i];
+            if in_dim == out_dim {
+                *out_stride = self.strides[ii];
+            } else if in_dim == 1 {
+                *out_stride = 0;
+            } else {
+                return Err(NdarxError::ValueError(format!(
+                    "cannot broadcast shape {:?} to {:?}",
+                    self.shape(),
+                    shape
+                )));
+            }
+        }
+
+        let (c_contig, f_contig) = compute_contiguity(&out_shape, &out_strides, self.dtype.itemsize());
+        Ok(Self {
+            buffer: Arc::clone(&self.buffer),
+            shape: out_shape,
+            strides: out_strides,
+            offset: self.offset,
+            dtype: self.dtype,
+            flags: ArrayFlags::new_readonly_view(c_contig, f_contig),
+        })
     }
 
     /// Reshape the array. Returns a view if possible (contiguous data),
@@ -1805,6 +1978,39 @@ mod tests {
         assert_eq!(t.shape(), &[4, 3]);
         assert_eq!(t.strides_bytes(), &[8, 32]);
         assert!(t.is_view());
+    }
+
+    #[test]
+    fn test_transpose_axes_view() {
+        let a = NdArray::zeros(&[2, 3, 4], DType::Float64);
+        let t = a.transpose_axes(&[2, 0, 1]).unwrap();
+        assert_eq!(t.shape(), &[4, 2, 3]);
+        assert!(Arc::ptr_eq(a.buffer(), t.buffer()));
+        assert!(t.is_view());
+    }
+
+    #[test]
+    fn test_swapaxes_and_moveaxis_view() {
+        let a = NdArray::zeros(&[2, 3, 4], DType::Float64);
+        let s = a.swapaxes(0, 2).unwrap();
+        assert_eq!(s.shape(), &[4, 3, 2]);
+        assert!(Arc::ptr_eq(a.buffer(), s.buffer()));
+
+        let m = a.moveaxis(&[2], &[1]).unwrap();
+        assert_eq!(m.shape(), &[2, 4, 3]);
+        assert!(Arc::ptr_eq(a.buffer(), m.buffer()));
+        assert!(m.is_view());
+    }
+
+    #[test]
+    fn test_broadcast_to_readonly_view() {
+        let a = NdArray::zeros(&[1, 3], DType::Float64);
+        let b = a.broadcast_to(&[4, 3]).unwrap();
+        assert_eq!(b.shape(), &[4, 3]);
+        assert!(Arc::ptr_eq(a.buffer(), b.buffer()));
+        assert!(b.is_view());
+        assert!(!b.is_writeable());
+        assert_eq!(b.strides_bytes(), &[0, 8]);
     }
 
     #[test]

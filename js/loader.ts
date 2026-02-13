@@ -236,6 +236,7 @@ for (const name of ARENA_RESULT_FUNCTIONS) {
 
 const ARENA_RESULT_METHODS = [
   'reshape', 'copy', 'clip', 'astype',
+  'transposeAxes', 'swapAxes', 'moveAxis', 'broadcastTo',
   'sliceAxis', 'indexAxis', 'getItem', 'getItemSpecs',
   'booleanMask', 'take', 'flatten',
   'sumAxis', 'meanAxis', 'minAxis', 'maxAxis', 'argminAxis', 'argmaxAxis', 'prodAxis',

@@ -254,11 +254,40 @@ Validation updates:
   - small-array fallback correctness checks.
 - Re-ran focused and full CI-mode JS suites (`npm run test:ci`) with all tests green.
 
-## 5.3 Memory and allocation discipline
+## 5.3 Memory and allocation discipline (DONE)
 
-- Prefer view-based operations where NumPy does.
-- Add `out`/in-place variants for newly introduced elementwise/reduction-style APIs when feasible.
-- Reduce temporary allocations in chaining scenarios to improve GC pressure (aligned with memory-check findings).
+Status: **Completed** on `2026-02-13`.
+
+- Prefer view-based operations where NumPy does: [x]
+  - Added native view-preserving axis/broadcast primitives in core/bindings:
+    - `NdArray.transposeAxes(axes)`
+    - `NdArray.swapAxes(axis1, axis2)`
+    - `NdArray.moveAxis(source, destination)`
+    - `NdArray.broadcastTo(shape)` (read-only broadcast view)
+  - JS array-manipulation routing now uses native view methods when available, with compatibility fallback logic retained for tiers/build states that do not expose the newer methods yet.
+- Add `out`/in-place variants for newly introduced elementwise/reduction-style APIs when feasible: [x]
+  - Added `opts.out` support for array-returning NaN reduction/cumulative helpers:
+    - `nanvar(a, { axis, keepdims, ddof, out })`
+    - `nanstd(a, { axis, keepdims, ddof, out })`
+    - `nanprod(a, { axis, keepdims, out })`
+    - `nancumsum(a, { axis, out })`
+    - `nancumprod(a, { axis, out })`
+  - `out` writes are applied through `copyto(..., { casting: 'unsafe' })` to avoid extra user-visible allocation in chaining paths.
+- Reduce temporary allocations in chaining scenarios to improve GC pressure: [x]
+  - Reduced JS-side temporary materialization for axis/broadcast operations by preferring native views.
+  - Extended arena method wrapping list for new view-returning methods so intermediate objects remain centrally trackable/releasable.
+
+Validation updates:
+- Added/expanded regression coverage:
+  - `tests/spec/p2-completeness.test.ts`:
+    - view semantics checks for `permute_dims`/`rollaxis`/`matrix_transpose`
+    - broadcast view behavior and read-only enforcement
+    - `copyto` broadcast write path
+  - `tests/spec/p1-milestone-4-2.test.ts`:
+    - `out=` behavior checks for `nanvar`/`nanstd`/`nanprod`/`nancumsum`/`nancumprod`
+- Focused CI-mode JS runs (all green):
+  - `npm run test:ci -- tests/spec/p1-milestone-4-2.test.ts tests/spec/p2-completeness.test.ts` (`82` passed)
+  - `npm run test:ci -- tests/spec/view-semantics.test.ts tests/spec/api.test.ts` (`213` passed)
 
 ## 5.4 Native vs Wasm strategy
 

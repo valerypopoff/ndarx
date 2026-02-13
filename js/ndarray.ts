@@ -53,6 +53,14 @@ export interface INdArray {
 
   /** Reshape the array. Returns a view if possible. */
   reshape(shape: number[]): INdArray;
+  /** Transpose using an explicit axis permutation. Returns a view. */
+  transposeAxes(axes: number[]): INdArray;
+  /** Swap two axes. Returns a view. */
+  swapAxes(axis1: number, axis2: number): INdArray;
+  /** Move source axis/axes to destination position(s). Returns a view. */
+  moveAxis(source: number | number[], destination: number | number[]): INdArray;
+  /** Broadcast to a target shape as a read-only view. */
+  broadcastTo(shape: number[]): INdArray;
   /** Create a deep copy. */
   copy(): INdArray;
   /** NumPy-style string representation. */

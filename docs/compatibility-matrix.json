@@ -1,10 +1,10 @@
 {
-  "generated": "2026-02-13T15:07:04.075Z",
+  "generated": "2026-02-13T15:41:13.322Z",
   "totalTracked": 398,
   "implemented": 387,
   "partial": 0,
   "unsupported": 11,
-  "totalTests": 1478,
+  "totalTests": 1482,
   "entries": [
     {
       "numpy": "np.pi",
@@ -1736,7 +1736,7 @@
     },
     {
       "numpy": "np.nanstd",
-      "ndarx": "nanstd(a, { axis?, ddof?, keepdims? })",
+      "ndarx": "nanstd(a, { axis?, ddof?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
       "similarity": "",
@@ -1744,7 +1744,7 @@
     },
     {
       "numpy": "np.nanvar",
-      "ndarx": "nanvar(a, { axis?, ddof?, keepdims? })",
+      "ndarx": "nanvar(a, { axis?, ddof?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
       "similarity": "",
@@ -1768,7 +1768,7 @@
     },
     {
       "numpy": "np.nanprod",
-      "ndarx": "nanprod(a, { axis?, keepdims? })",
+      "ndarx": "nanprod(a, { axis?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
       "similarity": "",
@@ -1776,7 +1776,7 @@
     },
     {
       "numpy": "np.nancumsum",
-      "ndarx": "nancumsum(a, { axis? })",
+      "ndarx": "nancumsum(a, { axis?, out? })",
       "category": "Reductions",
       "status": "implemented",
       "similarity": "",
@@ -1784,7 +1784,7 @@
     },
     {
       "numpy": "np.nancumprod",
-      "ndarx": "nancumprod(a, { axis? })",
+      "ndarx": "nancumprod(a, { axis?, out? })",
       "category": "Reductions",
       "status": "implemented",
       "similarity": "",
