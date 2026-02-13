@@ -82,8 +82,10 @@ export {
   // Array manipulation completeness
   ravel, squeeze, expandDims, swapaxes, moveaxis, broadcastTo, broadcastArrays,
   flip, fliplr, flipud, rot90, roll, rollaxis, permute_dims, matrix_transpose, copyto,
+  append, delete_ as delete, insert, resize, trim_zeros, pad,
   // Advanced indexing completeness
   takeAlongAxis, putAlongAxis, take,
+  choose, place, put, putmask, fill_diagonal, mask_indices,
   nonzero, argwhere, flatnonzero, extract, compress,
   ravel_multi_index, unravel_index,
   diag_indices, diag_indices_from,
@@ -110,7 +112,7 @@ export {
   nanToNum, average, applyAlongAxis, vectorize, select,
   convolve, correlate, interp, block,
   // Concatenation completeness (P2-E)
-  dstack, columnStack, rowStack, vsplit, hsplit,
+  dstack, columnStack, rowStack, vsplit, hsplit, dsplit, unstack,
   // Einsum (P2-H)
   einsum,
   // Random module (P2-D)

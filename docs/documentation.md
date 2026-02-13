@@ -1786,12 +1786,28 @@ tri(n, m?, k?, dtype?)
 tile(a, reps)
 repeat(a, repeats, axis?)
 
+// Phase 1 convenience layer (array/indexing)
+append(a, values, axis?)
+delete(a, obj, axis?)
+insert(a, obj, values, axis?)
+resize(a, newShape)
+trim_zeros(filt, trim?)
+pad(a, pad_width, mode?, kwargs?)
+choose(a, choices, mode?)
+place(arr, mask, vals)
+put(arr, ind, v, mode?)
+putmask(arr, mask, values)
+fill_diagonal(a, val, wrap?)
+mask_indices(n, mask_func, k?)
+
 // Concatenation completeness
 dstack(arrays)
 columnStack(arrays)
 rowStack(arrays)
 vsplit(a, indicesOrSections)
 hsplit(a, indicesOrSections)
+dsplit(a, indicesOrSections)
+unstack(a, axis?)
 
 // Linear algebra completeness
 linalg.eig(a)

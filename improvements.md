@@ -82,24 +82,28 @@ Status: **DONE**
 
 **Result:** unsupported actionable entries dropped by 4 (59 → 55) with no kernel-level changes.
 
-## Phase 1 — Array/indexing convenience layer
+## Phase 1 — Array/indexing convenience layer (DONE)
+
+Status: **DONE**
 
 Implement wrappers mostly composed from existing operations (`take`, `compress`, `concatenate`, slicing, mask ops):
 
-1. `append(a, values, axis?)`
-2. `delete(a, obj, axis?)`
-3. `insert(a, obj, values, axis?)`
-4. `resize(a, newShape)` (NumPy repeat semantics)
-5. `trim_zeros(filt, trim?)`
-6. `pad(a, pad_width, mode='constant', kwargs?)` (start with `constant`, `edge`, `reflect`)
-7. `choose(a, choices, mode?)`
-8. `place(arr, mask, vals)`
-9. `put(arr, ind, v, mode?)`
-10. `putmask(arr, mask, values)`
-11. `fill_diagonal(a, val, wrap?)`
-12. `mask_indices(n, mask_func, k?)`
-13. `dsplit(a, indices_or_sections)`
-14. `unstack(a, axis=0)`
+1. [x] `append(a, values, axis?)`
+2. [x] `delete(a, obj, axis?)`
+3. [x] `insert(a, obj, values, axis?)`
+4. [x] `resize(a, newShape)` (NumPy repeat semantics)
+5. [x] `trim_zeros(filt, trim?)`
+6. [x] `pad(a, pad_width, mode='constant', kwargs?)` (`constant`, `edge`, `reflect`)
+7. [x] `choose(a, choices, mode?)`
+8. [x] `place(arr, mask, vals)`
+9. [x] `put(arr, ind, v, mode?)`
+10. [x] `putmask(arr, mask, values)`
+11. [x] `fill_diagonal(a, val, wrap?)`
+12. [x] `mask_indices(n, mask_func, k?)`
+13. [x] `dsplit(a, indices_or_sections)`
+14. [x] `unstack(a, axis=0)`
+
+**Result:** compatibility matrix moved all 14 APIs to implemented, reducing unsupported actionable entries from 55 to 41.
 
 **Testing strategy:**
 - Add NumPy fixture parity tests with edge cases (negative axis, broadcasting values, empty arrays, scalar shortcuts).

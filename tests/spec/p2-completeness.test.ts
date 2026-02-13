@@ -31,6 +31,20 @@ import {
   roll,
   takeAlongAxis,
   putAlongAxis,
+  append,
+  delete as delete_,
+  insert,
+  resize,
+  trim_zeros,
+  pad,
+  choose,
+  place,
+  put,
+  putmask,
+  fill_diagonal,
+  mask_indices,
+  dsplit,
+  unstack,
   square,
   log2,
   log10,
@@ -163,6 +177,127 @@ describe('P2 completeness: sorting/statistics', () => {
     expect(r.shape).toEqual([2, 2]);
     expect(r.item([0, 0])).toBeCloseTo(1, 10);
     expect(r.item([1, 1])).toBeCloseTo(1, 10);
+  });
+});
+
+describe('Phase 1 convenience layer: array manipulation + indexing wrappers', () => {
+  it('append supports axis and flattened mode', () => {
+    const a = array([1, 2, 3, 4], [2, 2], 'int32');
+    const b = append(a, array([5, 6], [1, 2], 'int32'), 0);
+    expect(b.shape).toEqual([3, 2]);
+    expect(items(b)).toEqual([1, 2, 3, 4, 5, 6]);
+
+    const c = append(a, array([5, 6], [2], 'int32'));
+    expect(c.shape).toEqual([6]);
+    expect(items(c)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('delete removes scalar/list/slice indices', () => {
+    const a = arange(0, 6, 1);
+    expect(items(delete_(a, 2))).toEqual([0, 1, 3, 4, 5]);
+    expect(items(delete_(a, [1, 4]))).toEqual([0, 2, 3, 5]);
+    expect(items(delete_(a, { start: 1, stop: 6, step: 2 }))).toEqual([0, 2, 4]);
+  });
+
+  it('insert supports scalar values and multiple insertion points', () => {
+    const a = arange(0, 4, 1);
+    const b = insert(a, [1, 1, 4], 9);
+    expect(items(b)).toEqual([0, 9, 9, 1, 2, 3, 9]);
+  });
+
+  it('resize follows NumPy repeat semantics including empty source', () => {
+    const a = array([1, 2, 3], [3], 'int32');
+    const b = resize(a, [8]);
+    expect(items(b)).toEqual([1, 2, 3, 1, 2, 3, 1, 2]);
+
+    const e = resize(array([], [0], 'int32'), [3]);
+    expect(items(e)).toEqual([0, 0, 0]);
+  });
+
+  it('trim_zeros supports front/back trimming variants', () => {
+    const a = array([0, 0, 1, 2, 0], [5], 'int32');
+    expect(items(trim_zeros(a, 'f'))).toEqual([1, 2, 0]);
+    expect(items(trim_zeros(a, 'b'))).toEqual([0, 0, 1, 2]);
+    expect(items(trim_zeros(a, 'fb'))).toEqual([1, 2]);
+  });
+
+  it('pad supports constant, edge, reflect modes and per-axis constants', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const c = pad(a, 1, 'constant', { constant_values: [[9, 8], [7, 6]] });
+    expect(c.shape).toEqual([4, 4]);
+    expect(c.item([0, 0])).toBe(7);
+    expect(c.item([3, 3])).toBe(6);
+
+    const e = pad(a, [1, 1], 'edge');
+    expect(items(e).slice(0, 4)).toEqual([1, 1, 2, 2]);
+
+    const r = pad(array([1, 2, 3], [3]), 2, 'reflect');
+    expect(items(r)).toEqual([3, 2, 1, 2, 3, 2, 1]);
+  });
+
+  it('choose supports wrap/clip/raise modes', () => {
+    const idx = array([0, 1, -1, 3], [4], 'int32');
+    const choices = [array([10, 10, 10, 10], [4]), array([20, 20, 20, 20], [4]), array([30, 30, 30, 30], [4])];
+    expect(items(choose(idx, choices, 'wrap'))).toEqual([10, 20, 30, 10]);
+    expect(items(choose(idx, choices, 'clip'))).toEqual([10, 20, 10, 30]);
+    expect(() => choose(idx, choices, 'raise')).toThrow();
+  });
+
+  it('place mutates entries selected by flat mask and cycles values', () => {
+    const a = array([1, 2, 3, 4, 5], [5], 'int32');
+    const m = array([1, 0, 1, 1, 0], [5], 'bool');
+    place(a, m, array([9, 8], [2], 'int32'));
+    expect(items(a)).toEqual([9, 2, 8, 9, 5]);
+  });
+
+  it('put supports wrap and clip index modes', () => {
+    const a = array([0, 0, 0, 0], [4], 'int32');
+    put(a, array([-1, 4, 1], [3], 'int32'), array([5, 6], [2], 'int32'), 'wrap');
+    expect(items(a)).toEqual([6, 5, 0, 5]);
+
+    const b = array([0, 0, 0], [3], 'int32');
+    put(b, [10, -10], [7], 'clip');
+    expect(items(b)).toEqual([7, 0, 7]);
+  });
+
+  it('putmask mutates where mask is true and cycles values', () => {
+    const a = array([1, 2, 3, 4], [2, 2], 'int32');
+    const m = array([1, 0, 1, 1], [2, 2], 'bool');
+    putmask(a, m, array([9, 8], [2], 'int32'));
+    expect(items(a)).toEqual([9, 2, 9, 8]);
+  });
+
+  it('fill_diagonal supports wrap and vector values', () => {
+    const a = zeros([3, 2]);
+    fill_diagonal(a, array([1, 2], [2]), true);
+    expect(items(a)).toEqual([1, 0, 0, 2, 1, 0]);
+  });
+
+  it('mask_indices returns row/col tuples from mask function', () => {
+    const [r, c] = mask_indices(3, (x, k = 0) => {
+      void x;
+      const out = zeros([3, 3]);
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          if (j - i >= k) out.setItemScalar([i, j], 1);
+        }
+      }
+      return out;
+    }, 1);
+    expect(items(r)).toEqual([0, 0, 1]);
+    expect(items(c)).toEqual([1, 2, 2]);
+  });
+
+  it('dsplit and unstack split arrays along depth and axis', () => {
+    const a = arange(0, 24, 1).reshape([2, 3, 4]);
+    const ds = dsplit(a, 2);
+    expect(ds.length).toBe(2);
+    expect(ds[0].shape).toEqual([2, 3, 2]);
+
+    const us = unstack(a, 1);
+    expect(us.length).toBe(3);
+    expect(us[0].shape).toEqual([2, 4]);
+    expect(items(us[0])).toEqual([0, 1, 2, 3, 12, 13, 14, 15]);
   });
 });
 

@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 398 | 85.2% |
+| ✅ Implemented | 412 | 88.2% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 55 | 11.8% |
+| ❌ Unsupported (not intentionally omitted) | 41 | 8.8% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1496 test definitions across 37 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1509 test definitions across 37 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -103,12 +103,12 @@
 | `np.matrix_transpose` | `matrix_transpose(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.copy` | `a.copy()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Equivalent copy semantics via ndarray method. |
 | `np.copyto` | `copyto(dst, src, { casting?, where? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasted in-place copy with optional casting rule and where-mask. |
-| `np.delete` | `—` | ❌ unsupported | Not supported in ndarx. | Deletion helper is not currently exposed as a dedicated free function. |
-| `np.insert` | `—` | ❌ unsupported | Not supported in ndarx. | Insertion helper is not currently exposed as a dedicated free function. |
-| `np.append` | `—` | ❌ unsupported | Not supported in ndarx. | Use concatenate/stack helpers; append convenience API is not currently exposed. |
-| `np.resize` | `—` | ❌ unsupported | Not supported in ndarx. | Resize-with-repeat semantics are not currently exposed as a dedicated helper. |
-| `np.trim_zeros` | `—` | ❌ unsupported | Not supported in ndarx. | Trim helper is not currently exposed. |
-| `np.pad` | `—` | ❌ unsupported | Not supported in ndarx. | Padding helper is not currently exposed. |
+| `np.delete` | `delete(a, obj, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.insert` | `insert(a, obj, values, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.append` | `append(a, values, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.resize` | `resize(a, newShape)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Resize follows NumPy-style repeat semantics. |
+| `np.trim_zeros` | `trim_zeros(filt, trim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.pad` | `pad(a, pad_width, mode?, kwargs?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Supports constant, edge, and reflect modes. |
 
 ## Data Types
 
@@ -191,21 +191,21 @@
 | `np.argwhere` | `argwhere(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.flatnonzero` | `flatnonzero(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.extract` | `extract(condition, a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.choose` | `—` | ❌ unsupported | Not supported in ndarx. | Selection helper is not currently exposed. |
+| `np.choose` | `choose(a, choices, mode?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.compress` | `compress(condition, a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.ravel_multi_index` | `ravel_multi_index(multi_index, dims, mode?, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unravel_index` | `unravel_index(indices, dims, order?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.diag_indices` | `diag_indices(n, ndim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.diag_indices_from` | `diag_indices_from(arr)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.mask_indices` | `—` | ❌ unsupported | Not supported in ndarx. | Mask-index generation helper is not currently exposed. |
+| `np.mask_indices` | `mask_indices(n, mask_func, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.tril_indices` | `tril_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.tril_indices_from` | `tril_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.triu_indices` | `triu_indices(n, k?, m?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.triu_indices_from` | `triu_indices_from(arr, k?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.place` | `—` | ❌ unsupported | Not supported in ndarx. | place(...) convenience helper is not currently exposed as a dedicated free function. |
-| `np.put` | `—` | ❌ unsupported | Not supported in ndarx. | Flattened-index put helper is not currently exposed as a dedicated free function. |
-| `np.putmask` | `—` | ❌ unsupported | Not supported in ndarx. | putmask(...) helper is not currently exposed as a dedicated free function. |
-| `np.fill_diagonal` | `—` | ❌ unsupported | Not supported in ndarx. | fill_diagonal(...) helper is not currently exposed as a dedicated free function. |
+| `np.place` | `place(arr, mask, vals)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.put` | `put(arr, ind, v, mode?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.putmask` | `putmask(arr, mask, values)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.fill_diagonal` | `fill_diagonal(a, val, wrap?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Iteration
 
@@ -378,8 +378,8 @@
 | `np.array_split` | `splitEqual(a, n)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.vsplit` | `vsplit(a, n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.hsplit` | `hsplit(a, n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.dsplit` | `—` | ❌ unsupported | Not supported in ndarx. | Depth-wise split helper is not currently exposed. |
-| `np.unstack` | `—` | ❌ unsupported | Not supported in ndarx. | unstack(...) helper is not currently exposed. |
+| `np.dsplit` | `dsplit(a, indicesOrSections)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.unstack` | `unstack(a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.block` | `block(arrays)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Recursive nested list assembly. |
 
 ## Linear Algebra

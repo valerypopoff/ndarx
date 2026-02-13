@@ -44,6 +44,7 @@ type NdArrayLike = INdArray & {
   swapAxes?(axis1: number, axis2: number): NdArrayLike;
   moveAxis?(source: number | number[], destination: number | number[]): NdArrayLike;
   broadcastTo?(shape: number[]): NdArrayLike;
+  indexAxis?(axis: number, index: number): NdArrayLike;
   sumAxis(axis: number | number[], keepdims?: boolean): NdArrayLike;
   setItemScalar(indices: number[], value: number): void;
 };
@@ -1307,6 +1308,472 @@ export function repeat(
 }
 
 // ---------------------------------------------------------------------------
+// Phase 1: array/indexing convenience layer
+// ---------------------------------------------------------------------------
+
+type PadPair = [number, number];
+
+function normalizePadWidth(
+  padWidth: number | [number, number] | number[] | Array<number | [number, number]>,
+  ndim: number,
+): PadPair[] {
+  const ensureInt = (v: number, label: string): number => {
+    if (!Number.isInteger(v) || v < 0) throw new Error(`${label} must be a non-negative integer`);
+    return v;
+  };
+
+  if (typeof padWidth === 'number') {
+    const v = ensureInt(padWidth, 'pad_width');
+    return Array.from({ length: ndim }, () => [v, v]);
+  }
+
+  if (Array.isArray(padWidth) && padWidth.length === 2 && !Array.isArray(padWidth[0])) {
+    const before = ensureInt(Number(padWidth[0]), 'pad_width[0]');
+    const after = ensureInt(Number(padWidth[1]), 'pad_width[1]');
+    return Array.from({ length: ndim }, () => [before, after]);
+  }
+
+  if (!Array.isArray(padWidth) || padWidth.length !== ndim) {
+    throw new Error(`pad_width must provide ${ndim} entries for ${ndim}-D input`);
+  }
+
+  return padWidth.map((entry, axis) => {
+    if (typeof entry === 'number') {
+      const v = ensureInt(entry, `pad_width[${axis}]`);
+      return [v, v];
+    }
+    if (Array.isArray(entry) && entry.length === 2) {
+      const before = ensureInt(Number(entry[0]), `pad_width[${axis}][0]`);
+      const after = ensureInt(Number(entry[1]), `pad_width[${axis}][1]`);
+      return [before, after];
+    }
+    throw new Error(`invalid pad_width entry at axis ${axis}`);
+  });
+}
+
+function normalizeConstantValues(
+  constantValues: number | [number, number] | number[] | Array<number | [number, number]> | undefined,
+  ndim: number,
+): Array<[number, number]> {
+  if (constantValues === undefined) {
+    return Array.from({ length: ndim }, () => [0, 0]);
+  }
+  const pairs = normalizePadWidth(
+    constantValues as number | [number, number] | number[] | Array<number | [number, number]>,
+    ndim,
+  );
+  return pairs.map(([a0, b0]) => [a0, b0]);
+}
+
+function normalizeFlatIndices(
+  indices: readonly number[],
+  len: number,
+  mode: 'raise' | 'wrap' | 'clip',
+): number[] {
+  return indices.map((raw) => {
+    let idx = Math.trunc(raw);
+    if (mode === 'wrap') {
+      if (len === 0) throw new Error('cannot wrap indices for an empty array');
+      idx = ((idx % len) + len) % len;
+      return idx;
+    }
+    if (mode === 'clip') {
+      if (len === 0) return 0;
+      return Math.max(0, Math.min(len - 1, idx));
+    }
+    if (idx < 0) idx += len;
+    if (idx < 0 || idx >= len) throw new Error(`index ${raw} is out of bounds for size ${len}`);
+    return idx;
+  });
+}
+
+function normalizeDeleteObj(
+  obj: number | number[] | NdArrayLike | { start?: number; stop?: number; step?: number },
+  axisLen: number,
+): number[] {
+  if (typeof obj === 'number') {
+    return normalizeFlatIndices([obj], axisLen, 'raise');
+  }
+  if (Array.isArray(obj)) {
+    return normalizeFlatIndices(obj.map((v) => Math.trunc(v)), axisLen, 'raise');
+  }
+  if (isNdArrayLike(obj)) {
+    return normalizeFlatIndices(flatData(ravel(obj)).map((v) => Math.trunc(v)), axisLen, 'raise');
+  }
+
+  const startRaw = obj.start ?? 0;
+  const stopRaw = obj.stop ?? axisLen;
+  const stepRaw = obj.step ?? 1;
+  if (!Number.isInteger(startRaw) || !Number.isInteger(stopRaw) || !Number.isInteger(stepRaw) || stepRaw === 0) {
+    throw new Error('slice obj requires integer start/stop/step and non-zero step');
+  }
+  let start = startRaw;
+  let stop = stopRaw;
+  const step = stepRaw;
+  if (start < 0) start += axisLen;
+  if (stop < 0) stop += axisLen;
+  if (step > 0) {
+    start = Math.max(0, Math.min(axisLen, start));
+    stop = Math.max(0, Math.min(axisLen, stop));
+  } else {
+    start = Math.max(-1, Math.min(axisLen - 1, start));
+    stop = Math.max(-1, Math.min(axisLen - 1, stop));
+  }
+  const out: number[] = [];
+  if (step > 0) {
+    for (let i = start; i < stop; i += step) out.push(i);
+  } else {
+    for (let i = start; i > stop; i += step) out.push(i);
+  }
+  return out;
+}
+
+function castArrayToDtype(a: NdArrayLike, dtype: string): NdArrayLike {
+  if (String(a.dtype) === dtype) return a;
+  return (a as { astype: (dt: string) => NdArrayLike }).astype(dtype);
+}
+
+function inferInsertPositions(
+  obj: number | number[] | NdArrayLike,
+  axisLen: number,
+): number[] {
+  const raw = typeof obj === 'number'
+    ? [obj]
+    : Array.isArray(obj)
+      ? obj.slice()
+      : flatData(ravel(obj));
+  return raw.map((v) => {
+    let idx = Math.trunc(v);
+    if (idx < 0) idx += axisLen;
+    if (idx < 0) idx = 0;
+    if (idx > axisLen) idx = axisLen;
+    return idx;
+  });
+}
+
+export function append(a: NdArrayLike, values: unknown, axis?: number): NdArrayLike {
+  const valuesArr = asNdArray(values);
+  const dtype = result_type(a, valuesArr);
+  const aa = castArrayToDtype(a, dtype);
+  const vv = castArrayToDtype(valuesArr, dtype);
+  if (axis === undefined) {
+    return nativeConcatenate(
+      [ravel(aa), ravel(vv)] as unknown as InstanceType<typeof NdArray>[],
+      0,
+    ) as unknown as NdArrayLike;
+  }
+  const ax = normalizeAxis(axis, aa.ndim);
+  return nativeConcatenate(
+    [aa, vv] as unknown as InstanceType<typeof NdArray>[],
+    ax,
+  ) as unknown as NdArrayLike;
+}
+
+export function delete_(
+  a: NdArrayLike,
+  obj: number | number[] | NdArrayLike | { start?: number; stop?: number; step?: number },
+  axis?: number,
+): NdArrayLike {
+  const src = axis === undefined ? ravel(a) : a;
+  const ax = axis === undefined ? 0 : normalizeAxis(axis, src.ndim);
+  const axisLen = src.shape[ax];
+  const drops = new Set(normalizeDeleteObj(obj, axisLen));
+  const keep: number[] = [];
+  for (let i = 0; i < axisLen; i++) if (!drops.has(i)) keep.push(i);
+  return src.take(keep, ax);
+}
+
+export { delete_ as delete };
+
+export function insert(
+  a: NdArrayLike,
+  obj: number | number[] | NdArrayLike,
+  values: unknown,
+  axis?: number,
+): NdArrayLike {
+  const src = axis === undefined ? ravel(a) : a;
+  const ax = axis === undefined ? 0 : normalizeAxis(axis, src.ndim);
+  const axisLen = src.shape[ax];
+  const positions = inferInsertPositions(obj, axisLen);
+  const insertCount = positions.length;
+  if (insertCount === 0) return src.copy();
+
+  const dtype = result_type(src, asNdArray(values));
+  const srcCast = castArrayToDtype(src, dtype);
+  const srcShape = Array.from(srcCast.shape);
+  const nonAxisShape = srcShape.slice(0, ax).concat(srcShape.slice(ax + 1));
+  const valsInput = asNdArray(values);
+
+  let vals: NdArrayLike;
+  if (valsInput.ndim === 0) {
+    const shape = srcShape.slice();
+    shape[ax] = insertCount;
+    vals = makeArray(new Array<number>(product(shape)).fill(valsInput.item([])), shape, dtype);
+  } else if (valsInput.ndim === srcCast.ndim - 1 && insertCount === 1) {
+    const same = nonAxisShape.length === valsInput.shape.length
+      && nonAxisShape.every((d, i) => d === valsInput.shape[i]);
+    if (!same) {
+      throw new Error(`values shape [${valsInput.shape}] is incompatible for insert into shape [${srcShape}]`);
+    }
+    const shape = srcShape.slice();
+    shape[ax] = 1;
+    vals = castArrayToDtype(valsInput.reshape(shape), dtype);
+  } else {
+    if (valsInput.ndim !== srcCast.ndim) {
+      throw new Error(`values ndim ${valsInput.ndim} must be ${srcCast.ndim} for this insertion`);
+    }
+    const sameExceptAxis = nonAxisShape.every((d, i) => d === valsInput.shape[i < ax ? i : i + 1]);
+    if (!sameExceptAxis) {
+      throw new Error(`values shape [${valsInput.shape}] must match input shape [${srcShape}] except on axis ${ax}`);
+    }
+    const axisVals = valsInput.shape[ax];
+    if (!(axisVals === insertCount || axisVals === 1)) {
+      throw new Error(`values axis length ${axisVals} must be 1 or number of insertions (${insertCount})`);
+    }
+    vals = axisVals === insertCount
+      ? castArrayToDtype(valsInput, dtype)
+      : castArrayToDtype(repeat(valsInput, insertCount, ax), dtype);
+  }
+
+  const buckets: number[][] = Array.from({ length: axisLen + 1 }, () => []);
+  for (let i = 0; i < positions.length; i++) buckets[positions[i]].push(i);
+
+  const parts: NdArrayLike[] = [];
+  for (let boundary = 0; boundary <= axisLen; boundary++) {
+    const ord = buckets[boundary];
+    if (ord.length > 0) {
+      parts.push(vals.take(ord, ax));
+    }
+    if (boundary < axisLen) {
+      parts.push(srcCast.take([boundary], ax));
+    }
+  }
+
+  return nativeConcatenate(parts as unknown as InstanceType<typeof NdArray>[], ax) as unknown as NdArrayLike;
+}
+
+export function resize(a: NdArrayLike, newShape: number[]): NdArrayLike {
+  const shape = newShape.slice();
+  for (let i = 0; i < shape.length; i++) {
+    if (!Number.isInteger(shape[i]) || shape[i] < 0) {
+      throw new Error(`newShape[${i}] must be a non-negative integer`);
+    }
+  }
+  const outSize = product(shape);
+  const src = flatData(ravel(a));
+  if (outSize === 0) return makeArray([], shape, a.dtype);
+  if (src.length === 0) return makeArray(new Array<number>(outSize).fill(0), shape, a.dtype);
+  const out = new Array<number>(outSize);
+  for (let i = 0; i < outSize; i++) out[i] = src[i % src.length];
+  return makeArray(out, shape, a.dtype);
+}
+
+export function trim_zeros(
+  filt: NdArrayLike | number[],
+  trim: 'f' | 'b' | 'fb' | 'bf' = 'fb',
+): NdArrayLike {
+  if (!['f', 'b', 'fb', 'bf'].includes(trim)) throw new Error("trim must be one of 'f', 'b', 'fb', 'bf'");
+  const srcArr = Array.isArray(filt) ? makeArray(filt, [filt.length], 'float64') : ravel(filt);
+  const src = flatData(srcArr);
+  let start = 0;
+  let end = src.length;
+  if (trim.includes('f')) {
+    while (start < end && src[start] === 0) start += 1;
+  }
+  if (trim.includes('b')) {
+    while (end > start && src[end - 1] === 0) end -= 1;
+  }
+  return makeArray(src.slice(start, end), [Math.max(0, end - start)], srcArr.dtype);
+}
+
+export function pad(
+  a: NdArrayLike,
+  padWidth: number | [number, number] | number[] | Array<number | [number, number]>,
+  mode: 'constant' | 'edge' | 'reflect' = 'constant',
+  kwargs: { constant_values?: number | [number, number] | number[] | Array<number | [number, number]> } = {},
+): NdArrayLike {
+  if (!['constant', 'edge', 'reflect'].includes(mode)) {
+    throw new Error(`unsupported pad mode '${mode}'`);
+  }
+  const srcShape = Array.from(a.shape);
+  const pads = normalizePadWidth(padWidth, srcShape.length);
+  const outShape = srcShape.map((d, i) => d + pads[i][0] + pads[i][1]);
+  const outSize = product(outShape);
+  const out = new Array<number>(outSize);
+  const src = flatData(a);
+  const constVals = normalizeConstantValues(kwargs.constant_values, srcShape.length);
+
+  for (let flat = 0; flat < outSize; flat++) {
+    const outIdx = unflattenIndex(flat, outShape);
+    const srcIdx = new Array<number>(srcShape.length);
+    let inBounds = true;
+    for (let d = 0; d < srcShape.length; d++) {
+      const raw = outIdx[d] - pads[d][0];
+      const dim = srcShape[d];
+      if (raw >= 0 && raw < dim) {
+        srcIdx[d] = raw;
+        continue;
+      }
+      if (mode === 'constant') {
+        inBounds = false;
+        break;
+      }
+      if (dim === 0) throw new Error(`${mode} mode cannot pad an empty axis (${d})`);
+      if (mode === 'edge') {
+        srcIdx[d] = Math.max(0, Math.min(dim - 1, raw));
+      } else {
+        if (dim === 1) {
+          srcIdx[d] = 0;
+        } else {
+          let r = raw;
+          while (r < 0 || r >= dim) {
+            if (r < 0) r = -r;
+            else r = 2 * dim - 2 - r;
+          }
+          srcIdx[d] = r;
+        }
+      }
+    }
+
+    if (!inBounds) {
+      let c = 0;
+      for (let d = 0; d < srcShape.length; d++) {
+        const raw = outIdx[d] - pads[d][0];
+        if (raw < 0) c = constVals[d][0];
+        else if (raw >= srcShape[d]) c = constVals[d][1];
+      }
+      out[flat] = c;
+    } else {
+      out[flat] = src[flatIndex(srcIdx, srcShape)] ?? 0;
+    }
+  }
+  return makeArray(out, outShape, a.dtype);
+}
+
+export function choose(
+  a: NdArrayLike,
+  choices: unknown[],
+  mode: 'raise' | 'wrap' | 'clip' = 'raise',
+): NdArrayLike {
+  if (choices.length === 0) throw new Error('choose requires at least one choice array');
+  let outShape = Array.from(a.shape);
+  const choiceArrays = choices.map((c) => asNdArray(c));
+  for (const c of choiceArrays) outShape = computeBroadcastShape(outShape, c.shape);
+
+  const idxArr = broadcastTo(a, outShape);
+  const idx = flatData(idxArr).map((v) => Math.trunc(v));
+  const dtype = choiceArrays.map((c) => String(c.dtype)).reduce((acc, dt) => promote_types(acc, dt));
+  const prepared = choiceArrays.map((c) => flatData(broadcastTo(castArrayToDtype(c, dtype), outShape)));
+  const out = new Array<number>(idx.length);
+  for (let i = 0; i < idx.length; i++) {
+    let pick = idx[i];
+    if (mode === 'wrap') pick = ((pick % prepared.length) + prepared.length) % prepared.length;
+    else if (mode === 'clip') pick = Math.max(0, Math.min(prepared.length - 1, pick));
+    else if (pick < 0 || pick >= prepared.length) {
+      throw new Error(`invalid entry in choice array (${pick})`);
+    }
+    out[i] = prepared[pick][i] ?? 0;
+  }
+  return makeArray(out, outShape, dtype);
+}
+
+export function place(arr: NdArrayLike, mask: NdArrayLike, vals: unknown): void {
+  const maskFlat = flatData(ravel(mask));
+  const size = arr.size;
+  if (maskFlat.length !== size) throw new Error(`mask size ${maskFlat.length} must match arr size ${size}`);
+  const values = flatData(ravel(asNdArray(vals)));
+  if (values.length === 0) throw new Error('vals must not be empty');
+  let vi = 0;
+  const shape = Array.from(arr.shape);
+  for (let flat = 0; flat < size; flat++) {
+    if (maskFlat[flat] === 0) continue;
+    const idx = unflattenIndex(flat, shape);
+    arr.setItemScalar(idx, values[vi % values.length]);
+    vi += 1;
+  }
+}
+
+export function put(
+  arr: NdArrayLike,
+  ind: number[] | NdArrayLike,
+  v: unknown,
+  mode: 'raise' | 'wrap' | 'clip' = 'raise',
+): void {
+  const rawIdx = Array.isArray(ind) ? ind.map((x) => Math.trunc(x)) : flatData(ravel(ind)).map((x) => Math.trunc(x));
+  const idx = normalizeFlatIndices(rawIdx, arr.size, mode);
+  const vals = flatData(ravel(asNdArray(v)));
+  if (vals.length === 0) throw new Error('v must not be empty');
+  const shape = Array.from(arr.shape);
+  for (let i = 0; i < idx.length; i++) {
+    arr.setItemScalar(unflattenIndex(idx[i], shape), vals[i % vals.length]);
+  }
+}
+
+export function putmask(arr: NdArrayLike, mask: NdArrayLike, values: unknown): void {
+  if (mask.size !== arr.size) throw new Error('mask and arr must have the same number of elements');
+  const m = flatData(ravel(mask));
+  const vals = flatData(ravel(asNdArray(values)));
+  if (vals.length === 0) throw new Error('values must not be empty');
+  const shape = Array.from(arr.shape);
+  for (let i = 0; i < m.length; i++) {
+    if (m[i] === 0) continue;
+    arr.setItemScalar(unflattenIndex(i, shape), vals[i % vals.length]);
+  }
+}
+
+export function fill_diagonal(arr: NdArrayLike, val: unknown, wrap = false): void {
+  if (arr.ndim < 2) throw new Error('array must be at least 2-D');
+  const shape = Array.from(arr.shape);
+  let diagLen = 0;
+  let indices: number[][] = [];
+
+  if (arr.ndim === 2) {
+    const [rows, cols] = shape;
+    diagLen = wrap ? rows : Math.min(rows, cols);
+    indices = Array.from({ length: diagLen }, (_, i) => [i, i % cols]);
+  } else {
+    const n = shape[0];
+    if (!shape.every((d) => d === n)) {
+      throw new Error('all dimensions of input must be of equal length');
+    }
+    diagLen = n;
+    indices = Array.from({ length: diagLen }, (_, i) => new Array<number>(arr.ndim).fill(i));
+  }
+
+  const vals = flatData(ravel(asNdArray(val)));
+  if (vals.length === 0) throw new Error('val must not be empty');
+  for (let i = 0; i < diagLen; i++) arr.setItemScalar(indices[i], vals[i % vals.length]);
+}
+
+export function mask_indices(
+  n: number,
+  maskFunc: (arg0: unknown, k?: number) => NdArrayLike,
+  k = 0,
+): NdArrayLike[] {
+  if (!Number.isInteger(n) || n < 0) throw new Error(`n must be a non-negative integer, got ${n}`);
+  const probe = makeArray(new Array<number>(n * n).fill(1), [n, n], 'bool');
+  let mask: NdArrayLike;
+  try {
+    mask = maskFunc(probe, k);
+  } catch {
+    mask = maskFunc(n, k);
+  }
+  if (!isNdArrayLike(mask) || mask.ndim !== 2 || mask.shape[0] !== n || mask.shape[1] !== n) {
+    throw new Error(`mask_func must return an ndarray of shape [${n}, ${n}]`);
+  }
+  const rows: number[] = [];
+  const cols: number[] = [];
+  const data = flatData(mask);
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === 0) continue;
+    const idx = unflattenIndex(i, [n, n]);
+    rows.push(idx[0]);
+    cols.push(idx[1]);
+  }
+  return [makeArray(rows, [rows.length], 'int32'), makeArray(cols, [cols.length], 'int32')];
+}
+
+// ---------------------------------------------------------------------------
 // Array manipulation completeness
 // ---------------------------------------------------------------------------
 
@@ -2417,6 +2884,39 @@ export function hsplit(
     indicesOrSections,
     axis,
   ) as unknown as NdArrayLike[];
+}
+
+export function dsplit(
+  a: NdArrayLike,
+  indicesOrSections: number | number[],
+): NdArrayLike[] {
+  if (a.ndim < 3) throw new Error('dsplit only works on arrays of 3 or more dimensions');
+  if (typeof indicesOrSections === 'number') {
+    return nativeSplitEqual(
+      a as unknown as InstanceType<typeof NdArray>,
+      indicesOrSections,
+      2,
+    ) as unknown as NdArrayLike[];
+  }
+  return nativeSplit(
+    a as unknown as InstanceType<typeof NdArray>,
+    indicesOrSections,
+    2,
+  ) as unknown as NdArrayLike[];
+}
+
+export function unstack(a: NdArrayLike, axis = 0): NdArrayLike[] {
+  const ax = normalizeAxis(axis, a.ndim);
+  const out: NdArrayLike[] = [];
+  for (let i = 0; i < a.shape[ax]; i++) {
+    if (typeof a.indexAxis === 'function') {
+      out.push(a.indexAxis(ax, i));
+      continue;
+    }
+    const picked = a.take([i], ax);
+    out.push(squeeze(picked, ax));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

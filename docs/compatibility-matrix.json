@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T20:34:42.261Z",
+  "generated": "2026-02-13T20:51:46.086Z",
   "totalTracked": 467,
-  "implemented": 398,
+  "implemented": 412,
   "partial": 1,
-  "unsupported": 68,
-  "unsupportedOnly": 55,
+  "unsupported": 54,
+  "unsupportedOnly": 41,
   "intentionallyOmitted": 13,
-  "totalTests": 1496,
+  "totalTests": 1509,
   "entries": [
     {
       "numpy": "np.pi",
@@ -570,51 +570,51 @@
     },
     {
       "numpy": "np.delete",
-      "ndarx": "—",
+      "ndarx": "delete(a, obj, axis?)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Deletion helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.insert",
-      "ndarx": "—",
+      "ndarx": "insert(a, obj, values, axis?)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Insertion helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.append",
-      "ndarx": "—",
+      "ndarx": "append(a, values, axis?)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Use concatenate/stack helpers; append convenience API is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.resize",
-      "ndarx": "—",
+      "ndarx": "resize(a, newShape)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Resize-with-repeat semantics are not currently exposed as a dedicated helper."
+      "notes": "Resize follows NumPy-style repeat semantics."
     },
     {
       "numpy": "np.trim_zeros",
-      "ndarx": "—",
+      "ndarx": "trim_zeros(filt, trim?)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Trim helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.pad",
-      "ndarx": "—",
+      "ndarx": "pad(a, pad_width, mode?, kwargs?)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Padding helper is not currently exposed."
+      "notes": "Supports constant, edge, and reflect modes."
     },
     {
       "numpy": "np.dtype (14 core types)",
@@ -1114,11 +1114,11 @@
     },
     {
       "numpy": "np.choose",
-      "ndarx": "—",
+      "ndarx": "choose(a, choices, mode?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Selection helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.compress",
@@ -1162,11 +1162,11 @@
     },
     {
       "numpy": "np.mask_indices",
-      "ndarx": "—",
+      "ndarx": "mask_indices(n, mask_func, k?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Mask-index generation helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.tril_indices",
@@ -1202,35 +1202,35 @@
     },
     {
       "numpy": "np.place",
-      "ndarx": "—",
+      "ndarx": "place(arr, mask, vals)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "place(...) convenience helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.put",
-      "ndarx": "—",
+      "ndarx": "put(arr, ind, v, mode?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Flattened-index put helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.putmask",
-      "ndarx": "—",
+      "ndarx": "putmask(arr, mask, values)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "putmask(...) helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.fill_diagonal",
-      "ndarx": "—",
+      "ndarx": "fill_diagonal(a, val, wrap?)",
       "category": "Indexing",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "fill_diagonal(...) helper is not currently exposed as a dedicated free function."
+      "notes": ""
     },
     {
       "numpy": "np.nditer",
@@ -2410,19 +2410,19 @@
     },
     {
       "numpy": "np.dsplit",
-      "ndarx": "—",
+      "ndarx": "dsplit(a, indicesOrSections)",
       "category": "Concatenation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Depth-wise split helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.unstack",
-      "ndarx": "—",
+      "ndarx": "unstack(a, axis?)",
       "category": "Concatenation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "unstack(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.block",
