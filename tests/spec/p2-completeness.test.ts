@@ -560,6 +560,26 @@ describe('P2 completeness: random extensions', () => {
     expect(pItems).toEqual([0, 1, 2, 3, 4]);
   });
 
+  it('random.permutation permutes array along axis 0 and preserves dtype/shape', () => {
+    random.seed(7);
+    const a = array([1, 2, 3, 4, 5, 6], [3, 2], 'int32');
+    const out = random.permutation(a);
+    expect(out.shape).toEqual([3, 2]);
+    expect(out.dtype).toBe('int32');
+
+    const rows = [
+      [out.item([0, 0]), out.item([0, 1])].join(','),
+      [out.item([1, 0]), out.item([1, 1])].join(','),
+      [out.item([2, 0]), out.item([2, 1])].join(','),
+    ].sort();
+    expect(rows).toEqual(['1,2', '3,4', '5,6']);
+  });
+
+  it('random.permutation validates numeric input', () => {
+    expect(() => random.permutation(-1)).toThrow('x must be non-negative');
+    expect(() => random.permutation(3.5)).toThrow('x must be a finite integer');
+  });
+
   it('random.normal produces samples with correct shape', () => {
     random.seed(42);
     const n = random.normal(0, 1, [10]);
@@ -599,6 +619,16 @@ describe('P2 completeness: random extensions', () => {
     const ga = random.gamma(2, 1, [5]);
     expect(ga.shape).toEqual([5]);
     for (const v of items(ga)) expect(v).toBeGreaterThan(0);
+  });
+
+  it('random parameter validation rejects invalid distributions', () => {
+    expect(() => random.randint(0.1, 3)).toThrow('low must be a finite integer');
+    expect(() => random.normal(0, -1, [2])).toThrow('scale must be non-negative');
+    expect(() => random.binomial(-1, 0.5, [2])).toThrow('n must be non-negative');
+    expect(() => random.binomial(2, 1.1, [2])).toThrow('p must be in [0, 1]');
+    expect(() => random.poisson(-1, [2])).toThrow('lam must be non-negative');
+    expect(() => random.beta(0, 1, [2])).toThrow('a must be positive');
+    expect(() => random.gamma(0, 1, [2])).toThrow('shape must be positive');
   });
 });
 

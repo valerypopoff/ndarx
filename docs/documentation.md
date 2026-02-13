@@ -1787,6 +1787,7 @@ random.rand(...shape)
 random.randn(...shape)
 random.randint(low, high?, shape?)
 random.choice(a, size?, replace?, p?)
+random.permutation(x)
 random.shuffle(a)
 
 // FFT (complex outputs as split real/imag arrays)
@@ -1824,6 +1825,9 @@ m.setItem([[0, 1], [2, 0]], [10, 20]);
 - `einsum` supports ellipsis (`...`) in both input and output terms.
   - In implicit mode (no `->`), output labels follow NumPy ordering: ellipsis first, then single-occurrence labels in alphabetical order.
 - `random.shuffle` now follows NumPy semantics for N-D arrays (shuffle axis 0).
+- `random.permutation(x)` now follows NumPy semantics:
+  - integer `x` -> permutation of `arange(x)`
+  - array input -> permute along axis 0, preserving shape/dtype
 - `random.choice(..., replace=false, p)` supports weighted sampling without replacement.
 - `random.choice(a, ...)` now throws a clear error when `a` is empty and samples are requested (`"a cannot be empty unless no samples are taken"`).
 - FFT APIs return complex values as `{ real: NdArray, imag: NdArray }`.
@@ -1999,6 +2003,7 @@ const np = require('ndarx');
 | `np.random.randn(3, 4)` | `random.randn(3, 4)` |
 | `np.random.randint(0, 10, size=(3,))` | `random.randint(0, 10, [3])` |
 | `np.random.choice(a, size=5, replace=False, p=probs)` | `random.choice(a, [5], false, probs)` |
+| `np.random.permutation(x)` | `random.permutation(x)` |
 | `np.random.shuffle(a)` | `random.shuffle(a)` |
 
 ### FFT

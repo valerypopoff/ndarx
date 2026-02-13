@@ -2038,6 +2038,17 @@ function parseShape(shape: number | number[] | undefined): number[] {
   return out;
 }
 
+function parseInteger(value: number, name: string): number {
+  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+    throw new Error(`${name} must be a finite integer, got ${value}`);
+  }
+  return value;
+}
+
+function assertFinite(value: number, name: string): void {
+  if (!Number.isFinite(value)) throw new Error(`${name} must be finite, got ${value}`);
+}
+
 function drawCategorical(prob: readonly number[]): number {
   const total = prob.reduce((a, b) => a + b, 0);
   if (!(total > 0)) throw new Error('probabilities must sum to a positive value');
@@ -2128,8 +2139,8 @@ export const random = {
   },
 
   randint(low: number, high?: number, shape?: number | number[]): NdArrayLike {
-    let lo = Math.trunc(low);
-    let hi = high === undefined ? lo : Math.trunc(high);
+    let lo = parseInteger(low, 'low');
+    let hi = high === undefined ? lo : parseInteger(high, 'high');
     if (high === undefined) lo = 0;
     if (!(hi > lo)) throw new Error(`randint requires high > low, got low=${lo}, high=${hi}`);
     const shp = parseShape(shape);
@@ -2195,21 +2206,46 @@ export const random = {
   },
 
   permutation(x: number | NdArrayLike): NdArrayLike {
-    let data: number[];
     if (typeof x === 'number') {
-      data = Array.from({ length: x }, (_, i) => i);
-    } else {
-      data = flatData(x).slice();
+      const n = parseInteger(x, 'x');
+      if (n < 0) throw new Error(`x must be non-negative, got ${x}`);
+      const data = Array.from({ length: n }, (_, i) => i);
+      // Fisher-Yates shuffle
+      for (let i = data.length - 1; i > 0; i--) {
+        const j = Math.floor(nextUniform() * (i + 1));
+        [data[i], data[j]] = [data[j], data[i]];
+      }
+      return makeArray(data, [data.length], 'int32');
     }
-    // Fisher-Yates shuffle
-    for (let i = data.length - 1; i > 0; i--) {
+
+    if (x.ndim === 0) {
+      throw new Error('permutation requires an integer or an array with at least 1 dimension');
+    }
+    const n = x.shape[0];
+    const perm = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
       const j = Math.floor(nextUniform() * (i + 1));
-      [data[i], data[j]] = [data[j], data[i]];
+      [perm[i], perm[j]] = [perm[j], perm[i]];
     }
-    return makeArray(data, [data.length], typeof x === 'number' ? 'int32' : 'float64');
+
+    if (x.ndim === 1) {
+      const out = new Array<number>(n);
+      for (let i = 0; i < n; i++) out[i] = x.item([perm[i]]);
+      return makeArray(out, [n], x.dtype);
+    }
+
+    const out = x.copy();
+    for (let i = 0; i < n; i++) {
+      const src = x.getItem(`${perm[i]}, ...`).copy();
+      out.setSliceArray(`${i}, ...`, src);
+    }
+    return out;
   },
 
   normal(loc = 0, scale = 1, shape?: number | number[]): NdArrayLike {
+    assertFinite(loc, 'loc');
+    assertFinite(scale, 'scale');
+    if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
@@ -2218,6 +2254,8 @@ export const random = {
   },
 
   uniform(low = 0, high = 1, shape?: number | number[]): NdArrayLike {
+    assertFinite(low, 'low');
+    assertFinite(high, 'high');
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
@@ -2226,12 +2264,16 @@ export const random = {
   },
 
   binomial(n: number, p: number, shape?: number | number[]): NdArrayLike {
+    const nInt = parseInteger(n, 'n');
+    if (nInt < 0) throw new Error(`n must be non-negative, got ${n}`);
+    assertFinite(p, 'p');
+    if (p < 0 || p > 1) throw new Error(`p must be in [0, 1], got ${p}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
     for (let s = 0; s < size; s++) {
       let successes = 0;
-      for (let t = 0; t < n; t++) {
+      for (let t = 0; t < nInt; t++) {
         if (nextUniform() < p) successes++;
       }
       data[s] = successes;
@@ -2240,6 +2282,8 @@ export const random = {
   },
 
   poisson(lam = 1, shape?: number | number[]): NdArrayLike {
+    assertFinite(lam, 'lam');
+    if (lam < 0) throw new Error(`lam must be non-negative, got ${lam}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
@@ -2257,6 +2301,10 @@ export const random = {
   },
 
   beta(a: number, b: number, shape?: number | number[]): NdArrayLike {
+    assertFinite(a, 'a');
+    assertFinite(b, 'b');
+    if (!(a > 0)) throw new Error(`a must be positive, got ${a}`);
+    if (!(b > 0)) throw new Error(`b must be positive, got ${b}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
@@ -2270,6 +2318,10 @@ export const random = {
   },
 
   gamma(shapePar: number, scale = 1, shape?: number | number[]): NdArrayLike {
+    assertFinite(shapePar, 'shape');
+    assertFinite(scale, 'scale');
+    if (!(shapePar > 0)) throw new Error(`shape must be positive, got ${shapePar}`);
+    if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
     const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
@@ -3098,6 +3150,9 @@ export class Generator {
   private _spare: number | null = null;
 
   constructor(seed?: number) {
+    if (seed !== undefined && !Number.isFinite(seed)) {
+      throw new Error(`seed must be finite, got ${seed}`);
+    }
     this._state = seed !== undefined ? ((Math.trunc(seed) >>> 0) || 1) : (0x1a2b3c4d >>> 0);
   }
 
@@ -3127,7 +3182,7 @@ export class Generator {
   }
 
   random(shape?: number | number[]): NdArrayLike {
-    const shp = shape === undefined ? [] : (typeof shape === 'number' ? [shape] : shape.slice());
+    const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = this._nextUniform();
@@ -3135,7 +3190,7 @@ export class Generator {
   }
 
   standard_normal(shape?: number | number[]): NdArrayLike {
-    const shp = shape === undefined ? [] : (typeof shape === 'number' ? [shape] : shape.slice());
+    const shp = parseShape(shape);
     const size = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = this._nextNormal();
@@ -3143,11 +3198,11 @@ export class Generator {
   }
 
   integers(low: number, high?: number, size?: number | number[]): NdArrayLike {
-    let lo = Math.trunc(low);
-    let hi = high === undefined ? lo : Math.trunc(high);
+    let lo = parseInteger(low, 'low');
+    let hi = high === undefined ? lo : parseInteger(high, 'high');
     if (high === undefined) lo = 0;
     if (!(hi > lo)) throw new Error(`integers requires high > low, got low=${lo}, high=${hi}`);
-    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    const shp = parseShape(size);
     const total = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(total);
     const span = hi - lo;
@@ -3156,7 +3211,10 @@ export class Generator {
   }
 
   normal(loc = 0, scale = 1, size?: number | number[]): NdArrayLike {
-    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    assertFinite(loc, 'loc');
+    assertFinite(scale, 'scale');
+    if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
+    const shp = parseShape(size);
     const total = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(total);
     for (let i = 0; i < total; i++) data[i] = loc + scale * this._nextNormal();
@@ -3164,7 +3222,9 @@ export class Generator {
   }
 
   uniform(low = 0, high = 1, size?: number | number[]): NdArrayLike {
-    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    assertFinite(low, 'low');
+    assertFinite(high, 'high');
+    const shp = parseShape(size);
     const total = product(shp.length === 0 ? [1] : shp);
     const data = new Array<number>(total);
     for (let i = 0; i < total; i++) data[i] = low + (high - low) * this._nextUniform();
