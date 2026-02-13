@@ -58,6 +58,10 @@ import {
   blackman,
   kaiser,
   emath,
+  i0,
+  setbufsize,
+  getbufsize,
+  show_runtime,
   seterr,
   geterr,
   errstate,
@@ -877,6 +881,68 @@ describe('Phase J: emath', () => {
     expect(typeof c2).toBe('object');
     expect(Number.isFinite((c1 as any).im)).toBe(true);
     expect(Number.isFinite((c2 as any).im)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 5: Misc runtime/introspection
+// ---------------------------------------------------------------------------
+
+describe('Phase 5: i0 / setbufsize / getbufsize / show_runtime', () => {
+  let baselineBufsize = 0;
+
+  beforeEach(() => {
+    baselineBufsize = getbufsize();
+    setbufsize(baselineBufsize);
+  });
+
+  it('i0 matches known values and is even', () => {
+    const values = i0(array([0, 1, -1, 2]));
+    const data = f64(values);
+    expect(data[0]).toBeCloseTo(1, 12);
+    expect(data[1]).toBeCloseTo(1.2660658777520082, 12);
+    expect(data[2]).toBeCloseTo(data[1], 12);
+    expect(data[3]).toBeCloseTo(2.2795853023360673, 12);
+  });
+
+  it('i0 propagates NaN and Infinity inputs', () => {
+    const values = i0(array([Number.NaN, Number.POSITIVE_INFINITY]));
+    const data = f64(values);
+    expect(Number.isNaN(data[0])).toBe(true);
+    expect(data[1]).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('setbufsize/getbufsize roundtrip and return previous value', () => {
+    const previous = setbufsize(4096);
+    expect(previous).toBe(baselineBufsize);
+    expect(getbufsize()).toBe(4096);
+    setbufsize(baselineBufsize);
+    expect(getbufsize()).toBe(baselineBufsize);
+  });
+
+  it('setbufsize validates input', () => {
+    expect(() => setbufsize(0)).toThrow(/positive finite integer/);
+    expect(() => setbufsize(-1)).toThrow(/positive finite integer/);
+    expect(() => setbufsize(1.5)).toThrow(/positive finite integer/);
+    expect(() => setbufsize(Number.NaN)).toThrow(/positive finite integer/);
+  });
+
+  it('show_runtime reports backend tier/flavor and node runtime info', () => {
+    const runtimeInfo = show_runtime();
+    expect(['native', 'wasm']).toContain(runtimeInfo.backend.tier);
+    if (runtimeInfo.backend.tier === 'native') {
+      expect(runtimeInfo.backend.wasmFlavor).toBeNull();
+      expect(runtimeInfo.backend.binding).toBe('napi-rs-native');
+    } else {
+      expect(['relaxed-simd', 'simd', 'scalar']).toContain(runtimeInfo.backend.wasmFlavor);
+      expect(runtimeInfo.backend.binding).toContain('wasm-');
+    }
+
+    expect(runtimeInfo.runtime.engine).toBe('node');
+    expect(runtimeInfo.runtime.node).toBe(process.version);
+    expect(runtimeInfo.runtime.platform).toBe(process.platform);
+    expect(runtimeInfo.runtime.arch).toBe(process.arch);
+    expect(typeof runtimeInfo.runtime.v8).toBe('string');
   });
 });
 

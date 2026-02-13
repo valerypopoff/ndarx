@@ -2630,6 +2630,9 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `apply_over_axes(fn, a, axes)` | Apply function over multiple axes |
 | `frompyfunc(fn, nin, nout)` | Create vectorized function (`nout=1` currently supported) |
 | `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function (matching list lengths required) |
+| `i0(a)` | Modified Bessel function of the first kind (order 0), elementwise |
+| `setbufsize(size)` / `getbufsize()` | Advisory JS-level ufunc buffer-size tuning/query helpers |
+| `show_runtime()` | Runtime/backend report (binding tier/flavor plus Node runtime metadata) |
 | `savez_compressed(path, arrays)` | Gzip-compressed ndarx JSON multi-array archive |
 | `to_dlpack(a) / from_dlpack(x)` | DLPack-like interop helpers for Array API data exchange |
 | `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
@@ -2638,6 +2641,8 @@ Notes:
 - `apply_over_axes` re-inserts reduced dimensions as singleton axes (NumPy-like keepdims shape behavior).
 - `frompyfunc` validates declared arity (`nin`) at call time.
 - `piecewise` validates that each condition matches `x` element count.
+- `setbufsize` / `getbufsize` are advisory JS-layer tunables and do not alter Rust core allocation behavior.
+- `show_runtime()` is useful for diagnostics and CI assertions across native/wasm tier selection.
 - `permute_dims`, `rollaxis`, and `matrix_transpose` preserve view semantics (share memory) on native tier.
 - `broadcast(...arrays)` currently provides read-only iteration semantics intended for parity-focused workflows.
 - `a.flat` and `flatiter(a)` are iterator-centric foundations; writeback/mutation semantics are intentionally deferred.

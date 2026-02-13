@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 447 | 95.7% |
+| ✅ Implemented | 451 | 96.6% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 6 | 1.3% |
+| ❌ Unsupported (not intentionally omitted) | 2 | 0.4% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1521 test definitions across 38 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1526 test definitions across 38 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -615,7 +615,7 @@
 | `np.convolve` | `convolve` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | 1-D with full/same/valid modes. |
 | `np.correlate` | `correlate` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | 1-D with full/same/valid modes. |
 | `np.interp` | `interp` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.i0` | `—` | ❌ unsupported | Not supported in ndarx. | Modified Bessel i0 helper is not currently exposed. |
+| `np.i0` | `i0(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Modified Bessel i0 helper for array inputs. |
 | `np.sinc` | `sinc(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unwrap` | `unwrap` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.angle` | `angle` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -623,11 +623,11 @@
 | `np.real_if_close` | `real_if_close` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.packbits` | `packbits` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unpackbits` | `unpackbits` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.setbufsize` | `—` | ❌ unsupported | Not supported in ndarx. | Global ufunc buffer-size tuning helper is not currently exposed. |
-| `np.getbufsize` | `—` | ❌ unsupported | Not supported in ndarx. | Global ufunc buffer-size query helper is not currently exposed. |
+| `np.setbufsize` | `setbufsize(size)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Advisory JS-level ufunc buffer-size tuning helper. |
+| `np.getbufsize` | `getbufsize()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns current advisory JS-level ufunc buffer size. |
 | `np.get_include` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | NumPy C-header location helper is not applicable in ndarx JS runtime (intentional deviation). |
 | `np.show_config` | `—` | ❌ unsupported | Intentionally omitted in ndarx for JS runtime constraints. | Build-time config introspection helper is not applicable in ndarx JS runtime (intentional deviation). |
-| `np.show_runtime` | `—` | ❌ unsupported | Not supported in ndarx. | Runtime backend introspection helper is not currently exposed. |
+| `np.show_runtime` | `show_runtime()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Reports backend tier/flavor and Node runtime/build info. |
 | `np.info` | `info` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |
 | `np.source` | `source` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |
 | `np.lookfor` | `lookfor` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Basic introspection stub. |

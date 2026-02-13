@@ -13,6 +13,8 @@ import { linalg as baseLinalg } from './api.js';
 import {
   NdArray,
   array as nativeArray,
+  tier as bindingTier,
+  wasmTierFlavor as bindingWasmTierFlavor,
   diag as nativeDiag,
   concatenate as nativeConcatenate,
   vstack as nativeVstack,
@@ -623,6 +625,78 @@ function asNdArray(input: unknown, dtype?: DTypeLike | string): NdArrayLike {
 
 function normalizeIndexMode(mode: 'raise' | 'wrap' | 'clip' | undefined): 'raise' | 'wrap' | 'clip' {
   return mode ?? 'raise';
+}
+
+const DEFAULT_UFUNC_BUFSIZE = 8192;
+let ufuncBufferSize = DEFAULT_UFUNC_BUFSIZE;
+
+function i0Scalar(x: number): number {
+  if (Number.isNaN(x)) return Number.NaN;
+  if (!Number.isFinite(x)) return Number.POSITIVE_INFINITY;
+  const ax = Math.abs(x);
+  let sum = 1;
+  let term = 1;
+  const x2Over4 = (ax * ax) / 4;
+  for (let k = 1; k <= 25; k++) {
+    term *= x2Over4 / (k * k);
+    sum += term;
+  }
+  return sum;
+}
+
+export function i0(a: NdArrayLike): NdArrayLike {
+  return unaryMap(a, (x) => i0Scalar(x), 'float64');
+}
+
+export function setbufsize(size: number): number {
+  if (!Number.isFinite(size) || !Number.isInteger(size) || size <= 0) {
+    throw new Error(`setbufsize: size must be a positive finite integer, got ${size}`);
+  }
+  const old = ufuncBufferSize;
+  ufuncBufferSize = size;
+  return old;
+}
+
+export function getbufsize(): number {
+  return ufuncBufferSize;
+}
+
+export function show_runtime(): {
+  backend: {
+    tier: 'native' | 'wasm';
+    wasmFlavor: 'scalar' | 'simd' | 'relaxed-simd' | null;
+    binding: string;
+  };
+  runtime: {
+    engine: 'node';
+    node: string;
+    platform: NodeJS.Platform;
+    arch: string;
+    v8?: string;
+    napi?: string;
+    modules?: string;
+  };
+} {
+  const tier = bindingTier;
+  const wasmFlavor = bindingWasmTierFlavor;
+  return {
+    backend: {
+      tier,
+      wasmFlavor,
+      binding: tier === 'native'
+        ? 'napi-rs-native'
+        : `wasm-${wasmFlavor ?? 'scalar'}`,
+    },
+    runtime: {
+      engine: 'node',
+      node: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      v8: process.versions.v8,
+      napi: process.versions.napi,
+      modules: process.versions.modules,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -6520,21 +6594,12 @@ export function kaiser(M: number, beta: number): NdArrayLike {
   }
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
-  // Approximate I0 (modified Bessel function of first kind)
-  const i0 = (x: number): number => {
-    let sum = 1, term = 1;
-    for (let k = 1; k <= 25; k++) {
-      term *= (x / 2) * (x / 2) / (k * k);
-      sum += term;
-    }
-    return sum;
-  };
   const alpha = (M - 1) / 2;
-  const denom = i0(beta);
+  const denom = i0Scalar(beta);
   const data = new Array<number>(M);
   for (let i = 0; i < M; i++) {
     const arg = beta * Math.sqrt(1 - Math.pow((i - alpha) / alpha, 2));
-    data[i] = i0(arg) / denom;
+    data[i] = i0Scalar(arg) / denom;
   }
   return makeArray(data, [M], 'float64');
 }

@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T21:29:26.067Z",
+  "generated": "2026-02-13T21:37:26.059Z",
   "totalTracked": 467,
-  "implemented": 447,
+  "implemented": 451,
   "partial": 1,
-  "unsupported": 19,
-  "unsupportedOnly": 6,
+  "unsupported": 15,
+  "unsupportedOnly": 2,
   "intentionallyOmitted": 13,
-  "totalTests": 1521,
+  "totalTests": 1526,
   "entries": [
     {
       "numpy": "np.pi",
@@ -3586,11 +3586,11 @@
     },
     {
       "numpy": "np.i0",
-      "ndarx": "—",
+      "ndarx": "i0(a)",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Modified Bessel i0 helper is not currently exposed."
+      "notes": "Modified Bessel i0 helper for array inputs."
     },
     {
       "numpy": "np.sinc",
@@ -3650,19 +3650,19 @@
     },
     {
       "numpy": "np.setbufsize",
-      "ndarx": "—",
+      "ndarx": "setbufsize(size)",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Global ufunc buffer-size tuning helper is not currently exposed."
+      "notes": "Advisory JS-level ufunc buffer-size tuning helper."
     },
     {
       "numpy": "np.getbufsize",
-      "ndarx": "—",
+      "ndarx": "getbufsize()",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Global ufunc buffer-size query helper is not currently exposed."
+      "notes": "Returns current advisory JS-level ufunc buffer size."
     },
     {
       "numpy": "np.get_include",
@@ -3682,11 +3682,11 @@
     },
     {
       "numpy": "np.show_runtime",
-      "ndarx": "—",
+      "ndarx": "show_runtime()",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Runtime backend introspection helper is not currently exposed."
+      "notes": "Reports backend tier/flavor and Node runtime/build info."
     },
     {
       "numpy": "np.info",

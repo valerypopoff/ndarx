@@ -163,11 +163,20 @@ Status: **DONE**
 
 **Risk management outcome:** exposed a minimal stable read-only contract first (`order: 'C' | 'F'`, readonly-only) and intentionally deferred advanced NumPy `nditer` flags.
 
-## Phase 5 — Misc runtime/introspection
+## Phase 5 — Misc runtime/introspection (DONE)
 
-1. `i0` helper
-2. `setbufsize` / `getbufsize` as JS-level tunables (even if advisory)
-3. `show_runtime` reporting backend tier/flavor/runtime build info
+Status: **DONE**
+
+1. [x] `i0` helper
+2. [x] `setbufsize` / `getbufsize` as JS-level tunables (advisory)
+3. [x] `show_runtime` reporting backend tier/flavor/runtime build info
+
+**Result:** compatibility matrix now marks `np.i0`, `np.setbufsize`, `np.getbufsize`, and `np.show_runtime` as implemented, reducing unsupported actionable entries from 6 to 2.
+
+**Coverage:** added focused Phase 5 tests in `tests/spec/phase-h-j-parity.test.ts` for:
+- numeric/value parity and edge behavior (`i0` evenness, NaN/Infinity handling)
+- buffer-size tunable state transitions and input validation (`setbufsize`/`getbufsize`)
+- runtime-report contract consistency with loader tier/flavor and Node runtime metadata (`show_runtime`)
 
 ---
 

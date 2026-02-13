@@ -104,6 +104,8 @@ export {
   floor, ceil, round, rint, fix, trunc,
   real, imag, conj, conjugate,
   sinc,
+  i0,
+  setbufsize, getbufsize, show_runtime,
   maximum, minimum, fmax, fmin, heaviside,
   // Logic + reduction completeness
   logicalAnd, logicalOr, logicalXor, logicalNot,
