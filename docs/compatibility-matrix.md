@@ -1,4 +1,4 @@
-# NumPy Compatibility Matrix
+# NumPy Compatibility & Performance Matrix
 
 > **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-02-13.
 > Do not edit manually — re-run the script to update.
@@ -16,6 +16,9 @@
 **Test coverage:** 1539 test definitions across 39 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
+
+**Benchmark environment:** Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.
+JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0.0`, `numjs@0.16.1`. NumPy 2.2.6 (Python 3.12.6).
 
 ---
 
@@ -78,6 +81,19 @@
 | `np.mgrid` | `mgrid(...sliceSpecs)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Slice specs use tuple or "start:stop:step" strings. |
 | `np.vander` | `vander(x, N?, increasing?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
+### Creation — Performance
+
+*Array creation throughput at various sizes (ndarx native tier).*
+
+**Array creation (float64)**
+
+| Operation | 10 elements | 1K elements | 1M elements |
+|---|---:|---:|---:|
+| `zeros` | 465,542 ops/s | 132,964 ops/s | 48,117 ops/s |
+| `arange` | 575,339 ops/s | 117,805 ops/s | 241 ops/s |
+| `linspace` | 433,760 ops/s | 116,832 ops/s | 256 ops/s |
+| `array` (from JS data) | 272,744 ops/s | 12,199 ops/s | 120 ops/s |
+
 ## Array Manipulation
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
@@ -109,6 +125,22 @@
 | `np.resize` | `resize(a, newShape)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Resize follows NumPy-style repeat semantics. |
 | `np.trim_zeros` | `trim_zeros(filt, trim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.pad` | `pad(a, pad_width, mode?, kwargs?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Supports constant, edge, and reflect modes. |
+
+### Array Manipulation — Performance
+
+*View and copy throughput (ndarx native tier).*
+
+**Views and copies**
+
+| Operation | Size | ops/s |
+|---|---:|---:|
+| `transpose` (view) | 100×100 | 502,352 |
+| `reshape` | 10K → 100×100 | 379,025 |
+| `sliceAxis [::2]` | 100K | 435,255 |
+| `copy()` | 1K | 89,954 |
+| `copy()` | 1M | 126 |
+| `flatten()` (transposed) | 100×100 | 9,200 |
+| `astype` int32 | 10K | 7,306 |
 
 ## Data Types
 
@@ -207,6 +239,22 @@
 | `np.putmask` | `putmask(arr, mask, values)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fill_diagonal` | `fill_diagonal(a, val, wrap?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
+### Indexing — Performance
+
+*Indexing and selection throughput (ndarx native tier).*
+
+**Indexing operations**
+
+| Operation | Size | ops/s |
+|---|---:|---:|
+| `getItem("::2")` 1-D slice | 100K | 405,407 |
+| `getItem("10:50,20:80")` 2-D slice | 100×100 | 404,199 |
+| `getItem("...,0")` 2-D ellipsis | 100×100 | 304,912 |
+| `booleanMask` (50% true) | 1K | 86,631 |
+| `booleanMask` (33% true) | 10K | 15,471 |
+| `take` 100 indices | 100K source | 32,017 |
+| `take` 1K indices | 100K source | 4,014 |
+
 ## Iteration
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
@@ -301,6 +349,33 @@
 | `np.imag` | `imag(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.conj / np.conjugate` | `conj(a) / conjugate(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
+### Ufuncs — Performance
+
+*Elementwise operations with cross-library comparison.*
+
+**Elementwise add — float64, array + array**
+
+| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** (alloc output) | 131,896 | 1,807 | 209 |
+| ndarray-ops (prealloc) | 363,041 | 4,710 | 425 |
+| numjs (alloc output) | 92,582 | 1,144 | 131 |
+| Float64Array loop (prealloc) | 749,813 | 7,948 | 561 |
+| NumPy `np.add` (alloc) | 873,668 | 1,565 | 284 |
+| NumPy `np.add` (prealloc out=) | 1,228,501 | 21,180 | 420 |
+
+> At 1M: ndarx is 1.59× faster than numjs, 1.36× slower than NumPy (alloc).
+
+**Elementwise operations — ndarx only (float64)**
+
+| Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
+|---|---:|---:|---:|
+| `add` (array + array) | 126,100 | 1,707 | 19 |
+| `multiply` (array × array) | 126,368 | 1,793 | 22 |
+| `sqrt` | 75,326 | 931 | 12 |
+| `abs` | 73,297 | 934 | 12 |
+| `power` (array ** scalar) | 25,667 | 265 | 3 |
+
 ## Reductions
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
@@ -346,6 +421,33 @@
 | `np.nancumsum` | `nancumsum(a, { axis?, out? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Treats NaN as additive identity. |
 | `np.nancumprod` | `nancumprod(a, { axis?, out? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Treats NaN as multiplicative identity. |
 | `np.histogram_bin_edges` | `histogram_bin_edges(a, bins?, range?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Supports integer, explicit edge array, and common string strategies. |
+
+### Reductions — Performance
+
+*Reduction operations with cross-library comparison.*
+
+**Sum reduction — float64, all elements**
+
+| Library | 1M (ops/s) | 10M (ops/s) |
+|---|---:|---:|
+| **ndarx** (parallel) | 3,942 | 254 |
+| ndarray-ops | 865 | 87 |
+| numjs | 857 | 85 |
+| Float64Array loop | 858 | 85 |
+| NumPy `np.sum` | 678 | 70 |
+
+> At 10M: ndarx is 2.98× faster than JS alternatives, 3.63× faster than NumPy.
+
+**Reductions — ndarx only (float64)**
+
+| Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
+|---|---:|---:|---:|
+| `sumAll` | 756,378 | 9,232 | 260 |
+| `meanAll` | 743,145 | 9,299 | 258 |
+| `minAll` | 422,811 | 4,710 | 249 |
+| `maxAll` | 419,512 | 4,739 | 243 |
+| `argminAll` | 940,974 | 12,876 | 105 |
+| `argmaxAll` | 644,134 | 8,341 | 63 |
 
 ## Sorting
 
@@ -425,6 +527,33 @@
 | `np.linalg.matrix_norm` | `linalg.matrix_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.vector_norm` | `linalg.vector_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.svdvals` | `linalg.svdvals(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+
+### Linear Algebra — Performance
+
+*Matrix multiply and dot product with cross-library comparison.*
+
+**Matmul — float64, square matrices**
+
+| Library | 64×64 (ops/s) | 256×256 (ops/s) | 512×512 (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** | 25,168 | 801 | 182 |
+| ndarray-gemm | 2,103 | 33 | 4 |
+| numjs `nj.dot` | 2,014 | 31 | 4 |
+| Float64Array triple loop | 2,222 | 22 | 3 |
+| NumPy `np.matmul` | 47,415 | 1,520 | 271 |
+
+> At 512×512: ndarx is 45× faster than ndarray-gemm, 1.49× slower than NumPy+OpenBLAS.
+
+**Dot product and matmul — ndarx only**
+
+| Operation | Size | ops/s |
+|---|---:|---:|
+| `dot` (1-D inner) | 100 | 280,870 |
+| `dot` (1-D inner) | 1K | 69,125 |
+| `dot` (1-D inner) | 10K | 8,225 |
+| `matmul` | 100×100 | 9,502 |
+| `matmul` | 500×500 | 177 |
+| `matmul` | 1000×1000 | 37 |
 
 ## Random
 
@@ -677,6 +806,10 @@ These are deliberate design choices, not bugs:
 <!-- MANUAL_NOTES_START -->
 Add durable, hand-written notes here. Content between MANUAL_NOTES_START/END is preserved by the generator.
 <!-- MANUAL_NOTES_END -->
+
+## Benchmark Infrastructure
+
+For details on running benchmarks locally, the regression guard, Wasm slowdown reporting, and performance improvement history, see [`docs/benchmarking-guide.md`](benchmarking-guide.md).
 
 ## Regenerating This Matrix
 

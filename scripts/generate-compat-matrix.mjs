@@ -540,6 +540,158 @@ const COMPAT_ENTRIES = [
 ];
 
 // ---------------------------------------------------------------------------
+// 1b. Benchmark data for categories with meaningful perf data
+// ---------------------------------------------------------------------------
+// Selection logic: benchmark a category when it involves computation/allocation,
+// existing benchmark data exists, and users would reasonably care about throughput.
+// Environment: Windows 10, AMD, Node v18.20.8, ndarx native release build.
+// Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
+//          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
+
+const BENCH_ENV = 'Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.';
+
+const BENCH_DATA = {
+  'Creation': {
+    description: 'Array creation throughput at various sizes (ndarx native tier).',
+    tables: [
+      {
+        title: 'Array creation (float64)',
+        columns: ['Operation', '10 elements', '1K elements', '1M elements'],
+        rows: [
+          ['`zeros`', '465,542 ops/s', '132,964 ops/s', '48,117 ops/s'],
+          ['`arange`', '575,339 ops/s', '117,805 ops/s', '241 ops/s'],
+          ['`linspace`', '433,760 ops/s', '116,832 ops/s', '256 ops/s'],
+          ['`array` (from JS data)', '272,744 ops/s', '12,199 ops/s', '120 ops/s'],
+        ],
+      },
+    ],
+  },
+  'Array Manipulation': {
+    description: 'View and copy throughput (ndarx native tier).',
+    tables: [
+      {
+        title: 'Views and copies',
+        columns: ['Operation', 'Size', 'ops/s'],
+        rows: [
+          ['`transpose` (view)', '100\u00d7100', '502,352'],
+          ['`reshape`', '10K \u2192 100\u00d7100', '379,025'],
+          ['`sliceAxis [::2]`', '100K', '435,255'],
+          ['`copy()`', '1K', '89,954'],
+          ['`copy()`', '1M', '126'],
+          ['`flatten()` (transposed)', '100\u00d7100', '9,200'],
+          ['`astype` int32', '10K', '7,306'],
+        ],
+      },
+    ],
+  },
+  'Indexing': {
+    description: 'Indexing and selection throughput (ndarx native tier).',
+    tables: [
+      {
+        title: 'Indexing operations',
+        columns: ['Operation', 'Size', 'ops/s'],
+        rows: [
+          ['`getItem("::2")` 1-D slice', '100K', '405,407'],
+          ['`getItem("10:50,20:80")` 2-D slice', '100\u00d7100', '404,199'],
+          ['`getItem("...,0")` 2-D ellipsis', '100\u00d7100', '304,912'],
+          ['`booleanMask` (50% true)', '1K', '86,631'],
+          ['`booleanMask` (33% true)', '10K', '15,471'],
+          ['`take` 100 indices', '100K source', '32,017'],
+          ['`take` 1K indices', '100K source', '4,014'],
+        ],
+      },
+    ],
+  },
+  'Ufuncs': {
+    description: 'Elementwise operations with cross-library comparison.',
+    tables: [
+      {
+        title: 'Elementwise add \u2014 float64, array + array',
+        columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
+        rows: [
+          ['**ndarx** (alloc output)', '131,896', '1,807', '209'],
+          ['ndarray-ops (prealloc)', '363,041', '4,710', '425'],
+          ['numjs (alloc output)', '92,582', '1,144', '131'],
+          ['Float64Array loop (prealloc)', '749,813', '7,948', '561'],
+          ['NumPy `np.add` (alloc)', '873,668', '1,565', '284'],
+          ['NumPy `np.add` (prealloc out=)', '1,228,501', '21,180', '420'],
+        ],
+        notes: 'At 1M: ndarx is 1.59\u00d7 faster than numjs, 1.36\u00d7 slower than NumPy (alloc).',
+      },
+      {
+        title: 'Elementwise operations \u2014 ndarx only (float64)',
+        columns: ['Operation', '1K (ops/s)', '100K (ops/s)', '10M (ops/s)'],
+        rows: [
+          ['`add` (array + array)', '126,100', '1,707', '19'],
+          ['`multiply` (array \u00d7 array)', '126,368', '1,793', '22'],
+          ['`sqrt`', '75,326', '931', '12'],
+          ['`abs`', '73,297', '934', '12'],
+          ['`power` (array ** scalar)', '25,667', '265', '3'],
+        ],
+      },
+    ],
+  },
+  'Reductions': {
+    description: 'Reduction operations with cross-library comparison.',
+    tables: [
+      {
+        title: 'Sum reduction \u2014 float64, all elements',
+        columns: ['Library', '1M (ops/s)', '10M (ops/s)'],
+        rows: [
+          ['**ndarx** (parallel)', '3,942', '254'],
+          ['ndarray-ops', '865', '87'],
+          ['numjs', '857', '85'],
+          ['Float64Array loop', '858', '85'],
+          ['NumPy `np.sum`', '678', '70'],
+        ],
+        notes: 'At 10M: ndarx is 2.98\u00d7 faster than JS alternatives, 3.63\u00d7 faster than NumPy.',
+      },
+      {
+        title: 'Reductions \u2014 ndarx only (float64)',
+        columns: ['Operation', '1K (ops/s)', '100K (ops/s)', '10M (ops/s)'],
+        rows: [
+          ['`sumAll`', '756,378', '9,232', '260'],
+          ['`meanAll`', '743,145', '9,299', '258'],
+          ['`minAll`', '422,811', '4,710', '249'],
+          ['`maxAll`', '419,512', '4,739', '243'],
+          ['`argminAll`', '940,974', '12,876', '105'],
+          ['`argmaxAll`', '644,134', '8,341', '63'],
+        ],
+      },
+    ],
+  },
+  'Linear Algebra': {
+    description: 'Matrix multiply and dot product with cross-library comparison.',
+    tables: [
+      {
+        title: 'Matmul \u2014 float64, square matrices',
+        columns: ['Library', '64\u00d764 (ops/s)', '256\u00d7256 (ops/s)', '512\u00d7512 (ops/s)'],
+        rows: [
+          ['**ndarx**', '25,168', '801', '182'],
+          ['ndarray-gemm', '2,103', '33', '4'],
+          ['numjs `nj.dot`', '2,014', '31', '4'],
+          ['Float64Array triple loop', '2,222', '22', '3'],
+          ['NumPy `np.matmul`', '47,415', '1,520', '271'],
+        ],
+        notes: 'At 512\u00d7512: ndarx is 45\u00d7 faster than ndarray-gemm, 1.49\u00d7 slower than NumPy+OpenBLAS.',
+      },
+      {
+        title: 'Dot product and matmul \u2014 ndarx only',
+        columns: ['Operation', 'Size', 'ops/s'],
+        rows: [
+          ['`dot` (1-D inner)', '100', '280,870'],
+          ['`dot` (1-D inner)', '1K', '69,125'],
+          ['`dot` (1-D inner)', '10K', '8,225'],
+          ['`matmul`', '100\u00d7100', '9,502'],
+          ['`matmul`', '500\u00d7500', '177'],
+          ['`matmul`', '1000\u00d71000', '37'],
+        ],
+      },
+    ],
+  },
+};
+
+// ---------------------------------------------------------------------------
 // 2. Scan test files for coverage signals
 // ---------------------------------------------------------------------------
 
@@ -683,18 +835,32 @@ function validateCompatEntries(entries) {
 // 3. Generate markdown
 // ---------------------------------------------------------------------------
 
+function renderBenchTable(table) {
+  let out = '';
+  out += `**${table.title}**\n\n`;
+  out += `| ${table.columns.join(' | ')} |\n`;
+  out += `|${table.columns.map((_, i) => i === 0 ? '---' : '---:').join('|')}|\n`;
+  for (const row of table.rows) {
+    out += `| ${row.join(' | ')} |\n`;
+  }
+  if (table.notes) {
+    out += `\n> ${table.notes}\n`;
+  }
+  out += '\n';
+  return out;
+}
+
 function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
   const counts = computeStatusCounts(entries);
-
   const statusIcon = (s) => {
     if (s === 'implemented') return '✅';
     if (s === 'partial') return '⚠️';
     return '❌';
   };
 
-  let md = `# NumPy Compatibility Matrix
+  let md = `# NumPy Compatibility & Performance Matrix
 
 > **Auto-generated** by \`scripts/generate-compat-matrix.mjs\` on ${now}.
 > Do not edit manually — re-run the script to update.
@@ -713,6 +879,9 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
+**Benchmark environment:** ${BENCH_ENV}
+JS competitor packages: \`ndarray@1.0.19\`, \`ndarray-ops@1.2.2\`, \`ndarray-gemm@1.0.0\`, \`numjs@0.16.1\`. NumPy 2.2.6 (Python 3.12.6).
+
 ---
 
 `;
@@ -730,6 +899,16 @@ function generateMarkdown(entries, testInfo, manualNotes) {
       md += `| \`${numpy}\` | \`${ndarx}\` | ${statusIcon(e.status)} ${e.status} | ${similarity} | ${notes} |\n`;
     }
     md += '\n';
+
+    // Inject benchmark tables for categories that have perf data
+    if (BENCH_DATA[cat]) {
+      const bench = BENCH_DATA[cat];
+      md += `### ${cat} — Performance\n\n`;
+      md += `*${bench.description}*\n\n`;
+      for (const table of bench.tables) {
+        md += renderBenchTable(table);
+      }
+    }
   }
 
   md += `---
@@ -759,6 +938,10 @@ ${MANUAL_NOTES_START}
 ${manualNotes || 'Add durable, hand-written notes here. Content between MANUAL_NOTES_START/END is preserved by the generator.'}
 ${MANUAL_NOTES_END}
 
+## Benchmark Infrastructure
+
+For details on running benchmarks locally, the regression guard, Wasm slowdown reporting, and performance improvement history, see [\`docs/benchmarking-guide.md\`](benchmarking-guide.md).
+
 ## Regenerating This Matrix
 
 \`\`\`bash
@@ -784,6 +967,18 @@ function generateJSON(entries, testInfo) {
     unsupportedOnly: counts.unsupportedOnly,
     intentionallyOmitted: counts.intentionallyOmitted,
     totalTests: testInfo.totalTests,
+    benchmarkEnv: BENCH_ENV,
+    benchmarks: Object.fromEntries(
+      Object.entries(BENCH_DATA).map(([cat, data]) => [cat, {
+        description: data.description,
+        tables: data.tables.map(t => ({
+          title: t.title,
+          columns: t.columns,
+          rows: t.rows,
+          notes: t.notes || '',
+        })),
+      }])
+    ),
     entries: entries.map(e => ({
       numpy: e.numpy,
       ndarx: e.ndarx,

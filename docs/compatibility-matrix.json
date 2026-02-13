@@ -1,5 +1,5 @@
 {
-  "generated": "2026-02-13T22:18:53.327Z",
+  "generated": "2026-02-13T22:40:46.022Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
@@ -7,6 +7,424 @@
   "unsupportedOnly": 0,
   "intentionallyOmitted": 14,
   "totalTests": 1539,
+  "benchmarkEnv": "Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.",
+  "benchmarks": {
+    "Creation": {
+      "description": "Array creation throughput at various sizes (ndarx native tier).",
+      "tables": [
+        {
+          "title": "Array creation (float64)",
+          "columns": [
+            "Operation",
+            "10 elements",
+            "1K elements",
+            "1M elements"
+          ],
+          "rows": [
+            [
+              "`zeros`",
+              "465,542 ops/s",
+              "132,964 ops/s",
+              "48,117 ops/s"
+            ],
+            [
+              "`arange`",
+              "575,339 ops/s",
+              "117,805 ops/s",
+              "241 ops/s"
+            ],
+            [
+              "`linspace`",
+              "433,760 ops/s",
+              "116,832 ops/s",
+              "256 ops/s"
+            ],
+            [
+              "`array` (from JS data)",
+              "272,744 ops/s",
+              "12,199 ops/s",
+              "120 ops/s"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    },
+    "Array Manipulation": {
+      "description": "View and copy throughput (ndarx native tier).",
+      "tables": [
+        {
+          "title": "Views and copies",
+          "columns": [
+            "Operation",
+            "Size",
+            "ops/s"
+          ],
+          "rows": [
+            [
+              "`transpose` (view)",
+              "100×100",
+              "502,352"
+            ],
+            [
+              "`reshape`",
+              "10K → 100×100",
+              "379,025"
+            ],
+            [
+              "`sliceAxis [::2]`",
+              "100K",
+              "435,255"
+            ],
+            [
+              "`copy()`",
+              "1K",
+              "89,954"
+            ],
+            [
+              "`copy()`",
+              "1M",
+              "126"
+            ],
+            [
+              "`flatten()` (transposed)",
+              "100×100",
+              "9,200"
+            ],
+            [
+              "`astype` int32",
+              "10K",
+              "7,306"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    },
+    "Indexing": {
+      "description": "Indexing and selection throughput (ndarx native tier).",
+      "tables": [
+        {
+          "title": "Indexing operations",
+          "columns": [
+            "Operation",
+            "Size",
+            "ops/s"
+          ],
+          "rows": [
+            [
+              "`getItem(\"::2\")` 1-D slice",
+              "100K",
+              "405,407"
+            ],
+            [
+              "`getItem(\"10:50,20:80\")` 2-D slice",
+              "100×100",
+              "404,199"
+            ],
+            [
+              "`getItem(\"...,0\")` 2-D ellipsis",
+              "100×100",
+              "304,912"
+            ],
+            [
+              "`booleanMask` (50% true)",
+              "1K",
+              "86,631"
+            ],
+            [
+              "`booleanMask` (33% true)",
+              "10K",
+              "15,471"
+            ],
+            [
+              "`take` 100 indices",
+              "100K source",
+              "32,017"
+            ],
+            [
+              "`take` 1K indices",
+              "100K source",
+              "4,014"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    },
+    "Ufuncs": {
+      "description": "Elementwise operations with cross-library comparison.",
+      "tables": [
+        {
+          "title": "Elementwise add — float64, array + array",
+          "columns": [
+            "Library",
+            "1K (ops/s)",
+            "100K (ops/s)",
+            "1M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx** (alloc output)",
+              "131,896",
+              "1,807",
+              "209"
+            ],
+            [
+              "ndarray-ops (prealloc)",
+              "363,041",
+              "4,710",
+              "425"
+            ],
+            [
+              "numjs (alloc output)",
+              "92,582",
+              "1,144",
+              "131"
+            ],
+            [
+              "Float64Array loop (prealloc)",
+              "749,813",
+              "7,948",
+              "561"
+            ],
+            [
+              "NumPy `np.add` (alloc)",
+              "873,668",
+              "1,565",
+              "284"
+            ],
+            [
+              "NumPy `np.add` (prealloc out=)",
+              "1,228,501",
+              "21,180",
+              "420"
+            ]
+          ],
+          "notes": "At 1M: ndarx is 1.59× faster than numjs, 1.36× slower than NumPy (alloc)."
+        },
+        {
+          "title": "Elementwise operations — ndarx only (float64)",
+          "columns": [
+            "Operation",
+            "1K (ops/s)",
+            "100K (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "`add` (array + array)",
+              "126,100",
+              "1,707",
+              "19"
+            ],
+            [
+              "`multiply` (array × array)",
+              "126,368",
+              "1,793",
+              "22"
+            ],
+            [
+              "`sqrt`",
+              "75,326",
+              "931",
+              "12"
+            ],
+            [
+              "`abs`",
+              "73,297",
+              "934",
+              "12"
+            ],
+            [
+              "`power` (array ** scalar)",
+              "25,667",
+              "265",
+              "3"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    },
+    "Reductions": {
+      "description": "Reduction operations with cross-library comparison.",
+      "tables": [
+        {
+          "title": "Sum reduction — float64, all elements",
+          "columns": [
+            "Library",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx** (parallel)",
+              "3,942",
+              "254"
+            ],
+            [
+              "ndarray-ops",
+              "865",
+              "87"
+            ],
+            [
+              "numjs",
+              "857",
+              "85"
+            ],
+            [
+              "Float64Array loop",
+              "858",
+              "85"
+            ],
+            [
+              "NumPy `np.sum`",
+              "678",
+              "70"
+            ]
+          ],
+          "notes": "At 10M: ndarx is 2.98× faster than JS alternatives, 3.63× faster than NumPy."
+        },
+        {
+          "title": "Reductions — ndarx only (float64)",
+          "columns": [
+            "Operation",
+            "1K (ops/s)",
+            "100K (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "`sumAll`",
+              "756,378",
+              "9,232",
+              "260"
+            ],
+            [
+              "`meanAll`",
+              "743,145",
+              "9,299",
+              "258"
+            ],
+            [
+              "`minAll`",
+              "422,811",
+              "4,710",
+              "249"
+            ],
+            [
+              "`maxAll`",
+              "419,512",
+              "4,739",
+              "243"
+            ],
+            [
+              "`argminAll`",
+              "940,974",
+              "12,876",
+              "105"
+            ],
+            [
+              "`argmaxAll`",
+              "644,134",
+              "8,341",
+              "63"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    },
+    "Linear Algebra": {
+      "description": "Matrix multiply and dot product with cross-library comparison.",
+      "tables": [
+        {
+          "title": "Matmul — float64, square matrices",
+          "columns": [
+            "Library",
+            "64×64 (ops/s)",
+            "256×256 (ops/s)",
+            "512×512 (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "25,168",
+              "801",
+              "182"
+            ],
+            [
+              "ndarray-gemm",
+              "2,103",
+              "33",
+              "4"
+            ],
+            [
+              "numjs `nj.dot`",
+              "2,014",
+              "31",
+              "4"
+            ],
+            [
+              "Float64Array triple loop",
+              "2,222",
+              "22",
+              "3"
+            ],
+            [
+              "NumPy `np.matmul`",
+              "47,415",
+              "1,520",
+              "271"
+            ]
+          ],
+          "notes": "At 512×512: ndarx is 45× faster than ndarray-gemm, 1.49× slower than NumPy+OpenBLAS."
+        },
+        {
+          "title": "Dot product and matmul — ndarx only",
+          "columns": [
+            "Operation",
+            "Size",
+            "ops/s"
+          ],
+          "rows": [
+            [
+              "`dot` (1-D inner)",
+              "100",
+              "280,870"
+            ],
+            [
+              "`dot` (1-D inner)",
+              "1K",
+              "69,125"
+            ],
+            [
+              "`dot` (1-D inner)",
+              "10K",
+              "8,225"
+            ],
+            [
+              "`matmul`",
+              "100×100",
+              "9,502"
+            ],
+            [
+              "`matmul`",
+              "500×500",
+              "177"
+            ],
+            [
+              "`matmul`",
+              "1000×1000",
+              "37"
+            ]
+          ],
+          "notes": ""
+        }
+      ]
+    }
+  },
   "entries": [
     {
       "numpy": "np.pi",

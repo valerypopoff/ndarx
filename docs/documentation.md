@@ -2327,7 +2327,7 @@ Performance snapshots are captured with environment metadata (date, platform, No
 node scripts/generate-perf-report.mjs [--baseline path/to/baseline.json]
 ```
 
-Reports are appended to `docs/performance-reports.md` and form an auditable history.
+Reports are appended to `docs/benchmarking-guide.md` and form an auditable history.
 
 ### Release Notes Protocol
 

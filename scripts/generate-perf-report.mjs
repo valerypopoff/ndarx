@@ -3,7 +3,7 @@
  * Phase D: Versioned performance report generator.
  *
  * Collects environment metadata (date, platform, Node version, ndarx version)
- * and appends a stamped entry to docs/performance-reports.md.
+ * and appends a stamped entry to docs/benchmarking-guide.md.
  *
  * Intended to be run after benchmarks to create an auditable history of
  * performance characteristics across releases.
@@ -24,7 +24,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const ROOT = join(__dirname, '..');
 const DOCS_DIR = join(ROOT, 'docs');
-const REPORT_FILE = join(DOCS_DIR, 'performance-reports.md');
+const REPORT_FILE = join(DOCS_DIR, 'benchmarking-guide.md');
 
 // ---------------------------------------------------------------------------
 // Collect environment metadata
@@ -159,5 +159,5 @@ if (existsSync(REPORT_FILE)) {
 const entry = generateEntry();
 writeFileSync(REPORT_FILE, header + entry + existing);
 
-console.log(`✔ Performance report appended to docs/performance-reports.md`);
+console.log(`✔ Performance report appended to docs/benchmarking-guide.md`);
 console.log(`  Platform: ${metadata.platform}, Node: ${metadata.nodeVersion}, Tier: ${metadata.tier}`);
