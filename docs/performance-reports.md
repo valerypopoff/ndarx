@@ -485,6 +485,27 @@ npm run bench:wasm:report
 - For C-contiguous same-dtype arrays, binary ufuncs operate on typed slices instead of f64 encode/decode.
 - Supported types: `float64`, `float32`, `int32`.
 
+**P0-D: 5.2 kernel specialization matrix (native 5.1 kernels)**
+- Implemented shared kernel input dispatch in `src/lib.rs` via `collect_kernel_input_f64`.
+- Matrix behavior:
+  - C-contiguous fast path for `float64` / `float32` / `int32`
+  - Strided / F-contiguous specialized traversal for the same dtype set
+  - Small-array fallback (`size <= 32`) to generic decode path to avoid setup overhead
+  - Graceful fallback to generic decode for unsupported dtype/layout/offset patterns
+- Routed kernels:
+  - `kernelQuantileAll`, `kernelQuantileAxis`
+  - `kernelHistogramFromEdges`
+  - `kernelVdot`, `kernelVecdot`
+  - `kernelRandomMultivariateNormal` mean decode path
+- Added regression coverage in `tests/spec/p1-milestone-4-2.test.ts` for:
+  - large strided dtype-specialized correctness
+  - small-array fallback correctness
+
+Benchmark guidance for this workstream:
+- Use larger inputs (>= 64 elements) and non-trivial shapes to measure specialization wins.
+- Include C-contiguous, transposed/F-contiguous, and regular-stride views in benchmark cases.
+- Keep tiny-input benchmarks separate; they intentionally exercise fallback behavior rather than peak throughput.
+
 ### P1: Performance Leadership
 
 **P1-A: Parallel matmul ([blas.rs](crates/core/src/blas.rs))**

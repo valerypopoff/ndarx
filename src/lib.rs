@@ -1655,6 +1655,197 @@ fn parse_order(order: Option<String>) -> Result<&'static str> {
     }
 }
 
+const KERNEL_SMALL_ARRAY_FALLBACK_THRESHOLD: usize = 32;
+
+fn decode_f64_at(buf: &[u8], offset: usize) -> Result<f64> {
+    let end = offset.checked_add(8).ok_or_else(|| {
+        Error::from_reason("byte offset overflow while decoding float64 kernel input".to_string())
+    })?;
+    let bytes = buf.get(offset..end).ok_or_else(|| {
+        Error::from_reason("out-of-bounds read while decoding float64 kernel input".to_string())
+    })?;
+    let mut arr = [0u8; 8];
+    arr.copy_from_slice(bytes);
+    Ok(f64::from_ne_bytes(arr))
+}
+
+fn decode_f32_at(buf: &[u8], offset: usize) -> Result<f64> {
+    let end = offset.checked_add(4).ok_or_else(|| {
+        Error::from_reason("byte offset overflow while decoding float32 kernel input".to_string())
+    })?;
+    let bytes = buf.get(offset..end).ok_or_else(|| {
+        Error::from_reason("out-of-bounds read while decoding float32 kernel input".to_string())
+    })?;
+    let mut arr = [0u8; 4];
+    arr.copy_from_slice(bytes);
+    Ok(f32::from_ne_bytes(arr) as f64)
+}
+
+fn decode_i32_at(buf: &[u8], offset: usize) -> Result<f64> {
+    let end = offset.checked_add(4).ok_or_else(|| {
+        Error::from_reason("byte offset overflow while decoding int32 kernel input".to_string())
+    })?;
+    let bytes = buf.get(offset..end).ok_or_else(|| {
+        Error::from_reason("out-of-bounds read while decoding int32 kernel input".to_string())
+    })?;
+    let mut arr = [0u8; 4];
+    arr.copy_from_slice(bytes);
+    Ok(i32::from_ne_bytes(arr) as f64)
+}
+
+fn increment_indices_c_order(indices: &mut [usize], shape: &[usize]) {
+    if shape.is_empty() {
+        return;
+    }
+    for d in (0..shape.len()).rev() {
+        indices[d] += 1;
+        if indices[d] < shape[d] {
+            break;
+        }
+        indices[d] = 0;
+    }
+}
+
+fn byte_offset_for_indices(base: isize, strides: &[isize], indices: &[usize]) -> Result<usize> {
+    let mut off = base;
+    for (idx, stride) in indices.iter().zip(strides.iter()) {
+        let idx_isize = isize::try_from(*idx)
+            .map_err(|_| Error::from_reason("index conversion overflow".to_string()))?;
+        let delta = idx_isize
+            .checked_mul(*stride)
+            .ok_or_else(|| Error::from_reason("stride multiplication overflow".to_string()))?;
+        off = off
+            .checked_add(delta)
+            .ok_or_else(|| Error::from_reason("stride offset addition overflow".to_string()))?;
+    }
+    usize::try_from(off).map_err(|_| {
+        Error::from_reason("negative byte offset while traversing strided kernel input".to_string())
+    })
+}
+
+fn collect_c_contiguous_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> {
+    if !a.is_c_contiguous() {
+        return None;
+    }
+    let size = a.size();
+    let itemsize = a.dtype().itemsize();
+    let start = a.offset();
+    let end = start.checked_add(size.checked_mul(itemsize)?);
+    let buf = a.buffer();
+    let end = end?;
+    if end > buf.len() {
+        return Some(Err(Error::from_reason(
+            "out-of-bounds contiguous kernel read".to_string(),
+        )));
+    }
+
+    let mut out = Vec::with_capacity(size);
+    match a.dtype() {
+        DType::Float64 => {
+            for i in 0..size {
+                let off = start + i * 8;
+                match decode_f64_at(buf, off) {
+                    Ok(v) => out.push(v),
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+        }
+        DType::Float32 => {
+            for i in 0..size {
+                let off = start + i * 4;
+                match decode_f32_at(buf, off) {
+                    Ok(v) => out.push(v),
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+        }
+        DType::Int32 => {
+            for i in 0..size {
+                let off = start + i * 4;
+                match decode_i32_at(buf, off) {
+                    Ok(v) => out.push(v),
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(Ok(out))
+}
+
+fn collect_strided_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> {
+    match a.dtype() {
+        DType::Float64 | DType::Float32 | DType::Int32 => {}
+        _ => return None,
+    }
+
+    let shape = a.shape();
+    let size = a.size();
+    let buf = a.buffer();
+    let strides = a.strides_bytes();
+    let base = match isize::try_from(a.offset()) {
+        Ok(v) => v,
+        Err(_) => return None,
+    };
+
+    if shape.is_empty() {
+        let out = match a.dtype() {
+            DType::Float64 => decode_f64_at(buf, a.offset()).map(|v| vec![v]),
+            DType::Float32 => decode_f32_at(buf, a.offset()).map(|v| vec![v]),
+            DType::Int32 => decode_i32_at(buf, a.offset()).map(|v| vec![v]),
+            _ => unreachable!(),
+        };
+        return out.ok().map(|v| Ok(v));
+    }
+
+    let mut out = Vec::with_capacity(size);
+    let mut indices = vec![0usize; shape.len()];
+    for _ in 0..size {
+        let off = match byte_offset_for_indices(base, strides, &indices) {
+            Ok(v) => v,
+            Err(_) => return None,
+        };
+
+        let decoded = match a.dtype() {
+            DType::Float64 => decode_f64_at(buf, off),
+            DType::Float32 => decode_f32_at(buf, off),
+            DType::Int32 => decode_i32_at(buf, off),
+            _ => unreachable!(),
+        };
+        match decoded {
+            Ok(v) => out.push(v),
+            Err(_) => return None,
+        }
+
+        increment_indices_c_order(&mut indices, shape);
+    }
+
+    Some(Ok(out))
+}
+
+fn collect_kernel_input_f64(a: &CoreNdArray) -> Result<Vec<f64>> {
+    // Small-array fallback: skip specialization setup and delegate to the
+    // generic core decoder, which is already low-overhead at this scale.
+    if a.size() <= KERNEL_SMALL_ARRAY_FALLBACK_THRESHOLD {
+        return a
+            .to_f64_vec()
+            .map_err(|e| Error::from_reason(e.to_string()));
+    }
+
+    // C-contiguous dtype-specialized fast path.
+    if let Some(out) = collect_c_contiguous_specialized_f64(a) {
+        return out;
+    }
+
+    // Strided/F-contiguous dtype-specialized path.
+    if let Some(out) = collect_strided_specialized_f64(a) {
+        return out;
+    }
+
+    // Generic fallback for remaining dtypes/layouts.
+    a.to_f64_vec().map_err(|e| Error::from_reason(e.to_string()))
+}
+
 fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
     if q.is_nan() || !(0.0..=1.0).contains(&q) {
         return Err(Error::from_reason(format!(
@@ -1681,9 +1872,7 @@ fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
 }
 
 fn quantile_all_core(a: &CoreNdArray, q: &[f64], ignore_nan: bool) -> Result<CoreNdArray> {
-    let src = a
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let src = collect_kernel_input_f64(a)?;
     let mut out = Vec::with_capacity(q.len());
     for &qq in q {
         out.push(quantile_1d(&src, qq, ignore_nan)?);
@@ -1715,9 +1904,7 @@ fn quantile_axis_core(
     out_shape.push(q.len());
     out_shape.extend_from_slice(&outer_shape);
     let mut out = vec![0.0; q.len() * outer_size];
-    let src = a
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let src = collect_kernel_input_f64(a)?;
     let strides = c_strides(shape);
 
     for outer_flat in 0..outer_size {
@@ -1775,10 +1962,7 @@ pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<NdArr
             "bins array must have at least two edges".to_string(),
         ));
     }
-    let src = a
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let src = collect_kernel_input_f64(&a.inner)?;
     let mut counts = vec![0.0; edges.len() - 1];
     let first = edges[0];
     let last = edges[edges.len() - 1];
@@ -1929,14 +2113,8 @@ pub fn kernel_unravel_index(
 
 #[napi(js_name = "kernelVdot")]
 pub fn kernel_vdot(a: &NdArray, b: &NdArray) -> Result<f64> {
-    let av = a
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let bv = b
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let av = collect_kernel_input_f64(&a.inner)?;
+    let bv = collect_kernel_input_f64(&b.inner)?;
     if av.len() != bv.len() {
         return Err(Error::from_reason(format!(
             "vdot requires vectors of the same length, got {} and {}",
@@ -1984,14 +2162,8 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
         rem_a.iter().product()
     };
     let k = shape_a[ax_a];
-    let av = a
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let bv = b
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let av = collect_kernel_input_f64(&a.inner)?;
+    let bv = collect_kernel_input_f64(&b.inner)?;
     let sa = c_strides(shape_a);
     let sb = c_strides(shape_b);
     let mut out = vec![0.0; outer];
@@ -2196,10 +2368,7 @@ pub fn kernel_random_multivariate_normal(
     }
 
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let mu = mean
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mu = collect_kernel_input_f64(&mean.inner)?;
     let l = linalg::cholesky(&cov.inner).map_err(|e| Error::from_reason(e.to_string()))?;
     let l_data = l.to_f64_vec().map_err(|e| Error::from_reason(e.to_string()))?;
     let n = samples as usize;

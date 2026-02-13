@@ -207,7 +207,7 @@ Acceptance criteria:
 
 ## 5. Performance Workstreams (Run in Parallel with Parity Work)
 
-## 5.1 Move JS-heavy hot paths into Rust kernels
+## 5.1 Move JS-heavy hot paths into Rust kernels (DONE)
 
 Current `js/p2.ts` contains many pure-JS loops for parity helpers. Keep JS wrappers, but shift heavy numeric kernels to Rust:
 
@@ -231,14 +231,28 @@ Validation updates:
 
 Outcome: parity features without sacrificing throughput.
 
-## 5.2 Kernel specialization matrix
+## 5.2 Kernel specialization matrix (DONE)
+
+Status: **Completed** on `2026-02-13`.
+
+Implemented specialization matrix for native 5.1 kernels via shared dispatch helpers in `src/lib.rs` (`collect_kernel_input_f64` + specialized collectors):
 
 For each new kernel, provide:
 
-- C-contiguous fast path
-- Strided/F-contiguous path
-- Small-array fallback (low overhead)
-- Dtype-specialized path where meaningful (`float64`, `float32`, `int32`)
+- C-contiguous fast path: [x]
+  - Specialized decode loops for `float64`, `float32`, `int32`.
+- Strided/F-contiguous path: [x]
+  - Specialized strided traversal for the same dtype set; unsupported stride/offset patterns gracefully fall back.
+- Small-array fallback (low overhead): [x]
+  - Arrays with `size <= 32` use the generic decode path to avoid specialization setup overhead.
+- Dtype-specialized path where meaningful (`float64`, `float32`, `int32`): [x]
+  - Routed quantile/histogram/vdot/vecdot/multivariate-normal-mean kernels through shared specialization dispatch.
+
+Validation updates:
+- Added explicit specialization-matrix regression coverage in `tests/spec/p1-milestone-4-2.test.ts`:
+  - large strided + dtype-specialized correctness checks,
+  - small-array fallback correctness checks.
+- Re-ran focused and full CI-mode JS suites (`npm run test:ci`) with all tests green.
 
 ## 5.3 Memory and allocation discipline
 

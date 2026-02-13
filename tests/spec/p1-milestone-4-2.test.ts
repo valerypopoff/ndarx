@@ -5,6 +5,7 @@ import {
   default_rng,
   fftshift,
   hfft,
+  histogram,
   histogram_bin_edges,
   ifftshift,
   ihfft,
@@ -28,6 +29,16 @@ import {
 
 function vals(a: InstanceType<typeof NdArray>): number[] {
   return Array.from(a.toF64Array());
+}
+
+function q1d(sortedInput: number[], q: number): number {
+  const sorted = sortedInput.slice().sort((a, b) => a - b);
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  const t = pos - lo;
+  return sorted[lo] * (1 - t) + sorted[hi] * t;
 }
 
 describe('P1 4.2 reductions', () => {
@@ -63,6 +74,54 @@ describe('P1 4.2 reductions', () => {
     expect(vals(e1)[5]).toBe(5);
     const e2 = histogram_bin_edges(a, 'auto');
     expect(e2.shape[0]).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('P1 4.2 kernel specialization matrix', () => {
+  it('large strided dtype-specialized paths stay numerically correct', () => {
+    const f32 = array(Array.from({ length: 64 }, (_, i) => i + 1), [8, 8], 'float32').T;
+    const i32 = array(Array.from({ length: 64 }, (_, i) => 64 - i), [8, 8], 'int32');
+
+    const q = nanquantile(f32, [0.25, 0.5, 0.75], 1) as InstanceType<typeof NdArray>;
+    expect(q.shape).toEqual([3, 8]);
+    const qExpected: number[] = [];
+    const f32Vals = vals(f32);
+    for (const qq of [0.25, 0.5, 0.75]) {
+      for (let r = 0; r < 8; r++) {
+        const row = f32Vals.slice(r * 8, (r + 1) * 8);
+        qExpected.push(q1d(row, qq));
+      }
+    }
+    expect(vals(q)).toEqual(qExpected);
+
+    const { hist } = histogram(i32, 8, [1, 65]);
+    expect(vals(hist)).toEqual([8, 8, 8, 8, 8, 8, 8, 8]);
+
+    const av = vals(f32);
+    const bv = vals(i32);
+    const expectedVdot = av.reduce((acc, v, idx) => acc + v * bv[idx], 0);
+    expect(vdot(f32, i32)).toBeCloseTo(expectedVdot, 10);
+
+    const vd = vecdot(f32, i32, 1) as InstanceType<typeof NdArray>;
+    const expectedVecdot = new Array<number>(8).fill(0);
+    for (let r = 0; r < 8; r++) {
+      let acc = 0;
+      for (let c = 0; c < 8; c++) acc += av[r * 8 + c] * bv[r * 8 + c];
+      expectedVecdot[r] = acc;
+    }
+    expect(vals(vd)).toEqual(expectedVecdot);
+  });
+
+  it('small-array fallback remains correct for tiny inputs', () => {
+    const tiny = array([1, 2, 3, 4], [2, 2], 'int32').T;
+    expect(nanquantile(tiny, 0.5)).toBe(2.5);
+
+    const { hist } = histogram(tiny, 2, [1, 5]);
+    expect(vals(hist)).toEqual([2, 2]);
+
+    expect(vdot(tiny, tiny)).toBe(30);
+    const out = vecdot(tiny, tiny, 1) as InstanceType<typeof NdArray>;
+    expect(vals(out)).toEqual([10, 20]);
   });
 });
 
