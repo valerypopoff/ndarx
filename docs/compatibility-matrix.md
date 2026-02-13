@@ -1,0 +1,240 @@
+# NumPy Compatibility Matrix
+
+> **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-02-13.
+> Do not edit manually — re-run the script to update.
+
+## Summary
+
+| Status | Count | Percentage |
+|--------|-------|------------|
+| ✅ Implemented | 113 | 89.0% |
+| ⚠️ Partial | 0 | 0.0% |
+| ❌ Unsupported | 14 | 11.0% |
+| **Total tracked** | **127** | |
+
+**Test coverage:** 1185 test definitions across 28 test files (runtime count is higher due to parameterized tests).
+
+---
+
+## Creation
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.array` | `array(data, dtype?)` | ✅ implemented | Nested & flat forms supported. |
+| `np.zeros` | `zeros(shape, dtype?)` | ✅ implemented | — |
+| `np.ones` | `ones(shape, dtype?)` | ✅ implemented | — |
+| `np.full` | `full(shape, value, dtype?)` | ✅ implemented | — |
+| `np.empty` | `empty(shape, dtype?)` | ✅ implemented | Zero-filled for safety (see Deviations). |
+| `np.arange` | `arange(start, stop?, step?, dtype?)` | ✅ implemented | — |
+| `np.linspace` | `linspace(start, stop, num?, dtype?)` | ✅ implemented | — |
+| `np.eye` | `eye(n, m?, k?, dtype?)` | ✅ implemented | — |
+| `np.diag` | `diag(a, k?)` | ✅ implemented | 1-D→2-D and 2-D→1-D. |
+| `np.diagflat` | `diagflat(a, k?)` | ✅ implemented | — |
+| `np.tri` | `tri(n, m?, k?, dtype?)` | ✅ implemented | — |
+| `np.tril` | `tril(a, k?)` | ✅ implemented | — |
+| `np.triu` | `triu(a, k?)` | ✅ implemented | — |
+| `np.zeros_like` | `zerosLike(a, dtype?)` | ✅ implemented | — |
+| `np.ones_like` | `onesLike(a, dtype?)` | ✅ implemented | — |
+| `np.empty_like` | `emptyLike(a, dtype?)` | ✅ implemented | — |
+| `np.full_like` | `fullLike(a, value, dtype?)` | ✅ implemented | — |
+| `np.tile` | `tile(a, reps)` | ✅ implemented | — |
+| `np.repeat` | `repeat(a, repeats, axis?)` | ✅ implemented | — |
+| `np.meshgrid` | `—` | ❌ unsupported | Not yet implemented. |
+| `np.fromfunction` | `—` | ❌ unsupported | — |
+
+## Data Types
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.dtype (14 core types)` | `dtypes.*` | ✅ implemented | bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128. |
+| `NEP 50 type promotion` | `Automatic` | ✅ implemented | Full NEP 50 including JS weak scalar rule. |
+| `ndarray.astype` | `a.astype(dtype)` | ✅ implemented | Saturating casts (see Deviations). |
+
+## Properties
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `ndarray.shape` | `a.shape` | ✅ implemented | — |
+| `ndarray.strides` | `a.strides` | ✅ implemented | Element-based (not byte-based) in JS API. |
+| `ndarray.ndim` | `a.ndim` | ✅ implemented | — |
+| `ndarray.size` | `a.size` | ✅ implemented | — |
+| `ndarray.dtype` | `a.dtype` | ✅ implemented | — |
+| `ndarray.nbytes` | `a.nbytes` | ✅ implemented | — |
+| `ndarray.T` | `a.T` | ✅ implemented | Always a view. |
+
+## Shape Manipulation
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `ndarray.reshape` | `a.reshape(shape)` | ✅ implemented | View when C-contiguous, copy otherwise. |
+| `ndarray.transpose` | `a.T / transpose(a)` | ✅ implemented | — |
+| `ndarray.flatten` | `a.flatten()` | ✅ implemented | Always C-order copy. |
+| `ndarray.copy` | `a.copy()` | ✅ implemented | — |
+| `ndarray.item` | `a.item(indices)` | ✅ implemented | — |
+| `ndarray.tolist` | `a.tolist()` | ✅ implemented | — |
+
+## Indexing
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `a[i]  (integer)` | `a.indexAxis(axis, i)` | ✅ implemented | — |
+| `a[start:stop:step]` | `a.sliceAxis(axis, start, stop, step)` | ✅ implemented | — |
+| `a[i, j:k, ...]` | `a.getItem("i, j:k, ...")` | ✅ implemented | String-based and structured spec indexing. |
+| `np.newaxis` | `newaxis` | ✅ implemented | — |
+| `Ellipsis (...)` | `ellipsis` | ✅ implemented | — |
+| `a[bool_mask]` | `a.booleanMask(mask)` | ✅ implemented | Returns 1-D copy. |
+| `a[[0,2,4]]  (fancy)` | `a.take(indices, axis)` | ✅ implemented | Returns copy. |
+| `a[idx] = value` | `a.setItemScalar / setSliceScalar / setSliceArray` | ✅ implemented | — |
+| `a[mask] = value` | `a.setBooleanMaskScalar(mask, v)` | ✅ implemented | — |
+
+## Ufuncs
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.add` | `add(a, b)` | ✅ implemented | Broadcasting + out= support. |
+| `np.subtract` | `subtract(a, b)` | ✅ implemented | — |
+| `np.multiply` | `multiply(a, b)` | ✅ implemented | — |
+| `np.divide` | `divide(a, b)` | ✅ implemented | True division (always float result for int inputs). |
+| `np.power` | `power(a, b)` | ✅ implemented | — |
+| `np.negative` | `negative(a)` | ✅ implemented | — |
+| `np.abs / np.absolute` | `abs(a)` | ✅ implemented | — |
+| `np.sqrt` | `sqrt(a)` | ✅ implemented | — |
+| `np.exp` | `exp(a)` | ✅ implemented | — |
+| `np.log` | `log(a)` | ✅ implemented | — |
+| `np.equal / != / < / <= / > / >=` | `equal / notEqual / less / lessEqual / greater / greaterEqual` | ✅ implemented | All return bool dtype. |
+| `np.where` | `where_(cond, x, y)` | ✅ implemented | Trailing underscore (JS reserved word). |
+| `np.clip` | `a.clip(min, max) / clipArray(a, min, max)` | ✅ implemented | — |
+| `out= parameter` | `addInto / subtractInto / multiplyInto / divideInto` | ✅ implemented | Also via add(a, b, { out }). |
+| `In-place +=, -=, *=, /=` | `a.addInPlace(b) etc.` | ✅ implemented | — |
+| `np.sin / np.cos / np.tan` | `—` | ❌ unsupported | Trigonometric functions not yet implemented. |
+| `np.floor / np.ceil / np.round` | `—` | ❌ unsupported | — |
+| `np.maximum / np.minimum` | `—` | ❌ unsupported | Elementwise max/min (not reductions). |
+
+## Reductions
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.sum` | `sum(a, { axis?, keepdims? })` | ✅ implemented | Multi-axis supported. |
+| `np.mean` | `mean(a, { axis?, keepdims? })` | ✅ implemented | — |
+| `np.min / np.max` | `min(a) / max(a)` | ✅ implemented | — |
+| `np.prod` | `prod(a, { axis?, keepdims? })` | ✅ implemented | — |
+| `np.argmin / np.argmax` | `argmin(a) / argmax(a)` | ✅ implemented | — |
+| `np.nansum / nanmean / nanmin / nanmax` | `nansum / nanmean / nanmin / nanmax` | ✅ implemented | — |
+| `np.var / np.std` | `variance(a, { ddof?, axis? }) / std(a)` | ✅ implemented | — |
+| `np.cumsum / np.cumprod` | `cumsum(a) / cumprod(a)` | ✅ implemented | — |
+| `np.median` | `median(a)` | ✅ implemented | Full reduction only (no axis). |
+| `np.percentile / np.quantile` | `percentile(a, q) / quantile(a, q)` | ✅ implemented | Supports axis parameter. |
+| `np.histogram` | `histogram(a, bins?, range?)` | ✅ implemented | — |
+| `np.cov / np.corrcoef` | `cov(m) / corrcoef(x)` | ✅ implemented | — |
+| `np.any / np.all` | `—` | ❌ unsupported | Boolean reductions not yet implemented. |
+
+## Sorting
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.sort` | `sort(a, { axis? })` | ✅ implemented | — |
+| `np.argsort` | `argsort(a, { axis? })` | ✅ implemented | — |
+| `np.searchsorted` | `searchsorted(a, v, side?)` | ✅ implemented | — |
+| `np.unique` | `unique(a) / uniqueWithIndices(a)` | ✅ implemented | — |
+
+## Concatenation
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.concatenate` | `concatenate(arrays, { axis? })` | ✅ implemented | — |
+| `np.stack` | `stack(arrays, { axis? })` | ✅ implemented | — |
+| `np.vstack / np.hstack` | `vstack(arrays) / hstack(arrays)` | ✅ implemented | — |
+| `np.dstack` | `dstack(arrays)` | ✅ implemented | — |
+| `np.column_stack / np.row_stack` | `columnStack(arrays) / rowStack(arrays)` | ✅ implemented | — |
+| `np.split / np.array_split` | `split(a, indices) / splitEqual(a, n)` | ✅ implemented | — |
+| `np.vsplit / np.hsplit` | `vsplit(a, n) / hsplit(a, n)` | ✅ implemented | — |
+
+## Linear Algebra
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.dot` | `dot(a, b)` | ✅ implemented | Full N-D dispatch. |
+| `np.matmul / @` | `matmul(a, b)` | ✅ implemented | Batched broadcast supported. |
+| `np.linalg.solve` | `linalg.solve(A, b)` | ✅ implemented | — |
+| `np.linalg.inv` | `linalg.inv(A)` | ✅ implemented | — |
+| `np.linalg.det` | `linalg.det(A)` | ✅ implemented | — |
+| `np.linalg.norm` | `linalg.norm(a, ord?)` | ✅ implemented | 1-D: L2/L1/Inf. 2-D: Fro/1/Inf. |
+| `np.linalg.svd` | `linalg.svd(A)` | ✅ implemented | Returns [U, S, Vh]. |
+| `np.linalg.qr` | `linalg.qr(A)` | ✅ implemented | — |
+| `np.linalg.cholesky` | `linalg.cholesky(A)` | ✅ implemented | — |
+| `np.linalg.lstsq` | `linalg.lstsq(A, b)` | ✅ implemented | — |
+| `np.linalg.pinv` | `linalg.pinv(A)` | ✅ implemented | — |
+| `np.linalg.matrix_rank` | `linalg.matrix_rank(A)` | ✅ implemented | — |
+| `np.linalg.eig` | `linalg.eig(A)` | ✅ implemented | General real square matrices. Returns split real/imag. |
+| `np.linalg.eigh` | `—` | ❌ unsupported | — |
+| `np.linalg.eigvals` | `—` | ❌ unsupported | Use linalg.eig and discard vectors. |
+| `scipy.linalg.lu` | `linalg.lu(A)` | ✅ implemented | Returns { p, l, u }. |
+| `np.einsum` | `einsum(equation, ...operands)` | ✅ implemented | Ellipsis supported. |
+
+## Random
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.random.seed` | `random.seed(s)` | ✅ implemented | Deterministic xorshift PRNG. |
+| `np.random.rand` | `random.rand(...shape)` | ✅ implemented | — |
+| `np.random.randn` | `random.randn(...shape)` | ✅ implemented | Box-Muller transform. |
+| `np.random.randint` | `random.randint(low, high?, shape?)` | ✅ implemented | — |
+| `np.random.choice` | `random.choice(a, size?, replace?, p?)` | ✅ implemented | Weighted without replacement supported. |
+| `np.random.shuffle` | `random.shuffle(a)` | ✅ implemented | N-D shuffle along axis 0. |
+| `np.random.permutation` | `—` | ❌ unsupported | — |
+| `np.random.normal` | `—` | ❌ unsupported | Use random.randn for standard normal. |
+
+## FFT
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.fft.fft` | `fft(a)` | ✅ implemented | Returns { real, imag }. |
+| `np.fft.ifft` | `ifft(a)` | ✅ implemented | — |
+| `np.fft.fft2` | `fft2(a)` | ✅ implemented | — |
+| `np.fft.rfft` | `rfft(a)` | ✅ implemented | — |
+| `np.fft.fftn` | `—` | ❌ unsupported | — |
+
+## I/O
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `np.save` | `save(path, a)` | ✅ implemented | ndarx JSON format (not .npy binary). |
+| `np.load` | `load(path)` | ✅ implemented | — |
+| `np.savez / np.savez_compressed` | `—` | ❌ unsupported | — |
+| `np.loadtxt / np.savetxt` | `—` | ❌ unsupported | — |
+| `np.genfromtxt` | `—` | ❌ unsupported | — |
+
+## Memory
+
+| NumPy | ndarx | Status | Notes |
+|-------|-------|--------|-------|
+| `ndarray.flags` | `a.isCContiguous / a.isFContiguous / a.isView` | ✅ implemented | — |
+| `np.shares_memory` | `a.sharesMemory(b)` | ✅ implemented | — |
+| `Buffer interop` | `toTypedArray / fromTypedArray / toBuffer / fromBuffer` | ✅ implemented | — |
+| `Stream interop` | `fromStream / toStream` | ✅ implemented | — |
+
+---
+
+## How to Read This Matrix
+
+- **✅ Implemented** — Full NumPy-compatible behavior, tested against NumPy fixtures.
+- **⚠️ Partial** — Core functionality works but some edge cases or options differ.
+- **❌ Unsupported** — Not yet available in ndarx.
+
+## Intentional Deviations from NumPy
+
+These are deliberate design choices, not bugs:
+
+1. **Saturating integer casts** — ndarx uses saturating semantics instead of C-style wrapping for float→int casts.
+2. **`empty()` is zero-filled** — For safety, unlike NumPy's truly uninitialized memory.
+3. **`where_` trailing underscore** — `where` is a JS reserved word.
+4. **Element-based strides** — JS API exposes strides in elements, not bytes.
+5. **`save/load` uses JSON format** — Not NumPy's binary `.npy` format.
+6. **FFT returns split complex** — `{ real, imag }` instead of complex arrays (JS has no native complex type).
+7. **`dot` integer overflow** — Wrapping (same as NumPy) but deterministic across platforms.
+
+## Regenerating This Matrix
+
+```bash
+node scripts/generate-compat-matrix.mjs
+```

@@ -90,6 +90,42 @@ jobs:
       - name: Run JS tests
         run: npx vitest run
 
+  compat-matrix:
+    name: Compat Matrix Freshness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify compatibility matrix is up-to-date
+        run: |
+          # Save committed entries for structural comparison (timestamps change on every run)
+          cp docs/compatibility-matrix.json /tmp/compat-before.json
+          node scripts/generate-compat-matrix.mjs
+          node -e "
+            const before = JSON.parse(require('fs').readFileSync('/tmp/compat-before.json','utf-8'));
+            const after = JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json','utf-8'));
+            const same = JSON.stringify(before.entries) === JSON.stringify(after.entries)
+              && before.totalTracked === after.totalTracked
+              && before.implemented === after.implemented
+              && before.partial === after.partial
+              && before.unsupported === after.unsupported;
+            if (!same) {
+              console.error('::error::Compatibility matrix entries are out of date. Run npm run compat:matrix and commit.');
+              process.exit(1);
+            }
+            console.log('Compatibility matrix entries are up to date.');
+          "
+          git checkout -- docs/
+
   perf-guard:
     name: Perf KPI Guard
     runs-on: ubuntu-latest

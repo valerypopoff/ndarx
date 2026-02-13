@@ -81,7 +81,7 @@ Acceptance criteria:
 
 - [x] Each new deterministic feature has cross-validation fixtures vs NumPy.
 - [x] Wasm/native parity tests include the new APIs (`tests/crossval/phase-b-crossval.test.ts`, `tests/spec/phase-b-parity.test.ts`).
-- [ ] Public compatibility matrix in docs updates automatically from test coverage. (tracked follow-up in Phase D)
+- [x] Public compatibility matrix in docs updates automatically from test coverage. (resolved in Phase D: `npm run compat:matrix`)
 
 Validation completed:
 
@@ -134,22 +134,58 @@ Validation completed:
 - [x] `node benchmarks/regression.mjs --threshold 10`
 - [x] `node benchmarks/wasm-report.mjs`
 
-### Phase D (P2): Trust, Adoption, and Positioning as "NumPy for Node"
+### Phase D (P2): Trust, Adoption, and Positioning as "NumPy for Node" (DONE)
 
 1. Publish a strict compatibility matrix (implemented, partial, unsupported).
 2. Add migration guide focused on NumPy-to-ndarx mechanical translation.
 3. Improve docs discoverability for performance caveats and tier behavior.
 
-Deliverables:
+Deliverables completed (February 13, 2026):
 
-- Machine-generated compatibility table tied to tests.
-- "NumPy compatibility modes" guidance (exact parity vs pragmatic behavior where intentionally different).
-- Versioned performance reports by date/platform/Node version.
+- [x] Machine-generated compatibility matrix tied to tests.
+  - Script: `scripts/generate-compat-matrix.mjs` (run via `npm run compat:matrix`).
+  - Output: `docs/compatibility-matrix.md` (human-readable) + `docs/compatibility-matrix.json` (machine-readable).
+  - Tracks 127 NumPy APIs: 113 implemented, 0 partial, 14 unsupported.
+  - Includes per-category tables, summary statistics, and deviation documentation.
+- [x] NumPy-to-ndarx migration guide in `documentation.md` (§ NumPy Migration Guide).
+  - Mechanical translation tables for creation, indexing, operations, reductions, linalg, random, FFT, I/O.
+  - Side-by-side Python↔TypeScript code examples for common patterns.
+  - Key differences highlighted (shapes as arrays, `where_` naming, FFT split-complex output).
+- [x] "NumPy compatibility modes" guidance (exact parity vs intentional deviations).
+  - Documented in `documentation.md` (§ NumPy Compatibility Reference → Exact Parity vs Intentional Deviations).
+  - 7 intentional deviations catalogued with rationale.
+- [x] Performance caveats and tier behavior documentation.
+  - Documented in `documentation.md` (§ Performance Caveats & Tier Behavior).
+  - Covers tier architecture, native vs Wasm characteristics, best practices, Wasm slowdown envelope.
+- [x] Versioned performance reports by date/platform/Node version.
+  - Script: `scripts/generate-perf-report.mjs` (run via `npm run perf:report`).
+  - Stamps environment metadata + optional KPIs to `docs/performance-reports.md`.
+- [x] Release notes template with compatibility, performance, and tier-parity deltas.
+  - Template: `docs/RELEASE_TEMPLATE.md`.
+  - Includes sections for compatibility matrix delta, performance KPI changes, Wasm tier report, and a release checklist.
+- [x] Public compatibility matrix in docs updates automatically from test coverage (tracked from Phase B).
+  - `npm run compat:matrix` regenerates from test scan + API surface definition.
 
 Acceptance criteria:
 
-- Users can answer "is feature X NumPy-compatible?" from docs in under 1 minute.
-- Release notes always include compatibility, performance, and tier-parity deltas.
+- [x] Users can answer "is feature X NumPy-compatible?" from docs in under 1 minute.
+  - `docs/compatibility-matrix.md` provides searchable table with status per API.
+  - `documentation.md` § NumPy Compatibility Reference provides quick-lookup guidance.
+- [x] Release notes always include compatibility, performance, and tier-parity deltas.
+  - `docs/RELEASE_TEMPLATE.md` enforces the three-delta protocol.
+
+Validation completed:
+
+- [x] `npm run test:ci` (full suite: 1992 tests, 28 files, all passing)
+- [x] `npm run compat:matrix` (127 APIs tracked, outputs generated)
+- [x] No existing tests broken by Phase D additions (documentation-only + scripts)
+
+Post-implementation audit fixes (February 13, 2026):
+
+- [x] Fixed `generate-perf-report.mjs`: baseline KPI parsing now navigates into `results` object (was reading top-level metadata as KPIs) and uses locale-independent number formatting (was using `toLocaleString()`).
+- [x] Fixed stale test count tables in `documentation.md` (Rust: 573/615→629, JS spec: 1144/1149→1226, Crossval: 688→692, Total: 2479→2621).
+- [x] Added `compat-matrix` CI job in `.github/workflows/ci.yml` to enforce compatibility matrix freshness via structural entry comparison.
+- [x] Documented CI enforcement in `documentation.md` § NumPy Compatibility Reference → Compatibility Matrix.
 
 ## Prioritized Backlog (Next 3 Milestones)
 

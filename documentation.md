@@ -40,6 +40,9 @@ None of the competitors handle all of these correctly.
 17. [Testing Infrastructure](#testing-infrastructure)
 18. [Build & Development](#build--development)
 19. [P2 Completion Additions](#p2-completion-additions)
+20. [NumPy Migration Guide](#numpy-migration-guide)
+21. [Performance Caveats & Tier Behavior](#performance-caveats--tier-behavior)
+22. [NumPy Compatibility Reference](#numpy-compatibility-reference)
 
 ---
 
@@ -1568,10 +1571,10 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (615 tests)                   |
-| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behaviour (1149 tests)         |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (629 tests)                   |
+| JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behaviour (1226 tests)         |
 | Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy-exact output matching (74 tests)   |
-| Cross-validation    | `tests/crossval/*.test.ts`   | vitest       | NumPy fixture-based cross-validation (688 cases) |
+| Cross-validation    | `tests/crossval/*.test.ts`   | vitest       | NumPy fixture-based cross-validation (692 cases) |
 
 ### Gold test harness
 
@@ -1708,11 +1711,11 @@ ndarx/
 
 | Suite            | Tests |
 |------------------|-------|
-| Rust unit        | 573   |
-| JS spec          | 1144  |
+| Rust unit        | 629   |
+| JS spec          | 1226  |
 | Gold comparison  | 74    |
-| Cross-validation | 688   |
-| **Total**        | **2479** (573 Rust + 1906 JS) |
+| Cross-validation | 692   |
+| **Total**        | **2621** (629 Rust + 1992 JS) |
 
 ### Coverage
 
@@ -1842,4 +1845,356 @@ P3 introduced Arena tracking, chunked processing, and stream/buffer interop. The
 - `toStream()` now validates `chunkElements` as a positive integer (prevents infinite loops).
 - `toStream()` text mode now preserves separators across chunk boundaries when `trailingNewline: false`.
 - `fromBuffer()` now handles misaligned `Buffer` slices by copying to an aligned buffer when needed before creating typed views.
+
+---
+
+## NumPy Migration Guide
+
+This section provides a mechanical translation reference for developers migrating Python NumPy code to ndarx. The goal is to make the translation as predictable as possible: for each NumPy pattern, the ndarx equivalent is shown side-by-side.
+
+### Import Patterns
+
+```python
+# NumPy
+import numpy as np
+```
+
+```typescript
+// ndarx — named imports (recommended)
+import { zeros, array, sum, dot, linalg } from 'ndarx';
+
+// ndarx — namespace import (np.* style)
+import * as np from 'ndarx';
+np.zeros([3, 4]);
+np.array([[1, 2], [3, 4]]);
+
+// ndarx — CommonJS
+const np = require('ndarx');
+```
+
+### Array Creation
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.array([[1,2],[3,4]])` | `array([[1,2],[3,4]])` |
+| `np.zeros((3,4))` | `zeros([3,4])` |
+| `np.ones((3,4), dtype='int32')` | `ones([3,4], 'int32')` |
+| `np.full((2,3), 7.0)` | `full([2,3], 7.0)` |
+| `np.arange(0, 10, 2)` | `arange(0, 10, 2)` |
+| `np.linspace(0, 1, 50)` | `linspace(0, 1, 50)` |
+| `np.eye(3)` | `eye(3)` |
+| `np.zeros_like(a)` | `zerosLike(a)` |
+| `np.tile(a, (2,3))` | `tile(a, [2,3])` |
+| `np.repeat(a, 3, axis=0)` | `repeat(a, 3, 0)` |
+
+**Key difference:** NumPy uses tuples `(3, 4)` for shapes; ndarx uses arrays `[3, 4]`.
+
+### Indexing & Slicing
+
+| NumPy | ndarx |
+|-------|-------|
+| `a[0]` | `a.indexAxis(0, 0)` |
+| `a[1:3]` | `a.sliceAxis(0, 1, 3)` |
+| `a[::2]` | `a.sliceAxis(0, null, null, 2)` |
+| `a[1, 2:4]` | `a.getItem('1, 2:4')` |
+| `a[..., 0]` | `a.getItem('..., 0')` |
+| `a[np.newaxis, :]` | `a.getItem('newaxis, :')` |
+| `a[mask]` | `a.booleanMask(mask)` |
+| `a[[0, 2, 4]]` | `a.take([0, 2, 4], 0)` |
+| `a[0, 1] = 99` | `a.setItemScalar([0, 1], 99)` |
+| `a[1:3] = 0` | `a.setSliceScalar('1:3', 0)` |
+| `a[mask] = 0` | `a.setBooleanMaskScalar(mask, 0)` |
+
+### Operations
+
+| NumPy | ndarx |
+|-------|-------|
+| `a + b` | `add(a, b)` |
+| `a - b` | `subtract(a, b)` |
+| `a * b` | `multiply(a, b)` |
+| `a / b` | `divide(a, b)` |
+| `a ** 2` | `powerScalar(a, 2)` |
+| `a + 5` | `addScalar(a, 5)` |
+| `-a` | `negative(a)` |
+| `np.abs(a)` | `abs(a)` |
+| `np.sqrt(a)` | `sqrt(a)` |
+| `np.exp(a)` | `exp(a)` |
+| `np.log(a)` | `log(a)` |
+| `a == b` | `equal(a, b)` |
+| `a < b` | `less(a, b)` |
+| `np.where(cond, x, y)` | `where_(cond, x, y)` |
+| `np.clip(a, 0, 1)` | `a.clip(0, 1)` |
+
+**In-place operations:**
+
+| NumPy | ndarx |
+|-------|-------|
+| `a += b` | `a.addInPlace(b)` |
+| `a *= 2` | `a.multiplyScalarInPlace(2)` |
+| `np.add(a, b, out=c)` | `add(a, b, { out: c })` or `addInto(a, b, c)` |
+
+### Reductions
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.sum(a)` | `sum(a)` |
+| `np.sum(a, axis=0)` | `sum(a, { axis: 0 })` |
+| `np.sum(a, axis=0, keepdims=True)` | `sum(a, { axis: 0, keepdims: true })` |
+| `np.sum(a, axis=(0,2))` | `sum(a, { axis: [0, 2] })` |
+| `np.mean(a)` | `mean(a)` |
+| `np.min(a)` / `np.max(a)` | `min(a)` / `max(a)` |
+| `np.argmin(a)` / `np.argmax(a)` | `argmin(a)` / `argmax(a)` |
+| `np.nansum(a)` | `nansum(a)` |
+| `np.var(a, ddof=1)` | `variance(a, { ddof: 1 })` |
+| `np.std(a)` | `std(a)` |
+| `np.cumsum(a)` | `cumsum(a)` |
+| `np.median(a)` | `median(a)` |
+| `np.percentile(a, 25)` | `percentile(a, 25)` |
+| `np.histogram(a, bins=10)` | `histogram(a, 10)` |
+
+### Linear Algebra
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.dot(a, b)` | `dot(a, b)` |
+| `a @ b` | `matmul(a, b)` |
+| `np.linalg.solve(A, b)` | `linalg.solve(A, b)` |
+| `np.linalg.inv(A)` | `linalg.inv(A)` |
+| `np.linalg.det(A)` | `linalg.det(A)` |
+| `np.linalg.norm(a)` | `linalg.norm(a)` |
+| `np.linalg.svd(A)` | `linalg.svd(A)` → `[U, S, Vh]` |
+| `np.linalg.qr(A)` | `linalg.qr(A)` → `[Q, R]` |
+| `np.linalg.eig(A)` | `linalg.eig(A)` → `{ valuesReal, valuesImag, vectorsReal, vectorsImag }` |
+| `np.einsum('ij,jk->ik', A, B)` | `einsum('ij,jk->ik', A, B)` |
+
+### Random
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.random.seed(42)` | `random.seed(42)` |
+| `np.random.rand(3, 4)` | `random.rand(3, 4)` |
+| `np.random.randn(3, 4)` | `random.randn(3, 4)` |
+| `np.random.randint(0, 10, size=(3,))` | `random.randint(0, 10, [3])` |
+| `np.random.choice(a, size=5, replace=False, p=probs)` | `random.choice(a, [5], false, probs)` |
+| `np.random.shuffle(a)` | `random.shuffle(a)` |
+
+### FFT
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.fft.fft(a)` | `fft(a)` → `{ real, imag }` |
+| `np.fft.ifft(a)` | `ifft(a)` → `{ real, imag }` |
+| `np.fft.fft2(a)` | `fft2(a)` → `{ real, imag }` |
+| `np.fft.rfft(a)` | `rfft(a)` → `{ real, imag }` |
+
+**Key difference:** NumPy returns complex arrays; ndarx returns `{ real: NdArray, imag: NdArray }` since JavaScript has no native complex number type.
+
+### I/O
+
+| NumPy | ndarx |
+|-------|-------|
+| `np.save('file.npy', a)` | `save('file.json', a)` |
+| `np.load('file.npy')` | `load('file.json')` |
+
+**Key difference:** ndarx uses a JSON-based format (`ndarx.save.v1`), not NumPy's binary `.npy` format.
+
+### Common Pattern Translations
+
+**Pipeline example:**
+```python
+# NumPy
+import numpy as np
+a = np.arange(12).reshape(3, 4)
+b = np.sum(a, axis=1, keepdims=True)
+c = a / b
+mask = c > 0.25
+result = c[mask]
+```
+
+```typescript
+// ndarx
+import { arange, sum, divide, greater, array } from 'ndarx';
+const a = arange(12).reshape([3, 4]);
+const b = sum(a, { axis: 1, keepdims: true });
+const c = divide(a, b);
+const mask = greater(c, array(0.25));  // scalar → 0-d array
+const result = c.booleanMask(mask);
+```
+
+**Memory-efficient loop with Arena:**
+```python
+# NumPy — Python GC handles temporaries
+for i in range(1000):
+    tmp = a + b
+    result += tmp
+```
+
+```typescript
+// ndarx — use Arena for deterministic cleanup
+import { Arena, add } from 'ndarx';
+for (let i = 0; i < 1000; i++) {
+  Arena.run(() => {
+    const tmp = add(a, b);
+    result.addInPlace(tmp);
+  }); // tmp freed here
+}
+```
+
+---
+
+## Performance Caveats & Tier Behavior
+
+### Tier Architecture
+
+ndarx ships two execution tiers:
+
+| Tier | Binary | When used | Performance |
+|------|--------|-----------|-------------|
+| **Native** | Platform-specific `.node` addon | Default on supported platforms | Full speed (Rust-native) |
+| **Wasm** | `wasm-dist/*.wasm` | Fallback when native unavailable | ~1.5–4x slower (see report) |
+
+Tier selection is automatic and transparent — the same JS API works on both tiers.
+
+**Checking the active tier:**
+```typescript
+import { tier } from 'ndarx';
+console.log(tier);  // 'native' or 'wasm'
+```
+
+**Forcing Wasm (for testing):**
+```bash
+NDARX_FORCE_WASM=1 node scripts/run-vitest.mjs
+```
+
+### Native vs Wasm Performance Characteristics
+
+- **Small arrays (< 1K elements):** Wasm overhead is negligible; both tiers are comparable.
+- **Medium arrays (1K–100K):** Native is typically 1.5–2x faster due to SIMD and cache effects.
+- **Large arrays (> 100K):** Native advantage grows to 2–4x; memory bandwidth and vectorization matter.
+- **Linear algebra:** Native benefits most from `matrixmultiply` crate optimizations.
+
+Run `npm run bench:wasm:report` to generate a detailed native:wasm ratio report for your platform.
+
+### Performance Best Practices
+
+1. **Prefer contiguous arrays** — C-contiguous arrays hit fast paths in ufuncs and reductions. Transposed or strided views may fall back to generic (slower) iteration.
+
+2. **Use `out=` / `*Into` for hot loops** — Avoid allocation overhead:
+   ```typescript
+   const out = zeros([n]);
+   for (let i = 0; i < iterations; i++) {
+     addInto(a, b, out);  // no allocation per iteration
+   }
+   ```
+
+3. **Use `Arena` for temporary cleanup** — Prevents memory buildup in loops:
+   ```typescript
+   Arena.run(() => {
+     const tmp = multiply(a, b);
+     result.addInPlace(tmp);
+   }); // tmp freed immediately
+   ```
+
+4. **Batch operations** — Prefer vectorized operations over element-wise loops:
+   ```typescript
+   // ❌ Slow: element-by-element
+   for (let i = 0; i < a.size; i++) { /* ... */ }
+
+   // ✅ Fast: vectorized
+   const result = add(a, b);
+   ```
+
+5. **Minimize dtype conversions** — `astype()` always copies. Keep data in the target dtype from creation.
+
+6. **Multi-axis reductions** — `sum(a, { axis: [0, 2] })` is faster than chaining `sum(sum(a, { axis: 2 }), { axis: 0 })`.
+
+### Benchmark Infrastructure
+
+| Command | Purpose |
+|---------|---------|
+| `npx vitest bench benchmarks/ --run` | Full benchmark suite |
+| `node benchmarks/regression.mjs --threshold 10` | Regression guard (fails if >10% slower) |
+| `npm run bench:wasm:report` | Generate native:wasm ratio report |
+| `node scripts/generate-perf-report.mjs` | Stamp a versioned performance snapshot |
+
+### Wasm Slowdown Envelope
+
+The Wasm tier is functionally identical to native but slower. Typical ratios:
+
+| Operation class | Native:Wasm ratio |
+|----------------|-------------------|
+| Element-wise ufuncs | 1.5–2.5x |
+| Reductions | 1.5–3.0x |
+| Linear algebra (matmul) | 2.0–4.0x |
+| Array creation | 1.2–2.0x |
+| Indexing / slicing | 1.0–1.5x |
+
+Exact ratios vary by platform and array size. Run `npm run bench:wasm:report` for your environment.
+
+---
+
+## NumPy Compatibility Reference
+
+### Compatibility Matrix
+
+A machine-generated compatibility matrix is maintained at `docs/compatibility-matrix.md`. It tracks every high-usage NumPy API and its ndarx status (**Implemented**, **Partial**, or **Unsupported**).
+
+**Regenerate:**
+```bash
+node scripts/generate-compat-matrix.mjs
+```
+
+**Quick lookup:** Open `docs/compatibility-matrix.md` and search for the NumPy function name. Each entry shows the ndarx equivalent and any behavioral notes.
+
+**JSON format:** `docs/compatibility-matrix.json` provides machine-readable data for tooling integration.
+
+**CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies the committed matrix entries match what the script would generate. If you add or change API entries in the script, re-run `npm run compat:matrix` and commit the updated output.
+
+### Exact Parity vs Intentional Deviations
+
+ndarx targets NumPy 2.1+ semantics. Most behavior is **exact parity** — validated by 688 cross-validation fixtures generated from NumPy. The following are **intentional deviations** where ndarx deliberately differs:
+
+| Area | NumPy behavior | ndarx behavior | Rationale |
+|------|---------------|----------------|-----------|
+| **Integer casts** | C-style wrapping (`-1.0 → uint8 = 255`) | Saturating (`-1.0 → uint8 = 0`) | Safety: avoids surprising wraparound |
+| **`empty()`** | Uninitialized memory | Zero-filled | Safety: no undefined behavior |
+| **`where`** | Function name `where` | `where_` (trailing underscore) | `where` is a JS reserved word |
+| **Strides** | Byte-based in C API | Element-based in JS API | Ergonomics: more intuitive for JS users |
+| **`save/load` format** | Binary `.npy` | JSON (`ndarx.save.v1`) | Portability: human-readable, no binary parsing |
+| **FFT output** | Complex arrays | `{ real, imag }` split | JS has no native complex number type |
+| **`dot` integer overflow** | Wrapping (platform-dependent) | Wrapping (deterministic) | Same semantics, but deterministic across platforms |
+
+### Cross-Validation Against NumPy
+
+ndarx maintains a comprehensive cross-validation suite that compares outputs against NumPy:
+
+- **688 cases** across creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more.
+- **74 gold comparison tests** using NumPy's binary `.npy` format for exact float matching.
+- Fixtures generated by `tests/crossval/generate_crossval.py` and `tests/gold/generate.py` (requires NumPy >= 2.1).
+
+To verify parity:
+```bash
+npm run test:ci           # Full JS test suite
+cargo test -p ndarx-core  # Rust unit tests
+```
+
+### Versioned Performance Reports
+
+Performance snapshots are captured with environment metadata (date, platform, Node version, git hash) using:
+
+```bash
+node scripts/generate-perf-report.mjs [--baseline path/to/baseline.json]
+```
+
+Reports are appended to `docs/performance-reports.md` and form an auditable history.
+
+### Release Notes Protocol
+
+Every release should include the three Phase D deltas:
+
+1. **Compatibility delta** — New implementations, upgraded APIs, newly tracked APIs.
+2. **Performance delta** — KPI changes vs previous baseline.
+3. **Tier-parity delta** — Any native/wasm behavior differences introduced or resolved.
+
+A template is provided at `docs/RELEASE_TEMPLATE.md`.
 
