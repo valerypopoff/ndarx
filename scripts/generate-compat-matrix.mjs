@@ -631,6 +631,13 @@ function inferSimilarity(entry) {
   return 'High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments.';
 }
 
+function escapeMarkdownTableCell(value) {
+  return String(value ?? '')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, '<br>')
+    .trim();
+}
+
 function validateCompatEntries(entries) {
   const allowedStatuses = new Set(['implemented', 'partial', 'unsupported']);
   const errors = [];
@@ -716,8 +723,11 @@ function generateMarkdown(entries, testInfo, manualNotes) {
     md += `| NumPy | ndarx | Status | Similarity to NumPy | Notes |\n`;
     md += `|-------|-------|--------|---------------------|-------|\n`;
     for (const e of catEntries) {
-      const notes = e.notes || '—';
-      md += `| \`${e.numpy}\` | \`${e.ndarx}\` | ${statusIcon(e.status)} ${e.status} | ${inferSimilarity(e)} | ${notes} |\n`;
+      const numpy = escapeMarkdownTableCell(e.numpy);
+      const ndarx = escapeMarkdownTableCell(e.ndarx);
+      const similarity = escapeMarkdownTableCell(inferSimilarity(e));
+      const notes = escapeMarkdownTableCell(e.notes || '—');
+      md += `| \`${numpy}\` | \`${ndarx}\` | ${statusIcon(e.status)} ${e.status} | ${similarity} | ${notes} |\n`;
     }
     md += '\n';
   }

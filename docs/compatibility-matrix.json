@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T21:37:26.059Z",
+  "generated": "2026-02-13T22:00:19.351Z",
   "totalTracked": 467,
   "implemented": 451,
   "partial": 1,
   "unsupported": 15,
   "unsupportedOnly": 2,
   "intentionallyOmitted": 13,
-  "totalTests": 1526,
+  "totalTests": 1535,
   "entries": [
     {
       "numpy": "np.pi",
