@@ -30,6 +30,10 @@ const TESTS_DIR = join(ROOT, 'tests');
  *   status: 'implemented' | 'partial' | 'unsupported'
  */
 const COMPAT_ENTRIES = [
+  // -- Constants --
+  { numpy: 'np.pi / np.e / np.euler_gamma', ndarx: '—', category: 'Constants', status: 'unsupported', notes: 'Numeric constants namespace not yet exposed.' },
+  { numpy: 'np.inf / np.nan', ndarx: 'Via JS Number constants only', category: 'Constants', status: 'partial', notes: 'No dedicated ndarx constants module.' },
+
   // -- Array Creation --
   { numpy: 'np.array', ndarx: 'array(data, dtype?)', category: 'Creation', status: 'implemented', notes: 'Nested & flat forms supported.' },
   { numpy: 'np.zeros', ndarx: 'zeros(shape, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
@@ -51,10 +55,36 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.tile', ndarx: 'tile(a, reps)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.repeat', ndarx: 'repeat(a, repeats, axis?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.meshgrid', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Not yet implemented.' },
+  { numpy: 'np.fromiter', ndarx: '—', category: 'Creation', status: 'unsupported', notes: '' },
+  { numpy: 'np.frombuffer', ndarx: 'fromBuffer(buffer, dtype, shape?)', category: 'Creation', status: 'partial', notes: 'Not NumPy-compatible signature/semantics.' },
+  { numpy: 'np.fromfile', ndarx: '—', category: 'Creation', status: 'unsupported', notes: '' },
+  { numpy: 'np.fromstring', ndarx: '—', category: 'Creation', status: 'unsupported', notes: '' },
   { numpy: 'np.fromfunction', ndarx: '—', category: 'Creation', status: 'unsupported', notes: '' },
+
+  // -- Array Manipulation --
+  { numpy: 'np.reshape', ndarx: 'reshape(a, shape)', category: 'Array Manipulation', status: 'implemented', notes: 'Also via a.reshape(shape).' },
+  { numpy: 'np.ravel', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.squeeze', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.expand_dims', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.swapaxes', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.moveaxis', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.broadcast_to', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.broadcast_arrays', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.flip / np.fliplr / np.flipud', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.rot90', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'np.roll', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: '' },
 
   // -- Data Types --
   { numpy: 'np.dtype (14 core types)', ndarx: 'dtypes.*', category: 'Data Types', status: 'implemented', notes: 'bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128.' },
+  { numpy: 'np.intp / np.uintp', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Pointer-sized integer aliases not exposed.' },
+  { numpy: 'np.longdouble / np.clongdouble', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: '' },
+  { numpy: 'np.bytes_ / np.str_ / np.void_ / np.object_', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Non-numeric dtypes not supported.' },
+  { numpy: 'np.datetime64 / np.timedelta64', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: '' },
+  { numpy: 'Structured / record dtypes', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: '' },
+  { numpy: 'Subarray / flexible dtypes', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: '' },
+  { numpy: 'Endianness-aware dtype descriptors', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: '' },
+  { numpy: 'np.can_cast / np.promote_types / np.result_type', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Data-type relation/query helpers not exposed.' },
+  { numpy: 'np.finfo / np.iinfo', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Machine limits/introspection helpers not exposed.' },
   { numpy: 'NEP 50 type promotion', ndarx: 'Automatic', category: 'Data Types', status: 'implemented', notes: 'Full NEP 50 including JS weak scalar rule.' },
   { numpy: 'ndarray.astype', ndarx: 'a.astype(dtype)', category: 'Data Types', status: 'implemented', notes: 'Saturating casts (see Deviations).' },
 
@@ -65,12 +95,18 @@ const COMPAT_ENTRIES = [
   { numpy: 'ndarray.size', ndarx: 'a.size', category: 'Properties', status: 'implemented', notes: '' },
   { numpy: 'ndarray.dtype', ndarx: 'a.dtype', category: 'Properties', status: 'implemented', notes: '' },
   { numpy: 'ndarray.nbytes', ndarx: 'a.nbytes', category: 'Properties', status: 'implemented', notes: '' },
+  { numpy: 'ndarray.itemsize', ndarx: 'a.itemSize', category: 'Properties', status: 'implemented', notes: '' },
+  { numpy: 'ndarray.real / ndarray.imag', ndarx: '—', category: 'Properties', status: 'unsupported', notes: '' },
+  { numpy: 'ndarray.base', ndarx: '—', category: 'Properties', status: 'unsupported', notes: '' },
   { numpy: 'ndarray.T', ndarx: 'a.T', category: 'Properties', status: 'implemented', notes: 'Always a view.' },
 
   // -- Array Methods --
   { numpy: 'ndarray.reshape', ndarx: 'a.reshape(shape)', category: 'Shape Manipulation', status: 'implemented', notes: 'View when C-contiguous, copy otherwise.' },
   { numpy: 'ndarray.transpose', ndarx: 'a.T / transpose(a)', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.flatten', ndarx: 'a.flatten()', category: 'Shape Manipulation', status: 'implemented', notes: 'Always C-order copy.' },
+  { numpy: 'ndarray.ravel', ndarx: '—', category: 'Shape Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'ndarray.squeeze', ndarx: '—', category: 'Shape Manipulation', status: 'unsupported', notes: '' },
+  { numpy: 'ndarray.swapaxes', ndarx: '—', category: 'Shape Manipulation', status: 'unsupported', notes: '' },
   { numpy: 'ndarray.copy', ndarx: 'a.copy()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.item', ndarx: 'a.item(indices)', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.tolist', ndarx: 'a.tolist()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
@@ -85,6 +121,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'a[[0,2,4]]  (fancy)', ndarx: 'a.take(indices, axis)', category: 'Indexing', status: 'implemented', notes: 'Returns copy.' },
   { numpy: 'a[idx] = value', ndarx: 'a.setItemScalar / setSliceScalar / setSliceArray', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'a[mask] = value', ndarx: 'a.setBooleanMaskScalar(mask, v)', category: 'Indexing', status: 'implemented', notes: '' },
+  { numpy: 'np.take_along_axis / np.put_along_axis', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: '' },
 
   // -- Ufuncs (Elementwise) --
   { numpy: 'np.add', ndarx: 'add(a, b)', category: 'Ufuncs', status: 'implemented', notes: 'Broadcasting + out= support.' },
@@ -95,16 +132,25 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.negative', ndarx: 'negative(a)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.abs / np.absolute', ndarx: 'abs(a)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.sqrt', ndarx: 'sqrt(a)', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.square', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
   { numpy: 'np.exp', ndarx: 'exp(a)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.log', ndarx: 'log(a)', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.log2 / np.log10 / np.log1p / np.expm1', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
   { numpy: 'np.equal / != / < / <= / > / >=', ndarx: 'equal / notEqual / less / lessEqual / greater / greaterEqual', category: 'Ufuncs', status: 'implemented', notes: 'All return bool dtype.' },
   { numpy: 'np.where', ndarx: 'where_(cond, x, y)', category: 'Ufuncs', status: 'implemented', notes: 'Trailing underscore (JS reserved word).' },
   { numpy: 'np.clip', ndarx: 'a.clip(min, max) / clipArray(a, min, max)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'out= parameter', ndarx: 'addInto / subtractInto / multiplyInto / divideInto', category: 'Ufuncs', status: 'implemented', notes: 'Also via add(a, b, { out }).' },
   { numpy: 'In-place +=, -=, *=, /=', ndarx: 'a.addInPlace(b) etc.', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.sin / np.cos / np.tan', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Trigonometric functions not yet implemented.' },
+  { numpy: 'np.arcsin / np.arccos / np.arctan / np.arctan2', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
+  { numpy: 'np.sinh / np.cosh / np.tanh', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
+  { numpy: 'np.isfinite / np.isnan / np.isinf', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
+  { numpy: 'np.sign / np.signbit', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
+  { numpy: 'np.fmod / np.mod / np.remainder', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
   { numpy: 'np.floor / np.ceil / np.round', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
   { numpy: 'np.maximum / np.minimum', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Elementwise max/min (not reductions).' },
+  { numpy: 'np.fmax / np.fmin', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
+  { numpy: 'np.heaviside', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: '' },
 
   // -- Reductions --
   { numpy: 'np.sum', ndarx: 'sum(a, { axis?, keepdims? })', category: 'Reductions', status: 'implemented', notes: 'Multi-axis supported.' },
@@ -115,8 +161,14 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.nansum / nanmean / nanmin / nanmax', ndarx: 'nansum / nanmean / nanmin / nanmax', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.var / np.std', ndarx: 'variance(a, { ddof?, axis? }) / std(a)', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.cumsum / np.cumprod', ndarx: 'cumsum(a) / cumprod(a)', category: 'Reductions', status: 'implemented', notes: '' },
+  { numpy: 'np.count_nonzero', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: '' },
+  { numpy: 'np.ptp', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: '' },
+  { numpy: 'np.nanargmin / np.nanargmax', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: '' },
   { numpy: 'np.median', ndarx: 'median(a)', category: 'Reductions', status: 'implemented', notes: 'Full reduction only (no axis).' },
   { numpy: 'np.percentile / np.quantile', ndarx: 'percentile(a, q) / quantile(a, q)', category: 'Reductions', status: 'implemented', notes: 'Supports axis parameter.' },
+  { numpy: 'np.average', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: 'Weighted average API not implemented.' },
+  { numpy: 'np.bincount / np.digitize', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: 'Counting/binning helpers not implemented.' },
+  { numpy: 'np.histogram2d / np.histogramdd', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: 'Only 1-D histogram currently implemented.' },
   { numpy: 'np.histogram', ndarx: 'histogram(a, bins?, range?)', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.cov / np.corrcoef', ndarx: 'cov(m) / corrcoef(x)', category: 'Reductions', status: 'implemented', notes: '' },
   { numpy: 'np.any / np.all', ndarx: '—', category: 'Reductions', status: 'unsupported', notes: 'Boolean reductions not yet implemented.' },
@@ -126,6 +178,9 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.argsort', ndarx: 'argsort(a, { axis? })', category: 'Sorting', status: 'implemented', notes: '' },
   { numpy: 'np.searchsorted', ndarx: 'searchsorted(a, v, side?)', category: 'Sorting', status: 'implemented', notes: '' },
   { numpy: 'np.unique', ndarx: 'unique(a) / uniqueWithIndices(a)', category: 'Sorting', status: 'implemented', notes: '' },
+  { numpy: 'np.partition / np.argpartition', ndarx: '—', category: 'Sorting', status: 'unsupported', notes: '' },
+  { numpy: 'np.lexsort', ndarx: '—', category: 'Sorting', status: 'unsupported', notes: '' },
+  { numpy: 'np.sort_complex', ndarx: '—', category: 'Sorting', status: 'unsupported', notes: '' },
 
   // -- Concatenation & Stacking --
   { numpy: 'np.concatenate', ndarx: 'concatenate(arrays, { axis? })', category: 'Concatenation', status: 'implemented', notes: '' },
@@ -135,6 +190,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.column_stack / np.row_stack', ndarx: 'columnStack(arrays) / rowStack(arrays)', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.split / np.array_split', ndarx: 'split(a, indices) / splitEqual(a, n)', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.vsplit / np.hsplit', ndarx: 'vsplit(a, n) / hsplit(a, n)', category: 'Concatenation', status: 'implemented', notes: '' },
+  { numpy: 'np.block', ndarx: '—', category: 'Concatenation', status: 'unsupported', notes: '' },
 
   // -- Linear Algebra --
   { numpy: 'np.dot', ndarx: 'dot(a, b)', category: 'Linear Algebra', status: 'implemented', notes: 'Full N-D dispatch.' },
@@ -152,6 +208,16 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.linalg.eig', ndarx: 'linalg.eig(A)', category: 'Linear Algebra', status: 'implemented', notes: 'General real square matrices. Returns split real/imag.' },
   { numpy: 'np.linalg.eigh', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
   { numpy: 'np.linalg.eigvals', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: 'Use linalg.eig and discard vectors.' },
+  { numpy: 'np.linalg.eigvalsh', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.multi_dot', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.cond', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.trace', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.diagonal', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.outer', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.cross', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.linalg.tensordot', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.trace', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
+  { numpy: 'np.kron', ndarx: '—', category: 'Linear Algebra', status: 'unsupported', notes: '' },
   { numpy: 'scipy.linalg.lu', ndarx: 'linalg.lu(A)', category: 'Linear Algebra', status: 'implemented', notes: 'Returns { p, l, u }.' },
   { numpy: 'np.einsum', ndarx: 'einsum(equation, ...operands)', category: 'Linear Algebra', status: 'implemented', notes: 'Ellipsis supported.' },
 
@@ -163,14 +229,19 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.random.choice', ndarx: 'random.choice(a, size?, replace?, p?)', category: 'Random', status: 'implemented', notes: 'Weighted without replacement supported.' },
   { numpy: 'np.random.shuffle', ndarx: 'random.shuffle(a)', category: 'Random', status: 'implemented', notes: 'N-D shuffle along axis 0.' },
   { numpy: 'np.random.permutation', ndarx: '—', category: 'Random', status: 'unsupported', notes: '' },
+  { numpy: 'np.random.Generator / default_rng', ndarx: '—', category: 'Random', status: 'unsupported', notes: 'Legacy RandomState-like surface only.' },
   { numpy: 'np.random.normal', ndarx: '—', category: 'Random', status: 'unsupported', notes: 'Use random.randn for standard normal.' },
+  { numpy: 'np.random.uniform / binomial / poisson / beta / gamma', ndarx: '—', category: 'Random', status: 'unsupported', notes: '' },
 
   // -- FFT --
   { numpy: 'np.fft.fft', ndarx: 'fft(a)', category: 'FFT', status: 'implemented', notes: 'Returns { real, imag }.' },
   { numpy: 'np.fft.ifft', ndarx: 'ifft(a)', category: 'FFT', status: 'implemented', notes: '' },
   { numpy: 'np.fft.fft2', ndarx: 'fft2(a)', category: 'FFT', status: 'implemented', notes: '' },
   { numpy: 'np.fft.rfft', ndarx: 'rfft(a)', category: 'FFT', status: 'implemented', notes: '' },
+  { numpy: 'np.fft.irfft', ndarx: '—', category: 'FFT', status: 'unsupported', notes: '' },
+  { numpy: 'np.fft.ifft2', ndarx: '—', category: 'FFT', status: 'unsupported', notes: '' },
   { numpy: 'np.fft.fftn', ndarx: '—', category: 'FFT', status: 'unsupported', notes: '' },
+  { numpy: 'np.fft.ifftn / rfftn / irfftn / fftfreq', ndarx: '—', category: 'FFT', status: 'unsupported', notes: '' },
 
   // -- I/O --
   { numpy: 'np.save', ndarx: 'save(path, a)', category: 'I/O', status: 'implemented', notes: 'ndarx JSON format (not .npy binary).' },
@@ -178,12 +249,43 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.savez / np.savez_compressed', ndarx: '—', category: 'I/O', status: 'unsupported', notes: '' },
   { numpy: 'np.loadtxt / np.savetxt', ndarx: '—', category: 'I/O', status: 'unsupported', notes: '' },
   { numpy: 'np.genfromtxt', ndarx: '—', category: 'I/O', status: 'unsupported', notes: '' },
+  { numpy: 'np.memmap', ndarx: '—', category: 'I/O', status: 'unsupported', notes: '' },
 
   // -- Memory & Interop --
   { numpy: 'ndarray.flags', ndarx: 'a.isCContiguous / a.isFContiguous / a.isView', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'np.shares_memory', ndarx: 'a.sharesMemory(b)', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'Buffer interop', ndarx: 'toTypedArray / fromTypedArray / toBuffer / fromBuffer', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'Stream interop', ndarx: 'fromStream / toStream', category: 'Memory', status: 'implemented', notes: '' },
+
+  // -- Logic / Set / Bitwise / Domain-Specific Modules --
+  { numpy: 'np.logical_and / or / xor / not', ndarx: '—', category: 'Logic', status: 'unsupported', notes: '' },
+  { numpy: 'np.allclose / np.isclose', ndarx: '—', category: 'Logic', status: 'unsupported', notes: '' },
+  { numpy: 'np.isin / np.in1d', ndarx: '—', category: 'Set Routines', status: 'unsupported', notes: '' },
+  { numpy: 'np.intersect1d / np.union1d / np.setdiff1d / np.setxor1d', ndarx: '—', category: 'Set Routines', status: 'unsupported', notes: '' },
+  { numpy: 'np.bitwise_and / or / xor / invert', ndarx: '—', category: 'Bitwise', status: 'unsupported', notes: '' },
+  { numpy: 'np.left_shift / np.right_shift', ndarx: '—', category: 'Bitwise', status: 'unsupported', notes: '' },
+  { numpy: 'np.char.* string routines', ndarx: '—', category: 'String', status: 'unsupported', notes: '' },
+  { numpy: 'np.datetime_as_string / busday_*', ndarx: '—', category: 'Datetime', status: 'unsupported', notes: '' },
+  { numpy: 'np.poly* legacy polynomial functions', ndarx: '—', category: 'Polynomial', status: 'unsupported', notes: '' },
+  { numpy: 'numpy.polynomial.* classes', ndarx: '—', category: 'Polynomial', status: 'unsupported', notes: '' },
+  { numpy: 'np.window functions (bartlett/hanning/hamming/blackman/kaiser)', ndarx: '—', category: 'Window Functions', status: 'unsupported', notes: '' },
+  { numpy: 'np.ma masked arrays', ndarx: '—', category: 'Masked Arrays', status: 'unsupported', notes: '' },
+
+  // -- Error Handling / Testing / Typing --
+  { numpy: 'np.errstate / np.seterr / np.geterr', ndarx: '—', category: 'Error Handling', status: 'unsupported', notes: '' },
+  { numpy: 'numpy.exceptions.* (AxisError, DTypePromotionError, etc.)', ndarx: '—', category: 'Exceptions', status: 'unsupported', notes: 'NumPy-specific exception hierarchy not mirrored.' },
+  { numpy: 'np.emath.* (automatic-domain math)', ndarx: '—', category: 'Automatic Domain Math', status: 'unsupported', notes: 'Domain-extended math namespace not exposed.' },
+  { numpy: 'np.apply_along_axis / apply_over_axes', ndarx: '—', category: 'Functional Programming', status: 'unsupported', notes: '' },
+  { numpy: 'np.vectorize / frompyfunc / piecewise', ndarx: '—', category: 'Functional Programming', status: 'unsupported', notes: '' },
+  { numpy: 'np.select', ndarx: '—', category: 'Functional Programming', status: 'unsupported', notes: '' },
+  { numpy: 'np.convolve / correlate', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: '' },
+  { numpy: 'np.interp / np.unwrap / np.angle', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: '' },
+  { numpy: 'np.nan_to_num / np.real_if_close', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: '' },
+  { numpy: 'np.packbits / np.unpackbits', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: '' },
+  { numpy: 'np.info / np.source / np.lookfor', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Documentation/introspection helpers not provided.' },
+  { numpy: 'np.testing.* assertions', ndarx: '—', category: 'Testing', status: 'unsupported', notes: '' },
+  { numpy: 'numpy.typing (NDArray, DTypeLike, etc.)', ndarx: 'Partial TS typings', category: 'Typing', status: 'partial', notes: 'TypeScript type surface exists but not NumPy typing-compatible.' },
+  { numpy: 'Array API standard namespace (__array_namespace__)', ndarx: '—', category: 'Array API Standard', status: 'unsupported', notes: '' },
 ];
 
 // ---------------------------------------------------------------------------
