@@ -182,6 +182,10 @@ describe('Phase H: promote_types', () => {
     expect(promote_types('int32', 'float64')).toBe('float64');
   });
 
+  it('promotes int32 + float32 → float64 (NumPy NEP50)', () => {
+    expect(promote_types('int32', 'float32')).toBe('float64');
+  });
+
   it('promotes int32 + int64 → int64', () => {
     expect(promote_types('int32', 'int64')).toBe('int64');
   });
@@ -201,7 +205,7 @@ describe('Phase H: promote_types', () => {
 
 describe('Phase H: result_type', () => {
   it('deduces from multiple dtypes', () => {
-    expect(result_type('int32', 'float32')).toBe('float32');
+    expect(result_type('int32', 'float32')).toBe('float64');
   });
 
   it('deduces from arrays', () => {

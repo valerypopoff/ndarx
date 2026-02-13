@@ -2247,7 +2247,7 @@ import { can_cast, promote_types, result_type } from 'ndarx';
 can_cast('int32', 'float64');            // true (safe)
 can_cast('float64', 'int32');            // false (safe)
 can_cast('float64', 'int8', 'unsafe');   // true
-promote_types('int32', 'float32');       // 'float32'
+promote_types('int32', 'float32');       // 'float64' (NumPy NEP50)
 result_type('int32', 'float64');         // 'float64'
 ```
 

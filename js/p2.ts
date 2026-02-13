@@ -33,6 +33,45 @@ type NdArrayLike = INdArray & {
   setItemScalar(indices: number[], value: number): void;
 };
 
+const DTYPE_ORDER = [
+  'bool',
+  'int8',
+  'int16',
+  'int32',
+  'int64',
+  'uint8',
+  'uint16',
+  'uint32',
+  'uint64',
+  'float16',
+  'float32',
+  'float64',
+  'complex64',
+  'complex128',
+] as const;
+
+const DTYPE_INDEX: Record<string, number> = Object.fromEntries(
+  DTYPE_ORDER.map((dt, i) => [dt, i]),
+) as Record<string, number>;
+
+// NumPy NEP50 promotion table (matches crates/core/src/dtype.rs).
+const DTYPE_PROMOTION_TABLE: string[][] = [
+  ['bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int8', 'int8', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int16', 'int16', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int32', 'int32', 'int32', 'int32', 'int64', 'int32', 'int32', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['uint8', 'int16', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['uint16', 'int32', 'int32', 'int32', 'int64', 'uint16', 'uint16', 'uint32', 'uint64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['uint32', 'int64', 'int64', 'int64', 'int64', 'uint32', 'uint32', 'uint32', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['uint64', 'float64', 'float64', 'float64', 'float64', 'uint64', 'uint64', 'uint64', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['float16', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['float32', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['complex64', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex64', 'complex128'],
+  ['complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128'],
+];
+
 type MaybeNdArray = NdArrayLike | number[];
 
 function isNdArrayLike(value: unknown): value is NdArrayLike {
@@ -580,6 +619,12 @@ export function moveaxis(
   if (src.length !== dst.length) {
     throw new Error('source and destination must have the same number of axes');
   }
+  if (new Set(src).size !== src.length) {
+    throw new Error('source axes must be unique');
+  }
+  if (new Set(dst).size !== dst.length) {
+    throw new Error('destination axes must be unique');
+  }
 
   const remaining = Array.from({ length: ndim }, (_, i) => i).filter((ax) => !src.includes(ax));
   const pairs = src.map((ax, i) => ({ ax, dst: dst[i] })).sort((a0, b0) => a0.dst - b0.dst);
@@ -590,6 +635,12 @@ export function moveaxis(
 export function broadcastTo(a: NdArrayLike, shape: number[]): NdArrayLike {
   const srcShape = Array.from(a.shape);
   const outShape = shape.slice();
+  for (let i = 0; i < outShape.length; i++) {
+    const dim = outShape[i];
+    if (!Number.isInteger(dim) || dim < 0) {
+      throw new Error(`broadcastTo shape dimensions must be non-negative integers, got shape[${i}]=${dim}`);
+    }
+  }
   if (outShape.length < srcShape.length) {
     throw new Error(`cannot broadcast shape [${srcShape}] to [${outShape}]`);
   }
@@ -626,6 +677,9 @@ export function flip(a: NdArrayLike, axis?: number | number[]): NdArrayLike {
   const axes = axis === undefined
     ? Array.from({ length: ndim }, (_, i) => i)
     : (Array.isArray(axis) ? axis : [axis]).map((ax) => normalizeAxis(ax, ndim));
+  if (new Set(axes).size !== axes.length) {
+    throw new Error('flip axis entries must be unique');
+  }
 
   const outSize = product(shape);
   const src = flatData(a);
@@ -2689,47 +2743,11 @@ function dtypeKindOrd(kind: string): number {
 }
 
 export function promote_types(type1: string, type2: string): string {
-  if (!(type1 in DTYPE_RANK)) throw new Error(`unknown dtype '${type1}'`);
-  if (!(type2 in DTYPE_RANK)) throw new Error(`unknown dtype '${type2}'`);
-  if (type1 === type2) return type1;
-
-  const r1 = DTYPE_RANK[type1];
-  const r2 = DTYPE_RANK[type2];
-  const k1 = DTYPE_KIND[type1];
-  const k2 = DTYPE_KIND[type2];
-
-  // bool promotes to other
-  if (k1 === 'b') return type2;
-  if (k2 === 'b') return type1;
-
-  // same kind → wider
-  if (k1 === k2) return r1 >= r2 ? type1 : type2;
-
-  // mixed signed/unsigned int → wider signed if possible, else float64
-  if ((k1 === 'i' && k2 === 'u') || (k1 === 'u' && k2 === 'i')) {
-    const signedDtype = k1 === 'i' ? type1 : type2;
-    const unsignedDtype = k1 === 'u' ? type1 : type2;
-    const sr = DTYPE_RANK[signedDtype];
-    const ur = DTYPE_RANK[unsignedDtype];
-    if (sr > ur) return signedDtype;
-    // need wider signed
-    const INT_DTYPES = ['int8', 'int16', 'int32', 'int64'];
-    for (const dt of INT_DTYPES) {
-      if (DTYPE_RANK[dt] > ur) return dt;
-    }
-    return 'float64';
-  }
-
-  // int/uint + float → float (at least as wide)
-  if ((k1 === 'f' || k1 === 'c') && (k2 === 'i' || k2 === 'u')) return type1;
-  if ((k2 === 'f' || k2 === 'c') && (k1 === 'i' || k1 === 'u')) return type2;
-
-  // float + complex
-  if (k1 === 'c' && k2 === 'f') return r1 >= r2 ? type1 : 'complex128';
-  if (k2 === 'c' && k1 === 'f') return r2 >= r1 ? type2 : 'complex128';
-
-  // general fallback: higher rank wins
-  return r1 >= r2 ? type1 : type2;
+  const i1 = DTYPE_INDEX[type1];
+  if (i1 === undefined) throw new Error(`unknown dtype '${type1}'`);
+  const i2 = DTYPE_INDEX[type2];
+  if (i2 === undefined) throw new Error(`unknown dtype '${type2}'`);
+  return DTYPE_PROMOTION_TABLE[i1][i2];
 }
 
 export function result_type(...args: (string | NdArrayLike)[]): string {

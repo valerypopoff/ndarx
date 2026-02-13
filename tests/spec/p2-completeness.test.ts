@@ -274,6 +274,12 @@ describe('P2 completeness: array manipulation + advanced indexing', () => {
     expect(items(m)).toEqual([1, 4, 2, 5, 3, 6]);
   });
 
+  it('moveaxis rejects duplicate source/destination axes', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    expect(() => moveaxis(a, [0, 0], [0, 1])).toThrow(/source axes must be unique/i);
+    expect(() => moveaxis(a, [0, 1], [1, 1])).toThrow(/destination axes must be unique/i);
+  });
+
   it('broadcastTo and broadcastArrays follow NumPy broadcasting rules', () => {
     const a = array([1, 2, 3], [3]);
     const b = broadcastTo(a, [2, 3]);
@@ -289,6 +295,12 @@ describe('P2 completeness: array manipulation + advanced indexing', () => {
     expect(items(by)).toEqual([10, 10, 10, 20, 20, 20]);
   });
 
+  it('broadcastTo validates shape dimensions', () => {
+    const a = array([1, 2, 3], [3]);
+    expect(() => broadcastTo(a, [2, -1])).toThrow(/non-negative integers/i);
+    expect(() => broadcastTo(a, [2.5 as unknown as number, 3])).toThrow(/non-negative integers/i);
+  });
+
   it('flip variants and rot90 produce expected orientations', () => {
     const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
     expect(items(flip(a))).toEqual([6, 5, 4, 3, 2, 1]);
@@ -298,6 +310,11 @@ describe('P2 completeness: array manipulation + advanced indexing', () => {
     const r1 = rot90(a, 1);
     expect(r1.shape).toEqual([3, 2]);
     expect(items(r1)).toEqual([3, 6, 2, 5, 1, 4]);
+  });
+
+  it('flip rejects duplicate axis entries', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    expect(() => flip(a, [0, 0])).toThrow(/axis entries must be unique/i);
   });
 
   it('roll supports flattened and axis-aware rolling', () => {
