@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 412 | 88.2% |
+| ✅ Implemented | 417 | 89.3% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 41 | 8.8% |
+| ❌ Unsupported (not intentionally omitted) | 36 | 7.7% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1509 test definitions across 37 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1510 test definitions across 37 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -90,8 +90,8 @@
 | `np.moveaxis` | `moveaxis(a, source, destination)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.broadcast_to` | `broadcastTo(a, shape)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.broadcast_arrays` | `broadcastArrays(...arrays)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
-| `np.broadcast` | `—` | ❌ unsupported | Not supported in ndarx. | Broadcast iterator object is not currently exposed as a public API type. |
-| `np.broadcast_shapes` | `—` | ❌ unsupported | Not supported in ndarx. | Shape-only broadcast resolution helper is not currently exposed. |
+| `np.broadcast` | `broadcast(...arrays)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Lightweight broadcast iterator object exposing shape and JS iteration over tuples. |
+| `np.broadcast_shapes` | `broadcast_shapes(...shapes)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Pure shape-only broadcast resolution helper following NumPy rules. |
 | `np.flip` | `flip` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fliplr` | `fliplr` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.flipud` | `flipud` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
@@ -168,7 +168,7 @@
 | `ndarray.copy` | `a.copy()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `ndarray.item` | `a.item(indices)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `ndarray.tolist` | `a.tolist()` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `ndarray.flat` | `—` | ❌ unsupported | Not supported in ndarx. | NumPy flat iterator property is not currently exposed as a public API type. |
+| `ndarray.flat` | `a.flat` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Read-only flat iterator property with JS iteration semantics. |
 | `ndarray.sort` | `sort(a, { axis? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Equivalent behavior is available via sort(...) free function. |
 
 ## Indexing
@@ -215,8 +215,8 @@
 | `np.ndenumerate` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
 | `np.ndindex` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
 | `np.nested_iters` | `—` | ❌ unsupported | Not supported in ndarx. | Nested iterator helper is not currently exposed. |
-| `np.flatiter` | `—` | ❌ unsupported | Not supported in ndarx. | NumPy flat iterator object is not currently exposed as a public API type. |
-| `np.iterable` | `—` | ❌ unsupported | Not supported in ndarx. | iterable(...) helper is not currently exposed. |
+| `np.flatiter` | `flatiter(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Read-only flat iterator helper over array elements in C-order. |
+| `np.iterable` | `iterable(x)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns whether input implements the JS iteration protocol. |
 
 ## Ufuncs
 

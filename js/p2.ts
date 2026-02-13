@@ -258,6 +258,152 @@ function flatIndex(indices: readonly number[], shape: readonly number[]): number
   return out;
 }
 
+function validateShapeVector(shape: readonly number[], label: string): number[] {
+  const out = Array.from(shape);
+  for (let i = 0; i < out.length; i++) {
+    const dim = out[i];
+    if (!Number.isInteger(dim) || dim < 0) {
+      throw new Error(`${label} dimensions must be non-negative integers, got ${label}[${i}]=${dim}`);
+    }
+  }
+  return out;
+}
+
+export class FlatIter implements IterableIterator<number> {
+  private readonly data: number[];
+
+  private cursor = 0;
+
+  readonly base: NdArrayLike;
+
+  readonly size: number;
+
+  constructor(base: NdArrayLike) {
+    this.base = base;
+    this.data = flatData(base);
+    this.size = this.data.length;
+  }
+
+  get index(): number {
+    return this.cursor;
+  }
+
+  get coords(): number[] {
+    if (this.size === 0) return [];
+    const at = Math.min(this.cursor, this.size - 1);
+    return unflattenIndex(at, Array.from(this.base.shape));
+  }
+
+  toArray(): number[] {
+    return this.data.slice();
+  }
+
+  reset(): void {
+    this.cursor = 0;
+  }
+
+  [Symbol.iterator](): IterableIterator<number> {
+    return this;
+  }
+
+  next(): IteratorResult<number> {
+    if (this.cursor >= this.size) {
+      return { done: true, value: undefined as never };
+    }
+    const value = this.data[this.cursor];
+    this.cursor += 1;
+    return { done: false, value };
+  }
+}
+
+function installNdArrayFlatProperty(): void {
+  const proto = (NdArray as unknown as { prototype?: Record<string, unknown> }).prototype;
+  if (!proto) return;
+  const existing = Object.getOwnPropertyDescriptor(proto, 'flat');
+  if (existing?.get || typeof existing?.value === 'function') return;
+  Object.defineProperty(proto, 'flat', {
+    enumerable: false,
+    configurable: true,
+    get(this: NdArrayLike): FlatIter {
+      return new FlatIter(this);
+    },
+  });
+}
+
+installNdArrayFlatProperty();
+
+export function flatiter(a: NdArrayLike): FlatIter {
+  return new FlatIter(a);
+}
+
+export function iterable(x: unknown): boolean {
+  if (x === null || x === undefined) return false;
+  return typeof (x as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function';
+}
+
+export function broadcast_shapes(...shapes: Array<readonly number[]>): number[] {
+  if (shapes.length === 0) return [];
+  let out = validateShapeVector(shapes[0], 'shape');
+  for (let i = 1; i < shapes.length; i++) {
+    out = computeBroadcastShape(out, validateShapeVector(shapes[i], 'shape'));
+  }
+  return out;
+}
+
+export class Broadcast implements IterableIterator<number[]> {
+  readonly shape: number[];
+
+  readonly size: number;
+
+  readonly ndim: number;
+
+  readonly nd: number;
+
+  readonly numiter: number;
+
+  private readonly arrays: NdArrayLike[];
+
+  private readonly buffers: number[][];
+
+  private cursor = 0;
+
+  constructor(...arrays: NdArrayLike[]) {
+    if (arrays.length === 0) throw new Error('broadcast requires at least one array');
+    this.shape = broadcast_shapes(...arrays.map((a) => Array.from(a.shape)));
+    this.size = product(this.shape);
+    this.ndim = this.shape.length;
+    this.nd = this.ndim;
+    this.numiter = arrays.length;
+    this.arrays = broadcastArrays(...arrays);
+    this.buffers = this.arrays.map((a) => flatData(a));
+  }
+
+  get index(): number {
+    return this.cursor;
+  }
+
+  reset(): void {
+    this.cursor = 0;
+  }
+
+  [Symbol.iterator](): IterableIterator<number[]> {
+    return this;
+  }
+
+  next(): IteratorResult<number[]> {
+    if (this.cursor >= this.size) {
+      return { done: true, value: undefined as never };
+    }
+    const tuple = this.buffers.map((buf) => buf[this.cursor]);
+    this.cursor += 1;
+    return { done: false, value: tuple };
+  }
+}
+
+export function broadcast(...arrays: NdArrayLike[]): Broadcast {
+  return new Broadcast(...arrays);
+}
+
 function makeArray(
   data: readonly number[],
   shape: readonly number[],
@@ -1778,6 +1924,8 @@ export function mask_indices(
 // ---------------------------------------------------------------------------
 
 function computeBroadcastShape(shapeA: readonly number[], shapeB: readonly number[]): number[] {
+  validateShapeVector(shapeA, 'shape');
+  validateShapeVector(shapeB, 'shape');
   const ndim = Math.max(shapeA.length, shapeB.length);
   const out = new Array<number>(ndim);
   for (let i = 0; i < ndim; i++) {

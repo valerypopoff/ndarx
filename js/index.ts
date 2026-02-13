@@ -81,6 +81,7 @@ export {
   diagflat, tri, tile, repeat,
   // Array manipulation completeness
   ravel, squeeze, expandDims, swapaxes, moveaxis, broadcastTo, broadcastArrays,
+  broadcast_shapes, broadcast, flatiter, iterable,
   flip, fliplr, flipud, rot90, roll, rollaxis, permute_dims, matrix_transpose, copyto,
   append, delete_ as delete, insert, resize, trim_zeros, pad,
   // Advanced indexing completeness

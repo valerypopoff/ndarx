@@ -95,8 +95,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.moveaxis', ndarx: 'moveaxis(a, source, destination)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.broadcast_to', ndarx: 'broadcastTo(a, shape)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.broadcast_arrays', ndarx: 'broadcastArrays(...arrays)', category: 'Array Manipulation', status: 'implemented', notes: '' },
-  { numpy: 'np.broadcast', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Broadcast iterator object is not currently exposed as a public API type.' },
-  { numpy: 'np.broadcast_shapes', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Shape-only broadcast resolution helper is not currently exposed.' },
+  { numpy: 'np.broadcast', ndarx: 'broadcast(...arrays)', category: 'Array Manipulation', status: 'implemented', notes: 'Lightweight broadcast iterator object exposing shape and JS iteration over tuples.' },
+  { numpy: 'np.broadcast_shapes', ndarx: 'broadcast_shapes(...shapes)', category: 'Array Manipulation', status: 'implemented', notes: 'Pure shape-only broadcast resolution helper following NumPy rules.' },
   { numpy: 'np.flip', ndarx: 'flip', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.fliplr', ndarx: 'fliplr', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.flipud', ndarx: 'flipud', category: 'Array Manipulation', status: 'implemented', notes: '' },
@@ -164,7 +164,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'ndarray.copy', ndarx: 'a.copy()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.item', ndarx: 'a.item(indices)', category: 'Shape Manipulation', status: 'implemented', notes: '' },
   { numpy: 'ndarray.tolist', ndarx: 'a.tolist()', category: 'Shape Manipulation', status: 'implemented', notes: '' },
-  { numpy: 'ndarray.flat', ndarx: '—', category: 'Shape Manipulation', status: 'unsupported', notes: 'NumPy flat iterator property is not currently exposed as a public API type.' },
+  { numpy: 'ndarray.flat', ndarx: 'a.flat', category: 'Shape Manipulation', status: 'implemented', notes: 'Read-only flat iterator property with JS iteration semantics.' },
   { numpy: 'ndarray.sort', ndarx: 'sort(a, { axis? })', category: 'Shape Manipulation', status: 'implemented', notes: 'Equivalent behavior is available via sort(...) free function.' },
 
   // -- Indexing --
@@ -205,8 +205,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.ndenumerate', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
   { numpy: 'np.ndindex', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
   { numpy: 'np.nested_iters', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Nested iterator helper is not currently exposed.' },
-  { numpy: 'np.flatiter', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'NumPy flat iterator object is not currently exposed as a public API type.' },
-  { numpy: 'np.iterable', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'iterable(...) helper is not currently exposed.' },
+  { numpy: 'np.flatiter', ndarx: 'flatiter(a)', category: 'Iteration', status: 'implemented', notes: 'Read-only flat iterator helper over array elements in C-order.' },
+  { numpy: 'np.iterable', ndarx: 'iterable(x)', category: 'Iteration', status: 'implemented', notes: 'Returns whether input implements the JS iteration protocol.' },
 
   // -- Ufuncs (Elementwise) --
   { numpy: 'np.add', ndarx: 'add(a, b)', category: 'Ufuncs', status: 'implemented', notes: 'Broadcasting + out= support.' },

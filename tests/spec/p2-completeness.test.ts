@@ -22,6 +22,10 @@ import {
   permute_dims,
   rollaxis,
   matrix_transpose,
+  broadcast_shapes,
+  broadcast,
+  flatiter,
+  iterable,
   broadcastTo,
   broadcastArrays,
   flip,
@@ -376,6 +380,41 @@ describe('P2 completeness: ufunc + logic + reduction helpers', () => {
 });
 
 describe('P2 completeness: array manipulation + advanced indexing', () => {
+  it('Phase 2 foundations: broadcast_shapes/broadcast/flatiter/iterable', () => {
+    expect(broadcast_shapes([3], [2, 1], [1, 3])).toEqual([2, 3]);
+    expect(() => broadcast_shapes([2], [3])).toThrow(/cannot be broadcast together/i);
+
+    const a = array([1, 2, 3], [3]);
+    const b = array([10, 20], [2, 1]);
+    const br = broadcast(a, b);
+    expect(br.shape).toEqual([2, 3]);
+    expect(br.nd).toBe(2);
+    expect(br.numiter).toBe(2);
+    expect(Array.from(br)).toEqual([
+      [1, 10],
+      [2, 10],
+      [3, 10],
+      [1, 20],
+      [2, 20],
+      [3, 20],
+    ]);
+
+    const fi = flatiter(arange(0, 6, 1).reshape([2, 3]));
+    expect(fi.size).toBe(6);
+    expect(fi.toArray()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(fi.next().value).toBe(0);
+    expect(fi.index).toBe(1);
+    expect(fi.coords).toEqual([0, 1]);
+
+    const flatProp = (a.reshape([1, 3]) as InstanceType<typeof NdArray> & { flat: IterableIterator<number> }).flat;
+    expect(Array.from(flatProp)).toEqual([1, 2, 3]);
+
+    expect(iterable([1, 2, 3])).toBe(true);
+    expect(iterable(fi)).toBe(true);
+    expect(iterable(123)).toBe(false);
+    expect(iterable(null)).toBe(false);
+  });
+
   it('ravel returns 1-D view-compatible flattening', () => {
     const a = array([1, 2, 3, 4], [2, 2]);
     const out = ravel(a);

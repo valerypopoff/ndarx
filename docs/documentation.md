@@ -2598,6 +2598,10 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `ogrid(...sliceSpecs)` | Open-grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
 | `mgrid(...sliceSpecs)` | Dense grid helper (`'start:stop:step'` string or `[start, stop, step]` tuple specs) |
 | `rollaxis / permute_dims / matrix_transpose` | Additional axis-reordering helpers |
+| `broadcast_shapes(...shapes)` | Shape-only broadcast resolution helper (NumPy rules) |
+| `broadcast(...arrays)` | Lightweight broadcast iterator object exposing `shape`, `nd`, `numiter`, and JS iteration over value tuples |
+| `a.flat / flatiter(a)` | C-order flat iteration helpers (read-only iterator semantics) |
+| `iterable(x)` | Returns whether `x` implements the JS iteration protocol |
 | `copyto(dst, src, { casting?, where? })` | Broadcasted in-place copy with optional casting rule and where mask |
 | `unique(a, { axis?, return_index?, return_inverse?, return_counts? })` | NumPy-style unique options in one entrypoint |
 | `take / nonzero / argwhere / flatnonzero / extract / compress` | Indexing selection helpers |
@@ -2619,6 +2623,8 @@ Notes:
 - `frompyfunc` validates declared arity (`nin`) at call time.
 - `piecewise` validates that each condition matches `x` element count.
 - `permute_dims`, `rollaxis`, and `matrix_transpose` preserve view semantics (share memory) on native tier.
+- `broadcast(...arrays)` currently provides read-only iteration semantics intended for parity-focused workflows.
+- `a.flat` and `flatiter(a)` are iterator-centric foundations; writeback/mutation semantics are intentionally deferred.
 - `broadcastTo` uses read-only broadcast views on native tier; `copyto(dst, src)` is the write path when materialization/mutation is needed.
 - `copyto` enforces `casting` rules before writing (`same_kind` by default); use `casting: 'unsafe'` for narrowing conversions.
 

@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T20:51:46.086Z",
+  "generated": "2026-02-13T21:01:32.464Z",
   "totalTracked": 467,
-  "implemented": 412,
+  "implemented": 417,
   "partial": 1,
-  "unsupported": 54,
-  "unsupportedOnly": 41,
+  "unsupported": 49,
+  "unsupportedOnly": 36,
   "intentionallyOmitted": 13,
-  "totalTests": 1509,
+  "totalTests": 1510,
   "entries": [
     {
       "numpy": "np.pi",
@@ -466,19 +466,19 @@
     },
     {
       "numpy": "np.broadcast",
-      "ndarx": "—",
+      "ndarx": "broadcast(...arrays)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Broadcast iterator object is not currently exposed as a public API type."
+      "notes": "Lightweight broadcast iterator object exposing shape and JS iteration over tuples."
     },
     {
       "numpy": "np.broadcast_shapes",
-      "ndarx": "—",
+      "ndarx": "broadcast_shapes(...shapes)",
       "category": "Array Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Shape-only broadcast resolution helper is not currently exposed."
+      "notes": "Pure shape-only broadcast resolution helper following NumPy rules."
     },
     {
       "numpy": "np.flip",
@@ -970,11 +970,11 @@
     },
     {
       "numpy": "ndarray.flat",
-      "ndarx": "—",
+      "ndarx": "a.flat",
       "category": "Shape Manipulation",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NumPy flat iterator property is not currently exposed as a public API type."
+      "notes": "Read-only flat iterator property with JS iteration semantics."
     },
     {
       "numpy": "ndarray.sort",
@@ -1266,19 +1266,19 @@
     },
     {
       "numpy": "np.flatiter",
-      "ndarx": "—",
+      "ndarx": "flatiter(a)",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NumPy flat iterator object is not currently exposed as a public API type."
+      "notes": "Read-only flat iterator helper over array elements in C-order."
     },
     {
       "numpy": "np.iterable",
-      "ndarx": "—",
+      "ndarx": "iterable(x)",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "iterable(...) helper is not currently exposed."
+      "notes": "Returns whether input implements the JS iteration protocol."
     },
     {
       "numpy": "np.add",

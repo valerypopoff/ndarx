@@ -109,12 +109,16 @@ Implement wrappers mostly composed from existing operations (`take`, `compress`,
 - Add NumPy fixture parity tests with edge cases (negative axis, broadcasting values, empty arrays, scalar shortcuts).
 - Focus on shape/dtype/error parity first, micro-optimizations later.
 
-## Phase 2 — Broadcasting and flat iteration foundations
+## Phase 2 — Broadcasting and flat iteration foundations (DONE)
 
-1. `broadcast_shapes(...shapes)` as pure shape utility.
-2. Lightweight `broadcast(...arrays)` object exposing shape and iter behavior enough for parity tests.
-3. `ndarray.flat` and `flatiter` as JS iterator-compatible views.
-4. `iterable(x)` helper.
+Status: **DONE**
+
+1. [x] `broadcast_shapes(...shapes)` as pure shape utility.
+2. [x] Lightweight `broadcast(...arrays)` object exposing shape and iter behavior enough for parity tests.
+3. [x] `ndarray.flat` and `flatiter` as JS iterator-compatible views.
+4. [x] `iterable(x)` helper.
+
+**Result:** compatibility matrix moves `np.broadcast_shapes`, `np.broadcast`, `ndarray.flat`, `np.flatiter`, and `np.iterable` to implemented, reducing unsupported actionable entries from 41 to 36.
 
 **Design note:** begin with read-only iterators, then mutate/writeback semantics if needed.
 

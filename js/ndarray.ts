@@ -42,6 +42,8 @@ export interface INdArray {
   readonly itemSize: number;
   /** Transpose view (reversed axes). */
   readonly T: INdArray;
+  /** Flat iterator over array elements in C-order. */
+  readonly flat: IterableIterator<number>;
   /** Whether this array is a view of another array's data. */
   readonly isView: boolean;
   /** Whether the data is C-contiguous. */
