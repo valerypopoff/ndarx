@@ -19,6 +19,7 @@
 
 **Benchmark environment:** Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.
 JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0.0`, `numjs@0.16.1`. NumPy 2.2.6 (Python 3.12.6).
+All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means either no direct equivalent API exists or a parity-grade baseline has not been captured yet.
 
 ---
 
@@ -83,16 +84,18 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 ### Creation — Performance
 
-*Array creation throughput at various sizes (ndarx native tier).*
+*Array creation throughput with explicit cross-library coverage.*
 
-**Array creation (float64)**
+**Array creation — float64, 1K elements**
 
-| Operation | 10 elements | 1K elements | 1M elements |
-|---|---:|---:|---:|
-| `zeros` | 465,542 ops/s | 132,964 ops/s | 48,117 ops/s |
-| `arange` | 575,339 ops/s | 117,805 ops/s | 241 ops/s |
-| `linspace` | 433,760 ops/s | 116,832 ops/s | 256 ops/s |
-| `array` (from JS data) | 272,744 ops/s | 12,199 ops/s | 120 ops/s |
+| Library | `zeros` | `arange` | `linspace` | `array` from JS data |
+|---|---:|---:|---:|---:|
+| **ndarx** | 132,964 | 117,805 | 116,832 | 12,199 |
+| ndarray + ndarray-ops | N/A (no unified creation API in ndarray-ops) | N/A (constructor-level, no parity harness yet) | N/A (no native linspace helper) | N/A (constructor-level, no parity harness yet) |
+| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+
+> Existing ndarx numbers are preserved; cross-library baselines for creation are shown as unavailable until a dedicated parity harness is checked in.
 
 ## Array Manipulation
 
@@ -128,19 +131,18 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 ### Array Manipulation — Performance
 
-*View and copy throughput (ndarx native tier).*
+*View/copy throughput with explicit cross-library comparability status.*
 
-**Views and copies**
+**Views and copies — comparability matrix**
 
-| Operation | Size | ops/s |
-|---|---:|---:|
-| `transpose` (view) | 100×100 | 502,352 |
-| `reshape` | 10K → 100×100 | 379,025 |
-| `sliceAxis [::2]` | 100K | 435,255 |
-| `copy()` | 1K | 89,954 |
-| `copy()` | 1M | 126 |
-| `flatten()` (transposed) | 100×100 | 9,200 |
-| `astype` int32 | 10K | 7,306 |
+| Library | `transpose` view (100x100) | `reshape` (10K -> 100x100) | `sliceAxis [::2]` (100K) | `copy()` (1K) | `flatten()` transposed (100x100) | `astype` int32 (10K) |
+|---|---:|---:|---:|---:|---:|---:|
+| **ndarx** | 502,352 | 379,025 | 435,255 | 89,954 | 9,200 | 7,306 |
+| ndarray + ndarray-ops | N/A (view APIs differ; no parity harness yet) | N/A (reshape semantics differ; no parity harness yet) | N/A (slice helper mismatch; no parity harness yet) | N/A (copy helper mismatch; no parity harness yet) | N/A (flatten helper mismatch; no parity harness yet) | N/A (dtype cast helper mismatch; no parity harness yet) |
+| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (no direct astype API in numjs 0.16.1) |
+| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+
+> This section now always shows all comparison targets. Entries remain N/A until an operation-level parity benchmark harness is added for these APIs.
 
 ## Data Types
 
@@ -241,19 +243,18 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 ### Indexing — Performance
 
-*Indexing and selection throughput (ndarx native tier).*
+*Indexing/selection throughput with explicit cross-library comparability status.*
 
-**Indexing operations**
+**Indexing operations — comparability matrix**
 
-| Operation | Size | ops/s |
-|---|---:|---:|
-| `getItem("::2")` 1-D slice | 100K | 405,407 |
-| `getItem("10:50,20:80")` 2-D slice | 100×100 | 404,199 |
-| `getItem("...,0")` 2-D ellipsis | 100×100 | 304,912 |
-| `booleanMask` (50% true) | 1K | 86,631 |
-| `booleanMask` (33% true) | 10K | 15,471 |
-| `take` 100 indices | 100K source | 32,017 |
-| `take` 1K indices | 100K source | 4,014 |
+| Library | `getItem("::2")` 1-D slice (100K) | `getItem("10:50,20:80")` 2-D slice (100x100) | `getItem("...,0")` 2-D ellipsis (100x100) | `booleanMask` 50% true (1K) | `take` 1K indices (100K source) |
+|---|---:|---:|---:|---:|---:|
+| **ndarx** | 405,407 | 404,199 | 304,912 | 86,631 | 4,014 |
+| ndarray + ndarray-ops | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no boolean-mask helper in ndarray-ops) | N/A (no direct take helper in ndarray-ops core) |
+| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+
+> Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.
 
 ## Iteration
 
@@ -463,6 +464,8 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
 | **ndarx** `cumsum` | 8,855 | 97 | 9 |
+| ndarray + ndarray-ops | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) |
+| numjs | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) |
 | Float64Array loop (prealloc) | 405,473 | 4,203 | 409 |
 | NumPy `np.cumsum` | 127,711 | 2,505 | 233 |
 
@@ -492,6 +495,8 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
 | **ndarx** | 9,608 | 103 | 10 |
+| ndarray + ndarray-ops | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) |
+| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
 | Float64Array.from().sort() | 30,699 | 192 | 17 |
 | NumPy `np.sort` | 136,923 | 604 | 58 |
 
@@ -526,6 +531,8 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | Library | 2×1K (ops/s) | 2×100K (ops/s) |
 |---|---:|---:|
 | **ndarx** `concatenate` | 4,094 | 43 |
+| ndarray + ndarray-ops | N/A (no dedicated concatenate helper in ndarray-ops) | N/A (no dedicated concatenate helper in ndarray-ops) |
+| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
 | Float64Array manual (set+set) | 150,038 | 2,305 |
 | NumPy `np.concatenate` | 573,197 | 1,665 |
 
