@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, expect } from 'vitest';
@@ -66,6 +66,22 @@ describe('Phase B parity gaps', () => {
       expect(b.shape).toEqual([2, 3]);
       expect(b.dtype).toBe('int32');
       expect(items(b)).toEqual([1, 2, 3, 4, 5, 6]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('load rejects malformed files where data length does not match shape', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ndarx-phase-b-'));
+    try {
+      const file = join(dir, 'bad.ndarx');
+      writeFileSync(file, JSON.stringify({
+        format: 'ndarx.save.v1',
+        shape: [2, 3],
+        dtype: 'float64',
+        data: [1, 2, 3],
+      }));
+      expect(() => load(file)).toThrow('data length 3 does not match shape');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

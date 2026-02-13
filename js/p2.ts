@@ -1450,6 +1450,12 @@ export function load(path: string): NdArrayLike {
   if (!parsed.shape.every((d) => Number.isInteger(d) && d >= 0)) {
     throw new Error('load() file is malformed: shape must be an array of non-negative integers');
   }
+  const expectedSize = parsed.shape.length === 0 ? 1 : parsed.shape.reduce((a, b) => a * b, 1);
+  if (parsed.data.length !== expectedSize) {
+    throw new Error(
+      `load() file is malformed: data length ${parsed.data.length} does not match shape [${parsed.shape}] (expected ${expectedSize} elements)`,
+    );
+  }
   const decodedData = parsed.data.map((value, i) => decodeNumberFromLoad(value, i));
   return makeArray(decodedData, parsed.shape, parsed.dtype);
 }

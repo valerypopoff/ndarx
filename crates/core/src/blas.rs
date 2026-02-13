@@ -107,30 +107,76 @@ fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
 // Element decode helper (f64 space, matching ufunc/reduce pattern)
 // ---------------------------------------------------------------------------
 
+#[allow(clippy::expect_used)]
+fn blas_expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
+    bytes
+        .get(..N)
+        .and_then(|slice| slice.try_into().ok())
+        .expect(message)
+}
+
+#[allow(clippy::expect_used)]
 fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
     match dtype {
         DType::Bool => {
-            if bytes[0] != 0 {
+            if *bytes.first().expect("blas decode invariant violated: bool requires 1 byte") != 0 {
                 1.0
             } else {
                 0.0
             }
         }
-        DType::Int8 => i8::from_ne_bytes([bytes[0]]) as f64,
-        DType::Int16 => i16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
-        DType::Int32 => i32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Int64 => i64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
-        DType::Uint8 => bytes[0] as f64,
-        DType::Uint16 => u16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])) as f64,
-        DType::Uint32 => u32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Uint64 => u64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])) as f64,
+        DType::Int8 => i8::from_ne_bytes([*bytes.first().expect(
+            "blas decode invariant violated: int8 requires 1 byte",
+        )]) as f64,
+        DType::Int16 => i16::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: int16 requires 2 bytes",
+        )) as f64,
+        DType::Int32 => i32::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: int32 requires 4 bytes",
+        )) as f64,
+        DType::Int64 => i64::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: int64 requires 8 bytes",
+        )) as f64,
+        DType::Uint8 => *bytes.first().expect(
+            "blas decode invariant violated: uint8 requires 1 byte",
+        ) as f64,
+        DType::Uint16 => u16::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: uint16 requires 2 bytes",
+        )) as f64,
+        DType::Uint32 => u32::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: uint32 requires 4 bytes",
+        )) as f64,
+        DType::Uint64 => u64::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: uint64 requires 8 bytes",
+        )) as f64,
         DType::Float16 => {
-            half::f16::from_ne_bytes(bytes[..2].try_into().unwrap_or([0; 2])).to_f64()
+            half::f16::from_ne_bytes(blas_expect_prefix(
+                bytes,
+                "blas decode invariant violated: float16 requires 2 bytes",
+            )).to_f64()
         }
-        DType::Float32 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Float64 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
-        DType::Complex64 => f32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4])) as f64,
-        DType::Complex128 => f64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
+        DType::Float32 => f32::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: float32 requires 4 bytes",
+        )) as f64,
+        DType::Float64 => f64::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: float64 requires 8 bytes",
+        )),
+        DType::Complex64 => f32::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: complex64 requires 4 bytes",
+        )) as f64,
+        DType::Complex128 => f64::from_ne_bytes(blas_expect_prefix(
+            bytes,
+            "blas decode invariant violated: complex128 requires 8 bytes",
+        )),
     }
 }
 

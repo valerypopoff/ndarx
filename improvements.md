@@ -186,6 +186,10 @@ Post-implementation audit fixes (February 13, 2026):
 - [x] Fixed stale test count tables in `documentation.md` (Rust: 573/615→629, JS spec: 1144/1149→1226, Crossval: 688→692, Total: 2479→2621).
 - [x] Added `compat-matrix` CI job in `.github/workflows/ci.yml` to enforce compatibility matrix freshness via structural entry comparison.
 - [x] Documented CI enforcement in `documentation.md` § NumPy Compatibility Reference → Compatibility Matrix.
+- [x] Fixed remaining `unwrap_or([0;N])` silent decode fallbacks in `crates/core/src/ufunc.rs` and `crates/core/src/blas.rs` — replaced with invariant-failing `expect()` messages, matching the Phase A fix already applied to `reduce.rs`.
+- [x] Fixed stale crossval count (688→692) in three places in `documentation.md` § Cross-validation, § Exact Parity, § Cross-Validation Against NumPy.
+- [x] Added data-length-vs-shape validation in `load()` (`js/p2.ts`) — malformed files with mismatched data length now throw instead of passing silently to the native binding.
+- [x] Added regression test for `load()` data/shape mismatch in `tests/spec/phase-b-parity.test.ts`.
 
 ## Prioritized Backlog (Next 3 Milestones)
 
