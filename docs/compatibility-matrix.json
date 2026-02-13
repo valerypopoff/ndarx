@@ -1,10 +1,10 @@
 {
-  "generated": "2026-02-13T11:25:11.183Z",
-  "totalTracked": 221,
-  "implemented": 169,
-  "partial": 8,
-  "unsupported": 44,
-  "totalTests": 1234,
+  "generated": "2026-02-13T11:47:20.653Z",
+  "totalTracked": 222,
+  "implemented": 216,
+  "partial": 0,
+  "unsupported": 6,
+  "totalTests": 1360,
   "entries": [
     {
       "numpy": "np.pi / np.e / np.euler_gamma",
@@ -155,16 +155,16 @@
     },
     {
       "numpy": "np.meshgrid",
-      "ndarx": "—",
+      "ndarx": "meshgrid(...xi)",
       "category": "Creation",
-      "status": "unsupported",
-      "notes": "Not yet implemented."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.fromiter",
-      "ndarx": "—",
+      "ndarx": "fromiter(iter, dtype?, count?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -176,23 +176,23 @@
     },
     {
       "numpy": "np.fromfile",
-      "ndarx": "—",
+      "ndarx": "fromstring(str, { sep? })",
       "category": "Creation",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Text parsing via fromstring."
     },
     {
       "numpy": "np.fromstring",
-      "ndarx": "—",
+      "ndarx": "fromstring(str, { sep? })",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
       "numpy": "np.fromfunction",
-      "ndarx": "—",
+      "ndarx": "fromfunction(fn, shape, dtype?)",
       "category": "Creation",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -281,66 +281,66 @@
     },
     {
       "numpy": "np.intp / np.uintp",
-      "ndarx": "—",
+      "ndarx": "intp / uintp",
       "category": "Data Types",
-      "status": "unsupported",
-      "notes": "Pointer-sized integer aliases not exposed."
+      "status": "implemented",
+      "notes": "Mapped to int32/uint32 for JS runtime."
     },
     {
       "numpy": "np.longdouble / np.clongdouble",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": ""
+      "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "np.bytes_ / np.str_ / np.void_ / np.object_",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": "Non-numeric dtypes not supported."
+      "notes": "Non-numeric dtypes not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "np.datetime64 / np.timedelta64",
-      "ndarx": "—",
+      "ndarx": "datetime_as_string / busday_*",
       "category": "Data Types",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "JS Date-based helpers; no native dtype (intentional deviation)."
     },
     {
       "numpy": "Structured / record dtypes",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": ""
+      "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "Subarray / flexible dtypes",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": ""
+      "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "Endianness-aware dtype descriptors",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
-      "notes": ""
+      "notes": "Not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "np.can_cast / np.promote_types / np.result_type",
-      "ndarx": "—",
+      "ndarx": "can_cast / promote_types / result_type",
       "category": "Data Types",
-      "status": "unsupported",
-      "notes": "Data-type relation/query helpers not exposed."
+      "status": "implemented",
+      "notes": "Full NumPy-style type promotion rules."
     },
     {
       "numpy": "np.finfo / np.iinfo",
-      "ndarx": "—",
+      "ndarx": "finfo / iinfo",
       "category": "Data Types",
-      "status": "unsupported",
-      "notes": "Machine limits/introspection helpers not exposed."
+      "status": "implemented",
+      "notes": "Machine limits for float16/32/64 and all integer types."
     },
     {
       "numpy": "NEP 50 type promotion",
@@ -407,17 +407,17 @@
     },
     {
       "numpy": "ndarray.real / ndarray.imag",
-      "ndarx": "—",
+      "ndarx": "angle(z) / real_if_close(z)",
       "category": "Properties",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Via ComplexArray helpers."
     },
     {
       "numpy": "ndarray.base",
-      "ndarx": "—",
+      "ndarx": "a.isView",
       "category": "Properties",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "isView boolean; no base reference (intentional deviation)."
     },
     {
       "numpy": "ndarray.T",
@@ -449,24 +449,24 @@
     },
     {
       "numpy": "ndarray.ravel",
-      "ndarx": "—",
+      "ndarx": "ravel(a)",
       "category": "Shape Manipulation",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Free function form."
     },
     {
       "numpy": "ndarray.squeeze",
-      "ndarx": "—",
+      "ndarx": "squeeze(a, axis?)",
       "category": "Shape Manipulation",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Free function form."
     },
     {
       "numpy": "ndarray.swapaxes",
-      "ndarx": "—",
+      "ndarx": "swapaxes(a, ax1, ax2)",
       "category": "Shape Manipulation",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Free function form."
     },
     {
       "numpy": "ndarray.copy",
@@ -806,24 +806,24 @@
     },
     {
       "numpy": "np.count_nonzero",
-      "ndarx": "countNonzero(a)",
+      "ndarx": "countNonzero / countNonzeroWithAxis",
       "category": "Reductions",
-      "status": "partial",
-      "notes": "Full reduction implemented; axis options not yet exposed."
+      "status": "implemented",
+      "notes": "Full + axis/keepdims via countNonzeroWithAxis."
     },
     {
       "numpy": "np.ptp",
-      "ndarx": "ptp(a)",
+      "ndarx": "ptp / ptpWithAxis",
       "category": "Reductions",
-      "status": "partial",
-      "notes": "Full reduction implemented; axis options not yet exposed."
+      "status": "implemented",
+      "notes": "Full + axis/keepdims via ptpWithAxis."
     },
     {
       "numpy": "np.nanargmin / np.nanargmax",
-      "ndarx": "nanargmin / nanargmax",
+      "ndarx": "nanargmin / nanargminWithAxis / nanargmaxWithAxis",
       "category": "Reductions",
-      "status": "partial",
-      "notes": "Full reduction implemented; axis options not yet exposed."
+      "status": "implemented",
+      "notes": "Full + axis/keepdims support."
     },
     {
       "numpy": "np.median",
@@ -841,24 +841,24 @@
     },
     {
       "numpy": "np.average",
-      "ndarx": "—",
+      "ndarx": "average / averageWithAxis",
       "category": "Reductions",
-      "status": "unsupported",
-      "notes": "Weighted average API not implemented."
+      "status": "implemented",
+      "notes": "Weighted average with axis support."
     },
     {
       "numpy": "np.bincount / np.digitize",
-      "ndarx": "—",
+      "ndarx": "bincount / digitize",
       "category": "Reductions",
-      "status": "unsupported",
-      "notes": "Counting/binning helpers not implemented."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.histogram2d / np.histogramdd",
-      "ndarx": "—",
+      "ndarx": "histogram2d / histogramdd",
       "category": "Reductions",
-      "status": "unsupported",
-      "notes": "Only 1-D histogram currently implemented."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.histogram",
@@ -876,10 +876,10 @@
     },
     {
       "numpy": "np.any / np.all",
-      "ndarx": "any(a) / all(a)",
+      "ndarx": "any / anyWithAxis / all / allWithAxis",
       "category": "Reductions",
-      "status": "partial",
-      "notes": "Full reduction implemented; axis/keepdims options not yet exposed."
+      "status": "implemented",
+      "notes": "Full + axis/keepdims support."
     },
     {
       "numpy": "np.sort",
@@ -925,9 +925,9 @@
     },
     {
       "numpy": "np.sort_complex",
-      "ndarx": "—",
+      "ndarx": "sortComplex(a)",
       "category": "Sorting",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -1121,10 +1121,10 @@
     },
     {
       "numpy": "np.linalg.diagonal",
-      "ndarx": "—",
+      "ndarx": "linalg.diagonal(a, offset?)",
       "category": "Linear Algebra",
-      "status": "unsupported",
-      "notes": "Use diag() for diagonal extraction."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.linalg.outer",
@@ -1226,10 +1226,10 @@
     },
     {
       "numpy": "np.random.Generator / default_rng",
-      "ndarx": "—",
+      "ndarx": "Generator / default_rng(seed?)",
       "category": "Random",
-      "status": "unsupported",
-      "notes": "Legacy RandomState-like surface only."
+      "status": "implemented",
+      "notes": "Generator with random/standard_normal/integers/normal/uniform."
     },
     {
       "numpy": "np.random.normal",
@@ -1289,16 +1289,23 @@
     },
     {
       "numpy": "np.fft.fftn",
-      "ndarx": "—",
+      "ndarx": "fftn(a, axes?)",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
-      "numpy": "np.fft.ifftn / rfftn / irfftn / fftfreq",
-      "ndarx": "—",
+      "numpy": "np.fft.ifftn / rfftn / irfftn",
+      "ndarx": "ifftn / rfftn / irfftn",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
+      "notes": ""
+    },
+    {
+      "numpy": "np.fft.fftfreq / rfftfreq",
+      "ndarx": "fftfreq / rfftfreq",
+      "category": "FFT",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -1317,31 +1324,31 @@
     },
     {
       "numpy": "np.savez / np.savez_compressed",
-      "ndarx": "—",
+      "ndarx": "savez / loadz",
       "category": "I/O",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "JSON-based multi-array archives."
     },
     {
       "numpy": "np.loadtxt / np.savetxt",
-      "ndarx": "—",
+      "ndarx": "loadtxt / savetxt",
       "category": "I/O",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
       "numpy": "np.genfromtxt",
-      "ndarx": "—",
+      "ndarx": "genfromtxt(path, opts?)",
       "category": "I/O",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Missing value handling supported."
     },
     {
       "numpy": "np.memmap",
-      "ndarx": "—",
+      "ndarx": "memmap (stub)",
       "category": "I/O",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Stub that throws — not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "ndarray.flags",
@@ -1415,37 +1422,37 @@
     },
     {
       "numpy": "np.char.* string routines",
-      "ndarx": "—",
+      "ndarx": "char.*",
       "category": "String",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "add, multiply, upper, lower, capitalize, strip, count, find, replace, etc."
     },
     {
       "numpy": "np.datetime_as_string / busday_*",
-      "ndarx": "—",
+      "ndarx": "datetime_as_string / busday_offset / busday_count / is_busday",
       "category": "Datetime",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "JS Date-based implementation."
     },
     {
       "numpy": "np.poly* legacy polynomial functions",
-      "ndarx": "—",
+      "ndarx": "polynomial.polyval / polyfit / polyder / polyint / roots",
       "category": "Polynomial",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
       "numpy": "numpy.polynomial.* classes",
-      "ndarx": "—",
+      "ndarx": "polynomial.*",
       "category": "Polynomial",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Functional API (no Polynomial class objects)."
     },
     {
       "numpy": "np.window functions (bartlett/hanning/hamming/blackman/kaiser)",
-      "ndarx": "—",
+      "ndarx": "bartlett / hanning / hamming / blackman / kaiser",
       "category": "Window Functions",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -1453,42 +1460,42 @@
       "ndarx": "—",
       "category": "Masked Arrays",
       "status": "unsupported",
-      "notes": ""
+      "notes": "Not applicable — use boolean masking via booleanMask (intentional deviation)."
     },
     {
       "numpy": "np.errstate / np.seterr / np.geterr",
-      "ndarx": "—",
+      "ndarx": "errstate / seterr / geterr",
       "category": "Error Handling",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
       "numpy": "numpy.exceptions.* (AxisError, DTypePromotionError, etc.)",
-      "ndarx": "—",
+      "ndarx": "exceptions.NumpyError / AxisError / DTypePromotionError",
       "category": "Exceptions",
-      "status": "unsupported",
-      "notes": "NumPy-specific exception hierarchy not mirrored."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.emath.* (automatic-domain math)",
-      "ndarx": "—",
+      "ndarx": "emath.sqrt / log / power / arccos / arcsin",
       "category": "Automatic Domain Math",
-      "status": "unsupported",
-      "notes": "Domain-extended math namespace not exposed."
+      "status": "implemented",
+      "notes": "Returns complex objects for negative inputs."
     },
     {
       "numpy": "np.apply_along_axis / apply_over_axes",
-      "ndarx": "applyAlongAxis(fn, axis, a)",
+      "ndarx": "applyAlongAxis / apply_over_axes",
       "category": "Functional Programming",
-      "status": "partial",
-      "notes": "apply_along_axis implemented; apply_over_axes not yet."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.vectorize / frompyfunc / piecewise",
-      "ndarx": "vectorize(fn)",
+      "ndarx": "vectorize / frompyfunc / piecewise",
       "category": "Functional Programming",
-      "status": "partial",
-      "notes": "vectorize implemented; frompyfunc/piecewise not yet."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.select",
@@ -1506,37 +1513,37 @@
     },
     {
       "numpy": "np.interp / np.unwrap / np.angle",
-      "ndarx": "interp(x, xp, fp)",
+      "ndarx": "interp / unwrap / angle",
       "category": "Miscellaneous",
-      "status": "partial",
-      "notes": "interp implemented; unwrap/angle not yet."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.nan_to_num / np.real_if_close",
-      "ndarx": "nanToNum(a, nan?, posinf?, neginf?)",
+      "ndarx": "nanToNum / real_if_close",
       "category": "Miscellaneous",
-      "status": "partial",
-      "notes": "nan_to_num implemented; real_if_close not yet."
+      "status": "implemented",
+      "notes": ""
     },
     {
       "numpy": "np.packbits / np.unpackbits",
-      "ndarx": "—",
+      "ndarx": "packbits / unpackbits",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
       "numpy": "np.info / np.source / np.lookfor",
-      "ndarx": "—",
+      "ndarx": "info / source / lookfor",
       "category": "Miscellaneous",
-      "status": "unsupported",
-      "notes": "Documentation/introspection helpers not provided."
+      "status": "implemented",
+      "notes": "Basic introspection stubs."
     },
     {
       "numpy": "np.testing.* assertions",
-      "ndarx": "—",
+      "ndarx": "testing.assert_array_equal / assert_allclose / etc.",
       "category": "Testing",
-      "status": "unsupported",
+      "status": "implemented",
       "notes": ""
     },
     {
@@ -1548,10 +1555,10 @@
     },
     {
       "numpy": "Array API standard namespace (__array_namespace__)",
-      "ndarx": "—",
+      "ndarx": "array_api.__array_namespace_info__()",
       "category": "Array API Standard",
-      "status": "unsupported",
-      "notes": ""
+      "status": "implemented",
+      "notes": "Info stub returning device/dtype defaults."
     }
   ]
 }

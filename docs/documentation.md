@@ -2216,3 +2216,224 @@ Every release should include the three Phase D deltas:
 
 A template is provided at `docs/RELEASE_TEMPLATE.md`.
 
+---
+
+## DType Utilities
+
+### `finfo(dtype)` / `iinfo(dtype)`
+
+Query machine limits for floating-point and integer types, matching NumPy's `np.finfo` / `np.iinfo`.
+
+```typescript
+import { finfo, iinfo } from 'ndarx';
+
+const fi = finfo('float64');
+fi.eps;    // 2.220446049250313e-16
+fi.max;    // 1.7976931348623157e+308
+fi.nmant;  // 52
+
+const ii = iinfo('int32');
+ii.min;    // -2147483648
+ii.max;    // 2147483647
+```
+
+### `can_cast(from, to, casting?)` / `promote_types(t1, t2)` / `result_type(...args)`
+
+Type promotion and casting queries following NumPy rules.
+
+```typescript
+import { can_cast, promote_types, result_type } from 'ndarx';
+
+can_cast('int32', 'float64');            // true (safe)
+can_cast('float64', 'int32');            // false (safe)
+can_cast('float64', 'int8', 'unsafe');   // true
+promote_types('int32', 'float32');       // 'float32'
+result_type('int32', 'float64');         // 'float64'
+```
+
+### `intp` / `uintp`
+
+Pointer-sized integer aliases (mapped to `int32`/`uint32` in JS runtime).
+
+## Reduction Axis/Keepdims Extensions
+
+The following reductions now accept `{ axis, keepdims }` options:
+
+| Function | Description |
+|----------|-------------|
+| `anyWithAxis(a, { axis?, keepdims? })` | Test if any element is true along axis |
+| `allWithAxis(a, { axis?, keepdims? })` | Test if all elements are true along axis |
+| `countNonzeroWithAxis(a, { axis?, keepdims? })` | Count non-zero elements along axis |
+| `ptpWithAxis(a, { axis?, keepdims? })` | Peak-to-peak (max - min) along axis |
+| `nanargminWithAxis(a, { axis?, keepdims? })` | Index of min ignoring NaN along axis |
+| `nanargmaxWithAxis(a, { axis?, keepdims? })` | Index of max ignoring NaN along axis |
+| `averageWithAxis(a, weights?, axis?)` | Weighted average along axis |
+
+```typescript
+import { anyWithAxis, countNonzeroWithAxis, array } from 'ndarx';
+
+const a = array([[0, 1], [0, 0]]);
+anyWithAxis(a, { axis: 1 });                  // [true, false]
+countNonzeroWithAxis(a, { axis: 1 });          // [1, 0]
+```
+
+## Counting Helpers
+
+| Function | Description |
+|----------|-------------|
+| `bincount(x, weights?, minlength?)` | Count occurrences of each non-negative integer |
+| `digitize(x, bins, right?)` | Return indices of bins to which values belong |
+| `histogram2d(x, y, bins?, range?)` | Compute 2-D histogram |
+| `histogramdd(sample, bins?, range?)` | Compute N-D histogram |
+
+## Sorting
+
+| Function | Description |
+|----------|-------------|
+| `sortComplex(a)` | Sort array by real part (complex-compatible) |
+
+## Linear Algebra: `linalg.diagonal`
+
+```typescript
+import { linalg, array } from 'ndarx';
+
+const a = array([[1, 2, 3], [4, 5, 6], [7, 8, 9]]);
+linalg.diagonal(a);      // [1, 5, 9]
+linalg.diagonal(a, 1);   // [2, 6]
+linalg.diagonal(a, -1);  // [4, 8]
+```
+
+## Random: Generator / default_rng
+
+NumPy-style `Generator` class with `default_rng` factory, matching `numpy.random.default_rng`.
+
+```typescript
+import { default_rng, Generator } from 'ndarx';
+
+const rng = default_rng(42);        // Seeded generator
+rng.random(5);                       // 5 uniform [0, 1) values
+rng.standard_normal([3, 3]);         // 3x3 standard normal
+rng.integers(0, 10, 20);            // 20 integers in [0, 10)
+rng.normal(0, 1, [2, 3]);           // 2x3 normal(0, 1)
+rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
+```
+
+## FFT Long Tail
+
+| Function | Description |
+|----------|-------------|
+| `fftn(a, axes?)` | N-dimensional forward FFT |
+| `ifftn(a, axes?)` | N-dimensional inverse FFT |
+| `rfftn(a, axes?)` | N-dimensional real-input FFT |
+| `irfftn(a, s?, axes?)` | N-dimensional inverse of `rfftn` |
+| `fftfreq(n, d?)` | DFT sample frequencies |
+| `rfftfreq(n, d?)` | DFT sample frequencies (real FFT) |
+
+## I/O Long Tail
+
+| Function | Description |
+|----------|-------------|
+| `savez(path, { name: array, ... })` | Save multiple arrays to JSON archive |
+| `loadz(path)` | Load multiple arrays from JSON archive |
+| `savetxt(path, a, { delimiter?, header?, footer? })` | Save array to text file |
+| `loadtxt(path, { delimiter?, skiprows?, comments? })` | Load array from text file |
+| `genfromtxt(path, { delimiter?, skip_header?, comments?, filling_values?, missing_values? })` | Load with missing value handling |
+| `memmap(path)` | Stub — throws (not applicable to JS runtime) |
+
+## Domain-Specific Modules
+
+### `char.*` — String Routines
+
+```typescript
+import { char } from 'ndarx';
+
+char.add(['a', 'b'], ['c', 'd']);    // ['ac', 'bd']
+char.upper(['hello']);                // ['HELLO']
+char.count(['banana'], 'a');         // [3]
+```
+
+### Datetime Helpers
+
+```typescript
+import { datetime_as_string, busday_offset, is_busday } from 'ndarx';
+
+datetime_as_string(new Date());       // ISO string
+busday_offset('2024-01-19', 1);       // '2024-01-22' (skips weekend)
+is_busday('2024-01-15');              // true (Monday)
+```
+
+### Polynomial
+
+```typescript
+import { polynomial } from 'ndarx';
+
+polynomial.polyval([2, 3, 1], array([0, 1, 2]));  // [1, 6, 15]
+polynomial.polyfit(x, y, 1);                        // [slope, intercept]
+polynomial.polyder([3, 2, 1]);                      // [6, 2]
+polynomial.roots([1, -3, 2]);                        // [2, 1]
+```
+
+### Window Functions
+
+`bartlett(M)`, `hanning(M)`, `hamming(M)`, `blackman(M)`, `kaiser(M, beta)`
+
+### Error State
+
+```typescript
+import { seterr, geterr, errstate } from 'ndarx';
+
+const old = seterr({ divide: 'ignore' });
+geterr();  // { divide: 'ignore', ... }
+seterr(old);  // restore
+
+const ctx = new errstate({ divide: 'raise' });
+ctx.enter();
+// ... code ...
+ctx.exit();
+```
+
+### Bit Manipulation
+
+```typescript
+import { packbits, unpackbits, array } from 'ndarx';
+
+const bits = array([1, 0, 1, 0, 0, 0, 0, 1], 'uint8');
+const packed = packbits(bits);      // [0xA1]
+const unpacked = unpackbits(packed); // [1, 0, 1, 0, 0, 0, 0, 1]
+```
+
+### Testing Assertions
+
+```typescript
+import { testing, array } from 'ndarx';
+
+testing.assert_array_equal(array([1, 2]), array([1, 2]));
+testing.assert_allclose(a, b, 1e-7, 0);
+testing.assert_equal(1, 1);
+```
+
+### Exceptions
+
+```typescript
+import { exceptions } from 'ndarx';
+
+throw new exceptions.AxisError(3, 2);  // "axis 3 is out of bounds for array of dimension 2"
+throw new exceptions.DTypePromotionError('cannot promote');
+```
+
+### Additional Helpers
+
+| Function | Description |
+|----------|-------------|
+| `unwrap(p, discont?)` | Unwrap phase angles |
+| `angle(z)` | Compute angle of complex numbers |
+| `real_if_close(a, tol?)` | Return real array if imaginary parts are near zero |
+| `meshgrid(...xi)` | Create coordinate matrices from coordinate vectors |
+| `fromfunction(fn, shape)` | Construct array by executing function over each coordinate |
+| `fromiter(iter, dtype?, count?)` | Create array from iterable |
+| `fromstring(str, { sep? })` | Create array from string of numbers |
+| `apply_over_axes(fn, a, axes)` | Apply function over multiple axes |
+| `frompyfunc(fn, nin, nout)` | Create vectorized function (JS equivalent of np.frompyfunc) |
+| `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function |
+| `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
+

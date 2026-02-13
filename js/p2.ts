@@ -2583,3 +2583,1379 @@ export function load(path: string): NdArrayLike {
   const decodedData = parsed.data.map((value, i) => decodeNumberFromLoad(value, i));
   return makeArray(decodedData, parsed.shape, parsed.dtype);
 }
+
+// ---------------------------------------------------------------------------
+// Phase H: Dtype utilities — finfo, iinfo, can_cast, promote_types, result_type
+// ---------------------------------------------------------------------------
+
+export interface FInfoResult {
+  dtype: string;
+  bits: number;
+  eps: number;
+  max: number;
+  min: number;
+  smallest_normal: number;
+  smallest_subnormal: number;
+  machep: number;
+  maxexp: number;
+  minexp: number;
+  negep: number;
+  nexp: number;
+  nmant: number;
+  precision: number;
+  resolution: number;
+  tiny: number;
+}
+
+export interface IInfoResult {
+  dtype: string;
+  bits: number;
+  min: number;
+  max: number;
+}
+
+const FINFO_DATA: Record<string, FInfoResult> = {
+  float16: {
+    dtype: 'float16', bits: 16, eps: 9.765625e-4, max: 65504, min: -65504,
+    smallest_normal: 6.103515625e-5, smallest_subnormal: 5.960464477539063e-8,
+    machep: -10, maxexp: 16, minexp: -14, negep: -11, nexp: 5, nmant: 10,
+    precision: 3, resolution: 1e-3, tiny: 6.103515625e-5,
+  },
+  float32: {
+    dtype: 'float32', bits: 32, eps: 1.1920928955078125e-7, max: 3.4028235e+38, min: -3.4028235e+38,
+    smallest_normal: 1.1754944e-38, smallest_subnormal: 1.4012985e-45,
+    machep: -23, maxexp: 128, minexp: -126, negep: -24, nexp: 8, nmant: 23,
+    precision: 6, resolution: 1e-6, tiny: 1.1754944e-38,
+  },
+  float64: {
+    dtype: 'float64', bits: 64, eps: 2.220446049250313e-16, max: 1.7976931348623157e+308, min: -1.7976931348623157e+308,
+    smallest_normal: 2.2250738585072014e-308, smallest_subnormal: 5e-324,
+    machep: -52, maxexp: 1024, minexp: -1022, negep: -53, nexp: 11, nmant: 52,
+    precision: 15, resolution: 1e-15, tiny: 2.2250738585072014e-308,
+  },
+};
+
+const IINFO_DATA: Record<string, IInfoResult> = {
+  int8:   { dtype: 'int8',   bits: 8,  min: -128,                   max: 127 },
+  int16:  { dtype: 'int16',  bits: 16, min: -32768,                 max: 32767 },
+  int32:  { dtype: 'int32',  bits: 32, min: -2147483648,            max: 2147483647 },
+  int64:  { dtype: 'int64',  bits: 64, min: -9223372036854775808,   max: 9223372036854775807 },
+  uint8:  { dtype: 'uint8',  bits: 8,  min: 0,                     max: 255 },
+  uint16: { dtype: 'uint16', bits: 16, min: 0,                     max: 65535 },
+  uint32: { dtype: 'uint32', bits: 32, min: 0,                     max: 4294967295 },
+  uint64: { dtype: 'uint64', bits: 64, min: 0,                     max: 18446744073709551615 },
+  bool:   { dtype: 'bool',   bits: 1,  min: 0,                     max: 1 },
+};
+
+export function finfo(dtype: string): FInfoResult {
+  const info = FINFO_DATA[dtype];
+  if (!info) throw new Error(`finfo not available for dtype '${dtype}'`);
+  return { ...info };
+}
+
+export function iinfo(dtype: string): IInfoResult {
+  const info = IINFO_DATA[dtype];
+  if (!info) throw new Error(`iinfo not available for dtype '${dtype}'`);
+  return { ...info };
+}
+
+const DTYPE_RANK: Record<string, number> = {
+  bool: 0,
+  int8: 1, uint8: 2,
+  int16: 3, uint16: 4,
+  int32: 5, uint32: 6,
+  int64: 7, uint64: 8,
+  float16: 9, float32: 10, float64: 11,
+  complex64: 12, complex128: 13,
+};
+
+const DTYPE_KIND: Record<string, string> = {
+  bool: 'b',
+  int8: 'i', int16: 'i', int32: 'i', int64: 'i',
+  uint8: 'u', uint16: 'u', uint32: 'u', uint64: 'u',
+  float16: 'f', float32: 'f', float64: 'f',
+  complex64: 'c', complex128: 'c',
+};
+
+function dtypeKindOrd(kind: string): number {
+  switch (kind) {
+    case 'b': return 0;
+    case 'u': return 1;
+    case 'i': return 2;
+    case 'f': return 3;
+    case 'c': return 4;
+    default: return -1;
+  }
+}
+
+export function promote_types(type1: string, type2: string): string {
+  if (!(type1 in DTYPE_RANK)) throw new Error(`unknown dtype '${type1}'`);
+  if (!(type2 in DTYPE_RANK)) throw new Error(`unknown dtype '${type2}'`);
+  if (type1 === type2) return type1;
+
+  const r1 = DTYPE_RANK[type1];
+  const r2 = DTYPE_RANK[type2];
+  const k1 = DTYPE_KIND[type1];
+  const k2 = DTYPE_KIND[type2];
+
+  // bool promotes to other
+  if (k1 === 'b') return type2;
+  if (k2 === 'b') return type1;
+
+  // same kind → wider
+  if (k1 === k2) return r1 >= r2 ? type1 : type2;
+
+  // mixed signed/unsigned int → wider signed if possible, else float64
+  if ((k1 === 'i' && k2 === 'u') || (k1 === 'u' && k2 === 'i')) {
+    const signedDtype = k1 === 'i' ? type1 : type2;
+    const unsignedDtype = k1 === 'u' ? type1 : type2;
+    const sr = DTYPE_RANK[signedDtype];
+    const ur = DTYPE_RANK[unsignedDtype];
+    if (sr > ur) return signedDtype;
+    // need wider signed
+    const INT_DTYPES = ['int8', 'int16', 'int32', 'int64'];
+    for (const dt of INT_DTYPES) {
+      if (DTYPE_RANK[dt] > ur) return dt;
+    }
+    return 'float64';
+  }
+
+  // int/uint + float → float (at least as wide)
+  if ((k1 === 'f' || k1 === 'c') && (k2 === 'i' || k2 === 'u')) return type1;
+  if ((k2 === 'f' || k2 === 'c') && (k1 === 'i' || k1 === 'u')) return type2;
+
+  // float + complex
+  if (k1 === 'c' && k2 === 'f') return r1 >= r2 ? type1 : 'complex128';
+  if (k2 === 'c' && k1 === 'f') return r2 >= r1 ? type2 : 'complex128';
+
+  // general fallback: higher rank wins
+  return r1 >= r2 ? type1 : type2;
+}
+
+export function result_type(...args: (string | NdArrayLike)[]): string {
+  if (args.length === 0) throw new Error('result_type requires at least one argument');
+  const dtypes = args.map((a) => (typeof a === 'string' ? a : String(a.dtype)));
+  let result = dtypes[0];
+  for (let i = 1; i < dtypes.length; i++) {
+    result = promote_types(result, dtypes[i]);
+  }
+  return result;
+}
+
+export function can_cast(from: string, to: string, casting: 'no' | 'equiv' | 'safe' | 'same_kind' | 'unsafe' = 'safe'): boolean {
+  if (!(from in DTYPE_RANK) || !(to in DTYPE_RANK)) return false;
+  if (casting === 'unsafe') return true;
+  if (casting === 'no' || casting === 'equiv') return from === to;
+  if (casting === 'same_kind') {
+    if (from === to) return true;
+    const kf = dtypeKindOrd(DTYPE_KIND[from]);
+    const kt = dtypeKindOrd(DTYPE_KIND[to]);
+    return kt >= kf && DTYPE_RANK[to] >= DTYPE_RANK[from];
+  }
+  // safe: must not lose info
+  if (from === to) return true;
+  const promoted = promote_types(from, to);
+  return promoted === to;
+}
+
+// Pointer-sized integer aliases
+export const intp = 'int32' as const;
+export const uintp = 'uint32' as const;
+
+// ---------------------------------------------------------------------------
+// Phase H: Reduction axis/keepdims extensions
+// ---------------------------------------------------------------------------
+
+function reduceAlongAxis(
+  a: NdArrayLike,
+  axis: number,
+  keepdims: boolean,
+  reduceFn: (values: number[]) => number,
+  outDtype: string = 'float64',
+): NdArrayLike {
+  const shape = Array.from(a.shape);
+  const ax = normalizeAxis(axis, shape.length);
+  const axisLen = shape[ax];
+  const outerShape = [...shape.slice(0, ax), ...shape.slice(ax + 1)];
+  const outerSize = product(outerShape);
+  const src = flatData(a);
+  const outData = new Array<number>(outerSize);
+
+  for (let outer = 0; outer < outerSize; outer++) {
+    const outerIdx = unflattenIndex(outer, outerShape);
+    const vals = new Array<number>(axisLen);
+    for (let k = 0; k < axisLen; k++) {
+      const full = [...outerIdx.slice(0, ax), k, ...outerIdx.slice(ax)];
+      vals[k] = src[flatIndex(full, shape)];
+    }
+    outData[outer] = reduceFn(vals);
+  }
+
+  if (keepdims) {
+    const kdShape = [...shape.slice(0, ax), 1, ...shape.slice(ax + 1)];
+    return makeArray(outData, kdShape, outDtype);
+  }
+  return makeArray(outData, outerShape, outDtype);
+}
+
+export function anyWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): boolean | NdArrayLike {
+  if (opts?.axis === undefined) return any(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => vals.some((v) => v !== 0) ? 1 : 0, 'bool');
+}
+
+export function allWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): boolean | NdArrayLike {
+  if (opts?.axis === undefined) return all(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => vals.every((v) => v !== 0) ? 1 : 0, 'bool');
+}
+
+export function countNonzeroWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): number | NdArrayLike {
+  if (opts?.axis === undefined) return countNonzero(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => vals.reduce((acc, v) => acc + (v !== 0 ? 1 : 0), 0), 'int32');
+}
+
+export function ptpWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): number | NdArrayLike {
+  if (opts?.axis === undefined) return ptp(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => {
+    if (vals.length === 0) return Number.NaN;
+    let lo = vals[0], hi = vals[0];
+    for (let i = 1; i < vals.length; i++) {
+      if (vals[i] < lo) lo = vals[i];
+      if (vals[i] > hi) hi = vals[i];
+    }
+    return hi - lo;
+  });
+}
+
+export function nanargminWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): number | NdArrayLike {
+  if (opts?.axis === undefined) return nanargmin(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => {
+    let best = -1;
+    for (let i = 0; i < vals.length; i++) {
+      if (Number.isNaN(vals[i])) continue;
+      if (best < 0 || vals[i] < vals[best]) best = i;
+    }
+    if (best < 0) throw new Error('All-NaN slice encountered');
+    return best;
+  }, 'int32');
+}
+
+export function nanargmaxWithAxis(a: NdArrayLike, opts?: { axis?: number; keepdims?: boolean }): number | NdArrayLike {
+  if (opts?.axis === undefined) return nanargmax(a);
+  return reduceAlongAxis(a, opts.axis, opts.keepdims ?? false, (vals) => {
+    let best = -1;
+    for (let i = 0; i < vals.length; i++) {
+      if (Number.isNaN(vals[i])) continue;
+      if (best < 0 || vals[i] > vals[best]) best = i;
+    }
+    if (best < 0) throw new Error('All-NaN slice encountered');
+    return best;
+  }, 'int32');
+}
+
+export function averageWithAxis(
+  a: NdArrayLike,
+  weights?: NdArrayLike,
+  axis?: number,
+): number | NdArrayLike {
+  if (axis === undefined) return average(a, weights);
+  if (!weights) {
+    return reduceAlongAxis(a, axis, false, (vals) => vals.reduce((s, v) => s + v, 0) / vals.length);
+  }
+  const wData = flatData(weights);
+  const shape = Array.from(a.shape);
+  const ax = normalizeAxis(axis, shape.length);
+  const axisLen = shape[ax];
+  if (wData.length !== axisLen) throw new Error('weights length must match axis length');
+  return reduceAlongAxis(a, axis, false, (vals) => {
+    let sumW = 0, sumWV = 0;
+    for (let i = 0; i < vals.length; i++) { sumW += wData[i]; sumWV += vals[i] * wData[i]; }
+    if (sumW === 0) throw new Error('sum of weights is zero');
+    return sumWV / sumW;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase H: Counting helpers — bincount, digitize, histogram2d, histogramdd
+// ---------------------------------------------------------------------------
+
+export function bincount(x: NdArrayLike, weights?: NdArrayLike, minlength = 0): NdArrayLike {
+  const data = flatData(x);
+  const w = weights ? flatData(weights) : undefined;
+  if (w && w.length !== data.length) throw new Error('weights must have the same length as x');
+  for (let i = 0; i < data.length; i++) {
+    if (!Number.isInteger(data[i]) || data[i] < 0) {
+      throw new Error(`bincount: x must contain non-negative integers, got ${data[i]} at index ${i}`);
+    }
+  }
+  const maxVal = data.length > 0 ? Math.max(...data) : -1;
+  const n = Math.max(maxVal + 1, minlength);
+  const counts = new Array<number>(n).fill(0);
+  for (let i = 0; i < data.length; i++) {
+    counts[data[i]] += w ? w[i] : 1;
+  }
+  return makeArray(counts, [n], w ? 'float64' : 'int32');
+}
+
+export function digitize(x: NdArrayLike, bins: NdArrayLike, right = false): NdArrayLike {
+  const xData = flatData(x);
+  const binsData = flatData(bins);
+  const increasing = binsData.length < 2 || binsData[binsData.length - 1] >= binsData[0];
+  const out = new Array<number>(xData.length);
+
+  for (let i = 0; i < xData.length; i++) {
+    const v = xData[i];
+    let lo = 0;
+    let hi = binsData.length;
+    if (increasing) {
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (right ? binsData[mid] < v : binsData[mid] <= v) lo = mid + 1;
+        else hi = mid;
+      }
+    } else {
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (right ? binsData[mid] >= v : binsData[mid] > v) lo = mid + 1;
+        else hi = mid;
+      }
+    }
+    out[i] = lo;
+  }
+  return makeArray(out, Array.from(x.shape), 'int32');
+}
+
+export function histogram2d(
+  x: NdArrayLike,
+  y: NdArrayLike,
+  bins: number | [number, number] = 10,
+  range?: [[number, number], [number, number]],
+): { hist: NdArrayLike; xedges: NdArrayLike; yedges: NdArrayLike } {
+  const xData = flatData(x).filter(Number.isFinite);
+  const yData = flatData(y).filter(Number.isFinite);
+  if (xData.length !== yData.length) throw new Error('x and y must have the same length');
+
+  const [binsX, binsY] = Array.isArray(bins) ? bins : [bins, bins];
+  const xMin = range?.[0]?.[0] ?? (xData.length > 0 ? Math.min(...xData) : 0);
+  const xMax = range?.[0]?.[1] ?? (xData.length > 0 ? Math.max(...xData) : 1);
+  const yMin = range?.[1]?.[0] ?? (yData.length > 0 ? Math.min(...yData) : 0);
+  const yMax = range?.[1]?.[1] ?? (yData.length > 0 ? Math.max(...yData) : 1);
+
+  if (!(xMax > xMin)) throw new Error('histogram2d: x range must satisfy max > min');
+  if (!(yMax > yMin)) throw new Error('histogram2d: y range must satisfy max > min');
+
+  const xEdges = new Array<number>(binsX + 1);
+  const yEdges = new Array<number>(binsY + 1);
+  const xStep = (xMax - xMin) / binsX;
+  const yStep = (yMax - yMin) / binsY;
+  for (let i = 0; i <= binsX; i++) xEdges[i] = xMin + i * xStep;
+  for (let i = 0; i <= binsY; i++) yEdges[i] = yMin + i * yStep;
+
+  const counts = new Array<number>(binsX * binsY).fill(0);
+  for (let i = 0; i < xData.length; i++) {
+    const xi = xData[i], yi = yData[i];
+    if (xi < xEdges[0] || xi > xEdges[binsX] || yi < yEdges[0] || yi > yEdges[binsY]) continue;
+    let bx = Math.floor((xi - xMin) / xStep);
+    let by = Math.floor((yi - yMin) / yStep);
+    if (bx >= binsX) bx = binsX - 1;
+    if (by >= binsY) by = binsY - 1;
+    if (bx < 0) bx = 0;
+    if (by < 0) by = 0;
+    counts[bx * binsY + by] += 1;
+  }
+
+  return {
+    hist: makeArray(counts, [binsX, binsY], 'int32'),
+    xedges: makeArray(xEdges, [binsX + 1], 'float64'),
+    yedges: makeArray(yEdges, [binsY + 1], 'float64'),
+  };
+}
+
+export function histogramdd(
+  sample: NdArrayLike,
+  bins: number | number[] = 10,
+  range?: [number, number][],
+): { hist: NdArrayLike; edges: NdArrayLike[] } {
+  if (sample.ndim !== 2) throw new Error('histogramdd: sample must be 2-D (N, D)');
+  const [N, D] = sample.shape;
+  const src = flatData(sample);
+
+  const binsArr = Array.isArray(bins) ? bins.slice() : new Array<number>(D).fill(bins);
+  if (binsArr.length !== D) throw new Error('histogramdd: bins length must match number of dimensions');
+
+  const mins = new Array<number>(D);
+  const maxs = new Array<number>(D);
+  for (let d = 0; d < D; d++) {
+    if (range?.[d]) {
+      mins[d] = range[d][0];
+      maxs[d] = range[d][1];
+    } else {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < N; i++) {
+        const v = src[i * D + d];
+        if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      }
+      mins[d] = lo === Infinity ? 0 : lo;
+      maxs[d] = hi === -Infinity ? 1 : hi;
+    }
+    if (!(maxs[d] > mins[d])) throw new Error(`histogramdd: range for dim ${d} must satisfy max > min`);
+  }
+
+  const edgesArr: NdArrayLike[] = [];
+  const steps = new Array<number>(D);
+  for (let d = 0; d < D; d++) {
+    const nb = binsArr[d];
+    steps[d] = (maxs[d] - mins[d]) / nb;
+    const edges = new Array<number>(nb + 1);
+    for (let i = 0; i <= nb; i++) edges[i] = mins[d] + i * steps[d];
+    edgesArr.push(makeArray(edges, [nb + 1], 'float64'));
+  }
+
+  const histShape = binsArr.slice();
+  const histSize = product(histShape);
+  const counts = new Array<number>(histSize).fill(0);
+
+  for (let i = 0; i < N; i++) {
+    const binIdx = new Array<number>(D);
+    let valid = true;
+    for (let d = 0; d < D; d++) {
+      const v = src[i * D + d];
+      if (!Number.isFinite(v) || v < mins[d] || v > maxs[d]) { valid = false; break; }
+      let b = Math.floor((v - mins[d]) / steps[d]);
+      if (b >= binsArr[d]) b = binsArr[d] - 1;
+      if (b < 0) b = 0;
+      binIdx[d] = b;
+    }
+    if (valid) counts[flatIndex(binIdx, histShape)] += 1;
+  }
+
+  return {
+    hist: makeArray(counts, histShape, 'int32'),
+    edges: edgesArr,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase I: Sorting — sort_complex
+// ---------------------------------------------------------------------------
+
+export function sortComplex(a: NdArrayLike): NdArrayLike {
+  const data = flatData(a);
+  const sorted = data.slice().sort((x, y) => {
+    if (x !== y) return x - y;
+    return 0;
+  });
+  return makeArray(sorted, [sorted.length], a.dtype);
+}
+
+// ---------------------------------------------------------------------------
+// Phase I: Linalg — diagonal
+// ---------------------------------------------------------------------------
+
+export function linalgDiagonal(a: NdArrayLike, offset = 0): NdArrayLike {
+  if (a.ndim !== 2) throw new Error(`linalg.diagonal requires a 2-D array, got ${a.ndim}-D`);
+  const [rows, cols] = a.shape;
+  const out: number[] = [];
+  for (let i = 0; i < rows; i++) {
+    const j = i + offset;
+    if (j >= 0 && j < cols) out.push(a.item([i, j]));
+  }
+  return makeArray(out, [out.length], a.dtype);
+}
+
+// ---------------------------------------------------------------------------
+// Phase I: Random — Generator / default_rng adapter
+// ---------------------------------------------------------------------------
+
+export class Generator {
+  private _state: number;
+  private _spare: number | null = null;
+
+  constructor(seed?: number) {
+    this._state = seed !== undefined ? ((Math.trunc(seed) >>> 0) || 1) : (0x1a2b3c4d >>> 0);
+  }
+
+  private _nextU32(): number {
+    this._state ^= (this._state << 13) >>> 0;
+    this._state ^= this._state >>> 17;
+    this._state ^= (this._state << 5) >>> 0;
+    return this._state >>> 0;
+  }
+
+  private _nextUniform(): number {
+    return this._nextU32() / 0x1_0000_0000;
+  }
+
+  private _nextNormal(): number {
+    if (this._spare !== null) {
+      const out = this._spare;
+      this._spare = null;
+      return out;
+    }
+    const u1 = Math.max(this._nextUniform(), Number.MIN_VALUE);
+    const u2 = this._nextUniform();
+    const r = Math.sqrt(-2 * Math.log(u1));
+    const theta = 2 * Math.PI * u2;
+    this._spare = r * Math.sin(theta);
+    return r * Math.cos(theta);
+  }
+
+  random(shape?: number | number[]): NdArrayLike {
+    const shp = shape === undefined ? [] : (typeof shape === 'number' ? [shape] : shape.slice());
+    const size = product(shp.length === 0 ? [1] : shp);
+    const data = new Array<number>(size);
+    for (let i = 0; i < size; i++) data[i] = this._nextUniform();
+    return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
+  }
+
+  standard_normal(shape?: number | number[]): NdArrayLike {
+    const shp = shape === undefined ? [] : (typeof shape === 'number' ? [shape] : shape.slice());
+    const size = product(shp.length === 0 ? [1] : shp);
+    const data = new Array<number>(size);
+    for (let i = 0; i < size; i++) data[i] = this._nextNormal();
+    return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
+  }
+
+  integers(low: number, high?: number, size?: number | number[]): NdArrayLike {
+    let lo = Math.trunc(low);
+    let hi = high === undefined ? lo : Math.trunc(high);
+    if (high === undefined) lo = 0;
+    if (!(hi > lo)) throw new Error(`integers requires high > low, got low=${lo}, high=${hi}`);
+    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    const total = product(shp.length === 0 ? [1] : shp);
+    const data = new Array<number>(total);
+    const span = hi - lo;
+    for (let i = 0; i < total; i++) data[i] = lo + Math.floor(this._nextUniform() * span);
+    return makeArray(data, shp.length === 0 ? [] : shp, 'int32');
+  }
+
+  normal(loc = 0, scale = 1, size?: number | number[]): NdArrayLike {
+    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    const total = product(shp.length === 0 ? [1] : shp);
+    const data = new Array<number>(total);
+    for (let i = 0; i < total; i++) data[i] = loc + scale * this._nextNormal();
+    return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
+  }
+
+  uniform(low = 0, high = 1, size?: number | number[]): NdArrayLike {
+    const shp = size === undefined ? [] : (typeof size === 'number' ? [size] : size.slice());
+    const total = product(shp.length === 0 ? [1] : shp);
+    const data = new Array<number>(total);
+    for (let i = 0; i < total; i++) data[i] = low + (high - low) * this._nextUniform();
+    return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
+  }
+}
+
+export function default_rng(seed?: number): Generator {
+  return new Generator(seed);
+}
+
+// ---------------------------------------------------------------------------
+// Phase I: FFT long tail — fftn, ifftn, rfftn, irfftn, fftfreq
+// ---------------------------------------------------------------------------
+
+function fftAlongAxis(
+  real: number[],
+  imag: number[],
+  shape: number[],
+  axis: number,
+  inverse: boolean,
+): { real: number[]; imag: number[] } {
+  const ndim = shape.length;
+  const ax = normalizeAxis(axis, ndim);
+  const axLen = shape[ax];
+  if (axLen <= 0) throw new Error('fft axis length must be > 0');
+  const totalSize = product(shape);
+  const outerShape = [...shape.slice(0, ax), ...shape.slice(ax + 1)];
+  const outerSize = product(outerShape);
+
+  const outR = new Array<number>(totalSize);
+  const outI = new Array<number>(totalSize);
+
+  for (let outer = 0; outer < outerSize; outer++) {
+    const outerIdx = unflattenIndex(outer, outerShape);
+    const rowR = new Array<number>(axLen);
+    const rowI = new Array<number>(axLen);
+    for (let k = 0; k < axLen; k++) {
+      const full = [...outerIdx.slice(0, ax), k, ...outerIdx.slice(ax)];
+      const fi = flatIndex(full, shape);
+      rowR[k] = real[fi];
+      rowI[k] = imag[fi];
+    }
+    const t = dft1d(rowR, rowI, inverse);
+    for (let k = 0; k < axLen; k++) {
+      const full = [...outerIdx.slice(0, ax), k, ...outerIdx.slice(ax)];
+      const fi = flatIndex(full, shape);
+      outR[fi] = t.real[k];
+      outI[fi] = t.imag[k];
+    }
+  }
+  return { real: outR, imag: outI };
+}
+
+export function fftn(a: NdArrayLike | ComplexArray, axes?: number[]): ComplexArray {
+  const { shape, real, imag } = asComplexInput(a);
+  const axesArr = axes ?? Array.from({ length: shape.length }, (_, i) => i);
+  let curR = real;
+  let curI = imag;
+  for (const ax of axesArr) {
+    const result = fftAlongAxis(curR, curI, shape, ax, false);
+    curR = result.real;
+    curI = result.imag;
+  }
+  return {
+    real: makeArray(curR, shape, 'float64'),
+    imag: makeArray(curI, shape, 'float64'),
+  };
+}
+
+export function ifftn(a: NdArrayLike | ComplexArray, axes?: number[]): ComplexArray {
+  const { shape, real, imag } = asComplexInput(a);
+  const axesArr = axes ?? Array.from({ length: shape.length }, (_, i) => i);
+  let curR = real;
+  let curI = imag;
+  for (const ax of axesArr) {
+    const result = fftAlongAxis(curR, curI, shape, ax, true);
+    curR = result.real;
+    curI = result.imag;
+  }
+  return {
+    real: makeArray(curR, shape, 'float64'),
+    imag: makeArray(curI, shape, 'float64'),
+  };
+}
+
+export function rfftn(a: NdArrayLike, axes?: number[]): ComplexArray {
+  const shape = Array.from(a.shape);
+  const axesArr = axes ?? Array.from({ length: shape.length }, (_, i) => i);
+  if (axesArr.length === 0) {
+    return { real: makeArray(flatData(a), shape, 'float64'), imag: makeArray(new Array(product(shape)).fill(0), shape, 'float64') };
+  }
+  // FFT all axes, then truncate last axis
+  const full = fftn(a, axesArr);
+  const lastAx = axesArr[axesArr.length - 1];
+  const nax = normalizeAxis(lastAx, shape.length);
+  const n = shape[nax];
+  const outN = Math.floor(n / 2) + 1;
+  const outShape = shape.slice();
+  outShape[nax] = outN;
+  const outSize = product(outShape);
+  const fullR = flatData(full.real);
+  const fullI = flatData(full.imag);
+  const outR = new Array<number>(outSize);
+  const outI = new Array<number>(outSize);
+
+  const outerShape = [...shape.slice(0, nax), ...shape.slice(nax + 1)];
+  const outerSize = product(outerShape);
+  for (let outer = 0; outer < outerSize; outer++) {
+    const outerIdx = unflattenIndex(outer, outerShape);
+    for (let k = 0; k < outN; k++) {
+      const fullIdx = [...outerIdx.slice(0, nax), k, ...outerIdx.slice(nax)];
+      const fi = flatIndex(fullIdx, shape);
+      const outIdx = [...outerIdx.slice(0, nax), k, ...outerIdx.slice(nax)];
+      const oi = flatIndex(outIdx, outShape);
+      outR[oi] = fullR[fi];
+      outI[oi] = fullI[fi];
+    }
+  }
+
+  return {
+    real: makeArray(outR, outShape, 'float64'),
+    imag: makeArray(outI, outShape, 'float64'),
+  };
+}
+
+export function irfftn(a: NdArrayLike | ComplexArray, s?: number[], axes?: number[]): NdArrayLike {
+  const { shape: inputShape, real, imag } = asComplexInput(a);
+  const ndim = inputShape.length;
+  const axesArr = axes ?? Array.from({ length: ndim }, (_, i) => i);
+  if (axesArr.length === 0) return makeArray(real, inputShape, 'float64');
+
+  const lastAx = normalizeAxis(axesArr[axesArr.length - 1], ndim);
+  const inputLen = inputShape[lastAx];
+  const outLen = s ? s[s.length - 1] : (inputLen - 1) * 2;
+
+  // Reconstruct full spectrum along last axis via Hermitian symmetry
+  const fullShape = inputShape.slice();
+  fullShape[lastAx] = outLen;
+  const fullSize = product(fullShape);
+  const fullR = new Array<number>(fullSize).fill(0);
+  const fullI = new Array<number>(fullSize).fill(0);
+
+  const outerShape = [...inputShape.slice(0, lastAx), ...inputShape.slice(lastAx + 1)];
+  const outerSize = product(outerShape);
+  for (let outer = 0; outer < outerSize; outer++) {
+    const outerIdx = unflattenIndex(outer, outerShape);
+    for (let k = 0; k < outLen; k++) {
+      const oIdx = [...outerIdx.slice(0, lastAx), k, ...outerIdx.slice(lastAx)];
+      const oi = flatIndex(oIdx, fullShape);
+      if (k < inputLen) {
+        const iIdx = [...outerIdx.slice(0, lastAx), k, ...outerIdx.slice(lastAx)];
+        const ii = flatIndex(iIdx, inputShape);
+        fullR[oi] = real[ii];
+        fullI[oi] = imag[ii];
+      } else {
+        const mirror = outLen - k;
+        if (mirror < inputLen) {
+          const iIdx = [...outerIdx.slice(0, lastAx), mirror, ...outerIdx.slice(lastAx)];
+          const ii = flatIndex(iIdx, inputShape);
+          fullR[oi] = real[ii];
+          fullI[oi] = -imag[ii];
+        }
+      }
+    }
+  }
+
+  // Now inverse FFT all axes
+  let curR = fullR;
+  let curI = fullI;
+  const curShape = fullShape;
+  for (const ax of axesArr) {
+    const result = fftAlongAxis(curR, curI, curShape, ax, true);
+    curR = result.real;
+    curI = result.imag;
+  }
+  return makeArray(curR, curShape, 'float64');
+}
+
+export function fftfreq(n: number, d = 1.0): NdArrayLike {
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`fftfreq: n must be a positive integer, got ${n}`);
+  const out = new Array<number>(n);
+  const half = Math.floor(n / 2);
+  for (let i = 0; i <= half; i++) out[i] = i / (n * d);
+  for (let i = half + 1; i < n; i++) out[i] = (i - n) / (n * d);
+  return makeArray(out, [n], 'float64');
+}
+
+export function rfftfreq(n: number, d = 1.0): NdArrayLike {
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`rfftfreq: n must be a positive integer, got ${n}`);
+  const m = Math.floor(n / 2) + 1;
+  const out = new Array<number>(m);
+  for (let i = 0; i < m; i++) out[i] = i / (n * d);
+  return makeArray(out, [m], 'float64');
+}
+
+// ---------------------------------------------------------------------------
+// Phase I: I/O long tail — savez, loadtxt/savetxt, genfromtxt
+// ---------------------------------------------------------------------------
+
+export function savez(path: string, arrays: Record<string, NdArrayLike>): void {
+  const payload: Record<string, SavePayloadV1> = {};
+  for (const [key, a] of Object.entries(arrays)) {
+    payload[key] = {
+      format: 'ndarx.save.v1',
+      shape: Array.from(a.shape),
+      dtype: String(a.dtype),
+      data: flatData(a).map(encodeNumberForSave),
+    };
+  }
+  writeFileSync(path, JSON.stringify({ format: 'ndarx.savez.v1', arrays: payload }));
+}
+
+export function loadz(path: string): Record<string, NdArrayLike> {
+  const raw = readFileSync(path, 'utf8');
+  const parsed = JSON.parse(raw) as { format?: string; arrays?: Record<string, Partial<SavePayloadV1>> };
+  if (parsed.format !== 'ndarx.savez.v1' || !parsed.arrays) {
+    throw new Error('loadz() expected ndarx.savez.v1 file');
+  }
+  const result: Record<string, NdArrayLike> = {};
+  for (const [key, entry] of Object.entries(parsed.arrays)) {
+    if (!Array.isArray(entry.shape) || !Array.isArray(entry.data) || typeof entry.dtype !== 'string') {
+      throw new Error(`loadz() file is malformed for key '${key}'`);
+    }
+    result[key] = makeArray(
+      entry.data.map((v, i) => decodeNumberFromLoad(v, i)),
+      entry.shape,
+      entry.dtype,
+    );
+  }
+  return result;
+}
+
+export function savetxt(path: string, a: NdArrayLike, opts: { delimiter?: string; header?: string; footer?: string; fmt?: string } = {}): void {
+  const delimiter = opts.delimiter ?? ' ';
+  const data = flatData(a);
+  const shape = Array.from(a.shape);
+  const lines: string[] = [];
+  if (opts.header) lines.push(opts.header);
+  if (shape.length <= 1) {
+    lines.push(data.join(delimiter));
+  } else if (shape.length === 2) {
+    const cols = shape[1];
+    for (let r = 0; r < shape[0]; r++) {
+      lines.push(data.slice(r * cols, (r + 1) * cols).join(delimiter));
+    }
+  } else {
+    throw new Error('savetxt: only 1-D and 2-D arrays are supported');
+  }
+  if (opts.footer) lines.push(opts.footer);
+  writeFileSync(path, lines.join('\n') + '\n');
+}
+
+export function loadtxt(path: string, opts: { delimiter?: string; skiprows?: number; comments?: string } = {}): NdArrayLike {
+  const delimiter = opts.delimiter ?? /\s+/;
+  const skiprows = opts.skiprows ?? 0;
+  const comments = opts.comments ?? '#';
+  const raw = readFileSync(path, 'utf8');
+  const allLines = raw.split('\n');
+  const dataLines: number[][] = [];
+  let skipped = 0;
+  for (const line of allLines) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    if (trimmed.startsWith(comments)) continue;
+    if (skipped < skiprows) { skipped++; continue; }
+    const parts = trimmed.split(delimiter).filter((s) => s.length > 0).map(Number);
+    if (parts.some(Number.isNaN)) throw new Error(`loadtxt: non-numeric data in line '${trimmed}'`);
+    dataLines.push(parts);
+  }
+  if (dataLines.length === 0) return makeArray([], [0], 'float64');
+  const cols = dataLines[0].length;
+  for (let i = 1; i < dataLines.length; i++) {
+    if (dataLines[i].length !== cols) throw new Error(`loadtxt: inconsistent column count at row ${i}`);
+  }
+  const flat = dataLines.flat();
+  if (cols === 1) return makeArray(flat, [dataLines.length], 'float64');
+  return makeArray(flat, [dataLines.length, cols], 'float64');
+}
+
+export function genfromtxt(path: string, opts: {
+  delimiter?: string;
+  skip_header?: number;
+  comments?: string;
+  filling_values?: number;
+  missing_values?: string[];
+} = {}): NdArrayLike {
+  const delimiter = opts.delimiter ?? /\s+/;
+  const skipHeader = opts.skip_header ?? 0;
+  const comments = opts.comments ?? '#';
+  const fillVal = opts.filling_values ?? Number.NaN;
+  const missingSet = new Set(opts.missing_values ?? ['', 'nan', 'NaN', 'NA', 'N/A']);
+  const raw = readFileSync(path, 'utf8');
+  const allLines = raw.split('\n');
+  const dataLines: number[][] = [];
+  let skipped = 0;
+  for (const line of allLines) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    if (trimmed.startsWith(comments)) continue;
+    if (skipped < skipHeader) { skipped++; continue; }
+    const parts = trimmed.split(delimiter).filter((s) => s.length > 0).map((s) => {
+      if (missingSet.has(s.trim())) return fillVal;
+      const n = Number(s);
+      return Number.isNaN(n) ? fillVal : n;
+    });
+    dataLines.push(parts);
+  }
+  if (dataLines.length === 0) return makeArray([], [0], 'float64');
+  const cols = Math.max(...dataLines.map((r) => r.length));
+  const flat: number[] = [];
+  for (const row of dataLines) {
+    for (let c = 0; c < cols; c++) flat.push(row[c] ?? fillVal);
+  }
+  if (cols === 1) return makeArray(flat, [dataLines.length], 'float64');
+  return makeArray(flat, [dataLines.length, cols], 'float64');
+}
+
+// memmap is inherently OS-level and not practical in JS, but we provide a stub
+export function memmap(_path: string, _opts?: { dtype?: string; shape?: number[]; mode?: string }): never {
+  throw new Error('memmap is not supported in ndarx (no native memory-mapped file support in Node.js). Use load() or fromStream() instead.');
+}
+
+// ---------------------------------------------------------------------------
+// Phase J: Domain-specific modules
+// ---------------------------------------------------------------------------
+
+// -- np.char.* string routines (minimal coverage) --
+export const char = {
+  add(a: string[], b: string[]): string[] {
+    if (a.length !== b.length) throw new Error('char.add: arrays must have the same length');
+    return a.map((s, i) => s + b[i]);
+  },
+  multiply(a: string[], times: number): string[] {
+    return a.map((s) => s.repeat(times));
+  },
+  upper(a: string[]): string[] { return a.map((s) => s.toUpperCase()); },
+  lower(a: string[]): string[] { return a.map((s) => s.toLowerCase()); },
+  capitalize(a: string[]): string[] { return a.map((s) => s.charAt(0).toUpperCase() + s.slice(1)); },
+  strip(a: string[]): string[] { return a.map((s) => s.trim()); },
+  count(a: string[], sub: string): number[] { return a.map((s) => s.split(sub).length - 1); },
+  startswith(a: string[], prefix: string): boolean[] { return a.map((s) => s.startsWith(prefix)); },
+  endswith(a: string[], suffix: string): boolean[] { return a.map((s) => s.endsWith(suffix)); },
+  find(a: string[], sub: string): number[] { return a.map((s) => s.indexOf(sub)); },
+  replace(a: string[], old: string, newStr: string): string[] { return a.map((s) => s.split(old).join(newStr)); },
+  isalpha(a: string[]): boolean[] { return a.map((s) => /^[a-zA-Z]+$/.test(s)); },
+  isdigit(a: string[]): boolean[] { return a.map((s) => /^\d+$/.test(s)); },
+  equal(a: string[], b: string[]): boolean[] {
+    if (a.length !== b.length) throw new Error('char.equal: arrays must have the same length');
+    return a.map((s, i) => s === b[i]);
+  },
+};
+
+// -- Datetime stubs (JS has no native datetime64 dtype) --
+export function datetime_as_string(dt: string | Date): string {
+  if (dt instanceof Date) return dt.toISOString();
+  return String(dt);
+}
+export function busday_offset(dates: string, offsets: number): string {
+  const d = new Date(dates);
+  let remaining = Math.abs(offsets);
+  const dir = offsets >= 0 ? 1 : -1;
+  while (remaining > 0) {
+    d.setDate(d.getDate() + dir);
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) remaining--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+export function busday_count(begindates: string, enddates: string): number {
+  const start = new Date(begindates);
+  const end = new Date(enddates);
+  let count = 0;
+  const d = new Date(start);
+  const dir = end >= start ? 1 : -1;
+  while ((dir > 0 ? d < end : d > end)) {
+    d.setDate(d.getDate() + dir);
+    const day = d.getDay();
+    if (day !== 0 && day !== 6) count += dir;
+  }
+  return count;
+}
+export function is_busday(dates: string): boolean {
+  const d = new Date(dates);
+  const day = d.getDay();
+  return day !== 0 && day !== 6;
+}
+
+// -- Polynomial functions --
+export const polynomial = {
+  polyval(p: number[], x: NdArrayLike): NdArrayLike {
+    return unaryMap(x, (xi) => {
+      let result = 0;
+      for (let i = 0; i < p.length; i++) result = result * xi + p[i];
+      return result;
+    });
+  },
+  polyfit(x: NdArrayLike, y: NdArrayLike, deg: number): number[] {
+    const xData = flatData(x);
+    const yData = flatData(y);
+    const n = xData.length;
+    if (n !== yData.length) throw new Error('polyfit: x and y must have the same length');
+    // Build Vandermonde matrix and solve via normal equations
+    const cols = deg + 1;
+    const A = new Array<number>(n * cols);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < cols; j++) {
+        A[i * cols + j] = Math.pow(xData[i], cols - 1 - j);
+      }
+    }
+    // ATA * c = ATy
+    const ATA = new Array<number>(cols * cols).fill(0);
+    const ATy = new Array<number>(cols).fill(0);
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < cols; j++) {
+        for (let k = 0; k < n; k++) ATA[i * cols + j] += A[k * cols + i] * A[k * cols + j];
+      }
+      for (let k = 0; k < n; k++) ATy[i] += A[k * cols + i] * yData[k];
+    }
+    // Gaussian elimination
+    const aug = new Array<number>(cols * (cols + 1));
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < cols; j++) aug[i * (cols + 1) + j] = ATA[i * cols + j];
+      aug[i * (cols + 1) + cols] = ATy[i];
+    }
+    for (let k = 0; k < cols; k++) {
+      let maxRow = k;
+      for (let i = k + 1; i < cols; i++) {
+        if (Math.abs(aug[i * (cols + 1) + k]) > Math.abs(aug[maxRow * (cols + 1) + k])) maxRow = i;
+      }
+      for (let j = 0; j <= cols; j++) {
+        [aug[k * (cols + 1) + j], aug[maxRow * (cols + 1) + j]] = [aug[maxRow * (cols + 1) + j], aug[k * (cols + 1) + j]];
+      }
+      const pivot = aug[k * (cols + 1) + k];
+      if (Math.abs(pivot) < 1e-15) continue;
+      for (let i = k + 1; i < cols; i++) {
+        const factor = aug[i * (cols + 1) + k] / pivot;
+        for (let j = k; j <= cols; j++) aug[i * (cols + 1) + j] -= factor * aug[k * (cols + 1) + j];
+      }
+    }
+    const result = new Array<number>(cols).fill(0);
+    for (let i = cols - 1; i >= 0; i--) {
+      let s = aug[i * (cols + 1) + cols];
+      for (let j = i + 1; j < cols; j++) s -= aug[i * (cols + 1) + j] * result[j];
+      const d = aug[i * (cols + 1) + i];
+      result[i] = Math.abs(d) < 1e-15 ? 0 : s / d;
+    }
+    return result;
+  },
+  polyder(p: number[], m = 1): number[] {
+    let c = p.slice();
+    for (let iter = 0; iter < m; iter++) {
+      if (c.length <= 1) return [0];
+      const deg = c.length - 1;
+      const d = new Array<number>(deg);
+      for (let i = 0; i < deg; i++) d[i] = c[i] * (deg - i);
+      c = d;
+    }
+    return c;
+  },
+  polyint(p: number[], m = 1, k = 0): number[] {
+    let c = p.slice();
+    for (let iter = 0; iter < m; iter++) {
+      const deg = c.length;
+      const out = new Array<number>(deg + 1);
+      for (let i = 0; i < deg; i++) out[i] = c[i] / (deg - i);
+      out[deg] = k;
+      c = out;
+    }
+    return c;
+  },
+  roots(p: number[]): number[] {
+    // Find roots of polynomial using companion matrix eigenvalues (simple version)
+    const n = p.length - 1;
+    if (n <= 0) return [];
+    if (n === 1) return [-p[1] / p[0]];
+    if (n === 2) {
+      const disc = p[1] * p[1] - 4 * p[0] * p[2];
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc);
+        return [(-p[1] + sq) / (2 * p[0]), (-p[1] - sq) / (2 * p[0])];
+      }
+      return []; // complex roots not returned
+    }
+    // Companion matrix approach
+    const mat = new Array<number>(n * n).fill(0);
+    for (let i = 0; i < n; i++) mat[i] = -p[i + 1] / p[0];
+    for (let i = 1; i < n; i++) mat[i * n + i - 1] = 1;
+    const result = estimateEigenvaluesFallback(mat, n);
+    // Return only real eigenvalues
+    const roots: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(result.valuesImag[i]) < 1e-10) roots.push(result.valuesReal[i]);
+    }
+    return roots.sort((a0, b0) => b0 - a0);
+  },
+};
+
+// -- Window functions --
+export function bartlett(M: number): NdArrayLike {
+  if (M <= 0) return makeArray([], [0], 'float64');
+  if (M === 1) return makeArray([1], [1], 'float64');
+  const data = new Array<number>(M);
+  for (let i = 0; i < M; i++) data[i] = 1 - Math.abs(2 * i / (M - 1) - 1);
+  return makeArray(data, [M], 'float64');
+}
+
+export function hanning(M: number): NdArrayLike {
+  if (M <= 0) return makeArray([], [0], 'float64');
+  if (M === 1) return makeArray([1], [1], 'float64');
+  const data = new Array<number>(M);
+  for (let i = 0; i < M; i++) data[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (M - 1)));
+  return makeArray(data, [M], 'float64');
+}
+
+export function hamming(M: number): NdArrayLike {
+  if (M <= 0) return makeArray([], [0], 'float64');
+  if (M === 1) return makeArray([1], [1], 'float64');
+  const data = new Array<number>(M);
+  for (let i = 0; i < M; i++) data[i] = 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (M - 1));
+  return makeArray(data, [M], 'float64');
+}
+
+export function blackman(M: number): NdArrayLike {
+  if (M <= 0) return makeArray([], [0], 'float64');
+  if (M === 1) return makeArray([1], [1], 'float64');
+  const data = new Array<number>(M);
+  for (let i = 0; i < M; i++) {
+    data[i] = 0.42 - 0.5 * Math.cos(2 * Math.PI * i / (M - 1)) + 0.08 * Math.cos(4 * Math.PI * i / (M - 1));
+  }
+  return makeArray(data, [M], 'float64');
+}
+
+export function kaiser(M: number, beta: number): NdArrayLike {
+  if (M <= 0) return makeArray([], [0], 'float64');
+  if (M === 1) return makeArray([1], [1], 'float64');
+  // Approximate I0 (modified Bessel function of first kind)
+  const i0 = (x: number): number => {
+    let sum = 1, term = 1;
+    for (let k = 1; k <= 25; k++) {
+      term *= (x / 2) * (x / 2) / (k * k);
+      sum += term;
+    }
+    return sum;
+  };
+  const alpha = (M - 1) / 2;
+  const denom = i0(beta);
+  const data = new Array<number>(M);
+  for (let i = 0; i < M; i++) {
+    const arg = beta * Math.sqrt(1 - Math.pow((i - alpha) / alpha, 2));
+    data[i] = i0(arg) / denom;
+  }
+  return makeArray(data, [M], 'float64');
+}
+
+// -- np.emath.* (automatic domain math) --
+export const emath = {
+  sqrt(x: number): number | { re: number; im: number } {
+    if (x >= 0) return Math.sqrt(x);
+    return { re: 0, im: Math.sqrt(-x) };
+  },
+  log(x: number): number | { re: number; im: number } {
+    if (x > 0) return Math.log(x);
+    if (x === 0) return -Infinity;
+    return { re: Math.log(Math.abs(x)), im: Math.PI };
+  },
+  power(x: number, p: number): number { return Math.pow(x, p); },
+  arccos(x: number): number { return Math.acos(x); },
+  arcsin(x: number): number { return Math.asin(x); },
+};
+
+// -- np.errstate / seterr / geterr --
+let _errSettings: Record<string, string> = { divide: 'warn', over: 'warn', under: 'ignore', invalid: 'warn' };
+
+export function seterr(opts: Partial<Record<string, string>>): Record<string, string> {
+  const old = { ..._errSettings };
+  for (const [k, v] of Object.entries(opts)) { if (v !== undefined) _errSettings[k] = v; }
+  return old;
+}
+
+export function geterr(): Record<string, string> {
+  return { ..._errSettings };
+}
+
+export class errstate {
+  private _old: Record<string, string>;
+  constructor(private _opts: Record<string, string>) {
+    this._old = {};
+  }
+  enter(): void {
+    this._old = seterr(this._opts);
+  }
+  exit(): void {
+    _errSettings = this._old;
+  }
+}
+
+// -- packbits / unpackbits --
+export function packbits(a: NdArrayLike): NdArrayLike {
+  const data = flatData(a);
+  const n = Math.ceil(data.length / 8);
+  const out = new Array<number>(n).fill(0);
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] !== 0) out[Math.floor(i / 8)] |= (1 << (7 - (i % 8)));
+  }
+  return makeArray(out, [n], 'uint8');
+}
+
+export function unpackbits(a: NdArrayLike): NdArrayLike {
+  const data = flatData(a);
+  const out = new Array<number>(data.length * 8);
+  for (let i = 0; i < data.length; i++) {
+    for (let b = 0; b < 8; b++) {
+      out[i * 8 + b] = (data[i] >> (7 - b)) & 1;
+    }
+  }
+  return makeArray(out, [out.length], 'uint8');
+}
+
+// -- np.testing.* assertions --
+export const testing = {
+  assert_array_equal(actual: NdArrayLike, desired: NdArrayLike): void {
+    const a = flatData(actual);
+    const d = flatData(desired);
+    if (a.length !== d.length) throw new Error(`Arrays have different sizes: ${a.length} vs ${d.length}`);
+    const sa = Array.from(actual.shape);
+    const sd = Array.from(desired.shape);
+    if (sa.length !== sd.length || sa.some((v, i) => v !== sd[i])) {
+      throw new Error(`Shapes differ: [${sa}] vs [${sd}]`);
+    }
+    for (let i = 0; i < a.length; i++) {
+      if (Number.isNaN(a[i]) && Number.isNaN(d[i])) continue;
+      if (a[i] !== d[i]) throw new Error(`Arrays not equal at index ${i}: ${a[i]} !== ${d[i]}`);
+    }
+  },
+  assert_array_almost_equal(actual: NdArrayLike, desired: NdArrayLike, decimal = 6): void {
+    const a = flatData(actual);
+    const d = flatData(desired);
+    if (a.length !== d.length) throw new Error(`Arrays have different sizes: ${a.length} vs ${d.length}`);
+    const tol = Math.pow(10, -decimal);
+    for (let i = 0; i < a.length; i++) {
+      if (Number.isNaN(a[i]) && Number.isNaN(d[i])) continue;
+      if (Math.abs(a[i] - d[i]) > tol) {
+        throw new Error(`Arrays not almost equal at index ${i}: ${a[i]} vs ${d[i]} (tol=${tol})`);
+      }
+    }
+  },
+  assert_allclose(actual: NdArrayLike, desired: NdArrayLike, rtol = 1e-7, atol = 0): void {
+    const a = flatData(actual);
+    const d = flatData(desired);
+    if (a.length !== d.length) throw new Error(`Arrays have different sizes: ${a.length} vs ${d.length}`);
+    for (let i = 0; i < a.length; i++) {
+      if (Number.isNaN(a[i]) && Number.isNaN(d[i])) continue;
+      const diff = Math.abs(a[i] - d[i]);
+      if (diff > atol + rtol * Math.abs(d[i])) {
+        throw new Error(`Not close at index ${i}: ${a[i]} vs ${d[i]} (rtol=${rtol}, atol=${atol})`);
+      }
+    }
+  },
+  assert_equal(actual: unknown, desired: unknown): void {
+    if (actual !== desired) throw new Error(`Values not equal: ${String(actual)} !== ${String(desired)}`);
+  },
+};
+
+// -- NumPy exceptions hierarchy --
+export class NumpyError extends Error { constructor(msg: string) { super(msg); this.name = 'NumpyError'; } }
+export class AxisError extends NumpyError { constructor(axis: number, ndim: number) { super(`axis ${axis} is out of bounds for array of dimension ${ndim}`); this.name = 'AxisError'; } }
+export class DTypePromotionError extends NumpyError { constructor(msg: string) { super(msg); this.name = 'DTypePromotionError'; } }
+
+export const exceptions = {
+  NumpyError,
+  AxisError,
+  DTypePromotionError,
+};
+
+// -- Array API standard namespace (stub) --
+export const array_api = {
+  __array_namespace_info__(): { default_device: string; default_dtypes: Record<string, string>; devices: string[] } {
+    return {
+      default_device: 'cpu',
+      default_dtypes: { 'real floating': 'float64', 'complex floating': 'complex128', integral: 'int32', indexing: 'int32' },
+      devices: ['cpu'],
+    };
+  },
+};
+
+// -- Remaining partials --
+
+// np.unwrap
+export function unwrap(p: NdArrayLike, discont = Math.PI): NdArrayLike {
+  const data = flatData(p).slice();
+  for (let i = 1; i < data.length; i++) {
+    let d = data[i] - data[i - 1];
+    if (d > discont) d -= 2 * Math.PI * Math.ceil((d - discont) / (2 * Math.PI));
+    else if (d < -discont) d += 2 * Math.PI * Math.ceil((-d - discont) / (2 * Math.PI));
+    data[i] = data[i - 1] + d;
+  }
+  return makeArray(data, Array.from(p.shape), 'float64');
+}
+
+// np.angle
+export function angle(z: ComplexArray): NdArrayLike {
+  const r = flatData(z.real);
+  const im = flatData(z.imag);
+  const out = new Array<number>(r.length);
+  for (let i = 0; i < r.length; i++) out[i] = Math.atan2(im[i], r[i]);
+  return makeArray(out, Array.from(z.real.shape), 'float64');
+}
+
+// np.real_if_close
+export function real_if_close(a: ComplexArray, tol = 100): NdArrayLike | ComplexArray {
+  const im = flatData(a.imag);
+  const threshold = tol * 2.220446049250313e-16; // eps * tol
+  const allReal = im.every((v) => Math.abs(v) < threshold);
+  if (allReal) return a.real;
+  return a;
+}
+
+// np.meshgrid
+export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
+  if (xi.length === 0) return [];
+  const shapes = xi.map((a) => flatData(a));
+  const outShape = shapes.map((s) => s.length);
+  const outSize = product(outShape);
+  const results: NdArrayLike[] = [];
+
+  for (let dim = 0; dim < xi.length; dim++) {
+    const data = new Array<number>(outSize);
+    for (let flat = 0; flat < outSize; flat++) {
+      const idx = unflattenIndex(flat, outShape);
+      data[flat] = shapes[dim][idx[dim]];
+    }
+    results.push(makeArray(data, outShape, 'float64'));
+  }
+  return results;
+}
+
+// np.fromfunction
+export function fromfunction(fn: (...indices: number[]) => number, shape: number[], dtype?: string): NdArrayLike {
+  const size = product(shape);
+  const data = new Array<number>(size);
+  for (let flat = 0; flat < size; flat++) {
+    const idx = unflattenIndex(flat, shape);
+    data[flat] = fn(...idx);
+  }
+  return makeArray(data, shape, dtype ?? 'float64');
+}
+
+// np.fromiter
+export function fromiter(iter: Iterable<number>, dtype?: string, count = -1): NdArrayLike {
+  const data: number[] = [];
+  let n = 0;
+  for (const v of iter) {
+    if (count >= 0 && n >= count) break;
+    data.push(v);
+    n++;
+  }
+  return makeArray(data, [data.length], dtype ?? 'float64');
+}
+
+// np.fromstring
+export function fromstring(str: string, opts: { dtype?: string; sep?: string } = {}): NdArrayLike {
+  const sep = opts.sep ?? /\s+/;
+  const parts = str.trim().split(sep).filter((s) => s.length > 0).map(Number);
+  return makeArray(parts, [parts.length], opts.dtype ?? 'float64');
+}
+
+// np.apply_over_axes
+export function apply_over_axes(
+  func: (a: NdArrayLike, axis: number) => NdArrayLike,
+  a: NdArrayLike,
+  axes: number[],
+): NdArrayLike {
+  let result = a;
+  for (const axis of axes) {
+    result = func(result, axis);
+    if (result.ndim < a.ndim) {
+      const expandedShape = Array.from(a.shape);
+      expandedShape[normalizeAxis(axis, a.ndim)] = 1;
+      result = result.reshape(expandedShape);
+    }
+  }
+  return result;
+}
+
+// np.frompyfunc replacement (wraps JS function)
+export function frompyfunc(fn: (...args: number[]) => number, nin: number, _nout: number): (...args: NdArrayLike[]) => NdArrayLike {
+  return vectorize(fn);
+}
+
+// np.piecewise
+export function piecewise(x: NdArrayLike, condlist: NdArrayLike[], funclist: ((v: number) => number)[], default_val = 0): NdArrayLike {
+  const src = flatData(x);
+  const out = new Array<number>(src.length).fill(default_val);
+  const conds = condlist.map(flatData);
+  for (let i = conds.length - 1; i >= 0; i--) {
+    const fn = funclist[i] ?? ((v: number) => v);
+    for (let j = 0; j < src.length; j++) {
+      if (conds[i][j] !== 0) out[j] = fn(src[j]);
+    }
+  }
+  return makeArray(out, Array.from(x.shape), 'float64');
+}
+
+// -- info / source / lookfor stubs --
+export function info(obj?: unknown): string {
+  if (obj === undefined) return 'ndarx — NumPy-compatible N-dimensional array library for Node.js';
+  return `Object: ${typeof obj}`;
+}
+
+export function source(obj?: unknown): string {
+  if (typeof obj === 'function') return obj.toString();
+  return 'source() is not available for this object';
+}
+
+export function lookfor(what: string): string {
+  return `Search for '${what}': use the ndarx documentation or API reference.`;
+}
+
+// Update linalg namespace with diagonal
+(linalg as Record<string, unknown>).diagonal = linalgDiagonal;

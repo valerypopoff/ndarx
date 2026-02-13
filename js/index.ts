@@ -106,8 +106,35 @@ export {
   // FFT + I/O (Phase B)
   fft, ifft, fft2, rfft, irfft, ifft2,
   save, load,
+  // Phase H: Dtype utilities
+  finfo, iinfo, can_cast, promote_types, result_type, intp, uintp,
+  // Phase H: Reduction axis/keepdims extensions
+  anyWithAxis, allWithAxis, countNonzeroWithAxis, ptpWithAxis,
+  nanargminWithAxis, nanargmaxWithAxis, averageWithAxis,
+  // Phase H: Counting helpers
+  bincount, digitize, histogram2d, histogramdd,
+  // Phase I: Sorting
+  sortComplex,
+  // Phase I: Random — Generator/default_rng
+  Generator, default_rng,
+  // Phase I: FFT long tail
+  fftn, ifftn, rfftn, irfftn, fftfreq, rfftfreq,
+  // Phase I: I/O long tail
+  savez, loadz, savetxt, loadtxt, genfromtxt, memmap,
+  // Phase J: Domain-specific modules
+  char, datetime_as_string, busday_offset, busday_count, is_busday,
+  polynomial,
+  bartlett, hanning, hamming, blackman, kaiser,
+  emath, seterr, geterr, errstate,
+  packbits, unpackbits,
+  testing, exceptions, array_api,
+  // Phase J: Remaining partials
+  unwrap, angle, real_if_close,
+  meshgrid, fromfunction, fromiter, fromstring,
+  apply_over_axes, frompyfunc, piecewise,
+  info, source, lookfor,
 } from './p2.js';
-export type { ComplexArray } from './p2.js';
+export type { ComplexArray, FInfoResult, IInfoResult } from './p2.js';
 
 // Re-export Arena for memory management (P3-B)
 export { Arena, currentArena } from './arena.js';
