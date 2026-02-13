@@ -357,14 +357,14 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (alloc output) | 131,896 | 1,807 | 209 |
-| ndarray-ops (prealloc) | 363,041 | 4,710 | 425 |
-| numjs (alloc output) | 92,582 | 1,144 | 131 |
-| Float64Array loop (prealloc) | 749,813 | 7,948 | 561 |
-| NumPy `np.add` (alloc) | 873,668 | 1,565 | 284 |
-| NumPy `np.add` (prealloc out=) | 1,228,501 | 21,180 | 420 |
+| **ndarx** (alloc output) | 81,052 | 1,197 | 133 |
+| ndarray-ops (prealloc) | 223,081 | 2,817 | 307 |
+| numjs (alloc output) | 56,840 | 746 | 112 |
+| Float64Array loop (prealloc) | 450,031 | 4,857 | 438 |
+| NumPy `np.add` (alloc) | 862,366 | 2,008 | 302 |
+| NumPy `np.add` (prealloc out=) | 499,800 | 23,268 | 593 |
 
-> At 1M: ndarx is 1.59× faster than numjs, 1.36× slower than NumPy (alloc).
+> At 1M: ndarx is 1.19× faster than numjs, 2.27× slower than NumPy (alloc). Note: ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers.
 
 **Elementwise operations — ndarx only (float64)**
 
@@ -375,6 +375,15 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | `sqrt` | 75,326 | 931 | 12 |
 | `abs` | 73,297 | 934 | 12 |
 | `power` (array ** scalar) | 25,667 | 265 | 3 |
+
+**Broadcasting throughput — ndarx (common shape patterns)**
+
+| Operation | Shapes | ops/s |
+|---|---:|---:|
+| `add` | (10K,) + (1,) scalar broadcast | 3,202 |
+| `add` | (100,100) + (100,) row broadcast | 2,635 |
+| `add` | (100,100) + (100,1) column broadcast | 3,573 |
+| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 3,033 |
 
 ## Reductions
 
@@ -428,26 +437,36 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 **Sum reduction — float64, all elements**
 
-| Library | 1M (ops/s) | 10M (ops/s) |
-|---|---:|---:|
-| **ndarx** (parallel) | 3,942 | 254 |
-| ndarray-ops | 865 | 87 |
-| numjs | 857 | 85 |
-| Float64Array loop | 858 | 85 |
-| NumPy `np.sum` | 678 | 70 |
+| Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** (parallel) | 20,431 | 813 | 218 |
+| ndarray-ops | 7,144 | 586 | 43 |
+| numjs | 4,359 | 645 | 59 |
+| Float64Array loop | 8,576 | 763 | 74 |
+| NumPy `np.sum` | 21,505 | 719 | 69 |
 
-> At 10M: ndarx is 2.98× faster than JS alternatives, 3.63× faster than NumPy.
+> At 10M: ndarx is 2.95× faster than Float64Array loop, 3.16× faster than NumPy. At 100K ndarx matches NumPy throughput.
 
 **Reductions — ndarx only (float64)**
 
 | Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| `sumAll` | 756,378 | 9,232 | 260 |
-| `meanAll` | 743,145 | 9,299 | 258 |
-| `minAll` | 422,811 | 4,710 | 249 |
-| `maxAll` | 419,512 | 4,739 | 243 |
-| `argminAll` | 940,974 | 12,876 | 105 |
-| `argmaxAll` | 644,134 | 8,341 | 63 |
+| `sumAll` | 804,184 | 18,990 | 196 |
+| `meanAll` | 1,014,117 | 20,272 | 208 |
+| `minAll` | 331,031 | 4,784 | 148 |
+| `maxAll` | 227,647 | 4,383 | 165 |
+| `argminAll` | 413,198 | 4,915 | 47 |
+| `argmaxAll` | 413,312 | 2,593 | 33 |
+
+**Cumulative sum — float64 (cross-library)**
+
+| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** `cumsum` | 8,855 | 97 | 9 |
+| Float64Array loop (prealloc) | 405,473 | 4,203 | 409 |
+| NumPy `np.cumsum` | 127,711 | 2,505 | 233 |
+
+> Cumsum is inherently sequential. ndarx overhead is FFI + Rust allocation per call. At 1M: ndarx is 45× slower than a plain JS loop, 26× slower than NumPy.
 
 ## Sorting
 
@@ -463,6 +482,20 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | `np.sort_complex` | `sortComplex(a)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.unique(..., return_index/return_inverse/return_counts, axis)` | `unique(a, { axis?, return_*? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.searchsorted(..., sorter=...)` | `searchsorted(a, v, side?, sorter?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+
+### Sorting — Performance
+
+*Sort throughput with cross-library comparison.*
+
+**Sort — float64 (returns sorted copy)**
+
+| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** | 9,608 | 103 | 10 |
+| Float64Array.from().sort() | 30,699 | 192 | 17 |
+| NumPy `np.sort` | 136,923 | 604 | 58 |
+
+> ndarx sort includes FFI overhead + Rust pdqsort. Float64Array.sort uses V8 TimSort. NumPy uses C introsort. At 1M: ndarx is 1.7× slower than JS native sort, 5.8× slower than NumPy.
 
 ## Concatenation
 
@@ -483,6 +516,20 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 | `np.dsplit` | `dsplit(a, indicesOrSections)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unstack` | `unstack(a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.block` | `block(arrays)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Recursive nested list assembly. |
+
+### Concatenation — Performance
+
+*Array join and split throughput with cross-library comparison.*
+
+**Concatenate two arrays — float64**
+
+| Library | 2×1K (ops/s) | 2×100K (ops/s) |
+|---|---:|---:|
+| **ndarx** `concatenate` | 4,094 | 43 |
+| Float64Array manual (set+set) | 150,038 | 2,305 |
+| NumPy `np.concatenate` | 573,197 | 1,665 |
+
+> Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.
 
 ## Linear Algebra
 
@@ -536,24 +583,26 @@ JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0
 
 | Library | 64×64 (ops/s) | 256×256 (ops/s) | 512×512 (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 25,168 | 801 | 182 |
-| ndarray-gemm | 2,103 | 33 | 4 |
-| numjs `nj.dot` | 2,014 | 31 | 4 |
-| Float64Array triple loop | 2,222 | 22 | 3 |
-| NumPy `np.matmul` | 47,415 | 1,520 | 271 |
+| **ndarx** (alloc output) | 14,234 | 616 | 139 |
+| ndarray-gemm (prealloc) | 1,829 | 28 | 3 |
+| numjs (alloc output) | 1,918 | 32 | 4 |
+| Float64Array triple loop (prealloc) | 2,261 | 20 | 3 |
+| NumPy `np.matmul` | 57,389 | 1,691 | 332 |
 
-> At 512×512: ndarx is 45× faster than ndarray-gemm, 1.49× slower than NumPy+OpenBLAS.
+> At 512×512: ndarx is 46× faster than ndarray-gemm, 2.39× slower than NumPy+OpenBLAS. ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL.
 
 **Dot product and matmul — ndarx only**
 
 | Operation | Size | ops/s |
 |---|---:|---:|
-| `dot` (1-D inner) | 100 | 280,870 |
-| `dot` (1-D inner) | 1K | 69,125 |
-| `dot` (1-D inner) | 10K | 8,225 |
-| `matmul` | 100×100 | 9,502 |
-| `matmul` | 500×500 | 177 |
-| `matmul` | 1000×1000 | 37 |
+| `dot` (1-D inner) | 100 | 145,225 |
+| `dot` (1-D inner) | 1K | 36,181 |
+| `dot` (1-D inner) | 10K | 3,956 |
+| `dot` (matrix-vector) | 100×100 · 100 | 6,529 |
+| `dot` (matrix-vector) | 500×500 · 500 | 247 |
+| `matmul` | 100×100 | 4,115 |
+| `matmul` | 500×500 | 95 |
+| `matmul` | 1000×1000 | 30 |
 
 ## Random
 

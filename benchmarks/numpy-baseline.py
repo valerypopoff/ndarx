@@ -6,6 +6,9 @@ Operations:
   - elementwise add  (float64, array + array)  at 1K / 100K / 1M
   - sum reduction    (float64, all elements)   at 100K / 1M / 10M
   - matrix multiply  (float64, square NxN)     at 64 / 256 / 512
+  - sort             (float64)                 at 1K / 100K / 1M
+  - concatenate      (float64)                 at 2×1K / 2×100K
+  - cumsum           (float64)                 at 1K / 100K / 1M
 
 Run:
     python benchmarks/numpy-baseline.py
@@ -43,8 +46,22 @@ def bench(label: str, fn, reps: int = REPS_BASE) -> float:
     return hz
 
 
+def detect_blas():
+    """Detect BLAS library, handling NumPy 1.x and 2.x."""
+    try:
+        cfg = np.show_config(mode='dicts')
+        blas = cfg.get('Build Dependencies', {}).get('blas', {})
+        return blas.get('name', 'N/A')
+    except TypeError:
+        # NumPy < 2.0: show_config doesn't accept mode=
+        if hasattr(np.__config__, 'blas_opt_info'):
+            libs = np.__config__.blas_opt_info.get('libraries', ['unknown'])
+            return libs[0] if libs else 'unknown'
+        return 'N/A'
+
+
 print(f"NumPy {np.__version__} — performance baseline")
-print(f"Platform: {np.__config__.blas_opt_info.get('libraries', ['unknown BLAS'])[0] if hasattr(np.__config__, 'blas_opt_info') else 'N/A'}")
+print(f"BLAS: {detect_blas()}")
 print()
 
 # ── elementwise add ───────────────────────────────────────────────────────────
@@ -56,7 +73,7 @@ add_results = {}
 for n, label in zip(add_sizes, add_labels):
     a = np.arange(n, dtype=np.float64)
     b = np.arange(n, dtype=np.float64)
-    hz = bench(label, lambda: np.add(a, b), reps=reps_for(n))
+    hz = bench(label, lambda a=a, b=b: np.add(a, b), reps=reps_for(n))
     add_results[label] = hz
 
 print()
@@ -66,7 +83,7 @@ for n, label in zip(add_sizes, add_labels):
     a = np.arange(n, dtype=np.float64)
     b = np.arange(n, dtype=np.float64)
     out = np.empty(n, dtype=np.float64)
-    hz = bench(label, lambda: np.add(a, b, out=out), reps=reps_for(n))
+    hz = bench(label, lambda a=a, b=b, out=out: np.add(a, b, out=out), reps=reps_for(n))
     add_prealloc_results[label] = hz
 
 print()
@@ -79,7 +96,7 @@ sum_results = {}
 
 for n, label in zip(sum_sizes, sum_labels):
     a = np.arange(n, dtype=np.float64)
-    hz = bench(label, lambda: np.sum(a), reps=reps_for(n))
+    hz = bench(label, lambda a=a: np.sum(a), reps=reps_for(n))
     sum_results[label] = hz
 
 print()
@@ -93,14 +110,54 @@ mat_results = {}
 for n, label in zip(mat_sizes, mat_labels):
     A = np.arange(n * n, dtype=np.float64).reshape(n, n)
     B = np.arange(n * n, dtype=np.float64).reshape(n, n)
-    hz = bench(label, lambda: np.matmul(A, B), reps=reps_for(n * n))
+    hz = bench(label, lambda A=A, B=B: np.matmul(A, B), reps=reps_for(n * n))
     mat_results[label] = hz
+
+print()
+
+# ── sort ──────────────────────────────────────────────────────────────────────
+print("sort — NumPy (np.sort(a)) — returns sorted copy")
+sort_sizes = [1_000, 100_000, 1_000_000]
+sort_labels = ["1K", "100K", "1M"]
+sort_results = {}
+
+for n, label in zip(sort_sizes, sort_labels):
+    a = np.random.default_rng(42).random(n)
+    hz = bench(label, lambda a=a: np.sort(a), reps=reps_for(n))
+    sort_results[label] = hz
+
+print()
+
+# ── concatenate ───────────────────────────────────────────────────────────────
+print("concatenate — NumPy (np.concatenate([a, b]))")
+concat_sizes = [1_000, 100_000]
+concat_labels = ["2x1K", "2x100K"]
+concat_results = {}
+
+for n, label in zip(concat_sizes, concat_labels):
+    a = np.arange(n, dtype=np.float64)
+    b = np.arange(n, dtype=np.float64)
+    hz = bench(label, lambda a=a, b=b: np.concatenate([a, b]), reps=reps_for(n))
+    concat_results[label] = hz
+
+print()
+
+# ── cumulative sum ────────────────────────────────────────────────────────────
+print("cumsum — NumPy (np.cumsum(a))")
+cum_sizes = [1_000, 100_000, 1_000_000]
+cum_labels = ["1K", "100K", "1M"]
+cum_results = {}
+
+for n, label in zip(cum_sizes, cum_labels):
+    a = np.arange(n, dtype=np.float64)
+    hz = bench(label, lambda a=a: np.cumsum(a), reps=reps_for(n))
+    cum_results[label] = hz
 
 print()
 
 # ── summary table ─────────────────────────────────────────────────────────────
 print("=" * 60)
-print("SUMMARY (copy these numbers into documentation.md)")
+print("SUMMARY (copy these numbers into generate-compat-matrix.mjs)")
 print("=" * 60)
 print()
 print("add (hz):")
@@ -115,3 +172,15 @@ print()
 print("matmul (hz):")
 for label in mat_labels:
     print(f"  NumPy {label}: {mat_results[label]:>12.1f}")
+print()
+print("sort (hz):")
+for label in sort_labels:
+    print(f"  NumPy {label}: {sort_results[label]:>12.1f}")
+print()
+print("concatenate (hz):")
+for label in concat_labels:
+    print(f"  NumPy {label}: {concat_results[label]:>12.1f}")
+print()
+print("cumsum (hz):")
+for label in cum_labels:
+    print(f"  NumPy {label}: {cum_results[label]:>12.1f}")

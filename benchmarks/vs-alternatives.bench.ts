@@ -22,7 +22,7 @@ const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
 const nj = require('numjs');
 
-import { add, matmul, arange, zeros } from '../js/index.js';
+import { add, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -142,6 +142,7 @@ describe('sum — Float64Array loop', () => {
       let s = 0;
       const a = rawS[i];
       for (let j = 0; j < n; j++) s += a[j];
+      return s; // prevent dead-code elimination
     });
   }
 });
@@ -151,8 +152,9 @@ describe('sum — Float64Array loop', () => {
 const matSizes = [64, 256, 512] as const;
 const matLabels = ['64×64', '256×256', '512×512'] as const;
 
-// ndarx
-const ndarxM = matSizes.map((n) => zeros([n, n]));
+// ndarx (use non-zero data matching other libraries)
+const ndarxMA = matSizes.map((n) => arange(n * n).reshape([n, n]));
+const ndarxMB = matSizes.map((n) => arange(n * n).reshape([n, n]));
 
 // ndarray-gemm
 const ndMA = matSizes.map((n) => ndarray(makeF64(n * n), [n, n]));
@@ -168,15 +170,15 @@ const rawMOut = matSizes.map((n) => new Float64Array(n * n));
 const njMA = matSizes.map((n) => nj.arange(n * n).reshape(n, n));
 const njMB = matSizes.map((n) => nj.arange(n * n).reshape(n, n));
 
-describe('matmul — ndarx', () => {
+describe('matmul — ndarx (alloc output)', () => {
   for (let i = 0; i < matSizes.length; i++) {
     bench(matLabels[i], () => {
-      matmul(ndarxM[i], ndarxM[i]);
+      matmul(ndarxMA[i], ndarxMB[i]);
     });
   }
 });
 
-describe('matmul — ndarray-gemm', () => {
+describe('matmul — ndarray-gemm (pre-alloc output)', () => {
   for (let i = 0; i < matSizes.length; i++) {
     bench(matLabels[i], () => {
       gemm(ndMOut[i], ndMA[i], ndMB[i]);
@@ -184,7 +186,7 @@ describe('matmul — ndarray-gemm', () => {
   }
 });
 
-describe('matmul — numjs (dot)', () => {
+describe('matmul — numjs (alloc output)', () => {
   for (let i = 0; i < matSizes.length; i++) {
     bench(matLabels[i], () => {
       nj.dot(njMA[i], njMB[i]);
@@ -192,7 +194,7 @@ describe('matmul — numjs (dot)', () => {
   }
 });
 
-describe('matmul — Float64Array naive triple loop', () => {
+describe('matmul — Float64Array naive triple loop (pre-alloc output)', () => {
   for (let i = 0; i < matSizes.length; i++) {
     const n = matSizes[i];
     bench(matLabels[i], () => {
@@ -206,6 +208,106 @@ describe('matmul — Float64Array naive triple loop', () => {
           C[r * n + c] = s;
         }
       }
+    });
+  }
+});
+
+// ── sort ──────────────────────────────────────────────────────────────────────
+
+const sortSizes = [1_000, 100_000, 1_000_000] as const;
+const sortLabels = ['1K', '100K', '1M'] as const;
+
+// ndarx — must re-create unsorted array each iteration (sort is not in-place)
+const ndarxSortSrc = sortSizes.map((n) => arange(n));
+
+// numjs
+const njSortSrc = sortSizes.map((n) => nj.arange(n));
+
+// Float64Array — Array.prototype.sort on a TypedArray
+const rawSort = sortSizes.map((n) => {
+  const a = new Float64Array(n);
+  for (let i = 0; i < n; i++) a[i] = n - i; // reverse order = worst case
+  return a;
+});
+
+describe('sort — ndarx', () => {
+  for (let i = 0; i < sortSizes.length; i++) {
+    bench(sortLabels[i], () => {
+      sort(ndarxSortSrc[i]);
+    });
+  }
+});
+
+describe('sort — Float64Array.sort', () => {
+  for (let i = 0; i < sortSizes.length; i++) {
+    bench(sortLabels[i], () => {
+      Float64Array.from(rawSort[i]).sort();
+    });
+  }
+});
+
+// ── concatenate ───────────────────────────────────────────────────────────────
+
+const concatSizes = [1_000, 100_000] as const;
+const concatLabels = ['2×1K', '2×100K'] as const;
+
+// ndarx
+const ndarxConA = concatSizes.map((n) => arange(n));
+const ndarxConB = concatSizes.map((n) => arange(n));
+
+// Float64Array manual concat
+const rawConA = concatSizes.map((n) => makeF64(n));
+const rawConB = concatSizes.map((n) => makeF64(n));
+
+describe('concat — ndarx', () => {
+  for (let i = 0; i < concatSizes.length; i++) {
+    bench(concatLabels[i], () => {
+      concatenate([ndarxConA[i], ndarxConB[i]]);
+    });
+  }
+});
+
+describe('concat — Float64Array manual', () => {
+  for (let i = 0; i < concatSizes.length; i++) {
+    const n = concatSizes[i];
+    bench(concatLabels[i], () => {
+      const out = new Float64Array(n * 2);
+      out.set(rawConA[i], 0);
+      out.set(rawConB[i], n);
+      return out;
+    });
+  }
+});
+
+// ── cumulative sum ────────────────────────────────────────────────────────────
+
+const cumSizes = [1_000, 100_000, 1_000_000] as const;
+const cumLabels = ['1K', '100K', '1M'] as const;
+
+// ndarx
+const ndarxCum = cumSizes.map((n) => arange(n));
+
+// Float64Array running sum
+const rawCum = cumSizes.map((n) => makeF64(n));
+const rawCumOut = cumSizes.map((n) => new Float64Array(n));
+
+describe('cumsum — ndarx', () => {
+  for (let i = 0; i < cumSizes.length; i++) {
+    bench(cumLabels[i], () => {
+      cumsum(ndarxCum[i]);
+    });
+  }
+});
+
+describe('cumsum — Float64Array loop (pre-alloc)', () => {
+  for (let i = 0; i < cumSizes.length; i++) {
+    const n = cumSizes[i];
+    bench(cumLabels[i], () => {
+      const a = rawCum[i];
+      const out = rawCumOut[i];
+      out[0] = a[0];
+      for (let j = 1; j < n; j++) out[j] = out[j - 1] + a[j];
+      return out;
     });
   }
 });
