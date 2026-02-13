@@ -289,9 +289,9 @@ Validation updates:
   - `npm run test:ci -- tests/spec/p1-milestone-4-2.test.ts tests/spec/p2-completeness.test.ts` (`82` passed)
   - `npm run test:ci -- tests/spec/view-semantics.test.ts tests/spec/api.test.ts` (`213` passed)
 
-## 5.4 Native vs Wasm strategy
+## 5.4 Native vs Wasm strategy (DONE)
 
-Status: **Completed** on `2026-02-13`.
+Status: **Completed** on `2026-02-13` and **re-verified** on `2026-02-13`.
 
 - Native tier remains performance target: [x]
   - Loader remains native-first with explicit fallback to Wasm when native loading fails.
@@ -307,6 +307,10 @@ Status: **Completed** on `2026-02-13`.
 - Slowdown tracking per release completed: [x]
   - Release workflow now builds all three Wasm flavors.
   - Added release CI job to generate and upload native-vs-wasm slowdown reports (`benchmarks/reports/wasm-slowdown.md` + `.json`).
+- Current implementation audit in this pass: [x]
+  - Verified loader strategy wiring in `js/loader-strategy.ts` and `js/loader.ts`.
+  - Verified flavor-specific wasm build output naming in `scripts/build-wasm.mjs`.
+  - Verified release workflow coverage for scalar/simd/relaxed-simd wasm builds and slowdown reporting.
 
 Validation updates:
 - Added dedicated loader-strategy tests in `tests/spec/loader-strategy.test.ts` (4 tests):

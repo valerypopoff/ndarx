@@ -11,7 +11,7 @@ These are the things ndarx already does better than every competitor, and must b
 3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
 4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
 5. **Both native and WASM tiers** — seamless fallback without API changes
-6. **Comprehensive test infrastructure** — 3149 tests (629 Rust + 2520 JS as of February 13, 2026), including NumPy gold comparison fixtures
+6. **Comprehensive test infrastructure** — 3179 tests (629 Rust + 2550 JS as of February 13, 2026), including NumPy gold comparison fixtures
 7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
 8. **0-d scalar arrays** — edge cases handled correctly everywhere
 
@@ -1721,7 +1721,7 @@ ndarx/
 | JS spec          | 1226  |
 | Gold comparison  | 74    |
 | Cross-validation | 692   |
-| **Total**        | **3149** (629 Rust + 2520 JS) |
+| **Total**        | **3179** (629 Rust + 2550 JS) |
 
 ### Coverage
 
