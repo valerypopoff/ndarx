@@ -1,9 +1,9 @@
 {
-  "generated": "2026-02-13T16:17:40.632Z",
-  "totalTracked": 398,
-  "implemented": 387,
+  "generated": "2026-02-13T16:34:45.479Z",
+  "totalTracked": 432,
+  "implemented": 388,
   "partial": 0,
-  "unsupported": 11,
+  "unsupported": 44,
   "totalTests": 1491,
   "entries": [
     {
@@ -271,6 +271,22 @@
       "notes": ""
     },
     {
+      "numpy": "np.asarray_chkfinite",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Finite-checking constructor is not currently exposed as a dedicated helper."
+    },
+    {
+      "numpy": "np.asmatrix",
+      "ndarx": "—",
+      "category": "Creation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Matrix class semantics are intentionally not provided (intentional deviation)."
+    },
+    {
       "numpy": "np.ascontiguousarray",
       "ndarx": "ascontiguousarray(a, dtype?)",
       "category": "Creation",
@@ -517,6 +533,54 @@
       "status": "implemented",
       "similarity": "",
       "notes": "Broadcasted in-place copy with optional casting rule and where-mask."
+    },
+    {
+      "numpy": "np.delete",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Deletion helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.insert",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Insertion helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.append",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Use concatenate/stack helpers; append convenience API is not currently exposed."
+    },
+    {
+      "numpy": "np.resize",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Resize-with-repeat semantics are not currently exposed as a dedicated helper."
+    },
+    {
+      "numpy": "np.trim_zeros",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Trim helper is not currently exposed."
+    },
+    {
+      "numpy": "np.pad",
+      "ndarx": "—",
+      "category": "Array Manipulation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Padding helper is not currently exposed."
     },
     {
       "numpy": "np.dtype (14 core types)",
@@ -1023,6 +1087,14 @@
       "notes": ""
     },
     {
+      "numpy": "np.mask_indices",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Mask-index generation helper is not currently exposed."
+    },
+    {
       "numpy": "np.tril_indices",
       "ndarx": "tril_indices(n, k?, m?)",
       "category": "Indexing",
@@ -1053,6 +1125,86 @@
       "status": "implemented",
       "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.place",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "place(...) convenience helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.put",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Flattened-index put helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.putmask",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "putmask(...) helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.fill_diagonal",
+      "ndarx": "—",
+      "category": "Indexing",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "fill_diagonal(...) helper is not currently exposed as a dedicated free function."
+    },
+    {
+      "numpy": "np.nditer",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Low-level multi-array iterator protocol is not currently exposed."
+    },
+    {
+      "numpy": "np.ndenumerate",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Iterator helper is not currently exposed."
+    },
+    {
+      "numpy": "np.ndindex",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Iterator helper is not currently exposed."
+    },
+    {
+      "numpy": "np.nested_iters",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Nested iterator helper is not currently exposed."
+    },
+    {
+      "numpy": "np.flatiter",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "NumPy flat iterator object is not currently exposed as a public API type."
+    },
+    {
+      "numpy": "np.iterable",
+      "ndarx": "—",
+      "category": "Iteration",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "iterable(...) helper is not currently exposed."
     },
     {
       "numpy": "np.add",
@@ -1181,6 +1333,30 @@
       "status": "implemented",
       "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.exp2",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Base-2 exponent helper is not currently exposed."
+    },
+    {
+      "numpy": "np.logaddexp",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Stable log-sum-exp helper is not currently exposed."
+    },
+    {
+      "numpy": "np.logaddexp2",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Base-2 log-sum-exp helper is not currently exposed."
     },
     {
       "numpy": "np.equal",
@@ -1381,6 +1557,62 @@
       "status": "implemented",
       "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.copysign",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "copysign(...) helper is not currently exposed."
+    },
+    {
+      "numpy": "np.frexp",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Mantissa/exponent decomposition helper is not currently exposed."
+    },
+    {
+      "numpy": "np.ldexp",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "ldexp(...) helper is not currently exposed."
+    },
+    {
+      "numpy": "np.nextafter",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "nextafter(...) helper is not currently exposed."
+    },
+    {
+      "numpy": "np.spacing",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "spacing(...) helper is not currently exposed."
+    },
+    {
+      "numpy": "np.gcd",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "gcd(...) helper is not currently exposed."
+    },
+    {
+      "numpy": "np.lcm",
+      "ndarx": "—",
+      "category": "Ufuncs",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "lcm(...) helper is not currently exposed."
     },
     {
       "numpy": "np.fmod",
@@ -1887,6 +2119,14 @@
       "notes": ""
     },
     {
+      "numpy": "np.concat",
+      "ndarx": "concatenate(arrays, { axis? })",
+      "category": "Concatenation",
+      "status": "implemented",
+      "similarity": "",
+      "notes": "Equivalent behavior via concatenate helper."
+    },
+    {
       "numpy": "np.stack",
       "ndarx": "stack(arrays, { axis? })",
       "category": "Concatenation",
@@ -1965,6 +2205,22 @@
       "status": "implemented",
       "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.dsplit",
+      "ndarx": "—",
+      "category": "Concatenation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Depth-wise split helper is not currently exposed."
+    },
+    {
+      "numpy": "np.unstack",
+      "ndarx": "—",
+      "category": "Concatenation",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "unstack(...) helper is not currently exposed."
     },
     {
       "numpy": "np.block",
@@ -3085,6 +3341,22 @@
       "status": "implemented",
       "similarity": "",
       "notes": ""
+    },
+    {
+      "numpy": "np.i0",
+      "ndarx": "—",
+      "category": "Miscellaneous",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "Modified Bessel i0 helper is not currently exposed."
+    },
+    {
+      "numpy": "np.sinc",
+      "ndarx": "—",
+      "category": "Miscellaneous",
+      "status": "unsupported",
+      "similarity": "",
+      "notes": "sinc(...) helper is not currently exposed."
     },
     {
       "numpy": "np.unwrap",

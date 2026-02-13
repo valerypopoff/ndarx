@@ -69,6 +69,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.identity', ndarx: 'eye(n)', category: 'Creation', status: 'implemented', notes: 'Equivalent semantics via eye(n).', similarity: 'High: same behavior, different API name.' },
   { numpy: 'np.asarray', ndarx: 'asarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asanyarray', ndarx: 'asanyarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
+  { numpy: 'np.asarray_chkfinite', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Finite-checking constructor is not currently exposed as a dedicated helper.' },
+  { numpy: 'np.asmatrix', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Matrix class semantics are intentionally not provided (intentional deviation).' },
   { numpy: 'np.ascontiguousarray', ndarx: 'ascontiguousarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asfortranarray', ndarx: 'asfortranarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.require', ndarx: 'require(a, { dtype?, requirements? })', category: 'Creation', status: 'implemented', notes: '' },
@@ -102,6 +104,12 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.permute_dims', ndarx: 'permute_dims(a, axes?)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.matrix_transpose', ndarx: 'matrix_transpose(a)', category: 'Array Manipulation', status: 'implemented', notes: '' },
   { numpy: 'np.copyto', ndarx: 'copyto(dst, src, { casting?, where? })', category: 'Array Manipulation', status: 'implemented', notes: 'Broadcasted in-place copy with optional casting rule and where-mask.' },
+  { numpy: 'np.delete', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Deletion helper is not currently exposed as a dedicated free function.' },
+  { numpy: 'np.insert', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Insertion helper is not currently exposed as a dedicated free function.' },
+  { numpy: 'np.append', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Use concatenate/stack helpers; append convenience API is not currently exposed.' },
+  { numpy: 'np.resize', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Resize-with-repeat semantics are not currently exposed as a dedicated helper.' },
+  { numpy: 'np.trim_zeros', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Trim helper is not currently exposed.' },
+  { numpy: 'np.pad', ndarx: '—', category: 'Array Manipulation', status: 'unsupported', notes: 'Padding helper is not currently exposed.' },
 
   // -- Data Types --
   { numpy: 'np.dtype (14 core types)', ndarx: 'dtypes.*', category: 'Data Types', status: 'implemented', notes: 'bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128.' },
@@ -173,10 +181,23 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.unravel_index', ndarx: 'unravel_index(indices, dims, order?)', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'np.diag_indices', ndarx: 'diag_indices(n, ndim?)', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'np.diag_indices_from', ndarx: 'diag_indices_from(arr)', category: 'Indexing', status: 'implemented', notes: '' },
+  { numpy: 'np.mask_indices', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: 'Mask-index generation helper is not currently exposed.' },
   { numpy: 'np.tril_indices', ndarx: 'tril_indices(n, k?, m?)', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'np.tril_indices_from', ndarx: 'tril_indices_from(arr, k?)', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'np.triu_indices', ndarx: 'triu_indices(n, k?, m?)', category: 'Indexing', status: 'implemented', notes: '' },
   { numpy: 'np.triu_indices_from', ndarx: 'triu_indices_from(arr, k?)', category: 'Indexing', status: 'implemented', notes: '' },
+  { numpy: 'np.place', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: 'place(...) convenience helper is not currently exposed as a dedicated free function.' },
+  { numpy: 'np.put', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: 'Flattened-index put helper is not currently exposed as a dedicated free function.' },
+  { numpy: 'np.putmask', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: 'putmask(...) helper is not currently exposed as a dedicated free function.' },
+  { numpy: 'np.fill_diagonal', ndarx: '—', category: 'Indexing', status: 'unsupported', notes: 'fill_diagonal(...) helper is not currently exposed as a dedicated free function.' },
+
+  // -- Iteration --
+  { numpy: 'np.nditer', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Low-level multi-array iterator protocol is not currently exposed.' },
+  { numpy: 'np.ndenumerate', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
+  { numpy: 'np.ndindex', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
+  { numpy: 'np.nested_iters', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Nested iterator helper is not currently exposed.' },
+  { numpy: 'np.flatiter', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'NumPy flat iterator object is not currently exposed as a public API type.' },
+  { numpy: 'np.iterable', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'iterable(...) helper is not currently exposed.' },
 
   // -- Ufuncs (Elementwise) --
   { numpy: 'np.add', ndarx: 'add(a, b)', category: 'Ufuncs', status: 'implemented', notes: 'Broadcasting + out= support.' },
@@ -195,6 +216,9 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.log10', ndarx: 'log10', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.log1p', ndarx: 'log1p', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.expm1', ndarx: 'expm1', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.exp2', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Base-2 exponent helper is not currently exposed.' },
+  { numpy: 'np.logaddexp', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Stable log-sum-exp helper is not currently exposed.' },
+  { numpy: 'np.logaddexp2', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Base-2 log-sum-exp helper is not currently exposed.' },
   { numpy: 'np.equal', ndarx: 'equal', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
   { numpy: 'np.not_equal', ndarx: 'notEqual', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
   { numpy: 'np.less', ndarx: 'less', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
@@ -220,6 +244,13 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.isinf', ndarx: 'isinf', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.sign', ndarx: 'sign', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.signbit', ndarx: 'signbit', category: 'Ufuncs', status: 'implemented', notes: '' },
+  { numpy: 'np.copysign', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'copysign(...) helper is not currently exposed.' },
+  { numpy: 'np.frexp', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'Mantissa/exponent decomposition helper is not currently exposed.' },
+  { numpy: 'np.ldexp', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'ldexp(...) helper is not currently exposed.' },
+  { numpy: 'np.nextafter', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'nextafter(...) helper is not currently exposed.' },
+  { numpy: 'np.spacing', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'spacing(...) helper is not currently exposed.' },
+  { numpy: 'np.gcd', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'gcd(...) helper is not currently exposed.' },
+  { numpy: 'np.lcm', ndarx: '—', category: 'Ufuncs', status: 'unsupported', notes: 'lcm(...) helper is not currently exposed.' },
   { numpy: 'np.fmod', ndarx: 'fmod', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.mod', ndarx: 'mod', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'np.remainder', ndarx: 'remainder', category: 'Ufuncs', status: 'implemented', notes: '' },
@@ -289,6 +320,7 @@ const COMPAT_ENTRIES = [
 
   // -- Concatenation & Stacking --
   { numpy: 'np.concatenate', ndarx: 'concatenate(arrays, { axis? })', category: 'Concatenation', status: 'implemented', notes: '' },
+  { numpy: 'np.concat', ndarx: 'concatenate(arrays, { axis? })', category: 'Concatenation', status: 'implemented', notes: 'Equivalent behavior via concatenate helper.' },
   { numpy: 'np.stack', ndarx: 'stack(arrays, { axis? })', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.vstack', ndarx: 'vstack(arrays)', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.hstack', ndarx: 'hstack(arrays)', category: 'Concatenation', status: 'implemented', notes: '' },
@@ -299,6 +331,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.array_split', ndarx: 'splitEqual(a, n)', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.vsplit', ndarx: 'vsplit(a, n)', category: 'Concatenation', status: 'implemented', notes: '' },
   { numpy: 'np.hsplit', ndarx: 'hsplit(a, n)', category: 'Concatenation', status: 'implemented', notes: '' },
+  { numpy: 'np.dsplit', ndarx: '—', category: 'Concatenation', status: 'unsupported', notes: 'Depth-wise split helper is not currently exposed.' },
+  { numpy: 'np.unstack', ndarx: '—', category: 'Concatenation', status: 'unsupported', notes: 'unstack(...) helper is not currently exposed.' },
   { numpy: 'np.block', ndarx: 'block(arrays)', category: 'Concatenation', status: 'implemented', notes: 'Recursive nested list assembly.' },
 
   // -- Linear Algebra --
@@ -453,6 +487,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.convolve', ndarx: 'convolve', category: 'Miscellaneous', status: 'implemented', notes: '1-D with full/same/valid modes.' },
   { numpy: 'np.correlate', ndarx: 'correlate', category: 'Miscellaneous', status: 'implemented', notes: '1-D with full/same/valid modes.' },
   { numpy: 'np.interp', ndarx: 'interp', category: 'Miscellaneous', status: 'implemented', notes: '' },
+  { numpy: 'np.i0', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Modified Bessel i0 helper is not currently exposed.' },
+  { numpy: 'np.sinc', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'sinc(...) helper is not currently exposed.' },
   { numpy: 'np.unwrap', ndarx: 'unwrap', category: 'Miscellaneous', status: 'implemented', notes: '' },
   { numpy: 'np.angle', ndarx: 'angle', category: 'Miscellaneous', status: 'implemented', notes: '' },
   { numpy: 'np.nan_to_num', ndarx: 'nanToNum', category: 'Miscellaneous', status: 'implemented', notes: '' },
@@ -529,6 +565,47 @@ function inferSimilarity(entry) {
     return 'High: naming and primary parameters closely mirror NumPy.';
   }
   return 'High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments.';
+}
+
+function validateCompatEntries(entries) {
+  const allowedStatuses = new Set(['implemented', 'partial', 'unsupported']);
+  const errors = [];
+  const seenNumpy = new Map();
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const at = `entry[${i}]`;
+
+    if (!e || typeof e !== 'object') {
+      errors.push(`${at}: must be an object.`);
+      continue;
+    }
+    if (typeof e.numpy !== 'string' || e.numpy.trim().length === 0) {
+      errors.push(`${at}: missing/invalid "numpy" string.`);
+    }
+    if (typeof e.ndarx !== 'string' || e.ndarx.trim().length === 0) {
+      errors.push(`${at}: missing/invalid "ndarx" string.`);
+    }
+    if (typeof e.category !== 'string' || e.category.trim().length === 0) {
+      errors.push(`${at}: missing/invalid "category" string.`);
+    }
+    if (!allowedStatuses.has(e.status)) {
+      errors.push(`${at}: invalid status "${e.status}" (expected implemented|partial|unsupported).`);
+    }
+
+    if (typeof e.numpy === 'string' && e.numpy.trim().length > 0) {
+      const key = e.numpy.trim();
+      if (seenNumpy.has(key)) {
+        errors.push(`${at}: duplicate numpy key "${key}" (already at entry[${seenNumpy.get(key)}]).`);
+      } else {
+        seenNumpy.set(key, i);
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`COMPAT_ENTRIES validation failed:\n- ${errors.join('\n- ')}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -652,6 +729,7 @@ if (!existsSync(DOCS_DIR)) mkdirSync(DOCS_DIR);
 
 const testInfo = scanTestFiles();
 const manualNotes = loadManualNotesBlock();
+validateCompatEntries(COMPAT_ENTRIES);
 const md = generateMarkdown(COMPAT_ENTRIES, testInfo, manualNotes);
 const json = generateJSON(COMPAT_ENTRIES, testInfo);
 
