@@ -3668,10 +3668,14 @@ export const polynomial = {
     });
   },
   polyfit(x: NdArrayLike, y: NdArrayLike, deg: number): number[] {
+    if (!Number.isInteger(deg) || deg < 0) {
+      throw new Error(`polyfit: deg must be a non-negative integer, got ${deg}`);
+    }
     const xData = flatData(x);
     const yData = flatData(y);
     const n = xData.length;
     if (n !== yData.length) throw new Error('polyfit: x and y must have the same length');
+    if (n === 0) throw new Error('polyfit: expected non-empty x and y');
     // Build Vandermonde matrix and solve via normal equations
     const cols = deg + 1;
     const A = new Array<number>(n * cols);
@@ -3720,6 +3724,9 @@ export const polynomial = {
     return result;
   },
   polyder(p: number[], m = 1): number[] {
+    if (!Number.isInteger(m) || m < 0) {
+      throw new Error(`polyder: m must be a non-negative integer, got ${m}`);
+    }
     let c = p.slice();
     for (let iter = 0; iter < m; iter++) {
       if (c.length <= 1) return [0];
@@ -3731,6 +3738,12 @@ export const polynomial = {
     return c;
   },
   polyint(p: number[], m = 1, k = 0): number[] {
+    if (!Number.isInteger(m) || m < 0) {
+      throw new Error(`polyint: m must be a non-negative integer, got ${m}`);
+    }
+    if (!Number.isFinite(k)) {
+      throw new Error(`polyint: k must be finite, got ${k}`);
+    }
     let c = p.slice();
     for (let iter = 0; iter < m; iter++) {
       const deg = c.length;
@@ -3742,21 +3755,29 @@ export const polynomial = {
     return c;
   },
   roots(p: number[]): number[] {
+    if (p.length === 0) return [];
+    if (p.some((v) => !Number.isFinite(v))) {
+      throw new Error('roots: coefficients must be finite numbers');
+    }
+    let first = 0;
+    while (first < p.length && p[first] === 0) first++;
+    if (first >= p.length) return [];
+    const coeffs = p.slice(first);
     // Find roots of polynomial using companion matrix eigenvalues (simple version)
-    const n = p.length - 1;
+    const n = coeffs.length - 1;
     if (n <= 0) return [];
-    if (n === 1) return [-p[1] / p[0]];
+    if (n === 1) return [-coeffs[1] / coeffs[0]];
     if (n === 2) {
-      const disc = p[1] * p[1] - 4 * p[0] * p[2];
+      const disc = coeffs[1] * coeffs[1] - 4 * coeffs[0] * coeffs[2];
       if (disc >= 0) {
         const sq = Math.sqrt(disc);
-        return [(-p[1] + sq) / (2 * p[0]), (-p[1] - sq) / (2 * p[0])];
+        return [(-coeffs[1] + sq) / (2 * coeffs[0]), (-coeffs[1] - sq) / (2 * coeffs[0])];
       }
       return []; // complex roots not returned
     }
     // Companion matrix approach
     const mat = new Array<number>(n * n).fill(0);
-    for (let i = 0; i < n; i++) mat[i] = -p[i + 1] / p[0];
+    for (let i = 0; i < n; i++) mat[i] = -coeffs[i + 1] / coeffs[0];
     for (let i = 1; i < n; i++) mat[i * n + i - 1] = 1;
     const result = estimateEigenvaluesFallback(mat, n);
     // Return only real eigenvalues
@@ -3768,8 +3789,16 @@ export const polynomial = {
   },
 };
 
+function validateWindowLength(name: string, M: number): number {
+  if (!Number.isFinite(M) || !Number.isInteger(M)) {
+    throw new Error(`${name}: M must be a finite integer, got ${M}`);
+  }
+  return M;
+}
+
 // -- Window functions --
 export function bartlett(M: number): NdArrayLike {
+  M = validateWindowLength('bartlett', M);
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
   const data = new Array<number>(M);
@@ -3778,6 +3807,7 @@ export function bartlett(M: number): NdArrayLike {
 }
 
 export function hanning(M: number): NdArrayLike {
+  M = validateWindowLength('hanning', M);
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
   const data = new Array<number>(M);
@@ -3786,6 +3816,7 @@ export function hanning(M: number): NdArrayLike {
 }
 
 export function hamming(M: number): NdArrayLike {
+  M = validateWindowLength('hamming', M);
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
   const data = new Array<number>(M);
@@ -3794,6 +3825,7 @@ export function hamming(M: number): NdArrayLike {
 }
 
 export function blackman(M: number): NdArrayLike {
+  M = validateWindowLength('blackman', M);
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
   const data = new Array<number>(M);
@@ -3804,6 +3836,10 @@ export function blackman(M: number): NdArrayLike {
 }
 
 export function kaiser(M: number, beta: number): NdArrayLike {
+  M = validateWindowLength('kaiser', M);
+  if (!Number.isFinite(beta)) {
+    throw new Error(`kaiser: beta must be finite, got ${beta}`);
+  }
   if (M <= 0) return makeArray([], [0], 'float64');
   if (M === 1) return makeArray([1], [1], 'float64');
   // Approximate I0 (modified Bessel function of first kind)
@@ -3826,44 +3862,79 @@ export function kaiser(M: number, beta: number): NdArrayLike {
 }
 
 // -- np.emath.* (automatic domain math) --
+type ComplexScalar = { re: number; im: number };
+
+function isIntegerLikeNumber(x: number): boolean {
+  return Number.isFinite(x) && Math.trunc(x) === x;
+}
+
 export const emath = {
-  sqrt(x: number): number | { re: number; im: number } {
+  sqrt(x: number): number | ComplexScalar {
     if (x >= 0) return Math.sqrt(x);
     return { re: 0, im: Math.sqrt(-x) };
   },
-  log(x: number): number | { re: number; im: number } {
+  log(x: number): number | ComplexScalar {
     if (x > 0) return Math.log(x);
     if (x === 0) return -Infinity;
     return { re: Math.log(Math.abs(x)), im: Math.PI };
   },
-  power(x: number, p: number): number { return Math.pow(x, p); },
-  arccos(x: number): number { return Math.acos(x); },
-  arcsin(x: number): number { return Math.asin(x); },
+  power(x: number, p: number): number | ComplexScalar {
+    if (x >= 0 || isIntegerLikeNumber(p)) return Math.pow(x, p);
+    const mag = Math.pow(-x, p);
+    const theta = Math.PI * p;
+    return { re: mag * Math.cos(theta), im: mag * Math.sin(theta) };
+  },
+  arccos(x: number): number | ComplexScalar {
+    if (x >= -1 && x <= 1) return Math.acos(x);
+    if (x > 1) return { re: 0, im: -Math.acosh(x) };
+    return { re: Math.PI, im: Math.acosh(-x) };
+  },
+  arcsin(x: number): number | ComplexScalar {
+    if (x >= -1 && x <= 1) return Math.asin(x);
+    if (x > 1) return { re: Math.PI / 2, im: -Math.acosh(x) };
+    return { re: -Math.PI / 2, im: Math.acosh(-x) };
+  },
 };
 
 // -- np.errstate / seterr / geterr --
-let _errSettings: Record<string, string> = { divide: 'warn', over: 'warn', under: 'ignore', invalid: 'warn' };
+type ErrKey = 'divide' | 'over' | 'under' | 'invalid';
+type ErrMode = 'ignore' | 'warn' | 'raise' | 'call' | 'print' | 'log';
+const ERR_KEYS = ['divide', 'over', 'under', 'invalid'] as const;
+const ERR_MODES = ['ignore', 'warn', 'raise', 'call', 'print', 'log'] as const;
 
-export function seterr(opts: Partial<Record<string, string>>): Record<string, string> {
+let _errSettings: Record<ErrKey, ErrMode> = { divide: 'warn', over: 'warn', under: 'ignore', invalid: 'warn' };
+
+export function seterr(opts: Partial<Record<ErrKey, ErrMode>>): Record<ErrKey, ErrMode> {
   const old = { ..._errSettings };
-  for (const [k, v] of Object.entries(opts)) { if (v !== undefined) _errSettings[k] = v; }
+  for (const [k, v] of Object.entries(opts)) {
+    if (!ERR_KEYS.includes(k as ErrKey)) {
+      throw new Error(`seterr: unknown key '${k}'`);
+    }
+    if (v !== undefined && !ERR_MODES.includes(v as ErrMode)) {
+      throw new Error(`seterr: invalid mode '${v}' for key '${k}'`);
+    }
+    if (v !== undefined) _errSettings[k as ErrKey] = v as ErrMode;
+  }
   return old;
 }
 
-export function geterr(): Record<string, string> {
+export function geterr(): Record<ErrKey, ErrMode> {
   return { ..._errSettings };
 }
 
 export class errstate {
-  private _old: Record<string, string>;
-  constructor(private _opts: Record<string, string>) {
-    this._old = {};
+  private _old: Record<ErrKey, ErrMode> | null;
+  constructor(private _opts: Partial<Record<ErrKey, ErrMode>>) {
+    this._old = null;
   }
   enter(): void {
     this._old = seterr(this._opts);
   }
   exit(): void {
-    _errSettings = this._old;
+    if (this._old !== null) {
+      _errSettings = this._old;
+      this._old = null;
+    }
   }
 }
 
@@ -3882,8 +3953,12 @@ export function unpackbits(a: NdArrayLike): NdArrayLike {
   const data = flatData(a);
   const out = new Array<number>(data.length * 8);
   for (let i = 0; i < data.length; i++) {
+    if (!Number.isFinite(data[i])) {
+      throw new Error(`unpackbits: expected finite byte values, got ${data[i]} at index ${i}`);
+    }
+    const byte = Math.trunc(data[i]) & 0xff;
     for (let b = 0; b < 8; b++) {
-      out[i * 8 + b] = (data[i] >> (7 - b)) & 1;
+      out[i * 8 + b] = (byte >> (7 - b)) & 1;
     }
   }
   return makeArray(out, [out.length], 'uint8');
@@ -3909,6 +3984,11 @@ export const testing = {
     const a = flatData(actual);
     const d = flatData(desired);
     if (a.length !== d.length) throw new Error(`Arrays have different sizes: ${a.length} vs ${d.length}`);
+    const sa = Array.from(actual.shape);
+    const sd = Array.from(desired.shape);
+    if (sa.length !== sd.length || sa.some((v, i) => v !== sd[i])) {
+      throw new Error(`Shapes differ: [${sa}] vs [${sd}]`);
+    }
     const tol = Math.pow(10, -decimal);
     for (let i = 0; i < a.length; i++) {
       if (Number.isNaN(a[i]) && Number.isNaN(d[i])) continue;
@@ -4068,29 +4148,61 @@ export function apply_over_axes(
   axes: number[],
 ): NdArrayLike {
   let result = a;
-  for (const axis of axes) {
-    result = func(result, axis);
-    if (result.ndim < a.ndim) {
-      const expandedShape = Array.from(a.shape);
-      expandedShape[normalizeAxis(axis, a.ndim)] = 1;
-      result = result.reshape(expandedShape);
+  for (const axisRaw of axes) {
+    const axis = normalizeAxis(axisRaw, result.ndim);
+    const next = func(result, axis);
+    if (next.ndim === result.ndim) {
+      result = next;
+      continue;
     }
+    if (next.ndim === result.ndim - 1) {
+      const expandedShape = Array.from(next.shape);
+      expandedShape.splice(axis, 0, 1);
+      result = next.reshape(expandedShape);
+      continue;
+    }
+    throw new Error(`apply_over_axes: function must preserve ndim or reduce by one axis, got ${next.ndim} from ${result.ndim}`);
   }
   return result;
 }
 
 // np.frompyfunc replacement (wraps JS function)
 export function frompyfunc(fn: (...args: number[]) => number, nin: number, _nout: number): (...args: NdArrayLike[]) => NdArrayLike {
-  return vectorize(fn);
+  if (!Number.isInteger(nin) || nin < 0) {
+    throw new Error(`frompyfunc: nin must be a non-negative integer, got ${nin}`);
+  }
+  if (!Number.isInteger(_nout) || _nout < 0) {
+    throw new Error(`frompyfunc: nout must be a non-negative integer, got ${_nout}`);
+  }
+  if (_nout !== 1) {
+    throw new Error(`frompyfunc: only nout=1 is supported, got ${_nout}`);
+  }
+  const vf = vectorize(fn);
+  return (...args: NdArrayLike[]) => {
+    if (args.length !== nin) {
+      throw new Error(`frompyfunc: expected ${nin} arguments, got ${args.length}`);
+    }
+    return vf(...args);
+  };
 }
 
 // np.piecewise
 export function piecewise(x: NdArrayLike, condlist: NdArrayLike[], funclist: ((v: number) => number)[], default_val = 0): NdArrayLike {
   const src = flatData(x);
+  if (condlist.length === 0) throw new Error('piecewise: condlist must be non-empty');
+  if (funclist.length !== condlist.length) {
+    throw new Error(`piecewise: condlist and funclist must have the same length (${condlist.length} !== ${funclist.length})`);
+  }
   const out = new Array<number>(src.length).fill(default_val);
-  const conds = condlist.map(flatData);
+  const conds = condlist.map((cond, idx) => {
+    const data = flatData(cond);
+    if (data.length !== src.length) {
+      throw new Error(`piecewise: condition at index ${idx} has size ${data.length}, expected ${src.length}`);
+    }
+    return data;
+  });
   for (let i = conds.length - 1; i >= 0; i--) {
-    const fn = funclist[i] ?? ((v: number) => v);
+    const fn = funclist[i];
     for (let j = 0; j < src.length; j++) {
       if (conds[i][j] !== 0) out[j] = fn(src[j]);
     }

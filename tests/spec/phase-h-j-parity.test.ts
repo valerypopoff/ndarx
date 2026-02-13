@@ -767,6 +767,20 @@ describe('Phase J: polynomial', () => {
     expect(r[0]).toBeCloseTo(2, 5);
     expect(r[1]).toBeCloseTo(1, 5);
   });
+
+  it('roots ignores leading zero coefficients', () => {
+    const r = polynomial.roots([0, 1, -3, 2]);
+    expect(r.length).toBe(2);
+    expect(r[0]).toBeCloseTo(2, 5);
+    expect(r[1]).toBeCloseTo(1, 5);
+  });
+
+  it('polyfit validates degree', () => {
+    const x = array([0, 1, 2]);
+    const y = array([1, 3, 5]);
+    expect(() => polynomial.polyfit(x, y, -1)).toThrow(/non-negative integer/);
+    expect(() => polynomial.polyfit(x, y, 1.5)).toThrow(/non-negative integer/);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -819,6 +833,11 @@ describe('Phase J: window functions', () => {
     expect(f64(bartlett(1))).toEqual([1]);
     expect(f64(hanning(1))).toEqual([1]);
   });
+
+  it('validates window sizes and beta', () => {
+    expect(() => bartlett(2.5 as unknown as number)).toThrow(/finite integer/);
+    expect(() => kaiser(4, Number.NaN)).toThrow(/beta must be finite/);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -842,6 +861,22 @@ describe('Phase J: emath', () => {
     const r = emath.log(-1);
     expect(typeof r).toBe('object');
     expect((r as any).im).toBeCloseTo(Math.PI);
+  });
+
+  it('power of negative base with fractional exponent returns complex', () => {
+    const r = emath.power(-4, 0.5);
+    expect(typeof r).toBe('object');
+    expect(Math.abs((r as any).re)).toBeLessThan(1e-8);
+    expect(Math.abs((r as any).im)).toBeCloseTo(2, 6);
+  });
+
+  it('arccos/arcsin outside [-1, 1] return complex', () => {
+    const c1 = emath.arccos(2);
+    const c2 = emath.arcsin(-2);
+    expect(typeof c1).toBe('object');
+    expect(typeof c2).toBe('object');
+    expect(Number.isFinite((c1 as any).im)).toBe(true);
+    expect(Number.isFinite((c2 as any).im)).toBe(true);
   });
 });
 
@@ -871,6 +906,18 @@ describe('Phase J: seterr / geterr / errstate', () => {
     ctx.exit();
     expect(geterr().divide).toBe(old.divide);
   });
+
+  it('seterr validates keys and modes', () => {
+    expect(() => seterr({ nope: 'warn' } as unknown as Record<string, string>)).toThrow(/unknown key/);
+    expect(() => seterr({ divide: 'nope' } as unknown as Record<string, string>)).toThrow(/invalid mode/);
+  });
+
+  it('errstate exit without enter is a no-op', () => {
+    const old = geterr();
+    const ctx = new errstate({ divide: 'ignore' });
+    ctx.exit();
+    expect(geterr()).toEqual(old);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -888,6 +935,11 @@ describe('Phase J: packbits / unpackbits', () => {
     const a = array([0b10100001], 'uint8');
     const unpacked = unpackbits(a);
     expect(f64(unpacked)).toEqual([1, 0, 1, 0, 0, 0, 0, 1]);
+  });
+
+  it('unpackbits masks to low 8 bits', () => {
+    const unpacked = unpackbits(array([257], 'int32'));
+    expect(f64(unpacked)).toEqual([0, 0, 0, 0, 0, 0, 0, 1]);
   });
 
   it('roundtrip packbits ↔ unpackbits', () => {
@@ -919,6 +971,12 @@ describe('Phase J: testing', () => {
     const a = array([1.0, 2.0]);
     const b = array([1.0000001, 2.0000001]);
     expect(() => testing.assert_array_almost_equal(a, b)).not.toThrow();
+  });
+
+  it('assert_array_almost_equal validates shape', () => {
+    const a = array([[1, 2], [3, 4]]);
+    const b = array([1, 2, 3, 4]);
+    expect(() => testing.assert_array_almost_equal(a, b)).toThrow(/Shapes differ/);
   });
 
   it('assert_allclose', () => {
@@ -1087,6 +1145,13 @@ describe('Phase J: frompyfunc', () => {
     const r = vfunc(a);
     expect(f64(r)).toEqual([2, 4, 6]);
   });
+
+  it('validates nin/nout and call arity', () => {
+    expect(() => frompyfunc((x: number) => x, -1, 1)).toThrow(/nin must be a non-negative integer/);
+    expect(() => frompyfunc((x: number) => x, 1, 2)).toThrow(/only nout=1 is supported/);
+    const vfunc = frompyfunc((x: number) => x * 2, 1, 1);
+    expect(() => vfunc(array([1]), array([2]))).toThrow(/expected 1 arguments/);
+  });
 });
 
 describe('Phase J: piecewise', () => {
@@ -1096,6 +1161,23 @@ describe('Phase J: piecewise', () => {
     const cond2 = array([0, 0, 0, 1, 1], 'bool');
     const r = piecewise(x, [cond1, cond2], [(v) => -v, (v) => v * v], 0);
     expect(f64(r)).toEqual([2, 1, 0, 1, 4]);
+  });
+
+  it('validates condition and function list lengths', () => {
+    const x = array([1, 2, 3]);
+    const cond = array([1, 0], 'bool');
+    expect(() => piecewise(x, [], [], 0)).toThrow(/condlist must be non-empty/);
+    expect(() => piecewise(x, [array([1, 0, 1], 'bool')], [], 0)).toThrow(/must have the same length/);
+    expect(() => piecewise(x, [cond], [(v) => v], 0)).toThrow(/condition at index 0 has size 2/);
+  });
+});
+
+describe('Phase J: apply_over_axes', () => {
+  it('preserves reduced axes as singleton dimensions across multiple axes', () => {
+    const a = array([[1, 2, 3], [4, 5, 6]]);
+    const r = apply_over_axes((x, axis) => x.sumAxis(axis), a, [0, 1]);
+    expect(Array.from(r.shape)).toEqual([1, 1]);
+    expect(f64(r)).toEqual([21]);
   });
 });
 

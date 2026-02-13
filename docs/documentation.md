@@ -2415,6 +2415,11 @@ ctx.enter();
 ctx.exit();
 ```
 
+Notes:
+- `seterr` keys are limited to: `divide`, `over`, `under`, `invalid`.
+- Allowed modes are: `ignore`, `warn`, `raise`, `call`, `print`, `log`.
+- Unknown keys or invalid modes throw immediately.
+
 ### Bit Manipulation
 
 ```typescript
@@ -2456,6 +2461,19 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `fromiter(iter, dtype?, count?)` | Create array from iterable (`count` must be `-1` or a non-negative integer; values must be numeric) |
 | `fromstring(str, { sep? })` | Create array from string of numbers |
 | `apply_over_axes(fn, a, axes)` | Apply function over multiple axes |
-| `frompyfunc(fn, nin, nout)` | Create vectorized function (JS equivalent of np.frompyfunc) |
-| `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function |
+| `frompyfunc(fn, nin, nout)` | Create vectorized function (`nout=1` currently supported) |
+| `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function (matching list lengths required) |
 | `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
+
+Notes:
+- `apply_over_axes` re-inserts reduced dimensions as singleton axes (NumPy-like keepdims shape behavior).
+- `frompyfunc` validates declared arity (`nin`) at call time.
+- `piecewise` validates that each condition matches `x` element count.
+
+### `emath` automatic-domain behavior
+
+`emath` functions return complex objects `{ re, im }` when a real-only operation leaves the real domain:
+- `sqrt(x)` for `x < 0`
+- `log(x)` for `x < 0`
+- `power(x, p)` for `x < 0` and non-integer `p`
+- `arccos(x)` / `arcsin(x)` for `|x| > 1`
