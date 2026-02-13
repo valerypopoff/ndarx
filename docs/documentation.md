@@ -2137,6 +2137,8 @@ Run `npm run bench:wasm:report` to generate a detailed native:wasm ratio report 
 
 6. **Multi-axis reductions** — `sum(a, { axis: [0, 2] })` is faster than chaining `sum(sum(a, { axis: 2 }), { axis: 0 })`.
 
+7. **Full-array `sum`/`mean` fast path** — On large C-contiguous `float64` arrays, ndarx uses chunked native parallel reduction; avoid forcing strided views when reduction throughput matters.
+
 ### Benchmark Infrastructure
 
 | Command | Purpose |

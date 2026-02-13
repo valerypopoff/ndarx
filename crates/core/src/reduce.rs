@@ -93,6 +93,71 @@ fn checked_stride_index(base: isize, step: usize, stride: isize) -> Option<usize
     usize::try_from(checked_stride_offset(base, step, stride)?).ok()
 }
 
+#[inline]
+fn sum_f64_unrolled(slice: &[f64]) -> f64 {
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+
+    while i + 4 <= len {
+        s0 += slice[i];
+        s1 += slice[i + 1];
+        s2 += slice[i + 2];
+        s3 += slice[i + 3];
+        i += 4;
+    }
+
+    let mut sum = (s0 + s1) + (s2 + s3);
+    while i < len {
+        sum += slice[i];
+        i += 1;
+    }
+    sum
+}
+
+#[inline]
+fn nansum_f64_unrolled(slice: &[f64]) -> f64 {
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+
+    while i + 4 <= len {
+        let v0 = slice[i];
+        if !v0.is_nan() {
+            s0 += v0;
+        }
+        let v1 = slice[i + 1];
+        if !v1.is_nan() {
+            s1 += v1;
+        }
+        let v2 = slice[i + 2];
+        if !v2.is_nan() {
+            s2 += v2;
+        }
+        let v3 = slice[i + 3];
+        if !v3.is_nan() {
+            s3 += v3;
+        }
+        i += 4;
+    }
+
+    let mut sum = (s0 + s1) + (s2 + s3);
+    while i < len {
+        let v = slice[i];
+        if !v.is_nan() {
+            sum += v;
+        }
+        i += 1;
+    }
+    sum
+}
+
 /// Contiguous fast-path reduction for all elements.
 /// Returns `Some(result)` if the fast path was taken, `None` to fall back.
 fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
@@ -127,9 +192,9 @@ fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> 
 fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
     debug_assert!(!slice.is_empty());
     match op {
-        ReduceOp::Sum => Ok(slice.iter().copied().sum()),
+        ReduceOp::Sum => Ok(sum_f64_unrolled(slice)),
         ReduceOp::Prod => Ok(slice.iter().copied().product()),
-        ReduceOp::Mean => Ok(slice.iter().copied().sum::<f64>() / slice.len() as f64),
+        ReduceOp::Mean => Ok(sum_f64_unrolled(slice) / slice.len() as f64),
         ReduceOp::Min => {
             // NaN-propagating min (matches NumPy: any NaN → result is NaN)
             let first = slice[0];
@@ -169,7 +234,7 @@ fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
         }
         ReduceOp::NanSum => {
             // IEEE 754: -0.0 + 0.0 = +0.0, ensures NumPy-compatible +0 for all-NaN
-            let r: f64 = slice.iter().copied().filter(|v| !v.is_nan()).sum();
+            let r = nansum_f64_unrolled(slice);
             Ok(r + 0.0)
         }
         ReduceOp::NanMean => {
@@ -306,7 +371,34 @@ fn reduce_typed_slice_f64_via<T>(
 // Parallel full-reduction fast path (P1-B)
 // ---------------------------------------------------------------------------
 
-/// Parallel contiguous reduction for arrays ≥500K elements.
+#[cfg(feature = "parallel")]
+const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 1_000_000;
+#[cfg(feature = "parallel")]
+const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 262_144;
+
+#[cfg(feature = "parallel")]
+#[inline]
+fn should_use_parallel_reduce_all(
+    op: ReduceOp,
+    dtype: DType,
+    is_c_contiguous: bool,
+    size: usize,
+) -> bool {
+    if !is_c_contiguous || dtype != DType::Float64 || size < PARALLEL_REDUCE_ALL_MIN_ELEMS {
+        return false;
+    }
+    matches!(
+        op,
+        ReduceOp::Sum
+            | ReduceOp::Mean
+            | ReduceOp::Prod
+            | ReduceOp::Min
+            | ReduceOp::Max
+            | ReduceOp::NanSum
+    )
+}
+
+/// Parallel contiguous reduction for very large arrays.
 /// Uses rayon to split the work across threads.
 #[cfg(feature = "parallel")]
 fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
@@ -323,8 +415,19 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
     use rayon::prelude::*;
 
     match op {
-        ReduceOp::Sum => Some(Ok(slice.par_iter().copied().sum())),
-        ReduceOp::Mean => Some(Ok(slice.par_iter().copied().sum::<f64>() / size as f64)),
+        ReduceOp::Sum => Some(Ok(
+            slice
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .map(sum_f64_unrolled)
+                .sum::<f64>(),
+        )),
+        ReduceOp::Mean => Some(Ok(
+            slice
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .map(sum_f64_unrolled)
+                .sum::<f64>()
+                / size as f64,
+        )),
         ReduceOp::Prod => Some(Ok(slice.par_iter().copied().product())),
         ReduceOp::Min => {
             let result = slice
@@ -355,7 +458,10 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
             Some(Ok(result))
         }
         ReduceOp::NanSum => {
-            let r: f64 = slice.par_iter().copied().filter(|v| !v.is_nan()).sum();
+            let r: f64 = slice
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .map(nansum_f64_unrolled)
+                .sum();
             Some(Ok(r + 0.0))
         }
         _ => None, // ArgMin, ArgMax, NanMean, NanMin, NanMax need sequential logic
@@ -1034,9 +1140,9 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     }
 
     // --- Parallel contiguous fast path (P1-B) ---
-    // For large C-contiguous Float64 arrays, use rayon for parallel reduction.
+    // Only use rayon when large enough to amortize parallel scheduling overhead.
     #[cfg(feature = "parallel")]
-    if a.is_c_contiguous() && size > 500_000 {
+    if should_use_parallel_reduce_all(op, dtype, a.is_c_contiguous(), size) {
         if let Some(result) = reduce_all_contiguous_parallel(op, a) {
             return result;
         }
@@ -2510,5 +2616,45 @@ mod tests {
         let r = reduce(ReduceOp::NanSum, &a, &opts).unwrap();
         assert_eq!(r.dtype(), DType::Int64);
         assert_eq!(r.item(&[]).unwrap(), 6.0);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn test_parallel_reduce_all_heuristic_threshold() {
+        assert!(!should_use_parallel_reduce_all(
+            ReduceOp::Sum,
+            DType::Float64,
+            true,
+            PARALLEL_REDUCE_ALL_MIN_ELEMS - 1,
+        ));
+        assert!(should_use_parallel_reduce_all(
+            ReduceOp::Sum,
+            DType::Float64,
+            true,
+            PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        ));
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn test_parallel_reduce_all_heuristic_dtype_and_layout() {
+        assert!(!should_use_parallel_reduce_all(
+            ReduceOp::Sum,
+            DType::Float32,
+            true,
+            PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        ));
+        assert!(!should_use_parallel_reduce_all(
+            ReduceOp::Sum,
+            DType::Float64,
+            false,
+            PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        ));
+        assert!(!should_use_parallel_reduce_all(
+            ReduceOp::ArgMin,
+            DType::Float64,
+            true,
+            PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        ));
     }
 }

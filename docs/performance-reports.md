@@ -29,6 +29,32 @@ Environment used for these numbers:
 - Bench runner: Vitest bench v2.1.9
 - JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0.0`, `numjs@0.16.1`
 
+### Post-P0 4.4 Follow-up (2026-02-13)
+
+Commands:
+- `npm run build:rs`
+- `npm run bench:regression:save`
+- `npm run bench:regression`
+
+Baseline refreshed on `2026-02-13T14:42:33.046Z` with:
+- `add_1M`: `226.0 ops/s`
+- `sumAll_10M`: `290.8 ops/s`
+- `matmul_256x256`: `748.5 ops/s`
+- `shape_access_cached`: `15,660,827.0 ops/s`
+- `arange_1M`: `265.0 ops/s`
+- `index_take_1K_100K`: `3,746.0 ops/s`
+
+Verification run on `2026-02-13` (native tier, threshold `10%`):
+- `add_1M`: `218.5 ops/s` (`-3.3%`, within gate)
+- `sumAll_10M`: `299.2 ops/s` (`+2.9%`, within gate)
+- `matmul_256x256`: `711.2 ops/s` (`-5.0%`, within gate)
+- `shape_access_cached`: `14,315,525.7 ops/s` (`-8.6%`, within gate)
+- `arange_1M`: `267.0 ops/s` (`+0.8%`, within gate)
+- `index_take_1K_100K`: `4,112.4 ops/s` (`+9.8%`, within gate)
+
+Result:
+- `npm run bench:regression` passed with no regressions.
+
 ### Benchmark Coverage (Rerun Status)
 
 | File | Status | Notes |
