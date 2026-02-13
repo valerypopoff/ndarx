@@ -36,6 +36,15 @@ describe('Milestone 4.3: copyto', () => {
     copyto(dst, src, { where });
     expect(f64(dst)).toEqual([1, 20, 3, 40]);
   });
+
+  it('enforces casting policy before copy', () => {
+    const dst = array([0, 0, 0], 'int32');
+    const src = array([1.25, 2.5, 3.75], 'float64');
+    expect(() => copyto(dst, src, { casting: 'no' })).toThrow(/Cannot cast/);
+    expect(() => copyto(dst, src, { casting: 'safe' })).toThrow(/Cannot cast/);
+    copyto(dst, src, { casting: 'unsafe' });
+    expect(f64(dst)).toEqual([1, 2, 3]);
+  });
 });
 
 describe('Milestone 4.3: NpzFile lazy archive', () => {
@@ -106,6 +115,19 @@ describe('Milestone 4.3: ndarray.tofile', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('preserves uint8 values in binary mode', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ndarx-p2-43-'));
+    try {
+      const file = join(dir, 'arr-u8.bin');
+      const a = array([0, 2, 127, 255], 'uint8');
+      a.tofile(file);
+      const raw = readFileSync(file);
+      expect(Array.from(raw.values())).toEqual([0, 2, 127, 255]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Milestone 4.3: DLPack path', () => {
@@ -121,5 +143,10 @@ describe('Milestone 4.3: DLPack path', () => {
     const a = array([7, 8, 9], 'int32');
     const b = array_api.from_dlpack(a);
     expect(f64(b)).toEqual([7, 8, 9]);
+  });
+
+  it('exposes __dlpack_device__ as cpu tuple', () => {
+    const a = array([1, 2], 'float64');
+    expect(a.__dlpack_device__()).toEqual([1, 0]);
   });
 });

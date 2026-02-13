@@ -158,7 +158,7 @@ Acceptance criteria:
 
 Goal: improve interoperability and optional advanced parity.
 
-Status: **Completed (functional scope)** on `2026-02-13`.
+Status: **Completed (functional scope)** on `2026-02-13`; **verified + hardened** on `2026-02-13`.
 
 - I/O: [x]
   - `np.lib.npyio.NpzFile`-like lazy archive object (`NpzFile`, `npzfile(path)`)
@@ -172,8 +172,12 @@ Status: **Completed (functional scope)** on `2026-02-13`.
 Acceptance criteria:
 - [x] Interop functions documented with explicit compatibility caveats.
 - [x] Binary/format behavior covered by golden tests.
-  - Added milestone test coverage in `tests/spec/p2-milestone-4-3.test.ts` (8 tests).
-  - Full JS CI test suite re-run on `2026-02-13`: `2535` tests passed.
+  - Added and expanded milestone test coverage in `tests/spec/p2-milestone-4-3.test.ts` (11 tests).
+  - Added explicit regression coverage for:
+    - `copyto` casting policy enforcement (`no`/`safe` reject incompatible casts; `unsafe` allows).
+    - `ndarray.tofile` binary `uint8` byte preservation (no bool-coercion).
+    - `ndarray.__dlpack_device__()` CPU tuple contract.
+  - Full JS CI test suite re-run on `2026-02-13`: `2538` tests passed.
 
 ## 4.4 Performance Recovery Follow-up (Post-P0)
 

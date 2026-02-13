@@ -128,7 +128,10 @@ function binaryTofileBuffer(a: NdArrayLike): Buffer {
       const view = new Uint16Array(data.map((v) => Math.trunc(v)));
       return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
     }
-    case 'uint8':
+    case 'uint8': {
+      const view = new Uint8Array(data.map((v) => Math.trunc(v)));
+      return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
+    }
     case 'bool': {
       const view = new Uint8Array(data.map((v) => (v !== 0 ? 1 : 0)));
       return Buffer.from(view.buffer, view.byteOffset, view.byteLength);
@@ -1423,7 +1426,7 @@ export function copyto(
   src: unknown,
   opts: { casting?: 'no' | 'equiv' | 'safe' | 'same_kind' | 'unsafe'; where?: unknown } = {},
 ): void {
-  const srcArr = asNdArray(src, String(dst.dtype));
+  const srcArr = asNdArray(src);
   const whereOpt = opts.where;
   const whereArr = whereOpt === undefined
     ? makeArray([1], [], 'bool')

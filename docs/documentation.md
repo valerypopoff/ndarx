@@ -2533,6 +2533,7 @@ Notes:
 - `apply_over_axes` re-inserts reduced dimensions as singleton axes (NumPy-like keepdims shape behavior).
 - `frompyfunc` validates declared arity (`nin`) at call time.
 - `piecewise` validates that each condition matches `x` element count.
+- `copyto` enforces `casting` rules before writing (`same_kind` by default); use `casting: 'unsafe'` for narrowing conversions.
 
 ### `emath` automatic-domain behavior
 
