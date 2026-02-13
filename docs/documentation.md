@@ -11,7 +11,7 @@ These are the things ndarx already does better than every competitor, and must b
 3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
 4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
 5. **Both native and WASM tiers** — seamless fallback without API changes
-6. **Comprehensive test infrastructure** — 2621 tests (629 Rust + 1992 JS as of February 13, 2026), including NumPy gold comparison fixtures
+6. **Comprehensive test infrastructure** — 3149 tests (629 Rust + 2520 JS as of February 13, 2026), including NumPy gold comparison fixtures
 7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
 8. **0-d scalar arrays** — edge cases handled correctly everywhere
 
@@ -1721,7 +1721,7 @@ ndarx/
 | JS spec          | 1226  |
 | Gold comparison  | 74    |
 | Cross-validation | 692   |
-| **Total**        | **2621** (629 Rust + 1992 JS) |
+| **Total**        | **3149** (629 Rust + 2520 JS) |
 
 ### Coverage
 
@@ -2279,6 +2279,15 @@ The following reductions now accept `{ axis, keepdims }` options:
 | `nanargminWithAxis(a, { axis?, keepdims? })` | Index of min ignoring NaN along axis |
 | `nanargmaxWithAxis(a, { axis?, keepdims? })` | Index of max ignoring NaN along axis |
 | `averageWithAxis(a, weights?, axis?)` | Weighted average along axis |
+| `nanvar(a, { axis?, ddof?, keepdims? })` | NaN-aware variance |
+| `nanstd(a, { axis?, ddof?, keepdims? })` | NaN-aware standard deviation |
+| `nanmedian(a, axis?)` | NaN-aware median |
+| `nanquantile(a, q, axis?)` | NaN-aware quantile |
+| `nanpercentile(a, q, axis?)` | NaN-aware percentile |
+| `nanprod(a, { axis?, keepdims? })` | NaN-aware product (NaN treated as 1) |
+| `nancumsum(a, { axis? })` | NaN-aware cumulative sum (NaN treated as 0) |
+| `nancumprod(a, { axis? })` | NaN-aware cumulative product (NaN treated as 1) |
+| `histogram_bin_edges(a, bins?, range?)` | Standalone histogram edge computation |
 
 ```typescript
 import { anyWithAxis, countNonzeroWithAxis, array } from 'ndarx';
@@ -2316,6 +2325,11 @@ linalg.diagonal(a, 1);   // [2, 6]
 linalg.diagonal(a, -1);  // [4, 8]
 ```
 
+Additional linalg parity helpers:
+- `vdot`, `inner`, `vecdot`, `matvec`, `vecmat`, `einsum_path`
+- `linalg.slogdet`, `linalg.matrix_power`, `linalg.tensorinv`, `linalg.tensorsolve`
+- `linalg.matrix_norm`, `linalg.vector_norm`, `linalg.svdvals`
+
 ## Random: Generator / default_rng
 
 NumPy-style `Generator` class with `default_rng` factory, matching `numpy.random.default_rng`.
@@ -2331,7 +2345,15 @@ rng.integers(0, 10, 20, { endpoint: true, dtype: 'int32' }); // [0, 10], int32
 rng.choice(array([[1,2],[3,4],[5,6]]), 2, false, undefined, 0, true); // sample rows
 rng.normal(0, 1, [2, 3]);           // 2x3 normal(0, 1)
 rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
+rng.bytes(16);                       // Uint8Array of random bytes
+rng.spawn(2);                        // spawn child generators
+rng.permuted(array([[1, 2], [3, 4]]), 0); // permuted copy along axis
 ```
+
+Additional random helpers:
+- `random.multivariate_normal(mean, cov, size?)`
+- `random.exponential(scale?, size?)`
+- `random.standard_t(df, size?)`
 
 ## FFT Long Tail
 
@@ -2343,6 +2365,10 @@ rng.uniform(2, 5, 100);             // 100 uniform [2, 5)
 | `irfftn(a, s?, axes?)` | N-dimensional inverse of `rfftn` |
 | `fftfreq(n, d?)` | DFT sample frequencies |
 | `rfftfreq(n, d?)` | DFT sample frequencies (real FFT) |
+| `fftshift(a, axes?)` | Shift zero-frequency component to center |
+| `ifftshift(a, axes?)` | Inverse of `fftshift` |
+| `hfft(a, n?)` | Hermitian FFT helper |
+| `ihfft(a, n?)` | Inverse Hermitian FFT helper |
 
 Notes:
 - `d` must be a finite non-zero number for both `fftfreq` and `rfftfreq`.

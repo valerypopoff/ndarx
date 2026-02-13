@@ -40,6 +40,7 @@ Environment used for these numbers:
 | `benchmarks/linalg.bench.ts` | PASS | Reran successfully |
 | `benchmarks/reduction-parallel.bench.ts` | PASS | Reran successfully |
 | `benchmarks/reductions.bench.ts` | PASS | Reran successfully |
+| `benchmarks/p1-milestone-4-2.bench.ts` | PASS | New P1 API benchmark coverage (reductions, linalg, FFT, random) |
 | `benchmarks/strided.bench.ts` | PASS | Reran successfully |
 | `benchmarks/vs-alternatives.bench.ts` | PASS | Reran successfully |
 | `benchmarks/creation-views.bench.ts` | PASS | Stabilized with bounded bench runtime and 256K heavy-case caps |
@@ -62,6 +63,7 @@ Benchmarks live in `benchmarks/` using Vitest bench (`.bench.ts`) or standalone 
 | `dtype-overhead.bench.ts` | elementwise add, addScalar, multiply for int32 vs float64 at 1K/100K/10M |
 | `strided.bench.ts` | ufuncs on C-contiguous, F-contiguous (transpose), and strided-slice inputs at 1M |
 | `reduction-parallel.bench.ts` | sumAll/meanAll/minAll/maxAll at 1M/10M/100M; throughput scaling |
+| `p1-milestone-4-2.bench.ts` | P1 APIs: NaN reductions, new linalg helpers, FFT shift/Hermitian helpers, random distributions/generator methods |
 | `vs-alternatives.bench.ts` | ndarx vs ndarray-ops vs numjs vs plain Float64Array: add, sum, matmul |
 | `numpy-baseline.py` | NumPy (Python) reference numbers for add, sum, matmul — same sizes as vs-alternatives |
 | `memory-check.mjs` | memory usage scenarios: creation overhead, computation chains, view overhead |
@@ -216,6 +218,37 @@ Axis reductions:
 `dot` matrix-vector:
 - `100x100 * 100`: `13,165.38 hz`
 - `500x500 * 500`: `446.68 hz`
+
+### P1 Milestone 4.2 (`p1-milestone-4-2.bench.ts`)
+
+Run command:
+- `npx vitest bench benchmarks/p1-milestone-4-2.bench.ts --run`
+
+Run date:
+- `2026-02-13` (Windows native tier, Node v18.20.8)
+
+Reductions:
+- `nanquantile_200K_q50`: `19.02 hz` (`52.58 ms`)
+- `nanvar_axis_2d`: `25.55 hz` (`39.15 ms`)
+- `nancumsum_200K`: `23.34 hz` (`42.84 ms`)
+- `histogram_bin_edges_20K_sturges`: `333.10 hz` (`3.00 ms`)
+- `histogram_bin_edges_20K_auto`: `181.18 hz` (`5.52 ms`)
+
+Linalg:
+- `matrix_power_3x3_exp32`: `52,123.09 hz` (`0.0192 ms`)
+- `svdvals_128x64`: `985.69 hz` (`1.01 ms`)
+- `vdot_50K`: `65.01 hz` (`15.38 ms`)
+
+FFT:
+- `fftshift_4K`: `565.20 hz` (`1.77 ms`)
+- `hfft_4K_from_packed`: `1.84 hz` (`543.78 ms`)
+
+Random:
+- `random.exponential_100K`: `86.47 hz` (`11.56 ms`)
+- `random.standard_t_100K`: `53.30 hz` (`18.76 ms`)
+- `random.multivariate_normal_10Kx3`: `237.36 hz` (`4.21 ms`)
+- `Generator.bytes_100K`: `2,789.60 hz` (`0.3585 ms`)
+- `Generator.permuted_2Kx4`: `371.09 hz` (`2.69 ms`)
 
 ### Strided behavior (`strided.bench.ts`)
 

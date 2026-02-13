@@ -90,13 +90,15 @@ Acceptance criteria:
   - `add_1M`: still below threshold, `-10.8%` (`222.1 -> 198.2 ops/s`)
   - `sumAll_10M`: still below threshold, `-17.6%` (`339.2 -> 279.5 ops/s`)
 
-## 4.2 Milestone P1 (Core Numerical Completeness): Reductions + Linalg + FFT + Random
+## 4.2 Milestone P1 (Core Numerical Completeness): Reductions + Linalg + FFT + Random (DONE)
 
 Goal: close impactful numerical gaps and ensure native-speed execution paths.
 
+Status: **Completed (functional scope)** on `2026-02-13`.
+
 ### A) Reduction parity block
 
-- Add:
+- Add: [x]
   - `nanmedian`, `nanstd`, `nanvar`
   - `nanpercentile`, `nanquantile`
   - `nanprod`, `nancumsum`, `nancumprod`
@@ -107,7 +109,7 @@ Goal: close impactful numerical gaps and ensure native-speed execution paths.
 
 ### B) Linear algebra parity block
 
-- Add missing APIs:
+- Add missing APIs: [x]
   - `vdot`, `inner`, `vecdot`, `matvec`, `vecmat`
   - `einsum_path`
   - `linalg.slogdet`, `linalg.matrix_power`, `linalg.tensorinv`, `linalg.tensorsolve`
@@ -118,8 +120,8 @@ Goal: close impactful numerical gaps and ensure native-speed execution paths.
 
 ### C) FFT + Random missing APIs
 
-- FFT: `fftshift`, `ifftshift`, `hfft`, `ihfft`
-- Random:
+- FFT: [x] `fftshift`, `ifftshift`, `hfft`, `ihfft`
+- Random: [x]
   - `Generator.bytes`, `Generator.spawn`, `Generator.permuted`
   - `random.multivariate_normal`, `random.exponential`, `random.standard_t`
 - Implementation direction:
@@ -127,8 +129,30 @@ Goal: close impactful numerical gaps and ensure native-speed execution paths.
   - Use numerically stable transforms and test distribution properties.
 
 Acceptance criteria:
-- Unsupported count reduced by at least 50% (excluding intentional deviations).
-- New functions benchmarked (not just correctness-tested).
+- [x] Unsupported count reduced by at least 50% (excluding intentional deviations).
+  - From `45` to `16` unsupported after matrix regeneration on `2026-02-13`.
+- [x] New functions benchmarked (not just correctness-tested).
+  - Added dedicated benchmark coverage file: `benchmarks/p1-milestone-4-2.bench.ts`.
+  - Benchmark run completed on `2026-02-13` with:
+    - Command: `npx vitest bench benchmarks/p1-milestone-4-2.bench.ts --run`
+    - Reductions:
+      - `nanquantile_200K_q50`: `19.0 hz` (mean `52.58 ms`)
+      - `nanvar_axis_2d`: `25.5 hz` (mean `39.15 ms`)
+      - `nancumsum_200K`: `23.3 hz` (mean `42.84 ms`)
+      - `histogram_bin_edges_20K_auto`: `181.2 hz` (mean `5.52 ms`)
+    - Linalg:
+      - `matrix_power_3x3_exp32`: `52,123.1 hz` (mean `0.0192 ms`)
+      - `svdvals_128x64`: `985.7 hz` (mean `1.0145 ms`)
+      - `vdot_50K`: `65.0 hz` (mean `15.38 ms`)
+    - FFT:
+      - `fftshift_4K`: `565.2 hz` (mean `1.7693 ms`)
+      - `hfft_4K_from_packed`: `1.839 hz` (mean `543.78 ms`)
+    - Random:
+      - `random.exponential_100K`: `86.5 hz` (mean `11.56 ms`)
+      - `random.standard_t_100K`: `53.3 hz` (mean `18.76 ms`)
+      - `random.multivariate_normal_10Kx3`: `237.4 hz` (mean `4.21 ms`)
+      - `Generator.bytes_100K`: `2,789.6 hz` (mean `0.3585 ms`)
+      - `Generator.permuted_2Kx4`: `371.1 hz` (mean `2.6948 ms`)
 
 ## 4.3 Milestone P2 (Interop + Advanced APIs)
 

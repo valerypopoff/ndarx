@@ -75,6 +75,8 @@ describe('Audit: Linalg extensions', () => {
   const methods = [
     'trace', 'outer', 'cross', 'kron', 'tensordot', 'multiDot', 'cond',
     'eigh', 'eigvals', 'eigvalsh',
+    'slogdet', 'matrix_power', 'tensorinv', 'tensorsolve',
+    'matrix_norm', 'vector_norm', 'svdvals',
   ];
   it('linalg namespace exported', () => { expect(typeof ns.linalg).toBe('object'); });
   for (const m of methods) {
@@ -82,9 +84,16 @@ describe('Audit: Linalg extensions', () => {
   }
 });
 
+describe('Audit: top-level linalg helpers', () => {
+  const fns = ['vdot', 'inner', 'vecdot', 'matvec', 'vecmat', 'einsum_path'];
+  for (const name of fns) {
+    it(`${name} is exported`, () => { expect(typeof ns[name]).toBe('function'); });
+  }
+});
+
 // ---- Section: Random extensions ----
 describe('Audit: Random extensions', () => {
-  const methods = ['permutation', 'normal', 'uniform', 'binomial', 'poisson', 'beta', 'gamma'];
+  const methods = ['permutation', 'normal', 'uniform', 'binomial', 'poisson', 'beta', 'gamma', 'multivariate_normal', 'exponential', 'standard_t'];
   it('random namespace exported', () => { expect(typeof ns.random).toBe('object'); });
   for (const m of methods) {
     it(`random.${m} is a function`, () => { expect(typeof ns.random[m]).toBe('function'); });
@@ -93,7 +102,7 @@ describe('Audit: Random extensions', () => {
 
 // ---- Section: FFT extensions ----
 describe('Audit: FFT extensions', () => {
-  const fns = ['fft', 'ifft', 'fft2', 'rfft', 'irfft', 'ifft2'];
+  const fns = ['fft', 'ifft', 'fft2', 'rfft', 'irfft', 'ifft2', 'fftshift', 'ifftshift', 'hfft', 'ihfft'];
   for (const name of fns) {
     it(`${name} is exported`, () => { expect(typeof ns[name]).toBe('function'); });
   }
@@ -130,6 +139,8 @@ describe('Audit: Reductions gaps', () => {
     'averageWithAxis', 'bincount', 'digitize', 'histogram2d', 'histogramdd',
     'anyWithAxis', 'allWithAxis', 'countNonzeroWithAxis', 'ptpWithAxis',
     'nanargminWithAxis', 'nanargmaxWithAxis',
+    'nanmedian', 'nanstd', 'nanvar', 'nanpercentile', 'nanquantile',
+    'nanprod', 'nancumsum', 'nancumprod', 'histogram_bin_edges',
   ];
   for (const name of fns) {
     it(`${name} is exported`, () => { expect(typeof ns[name]).toBe('function'); });
@@ -157,6 +168,9 @@ describe('Audit: Generator / default_rng', () => {
     expect(typeof rng.integers).toBe('function');
     expect(typeof rng.normal).toBe('function');
     expect(typeof rng.uniform).toBe('function');
+    expect(typeof rng.bytes).toBe('function');
+    expect(typeof rng.spawn).toBe('function');
+    expect(typeof rng.permuted).toBe('function');
   });
 });
 

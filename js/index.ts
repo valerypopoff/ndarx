@@ -65,6 +65,7 @@ export type { StatsOptions } from './api.js';
 export {
   // Linear algebra namespace (P2-A + missing eig/lu)
   linalg,
+  vdot, inner, vecdot, matvec, vecmat, einsum_path,
   // P0 creation aliases/helpers
   asarray, asanyarray, ascontiguousarray, asfortranarray, requireArray as require,
   atleast_1d, atleast_2d, atleast_3d,
@@ -73,6 +74,8 @@ export {
   unique, uniqueWithIndices,
   // Statistical completeness (P2-C)
   percentile, quantile, histogram, corrcoef, cov,
+  nanmedian, nanstd, nanvar, nanpercentile, nanquantile,
+  nanprod, nancumsum, nancumprod, histogram_bin_edges,
   // Creation completeness (P2-D)
   diagflat, tri, tile, repeat,
   // Array manipulation completeness
@@ -127,6 +130,7 @@ export {
   Generator, default_rng,
   // Phase I: FFT long tail
   fftn, ifftn, rfftn, irfftn, fftfreq, rfftfreq,
+  fftshift, ifftshift, hfft, ihfft,
   // Phase I: I/O long tail
   savez, savez_compressed, loadz, savetxt, loadtxt, genfromtxt, memmap,
   // Phase J: Domain-specific modules

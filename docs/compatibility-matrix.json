@@ -1,10 +1,10 @@
 {
-  "generated": "2026-02-13T13:21:10.467Z",
+  "generated": "2026-02-13T13:51:14.406Z",
   "totalTracked": 398,
-  "implemented": 350,
-  "partial": 3,
-  "unsupported": 45,
-  "totalTests": 1452,
+  "implemented": 382,
+  "partial": 0,
+  "unsupported": 16,
+  "totalTests": 1463,
   "entries": [
     {
       "numpy": "np.pi",
@@ -1728,75 +1728,75 @@
     },
     {
       "numpy": "np.nanmedian",
-      "ndarx": "—",
+      "ndarx": "nanmedian(a, axis?)",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware variant is not currently exposed."
+      "notes": "NaN-aware median with axis support."
     },
     {
       "numpy": "np.nanstd",
-      "ndarx": "—",
+      "ndarx": "nanstd(a, { axis?, ddof?, keepdims? })",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware variant is not currently exposed."
+      "notes": "NaN-aware std with ddof/axis support."
     },
     {
       "numpy": "np.nanvar",
-      "ndarx": "—",
+      "ndarx": "nanvar(a, { axis?, ddof?, keepdims? })",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware variant is not currently exposed."
+      "notes": "NaN-aware variance with ddof/axis support."
     },
     {
       "numpy": "np.nanpercentile",
-      "ndarx": "—",
+      "ndarx": "nanpercentile(a, q, axis?)",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware percentile routine is not currently exposed."
+      "notes": "NaN-aware percentile with axis support."
     },
     {
       "numpy": "np.nanquantile",
-      "ndarx": "—",
+      "ndarx": "nanquantile(a, q, axis?)",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware quantile routine is not currently exposed."
+      "notes": "NaN-aware quantile with axis support."
     },
     {
       "numpy": "np.nanprod",
-      "ndarx": "—",
+      "ndarx": "nanprod(a, { axis?, keepdims? })",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware product routine is not currently exposed."
+      "notes": "Treats NaN as multiplicative identity."
     },
     {
       "numpy": "np.nancumsum",
-      "ndarx": "—",
+      "ndarx": "nancumsum(a, { axis? })",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware cumulative sum routine is not currently exposed."
+      "notes": "Treats NaN as additive identity."
     },
     {
       "numpy": "np.nancumprod",
-      "ndarx": "—",
+      "ndarx": "nancumprod(a, { axis? })",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "NaN-aware cumulative product routine is not currently exposed."
+      "notes": "Treats NaN as multiplicative identity."
     },
     {
       "numpy": "np.histogram_bin_edges",
-      "ndarx": "—",
+      "ndarx": "histogram_bin_edges(a, bins?, range?)",
       "category": "Reductions",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Standalone bin edge strategy helper is not currently exposed."
+      "notes": "Supports integer, explicit edge array, and common string strategies."
     },
     {
       "numpy": "np.sort",
@@ -2152,107 +2152,107 @@
     },
     {
       "numpy": "np.vdot",
-      "ndarx": "—",
+      "ndarx": "vdot(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Dedicated dot-variant helper is not currently exposed."
+      "notes": "Flattened vector dot product."
     },
     {
       "numpy": "np.inner",
-      "ndarx": "—",
+      "ndarx": "inner(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Dedicated dot-variant helper is not currently exposed."
+      "notes": "Contracts over last dimensions."
     },
     {
       "numpy": "np.vecdot",
-      "ndarx": "—",
+      "ndarx": "vecdot(a, b, axis?)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Dedicated dot-variant helper is not currently exposed."
+      "notes": "Vector dot over selected axis."
     },
     {
       "numpy": "np.matvec",
-      "ndarx": "—",
+      "ndarx": "matvec(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Dedicated dot-variant helper is not currently exposed."
+      "notes": "Matrix-vector helper over matmul kernel."
     },
     {
       "numpy": "np.vecmat",
-      "ndarx": "—",
+      "ndarx": "vecmat(a, b)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Dedicated dot-variant helper is not currently exposed."
+      "notes": "Vector-matrix helper over matmul kernel."
     },
     {
       "numpy": "np.einsum_path",
-      "ndarx": "—",
+      "ndarx": "einsum_path(equation, ...operands)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Explicit contraction-path planner is not currently exposed."
+      "notes": "Greedy contraction-path summary helper."
     },
     {
       "numpy": "np.linalg.slogdet",
-      "ndarx": "—",
+      "ndarx": "linalg.slogdet(A)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Sign/log-determinant helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.linalg.matrix_power",
-      "ndarx": "—",
+      "ndarx": "linalg.matrix_power(A, n)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Integer matrix power helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.linalg.tensorinv",
-      "ndarx": "—",
+      "ndarx": "linalg.tensorinv(a, ind?)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Tensor inverse helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.linalg.tensorsolve",
-      "ndarx": "—",
+      "ndarx": "linalg.tensorsolve(a, b, axes?)",
       "category": "Linear Algebra",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Tensor solve helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.linalg.matrix_norm",
-      "ndarx": "linalg.norm",
+      "ndarx": "linalg.matrix_norm(x, ord?)",
       "category": "Linear Algebra",
-      "status": "partial",
-      "similarity": "Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing.",
-      "notes": "Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.linalg.vector_norm",
-      "ndarx": "linalg.norm",
+      "ndarx": "linalg.vector_norm(x, ord?)",
       "category": "Linear Algebra",
-      "status": "partial",
-      "similarity": "Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing.",
-      "notes": "Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.linalg.svdvals",
-      "ndarx": "linalg.svd",
+      "ndarx": "linalg.svdvals(a)",
       "category": "Linear Algebra",
-      "status": "partial",
-      "similarity": "Partial: underlying capability overlaps, but NumPy-specific entrypoint is missing.",
-      "notes": "Singular values are derivable via linalg.svd, but dedicated helper is missing."
+      "status": "implemented",
+      "similarity": "",
+      "notes": ""
     },
     {
       "numpy": "np.random.seed",
@@ -2392,51 +2392,51 @@
     },
     {
       "numpy": "Generator.bytes",
-      "ndarx": "—",
+      "ndarx": "Generator.bytes(length)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Generator API is not currently exposed."
+      "notes": "Returns Uint8Array bytes."
     },
     {
       "numpy": "Generator.spawn",
-      "ndarx": "—",
+      "ndarx": "Generator.spawn(n)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Generator API is not currently exposed."
+      "notes": "Spawns independent child generators."
     },
     {
       "numpy": "Generator.permuted",
-      "ndarx": "—",
+      "ndarx": "Generator.permuted(x, axis?)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Generator API is not currently exposed."
+      "notes": "Returns permuted copy along selected axis."
     },
     {
       "numpy": "np.random.multivariate_normal",
-      "ndarx": "—",
+      "ndarx": "random.multivariate_normal(mean, cov, size?)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Distribution helper is not currently exposed."
+      "notes": "Cholesky-based Gaussian sampling."
     },
     {
       "numpy": "np.random.exponential",
-      "ndarx": "—",
+      "ndarx": "random.exponential(scale?, size?)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Distribution helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.random.standard_t",
-      "ndarx": "—",
+      "ndarx": "random.standard_t(df, size?)",
       "category": "Random",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Distribution helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.fft.fft",
@@ -2536,35 +2536,35 @@
     },
     {
       "numpy": "np.fft.fftshift",
-      "ndarx": "—",
+      "ndarx": "fftshift(a, axes?)",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Frequency-bin shift helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.fft.ifftshift",
-      "ndarx": "—",
+      "ndarx": "ifftshift(a, axes?)",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Frequency-bin shift helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.fft.hfft",
-      "ndarx": "—",
+      "ndarx": "hfft(a, n?)",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Hermitian FFT helper is not currently exposed."
+      "notes": "Hermitian helper over irfft path."
     },
     {
       "numpy": "np.fft.ihfft",
-      "ndarx": "—",
+      "ndarx": "ihfft(a, n?)",
       "category": "FFT",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Hermitian FFT helper is not currently exposed."
+      "notes": "Hermitian helper over rfft path."
     },
     {
       "numpy": "np.save",

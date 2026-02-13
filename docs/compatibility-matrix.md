@@ -7,12 +7,12 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 350 | 87.9% |
-| ⚠️ Partial | 3 | 0.8% |
-| ❌ Unsupported | 45 | 11.3% |
+| ✅ Implemented | 382 | 96.0% |
+| ⚠️ Partial | 0 | 0.0% |
+| ❌ Unsupported | 16 | 4.0% |
 | **Total tracked** | **398** | |
 
-**Test coverage:** 1452 test definitions across 32 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1463 test definitions across 33 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -277,15 +277,15 @@
 | `np.corrcoef` | `corrcoef(x)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.any` | `any / anyWithAxis` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Full + axis/keepdims support. |
 | `np.all` | `all / allWithAxis` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Full + axis/keepdims support. |
-| `np.nanmedian` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware variant is not currently exposed. |
-| `np.nanstd` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware variant is not currently exposed. |
-| `np.nanvar` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware variant is not currently exposed. |
-| `np.nanpercentile` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware percentile routine is not currently exposed. |
-| `np.nanquantile` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware quantile routine is not currently exposed. |
-| `np.nanprod` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware product routine is not currently exposed. |
-| `np.nancumsum` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware cumulative sum routine is not currently exposed. |
-| `np.nancumprod` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | NaN-aware cumulative product routine is not currently exposed. |
-| `np.histogram_bin_edges` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Standalone bin edge strategy helper is not currently exposed. |
+| `np.nanmedian` | `nanmedian(a, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NaN-aware median with axis support. |
+| `np.nanstd` | `nanstd(a, { axis?, ddof?, keepdims? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NaN-aware std with ddof/axis support. |
+| `np.nanvar` | `nanvar(a, { axis?, ddof?, keepdims? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NaN-aware variance with ddof/axis support. |
+| `np.nanpercentile` | `nanpercentile(a, q, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NaN-aware percentile with axis support. |
+| `np.nanquantile` | `nanquantile(a, q, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | NaN-aware quantile with axis support. |
+| `np.nanprod` | `nanprod(a, { axis?, keepdims? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Treats NaN as multiplicative identity. |
+| `np.nancumsum` | `nancumsum(a, { axis? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Treats NaN as additive identity. |
+| `np.nancumprod` | `nancumprod(a, { axis? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Treats NaN as multiplicative identity. |
+| `np.histogram_bin_edges` | `histogram_bin_edges(a, bins?, range?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Supports integer, explicit edge array, and common string strategies. |
 
 ## Sorting
 
@@ -345,19 +345,19 @@
 | `np.linalg.trace` | `linalg.trace(A, offset?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.diagonal` | `linalg.diagonal(a, offset?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.einsum` | `einsum(equation, ...operands)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Einstein summation with ellipsis support. |
-| `np.vdot` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Dedicated dot-variant helper is not currently exposed. |
-| `np.inner` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Dedicated dot-variant helper is not currently exposed. |
-| `np.vecdot` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Dedicated dot-variant helper is not currently exposed. |
-| `np.matvec` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Dedicated dot-variant helper is not currently exposed. |
-| `np.vecmat` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Dedicated dot-variant helper is not currently exposed. |
-| `np.einsum_path` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Explicit contraction-path planner is not currently exposed. |
-| `np.linalg.slogdet` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Sign/log-determinant helper is not currently exposed. |
-| `np.linalg.matrix_power` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Integer matrix power helper is not currently exposed. |
-| `np.linalg.tensorinv` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Tensor inverse helper is not currently exposed. |
-| `np.linalg.tensorsolve` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Tensor solve helper is not currently exposed. |
-| `np.linalg.matrix_norm` | `linalg.norm` | ⚠️ partial | Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing. | Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ. |
-| `np.linalg.vector_norm` | `linalg.norm` | ⚠️ partial | Partial: underlying capabilities overlap, but NumPy-specific entrypoint is missing. | Equivalent results are often derivable via existing APIs, but dedicated entrypoint/options differ. |
-| `np.linalg.svdvals` | `linalg.svd` | ⚠️ partial | Partial: underlying capability overlaps, but NumPy-specific entrypoint is missing. | Singular values are derivable via linalg.svd, but dedicated helper is missing. |
+| `np.vdot` | `vdot(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Flattened vector dot product. |
+| `np.inner` | `inner(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Contracts over last dimensions. |
+| `np.vecdot` | `vecdot(a, b, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector dot over selected axis. |
+| `np.matvec` | `matvec(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Matrix-vector helper over matmul kernel. |
+| `np.vecmat` | `vecmat(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Vector-matrix helper over matmul kernel. |
+| `np.einsum_path` | `einsum_path(equation, ...operands)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Greedy contraction-path summary helper. |
+| `np.linalg.slogdet` | `linalg.slogdet(A)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.matrix_power` | `linalg.matrix_power(A, n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.tensorinv` | `linalg.tensorinv(a, ind?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.tensorsolve` | `linalg.tensorsolve(a, b, axes?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.matrix_norm` | `linalg.matrix_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.vector_norm` | `linalg.vector_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.linalg.svdvals` | `linalg.svdvals(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Random
 
@@ -380,12 +380,12 @@
 | `np.random.gamma` | `random.gamma` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `Generator.choice(axis=..., shuffle=...)` | `Generator.choice(a, size?, replace?, p?, axis?, shuffle?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `Generator.integers(dtype=..., endpoint=...)` | `Generator.integers(low, high?, size?, { dtype?, endpoint? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `Generator.bytes` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
-| `Generator.spawn` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
-| `Generator.permuted` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Generator API is not currently exposed. |
-| `np.random.multivariate_normal` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Distribution helper is not currently exposed. |
-| `np.random.exponential` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Distribution helper is not currently exposed. |
-| `np.random.standard_t` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Distribution helper is not currently exposed. |
+| `Generator.bytes` | `Generator.bytes(length)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns Uint8Array bytes. |
+| `Generator.spawn` | `Generator.spawn(n)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Spawns independent child generators. |
+| `Generator.permuted` | `Generator.permuted(x, axis?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns permuted copy along selected axis. |
+| `np.random.multivariate_normal` | `random.multivariate_normal(mean, cov, size?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Cholesky-based Gaussian sampling. |
+| `np.random.exponential` | `random.exponential(scale?, size?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.random.standard_t` | `random.standard_t(df, size?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## FFT
 
@@ -403,10 +403,10 @@
 | `np.fft.irfftn` | `irfftn` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.fft.fftfreq` | `fftfreq` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.fft.rfftfreq` | `rfftfreq` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
-| `np.fft.fftshift` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Frequency-bin shift helper is not currently exposed. |
-| `np.fft.ifftshift` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Frequency-bin shift helper is not currently exposed. |
-| `np.fft.hfft` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Hermitian FFT helper is not currently exposed. |
-| `np.fft.ihfft` | `—` | ❌ unsupported | Not supported in ndarx (or intentionally omitted for JS runtime constraints). | Hermitian FFT helper is not currently exposed. |
+| `np.fft.fftshift` | `fftshift(a, axes?)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
+| `np.fft.ifftshift` | `ifftshift(a, axes?)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
+| `np.fft.hfft` | `hfft(a, n?)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Hermitian helper over irfft path. |
+| `np.fft.ihfft` | `ihfft(a, n?)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Hermitian helper over rfft path. |
 
 ## I/O
 
