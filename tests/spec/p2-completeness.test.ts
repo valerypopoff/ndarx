@@ -26,6 +26,10 @@ import {
   broadcast,
   flatiter,
   iterable,
+  ndindex,
+  ndenumerate,
+  nditer,
+  nested_iters,
   broadcastTo,
   broadcastArrays,
   flip,
@@ -543,6 +547,75 @@ describe('P2 completeness: array manipulation + advanced indexing', () => {
     const out = array([0, 0, 0, 0, 0, 0], [2, 3]);
     putAlongAxis(out, idx, taken, 1);
     expect(items(out)).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+
+  it('Phase 4 iterators: ndindex and ndenumerate expose NumPy-like tuples', () => {
+    expect(Array.from(ndindex([2, 3]))).toEqual([
+      [0, 0], [0, 1], [0, 2],
+      [1, 0], [1, 1], [1, 2],
+    ]);
+    expect(Array.from(ndindex([]))).toEqual([[]]);
+    expect(Array.from(ndindex([2, 0]))).toEqual([]);
+
+    const a = array([10, 20, 30, 40], [2, 2]);
+    expect(Array.from(ndenumerate(a))).toEqual([
+      [[0, 0], 10],
+      [[0, 1], 20],
+      [[1, 0], 30],
+      [[1, 1], 40],
+    ]);
+
+    const scalar = array([7], []);
+    expect(Array.from(ndenumerate(scalar))).toEqual([
+      [[], 7],
+    ]);
+  });
+
+  it('Phase 4 iterators: nditer supports C/F order, readonly contract, and broadcast tuples', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const cIt = nditer(a, { order: 'C' });
+    expect(Array.from(cIt)).toEqual([1, 2, 3, 4]);
+
+    const fIt = nditer(a, { order: 'F' });
+    expect(Array.from(fIt)).toEqual([1, 3, 2, 4]);
+
+    const x = array([1, 2, 3], [3]);
+    const y = array([10, 20], [2, 1]);
+    const tupleIt = nditer([x, y]);
+    expect(tupleIt.shape).toEqual([2, 3]);
+    expect(tupleIt.numiter).toBe(2);
+    expect(tupleIt.readonly).toBe(true);
+    expect(Array.from(tupleIt)).toEqual([
+      [1, 10], [2, 10], [3, 10],
+      [1, 20], [2, 20], [3, 20],
+    ]);
+
+    const stepIt = nditer(array([5, 6], [2]));
+    expect(stepIt.iternext()).toBe(true);
+    expect(stepIt.value).toBe(5);
+    expect(stepIt.index).toBe(1);
+    stepIt.reset();
+    expect(stepIt.value).toBeUndefined();
+    expect(Array.from(stepIt)).toEqual([5, 6]);
+
+    expect(() => nditer(a, { order: 'Z' as unknown as 'C' })).toThrow(/order must be 'C' or 'F'/i);
+    expect(() => nditer(a, { readonly: false })).toThrow(/read-only iteration only/i);
+  });
+
+  it('Phase 4 iterators: nested_iters shim returns outer + per-operand iterators', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = array([10, 20], [2, 1]);
+    const ni = nested_iters([a, b], { order: 'F' });
+
+    expect(ni.shape).toEqual([2, 3]);
+    expect(ni.order).toBe('F');
+    expect(ni.readonly).toBe(true);
+    expect(Array.from(ni.outer)).toEqual([
+      [1, 10], [1, 20], [2, 10], [2, 20], [3, 10], [3, 20],
+    ]);
+    expect(ni.iters).toHaveLength(2);
+    expect(Array.from(ni.iters[0])).toEqual([1, 2, 3]);
+    expect(Array.from(ni.iters[1])).toEqual([10, 20]);
   });
 });
 

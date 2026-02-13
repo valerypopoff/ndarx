@@ -201,10 +201,10 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.fill_diagonal', ndarx: 'fill_diagonal(a, val, wrap?)', category: 'Indexing', status: 'implemented', notes: '' },
 
   // -- Iteration --
-  { numpy: 'np.nditer', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Low-level multi-array iterator protocol is not currently exposed.' },
-  { numpy: 'np.ndenumerate', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
-  { numpy: 'np.ndindex', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Iterator helper is not currently exposed.' },
-  { numpy: 'np.nested_iters', ndarx: '—', category: 'Iteration', status: 'unsupported', notes: 'Nested iterator helper is not currently exposed.' },
+  { numpy: 'np.nditer', ndarx: 'nditer(arrays, { order?, readonly? })', category: 'Iteration', status: 'implemented', notes: "Read-only iterator contract with 'C'/'F' order and JS iterator protocol." },
+  { numpy: 'np.ndenumerate', ndarx: 'ndenumerate(a)', category: 'Iteration', status: 'implemented', notes: 'Yields [indexTuple, value] pairs in C-order.' },
+  { numpy: 'np.ndindex', ndarx: 'ndindex(shape)', category: 'Iteration', status: 'implemented', notes: 'Generates index tuples for the provided shape in C-order.' },
+  { numpy: 'np.nested_iters', ndarx: 'nested_iters(arrays, opts?)', category: 'Iteration', status: 'implemented', notes: 'Compatibility shim exposing outer iterator plus per-operand iterators.' },
   { numpy: 'np.flatiter', ndarx: 'flatiter(a)', category: 'Iteration', status: 'implemented', notes: 'Read-only flat iterator helper over array elements in C-order.' },
   { numpy: 'np.iterable', ndarx: 'iterable(x)', category: 'Iteration', status: 'implemented', notes: 'Returns whether input implements the JS iteration protocol.' },
 

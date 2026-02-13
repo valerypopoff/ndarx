@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T21:17:52.397Z",
+  "generated": "2026-02-13T21:29:26.067Z",
   "totalTracked": 467,
-  "implemented": 443,
+  "implemented": 447,
   "partial": 1,
-  "unsupported": 23,
-  "unsupportedOnly": 10,
+  "unsupported": 19,
+  "unsupportedOnly": 6,
   "intentionallyOmitted": 13,
-  "totalTests": 1518,
+  "totalTests": 1521,
   "entries": [
     {
       "numpy": "np.pi",
@@ -1234,35 +1234,35 @@
     },
     {
       "numpy": "np.nditer",
-      "ndarx": "—",
+      "ndarx": "nditer(arrays, { order?, readonly? })",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Low-level multi-array iterator protocol is not currently exposed."
+      "notes": "Read-only iterator contract with 'C'/'F' order and JS iterator protocol."
     },
     {
       "numpy": "np.ndenumerate",
-      "ndarx": "—",
+      "ndarx": "ndenumerate(a)",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Iterator helper is not currently exposed."
+      "notes": "Yields [indexTuple, value] pairs in C-order."
     },
     {
       "numpy": "np.ndindex",
-      "ndarx": "—",
+      "ndarx": "ndindex(shape)",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Iterator helper is not currently exposed."
+      "notes": "Generates index tuples for the provided shape in C-order."
     },
     {
       "numpy": "np.nested_iters",
-      "ndarx": "—",
+      "ndarx": "nested_iters(arrays, opts?)",
       "category": "Iteration",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Nested iterator helper is not currently exposed."
+      "notes": "Compatibility shim exposing outer iterator plus per-operand iterators."
     },
     {
       "numpy": "np.flatiter",

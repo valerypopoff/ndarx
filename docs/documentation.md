@@ -2613,6 +2613,10 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `broadcast_shapes(...shapes)` | Shape-only broadcast resolution helper (NumPy rules) |
 | `broadcast(...arrays)` | Lightweight broadcast iterator object exposing `shape`, `nd`, `numiter`, and JS iteration over value tuples |
 | `a.flat / flatiter(a)` | C-order flat iteration helpers (read-only iterator semantics) |
+| `ndindex(shape)` | Generates C-order index tuples for a shape (including scalar `[]` shape support) |
+| `ndenumerate(a)` | Yields `[indexTuple, value]` pairs over array elements in C-order |
+| `nditer(arrays, { order?, readonly? })` | Read-only iterator over one or more broadcasted operands with `order: 'C' | 'F'` |
+| `nested_iters(arrays, opts?)` | Compatibility shim returning outer multi-operand iterator plus per-operand iterators |
 | `iterable(x)` | Returns whether `x` implements the JS iteration protocol |
 | `copyto(dst, src, { casting?, where? })` | Broadcasted in-place copy with optional casting rule and where mask |
 | `unique(a, { axis?, return_index?, return_inverse?, return_counts? })` | NumPy-style unique options in one entrypoint |
@@ -2637,6 +2641,8 @@ Notes:
 - `permute_dims`, `rollaxis`, and `matrix_transpose` preserve view semantics (share memory) on native tier.
 - `broadcast(...arrays)` currently provides read-only iteration semantics intended for parity-focused workflows.
 - `a.flat` and `flatiter(a)` are iterator-centric foundations; writeback/mutation semantics are intentionally deferred.
+- `nditer(...)` currently exposes a minimal stable contract: read-only iteration plus `order: 'C' | 'F'`; advanced NumPy flags are intentionally deferred.
+- `nested_iters(...)` is implemented as a compatibility shim over `nditer(...)` and follows the same read-only constraints.
 - `broadcastTo` uses read-only broadcast views on native tier; `copyto(dst, src)` is the write path when materialization/mutation is needed.
 - `copyto` enforces `casting` rules before writing (`same_kind` by default); use `casting: 'unsafe'` for narrowing conversions.
 

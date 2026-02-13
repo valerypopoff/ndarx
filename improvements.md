@@ -148,14 +148,20 @@ Status: **DONE**
 - For tricky functions, implement scalar reference first + vectorized map.
 - Confirm dtype behavior explicitly (especially integer/float promotion and bool edge cases).
 
-## Phase 4 — Iterator protocol completeness
+## Phase 4 — Iterator protocol completeness (DONE)
 
-1. `ndindex(shape)` generator
-2. `ndenumerate(a)` generator of `[indexTuple, value]`
-3. `nditer([...arrays], opts?)` minimal options first (`order`, read-only)
-4. `nested_iters` compatibility shim built on above
+Status: **DONE**
 
-**Risk management:** expose minimal stable contract first, document unsupported advanced flags.
+1. [x] `ndindex(shape)` generator
+2. [x] `ndenumerate(a)` generator of `[indexTuple, value]`
+3. [x] `nditer([...arrays], opts?)` minimal options first (`order`, read-only)
+4. [x] `nested_iters` compatibility shim built on above
+
+**Result:** compatibility matrix now marks `np.nditer`, `np.ndenumerate`, `np.ndindex`, and `np.nested_iters` as implemented.
+
+**Coverage:** added focused iterator-parity tests in `tests/spec/p2-completeness.test.ts` covering C/F iteration order, broadcasting tuples, scalar/empty shape behavior, read-only constraints, and nested iterator shim behavior.
+
+**Risk management outcome:** exposed a minimal stable read-only contract first (`order: 'C' | 'F'`, readonly-only) and intentionally deferred advanced NumPy `nditer` flags.
 
 ## Phase 5 — Misc runtime/introspection
 
@@ -244,3 +250,4 @@ The fastest path to major compatibility gains is:
 3. **Systematically clear ufunc long-tail gaps with shared kernel scaffolding and parity tests.**
 
 This sequence should remove a large fraction of the 59 unsupported entries without destabilizing core ndarx internals.
+

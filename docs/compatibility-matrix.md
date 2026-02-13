@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 443 | 94.9% |
+| ✅ Implemented | 447 | 95.7% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 10 | 2.1% |
+| ❌ Unsupported (not intentionally omitted) | 6 | 1.3% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1518 test definitions across 38 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1521 test definitions across 38 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -211,10 +211,10 @@
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
-| `np.nditer` | `—` | ❌ unsupported | Not supported in ndarx. | Low-level multi-array iterator protocol is not currently exposed. |
-| `np.ndenumerate` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
-| `np.ndindex` | `—` | ❌ unsupported | Not supported in ndarx. | Iterator helper is not currently exposed. |
-| `np.nested_iters` | `—` | ❌ unsupported | Not supported in ndarx. | Nested iterator helper is not currently exposed. |
+| `np.nditer` | `nditer(arrays, { order?, readonly? })` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Read-only iterator contract with 'C'/'F' order and JS iterator protocol. |
+| `np.ndenumerate` | `ndenumerate(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Yields [indexTuple, value] pairs in C-order. |
+| `np.ndindex` | `ndindex(shape)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Generates index tuples for the provided shape in C-order. |
+| `np.nested_iters` | `nested_iters(arrays, opts?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Compatibility shim exposing outer iterator plus per-operand iterators. |
 | `np.flatiter` | `flatiter(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Read-only flat iterator helper over array elements in C-order. |
 | `np.iterable` | `iterable(x)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns whether input implements the JS iteration protocol. |
 
