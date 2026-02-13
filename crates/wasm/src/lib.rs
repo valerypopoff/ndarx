@@ -231,6 +231,11 @@ impl NdArray {
         self.inner.nbytes() as f64
     }
 
+    #[wasm_bindgen(getter, js_name = "itemSize")]
+    pub fn item_size(&self) -> u32 {
+        self.inner.dtype().itemsize() as u32
+    }
+
     #[wasm_bindgen(getter)]
     pub fn dtype(&self) -> String {
         self.inner.dtype().str_code().to_string()

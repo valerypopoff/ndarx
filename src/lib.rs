@@ -104,6 +104,12 @@ impl NdArray {
         self.inner.nbytes() as i64
     }
 
+    /// Element size in bytes for this array's dtype.
+    #[napi(getter, js_name = "itemSize")]
+    pub fn item_size(&self) -> u32 {
+        self.inner.dtype().itemsize() as u32
+    }
+
     /// Dtype string (e.g., "float64", "int32").
     #[napi(getter)]
     pub fn dtype(&self) -> String {

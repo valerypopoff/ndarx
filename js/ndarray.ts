@@ -38,6 +38,8 @@ export interface INdArray {
   readonly size: number;
   /** Total bytes of array data. */
   readonly nbytes: number;
+  /** Element size in bytes for the current dtype. */
+  readonly itemSize: number;
   /** Transpose view (reversed axes). */
   readonly T: INdArray;
   /** Whether this array is a view of another array's data. */

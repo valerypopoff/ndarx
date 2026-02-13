@@ -16,6 +16,7 @@ describe('Array creation', () => {
       expect(a.ndim).toBe(1);
       expect(a.size).toBe(5);
       expect(a.nbytes).toBe(40);
+      expect(a.itemSize).toBe(8);
       expect(a.dtype).toBe('float64');
       expect(a.strides).toEqual([1]);
     });
@@ -41,6 +42,7 @@ describe('Array creation', () => {
     it('should create a float32 array when dtype specified', () => {
       const a = zeros([3, 4], 'float32');
       expect(a.dtype).toBe('float32');
+      expect(a.itemSize).toBe(4);
       expect(a.nbytes).toBe(48); // 12 * 4
       expect(a.strides).toEqual([4, 1]);
     });
@@ -169,7 +171,14 @@ describe('Array creation', () => {
     it('int64 array should have correct nbytes', () => {
       const a = zeros([3], 'int64');
       expect(a.dtype).toBe('int64');
+      expect(a.itemSize).toBe(8);
       expect(a.nbytes).toBe(24); // 3 * 8
+    });
+
+    it('itemSize should be consistent with nbytes / size', () => {
+      const a = zeros([2, 3], 'int16');
+      expect(a.itemSize).toBe(2);
+      expect(a.nbytes).toBe(a.size * a.itemSize);
     });
   });
 

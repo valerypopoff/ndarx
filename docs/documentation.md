@@ -438,6 +438,7 @@ splitEqual(a, 3);           // [[1,2], [3,4], [5,6]]
 | `ndim`      | `number`   | Number of dimensions (`shape.length`)            |
 | `size`      | `number`   | Total number of elements                         |
 | `nbytes`    | `number`   | Total bytes (`size × dtype.itemsize`)            |
+| `itemSize`  | `number`   | Bytes per element for the current dtype          |
 | `dtype`     | `string`   | Data type name (e.g., `'float64'`)               |
 | `isView`    | `boolean`  | Whether the array is a view of another           |
 | `isCContiguous` | `boolean` | Whether the data is C-contiguous (row-major)  |
