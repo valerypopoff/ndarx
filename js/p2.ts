@@ -2534,11 +2534,181 @@ function binaryMap(
   return makeArray(out, ba.shape, dtype);
 }
 
+function rintScalar(x: number): number {
+  if (!Number.isFinite(x) || Number.isInteger(x)) return x;
+  const f = Math.floor(x);
+  const frac = x - f;
+  let out: number;
+  if (frac < 0.5) out = f;
+  else if (frac > 0.5) out = f + 1;
+  else out = f % 2 === 0 ? f : f + 1;
+  if (out === 0 && x < 0) return -0;
+  return out;
+}
+
+function frexpScalar(x: number): [number, number] {
+  if (x === 0 || !Number.isFinite(x)) return [x, 0];
+  const exponent = Math.floor(Math.log2(Math.abs(x))) + 1;
+  return [x / Math.pow(2, exponent), exponent];
+}
+
+function nextafterScalar(x: number, y: number): number {
+  if (Number.isNaN(x) || Number.isNaN(y)) return Number.NaN;
+  if (x === y) return y;
+  if (x === 0) return y > 0 ? Number.MIN_VALUE : -Number.MIN_VALUE;
+  if (x === Number.POSITIVE_INFINITY) return y < x ? Number.MAX_VALUE : x;
+  if (x === Number.NEGATIVE_INFINITY) return y > x ? -Number.MAX_VALUE : x;
+
+  const buffer = new ArrayBuffer(8);
+  const view = new DataView(buffer);
+  view.setFloat64(0, x, false);
+  let bits = view.getBigUint64(0, false);
+
+  if (x > 0) {
+    bits += y > x ? 1n : -1n;
+  } else {
+    bits += y > x ? -1n : 1n;
+  }
+
+  view.setBigUint64(0, bits, false);
+  return view.getFloat64(0, false);
+}
+
+function gcdScalar(a: number, b: number): number {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return Number.NaN;
+  let x = Math.abs(Math.trunc(a));
+  let y = Math.abs(Math.trunc(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+function modfScalar(x: number): [number, number] {
+  if (Number.isNaN(x)) return [Number.NaN, Number.NaN];
+  if (!Number.isFinite(x)) return [Object.is(x, -Infinity) ? -0 : 0, x];
+  const intPart = x < 0 ? Math.ceil(x) : Math.floor(x);
+  return [x - intPart, intPart];
+}
+
+function isComplexArrayLike(value: unknown): value is ComplexArray {
+  if (value === null || typeof value !== 'object') return false;
+  const candidate = value as Partial<ComplexArray>;
+  return isNdArrayLike(candidate.real) && isNdArrayLike(candidate.imag);
+}
+
 export function square(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => x * x, a.dtype); }
 export function log2(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log2(x), 'float64'); }
 export function log10(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log10(x), 'float64'); }
 export function log1p(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log1p(x), 'float64'); }
 export function expm1(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.expm1(x), 'float64'); }
+export function positive(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => x, a.dtype); }
+export function reciprocal(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => 1 / x, 'float64'); }
+export function exp2(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.pow(2, x), 'float64'); }
+export function arcsinh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.asinh(x), 'float64'); }
+export function arccosh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.acosh(x), 'float64'); }
+export function arctanh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.atanh(x), 'float64'); }
+export function asinh(a: NdArrayLike): NdArrayLike { return arcsinh(a); }
+export function acosh(a: NdArrayLike): NdArrayLike { return arccosh(a); }
+export function atanh(a: NdArrayLike): NdArrayLike { return arctanh(a); }
+export function trunc(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.trunc(x), 'float64'); }
+export function fix(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (x < 0 ? Math.ceil(x) : Math.floor(x)), 'float64'); }
+export function rint(a: NdArrayLike): NdArrayLike { return unaryMap(a, rintScalar, 'float64'); }
+export function sinc(a: NdArrayLike): NdArrayLike {
+  return unaryMap(a, (x) => {
+    if (x === 0) return 1;
+    const pix = Math.PI * x;
+    return Math.sin(pix) / pix;
+  }, 'float64');
+}
+export function copysign(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => {
+    if (Number.isNaN(y)) return Number.NaN;
+    const abs = Math.abs(x);
+    return Object.is(y, -0) || y < 0 ? -abs : abs;
+  }, 'float64');
+}
+export function logaddexp(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => {
+    if (x === Number.NEGATIVE_INFINITY) return y;
+    if (y === Number.NEGATIVE_INFINITY) return x;
+    const m = Math.max(x, y);
+    return m + Math.log(Math.exp(x - m) + Math.exp(y - m));
+  }, 'float64');
+}
+export function logaddexp2(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => {
+    if (x === Number.NEGATIVE_INFINITY) return y;
+    if (y === Number.NEGATIVE_INFINITY) return x;
+    const m = Math.max(x, y);
+    return m + Math.log2(Math.pow(2, x - m) + Math.pow(2, y - m));
+  }, 'float64');
+}
+export function frexp(a: NdArrayLike): [NdArrayLike, NdArrayLike] {
+  const src = flatData(a);
+  const mantissa = new Array<number>(src.length);
+  const exponent = new Array<number>(src.length);
+  for (let i = 0; i < src.length; i++) {
+    const [m, e] = frexpScalar(src[i]);
+    mantissa[i] = m;
+    exponent[i] = e;
+  }
+  return [
+    makeArray(mantissa, Array.from(a.shape), 'float64'),
+    makeArray(exponent, Array.from(a.shape), 'int32'),
+  ];
+}
+export function ldexp(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => x * Math.pow(2, Math.trunc(y)), 'float64');
+}
+export function nextafter(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, nextafterScalar, 'float64');
+}
+export function spacing(a: NdArrayLike): NdArrayLike {
+  return unaryMap(a, (x) => {
+    if (Number.isNaN(x)) return Number.NaN;
+    if (x === Number.POSITIVE_INFINITY || x === Number.NEGATIVE_INFINITY) return Number.NaN;
+    return nextafterScalar(x, Number.POSITIVE_INFINITY) - x;
+  }, 'float64');
+}
+export function gcd(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, gcdScalar, 'int32');
+}
+export function lcm(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => {
+    const gx = gcdScalar(x, y);
+    if (!Number.isFinite(gx)) return Number.NaN;
+    const ax = Math.abs(Math.trunc(x));
+    const ay = Math.abs(Math.trunc(y));
+    if (ax === 0 || ay === 0) return 0;
+    return Math.abs((ax / gx) * ay);
+  }, 'int32');
+}
+export function floor_divide(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => (y === 0 ? Number.NaN : Math.floor(x / y)), 'float64');
+}
+export function float_power(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
+  return binaryMap(a, b, (x, y) => Math.pow(x, y), 'float64');
+}
+export function modf(a: NdArrayLike): [NdArrayLike, NdArrayLike] {
+  const src = flatData(a);
+  const frac = new Array<number>(src.length);
+  const integ = new Array<number>(src.length);
+  for (let i = 0; i < src.length; i++) {
+    const [f, n] = modfScalar(src[i]);
+    frac[i] = f;
+    integ[i] = n;
+  }
+  const shape = Array.from(a.shape);
+  return [makeArray(frac, shape, 'float64'), makeArray(integ, shape, 'float64')];
+}
+export function divmod(a: NdArrayLike, b: NdArrayLike): [NdArrayLike, NdArrayLike] {
+  const q = floor_divide(a, b);
+  const r = mod(a, b);
+  return [q, r];
+}
 
 export function sin(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.sin(x), 'float64'); }
 export function cos(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.cos(x), 'float64'); }
@@ -2589,6 +2759,30 @@ export function fmin(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
 
 export function heaviside(x1: NdArrayLike, x2: NdArrayLike): NdArrayLike {
   return binaryMap(x1, x2, (x, y) => (Number.isNaN(x) ? Number.NaN : (x < 0 ? 0 : (x > 0 ? 1 : y))), 'float64');
+}
+
+export function real(a: NdArrayLike | ComplexArray): NdArrayLike {
+  if (isComplexArrayLike(a)) return a.real;
+  return a;
+}
+
+export function imag(a: NdArrayLike | ComplexArray): NdArrayLike {
+  if (isComplexArrayLike(a)) return a.imag;
+  return makeArray(new Array<number>(Math.max(0, product(a.shape))).fill(0), Array.from(a.shape), 'float64');
+}
+
+export function conj(a: NdArrayLike | ComplexArray): NdArrayLike | ComplexArray {
+  if (isComplexArrayLike(a)) {
+    return {
+      real: makeArray(flatData(a.real), Array.from(a.real.shape), a.real.dtype),
+      imag: unaryMap(a.imag, (x) => -x, a.imag.dtype),
+    };
+  }
+  return makeArray(flatData(a), Array.from(a.shape), a.dtype);
+}
+
+export function conjugate(a: NdArrayLike | ComplexArray): NdArrayLike | ComplexArray {
+  return conj(a);
 }
 
 export function logicalAnd(a: NdArrayLike, b: NdArrayLike): NdArrayLike { return binaryMap(a, b, (x, y) => (x !== 0 && y !== 0 ? 1 : 0), 'bool'); }

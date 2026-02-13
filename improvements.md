@@ -122,16 +122,26 @@ Status: **DONE**
 
 **Design note:** begin with read-only iterators, then mutate/writeback semantics if needed.
 
-## Phase 3 — Ufunc long tail
+## Phase 3 — Ufunc long tail (DONE)
+
+Status: **DONE**
 
 ### Fast math wrappers (low complexity)
-- `positive`, `reciprocal`, `exp2`, `arcsinh`, `arccosh`, `arctanh`, `copysign`, `trunc`, `fix`, `rint`, `sinc`
+- [x] `positive`, `reciprocal`, `exp2`
+- [x] `arcsinh` / `asinh`, `arccosh` / `acosh`, `arctanh` / `atanh`
+- [x] `copysign`
+- [x] `trunc`, `fix`, `rint`
+- [x] `sinc`
 
 ### Medium complexity numeric kernels
-- `logaddexp`, `logaddexp2` (numerically stable forms)
-- `frexp`, `ldexp`, `nextafter`, `spacing`
-- `gcd`, `lcm`, `floor_divide`, `float_power`, `modf`, `divmod`
-- `real`, `imag`, `conj/conjugate`
+- [x] `logaddexp`, `logaddexp2` (numerically stable forms)
+- [x] `frexp`, `ldexp`, `nextafter`, `spacing`
+- [x] `gcd`, `lcm`, `floor_divide`, `float_power`, `modf`, `divmod`
+- [x] `real`, `imag`, `conj/conjugate`
+
+**Result:** compatibility matrix moved these Phase 3 APIs to implemented, reducing unsupported actionable entries from 36 to 10.
+
+**Coverage:** added focused parity tests in `tests/spec/ufuncs-phase3.test.ts` for all newly implemented Phase 3 functions.
 
 **Implementation approach:**
 - Reuse unary/binary ufunc scaffolding where possible.

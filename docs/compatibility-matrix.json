@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T21:01:32.464Z",
+  "generated": "2026-02-13T21:17:52.397Z",
   "totalTracked": 467,
-  "implemented": 417,
+  "implemented": 443,
   "partial": 1,
-  "unsupported": 49,
-  "unsupportedOnly": 36,
+  "unsupported": 23,
+  "unsupportedOnly": 10,
   "intentionallyOmitted": 13,
-  "totalTests": 1510,
+  "totalTests": 1518,
   "entries": [
     {
       "numpy": "np.pi",
@@ -1290,19 +1290,19 @@
     },
     {
       "numpy": "np.positive",
-      "ndarx": "—",
+      "ndarx": "positive(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Unary positive helper is not currently exposed as a dedicated API."
+      "notes": ""
     },
     {
       "numpy": "np.reciprocal",
-      "ndarx": "—",
+      "ndarx": "reciprocal(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Reciprocal helper is not currently exposed as a dedicated API."
+      "notes": ""
     },
     {
       "numpy": "np.subtract",
@@ -1426,27 +1426,27 @@
     },
     {
       "numpy": "np.exp2",
-      "ndarx": "—",
+      "ndarx": "exp2(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Base-2 exponent helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.logaddexp",
-      "ndarx": "—",
+      "ndarx": "logaddexp(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Stable log-sum-exp helper is not currently exposed."
+      "notes": "Numerically stable log-sum-exp form."
     },
     {
       "numpy": "np.logaddexp2",
-      "ndarx": "—",
+      "ndarx": "logaddexp2(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Base-2 log-sum-exp helper is not currently exposed."
+      "notes": "Numerically stable base-2 log-sum-exp form."
     },
     {
       "numpy": "np.equal",
@@ -1610,27 +1610,27 @@
     },
     {
       "numpy": "np.arcsinh / np.asinh",
-      "ndarx": "—",
+      "ndarx": "arcsinh(a) / asinh(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Inverse hyperbolic sine helpers are not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.arccosh / np.acosh",
-      "ndarx": "—",
+      "ndarx": "arccosh(a) / acosh(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Inverse hyperbolic cosine helpers are not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.arctanh / np.atanh",
-      "ndarx": "—",
+      "ndarx": "arctanh(a) / atanh(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Inverse hyperbolic tangent helpers are not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.isfinite",
@@ -1674,59 +1674,59 @@
     },
     {
       "numpy": "np.copysign",
-      "ndarx": "—",
+      "ndarx": "copysign(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "copysign(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.frexp",
-      "ndarx": "—",
+      "ndarx": "frexp(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Mantissa/exponent decomposition helper is not currently exposed."
+      "notes": "Returns [mantissa, exponent] arrays."
     },
     {
       "numpy": "np.ldexp",
-      "ndarx": "—",
+      "ndarx": "ldexp(a, exp)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "ldexp(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.nextafter",
-      "ndarx": "—",
+      "ndarx": "nextafter(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "nextafter(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.spacing",
-      "ndarx": "—",
+      "ndarx": "spacing(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "spacing(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.gcd",
-      "ndarx": "—",
+      "ndarx": "gcd(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "gcd(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.lcm",
-      "ndarx": "—",
+      "ndarx": "lcm(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "lcm(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.fmod",
@@ -1754,35 +1754,35 @@
     },
     {
       "numpy": "np.floor_divide",
-      "ndarx": "—",
+      "ndarx": "floor_divide(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Floor-division helper is not currently exposed as a dedicated API."
+      "notes": ""
     },
     {
       "numpy": "np.float_power",
-      "ndarx": "—",
+      "ndarx": "float_power(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "float_power(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.modf",
-      "ndarx": "—",
+      "ndarx": "modf(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Fractional/integer split helper is not currently exposed."
+      "notes": "Returns [fractional, integral] arrays."
     },
     {
       "numpy": "np.divmod",
-      "ndarx": "—",
+      "ndarx": "divmod(a, b)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Elementwise quotient/remainder helper is not currently exposed."
+      "notes": "Returns [quotient, remainder] arrays."
     },
     {
       "numpy": "np.floor",
@@ -1818,27 +1818,27 @@
     },
     {
       "numpy": "np.rint",
-      "ndarx": "—",
+      "ndarx": "rint(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "rint(...) helper is not currently exposed."
+      "notes": "Rounds to nearest even for half-way cases."
     },
     {
       "numpy": "np.fix",
-      "ndarx": "—",
+      "ndarx": "fix(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "fix(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.trunc",
-      "ndarx": "—",
+      "ndarx": "trunc(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "trunc(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.maximum",
@@ -1882,27 +1882,27 @@
     },
     {
       "numpy": "np.real",
-      "ndarx": "—",
+      "ndarx": "real(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "real(...) accessor helper is not currently exposed as a dedicated API."
+      "notes": ""
     },
     {
       "numpy": "np.imag",
-      "ndarx": "—",
+      "ndarx": "imag(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "imag(...) accessor helper is not currently exposed as a dedicated API."
+      "notes": ""
     },
     {
       "numpy": "np.conj / np.conjugate",
-      "ndarx": "—",
+      "ndarx": "conj(a) / conjugate(a)",
       "category": "Ufuncs",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Complex-conjugation helpers are not currently exposed as dedicated APIs."
+      "notes": ""
     },
     {
       "numpy": "np.sum",
@@ -3594,11 +3594,11 @@
     },
     {
       "numpy": "np.sinc",
-      "ndarx": "—",
+      "ndarx": "sinc(a)",
       "category": "Miscellaneous",
-      "status": "unsupported",
+      "status": "implemented",
       "similarity": "",
-      "notes": "sinc(...) helper is not currently exposed."
+      "notes": ""
     },
     {
       "numpy": "np.unwrap",

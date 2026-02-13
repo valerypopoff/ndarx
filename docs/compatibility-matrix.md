@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 417 | 89.3% |
+| ✅ Implemented | 443 | 94.9% |
 | ⚠️ Partial | 1 | 0.2% |
-| ❌ Unsupported (not intentionally omitted) | 36 | 7.7% |
+| ❌ Unsupported (not intentionally omitted) | 10 | 2.1% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1510 test definitions across 37 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1518 test definitions across 38 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -223,8 +223,8 @@
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
 |-------|-------|--------|---------------------|-------|
 | `np.add` | `add(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Broadcasting + out= support. |
-| `np.positive` | `—` | ❌ unsupported | Not supported in ndarx. | Unary positive helper is not currently exposed as a dedicated API. |
-| `np.reciprocal` | `—` | ❌ unsupported | Not supported in ndarx. | Reciprocal helper is not currently exposed as a dedicated API. |
+| `np.positive` | `positive(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.reciprocal` | `reciprocal(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.subtract` | `subtract(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.multiply` | `multiply(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.divide` | `divide(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | True division (always float result for int inputs). |
@@ -240,9 +240,9 @@
 | `np.log10` | `log10` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.log1p` | `log1p` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.expm1` | `expm1` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.exp2` | `—` | ❌ unsupported | Not supported in ndarx. | Base-2 exponent helper is not currently exposed. |
-| `np.logaddexp` | `—` | ❌ unsupported | Not supported in ndarx. | Stable log-sum-exp helper is not currently exposed. |
-| `np.logaddexp2` | `—` | ❌ unsupported | Not supported in ndarx. | Base-2 log-sum-exp helper is not currently exposed. |
+| `np.exp2` | `exp2(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.logaddexp` | `logaddexp(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Numerically stable log-sum-exp form. |
+| `np.logaddexp2` | `logaddexp2(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Numerically stable base-2 log-sum-exp form. |
 | `np.equal` | `equal` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns bool dtype. |
 | `np.not_equal` | `notEqual` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Returns bool dtype. |
 | `np.less` | `less` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns bool dtype. |
@@ -263,43 +263,43 @@
 | `np.sinh` | `sinh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.cosh` | `cosh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.tanh` | `tanh` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.arcsinh / np.asinh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic sine helpers are not currently exposed. |
-| `np.arccosh / np.acosh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic cosine helpers are not currently exposed. |
-| `np.arctanh / np.atanh` | `—` | ❌ unsupported | Not supported in ndarx. | Inverse hyperbolic tangent helpers are not currently exposed. |
+| `np.arcsinh / np.asinh` | `arcsinh(a) / asinh(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.arccosh / np.acosh` | `arccosh(a) / acosh(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.arctanh / np.atanh` | `arctanh(a) / atanh(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.isfinite` | `isfinite` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.isnan` | `isnan` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.isinf` | `isinf` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.sign` | `sign` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.signbit` | `signbit` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.copysign` | `—` | ❌ unsupported | Not supported in ndarx. | copysign(...) helper is not currently exposed. |
-| `np.frexp` | `—` | ❌ unsupported | Not supported in ndarx. | Mantissa/exponent decomposition helper is not currently exposed. |
-| `np.ldexp` | `—` | ❌ unsupported | Not supported in ndarx. | ldexp(...) helper is not currently exposed. |
-| `np.nextafter` | `—` | ❌ unsupported | Not supported in ndarx. | nextafter(...) helper is not currently exposed. |
-| `np.spacing` | `—` | ❌ unsupported | Not supported in ndarx. | spacing(...) helper is not currently exposed. |
-| `np.gcd` | `—` | ❌ unsupported | Not supported in ndarx. | gcd(...) helper is not currently exposed. |
-| `np.lcm` | `—` | ❌ unsupported | Not supported in ndarx. | lcm(...) helper is not currently exposed. |
+| `np.copysign` | `copysign(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.frexp` | `frexp(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns [mantissa, exponent] arrays. |
+| `np.ldexp` | `ldexp(a, exp)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.nextafter` | `nextafter(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.spacing` | `spacing(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.gcd` | `gcd(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.lcm` | `lcm(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fmod` | `fmod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.mod` | `mod` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.remainder` | `remainder` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.floor_divide` | `—` | ❌ unsupported | Not supported in ndarx. | Floor-division helper is not currently exposed as a dedicated API. |
-| `np.float_power` | `—` | ❌ unsupported | Not supported in ndarx. | float_power(...) helper is not currently exposed. |
-| `np.modf` | `—` | ❌ unsupported | Not supported in ndarx. | Fractional/integer split helper is not currently exposed. |
-| `np.divmod` | `—` | ❌ unsupported | Not supported in ndarx. | Elementwise quotient/remainder helper is not currently exposed. |
+| `np.floor_divide` | `floor_divide(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.float_power` | `float_power(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.modf` | `modf(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns [fractional, integral] arrays. |
+| `np.divmod` | `divmod(a, b)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Returns [quotient, remainder] arrays. |
 | `np.floor` | `floor` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.ceil` | `ceil` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.round` | `round` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.around` | `round` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | Alias semantics are provided via round. |
-| `np.rint` | `—` | ❌ unsupported | Not supported in ndarx. | rint(...) helper is not currently exposed. |
-| `np.fix` | `—` | ❌ unsupported | Not supported in ndarx. | fix(...) helper is not currently exposed. |
-| `np.trunc` | `—` | ❌ unsupported | Not supported in ndarx. | trunc(...) helper is not currently exposed. |
+| `np.rint` | `rint(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Rounds to nearest even for half-way cases. |
+| `np.fix` | `fix(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.trunc` | `trunc(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.maximum` | `maximum` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.minimum` | `minimum` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fmax` | `fmax` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.fmin` | `fmin` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.heaviside` | `heaviside(x1, x2)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-| `np.real` | `—` | ❌ unsupported | Not supported in ndarx. | real(...) accessor helper is not currently exposed as a dedicated API. |
-| `np.imag` | `—` | ❌ unsupported | Not supported in ndarx. | imag(...) accessor helper is not currently exposed as a dedicated API. |
-| `np.conj / np.conjugate` | `—` | ❌ unsupported | Not supported in ndarx. | Complex-conjugation helpers are not currently exposed as dedicated APIs. |
+| `np.real` | `real(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.imag` | `imag(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+| `np.conj / np.conjugate` | `conj(a) / conjugate(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
 ## Reductions
 
@@ -616,7 +616,7 @@
 | `np.correlate` | `correlate` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | 1-D with full/same/valid modes. |
 | `np.interp` | `interp` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.i0` | `—` | ❌ unsupported | Not supported in ndarx. | Modified Bessel i0 helper is not currently exposed. |
-| `np.sinc` | `—` | ❌ unsupported | Not supported in ndarx. | sinc(...) helper is not currently exposed. |
+| `np.sinc` | `sinc(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.unwrap` | `unwrap` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.angle` | `angle` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.nan_to_num` | `nanToNum` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |

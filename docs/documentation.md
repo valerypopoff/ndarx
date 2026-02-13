@@ -889,6 +889,18 @@ sqrt(array([4, 9, 16], [3]));     // [2, 3, 4]
 
 **Special values:** `sqrt(-1)` → NaN, `log(0)` → -Infinity, `log(-1)` → NaN. Division `1/0` → Infinity, `0/0` → NaN. All ufuncs propagate NaN through arithmetic (matching IEEE 754). NaN comparisons follow IEEE 754: `NaN == NaN` → false, `NaN < x` → false.
 
+### Phase 3 ufunc long-tail additions
+
+The following NumPy-style helpers are also available as free functions:
+
+- Fast unary wrappers: `positive`, `reciprocal`, `exp2`, `arcsinh`/`asinh`, `arccosh`/`acosh`, `arctanh`/`atanh`, `copysign`, `trunc`, `fix`, `rint`, `sinc`
+- Stable pairwise log helpers: `logaddexp(a, b)`, `logaddexp2(a, b)`
+- Floating-point decomposition/helpers: `frexp(a) -> [mantissa, exponent]`, `ldexp(mantissa, exponent)`, `nextafter(a, b)`, `spacing(a)`
+- Integer/numeric helpers: `gcd(a, b)`, `lcm(a, b)`, `floor_divide(a, b)`, `float_power(a, b)`, `modf(a) -> [frac, int]`, `divmod(a, b) -> [quot, rem]`
+- Complex accessors/helpers: `real(x)`, `imag(x)`, `conj(x)`, `conjugate(x)`
+
+All of these follow the same broadcasting model as other ufunc helpers.
+
 ### Comparison ufuncs
 
 All return a `bool`-dtype array.
