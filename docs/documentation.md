@@ -11,7 +11,7 @@ These are the things ndarx already does better than every competitor, and must b
 3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
 4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
 5. **Both native and WASM tiers** — seamless fallback without API changes
-6. **Comprehensive test infrastructure** — 3179 tests (629 Rust + 2550 JS as of February 13, 2026), including NumPy gold comparison fixtures
+6. **Comprehensive test infrastructure** — 3183 tests (629 Rust + 2554 JS as of February 13, 2026), including NumPy gold comparison fixtures
 7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
 8. **0-d scalar arrays** — edge cases handled correctly everywhere
 
@@ -1727,10 +1727,10 @@ ndarx/
 | Suite            | Tests |
 |------------------|-------|
 | Rust unit        | 629   |
-| JS spec          | 1226  |
+| JS spec          | 1788  |
 | Gold comparison  | 74    |
 | Cross-validation | 692   |
-| **Total**        | **3179** (629 Rust + 2550 JS) |
+| **Total**        | **3183** (629 Rust + 2554 JS) |
 
 ### Coverage
 
@@ -2220,6 +2220,24 @@ node scripts/generate-compat-matrix.mjs
 **JSON format:** `docs/compatibility-matrix.json` provides machine-readable data for tooling integration.
 
 **CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies the committed matrix entries match what the script would generate. If you add or change API entries in the script, re-run `npm run compat:matrix` and commit the updated output.
+
+### API Completion Criteria (Parity "Definition of Done")
+
+An API should be considered complete only when all of the following are true:
+
+- Exported in the public API and TypeScript typings.
+- Semantics aligned with documented NumPy behavior (including error/edge cases).
+- Covered by cross-validation or gold fixtures where relevant.
+- Benchmarked on representative shapes/sizes for non-trivial numeric paths.
+- Reflected as `implemented` in `docs/compatibility-matrix.md`.
+
+### Intentional Gap Accounting Policy
+
+Do not mix intentional runtime deviations with accidental parity gaps when tracking coverage KPIs.
+
+- Mark intentional deviations explicitly with rationale.
+- Provide nearest ndarx equivalent when available.
+- Keep these entries visible in the compatibility matrix notes, but report them separately from feature-completion progress.
 
 ### Exact Parity vs Intentional Deviations
 
