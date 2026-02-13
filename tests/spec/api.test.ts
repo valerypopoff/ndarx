@@ -21,6 +21,7 @@ import {
   greater, equal,
   // Phase 6 — loader / tier
   tier,
+  wasmTierFlavor,
   // Phase 6 — loader re-exports (verify they exist)
   empty, fromFloat64Array, fromInt32Array, linspace,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
@@ -1109,6 +1110,15 @@ describe('Phase 6 — Loader & tier', () => {
   it('tier is a string', () => {
     expect(typeof tier).toBe('string');
     expect(['native', 'wasm']).toContain(tier);
+  });
+
+  it('wasmTierFlavor matches the tier contract', () => {
+    if (tier === 'native') {
+      expect(wasmTierFlavor).toBeNull();
+      return;
+    }
+
+    expect(['relaxed-simd', 'simd', 'scalar']).toContain(wasmTierFlavor);
   });
 });
 

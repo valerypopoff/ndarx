@@ -12,6 +12,11 @@
 
 import { join } from 'path';
 import { currentArena, activeArenaDepth } from './arena.js';
+import {
+  parseForceWasm,
+  wasmLoadCandidates,
+  type WasmTierFlavor,
+} from './loader-strategy.js';
 
 // Resolve project root: works from both js/ (vitest source) and dist/ (compiled)
 // __dirname is always available in Node.js CJS modules.
@@ -20,10 +25,9 @@ const _projectRoot = join(__dirname, '..');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let binding: any = null;
 let bindingTier: 'native' | 'wasm' | null = null;
+let bindingWasmFlavor: WasmTierFlavor | null = null;
 let loadError: Error | null = null;
-const forceWasm =
-  process.env.NDARX_FORCE_WASM === '1'
-  || process.env.NDARX_FORCE_WASM === 'true';
+const forceWasm = parseForceWasm(process.env);
 
 // --- Tier 1: Native addon ---
 if (!forceWasm) {
@@ -39,17 +43,25 @@ if (!forceWasm) {
 
 // --- Tier 2: Wasm fallback ---
 if (!binding) {
-  try {
-    // wasm-pack output with --target nodejs produces a CJS module
-    binding = require(join(_projectRoot, 'wasm-dist', 'ndarx_wasm.js'));
-    bindingTier = 'wasm';
-    loadError = null;
-  } catch (wasmError) {
-    // Both tiers failed — keep the original native error as primary
-    if (!loadError) {
-      loadError =
-        wasmError instanceof Error ? wasmError : new Error(String(wasmError));
+  const wasmErrors: Error[] = [];
+  for (const candidate of wasmLoadCandidates(_projectRoot)) {
+    try {
+      // wasm-pack output with --target nodejs produces CJS modules.
+      // We probe relaxed-simd/simd/scalar artifacts in this order.
+      binding = require(candidate.modulePath);
+      bindingTier = 'wasm';
+      bindingWasmFlavor = candidate.flavor;
+      loadError = null;
+      break;
+    } catch (wasmError) {
+      wasmErrors.push(
+        wasmError instanceof Error ? wasmError : new Error(String(wasmError)),
+      );
     }
+  }
+  // Both tiers failed — keep the original native error as primary.
+  if (!binding && !loadError && wasmErrors.length > 0) {
+    loadError = wasmErrors[0];
   }
 }
 
@@ -528,6 +540,8 @@ if (NdArrayProto) {
 
 /** Which binding tier is active: 'native' or 'wasm'. */
 export const tier: 'native' | 'wasm' = bindingTier!;
+/** Which wasm flavor was loaded when tier==='wasm' (null on native tier). */
+export const wasmTierFlavor: WasmTierFlavor | null = bindingWasmFlavor;
 
 // Re-export everything from the loaded binding.
 // The native (napi-rs) and wasm (wasm-bindgen) bindings expose the same API.

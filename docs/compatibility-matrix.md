@@ -12,7 +12,7 @@
 | ❌ Unsupported | 11 | 2.8% |
 | **Total tracked** | **398** | |
 
-**Test coverage:** 1482 test definitions across 34 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1487 test definitions across 35 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 

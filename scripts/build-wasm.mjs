@@ -4,11 +4,14 @@ import { spawnSync } from 'child_process';
 
 const mode = process.argv[2] ?? 'default';
 const env = { ...process.env };
+let outName = 'ndarx_wasm';
 
 if (mode === 'simd') {
   env.RUSTFLAGS = '-C target-feature=+simd128';
+  outName = 'ndarx_wasm_simd';
 } else if (mode === 'relaxed-simd') {
   env.RUSTFLAGS = '-C target-feature=+simd128,+relaxed-simd';
+  outName = 'ndarx_wasm_relaxed_simd';
 } else if (mode !== 'default') {
   console.error(`Unknown wasm build mode: ${mode}`);
   process.exit(2);
@@ -22,7 +25,7 @@ const args = [
   '--out-dir',
   '../../wasm-dist',
   '--out-name',
-  'ndarx_wasm',
+  outName,
 ];
 
 const result = spawnSync('wasm-pack', args, {

@@ -2084,15 +2084,38 @@ ndarx ships two execution tiers:
 
 Tier selection is automatic and transparent — the same JS API works on both tiers.
 
+Wasm loading uses a flavor priority chain and picks the first available artifact:
+
+1. `ndarx_wasm_relaxed_simd.js` (`relaxed-simd`)
+2. `ndarx_wasm_simd.js` (`simd`)
+3. `ndarx_wasm.js` (scalar baseline)
+
+This preserves portability while preferring faster Wasm variants when the runtime supports them.
+
 **Checking the active tier:**
 ```typescript
-import { tier } from 'ndarx';
-console.log(tier);  // 'native' or 'wasm'
+import { tier, wasmTierFlavor } from 'ndarx';
+
+console.log(tier);            // 'native' or 'wasm'
+console.log(wasmTierFlavor);  // null on native, otherwise 'relaxed-simd' | 'simd' | 'scalar'
 ```
 
 **Forcing Wasm (for testing):**
 ```bash
 NDARX_FORCE_WASM=1 node scripts/run-vitest.mjs
+```
+
+**Building Wasm flavors explicitly:**
+
+```bash
+# Scalar baseline
+npm run build:wasm
+
+# SIMD
+npm run build:wasm:simd
+
+# Relaxed-SIMD
+npm run build:wasm:relaxed-simd
 ```
 
 ### Native vs Wasm Performance Characteristics

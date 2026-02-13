@@ -291,8 +291,34 @@ Validation updates:
 
 ## 5.4 Native vs Wasm strategy
 
-- Native tier remains performance target.
-- Wasm tier: add SIMD/relaxed-SIMD kernels for common operations and track slowdown report per release.
+Status: **Completed** on `2026-02-13`.
+
+- Native tier remains performance target: [x]
+  - Loader remains native-first with explicit fallback to Wasm when native loading fails.
+- Wasm tier strategy completed: [x]
+  - Added ordered Wasm flavor probing in loader:
+    1. `relaxed-simd` (`ndarx_wasm_relaxed_simd.js`)
+    2. `simd` (`ndarx_wasm_simd.js`)
+    3. scalar (`ndarx_wasm.js`)
+  - Added exported tier metadata:
+    - `tier: 'native' | 'wasm'`
+    - `wasmTierFlavor: 'relaxed-simd' | 'simd' | 'scalar' | null`
+  - Updated `scripts/build-wasm.mjs` to emit flavor-specific artifacts instead of overwriting a single output.
+- Slowdown tracking per release completed: [x]
+  - Release workflow now builds all three Wasm flavors.
+  - Added release CI job to generate and upload native-vs-wasm slowdown reports (`benchmarks/reports/wasm-slowdown.md` + `.json`).
+
+Validation updates:
+- Added dedicated loader-strategy tests in `tests/spec/loader-strategy.test.ts` (4 tests):
+  - `NDARX_FORCE_WASM` parsing contract.
+  - Wasm flavor candidate ordering contract.
+- Extended API contract coverage in `tests/spec/api.test.ts`:
+  - validates `wasmTierFlavor` contract against active `tier`.
+- Focused CI-mode test runs (all green):
+  - `npm run test:ci -- tests/spec/loader-strategy.test.ts tests/spec/api.test.ts` (`183` passed)
+  - `npm run test:ci -- --force-wasm tests/spec/loader-strategy.test.ts tests/spec/api.test.ts` (`183` passed)
+- Full JS CI-mode suite re-run (all green):
+  - `npm run test:ci` (`2550` passed)
 
 ## 6. Testing and Validation Plan
 

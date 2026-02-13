@@ -174,6 +174,7 @@ export {
 export {
   // Binding tier info
   tier,
+  wasmTierFlavor,
   // Array creation
   zeros, ones, empty, fromFloat64Array, fromInt32Array, arange, linspace, full,
   // NdArray class

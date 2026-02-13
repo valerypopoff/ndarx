@@ -42,11 +42,17 @@ Prebuilt native binaries are provided for all supported platforms. If no native 
 | **1 (Native)** | Prebuilt `.node` addon | Full speed (SIMD, threading) | Default on supported platforms |
 | **2 (Wasm)** | WebAssembly | ~2-5x slower | Automatic fallback; portable to any environment |
 
+Wasm artifacts are loaded with this priority order (first available wins):
+1. `ndarx_wasm_relaxed_simd.js`
+2. `ndarx_wasm_simd.js`
+3. `ndarx_wasm.js` (scalar baseline)
+
 The active tier can be checked at runtime:
 
 ```typescript
-import { tier } from 'ndarx';
+import { tier, wasmTierFlavor } from 'ndarx';
 console.log(tier); // 'native' or 'wasm'
+console.log(wasmTierFlavor); // null on native, else 'relaxed-simd' | 'simd' | 'scalar'
 ```
 
 ## Architecture
@@ -91,6 +97,12 @@ npm run build
 
 # Wasm tier
 npm run build:wasm
+
+# Wasm tier (SIMD)
+npm run build:wasm:simd
+
+# Wasm tier (relaxed-SIMD)
+npm run build:wasm:relaxed-simd
 
 # Everything including Wasm
 npm run build:all
