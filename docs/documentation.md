@@ -2258,6 +2258,8 @@ node scripts/generate-compat-matrix.mjs
 
 **CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies both: (1) the committed matrix entries match what the generator would produce, and (2) compatibility drift checks pass (`npm run compat:drift`) so exported + tested APIs are not left marked as unsupported.
 
+**Prioritization matrix regression guard:** `tests/spec/prioritization-matrix.test.ts` provides a targeted P0-P3 smoke/parity suite (impact-vs-effort plan items) so completed checklist features stay exercised end-to-end.
+
 ### API Completion Criteria (Parity "Definition of Done")
 
 An API should be considered complete only when all of the following are true:

@@ -180,31 +180,35 @@ Status: **DONE**
 
 ---
 
-## 3) Prioritization matrix (impact vs effort)
+## 3) Prioritization matrix (impact vs effort) (DONE)
+
+Status: **DONE**
+
+All P0-P3 items below are implemented, exported in `js/index.ts`, reflected as implemented in `docs/compatibility-matrix.md`, and covered by spec tests.
 
 ### P0 (Do first)
 
-- Export + test `outer/tensordot/kron/cross`
-- Implement `broadcast_shapes`
-- Add `append/delete/insert/resize`
-- Add `dsplit/unstack`
+- [x] Export + test `outer/tensordot/kron/cross`
+- [x] Implement `broadcast_shapes`
+- [x] Add `append/delete/insert/resize`
+- [x] Add `dsplit/unstack`
 
 ### P1
 
-- `pad` (core modes)
-- `choose/place/put/putmask/fill_diagonal`
-- `trim_zeros`
-- `real/imag/conj`
+- [x] `pad` (core modes)
+- [x] `choose/place/put/putmask/fill_diagonal`
+- [x] `trim_zeros`
+- [x] `real/imag/conj`
 
 ### P2
 
-- Ufunc long tail: `logaddexp*`, `frexp/ldexp/nextafter/spacing`, `gcd/lcm/floor_divide/divmod/modf`
-- Iteration helpers: `ndindex`, `ndenumerate`, `iterable`
+- [x] Ufunc long tail: `logaddexp*`, `frexp/ldexp/nextafter/spacing`, `gcd/lcm/floor_divide/divmod/modf`
+- [x] Iteration helpers: `ndindex`, `ndenumerate`, `iterable`
 
 ### P3
 
-- Full `nditer`/`nested_iters`
-- `i0`, buffer-size helpers, `show_runtime`
+- [x] Full `nditer`/`nested_iters`
+- [x] `i0`, buffer-size helpers, `show_runtime`
 
 ---
 
