@@ -2428,9 +2428,9 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `unwrap(p, discont?)` | Unwrap phase angles |
 | `angle(z)` | Compute angle of complex numbers |
 | `real_if_close(a, tol?)` | Return real array if imaginary parts are near zero |
-| `meshgrid(...xi)` | Create coordinate matrices from coordinate vectors |
-| `fromfunction(fn, shape)` | Construct array by executing function over each coordinate |
-| `fromiter(iter, dtype?, count?)` | Create array from iterable |
+| `meshgrid(...xi)` | Create coordinate matrices from coordinate vectors (NumPy default Cartesian/`indexing='xy'`) |
+| `fromfunction(fn, shape)` | Construct array by executing function over each coordinate (`shape` dims must be non-negative integers) |
+| `fromiter(iter, dtype?, count?)` | Create array from iterable (`count` must be `-1` or a non-negative integer; values must be numeric) |
 | `fromstring(str, { sep? })` | Create array from string of numbers |
 | `apply_over_axes(fn, a, axes)` | Apply function over multiple axes |
 | `frompyfunc(fn, nin, nout)` | Create vectorized function (JS equivalent of np.frompyfunc) |

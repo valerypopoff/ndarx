@@ -935,11 +935,11 @@ describe('Phase J: meshgrid', () => {
     const x = array([1, 2, 3]);
     const y = array([4, 5]);
     const [X, Y] = meshgrid(x, y);
-    expect(Array.from(X.shape)).toEqual([3, 2]);
-    // X should repeat x along rows
-    expect(f64(X)[0]).toBe(1);
-    expect(f64(X)[1]).toBe(1);
-    expect(f64(X)[2]).toBe(2);
+    expect(Array.from(X.shape)).toEqual([2, 3]);
+    expect(Array.from(Y.shape)).toEqual([2, 3]);
+    // NumPy default indexing='xy': X varies along columns, Y along rows.
+    expect(f64(X)).toEqual([1, 2, 3, 1, 2, 3]);
+    expect(f64(Y)).toEqual([4, 4, 4, 5, 5, 5]);
   });
 });
 
@@ -948,6 +948,11 @@ describe('Phase J: fromfunction', () => {
     const a = fromfunction((i, j) => i + j, [2, 3]);
     expect(Array.from(a.shape)).toEqual([2, 3]);
     expect(f64(a)).toEqual([0, 1, 2, 1, 2, 3]);
+  });
+
+  it('rejects invalid shape dimensions', () => {
+    expect(() => fromfunction((i) => i, [2, -1])).toThrow(/non-negative integers/i);
+    expect(() => fromfunction((i) => i, [2.5 as unknown as number])).toThrow(/non-negative integers/i);
   });
 });
 
@@ -962,6 +967,20 @@ describe('Phase J: fromiter', () => {
     function* gen() { yield 1; yield 2; yield 3; yield 4; }
     const a = fromiter(gen(), 'float64', 2);
     expect(f64(a)).toEqual([1, 2]);
+  });
+
+  it('rejects invalid count', () => {
+    function* gen() { yield 1; yield 2; }
+    expect(() => fromiter(gen(), 'float64', -2)).toThrow(/count must be -1 or a non-negative integer/i);
+    expect(() => fromiter(gen(), 'float64', 1.5 as unknown as number)).toThrow(/count must be -1 or a non-negative integer/i);
+  });
+
+  it('rejects non-numeric iterable values', () => {
+    function* genBad() {
+      yield 1;
+      yield 'x' as unknown as number;
+    }
+    expect(() => fromiter(genBad())).toThrow(/expected numeric values/i);
   });
 });
 

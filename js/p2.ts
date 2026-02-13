@@ -3859,8 +3859,15 @@ export function real_if_close(a: ComplexArray, tol = 100): NdArrayLike | Complex
 // np.meshgrid
 export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
   if (xi.length === 0) return [];
-  const shapes = xi.map((a) => flatData(a));
-  const outShape = shapes.map((s) => s.length);
+  const vectors = xi.map((a) => flatData(a));
+
+  // NumPy default: indexing='xy' (Cartesian indexing).
+  // For >=2 inputs, swap the first two output axes.
+  const outShape = vectors.map((s) => s.length);
+  if (outShape.length >= 2) {
+    [outShape[0], outShape[1]] = [outShape[1], outShape[0]];
+  }
+
   const outSize = product(outShape);
   const results: NdArrayLike[] = [];
 
@@ -3868,7 +3875,12 @@ export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
     const data = new Array<number>(outSize);
     for (let flat = 0; flat < outSize; flat++) {
       const idx = unflattenIndex(flat, outShape);
-      data[flat] = shapes[dim][idx[dim]];
+      let srcAxis = dim;
+      if (xi.length >= 2) {
+        if (dim === 0) srcAxis = 1;
+        else if (dim === 1) srcAxis = 0;
+      }
+      data[flat] = vectors[dim][idx[srcAxis]];
     }
     results.push(makeArray(data, outShape, 'float64'));
   }
@@ -3877,6 +3889,12 @@ export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
 
 // np.fromfunction
 export function fromfunction(fn: (...indices: number[]) => number, shape: number[], dtype?: string): NdArrayLike {
+  for (let i = 0; i < shape.length; i++) {
+    const dim = shape[i];
+    if (!Number.isInteger(dim) || dim < 0) {
+      throw new Error(`fromfunction shape dimensions must be non-negative integers, got shape[${i}]=${dim}`);
+    }
+  }
   const size = product(shape);
   const data = new Array<number>(size);
   for (let flat = 0; flat < size; flat++) {
@@ -3888,10 +3906,16 @@ export function fromfunction(fn: (...indices: number[]) => number, shape: number
 
 // np.fromiter
 export function fromiter(iter: Iterable<number>, dtype?: string, count = -1): NdArrayLike {
+  if (!Number.isInteger(count) || count < -1) {
+    throw new Error(`fromiter count must be -1 or a non-negative integer, got ${count}`);
+  }
   const data: number[] = [];
   let n = 0;
   for (const v of iter) {
     if (count >= 0 && n >= count) break;
+    if (typeof v !== 'number') {
+      throw new Error(`fromiter expected numeric values, got ${typeof v}`);
+    }
     data.push(v);
     n++;
   }
