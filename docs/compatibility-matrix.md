@@ -7,13 +7,13 @@
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | 451 | 96.6% |
-| ⚠️ Partial | 1 | 0.2% |
+| ✅ Implemented | 452 | 96.8% |
+| ⚠️ Partial | 0 | 0.0% |
 | ❌ Unsupported (not intentionally omitted) | 2 | 0.4% |
 | 🚫 Intentionally omitted (JS runtime constraints) | 13 | 2.8% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1535 test definitions across 39 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1538 test definitions across 39 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -498,7 +498,7 @@
 |-------|-------|--------|---------------------|-------|
 | `ndarray.flags` | `a.isCContiguous / a.isFContiguous / a.isView` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `np.shares_memory` | `a.sharesMemory(b)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
-| `np.may_share_memory` | `a.sharesMemory(b)` | ⚠️ partial | Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ. | Exact share check is available; conservative may-share probe helper is not separately exposed. |
+| `np.may_share_memory` | `a.mayShareMemory(b)` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `Buffer interop` | `toTypedArray / fromTypedArray / toBuffer / fromBuffer` | ✅ implemented | High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments. | — |
 | `Stream interop` | `fromStream / toStream` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 

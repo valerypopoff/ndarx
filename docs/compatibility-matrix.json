@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-13T22:00:19.351Z",
+  "generated": "2026-02-13T22:11:40.937Z",
   "totalTracked": 467,
-  "implemented": 451,
-  "partial": 1,
+  "implemented": 452,
+  "partial": 0,
   "unsupported": 15,
   "unsupportedOnly": 2,
   "intentionallyOmitted": 13,
-  "totalTests": 1535,
+  "totalTests": 1538,
   "entries": [
     {
       "numpy": "np.pi",
@@ -3170,11 +3170,11 @@
     },
     {
       "numpy": "np.may_share_memory",
-      "ndarx": "a.sharesMemory(b)",
+      "ndarx": "a.mayShareMemory(b)",
       "category": "Memory",
-      "status": "partial",
+      "status": "implemented",
       "similarity": "",
-      "notes": "Exact share check is available; conservative may-share probe helper is not separately exposed."
+      "notes": ""
     },
     {
       "numpy": "Buffer interop",

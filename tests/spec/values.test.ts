@@ -348,6 +348,30 @@ describe('view/copy memory relationship (Phase 1 item 12)', () => {
     const b = zeros([3, 4]);
     expect(a.sharesMemory(b)).toBe(false);
   });
+
+  it('mayShareMemory is true for views and false for independent arrays', () => {
+    const a = zeros([3, 4]);
+    const t = a.T;
+    const b = zeros([3, 4]);
+    expect(t.mayShareMemory(a)).toBe(true);
+    expect(a.mayShareMemory(b)).toBe(false);
+  });
+
+  it('mayShareMemory can be false for disjoint views of same backing buffer', () => {
+    const a = arange(10);
+    const left = a.getItem('0:5');
+    const right = a.getItem('5:10');
+    expect(left.sharesMemory(right)).toBe(true);
+    expect(left.mayShareMemory(right)).toBe(false);
+  });
+
+  it('mayShareMemory is false for empty views', () => {
+    const a = arange(10);
+    const e1 = a.getItem('0:0');
+    const e2 = a.getItem('5:5');
+    expect(e1.sharesMemory(e2)).toBe(true);
+    expect(e1.mayShareMemory(e2)).toBe(false);
+  });
 });
 
 describe('contiguity flags', () => {

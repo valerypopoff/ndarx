@@ -140,6 +140,8 @@ export interface INdArray {
   bufferPtr(): number;
   /** Check if two arrays share the same underlying buffer. */
   sharesMemory(other: INdArray): boolean;
+  /** Conservative overlap probe (true means overlap is possible). */
+  mayShareMemory(other: INdArray): boolean;
   /** DLPack-like capsule export for Array API interop. */
   __dlpack__(): unknown;
   /** DLPack-like device descriptor (CPU only). */

@@ -151,6 +151,12 @@ impl NdArray {
         std::sync::Arc::ptr_eq(self.inner.buffer(), other.inner.buffer())
     }
 
+    /// Conservative overlap probe similar to NumPy's `np.may_share_memory`.
+    #[napi(js_name = "mayShareMemory")]
+    pub fn may_share_memory(&self, other: &NdArray) -> bool {
+        self.inner.may_share_memory(&other.inner)
+    }
+
     /// Formatted shape string, e.g., "(3, 4)".
     #[napi]
     pub fn shape_str(&self) -> String {

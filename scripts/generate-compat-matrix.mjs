@@ -461,7 +461,7 @@ const COMPAT_ENTRIES = [
   // -- Memory & Interop --
   { numpy: 'ndarray.flags', ndarx: 'a.isCContiguous / a.isFContiguous / a.isView', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'np.shares_memory', ndarx: 'a.sharesMemory(b)', category: 'Memory', status: 'implemented', notes: '' },
-  { numpy: 'np.may_share_memory', ndarx: 'a.sharesMemory(b)', category: 'Memory', status: 'partial', notes: 'Exact share check is available; conservative may-share probe helper is not separately exposed.' },
+  { numpy: 'np.may_share_memory', ndarx: 'a.mayShareMemory(b)', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'Buffer interop', ndarx: 'toTypedArray / fromTypedArray / toBuffer / fromBuffer', category: 'Memory', status: 'implemented', notes: '' },
   { numpy: 'Stream interop', ndarx: 'fromStream / toStream', category: 'Memory', status: 'implemented', notes: '' },
 

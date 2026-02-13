@@ -736,6 +736,19 @@ t.sharesMemory(a);       // true  — transpose shares memory
 c.sharesMemory(a);       // false — copy has its own buffer
 ```
 
+### `mayShareMemory(other)`
+
+Conservative overlap probe similar to NumPy's `np.may_share_memory`. Returns `true` when overlap is possible, and `false` only when overlap is impossible.
+
+```typescript
+const a = arange(10);
+const left = a.getItem('0:5');
+const right = a.getItem('5:10');
+
+left.sharesMemory(right);    // true  — same backing buffer
+left.mayShareMemory(right);  // false — byte ranges are disjoint
+```
+
 ### `bufferPtr()`
 
 Returns an opaque integer identifying the underlying buffer. Two arrays that share memory return the same value.
@@ -1548,7 +1561,7 @@ The `INdArray` TypeScript interface (`js/ndarray.ts`) documents the full public 
 - Slicing/indexing: `sliceAxis`, `indexAxis`, `getItem`, `getItemSpecs`, `booleanMask`, `take`
 - Mutation: `setItemScalar`, `setSliceScalar`, `setSliceArray`, `setBooleanMaskScalar`
 - Clipping: `clip`
-- Memory: `bufferPtr`, `sharesMemory`
+- Memory: `bufferPtr`, `sharesMemory`, `mayShareMemory`
 - Statistics: `varAll`, `varAxis`, `stdAll`, `stdAxis`, `cumsum`, `cumprod`, `medianAll`
 - All low-level reduction methods (full + axis variants, including NaN-aware)
 

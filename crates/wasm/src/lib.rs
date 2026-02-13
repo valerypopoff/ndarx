@@ -267,6 +267,11 @@ impl NdArray {
         std::sync::Arc::ptr_eq(self.inner.buffer(), other.inner.buffer())
     }
 
+    #[wasm_bindgen(js_name = "mayShareMemory")]
+    pub fn may_share_memory(&self, other: &NdArray) -> bool {
+        self.inner.may_share_memory(&other.inner)
+    }
+
     #[wasm_bindgen(js_name = "shapeStr")]
     pub fn shape_str(&self) -> String {
         self.inner.shape_str()

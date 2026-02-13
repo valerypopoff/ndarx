@@ -476,6 +476,54 @@ impl NdArray {
         &self.buffer
     }
 
+    /// Inclusive byte bounds touched by this view within the backing buffer.
+    ///
+    /// Returns `None` for empty arrays (size == 0) because no element bytes are touched.
+    pub fn touched_byte_bounds(&self) -> Option<(usize, usize)> {
+        let itemsize = self.dtype.itemsize();
+
+        if self.shape.iter().any(|&dim| dim == 0) {
+            return None;
+        }
+
+        let mut min_offset = self.offset as isize;
+        let mut max_offset = self.offset as isize;
+
+        for axis in 0..self.shape.len() {
+            let extent = self.shape[axis].saturating_sub(1) as isize;
+            let delta = self.strides[axis].saturating_mul(extent);
+            if delta >= 0 {
+                max_offset = max_offset.saturating_add(delta);
+            } else {
+                min_offset = min_offset.saturating_add(delta);
+            }
+        }
+
+        let start = min_offset.max(0) as usize;
+        let end = max_offset
+            .saturating_add(itemsize.saturating_sub(1) as isize)
+            .max(0) as usize;
+        Some((start, end))
+    }
+
+    /// Conservative may-share check similar to NumPy's `np.may_share_memory`.
+    ///
+    /// Returns `true` when overlap is possible, and `false` only when overlap is impossible.
+    pub fn may_share_memory(&self, other: &Self) -> bool {
+        if !Arc::ptr_eq(&self.buffer, &other.buffer) {
+            return false;
+        }
+
+        let Some((a_start, a_end)) = self.touched_byte_bounds() else {
+            return false;
+        };
+        let Some((b_start, b_end)) = other.touched_byte_bounds() else {
+            return false;
+        };
+
+        a_start <= b_end && b_start <= a_end
+    }
+
     /// Raw pointer to the start of this array's data (offset applied).
     pub fn data_ptr(&self) -> *const u8 {
         unsafe { self.buffer.as_ptr().add(self.offset) }
