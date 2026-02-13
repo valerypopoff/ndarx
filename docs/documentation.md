@@ -1432,7 +1432,7 @@ median(a);                            // median of all elements → number
 ### Free Function Sorting & Searching
 
 ```ts
-import { sort, argsort, searchsorted } from 'ndarx';
+import { sort, argsort, searchsorted, partition, argpartition, lexsort } from 'ndarx';
 
 sort(a);                  // sort flattened → 1-D NdArray
 sort(a, { axis: 0 });    // sort along axis 0
@@ -1440,12 +1440,16 @@ argsort(a);               // indices that would sort (flattened)
 argsort(a, { axis: -1 }); // argsort along last axis
 searchsorted(a, v);       // left-insertion index
 searchsorted(a, v, 'right'); // right-insertion index
+partition(a, 2);          // flattened partition (1-D output)
+argpartition(a, 2);       // indices for flattened partition
+lexsort([k1, k2]);        // indirect stable sort (last key is primary)
 ```
 
 - `sort` **preserves input dtype** (e.g., sorting an `int32` array produces `int32`).
 - `argsort` and `searchsorted` always return `float64` (index arrays).
 - Negative axis supported for `sort` and `argsort`.
 - `searchsorted` handles NaN correctly: NaN values sort to the end of the array.
+- `partition` and `argpartition` currently operate on flattened data and return 1-D arrays.
 
 ### Free Function Concatenation & Stacking
 
@@ -2287,6 +2291,8 @@ countNonzeroWithAxis(a, { axis: 1 });          // [1, 0]
 | `histogram2d(x, y, bins?, range?)` | Compute 2-D histogram |
 | `histogramdd(sample, bins?, range?)` | Compute N-D histogram |
 
+- `histogram2d` treats inputs as paired samples `(x[i], y[i])`; non-finite values drop that pair.
+
 ## Sorting
 
 | Function | Description |
@@ -2437,4 +2443,3 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `frompyfunc(fn, nin, nout)` | Create vectorized function (JS equivalent of np.frompyfunc) |
 | `piecewise(x, condlist, funclist)` | Evaluate piecewise-defined function |
 | `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
-

@@ -385,6 +385,12 @@ describe('P2 completeness: sorting gaps', () => {
     for (let i = 3; i < 5; i++) expect(pItems[i]).toBeGreaterThanOrEqual(pItems[2]);
   });
 
+  it('partition flattens N-D input to 1-D output', () => {
+    const a = array([3, 1, 4, 1], [2, 2]);
+    const p = partition(a, 1);
+    expect(p.shape).toEqual([4]);
+  });
+
   it('argpartition returns valid indices', () => {
     const a = array([3, 1, 4, 1, 5], [5]);
     const ap = argpartition(a, 2);
@@ -761,4 +767,3 @@ describe('P2 completeness: random + fancy indexing assignment', () => {
     expect(items(m).slice(0, 6)).toEqual([1, 0, 99, 0, 1, 6]);
   });
 });
-

@@ -371,6 +371,16 @@ describe('Phase H: histogram2d', () => {
     expect(hdata[0 * 4 + 0]).toBe(1); // (0.5, 0.5)
     expect(hdata[1 * 4 + 1]).toBe(1); // (1.5, 1.5)
   });
+
+  it('filters non-finite x/y values as paired samples', () => {
+    const x = array([0.5, Number.NaN, 2.5, 3.5]);
+    const y = array([0.5, 1.5, Number.POSITIVE_INFINITY, 3.5]);
+    const { hist } = histogram2d(x, y, 4, [[0, 4], [0, 4]]);
+    const hdata = f64(hist);
+    expect(hdata[0 * 4 + 0]).toBe(1); // (0.5, 0.5)
+    expect(hdata[3 * 4 + 3]).toBe(1); // (3.5, 3.5)
+    expect(hdata.reduce((s, v) => s + v, 0)).toBe(2);
+  });
 });
 
 describe('Phase H: histogramdd', () => {

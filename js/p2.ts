@@ -1057,7 +1057,7 @@ export function partition(a: NdArrayLike, kth: number): NdArrayLike {
     else mid.push(v);
   }
   const out = [...left, ...mid, ...right];
-  return makeArray(out, Array.from(a.shape.length === 1 ? [n] : a.shape), a.dtype);
+  return makeArray(out, [n], a.dtype);
 }
 
 export function argpartition(a: NdArrayLike, kth: number): NdArrayLike {
@@ -2948,9 +2948,18 @@ export function histogram2d(
   bins: number | [number, number] = 10,
   range?: [[number, number], [number, number]],
 ): { hist: NdArrayLike; xedges: NdArrayLike; yedges: NdArrayLike } {
-  const xData = flatData(x).filter(Number.isFinite);
-  const yData = flatData(y).filter(Number.isFinite);
-  if (xData.length !== yData.length) throw new Error('x and y must have the same length');
+  const xRaw = flatData(x);
+  const yRaw = flatData(y);
+  if (xRaw.length !== yRaw.length) throw new Error('x and y must have the same length');
+  const xData: number[] = [];
+  const yData: number[] = [];
+  for (let i = 0; i < xRaw.length; i++) {
+    const xv = xRaw[i];
+    const yv = yRaw[i];
+    if (!Number.isFinite(xv) || !Number.isFinite(yv)) continue;
+    xData.push(xv);
+    yData.push(yv);
+  }
 
   const [binsX, binsY] = Array.isArray(bins) ? bins : [bins, bins];
   const xMin = range?.[0]?.[0] ?? (xData.length > 0 ? Math.min(...xData) : 0);

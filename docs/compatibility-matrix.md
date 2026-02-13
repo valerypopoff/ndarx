@@ -176,7 +176,7 @@
 | `np.cumsum / np.cumprod` | `cumsum(a) / cumprod(a)` | ✅ implemented | — |
 | `np.count_nonzero` | `countNonzero / countNonzeroWithAxis` | ✅ implemented | Full + axis/keepdims via countNonzeroWithAxis. |
 | `np.ptp` | `ptp / ptpWithAxis` | ✅ implemented | Full + axis/keepdims via ptpWithAxis. |
-| `np.nanargmin / np.nanargmax` | `nanargmin / nanargminWithAxis / nanargmaxWithAxis` | ✅ implemented | Full + axis/keepdims support. |
+| `np.nanargmin / np.nanargmax` | `nanargmin / nanargmax / nanargminWithAxis / nanargmaxWithAxis` | ✅ implemented | Full + axis/keepdims support. |
 | `np.median` | `median(a)` | ✅ implemented | Full reduction only (no axis). |
 | `np.percentile / np.quantile` | `percentile(a, q) / quantile(a, q)` | ✅ implemented | Supports axis parameter. |
 | `np.average` | `average / averageWithAxis` | ✅ implemented | Weighted average with axis support. |
