@@ -1,5 +1,5 @@
 {
-  "generated": "2026-02-13T23:17:33.901Z",
+  "generated": "2026-02-13T23:28:58.709Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
@@ -7,7 +7,7 @@
   "unsupportedOnly": 0,
   "intentionallyOmitted": 14,
   "totalTests": 1539,
-  "benchmarkEnv": "Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.",
+  "benchmarkEnv": "win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.",
   "benchmarks": {
     "Creation": {
       "description": "Array creation throughput with explicit cross-library coverage.",
@@ -38,20 +38,20 @@
             ],
             [
               "numjs",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "45,768",
+              "47,844",
+              "N/A (no direct linspace API in numjs 0.16.1)",
+              "94,564"
             ],
             [
               "NumPy",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "786,009",
+              "653,559",
+              "97,460",
+              "20,008"
             ]
           ],
-          "notes": "Existing ndarx numbers are preserved; cross-library baselines for creation are shown as unavailable until a dedicated parity harness is checked in."
+          "notes": "Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine."
         }
       ]
     },
@@ -90,24 +90,24 @@
             ],
             [
               "numjs",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
+              "339,616",
+              "232,410",
+              "242,507",
+              "128,493",
+              "4,505",
               "N/A (no direct astype API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "3,722,326",
+              "2,477,804",
+              "3,412,203",
+              "1,766,004",
+              "84,237",
+              "130,769"
             ]
           ],
-          "notes": "This section now always shows all comparison targets. Entries remain N/A until an operation-level parity benchmark harness is added for these APIs."
+          "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons."
         }
       ]
     },
@@ -143,19 +143,19 @@
             ],
             [
               "numjs",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "161,270",
+              "110,081",
+              "237,361",
+              "N/A (no direct boolean-mask indexing API in numjs 0.16.1)",
+              "N/A (no direct take API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "2,910,311",
+              "2,157,490",
+              "3,893,214",
+              "209,413",
+              "160,614"
             ]
           ],
           "notes": "Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons."
@@ -451,9 +451,9 @@
             ],
             [
               "numjs",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "N/A (no dedicated sort API in numjs 0.16.1)",
+              "N/A (no dedicated sort API in numjs 0.16.1)",
+              "N/A (no dedicated sort API in numjs 0.16.1)"
             ],
             [
               "Float64Array.from().sort()",
@@ -495,8 +495,8 @@
             ],
             [
               "numjs",
-              "N/A (pending parity baseline capture)",
-              "N/A (pending parity baseline capture)"
+              "30,812",
+              "279"
             ],
             [
               "Float64Array manual (set+set)",

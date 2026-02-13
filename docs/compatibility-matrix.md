@@ -17,9 +17,9 @@
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
-**Benchmark environment:** Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.
+**Benchmark environment:** win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.
 JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0.0`, `numjs@0.16.1`. NumPy 2.2.6 (Python 3.12.6).
-All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means either no direct equivalent API exists or a parity-grade baseline has not been captured yet.
+All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline).
 
 ---
 
@@ -92,10 +92,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 |---|---:|---:|---:|---:|
 | **ndarx** | 132,964 | 117,805 | 116,832 | 12,199 |
 | ndarray + ndarray-ops | N/A (no unified creation API in ndarray-ops) | N/A (constructor-level, no parity harness yet) | N/A (no native linspace helper) | N/A (constructor-level, no parity harness yet) |
-| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
-| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| numjs | 45,768 | 47,844 | N/A (no direct linspace API in numjs 0.16.1) | 94,564 |
+| NumPy | 786,009 | 653,559 | 97,460 | 20,008 |
 
-> Existing ndarx numbers are preserved; cross-library baselines for creation are shown as unavailable until a dedicated parity harness is checked in.
+> Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine.
 
 ## Array Manipulation
 
@@ -139,10 +139,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 |---|---:|---:|---:|---:|---:|---:|
 | **ndarx** | 502,352 | 379,025 | 435,255 | 89,954 | 9,200 | 7,306 |
 | ndarray + ndarray-ops | N/A (view APIs differ; no parity harness yet) | N/A (reshape semantics differ; no parity harness yet) | N/A (slice helper mismatch; no parity harness yet) | N/A (copy helper mismatch; no parity harness yet) | N/A (flatten helper mismatch; no parity harness yet) | N/A (dtype cast helper mismatch; no parity harness yet) |
-| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (no direct astype API in numjs 0.16.1) |
-| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| numjs | 339,616 | 232,410 | 242,507 | 128,493 | 4,505 | N/A (no direct astype API in numjs 0.16.1) |
+| NumPy | 3,722,326 | 2,477,804 | 3,412,203 | 1,766,004 | 84,237 | 130,769 |
 
-> This section now always shows all comparison targets. Entries remain N/A until an operation-level parity benchmark harness is added for these APIs.
+> This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.
 
 ## Data Types
 
@@ -251,8 +251,8 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 |---|---:|---:|---:|---:|---:|
 | **ndarx** | 405,407 | 404,199 | 304,912 | 86,631 | 4,014 |
 | ndarray + ndarray-ops | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no boolean-mask helper in ndarray-ops) | N/A (no direct take helper in ndarray-ops core) |
-| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
-| NumPy | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| numjs | 161,270 | 110,081 | 237,361 | N/A (no direct boolean-mask indexing API in numjs 0.16.1) | N/A (no direct take API in numjs 0.16.1) |
+| NumPy | 2,910,311 | 2,157,490 | 3,893,214 | 209,413 | 160,614 |
 
 > Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.
 
@@ -496,7 +496,7 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 |---|---:|---:|---:|
 | **ndarx** | 9,608 | 103 | 10 |
 | ndarray + ndarray-ops | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) |
-| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| numjs | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) |
 | Float64Array.from().sort() | 30,699 | 192 | 17 |
 | NumPy `np.sort` | 136,923 | 604 | 58 |
 
@@ -532,7 +532,7 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 |---|---:|---:|
 | **ndarx** `concatenate` | 4,094 | 43 |
 | ndarray + ndarray-ops | N/A (no dedicated concatenate helper in ndarray-ops) | N/A (no dedicated concatenate helper in ndarray-ops) |
-| numjs | N/A (pending parity baseline capture) | N/A (pending parity baseline capture) |
+| numjs | 30,812 | 279 |
 | Float64Array manual (set+set) | 150,038 | 2,305 |
 | NumPy `np.concatenate` | 573,197 | 1,665 |
 

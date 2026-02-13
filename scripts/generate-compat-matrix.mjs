@@ -14,6 +14,8 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -23,6 +25,7 @@ const TESTS_DIR = join(ROOT, 'tests');
 const MATRIX_MD_PATH = join(DOCS_DIR, 'compatibility-matrix.md');
 const MANUAL_NOTES_START = '<!-- MANUAL_NOTES_START -->';
 const MANUAL_NOTES_END = '<!-- MANUAL_NOTES_END -->';
+const require = createRequire(import.meta.url);
 
 // ---------------------------------------------------------------------------
 // 1. Define the NumPy API surface we track
@@ -548,8 +551,238 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = 'Windows 10, Intel i7-6700K, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.';
-const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means either no direct equivalent API exists or a parity-grade baseline has not been captured yet.';
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9.`;
+const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline).';
+
+function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
+  for (let i = 0; i < warmup; i++) fn();
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < reps; i++) fn();
+  const dtNs = Number(process.hrtime.bigint() - t0);
+  if (!Number.isFinite(dtNs) || dtNs <= 0) return null;
+  return reps / (dtNs / 1e9);
+}
+
+function shortErr(err, fallback) {
+  const raw = String(err ?? fallback ?? 'unknown error').replace(/\s+/g, ' ').trim();
+  return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw;
+}
+
+function readMetric(obj, path) {
+  let cur = obj;
+  for (const key of path) {
+    if (!cur || typeof cur !== 'object') return null;
+    cur = cur[key];
+  }
+  return typeof cur === 'number' && Number.isFinite(cur) ? cur : null;
+}
+
+function formatOps(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.round(value).toLocaleString('en-US');
+}
+
+function metricOrNA(value, reason) {
+  const formatted = formatOps(value);
+  if (formatted) return formatted;
+  return `N/A (${reason})`;
+}
+
+function runNumjsParityBenchmarks() {
+  try {
+    const nj = require('numjs');
+
+    const data1k = Array.from({ length: 1000 }, (_, i) => i);
+    const arr2d = nj.arange(10000).reshape(100, 100);
+    const arr10k = nj.arange(10000);
+    const arr100k = nj.arange(100000);
+    const arr1k = nj.arange(1000);
+    const conA1k = nj.arange(1000);
+    const conB1k = nj.arange(1000);
+    const conA100k = nj.arange(100000);
+    const conB100k = nj.arange(100000);
+
+    const metrics = {
+      creation: {
+        zeros: benchOpsPerSec(() => nj.zeros([1000]), 800),
+        arange: benchOpsPerSec(() => nj.arange(1000), 800),
+        linspace: null,
+        arrayFromJs: benchOpsPerSec(() => nj.array(data1k), 500),
+      },
+      arrayManipulation: {
+        transpose: benchOpsPerSec(() => arr2d.transpose(), 400),
+        reshape: benchOpsPerSec(() => arr10k.reshape(100, 100), 400),
+        sliceStep: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 250),
+        copy: benchOpsPerSec(() => arr1k.clone(), 800),
+        flatten: benchOpsPerSec(() => arr2d.transpose().flatten(), 300),
+        astype: null,
+      },
+      indexing: {
+        slice1d: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 250),
+        slice2d: benchOpsPerSec(() => arr2d.slice([10, 50], [20, 80]), 500),
+        ellipsisCol0: benchOpsPerSec(() => arr2d.pick(null, 0), 600),
+        booleanMask: null,
+        take1k: null,
+      },
+      sorting: {
+        sort1k: null,
+        sort100k: null,
+        sort1m: null,
+      },
+      concat: {
+        c2x1k: benchOpsPerSec(() => nj.concatenate([conA1k, conB1k]), 300),
+        c2x100k: benchOpsPerSec(() => nj.concatenate([conA100k, conB100k]), 70),
+      },
+    };
+
+    return { metrics, error: null };
+  } catch (err) {
+    return {
+      metrics: null,
+      error: shortErr(err, 'numjs benchmark harness failed'),
+    };
+  }
+}
+
+const PYTHON_PARITY_BENCH = `
+import json, time
+import numpy as np
+
+def bench(fn, reps, warmup=8):
+    for _ in range(warmup):
+        fn()
+    t0 = time.perf_counter()
+    for _ in range(reps):
+        fn()
+    dt = time.perf_counter() - t0
+    if dt <= 0:
+        return None
+    return reps / dt
+
+data1k = list(range(1000))
+arr2d = np.arange(10000, dtype=np.float64).reshape(100, 100)
+arr10k = np.arange(10000, dtype=np.float64)
+arr100k = np.arange(100000, dtype=np.float64)
+arr1k = np.arange(1000, dtype=np.float64)
+mask1k = (np.arange(1000) % 2) == 0
+idx1k = np.arange(1000)
+
+out = {
+  'creation': {
+    'zeros': bench(lambda: np.zeros(1000, dtype=np.float64), 1200),
+    'arange': bench(lambda: np.arange(1000, dtype=np.float64), 1200),
+    'linspace': bench(lambda: np.linspace(0.0, 1.0, 1000, dtype=np.float64), 1200),
+    'arrayFromJs': bench(lambda: np.array(data1k, dtype=np.float64), 1000),
+  },
+  'arrayManipulation': {
+    'transpose': bench(lambda: arr2d.T, 250000, warmup=20),
+    'reshape': bench(lambda: arr10k.reshape(100, 100), 250000, warmup=20),
+    'sliceStep': bench(lambda: arr100k[::2], 120000, warmup=20),
+    'copy': bench(lambda: arr1k.copy(), 1200),
+    'flatten': bench(lambda: arr2d.T.flatten(), 2500, warmup=10),
+    'astype': bench(lambda: arr10k.astype(np.int32), 2500, warmup=10),
+  },
+  'indexing': {
+    'slice1d': bench(lambda: arr100k[::2], 120000, warmup=20),
+    'slice2d': bench(lambda: arr2d[10:50, 20:80], 250000, warmup=20),
+    'ellipsisCol0': bench(lambda: arr2d[..., 0], 250000, warmup=20),
+    'booleanMask': bench(lambda: arr1k[mask1k], 50000, warmup=20),
+    'take1k': bench(lambda: np.take(arr100k, idx1k), 12000, warmup=10),
+  },
+  'sorting': {
+    'sort1k': bench(lambda: np.sort(arr1k), 1200),
+    'sort100k': bench(lambda: np.sort(arr100k), 220),
+    'sort1m': bench(lambda: np.sort(np.arange(1000000, dtype=np.float64)), 60),
+  },
+  'concat': {
+    'c2x1k': bench(lambda: np.concatenate([arr1k, arr1k]), 1200),
+    'c2x100k': bench(lambda: np.concatenate([arr100k, arr100k]), 220),
+  }
+}
+
+print(json.dumps(out))
+`;
+
+function runNumpyParityBenchmarks() {
+  const proc = spawnSync('python', ['-c', PYTHON_PARITY_BENCH], {
+    cwd: ROOT,
+    encoding: 'utf-8',
+    timeout: 180000,
+  });
+
+  if (proc.error) {
+    return {
+      metrics: null,
+      error: shortErr(proc.error, 'python execution failed'),
+    };
+  }
+
+  if (proc.status !== 0) {
+    return {
+      metrics: null,
+      error: shortErr(proc.stderr || proc.stdout, `python exited with code ${proc.status}`),
+    };
+  }
+
+  try {
+    return {
+      metrics: JSON.parse(proc.stdout),
+      error: null,
+    };
+  } catch (err) {
+    return {
+      metrics: null,
+      error: shortErr(err, 'failed to parse NumPy benchmark output'),
+    };
+  }
+}
+
+function buildDynamicParityRows(parity) {
+  const numjsError = parity.numjs.error;
+  const numpyError = parity.numpy.error;
+
+  const numjsValue = (path, noApiReason) => {
+    const value = readMetric(parity.numjs.metrics, path);
+    if (value != null) return metricOrNA(value, noApiReason);
+    if (noApiReason && noApiReason.startsWith('no ')) return `N/A (${noApiReason})`;
+    if (numjsError) return `N/A (numjs benchmark failed: ${numjsError})`;
+    return `N/A (${noApiReason || 'numjs benchmark did not produce a value'})`;
+  };
+
+  const numpyValue = (path) => {
+    const value = readMetric(parity.numpy.metrics, path);
+    if (value != null) return metricOrNA(value, 'NumPy benchmark did not produce a value');
+    if (numpyError) return `N/A (NumPy benchmark failed: ${numpyError})`;
+    return 'N/A (NumPy benchmark did not produce a value)';
+  };
+
+  return {
+    creation: {
+      numjs: ['numjs', numjsValue(['creation', 'zeros']), numjsValue(['creation', 'arange']), numjsValue(['creation', 'linspace'], 'no direct linspace API in numjs 0.16.1'), numjsValue(['creation', 'arrayFromJs'])],
+      numpy: ['NumPy', numpyValue(['creation', 'zeros']), numpyValue(['creation', 'arange']), numpyValue(['creation', 'linspace']), numpyValue(['creation', 'arrayFromJs'])],
+    },
+    arrayManipulation: {
+      numjs: ['numjs', numjsValue(['arrayManipulation', 'transpose']), numjsValue(['arrayManipulation', 'reshape']), numjsValue(['arrayManipulation', 'sliceStep']), numjsValue(['arrayManipulation', 'copy']), numjsValue(['arrayManipulation', 'flatten']), numjsValue(['arrayManipulation', 'astype'], 'no direct astype API in numjs 0.16.1')],
+      numpy: ['NumPy', numpyValue(['arrayManipulation', 'transpose']), numpyValue(['arrayManipulation', 'reshape']), numpyValue(['arrayManipulation', 'sliceStep']), numpyValue(['arrayManipulation', 'copy']), numpyValue(['arrayManipulation', 'flatten']), numpyValue(['arrayManipulation', 'astype'])],
+    },
+    indexing: {
+      numjs: ['numjs', numjsValue(['indexing', 'slice1d']), numjsValue(['indexing', 'slice2d']), numjsValue(['indexing', 'ellipsisCol0']), numjsValue(['indexing', 'booleanMask'], 'no direct boolean-mask indexing API in numjs 0.16.1'), numjsValue(['indexing', 'take1k'], 'no direct take API in numjs 0.16.1')],
+      numpy: ['NumPy', numpyValue(['indexing', 'slice1d']), numpyValue(['indexing', 'slice2d']), numpyValue(['indexing', 'ellipsisCol0']), numpyValue(['indexing', 'booleanMask']), numpyValue(['indexing', 'take1k'])],
+    },
+    sorting: {
+      numjs: ['numjs', numjsValue(['sorting', 'sort1k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort100k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort1m'], 'no dedicated sort API in numjs 0.16.1')],
+    },
+    concatenation: {
+      numjs: ['numjs', numjsValue(['concat', 'c2x1k']), numjsValue(['concat', 'c2x100k'])],
+    },
+  };
+}
+
+const PARITY_MEASUREMENTS = {
+  numjs: runNumjsParityBenchmarks(),
+  numpy: runNumpyParityBenchmarks(),
+};
+const DYNAMIC_PARITY_ROWS = buildDynamicParityRows(PARITY_MEASUREMENTS);
 
 const BENCH_DATA = {
   'Creation': {
@@ -561,10 +794,10 @@ const BENCH_DATA = {
         rows: [
           ['**ndarx**', '132,964', '117,805', '116,832', '12,199'],
           ['ndarray + ndarray-ops', 'N/A (no unified creation API in ndarray-ops)', 'N/A (constructor-level, no parity harness yet)', 'N/A (no native linspace helper)', 'N/A (constructor-level, no parity harness yet)'],
-          ['numjs', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
-          ['NumPy', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
+          DYNAMIC_PARITY_ROWS.creation.numjs,
+          DYNAMIC_PARITY_ROWS.creation.numpy,
         ],
-        notes: 'Existing ndarx numbers are preserved; cross-library baselines for creation are shown as unavailable until a dedicated parity harness is checked in.',
+        notes: 'Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine.',
       },
     ],
   },
@@ -577,10 +810,10 @@ const BENCH_DATA = {
         rows: [
           ['**ndarx**', '502,352', '379,025', '435,255', '89,954', '9,200', '7,306'],
           ['ndarray + ndarray-ops', 'N/A (view APIs differ; no parity harness yet)', 'N/A (reshape semantics differ; no parity harness yet)', 'N/A (slice helper mismatch; no parity harness yet)', 'N/A (copy helper mismatch; no parity harness yet)', 'N/A (flatten helper mismatch; no parity harness yet)', 'N/A (dtype cast helper mismatch; no parity harness yet)'],
-          ['numjs', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (no direct astype API in numjs 0.16.1)'],
-          ['NumPy', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
+          DYNAMIC_PARITY_ROWS.arrayManipulation.numjs,
+          DYNAMIC_PARITY_ROWS.arrayManipulation.numpy,
         ],
-        notes: 'This section now always shows all comparison targets. Entries remain N/A until an operation-level parity benchmark harness is added for these APIs.',
+        notes: 'This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.',
       },
     ],
   },
@@ -593,8 +826,8 @@ const BENCH_DATA = {
         rows: [
           ['**ndarx**', '405,407', '404,199', '304,912', '86,631', '4,014'],
           ['ndarray + ndarray-ops', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no boolean-mask helper in ndarray-ops)', 'N/A (no direct take helper in ndarray-ops core)'],
-          ['numjs', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
-          ['NumPy', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
+          DYNAMIC_PARITY_ROWS.indexing.numjs,
+          DYNAMIC_PARITY_ROWS.indexing.numpy,
         ],
         notes: 'Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.',
       },
@@ -689,7 +922,7 @@ const BENCH_DATA = {
         rows: [
           ['**ndarx**', '9,608', '103', '10'],
           ['ndarray + ndarray-ops', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)'],
-          ['numjs', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
+          DYNAMIC_PARITY_ROWS.sorting.numjs,
           ['Float64Array.from().sort()', '30,699', '192', '17'],
           ['NumPy `np.sort`', '136,923', '604', '58'],
         ],
@@ -706,7 +939,7 @@ const BENCH_DATA = {
         rows: [
           ['**ndarx** `concatenate`', '4,094', '43'],
           ['ndarray + ndarray-ops', 'N/A (no dedicated concatenate helper in ndarray-ops)', 'N/A (no dedicated concatenate helper in ndarray-ops)'],
-          ['numjs', 'N/A (pending parity baseline capture)', 'N/A (pending parity baseline capture)'],
+          DYNAMIC_PARITY_ROWS.concatenation.numjs,
           ['Float64Array manual (set+set)', '150,038', '2,305'],
           ['NumPy `np.concatenate`', '573,197', '1,665'],
         ],
