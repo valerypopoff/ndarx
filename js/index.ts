@@ -26,7 +26,7 @@ export type {
   ArrayLike as NumpyArrayLike,
   FromBufferOptions as NumpyFromBufferOptions,
 } from './typing.js';
-export { add, subtract, multiply, divide } from './ufunc.js';
+export { add, subtract, multiply, divide, fma } from './ufunc.js';
 
 // Re-export indexing helpers
 export { newaxis, ellipsis, s, parseIndexString, toSpecObjects } from './indexing.js';

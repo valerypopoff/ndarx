@@ -239,6 +239,7 @@ const ARENA_RESULT_FUNCTIONS = [
   // 5.1 native hot-path kernels
   'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
   'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
+  'kernelFma',
   'kernelRandomRand', 'kernelRandomRandn', 'kernelRandomRandint',
   'kernelRandomExponential', 'kernelRandomStandardT', 'kernelRandomMultivariateNormal',
   // FFT kernels
@@ -637,6 +638,7 @@ export const {
   kernelUnravelIndex,
   kernelVdot,
   kernelVecdot,
+  kernelFma,
   kernelRandomRand,
   kernelRandomRandn,
   kernelRandomRandint,

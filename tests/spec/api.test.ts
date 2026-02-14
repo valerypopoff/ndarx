@@ -25,6 +25,7 @@ import {
   // Phase 6 — loader re-exports (verify they exist)
   empty, fromFloat64Array, fromInt32Array, linspace,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
+  fma,
   divide, divideScalar, power, powerScalar,
   negative, abs, sqrt, exp, log,
   notEqual, less, lessEqual, greaterEqual,
@@ -1323,6 +1324,19 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(items(subOut)).toEqual([6, 3, 0]);
     expect(items(mulOut)).toEqual([16, 18, 16]);
     expect(items(divOut)).toEqual([4, 2, 1]);
+  });
+
+  it('fma computes a*b+c in one call', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = array([10, 20, 30], [3]);
+    const c = array([5, 6, 7], [3]);
+
+    const out = fma(a, b, c) as InstanceType<typeof NdArray>;
+    expect(out.shape).toEqual([3]);
+    expect(items(out)).toEqual([15, 46, 97]);
+
+    const chained = add(multiply(a, b), c) as InstanceType<typeof NdArray>;
+    expect(items(out)).toEqual(items(chained));
   });
 });
 

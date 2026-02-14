@@ -8,6 +8,7 @@ use napi_derive::napi;
 use ndarx_core::blas;
 use ndarx_core::concat;
 use ndarx_core::creation;
+use ndarx_core::error::format_shape;
 use ndarx_core::fft as core_fft;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
@@ -2474,6 +2475,39 @@ pub fn kernel_vdot(a: &NdArray, b: &NdArray) -> Result<f64> {
         acc += av[i] * bv[i];
     }
     Ok(acc)
+}
+
+#[napi(js_name = "kernelFma")]
+pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
+    if a.inner.shape() != b.inner.shape() || a.inner.shape() != c.inner.shape() {
+        return Err(Error::from_reason(format!(
+            "kernelFma requires matching shapes, got a={}, b={}, c={}",
+            format_shape(a.inner.shape()),
+            format_shape(b.inner.shape()),
+            format_shape(c.inner.shape())
+        )));
+    }
+
+    let av = collect_kernel_input_f64(&a.inner)?;
+    let bv = collect_kernel_input_f64(&b.inner)?;
+    let cv = collect_kernel_input_f64(&c.inner)?;
+    if av.len() != bv.len() || av.len() != cv.len() {
+        return Err(Error::from_reason(format!(
+            "kernelFma requires equal element counts, got a={}, b={}, c={}",
+            av.len(),
+            bv.len(),
+            cv.len()
+        )));
+    }
+
+    let mut out = vec![0.0f64; av.len()];
+    for i in 0..av.len() {
+        out[i] = av[i].mul_add(bv[i], cv[i]);
+    }
+
+    let out_arr = CoreNdArray::from_f64_vec(&out, a.inner.shape(), DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(NdArray { inner: out_arr })
 }
 
 #[napi(js_name = "kernelVecdot")]

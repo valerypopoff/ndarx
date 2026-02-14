@@ -13,6 +13,7 @@ import {
   __rawSubtract as nativeSubtract,
   __rawMultiply as nativeMultiply,
   __rawDivide as nativeDivide,
+  kernelFma as nativeKernelFma,
   zeros as nativeZeros,
   addInto as nativeAddInto,
   subtractInto as nativeSubtractInto,
@@ -201,4 +202,17 @@ export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray 
   const computed = nativeDivide(a as NativeArray, b as NativeArray);
   assignComputedIntoOut(opts.out as NativeArray, computed);
   return opts.out;
+}
+
+/** Fused multiply-add: `a * b + c` computed in one native pass when available. */
+export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
+  if (typeof nativeKernelFma === 'function') {
+    const out = nativeKernelFma(a as NativeArray, b as NativeArray, c as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(out);
+    }
+    return out;
+  }
+  return add(multiply(a, b), c);
 }

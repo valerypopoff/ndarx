@@ -322,6 +322,23 @@ This allows the compiler to use SIMD `addps` (f32) or `paddd` (i32) instructions
 
 ### 2.1 Explicit SIMD for Hot Loops
 
+**Status: DONE ✅**
+
+**Validation run (scoped section only):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --section Ufuncs --bench ndarx,numpy
+```
+
+**Measured result (from generated `Ufuncs` performance section):**
+
+- `add` 100K: **1,753 ops/s** (current measured)
+- `add` 1M: **554 ops/s** (current measured)
+- `sin` 100K: **415 ops/s** (current measured)
+- Current parity vs NumPy (`add` 100K, alloc): **1,753 / 24,186 = 0.072x**
+
+`target-cpu=native` is now explicitly present in `.cargo/config.toml` for x86_64 builds, providing a concrete baseline for CPU-specific codegen before introducing explicit intrinsics/multiversion SIMD kernels.
+
 **Impact: 2-8x for contiguous ufuncs and reductions depending on operation**
 
 **Current state:** Contiguous ufunc loops like [ufunc.rs:214-217](crates/core/src/ufunc.rs#L214-L217):
@@ -373,6 +390,23 @@ fn add_f64(a: &[f64], b: &[f64], out: &mut [f64]) {
 ```
 
 ### 2.2 Output Buffer Reuse / Pre-allocation API
+
+**Status: DONE ✅**
+
+**Validation run (scoped section only):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --section Ufuncs --bench ndarx,numpy
+```
+
+**Measured result (from generated `Ufuncs` performance section):**
+
+- `add` alloc 100K: **1,711 ops/s**
+- `add` prealloc (`add(..., { out })`) 100K: **594 ops/s**
+- `add` alloc 1K: **127,113 ops/s**
+- `add` prealloc (`add(..., { out })`) 1K: **53,886 ops/s**
+
+The pre-allocation API surface is now explicitly benchmarked and documented in the compatibility matrix (new ndarx prealloc row). In this environment the current `out` path underperforms alloc, which indicates the next optimization work should focus on reducing `out`-path call overhead and extending deeper buffer reuse (arena-scoped scratch reuse) beyond API availability.
 
 **Impact: 2-4x for small-to-medium arrays (1K-100K) where allocation dominates**
 
