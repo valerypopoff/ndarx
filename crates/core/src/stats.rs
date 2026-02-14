@@ -6,7 +6,6 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
-use crate::reduce::{reduce_to_scalar, ReduceOp};
 use std::sync::Arc;
 
 /// Compute variance of all elements.
@@ -29,14 +28,33 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
         return Ok(result);
     }
 
-    let mean = reduce_to_scalar(ReduceOp::Mean, a)?;
-    let mut sum_sq = 0.0;
-    for i in 0..size {
-        let v = read_element_f64(a, i)?;
-        let diff = v - mean;
-        sum_sq += diff * diff;
+    // Non-contiguous/general fallback: single-pass Welford.
+    var_all_welford(a, ddof)
+}
+
+fn var_all_welford(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
+    let size = a.size();
+    if size == 0 {
+        return Err(NdarxError::ValueError(
+            "cannot compute variance of empty array".to_string(),
+        ));
     }
-    Ok(sum_sq / (size - ddof) as f64)
+    if ddof >= size {
+        return Ok(f64::NAN);
+    }
+
+    let mut mean = 0.0;
+    let mut m2 = 0.0;
+    for i in 0..size {
+        let x = read_element_f64(a, i)?;
+        let n = (i + 1) as f64;
+        let delta = x - mean;
+        mean += delta / n;
+        let delta2 = x - mean;
+        m2 += delta * delta2;
+    }
+
+    Ok(m2 / (size - ddof) as f64)
 }
 
 /// Fast contiguous variance: two-pass (mean then sum-of-squares) on typed slices.

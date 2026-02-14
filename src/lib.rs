@@ -2645,6 +2645,64 @@ fn parse_seed(seed: f64) -> Result<u32> {
     Ok(u)
 }
 
+#[napi(js_name = "kernelRandomRand")]
+pub fn kernel_random_rand(
+    size: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let mut data = vec![0.0; size as usize];
+    for v in &mut data {
+        *v = rng.next_uniform();
+    }
+    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+}
+
+#[napi(js_name = "kernelRandomRandn")]
+pub fn kernel_random_randn(
+    size: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let mut data = vec![0.0; size as usize];
+    for v in &mut data {
+        *v = rng.next_normal();
+    }
+    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+}
+
+#[napi(js_name = "kernelRandomRandint")]
+pub fn kernel_random_randint(
+    low: i32,
+    high: i32,
+    size: u32,
+    seed: f64,
+    spare_gaussian: Option<f64>,
+) -> Result<Vec<NdArray>> {
+    if high <= low {
+        return Err(Error::from_reason(format!(
+            "randint requires high > low, got low={low}, high={high}"
+        )));
+    }
+
+    let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
+    let span = (high as i64) - (low as i64);
+    let mut data = vec![0.0; size as usize];
+    for v in &mut data {
+        let sample = (rng.next_uniform() * span as f64).floor() as i64 + low as i64;
+        *v = sample as f64;
+    }
+    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Int32)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+}
+
 #[napi(js_name = "kernelRandomExponential")]
 pub fn kernel_random_exponential(
     scale: f64,

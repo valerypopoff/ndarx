@@ -27,6 +27,11 @@ fn known_c_contiguous_flags(shape: &[usize]) -> (bool, bool) {
     (true, f_contig)
 }
 
+#[cfg(feature = "parallel")]
+const PARALLEL_UFUNC_MIN_ELEMS: usize = 100_000;
+#[cfg(feature = "parallel")]
+const PARALLEL_UFUNC_CHUNK_ELEMS: usize = 65_536;
+
 thread_local! {
     static ENCODE_SCRATCH_POOL: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
@@ -210,6 +215,22 @@ fn apply_binary_op_i32_fast(op: BinaryOp, a: i32, b: i32) -> i32 {
 fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
     let len = a.len();
     let mut result = vec![0.0f64; len];
+
+    #[cfg(feature = "parallel")]
+    if len >= PARALLEL_UFUNC_MIN_ELEMS {
+        use rayon::prelude::*;
+        result
+            .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
+            .zip(a.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
+            .zip(b.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
+            .for_each(|((dst, lhs), rhs)| {
+                for i in 0..dst.len() {
+                    dst[i] = apply_binary_op_f64_fast(op, lhs[i], rhs[i]);
+                }
+            });
+        return vec_f64_into_bytes(result);
+    }
+
     match op {
         BinaryOp::Add => {
             for i in 0..len {
@@ -1510,7 +1531,31 @@ fn try_unary_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let src = try_as_f64(a_buf, a_off, size)?;
-            let result: Vec<f64> = src.iter().map(|&v| apply_unary_op(op, v)).collect();
+            let mut result = vec![0.0f64; size];
+            #[cfg(feature = "parallel")]
+            if size >= PARALLEL_UFUNC_MIN_ELEMS {
+                use rayon::prelude::*;
+                result
+                    .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
+                    .zip(src.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
+                    .for_each(|(dst, s)| {
+                        for i in 0..dst.len() {
+                            dst[i] = apply_unary_op(op, s[i]);
+                        }
+                    });
+            }
+            #[cfg(not(feature = "parallel"))]
+            {
+                for i in 0..size {
+                    result[i] = apply_unary_op(op, src[i]);
+                }
+            }
+            #[cfg(feature = "parallel")]
+            if size < PARALLEL_UFUNC_MIN_ELEMS {
+                for i in 0..size {
+                    result[i] = apply_unary_op(op, src[i]);
+                }
+            }
             vec_f64_into_bytes(result)
         }
         DType::Float32 => {

@@ -30,6 +30,9 @@ import {
   kernelUnravelIndex as nativeKernelUnravelIndex,
   kernelVdot as nativeKernelVdot,
   kernelVecdot as nativeKernelVecdot,
+  kernelRandomRand as nativeKernelRandomRand,
+  kernelRandomRandn as nativeKernelRandomRandn,
+  kernelRandomRandint as nativeKernelRandomRandint,
   kernelRandomExponential as nativeKernelRandomExponential,
   kernelRandomStandardT as nativeKernelRandomStandardT,
   kernelRandomMultivariateNormal as nativeKernelRandomMultivariateNormal,
@@ -4503,6 +4506,11 @@ export const random = {
   rand(...shape: number[]): NdArrayLike {
     const shp = parseShape(shape.length === 0 ? [] : shape);
     const size = product(shp);
+    if (typeof nativeKernelRandomRand === 'function') {
+      const [data, state] = nativeKernelRandomRand(size, rngState, spareGaussian) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return data.reshape(shp.length === 0 ? [] : shp);
+    }
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = nextUniform();
     return makeArray(data, shp, 'float64');
@@ -4511,6 +4519,11 @@ export const random = {
   randn(...shape: number[]): NdArrayLike {
     const shp = parseShape(shape.length === 0 ? [] : shape);
     const size = product(shp);
+    if (typeof nativeKernelRandomRandn === 'function') {
+      const [data, state] = nativeKernelRandomRandn(size, rngState, spareGaussian) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return data.reshape(shp.length === 0 ? [] : shp);
+    }
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = nextNormal();
     return makeArray(data, shp, 'float64');
@@ -4523,6 +4536,11 @@ export const random = {
     if (!(hi > lo)) throw new Error(`randint requires high > low, got low=${lo}, high=${hi}`);
     const shp = parseShape(shape);
     const size = product(shp);
+    if (typeof nativeKernelRandomRandint === 'function') {
+      const [data, state] = nativeKernelRandomRandint(lo, hi, size, rngState, spareGaussian) as NdArrayLike[];
+      applyNativeRandomState(state);
+      return data.reshape(shp.length === 0 ? [] : shp);
+    }
     const data = new Array<number>(size);
     const span = hi - lo;
     for (let i = 0; i < size; i++) data[i] = lo + Math.floor(nextUniform() * span);

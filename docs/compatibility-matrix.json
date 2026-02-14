@@ -1,5 +1,5 @@
 {
-  "generated": "2026-02-14T16:52:22.383Z",
+  "generated": "2026-02-14T17:26:45.272Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
@@ -9,56 +9,332 @@
   "totalTests": 1541,
   "benchmarkEnv": "win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of 5 samples per metric.",
   "benchmarks": {
-    "FFT": {
-      "description": "FFT throughput with cross-library comparison.",
+    "Reductions": {
+      "description": "Reduction operations with cross-library comparison.",
       "tables": [
         {
-          "title": "FFT — float64, 1-D (cross-library)",
+          "title": "Sum reduction — float64, all elements",
           "columns": [
-            "Library / Transform",
-            "256-pt (ops/s)",
-            "1024-pt (ops/s)",
-            "4096-pt (ops/s)"
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
           ],
           "rows": [
             [
-              "**ndarx** `fft`",
-              "3,450",
-              "994",
-              "249"
+              "**ndarx** (parallel)",
+              "20,521",
+              "3,662",
+              "253"
             ],
             [
-              "**ndarx** `rfft`",
-              "6,204",
-              "1,905",
-              "471"
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
             ],
             [
-              "fft.js `transform`",
-              "336,206",
-              "84,858",
-              "18,668"
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (no 10M benchmark in mathjs harness)"
             ],
             [
-              "fft.js `realTransform`",
-              "408,661",
-              "129,995",
-              "27,270"
+              "ndarray-ops",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))"
             ],
             [
-              "NumPy `np.fft.fft`",
-              "88,243",
-              "44,896",
-              "13,820"
+              "numjs",
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))"
             ],
             [
-              "NumPy `np.fft.rfft`",
-              "102,342",
-              "56,161",
-              "22,912"
+              "Float64Array loop",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))"
+            ],
+            [
+              "NumPy `np.sum`",
+              "19,666",
+              "660",
+              "72"
             ]
           ],
-          "notes": "ndarx FFT is a pure-Rust Cooley-Tukey implementation. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input."
+          "notes": "ndarx uses parallel reduction (Rayon) for large arrays; JS and NumPy baselines are single-threaded."
+        },
+        {
+          "title": "Mean reduction — float64, all elements (cross-library)",
+          "columns": [
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "20,519",
+              "1,330",
+              "201"
+            ],
+            [
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
+            ],
+            [
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+            ],
+            [
+              "NumPy",
+              "21,761",
+              "855",
+              "79"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Min reduction — float64, all elements (cross-library)",
+          "columns": [
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "8,212",
+              "1,744",
+              "214"
+            ],
+            [
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
+            ],
+            [
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+            ],
+            [
+              "NumPy",
+              "47,618",
+              "2,354",
+              "189"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Max reduction — float64, all elements (cross-library)",
+          "columns": [
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "7,444",
+              "1,746",
+              "219"
+            ],
+            [
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
+            ],
+            [
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+            ],
+            [
+              "NumPy",
+              "43,507",
+              "2,305",
+              "197"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Std reduction — float64, all elements (cross-library)",
+          "columns": [
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "4,377",
+              "386",
+              "42"
+            ],
+            [
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
+            ],
+            [
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+            ],
+            [
+              "NumPy",
+              "6,344",
+              "155",
+              "15"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Variance reduction — float64, all elements (cross-library)",
+          "columns": [
+            "Library",
+            "100K (ops/s)",
+            "1M (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx**",
+              "4,777",
+              "412",
+              "41"
+            ],
+            [
+              "TensorFlow.js",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
+              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
+            ],
+            [
+              "mathjs",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
+              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+            ],
+            [
+              "NumPy",
+              "5,930",
+              "156",
+              "16"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Reductions — ndarx only (float64)",
+          "columns": [
+            "Operation",
+            "1K (ops/s)",
+            "100K (ops/s)",
+            "10M (ops/s)"
+          ],
+          "rows": [
+            [
+              "`sumAll`",
+              "1,216,840",
+              "20,605",
+              "251"
+            ],
+            [
+              "`meanAll`",
+              "1,393,805",
+              "20,274",
+              "244"
+            ],
+            [
+              "`minAll`",
+              "399,478",
+              "9,857",
+              "166"
+            ],
+            [
+              "`maxAll`",
+              "384,716",
+              "8,321",
+              "175"
+            ],
+            [
+              "`argminAll`",
+              "672,038",
+              "9,489",
+              "100"
+            ],
+            [
+              "`argmaxAll`",
+              "577,459",
+              "8,527",
+              "66"
+            ]
+          ],
+          "notes": ""
+        },
+        {
+          "title": "Cumulative sum — float64 (cross-library)",
+          "columns": [
+            "Library",
+            "1K (ops/s)",
+            "100K (ops/s)",
+            "1M (ops/s)"
+          ],
+          "rows": [
+            [
+              "**ndarx** `cumsum`",
+              "104,534",
+              "1,747",
+              "416"
+            ],
+            [
+              "ndarray + ndarray-ops",
+              "N/A (no built-in cumulative sum helper)",
+              "N/A (no built-in cumulative sum helper)",
+              "N/A (no built-in cumulative sum helper)"
+            ],
+            [
+              "numjs",
+              "N/A (no built-in cumulative sum helper in numjs 0.16.1)",
+              "N/A (no built-in cumulative sum helper in numjs 0.16.1)",
+              "N/A (no built-in cumulative sum helper in numjs 0.16.1)"
+            ],
+            [
+              "Float64Array loop (prealloc)",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
+              "N/A (js benchmark failed: benchmark skipped by --bench (js))"
+            ],
+            [
+              "NumPy `np.cumsum`",
+              "212,156",
+              "4,064",
+              "234"
+            ]
+          ],
+          "notes": "Cumsum is inherently sequential. At 1M: ndarx 416 ops/s (allocates output each call) vs Float64Array loop N/A (js benchmark failed: benchmark skipped by --bench (js)) ops/s (pre-allocated) vs NumPy 234 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call."
         }
       ]
     }
