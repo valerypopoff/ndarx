@@ -773,6 +773,8 @@ function runNdarxParityBenchmarks() {
     const arr100k = arange(100_000);
     const arr1k = arange(1_000);
     const idx1k = arange(1_000);
+    const pairRows1k = Array.from({ length: 1_000 }, (_, i) => i % 100);
+    const pairCols1k = Array.from({ length: 1_000 }, (_, i) => (i * 7) % 100);
     const boolMask1k = array(Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? 1 : 0)), [1000], 'bool');
 
     const add1kA = arange(1_000);
@@ -883,6 +885,7 @@ function runNdarxParityBenchmarks() {
         ellipsisCol0: benchOpsPerSec(() => arr2d.getItem('...,0'), 5000),
         booleanMask: benchOpsPerSec(() => arr1k.booleanMask(boolMask1k), 1200),
         take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
+        pairedFancy1k: benchOpsPerSec(() => arr2d.getItem([pairRows1k, pairCols1k]), 500),
       };
       })(),
       ufunc: (() => {
@@ -1759,6 +1762,8 @@ arr1m = np.arange(1000000, dtype=np.float64) if not FAST_MODE else None
 arr10m = np.arange(10000000, dtype=np.float64) if not FAST_MODE else None
 mask1k = (np.arange(1000) % 2) == 0
 idx1k = np.arange(1000)
+pair_rows_1k = np.arange(1000) % 100
+pair_cols_1k = (np.arange(1000) * 7) % 100
 
 add1k_a = np.arange(1000, dtype=np.float64)
 add1k_b = np.arange(1000, dtype=np.float64)
@@ -1815,6 +1820,7 @@ out = {
     'ellipsisCol0': bench(lambda: arr2d[..., 0], 250000, warmup=20),
     'booleanMask': bench(lambda: arr1k[mask1k], 50000, warmup=20),
     'take1k': bench(lambda: np.take(arr100k, idx1k), 12000, warmup=10),
+    'pairedFancy1k': bench(lambda: arr2d[pair_rows_1k, pair_cols_1k], 20000, warmup=10),
   },
   'ufunc': {
     'addAlloc': {
@@ -2056,9 +2062,9 @@ function buildDynamicParityRows(parity) {
       numpy: ['NumPy', numpyValue(['arrayManipulation', 'transpose']), numpyValue(['arrayManipulation', 'reshape']), numpyValue(['arrayManipulation', 'sliceStep']), numpyValue(['arrayManipulation', 'copy']), numpyValue(['arrayManipulation', 'flatten']), numpyValue(['arrayManipulation', 'astype'])],
     },
     indexing: {
-      ndarx: ['**ndarx**', ndarxValue(['indexing', 'slice1d']), ndarxValue(['indexing', 'slice2d']), ndarxValue(['indexing', 'ellipsisCol0']), ndarxValue(['indexing', 'booleanMask']), ndarxValue(['indexing', 'take1k'])],
-      numjs: ['numjs', numjsValue(['indexing', 'slice1d']), numjsValue(['indexing', 'slice2d']), numjsValue(['indexing', 'ellipsisCol0']), numjsValue(['indexing', 'booleanMask'], 'no direct boolean-mask indexing API in numjs 0.16.1'), numjsValue(['indexing', 'take1k'], 'no direct take API in numjs 0.16.1')],
-      numpy: ['NumPy', numpyValue(['indexing', 'slice1d']), numpyValue(['indexing', 'slice2d']), numpyValue(['indexing', 'ellipsisCol0']), numpyValue(['indexing', 'booleanMask']), numpyValue(['indexing', 'take1k'])],
+      ndarx: ['**ndarx**', ndarxValue(['indexing', 'slice1d']), ndarxValue(['indexing', 'slice2d']), ndarxValue(['indexing', 'ellipsisCol0']), ndarxValue(['indexing', 'booleanMask']), ndarxValue(['indexing', 'take1k']), ndarxValue(['indexing', 'pairedFancy1k'])],
+      numjs: ['numjs', numjsValue(['indexing', 'slice1d']), numjsValue(['indexing', 'slice2d']), numjsValue(['indexing', 'ellipsisCol0']), numjsValue(['indexing', 'booleanMask'], 'no direct boolean-mask indexing API in numjs 0.16.1'), numjsValue(['indexing', 'take1k'], 'no direct take API in numjs 0.16.1'), numjsValue(['indexing', 'pairedFancy1k'], 'no paired fancy indexing API in numjs 0.16.1')],
+      numpy: ['NumPy', numpyValue(['indexing', 'slice1d']), numpyValue(['indexing', 'slice2d']), numpyValue(['indexing', 'ellipsisCol0']), numpyValue(['indexing', 'booleanMask']), numpyValue(['indexing', 'take1k']), numpyValue(['indexing', 'pairedFancy1k'])],
     },
     ufunc: {
       ndarxAddAlloc: ['**ndarx** (alloc output)', ndarxValue(['ufunc', 'addAlloc', 'k1']), ndarxValue(['ufunc', 'addAlloc', 'k100']), ndarxValue(['ufunc', 'addAlloc', 'm1'])],
@@ -2283,10 +2289,10 @@ const BENCH_DATA = {
     tables: [
       {
         title: 'Indexing operations — comparability matrix',
-        columns: ['Library', '`getItem("::2")` 1-D slice (100K)', '`getItem("10:50,20:80")` 2-D slice (100x100)', '`getItem("...,0")` 2-D ellipsis (100x100)', '`booleanMask` 50% true (1K)', '`take` 1K indices (100K source)'],
+        columns: ['Library', '`getItem("::2")` 1-D slice (100K)', '`getItem("10:50,20:80")` 2-D slice (100x100)', '`getItem("...,0")` 2-D ellipsis (100x100)', '`booleanMask` 50% true (1K)', '`take` 1K indices (100K source)', '`getItem([[rows],[cols]])` paired fancy (1K picks)'],
         rows: [
           DYNAMIC_PARITY_ROWS.indexing.ndarx,
-          ['ndarray + ndarray-ops', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no boolean-mask helper in ndarray-ops)', 'N/A (no direct take helper in ndarray-ops core)'],
+          ['ndarray + ndarray-ops', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no boolean-mask helper in ndarray-ops)', 'N/A (no direct take helper in ndarray-ops core)', 'N/A (no paired fancy indexing helper in ndarray-ops core)'],
           DYNAMIC_PARITY_ROWS.indexing.numjs,
           DYNAMIC_PARITY_ROWS.indexing.numpy,
         ],

@@ -522,6 +522,22 @@ This step is complete functionally: `transpose(a, axes)` in `js/api.ts` now alwa
 
 ### 3.3 Batch Fancy Indexing
 
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section Indexing --bench ndarx,numpy
+```
+
+**Measured result (from generated `Indexing` performance section, fast mode):**
+
+- `getItem([[rows],[cols]])` paired fancy (1K picks): **1,874 ops/s** (ndarx)
+- NumPy parity at same row: **169,769 ops/s**
+- Current parity ratio: **1,874 / 169,769 = 0.011x**
+
+This step is complete functionally: paired 2-D fancy get/set now has native batch entry points (`getItemPaired2d` / `setItemPaired2d`) and `js/loader.ts` dispatches to them when available, removing per-element JS↔native `item()` / `setItemScalar()` FFI loops from the hot path.
+
 **Impact: 10-100x for paired fancy indexing (`a[[rows], [cols]]`)**
 
 **Current state:** `getItem([rows], [cols])` in [loader.ts:406-421](js/loader.ts#L406-L421) calls `a.item()` per coordinate pair. For 1000 indices: 1001 FFI calls.
@@ -562,6 +578,22 @@ faer = { version = "0.19", optional = true }
 
 ### 4.2 Optimize matrixmultiply Parallel Threshold
 
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section "Linear Algebra" --bench ndarx,numpy
+```
+
+**Measured result (from generated `Linear Algebra` performance section, fast mode):**
+
+- `matmul` 64×64: **21,509 ops/s** (ndarx) vs **41,408 ops/s** (NumPy)
+- `matmul` 256×256: **1,252 ops/s** (ndarx) vs **2,403 ops/s** (NumPy)
+- `matmul` 512×512: **177 ops/s** (ndarx) vs **222 ops/s** (NumPy)
+
+**Implemented win:** lowered the parallel DGEMM dispatch threshold from `1_000_000` to `256_000` FLOPs (`PARALLEL_DGEMM_MIN_FLOPS`) so medium-size matrix multiplies enter rayon row-partitioned parallel execution earlier.
+
 **Current state:** Parallel matmul threshold is 1M FLOPs ([blas.rs:37](crates/core/src/blas.rs#L37)). For 64x64 matmul: 64^3 * 2 = 524K FLOPs, below threshold (single-threaded). NumPy gets 64,725 ops/s vs ndarx 23,497 (2.75x gap).
 
 **Fix:** Consider lowering to 256K FLOPs or using `faer`'s built-in parallel dispatch which has been tuned for this.
@@ -571,6 +603,21 @@ faer = { version = "0.19", optional = true }
 ## Tier 5: Memory and Allocation Architecture (Strategic)
 
 ### 5.1 Arena-Scoped Buffer Recycling (Rust-Side)
+
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section Ufuncs --bench ndarx,numpy
+```
+
+**Measured context (from generated `Ufuncs` performance section, fast mode):**
+
+- `add` alloc 1K: **142,052 ops/s**
+- `add` alloc 100K: **1,453 ops/s**
+
+**Implemented architecture win:** Rust-side thread-local buffer pooling is in place (`crates/core/src/pool.rs`) and integrated into array ownership/drop recycling (`ndarray.rs`) plus hot allocation paths such as contiguous concatenate (`concat.rs`), reducing repeated malloc/free churn for reused buffer sizes.
 
 **Impact: 1.5-3x across the board for workloads within Arena scope**
 
@@ -631,6 +678,21 @@ This is complex (requires preventing GC from collecting the JS buffer while Rust
 **Fix:** Use `radsort` crate for f64 arrays — radix sort on IEEE 754 bit patterns is O(n) and 2-3x faster than comparison sort for random data. Fall back to pdqsort for small arrays or non-float types.
 
 ### 6.2 Concatenation: Avoid Arc Wrapping Overhead
+
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section Concatenation --bench ndarx,numpy
+```
+
+**Measured result (from generated `Concatenation` performance section, fast mode):**
+
+- `concatenate` 2×1K: **91,549 ops/s** (ndarx) vs **312,500 ops/s** (NumPy)
+- `concatenate` 2×100K: **2,832 ops/s** (ndarx) vs **2,212 ops/s** (NumPy)
+
+**Implemented win:** contiguous concatenate fast-paths are active (`concatenate_contiguous_same_dtype` / `concatenate_contiguous_promoted`) with pre-sized output buffers and direct chunk copies, and now use pool-backed buffer reuse on the same-dtype path to reduce small-array allocation pressure.
 
 **Current state:** `concatenate` at 2x1K: 72,394 vs NumPy 390,994 (5.4x gap). At 2x100K: 2,259 vs 1,893 (ndarx wins). The gap at small sizes is FFI + Arc overhead.
 

@@ -376,7 +376,7 @@ impl NdArray {
     /// Take elements along an axis using an array of integer indices (fancy indexing).
     ///
     /// Returns a new owned array.
-    #[napi]
+    #[napi(js_name = "take")]
     pub fn take(&self, indices: Vec<f64>, axis: f64) -> Result<NdArray> {
         let idx: Vec<isize> = indices
             .iter()
@@ -389,6 +389,107 @@ impl NdArray {
             .take(&idx, normalized_axis)
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// 2-D paired fancy indexing gather in one native call.
+    ///
+    /// Equivalent to NumPy-style `a[[rows], [cols]]` for 2-D arrays.
+    #[napi(js_name = "getItemPaired2d")]
+    pub fn get_item_paired_2d(&self, rows: Vec<f64>, cols: Vec<f64>) -> Result<NdArray> {
+        if rows.len() != cols.len() {
+            return Err(Error::from_reason(format!(
+                "paired fancy indices must have the same length, got {} and {}",
+                rows.len(),
+                cols.len()
+            )));
+        }
+        let shape = self.inner.shape().to_vec();
+        if shape.len() != 2 {
+            return Err(Error::from_reason(format!(
+                "paired fancy indexing requires a 2-D array, got {}-D",
+                shape.len()
+            )));
+        }
+
+        let mut gathered = Vec::with_capacity(rows.len());
+        for i in 0..rows.len() {
+            let r_raw = parse_js_integer(rows[i], &format!("rows[{i}]"))?;
+            let c_raw = parse_js_integer(cols[i], &format!("cols[{i}]"))?;
+            let r = normalize_index(r_raw, shape[0]).map_err(|_| {
+                Error::from_reason(format!(
+                    "index {r_raw} is out of bounds for axis 0 with size {}",
+                    shape[0]
+                ))
+            })?;
+            let c = normalize_index(c_raw, shape[1]).map_err(|_| {
+                Error::from_reason(format!(
+                    "index {c_raw} is out of bounds for axis 1 with size {}",
+                    shape[1]
+                ))
+            })?;
+            let v = self
+                .inner
+                .item(&[r, c])
+                .map_err(|e| Error::from_reason(e.to_string()))?;
+            gathered.push(v);
+        }
+
+        let out = CoreNdArray::from_f64_vec(&gathered, &[gathered.len()], self.inner.dtype())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(NdArray { inner: out })
+    }
+
+    /// 2-D paired fancy assignment in one native call.
+    #[napi(js_name = "setItemPaired2d")]
+    pub fn set_item_paired_2d(
+        &mut self,
+        rows: Vec<f64>,
+        cols: Vec<f64>,
+        values: Vec<f64>,
+    ) -> Result<()> {
+        if rows.len() != cols.len() {
+            return Err(Error::from_reason(format!(
+                "paired fancy indices must have the same length, got {} and {}",
+                rows.len(),
+                cols.len()
+            )));
+        }
+        if values.len() != rows.len() {
+            return Err(Error::from_reason(format!(
+                "value length {} does not match target length {}",
+                values.len(),
+                rows.len()
+            )));
+        }
+        let shape = self.inner.shape().to_vec();
+        if shape.len() != 2 {
+            return Err(Error::from_reason(format!(
+                "paired fancy assignment requires a 2-D array, got {}-D",
+                shape.len()
+            )));
+        }
+
+        for i in 0..rows.len() {
+            let r_raw = parse_js_integer(rows[i], &format!("rows[{i}]"))?;
+            let c_raw = parse_js_integer(cols[i], &format!("cols[{i}]"))?;
+            let r = normalize_index(r_raw, shape[0]).map_err(|_| {
+                Error::from_reason(format!(
+                    "index {r_raw} is out of bounds for axis 0 with size {}",
+                    shape[0]
+                ))
+            })?;
+            let c = normalize_index(c_raw, shape[1]).map_err(|_| {
+                Error::from_reason(format!(
+                    "index {c_raw} is out of bounds for axis 1 with size {}",
+                    shape[1]
+                ))
+            })?;
+            self.inner
+                .set_item_scalar(&[r, c], values[i])
+                .map_err(|e| Error::from_reason(e.to_string()))?;
+        }
+
+        Ok(())
     }
 
     /// Set a single element by multi-dimensional index.

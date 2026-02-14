@@ -416,6 +416,13 @@ if (NdArrayProto) {
           throw new Error(`paired fancy indexing requires a 2-D array, got ${shape.length}-D`);
         }
 
+        if (typeof this.getItemPaired2d === 'function') {
+          const result = (this.getItemPaired2d as (rows: number[], cols: number[]) => unknown)
+            .call(this, rows, cols);
+          if (activeArenaDepth === 0) return result;
+          return trackArenaResultIn(result, currentArena());
+        }
+
         const gathered = new Array<number>(rows.length);
         for (let i = 0; i < rows.length; i++) {
           const r = normalizeFancyIndex(rows[i], shape[0]);
@@ -536,6 +543,11 @@ if (NdArrayProto) {
             throw new Error('setItem([[rows],[cols]], value): value must be number, NdArray, or number[]');
           }
 
+          if (typeof this.setItemPaired2d === 'function') {
+            (this.setItemPaired2d as (rows: number[], cols: number[], values: number[]) => void)
+              .call(this, rows, cols, vals);
+            return;
+          }
           for (let i = 0; i < rows.length; i++) {
             const r = normalizeFancyIndex(rows[i], shape[0]);
             const c = normalizeFancyIndex(cols[i], shape[1]);

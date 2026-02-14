@@ -22,6 +22,8 @@ use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
 use std::sync::Arc;
 
+const PARALLEL_DGEMM_MIN_FLOPS: usize = 256_000;
+
 // ---------------------------------------------------------------------------
 // Parallel DGEMM helper (P1-A)
 // ---------------------------------------------------------------------------
@@ -35,7 +37,7 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
     #[cfg(feature = "parallel")]
     {
         let flops = m.saturating_mul(k).saturating_mul(n);
-        if flops > 1_000_000 && n > 0 && m > 1 {
+        if flops > PARALLEL_DGEMM_MIN_FLOPS && n > 0 && m > 1 {
             use rayon::prelude::*;
 
             let num_threads = rayon::current_num_threads().max(1);
