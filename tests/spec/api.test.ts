@@ -22,6 +22,7 @@ import {
   // Phase 6 — loader / tier
   tier,
   wasmTierFlavor,
+  linalgBackendConfig,
   // Phase 6 — loader re-exports (verify they exist)
   empty, fromFloat64Array, fromInt32Array, linspace,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
@@ -1122,6 +1123,18 @@ describe('Phase 6 — Loader & tier', () => {
 
     expect(['relaxed-simd', 'simd', 'scalar']).toContain(wasmTierFlavor);
   });
+
+  it('linalgBackendConfig reports compiled backend descriptors', () => {
+    const cfg = linalgBackendConfig as unknown;
+    if (typeof cfg !== 'function') {
+      return;
+    }
+    const resolved = (cfg as () => { matmul: string; decomposition: string })();
+    expect(typeof resolved.matmul).toBe('string');
+    expect(typeof resolved.decomposition).toBe('string');
+    expect(resolved.matmul.length).toBeGreaterThan(0);
+    expect(resolved.decomposition.length).toBeGreaterThan(0);
+  });
 });
 
 describe('Phase 6 — Loader re-exports are all defined', () => {
@@ -1246,6 +1259,26 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(typeof a.sharesMemory).toBe('function');
     expect(typeof a.bufferPtr).toBe('function');
     expect(typeof a.shapeStr).toBe('function');
+
+    const maybeMetadata = a as unknown as {
+      metadata?: () => {
+        shape: number[];
+        strides: number[];
+        dtype: string;
+        ndim: number;
+        size: number;
+        nbytes: number;
+      };
+    };
+    if (typeof maybeMetadata.metadata === 'function') {
+      const metadata = maybeMetadata.metadata();
+      expect(metadata.shape).toEqual([2, 3]);
+      expect(metadata.strides).toEqual([3, 1]);
+      expect(metadata.dtype).toBe('float64');
+      expect(metadata.ndim).toBe(2);
+      expect(metadata.size).toBe(6);
+      expect(metadata.nbytes).toBe(48);
+    }
   });
 
   it('shape returns a regular Array (not TypedArray)', () => {

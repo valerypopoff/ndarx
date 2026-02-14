@@ -6,6 +6,19 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
 
+/// Compile-time selected decomposition backend descriptor.
+pub fn configured_decomposition_backend() -> &'static str {
+    #[cfg(feature = "mkl")]
+    {
+        return "mkl";
+    }
+    #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+    {
+        return "openblas";
+    }
+    "nalgebra"
+}
+
 /// Solve a linear system Ax = b.
 ///
 /// `a` must be a square 2-D matrix, `b` can be 1-D or 2-D.

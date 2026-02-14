@@ -13,7 +13,7 @@
 | 🚫 Intentionally omitted (JS runtime constraints) | 14 | 3.0% |
 | **Total tracked** | **467** | |
 
-**Test coverage:** 1542 test definitions across 39 test files (runtime count is higher due to parameterized tests).
+**Test coverage:** 1543 test definitions across 39 test files (runtime count is higher due to parameterized tests).
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
@@ -305,86 +305,6 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 | `np.imag` | `imag(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.conj / np.conjugate` | `conj(a) / conjugate(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 
-### Ufuncs — Performance
-
-*Elementwise operations with cross-library comparison.*
-
-**Elementwise add — float64, array + array**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** (alloc output) | 142,052 | 1,453 | N/A (ndarx benchmark did not produce a value) |
-| **ndarx** `add(..., { out })` (prealloc) | 39,604 | 596 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs (alloc output) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| ndarray-ops (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
-| numjs (alloc output) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) |
-| Float64Array loop (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
-| NumPy `np.add` (alloc) | 919,118 | 24,370 | N/A (NumPy benchmark did not produce a value) |
-| NumPy `np.add` (prealloc out=) | 1,203,490 | 24,904 | N/A (NumPy benchmark did not produce a value) |
-
-> ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers.
-
-**Elementwise multiply — float64, array × array (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 121,842 | 1,795 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 1,080,789 | 20,968 | N/A (NumPy benchmark did not produce a value) |
-
-> All libraries allocate output each call.
-
-**Elementwise exp — float64, unary (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 33,968 | 195 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 49,309 | 173 | N/A (NumPy benchmark did not produce a value) |
-
-> Transcendental functions are compute-bound; allocation overhead is secondary.
-
-**Elementwise sin — float64, unary (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 59,215 | 926 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 108,800 | 1,095 | N/A (NumPy benchmark did not produce a value) |
-
-**Fused multiply-add (`a*b + c`) — float64**
-
-| Library / Form | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** `add(multiply(a,b),c)` | 68,041 | 856 | N/A (ndarx benchmark did not produce a value) |
-| **ndarx** `fma(a,b,c)` | 68,321 | 739 | N/A (ndarx benchmark did not produce a value) |
-| NumPy `a*b+c` | 553,472 | 1,022 | N/A (NumPy benchmark did not produce a value) |
-
-> Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`.
-
-**Elementwise operations — ndarx only (float64)**
-
-| Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
-|---|---:|---:|---:|
-| `add` (array + array) | 162,456 | 1,667 | N/A (ndarx benchmark did not produce a value) |
-| `multiply` (array × array) | 152,927 | 1,668 | N/A (ndarx benchmark did not produce a value) |
-| `sqrt` | 91,095 | 1,521 | N/A (ndarx benchmark did not produce a value) |
-| `abs` | 108,574 | 1,572 | N/A (ndarx benchmark did not produce a value) |
-| `power` (array ** scalar) | 26,017 | 385 | N/A (ndarx benchmark did not produce a value) |
-
-**Broadcasting throughput — ndarx (common shape patterns)**
-
-| Operation | Shapes | ops/s |
-|---|---:|---:|
-| `add` | (10K,) + (1,) scalar broadcast | 20,924 |
-| `add` | (100,100) + (100,) row broadcast | 20,811 |
-| `add` | (100,100) + (100,1) column broadcast | 5,727 |
-| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 5,536 |
-
 ## Reductions
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
@@ -509,6 +429,60 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 | `np.linalg.matrix_norm` | `linalg.matrix_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.vector_norm` | `linalg.vector_norm(x, ord?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.linalg.svdvals` | `linalg.svdvals(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
+
+### Linear Algebra — Performance
+
+*Matrix multiply, dot product, and decompositions with cross-library comparison.*
+
+**Matmul — float64, square matrices**
+
+| Library | 64×64 (ops/s) | 256×256 (ops/s) | 512×512 (ops/s) |
+|---|---:|---:|---:|
+| **ndarx** (alloc output) | 15,336 | 1,248 | 164 |
+| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
+| ml-matrix | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) |
+| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
+| ndarray-gemm (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
+| numjs (alloc output) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) |
+| Float64Array triple loop (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
+| NumPy `np.matmul` | 63,785 | 2,835 | 348 |
+
+> ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output.
+
+**Decompositions — float64, square matrices (cross-library)**
+
+| Library / Operation | 64×64 (ops/s) | 128×128 (ops/s) |
+|---|---:|---:|
+| **ndarx** `linalg.svd` | 2,938 | 279 |
+| ml-matrix `SVD` | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) |
+| NumPy `np.linalg.svd` | 873 | 92 |
+| **ndarx** `linalg.inv` | 4,876 | 1,140 |
+| ml-matrix `inverse` | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) |
+| mathjs `inv` | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
+| NumPy `np.linalg.inv` | 7,271 | 32 |
+| **ndarx** `linalg.solve` | 17,514 | 3,566 |
+| ml-matrix `solve` | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) |
+| mathjs `lusolve` | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
+| NumPy `np.linalg.solve` | 25,738 | 8,391 |
+| **ndarx** `linalg.det` | 18,098 | 3,513 |
+| ml-matrix `determinant` | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) | N/A (ml-matrix: benchmark skipped by --bench (mlMatrix)) |
+| mathjs `det` | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
+| NumPy `np.linalg.det` | 18,484 | 8,893 |
+
+> ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level.
+
+**Dot product and matmul — ndarx only**
+
+| Operation | Size | ops/s |
+|---|---:|---:|
+| `dot` (1-D inner) | 100 | 135,287 |
+| `dot` (1-D inner) | 1K | 69,269 |
+| `dot` (1-D inner) | 10K | 8,472 |
+| `dot` (matrix-vector) | 100×100 · 100 | 11,896 |
+| `dot` (matrix-vector) | 500×500 · 500 | 428 |
+| `matmul` | 100×100 | 12,595 |
+| `matmul` | 500×500 | 164 |
+| `matmul` | 1000×1000 | 32 |
 
 ## Random
 

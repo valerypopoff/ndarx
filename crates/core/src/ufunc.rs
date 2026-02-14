@@ -409,6 +409,7 @@ fn try_binary_strided_2d(
     b: &NdArray,
     result_dtype: DType,
 ) -> Option<NdarxResult<NdArray>> {
+    const STRIDED_TILE: usize = 32;
     if a.shape() != b.shape() || a.ndim() != 2 {
         return None;
     }
@@ -443,17 +444,22 @@ fn try_binary_strided_2d(
             let a_slice = try_full_as_f64(a.buffer())?;
             let b_slice = try_full_as_f64(b.buffer())?;
             let mut out = vec![0.0f64; size];
-            let mut out_idx = 0usize;
-            for r in 0..rows {
-                let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
-                let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
-                for c in 0..cols {
-                    let ia = checked_stride_index(base_a, c, a_col_stride)?;
-                    let ib = checked_stride_index(base_b, c, b_col_stride)?;
-                    let va = *a_slice.get(ia)?;
-                    let vb = *b_slice.get(ib)?;
-                    out[out_idx] = apply_binary_op_f64_fast(op, va, vb);
-                    out_idx += 1;
+            for r0 in (0..rows).step_by(STRIDED_TILE) {
+                let r_end = (r0 + STRIDED_TILE).min(rows);
+                for c0 in (0..cols).step_by(STRIDED_TILE) {
+                    let c_end = (c0 + STRIDED_TILE).min(cols);
+                    for r in r0..r_end {
+                        let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
+                        let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
+                        let out_row = r * cols;
+                        for c in c0..c_end {
+                            let ia = checked_stride_index(base_a, c, a_col_stride)?;
+                            let ib = checked_stride_index(base_b, c, b_col_stride)?;
+                            let va = *a_slice.get(ia)?;
+                            let vb = *b_slice.get(ib)?;
+                            out[out_row + c] = apply_binary_op_f64_fast(op, va, vb);
+                        }
+                    }
                 }
             }
             vec_f64_into_bytes(out)
@@ -462,17 +468,22 @@ fn try_binary_strided_2d(
             let a_slice = try_full_as_f32(a.buffer())?;
             let b_slice = try_full_as_f32(b.buffer())?;
             let mut out = vec![0.0f32; size];
-            let mut out_idx = 0usize;
-            for r in 0..rows {
-                let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
-                let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
-                for c in 0..cols {
-                    let ia = checked_stride_index(base_a, c, a_col_stride)?;
-                    let ib = checked_stride_index(base_b, c, b_col_stride)?;
-                    let va = *a_slice.get(ia)?;
-                    let vb = *b_slice.get(ib)?;
-                    out[out_idx] = apply_binary_op_f32_fast(op, va, vb);
-                    out_idx += 1;
+            for r0 in (0..rows).step_by(STRIDED_TILE) {
+                let r_end = (r0 + STRIDED_TILE).min(rows);
+                for c0 in (0..cols).step_by(STRIDED_TILE) {
+                    let c_end = (c0 + STRIDED_TILE).min(cols);
+                    for r in r0..r_end {
+                        let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
+                        let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
+                        let out_row = r * cols;
+                        for c in c0..c_end {
+                            let ia = checked_stride_index(base_a, c, a_col_stride)?;
+                            let ib = checked_stride_index(base_b, c, b_col_stride)?;
+                            let va = *a_slice.get(ia)?;
+                            let vb = *b_slice.get(ib)?;
+                            out[out_row + c] = apply_binary_op_f32_fast(op, va, vb);
+                        }
+                    }
                 }
             }
             vec_f32_into_bytes(out)
@@ -481,17 +492,22 @@ fn try_binary_strided_2d(
             let a_slice = try_full_as_i32(a.buffer())?;
             let b_slice = try_full_as_i32(b.buffer())?;
             let mut out = vec![0i32; size];
-            let mut out_idx = 0usize;
-            for r in 0..rows {
-                let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
-                let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
-                for c in 0..cols {
-                    let ia = checked_stride_index(base_a, c, a_col_stride)?;
-                    let ib = checked_stride_index(base_b, c, b_col_stride)?;
-                    let va = *a_slice.get(ia)?;
-                    let vb = *b_slice.get(ib)?;
-                    out[out_idx] = apply_binary_op_i32_fast(op, va, vb);
-                    out_idx += 1;
+            for r0 in (0..rows).step_by(STRIDED_TILE) {
+                let r_end = (r0 + STRIDED_TILE).min(rows);
+                for c0 in (0..cols).step_by(STRIDED_TILE) {
+                    let c_end = (c0 + STRIDED_TILE).min(cols);
+                    for r in r0..r_end {
+                        let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
+                        let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
+                        let out_row = r * cols;
+                        for c in c0..c_end {
+                            let ia = checked_stride_index(base_a, c, a_col_stride)?;
+                            let ib = checked_stride_index(base_b, c, b_col_stride)?;
+                            let va = *a_slice.get(ia)?;
+                            let vb = *b_slice.get(ib)?;
+                            out[out_row + c] = apply_binary_op_i32_fast(op, va, vb);
+                        }
+                    }
                 }
             }
             vec_i32_into_bytes(out)

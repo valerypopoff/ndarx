@@ -320,6 +320,40 @@ const tolistFromNdArrayLike = (
 const NdArrayProto = binding.NdArray?.prototype;
 
 if (NdArrayProto) {
+  type NdArrayMetadata = {
+    shape: readonly number[];
+    strides: readonly number[];
+    dtype: string;
+    ndim: number;
+    size: number;
+    nbytes: number;
+  };
+
+  const getMetadata = (obj: object): NdArrayMetadata | undefined => {
+    const maybe = obj as { metadata?: () => NdArrayMetadata };
+    if (typeof maybe.metadata !== 'function') return undefined;
+    try {
+      return maybe.metadata();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const primeMetadataCache = (obj: object): boolean => {
+    if (_shapeCache.has(obj) && _stridesCache.has(obj) && _dtypeCache.has(obj) && _ndimCache.has(obj) && _sizeCache.has(obj) && _nbytesCache.has(obj)) {
+      return true;
+    }
+    const metadata = getMetadata(obj);
+    if (!metadata) return false;
+    _shapeCache.set(obj, freezeNumberArray(metadata.shape));
+    _stridesCache.set(obj, freezeNumberArray(metadata.strides));
+    _dtypeCache.set(obj, metadata.dtype);
+    _ndimCache.set(obj, metadata.ndim);
+    _sizeCache.set(obj, metadata.size);
+    _nbytesCache.set(obj, metadata.nbytes);
+    return true;
+  };
+
   const freezeNumberArray = <T extends readonly number[]>(value: T): T =>
     Object.freeze(Array.from(value)) as T;
 
@@ -335,9 +369,13 @@ if (NdArrayProto) {
         get() {
           let v = cache.get(this) as T | undefined;
           if (v === undefined) {
-            v = origGet.call(this) as T;
-            if (transform) v = transform(v);
-            cache.set(this, v);
+            if (!primeMetadataCache(this)) {
+              v = origGet.call(this) as T;
+              if (transform) v = transform(v);
+              cache.set(this, v);
+            } else {
+              v = cache.get(this) as T | undefined;
+            }
           }
           return v;
         },
@@ -619,6 +657,7 @@ export const {
   // Linear algebra (basic)
   dot,
   matmul,
+  linalgBackendConfig,
   // Sorting & searching (P2-B)
   sort,
   argsort,

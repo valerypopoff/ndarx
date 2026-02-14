@@ -19,6 +19,13 @@ napi-derive = "2"
 half = { version = "2", features = ["num-traits"] }
 bytemuck = { version = "1", features = ["derive"] }
 
+[features]
+default = ["parallel"]
+parallel = ["ndarx-core/parallel"]
+openblas = ["ndarx-core/openblas"]
+mkl = ["ndarx-core/mkl"]
+faer-backend = ["ndarx-core/faer-backend"]
+
 [build-dependencies]
 napi-build = "2"
 

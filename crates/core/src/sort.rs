@@ -9,6 +9,8 @@ use crate::error::{NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 
+const RADIX_SORT_F64_MIN_LEN: usize = 2048;
+
 #[inline]
 fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
     let ptr = v.as_mut_ptr() as *mut u8;
@@ -17,6 +19,56 @@ fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
     std::mem::forget(v);
     // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation.
     unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn f64_total_order_key(x: f64) -> u64 {
+    let bits = x.to_bits();
+    if (bits >> 63) != 0 {
+        !bits
+    } else {
+        bits ^ (1u64 << 63)
+    }
+}
+
+fn radix_sort_f64_in_place(values: &mut [f64]) {
+    let n = values.len();
+    if n <= 1 {
+        return;
+    }
+
+    let mut keys: Vec<u64> = values.iter().map(|&v| f64_total_order_key(v)).collect();
+    let mut tmp_keys = vec![0u64; n];
+    let mut tmp_vals = vec![0.0f64; n];
+
+    for pass in 0..8u32 {
+        let shift = pass * 8;
+        let mut counts = [0usize; 256];
+
+        for &k in &keys {
+            let bucket = ((k >> shift) & 0xFF) as usize;
+            counts[bucket] += 1;
+        }
+
+        let mut offsets = [0usize; 256];
+        let mut running = 0usize;
+        for i in 0..256 {
+            offsets[i] = running;
+            running += counts[i];
+        }
+
+        for i in 0..n {
+            let k = keys[i];
+            let bucket = ((k >> shift) & 0xFF) as usize;
+            let dst = offsets[bucket];
+            offsets[bucket] += 1;
+            tmp_keys[dst] = k;
+            tmp_vals[dst] = values[i];
+        }
+
+        keys.copy_from_slice(&tmp_keys);
+        values.copy_from_slice(&tmp_vals);
+    }
 }
 
 fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
@@ -119,7 +171,11 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
     if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
         if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
             let mut values: Vec<f64> = src[..size].to_vec();
-            values.sort_unstable_by(|a, b| a.total_cmp(b));
+            if values.len() >= RADIX_SORT_F64_MIN_LEN {
+                radix_sort_f64_in_place(&mut values);
+            } else {
+                values.sort_unstable_by(|a, b| a.total_cmp(b));
+            }
             let out_bytes = vec_f64_into_bytes(values);
             return build_c_contiguous_f64_array(&[size], out_bytes);
         }

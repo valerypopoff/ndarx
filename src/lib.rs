@@ -37,6 +37,22 @@ pub struct NdArray {
     inner: CoreNdArray,
 }
 
+#[napi(object)]
+pub struct NdArrayMetadata {
+    pub shape: Vec<u32>,
+    pub strides: Vec<i32>,
+    pub dtype: String,
+    pub ndim: u32,
+    pub size: i64,
+    pub nbytes: i64,
+}
+
+#[napi(object)]
+pub struct LinalgBackendConfig {
+    pub matmul: String,
+    pub decomposition: String,
+}
+
 #[napi]
 impl NdArray {
     fn reduce_with_axis_argument(
@@ -116,6 +132,19 @@ impl NdArray {
     #[napi(getter)]
     pub fn dtype(&self) -> String {
         self.inner.dtype().str_code().to_string()
+    }
+
+    /// Batched metadata fetch to reduce repeated property getter FFI round-trips.
+    #[napi(js_name = "metadata")]
+    pub fn metadata(&self) -> Result<NdArrayMetadata> {
+        Ok(NdArrayMetadata {
+            shape: self.shape()?,
+            strides: self.strides()?,
+            dtype: self.dtype(),
+            ndim: self.ndim(),
+            size: self.size(),
+            nbytes: self.nbytes(),
+        })
     }
 
     /// Whether this array is a view of another array's data.
@@ -1663,6 +1692,15 @@ pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray> {
     blas::matmul(&a.inner, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Return the compile-time selected linear algebra backends.
+#[napi(js_name = "linalgBackendConfig")]
+pub fn linalg_backend_config() -> LinalgBackendConfig {
+    LinalgBackendConfig {
+        matmul: blas::configured_matmul_backend().to_string(),
+        decomposition: linalg::configured_decomposition_backend().to_string(),
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -24,6 +24,73 @@ use std::sync::Arc;
 
 const PARALLEL_DGEMM_MIN_FLOPS: usize = 256_000;
 
+/// Compile-time selected matmul backend descriptor.
+#[cfg(feature = "mkl")]
+pub fn configured_matmul_backend() -> &'static str {
+    "mkl"
+}
+
+/// Compile-time selected matmul backend descriptor.
+#[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+pub fn configured_matmul_backend() -> &'static str {
+    "openblas"
+}
+
+/// Compile-time selected matmul backend descriptor.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+pub fn configured_matmul_backend() -> &'static str {
+    "faer"
+}
+
+/// Compile-time selected matmul backend descriptor.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    not(feature = "faer-backend")
+))]
+pub fn configured_matmul_backend() -> &'static str {
+    "matrixmultiply"
+}
+
+#[cfg(feature = "faer-backend")]
+fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
+    let a = faer::mat::from_row_major_slice(a_data, m, k);
+    let b = faer::mat::from_row_major_slice(b_data, k, n);
+    let c = &a * &b;
+    for i in 0..m {
+        let row_offset = i * n;
+        for j in 0..n {
+            c_data[row_offset + j] = c[(i, j)];
+        }
+    }
+}
+
+#[cfg(not(feature = "faer-backend"))]
+fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
+    unsafe {
+        matrixmultiply::dgemm(
+            m,
+            k,
+            n,
+            1.0,
+            a_data.as_ptr(),
+            k as isize,
+            1,
+            b_data.as_ptr(),
+            n as isize,
+            1,
+            0.0,
+            c_data.as_mut_ptr(),
+            n as isize,
+            1,
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Parallel DGEMM helper (P1-A)
 // ---------------------------------------------------------------------------
@@ -75,24 +142,7 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
     }
 
     // Single-threaded GEMM for small matrices or when parallel feature is off
-    unsafe {
-        matrixmultiply::dgemm(
-            m,
-            k,
-            n,
-            1.0,
-            a_data.as_ptr(),
-            k as isize,
-            1,
-            b_data.as_ptr(),
-            n as isize,
-            1,
-            0.0,
-            c_data.as_mut_ptr(),
-            n as isize,
-            1,
-        );
-    }
+    dgemm_backend(a_data, b_data, c_data, m, k, n);
 }
 
 #[inline]
