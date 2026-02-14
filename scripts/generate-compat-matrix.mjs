@@ -9,6 +9,7 @@
  *
  * Usage:
  *   node scripts/generate-compat-matrix.mjs
+ *   node scripts/generate-compat-matrix.mjs --quiet --python-bin python
  */
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -31,6 +32,11 @@ const FAST_MODE = CLI_ARGS.includes('--fst') || CLI_ARGS.includes('--fast');
 const samplesIdx = CLI_ARGS.indexOf('--samples');
 const benchIdx = CLI_ARGS.indexOf('--bench');
 const sectionIdx = CLI_ARGS.indexOf('--section');
+const pythonBinEq = CLI_ARGS.find((arg) => arg.startsWith('--python-bin='));
+const pythonBinIdx = CLI_ARGS.indexOf('--python-bin');
+const PYTHON_BIN = pythonBinEq
+  ? pythonBinEq.slice('--python-bin='.length).trim()
+  : (pythonBinIdx >= 0 ? String(CLI_ARGS[pythonBinIdx + 1] || '').trim() : 'python');
 const REQUESTED_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 5;
 const BENCH_SAMPLES = FAST_MODE ? 1 : REQUESTED_SAMPLES;
 const FAST_MAX_BENCH_SIZE = 100_000;
@@ -127,6 +133,11 @@ if (REQUESTED_BENCHES && REQUESTED_BENCHES.size === 0) {
 
 if (REQUESTED_SECTIONS && REQUESTED_SECTIONS.size === 0) {
   console.error('Invalid --section: provide a comma-separated list like --section Ufuncs,FFT');
+  process.exit(2);
+}
+
+if (!PYTHON_BIN) {
+  console.error('Invalid --python-bin: provide an interpreter path/name, e.g. --python-bin python or --python-bin=C:\\Python312\\python.exe');
   process.exit(2);
 }
 
@@ -671,8 +682,68 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of ${BENCH_SAMPLES} sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}.`;
-const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline).';
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of ${BENCH_SAMPLES} sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}.`;
+const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; thread counts are not pinned by this script.';
+
+const BENCH_JS_PACKAGES = [
+  'ndarray',
+  'ndarray-ops',
+  'ndarray-gemm',
+  'numjs',
+  '@tensorflow/tfjs',
+  'ml-matrix',
+  'mathjs',
+  'fft.js',
+];
+
+let PACKAGE_LOCK = null;
+try {
+  PACKAGE_LOCK = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+} catch {
+  PACKAGE_LOCK = null;
+}
+
+function resolveJsPackageVersionFromLock(name) {
+  const installed = PACKAGE_LOCK?.packages?.[`node_modules/${name}`]?.version;
+  if (typeof installed === 'string' && installed.trim().length > 0) {
+    return installed;
+  }
+
+  const declared = PACKAGE_LOCK?.packages?.['']?.devDependencies?.[name]
+    ?? PACKAGE_LOCK?.packages?.['']?.dependencies?.[name];
+  if (typeof declared === 'string' && declared.trim().length > 0) {
+    return `${declared} (declared)`;
+  }
+
+  return 'unavailable';
+}
+
+function resolveJsPackageVersion(name) {
+  return `\`${name}@${resolveJsPackageVersionFromLock(name)}\``;
+}
+
+function resolvePythonNumpyVersion() {
+  const proc = spawnSync(PYTHON_BIN, ['-c', [
+    'import platform',
+    'import importlib.metadata as metadata',
+    'try:',
+    '    print(f"NumPy {metadata.version(\'numpy\')} (Python {platform.python_version()})")',
+    'except Exception as e:',
+    '    print(f"NumPy unavailable ({e.__class__.__name__}) (Python {platform.python_version()})")',
+  ].join('\n')], {
+    cwd: ROOT,
+    encoding: 'utf-8',
+    timeout: 15000,
+  });
+
+  const output = String(proc.stdout || '').trim();
+  if (proc.status === 0 && output) return output;
+  const errOutput = shortErr(proc.stderr || proc.error || 'python probe failed', 'python probe failed');
+  return `NumPy version unavailable (${errOutput})`;
+}
+
+const BENCH_JS_PACKAGE_VERSIONS = BENCH_JS_PACKAGES.map(resolveJsPackageVersion).join(', ');
+const BENCH_PY_NUMPY_VERSION = resolvePythonNumpyVersion();
 
 const DIST_ENTRY = join(ROOT, 'dist', 'index.js');
 if (!existsSync(DIST_ENTRY)) {
@@ -1944,7 +2015,7 @@ print(json.dumps(out))
 `;
 
 function runNumpyParityBenchmarks() {
-  const proc = spawnSync('python', ['-c', PYTHON_PARITY_BENCH], {
+  const proc = spawnSync(PYTHON_BIN, ['-c', PYTHON_PARITY_BENCH], {
     cwd: ROOT,
     encoding: 'utf-8',
     timeout: 180000,
@@ -2388,7 +2459,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductions.float64SumCross,
           DYNAMIC_PARITY_ROWS.reductions.numpySumCross,
         ],
-        notes: 'ndarx uses parallel reduction (Rayon) for large arrays; JS and NumPy baselines are single-threaded.',
+        notes: 'ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries.',
       },
       {
         title: 'Mean reduction — float64, all elements (cross-library)',
@@ -2756,16 +2827,18 @@ function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
   const counts = computeStatusCounts(entries);
-  const statusIcon = (s) => {
-    if (s === 'implemented') return '✅';
-    if (s === 'partial') return '⚠️';
-    return '❌';
+  const statusLabel = (entry) => {
+    if (entry.status === 'implemented') return '✅ implemented';
+    if (entry.status === 'partial') return '⚠️ partial';
+    if (isIntentionalOmission(entry)) return '🚫 intentionally omitted';
+    return '❌ unsupported';
   };
 
   let md = `# NumPy Compatibility & Performance Matrix
 
 > **Auto-generated** by \`scripts/generate-compat-matrix.mjs\` on ${now}.
 > Do not edit manually — re-run the script to update.
+> Recommended command: \`node scripts/generate-compat-matrix.mjs --quiet --python-bin python\`
 
 ## Summary
 
@@ -2782,7 +2855,7 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
 **Benchmark environment:** ${BENCH_ENV}
-JS competitor packages: \`ndarray@1.0.19\`, \`ndarray-ops@1.2.2\`, \`ndarray-gemm@1.0.0\`, \`numjs@0.16.1\`, \`@tensorflow/tfjs@4.22.0\`, \`ml-matrix@6.12.0\`, \`mathjs@14.7.0\`, \`fft.js@4.0.4\`. NumPy 2.2.6 (Python 3.12.6).
+JS competitor packages: ${BENCH_JS_PACKAGE_VERSIONS}. ${BENCH_PY_NUMPY_VERSION}.
 ${BENCH_NA_POLICY}
 
 ---
@@ -2799,7 +2872,7 @@ ${BENCH_NA_POLICY}
       const ndarx = escapeMarkdownTableCell(e.ndarx);
       const similarity = escapeMarkdownTableCell(inferSimilarity(e));
       const notes = escapeMarkdownTableCell(e.notes || '—');
-      md += `| \`${numpy}\` | \`${ndarx}\` | ${statusIcon(e.status)} ${e.status} | ${similarity} | ${notes} |\n`;
+      md += `| \`${numpy}\` | \`${ndarx}\` | ${statusLabel(e)} | ${similarity} | ${notes} |\n`;
     }
     md += '\n';
 
