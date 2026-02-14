@@ -1,474 +1,340 @@
-# ndarx Performance Recovery Plan
-
-Goal: make ndarx the fastest JS ndarray library in every benchmark row, with stable wins across repeated runs.
+# ndarx Performance Improvement Plan
 
 ---
 
-## 1. Root Cause Analysis (code-level)
+## Phase 1 Results (completed)
 
-Every gap traced to specific lines of code, not hand-waved.
+Phases 1–4 delivered gains across the board. Current state from the compatibility matrix (2026-02-14):
 
-### 1.1 `array()` from JS data — 43x slower than numjs
-
-**Benchmark:** `array(data1k, [1000])` where `data1k` is a plain `number[]` of 1K floats.
-
-**Call path:**
-```
-JS array(data, [1000])  →  api.ts:237 arrayFromFlat(data, shape)
-  →  nativeArrayFromFlat(flat, shape, dtype)    // binding import
-  →  src/lib.rs:976 array(data: Vec<f64>, shape: Vec<u32>, dtype?)
-  →  CoreNdArray::from_f64_vec(&data, &shape, dt)   // ndarray.rs:163
-  →  for &val in data { encode_f64_as_dtype(val, dtype, &mut buffer); }  // ndarray.rs:179-181
-```
-
-**Three compounding overheads:**
-1. **napi-rs `Vec<f64>` extraction** (~70% of cost): Converting JS `number[]` → Rust `Vec<f64>` requires V8 to unbox each JS number individually. For 1K elements this is ~1000 V8→native transitions. This is fundamentally different from numjs which stays pure-JS and does `new Float64Array(data)` (a single V8 optimized memcpy).
-2. **Per-element `encode_f64_as_dtype`** (~20%): At `ndarray.rs:179`, even for float64 dtype, each element goes through a match dispatch + `extend_from_slice(&val.to_ne_bytes())` instead of a bulk memcpy. For float64, the bytes ARE the f64 representation — this should be a single `bytemuck::cast_slice` + `.to_vec()`.
-3. **Existing `from_float64_array` is also slow** (`src/lib.rs:898-902`): Even the TypedArray path does per-element `buffer.extend_from_slice(&val.to_ne_bytes())` in a loop.
-
-**Why numjs is 43x faster:** numjs is pure JS. `nj.array(data)` wraps data in a `Float64Array` internally — V8's JIT can inline `new Float64Array(number[])` to a single optimized C++ memcpy call. No FFI boundary is crossed.
-
-### 1.2 `concatenate` 2×100K — 48x slower than Float64Array, 7.6x slower than numjs
-
-**Benchmark:** `concatenate([conA100k, conB100k])` where both are `arange(100_000)` float64 arrays.
-
-**Call path:**
-```
-JS concatenate([a, b])  →  api.ts:525-526
-  →  nativeConcatenate(arrays, 0)
-  →  src/lib.rs:1393 concatenate_arrays(arrays: Vec<&NdArray>, axis)
-  →  concat::concatenate(&inner_refs, axis)   // concat.rs:16
-  →  concatenate_contiguous_same_dtype(...)    // concat.rs:273 — SHOULD hit this fast path
-  →  axis==0: for arr { out_buffer[off..].copy_from_slice(&arr.buffer()[..]) }  // concat.rs:294-303
-```
-
-**The contiguous same-dtype fast path IS being hit.** The actual memcpy is fast. So why 48x slower than `Float64Array.set()`?
-
-**Overhead breakdown:**
-1. **Output buffer zero-initialization** (concat.rs:292): `vec![0u8; total_bytes]` for 1.6MB — zeros the buffer then overwrites every byte. Should use `Vec::with_capacity()` + raw copy.
-2. **napi-rs `Vec<&NdArray>` extraction**: Extracting a JS array of NdArray references into `Vec<&NdArray>` has per-element overhead at the FFI boundary.
-3. **Arc + metadata construction**: Creating `Arc::new(out_buffer)`, computing strides, contiguity flags, building the NdArray struct — all per-call overhead.
-4. **Return path**: Wrapping the result back into a JS NdArray object.
-
-**Why Float64Array is 48x faster:** `new Float64Array(200000); out.set(a, 0); out.set(b, 100000)` is V8-optimized C++ with zero FFI overhead, no Arc, no metadata computation. The fundamental issue is per-call FFI overhead dominating for this operation size.
-
-### 1.3 `cumsum` 1M — 39x slower than Float64Array loop
-
-**Benchmark:** `cumsum(add1mA)` where `add1mA` is 1M float64.
-
-**Call path:**
-```
-JS cumsum(a)  →  api.ts  →  a.cumsum()
-  →  src/lib.rs:765 cumsum_js(&self, axis: None)
-  →  stats::cumsum(&self.inner, None)
-  →  cumsum_flat_contiguous(a)   // stats.rs:62 — DOES hit the fast path for float64
-  →  typed loop: acc += src[i]; dst[i] = acc;   // stats.rs:66-72
-  →  bytemuck::cast_slice::<f64, u8>(&dst).to_vec()  // stats.rs:72
-```
-
-**The typed fast path IS being hit.** The scan loop itself should be near-native speed.
-
-**Overhead breakdown:**
-1. **Double allocation**: Allocates `vec![0.0f64; 1M]` (8MB), fills it, then `cast_slice().to_vec()` allocates ANOTHER 8MB byte buffer and copies. Total: 16MB allocated, 8MB unnecessarily copied.
-2. **FFI round-trip**: For a 1M-element sequential scan, the actual computation time is ~0.7ms. But allocating 16MB + copying 8MB + Arc wrapping + returning through napi-rs dominates.
-3. **No in-place output reuse**: Every call allocates fresh. The JS Float64Array baseline uses pre-allocated output (`cumsum1mOut`), which is the apples-to-oranges gap.
-
-**Key insight:** The benchmark unfairly compares ndarx (allocates output) vs Float64Array (pre-allocated output). But even accounting for allocation, the double-copy in `cast_slice().to_vec()` is wasteful.
-
-### 1.4 `sort` 1M — 2.1x slower than Float64Array.sort
-
-**Benchmark:** `sort(add1mA)` where `add1mA` is 1M float64.
-
-**Call path:**
-```
-JS sort(a)  →  api.ts  →  nativeSort(a, axis)
-  →  sort::sort(&a.inner, None)
-  →  sort_flat(a)   // sort.rs:83
-  →  for i in 0..size { values.push(a.item(&unflatten_index(i, shape))?); }  // sort.rs:86-88
-  →  values.sort_unstable_by(|a,b| a.total_cmp(b))  // sort.rs:90
-  →  NdArray::from_f64_vec(&values, &[size], dtype)  // sort.rs:91 — per-element encode AGAIN
-```
-
-**CRITICAL: Sort has NO contiguous fast path.** Even for a C-contiguous float64 array:
-1. `unflatten_index(i, shape)` allocates a `Vec<usize>` for EVERY element (sort.rs:199) — 1M allocations.
-2. `a.item(&indices)` does index→byte-offset calculation for each element.
-3. The extracted `f64` values are sorted (this part is fast — Rust pdqsort).
-4. `from_f64_vec` re-encodes every f64 back to bytes through `encode_f64_as_dtype` — 1M match dispatches.
-
-**Why Float64Array.sort is 2x faster:** `Float64Array.from(arr).sort()` works directly on contiguous typed memory with V8's optimized TimSort. No index calculation, no allocation per element, no encode/decode.
-
-### 1.5 `copy()` 1K — 1.8x slower than numjs
-
-**Call path:**
-```
-JS a.copy()  →  src/lib.rs:251  →  inner.clone()
-  →  ndarray.rs:1917-1918  clone() { self.to_c_contiguous_copy() }
-  →  ndarray.rs:1924-1947  to_c_contiguous_copy()
-  →  copy_strided_to_c_contiguous(&mut buffer)  // ndarray.rs:828
-  →  Generic N-d strided iteration: per-element index calculation + byte copy  // ndarray.rs:838-879
-```
-
-**CRITICAL: `clone()` ALWAYS uses strided iteration, even when the array IS C-contiguous.**
-
-The `to_c_contiguous()` method (ndarray.rs:795) returns a view for contiguous arrays, but `to_c_contiguous_copy()` (ndarray.rs:1924) always copies — and it uses the generic strided path regardless of contiguity.
-
-For a C-contiguous 1K float64 array (8KB):
-- Current: 1000 iterations × (index calculation + byte-offset computation + 8-byte copy)
-- Optimal: single `memcpy` of 8KB (one `copy_from_slice` call)
-
-### 1.6 `add` alloc 1M — 2.1x slower than Float64Array loop
-
-The contiguous fast path IS being hit (ufunc.rs:308-371). `binary_f64_contiguous` does a simple loop: `result[i] = a[i] + b[i]`. This should be auto-vectorizable.
-
-**Remaining overhead:**
-1. **Output allocation**: `vec![0.0f64; 1M]` = 8MB allocation per call.
-2. **`vec_f64_into_bytes` transmute** (ufunc.rs:27-35): Uses `mem::forget` + `from_raw_parts` — efficient but opaque to the compiler.
-3. **Arc wrapping + metadata**: Per-call overhead of ~1-2µs.
-
-**Why Float64Array is 2x faster:** Pre-allocated output buffer, no FFI, V8 can auto-vectorize with SIMD.
+| Operation | Current | vs Best JS | Status |
+|-----------|--------:|:-----------|--------|
+| `array` from JS data 1K | 49,693 | 8.3x behind numjs (411K) | ⚠️ FFI gap widened |
+| `copy()` 1K | 220,172 | **1.81x ahead** of numjs (122K) | ✅ Won |
+| `sort` 1M | 25 | **3.6x ahead** of F64Array.sort (7) | ✅ Won |
+| `cumsum` 1M | 15 | **25x behind** F64Array loop (375) | ❌ Regressed — see Phase 2 |
+| `concatenate` 2×100K | 457 | **1.6x ahead** of numjs (284) | ✅ Won (reduced margin) |
+| `add` 1M | 397 | **3.9x ahead** of numjs (103) | ✅ Won |
+| `getItem("::2")` 100K | 476,839 | **2.0x ahead** of numjs (233K) | ✅ Flipped to win |
+| `getItem("...,0")` 100×100 | 445,051 | **1.2x ahead** of numjs (371K) | ✅ Flipped to win |
 
 ---
 
-## 2. Prioritized Scoreboard
+## Phase 2
+
+### Gap Analysis
+
+#### Remaining losses vs JS competitors
 
 | # | Operation | ndarx | Best JS | Gap | Root Cause |
 |---|-----------|------:|--------:|----:|------------|
-| 1 | `array` from JS data (1K) | 9,872 | 424,124 (numjs) | 43x | napi Vec<f64> extraction + per-element encode |
-| 2 | `concatenate` 2×100K | 42 | 2,004 (F64Array) | 48x | FFI overhead + zero-init + Arc per call |
-| 3 | `cumsum` 1M | 9 | 349 (F64Array) | 39x | Double allocation + unfair alloc vs prealloc comparison |
-| 4 | `sort` 1M | 9 | 19 (F64Array) | 2.1x | No contiguous path — `item()` per element + Vec alloc per element |
-| 5 | `copy()` 1K | 53,858 | 96,715 (numjs) | 1.8x | Strided iteration on contiguous data |
-| 6 | `add` alloc 1M | 172 | 360 (F64Array) | 2.1x | Alloc overhead + FFI, but kernel is already fast |
+| 1 | `array` from JS data 1K | 49,693 | 410,947 (numjs) | **8.3x** | Irreducible FFI overhead (~20µs/call); numjs is pure JS with zero FFI |
+| 2 | `cumsum` 1M | 15 | 375 (F64Array loop, prealloc) | **25x** | Alloc + FFI per call; F64Array loop is pre-allocated. NumPy (alloc) gets 242 — ndarx is 16x behind NumPy too |
+
+> **Resolved since last assessment:** `getItem("::2")` 100K and `getItem("...,0")` 100×100 — ndarx now leads numjs by 2.0x and 1.2x respectively.
+
+#### Internal bottlenecks (ndarx losing to itself)
+
+| # | Operation | Current | Comparable ndarx | Internal Gap | Root Cause |
+|---|-----------|--------:|-----------------:|-------------:|------------|
+| 3 | **Unary sqrt 1K** | 70,567 | add 1K: 142,771 | **2.0x** | No contiguous fast path for unary ufuncs |
+| 4 | **Unary abs 1K** | 70,791 | add 1K: 142,771 | **2.0x** | Same — generic strided path for all unary ops |
+| 5 | **Broadcast add (10K,)+(1,)** | 5,911 | add 1K contiguous: 142,771 | **~24x** per element | Per-element decode/encode/strided_offset in broadcast loop |
+| 6 | **Broadcast add (100,100)+(100,)** | 5,723 | add 1K contiguous: 142,771 | **~25x** | Same generic broadcast path |
+| 7 | **All contiguous ufunc fast paths** | — | — | ~1.3-1.5x waste | `cast_slice().to_vec()` double-copy instead of zero-copy `vec_into_bytes` |
+
+#### Losses vs prealloc baselines (structurally unfair, but visible)
+
+| # | Operation | ndarx (alloc) | Prealloc Baseline | Gap | Notes |
+|---|-----------|------:|--------:|----:|-------|
+| 8 | `add` 100K | 2,084 | 4,175 (F64Array) | 2.0x | Alloc vs prealloc |
+| 9 | `add` 1K | 141,605 | 217,028 (ndarray-ops) | 1.5x | Alloc vs prealloc |
 
 ---
 
-## 3. Execution Plan
+### Root Causes
 
-### Phase 1: Eliminate per-element overhead in hot paths (sort, copy, array creation) — DONE
+#### 1. Unary ufuncs have NO contiguous fast path — sqrt/abs 2x slower than add
 
-These are pure Rust changes with massive impact and zero risk of breaking behavior.
+**Location:** `crates/core/src/ufunc.rs:1240-1291` (`unary_ufunc`)
 
-#### 1A. Contiguous fast path for `sort_flat` (sort.rs) — DONE
+**The problem:** `unary_ufunc()` has only a non-contiguous 2D fast path (`try_unary_strided_2d` at line 1246). For C-contiguous 1-D arrays (the most common case), it falls through to the generic path:
 
-**The problem:** `sort_flat` calls `a.item(&unflatten_index(i, shape))` for every element — O(n) Vec allocations + O(n) index calculations on data that is already a contiguous f64 slice.
-
-**The fix:**
 ```rust
-fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
+for _ in 0..size {
+    let off = strided_offset(&indices, a_strides, a_offset);  // N-d index multiply
+    let va = read_element(a_buf, off, a_dtype);                // dtype dispatch + byte decode
+    encode_element(apply_unary_op(op, va), result_dtype, &mut out_buffer); // op + dtype dispatch + byte encode
+    increment_indices(&mut indices, shape);                    // N-d carry propagation
+}
+```
+
+For 1K float64 elements, this does 1K iterations of: strided offset calculation, byte decode through a 14-arm match, operation, byte encode through a 14-arm match, and index increment. The binary `add` fast path does: `result[i] = a[i] + b[i]` in a tight typed loop — no decode/encode, no match dispatch.
+
+**Why this matters:** sqrt and abs benchmarks at 1K show 70-71K ops/s vs add's 143K. That's a **2x gap** that is pure overhead from the missing fast path.
+
+#### 2. Broadcasting ufuncs use generic per-element decode/encode — 24x slower per element
+
+**Location:** `crates/core/src/ufunc.rs:862-874` (broadcast fallback in `binary_ufunc`)
+
+**The problem:** When shapes don't match (broadcast), the code falls to the generic loop:
+
+```rust
+for _ in 0..out_size {
+    let off_a = strided_offset(&indices, &br.strides_a, a_offset);
+    let off_b = strided_offset(&indices, &br.strides_b, b_offset);
+    let va = read_element(a_buf, off_a, a_dtype);
+    let vb = read_element(b_buf, off_b, b_dtype);
+    encode_element(apply_binary_op(op, va, vb), result_dtype, &mut out_buffer);
+    increment_indices(&mut indices, out_shape);
+}
+```
+
+For the benchmark `add(arange(10000), ones([1]))` — a (10K,)+(1,) broadcast — the output is 10K float64 elements. This is the same element count as the contiguous 10K case, yet the broadcast path produces ~6K ops/s while contiguous gets far more.
+
+The broadcast case needs no strided offset computation at all for this pattern: operand A is contiguous, operand B is a single scalar repeated. A typed kernel would be `for i in 0..n { result[i] = a_slice[i] + b_val; }` — identical to `try_binary_scalar_contiguous` which already exists.
+
+**Key insight:** The existing `try_binary_scalar_contiguous` (line 493) already handles `array op scalar` with a typed fast path, but it only fires when the caller uses `binary_ufunc_scalar`. When broadcasting produces the same pattern (one operand has stride 0 on all dimensions), `binary_ufunc` doesn't detect this and falls through to the generic loop.
+
+#### 3. `cast_slice().to_vec()` double-copy in 13 ufunc fast paths
+
+**Location:** Throughout `crates/core/src/ufunc.rs` — lines 430, 449, 468, 542, 575, 1021, 1054, 1088, 1223
+
+**The problem:** The contiguous fast paths allocate a typed `Vec<f64>`, compute results in place, then convert to `Vec<u8>` via:
+```rust
+bytemuck::cast_slice::<f64, u8>(&result).to_vec()  // creates a &[u8] view, then copies to a NEW Vec<u8>
+```
+
+This allocates a second buffer and copies the entire result. The zero-copy alternative already exists at the top of the file:
+```rust
+fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8>  // reinterprets in-place, no copy
+fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8>
+fn vec_i32_into_bytes(mut v: Vec<i32>) -> Vec<u8>
+```
+
+These helpers are used in the contiguous `binary_f64_contiguous` / `binary_f32_contiguous` / `binary_i32_contiguous` functions (lines 211-306) but NOT in:
+- `try_binary_strided_2d` (3 occurrences: lines 430, 449, 468)
+- `try_binary_scalar_contiguous` (2 occurrences: lines 542, 575)
+- `binary_ufunc_scalar_left` fast path (3 occurrences: lines 1021, 1054, 1088)
+- `try_unary_strided_2d` (1 occurrence: line 1223)
+
+**Impact:** For a 1M-element operation, this wastes 8MB allocation + 8MB memcpy per call. For small arrays it's less impactful but still unnecessary.
+
+#### ~~4. `getItem("::2")` — resolved~~
+
+> **No longer a gap.** ndarx now leads numjs: `getItem("::2")` 100K at 476,839 ops/s vs numjs 232,829 (2.0x ahead); `getItem("...,0")` 100×100 at 445,051 vs numjs 371,118 (1.2x ahead).
+
+#### 5. `array` from JS data — 8.3x gap is near structural floor
+
+**Location:** `js/api.ts:254-256`
+
+The current path is already optimized: `new Float64Array(flat)` (JS-side) → `nativeFromFloat64Array(typedArray, shape)` (FFI) → `bytemuck::cast_slice(data.as_ref()).to_vec()` (Rust-side memcpy).
+
+At 50K ops/s = ~20µs/call, the breakdown is approximately:
+- `new Float64Array(data)`: ~2µs (V8 optimized)
+- napi-rs call dispatch: ~3-5µs
+- `cast_slice().to_vec()` (8KB memcpy): ~0.5µs
+- Arc::new + metadata + NdArray construction: ~1-2µs
+- Return path (JS wrapper): ~3-5µs
+
+The ~10-15µs of irreducible FFI overhead per call means the ceiling for 1K elements is ~65-100K ops/s. numjs at 411K = ~2.4µs/call has zero FFI overhead.
+
+**Opportunity:** The `inferShapeAndFlatten` path (for nested array input) also needs this bridge. But for the flat `array(data, shape)` benchmark, we're already close to the FFI floor.
+
+---
+
+### Execution Plan
+
+#### Fix A. Contiguous fast path for unary ufuncs (ufunc.rs) — HIGH IMPACT, LOW RISK
+
+**Target:** sqrt 1K: 71K→140K+, abs 1K: 71K→140K+, negative 1K: similar gains. All sizes benefit.
+
+**The fix:** Add `try_unary_contiguous` before the generic loop in `unary_ufunc()`:
+
+```rust
+fn try_unary_contiguous(op: UnaryOp, a: &NdArray, result_dtype: DType) -> Option<NdarxResult<NdArray>> {
+    if !a.is_c_contiguous() || a.dtype() != result_dtype {
+        return None;
+    }
     let size = a.size();
+    if size == 0 { return None; }
 
-    // Fast path: contiguous typed data — zero-copy extract, sort, rebuild
-    if a.is_c_contiguous() && a.offset() == 0 {
-        if let Some(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()).ok() {
-            let mut values: Vec<f64> = src.to_vec();  // single memcpy
-            values.sort_unstable_by(|a, b| a.total_cmp(b));
-            let out_bytes = bytemuck::cast_slice::<f64, u8>(&values).to_vec();
-            return build_c_contiguous_array(&[size], a.dtype(), out_bytes);
+    let a_buf = a.buffer();
+    let a_off = a.offset();
+
+    let out_buffer = match result_dtype {
+        DType::Float64 => {
+            let src = try_as_f64(a_buf, a_off, size)?;
+            let mut result = vec![0.0f64; size];
+            match op {
+                UnaryOp::Negative => for i in 0..size { result[i] = -src[i]; },
+                UnaryOp::Abs      => for i in 0..size { result[i] = src[i].abs(); },
+                UnaryOp::Sqrt     => for i in 0..size { result[i] = src[i].sqrt(); },
+                UnaryOp::Exp      => for i in 0..size { result[i] = src[i].exp(); },
+                UnaryOp::Log      => for i in 0..size { result[i] = src[i].ln(); },
+            }
+            vec_f64_into_bytes(result)  // zero-copy transmute
         }
-    }
-
-    // Existing generic path for non-contiguous arrays
-    // ...
-}
-```
-
-**Expected impact:** Sort 1M should go from 9 → ~16-18 ops/s (near parity with Float64Array.sort), since the sort algorithm itself is fast (Rust pdqsort) and we eliminate all per-element overhead.
-
-**Also apply to:** `sort_axis`, `argsort_flat`, `argsort_axis` — same pattern.
-
-#### 1B. Contiguous fast path for `clone` / `to_c_contiguous_copy` (ndarray.rs) — DONE
-
-**The problem:** `to_c_contiguous_copy()` at ndarray.rs:1924 always uses generic strided iteration even on contiguous data.
-
-**The fix:**
-```rust
-fn to_c_contiguous_copy(&self) -> Self {
-    let itemsize = self.dtype.itemsize();
-    let nbytes = self.size() * itemsize;
-
-    let buffer = if self.is_c_contiguous() {
-        // Fast path: single memcpy
-        self.buffer[self.offset..self.offset + nbytes].to_vec()
-    } else {
-        let mut buf = vec![0u8; nbytes];
-        self.copy_strided_to_c_contiguous(&mut buf);
-        buf
+        DType::Float32 => { /* same pattern with f32 */ }
+        _ => return None,
     };
+    // ... build output NdArray
+}
+```
 
-    let strides = Self::c_strides(&self.shape, itemsize);
-    let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
-    Self {
-        buffer: Arc::new(buffer),
-        shape: self.shape.clone(),
-        strides,
-        offset: 0,
-        dtype: self.dtype,
-        flags: ArrayFlags { c_contiguous: c_contig, f_contiguous: f_contig, writeable: true, owns_data: true },
+Then in `unary_ufunc()`:
+```rust
+if let Some(result) = try_unary_contiguous(op, a, result_dtype) {
+    return result;
+}
+```
+
+**Risk:** Near-zero. Adds a fast path; the generic fallback is unchanged.
+
+#### Fix B. Eliminate `cast_slice().to_vec()` double-copy in all ufunc fast paths — EASY FIX
+
+**Target:** ~1.3x speedup in strided 2-D paths, scalar-left paths, and unary strided path.
+
+**The fix:** Replace all 13 occurrences of:
+```rust
+bytemuck::cast_slice::<f64, u8>(&result).to_vec()
+```
+with:
+```rust
+vec_f64_into_bytes(result)
+```
+(and similarly for f32→`vec_f32_into_bytes`, i32→`vec_i32_into_bytes`).
+
+The `vec_*_into_bytes` functions are already defined at lines 27-57 and used by the contiguous binary paths. This is a pure search-and-replace.
+
+**Risk:** Zero. Same result, less allocation.
+
+#### Fix C. Typed broadcast kernels for common 1-D patterns — HIGH IMPACT, MEDIUM EFFORT
+
+**Target:** Broadcast add (10K,)+(1,): 6K → 50-100K ops/s. Row/column broadcast similar gains.
+
+**The fix:** Add `try_binary_broadcast_1d` that detects and fast-paths the most common broadcast patterns when both operands are float64 and the broadcast result is 1-D or 2-D:
+
+**Pattern 1: Array + scalar-like** — `(N,) + (1,)` or `(N,) + ()` where one operand has all-zero strides.
+
+After `broadcast_binary` returns, check: if all of `strides_b` are 0 (or vice versa), the second operand is effectively a scalar. Extract its value and dispatch to the existing scalar contiguous fast path logic.
+
+```rust
+fn try_binary_broadcast_scalar_detect(
+    op: BinaryOp, a: &NdArray, b: &NdArray,
+    br: &BroadcastResult, result_dtype: DType,
+) -> Option<NdarxResult<NdArray>> {
+    // Check if b is effectively a scalar (all broadcast strides are 0)
+    if br.strides_b.iter().all(|&s| s == 0) && a.is_c_contiguous() && a.dtype() == result_dtype {
+        let b_val = read_element(b.buffer(), b.offset(), b.dtype());
+        // Reuse the scalar contiguous kernel
+        return try_binary_scalar_contiguous(op, a, b_val, result_dtype);
     }
-}
-```
-
-**Expected impact:** `copy()` 1K should go from 53,858 → ~120,000+ ops/s (exceeds numjs). This is a 3-line change with huge payoff.
-
-#### 1C. Bulk memcpy in `from_f64_vec` for float64 dtype (ndarray.rs) — DONE
-
-**The problem:** `from_f64_vec` at ndarray.rs:179 calls `encode_f64_as_dtype` per element even when dtype is Float64 — which just copies 8 bytes via `extend_from_slice(&val.to_ne_bytes())`.
-
-**The fix:**
-```rust
-pub fn from_f64_vec(data: &[f64], shape: &[usize], dtype: DType) -> NdarxResult<Self> {
-    // ... size validation ...
-
-    let buffer = if dtype == DType::Float64 {
-        // Fast path: f64 bytes ARE the storage format — single memcpy
-        bytemuck::cast_slice::<f64, u8>(data).to_vec()
-    } else {
-        let itemsize = dtype.itemsize();
-        let mut buf = Vec::with_capacity(expected_size * itemsize);
-        for &val in data {
-            encode_f64_as_dtype(val, dtype, &mut buf);
-        }
-        buf
-    };
-    // ... construct array ...
-}
-```
-
-**Also fix `from_float64_array`** in src/lib.rs:898-902:
-```rust
-// Instead of per-element loop:
-let bytes: &[u8] = bytemuck::cast_slice(data.as_ref());
-let buffer = bytes.to_vec();
-```
-
-**Expected impact:** Reduces `array()` creation overhead for float64 by ~20%, but the main bottleneck (napi Vec extraction) remains. This fix is necessary but not sufficient alone.
-
-#### 1D. Eliminate double allocation in cumsum/cumprod (stats.rs) — DONE
-
-**The problem:** At stats.rs:66-72, cumsum allocates `vec![0.0f64; 1M]`, fills it, then `bytemuck::cast_slice::<f64, u8>(&dst).to_vec()` allocates ANOTHER Vec<u8> and copies.
-
-**The fix:** Use `vec_f64_into_bytes` pattern (already exists in ufunc.rs:27-35) to transmute Vec<f64> → Vec<u8> in-place:
-```rust
-DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
-    let mut dst = vec![0.0f64; src.len()];
-    let mut acc = 0.0f64;
-    for i in 0..src.len() {
-        acc += src[i];
-        dst[i] = acc;
+    // Check the reverse: a is effectively a scalar
+    if br.strides_a.iter().all(|&s| s == 0) && b.is_c_contiguous() && b.dtype() == result_dtype {
+        let a_val = read_element(a.buffer(), a.offset(), a.dtype());
+        // Use scalar-left contiguous kernel
+        return Some(binary_ufunc_scalar_left_inline(op, a_val, b, result_dtype));
     }
-    // Reinterpret Vec<f64> as Vec<u8> in-place — no copy
-    let ptr = dst.as_mut_ptr() as *mut u8;
-    let len = dst.len() * 8;
-    let cap = dst.capacity() * 8;
-    std::mem::forget(dst);
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}),
-```
-
-**Expected impact:** cumsum 1M should go from 9 → ~14-16 ops/s (eliminates 8MB unnecessary copy). Still slower than pre-allocated JS baseline (349), but that comparison is structurally unfair.
-
----
-
-### Phase 2: Optimize FFI data ingress (array creation) — DONE
-
-#### 2A. JS-side TypedArray bridge for `array()` — DONE
-
-**The problem:** The benchmark calls `array(data1k, [1000])` with a plain `number[]`. napi-rs extracts this as `Vec<f64>` element by element (~1000 V8→native transitions).
-
-**The fix in `js/api.ts`:**
-```typescript
-export function arrayFromFlat(data: number[], shape: number[], dtype?: DTypeLike): NdArrayLike {
-  // Hot path: convert number[] → Float64Array on JS side (single V8 optimized call)
-  // then pass the TypedArray across FFI for bulk copy
-  if (!dtype || dtype === 'float64') {
-    return fromFloat64Array(new Float64Array(data), shape);
-  }
-  return nativeArrayFromFlat(data, shape, dtype);
+    None
 }
 ```
 
-`new Float64Array(number[])` is a single V8-optimized C++ call. Then `fromFloat64Array` passes the TypedArray across napi-rs, where we use the bulk memcpy from Phase 1C.
+**Pattern 2: Row broadcast** — `(M,N) + (N,)` where A is C-contiguous and B is C-contiguous.
 
-**Expected impact:** `array` from JS data (1K) should go from 9,872 → ~100,000-200,000 ops/s (10-20x improvement).
+The inner dimension is contiguous for both — process row by row with the contiguous kernel:
 
-**Confirmed ceiling analysis:** Investigation of napi-rs confirms that `Float64Array::as_ref()` returns a borrowed `&[f64]` slice into the JS ArrayBuffer memory (no copy on receive). The current per-element loop (`for &val in data.as_ref() { buffer.extend_from_slice(&val.to_ne_bytes()); }`) is the dominant cost at ~800-1500µs for 1K elements. Replacing with `bytemuck::cast_slice(data.as_ref()).to_vec()` reduces this to a single 8KB memcpy (~0.5-1µs). Combined with irreducible FFI overhead (~5-10µs for napi call + Arc + V8 object wrapping), the theoretical ceiling is **~100K-200K ops/s** for 1K elements.
-
-Getting to numjs's 424K ops/s is structurally impossible — numjs never crosses an FFI boundary. But 100-200K ops/s would close the gap from 43x to ~2-4x, which is an acceptable FFI tax.
-
-#### 2B. Bulk memcpy in `from_float64_array` (already part of 1C) — DONE
-
-See Phase 1C above. Replace the per-element loop with `bytemuck::cast_slice(data.as_ref()).to_vec()`.
-
----
-
-### Phase 3: Reduce per-call overhead for concatenate — DONE
-
-#### 3A. Eliminate zero-initialization in concatenate (concat.rs) — DONE
-
-**The problem:** At concat.rs:292, `vec![0u8; total_bytes]` zero-fills the entire output buffer (1.6MB for 2×100K), then immediately overwrites every byte with `copy_from_slice`.
-
-**The fix:**
 ```rust
-// Instead of: let mut out_buffer = vec![0u8; total_bytes];
-// Use uninitialized buffer since we overwrite every byte:
-let mut out_buffer = Vec::with_capacity(total_bytes);
-unsafe { out_buffer.set_len(total_bytes); }  // Skip zero-init
-```
-
-This is safe because the axis=0 fast path writes to every byte via `copy_from_slice` before the buffer is ever read.
-
-**Expected impact:** Saves ~0.3ms per call for 2×100K (1.6MB zero-init at memory bandwidth). Combined with other overhead reductions, concatenate 2×100K should go from 42 → ~60-80 ops/s.
-
-#### 3B. Reduce Arc/metadata overhead for concatenate — DONE
-
-The per-call overhead for concatenate includes:
-- `compute_contiguity()` — unnecessary when we know the output is fresh C-contiguous
-- `from_raw_parts()` validation — unnecessary when we construct the array ourselves
-
-**The fix:** Construct the output NdArray directly without validation:
-```rust
-let strides = NdArray::c_strides(out_shape, itemsize);
-Ok(Some(NdArray {
-    buffer: Arc::new(out_buffer),
-    shape: out_shape.to_vec(),
-    strides,
-    offset: 0,
-    dtype: out_dtype,
-    flags: ArrayFlags { c_contiguous: true, f_contiguous: out_shape.len() <= 1, writeable: true, owns_data: true },
-}))
-```
-
-#### 3C. Diagnose the 42 ops/s anomaly (INVESTIGATION REQUIRED BEFORE 3A/3B) — DONE (addressed via 3A+3B+4A)
-
-**Key reality confirmed by code audit:** All fast-path conditions ARE satisfied for the benchmark case:
-- Both `arange(100_000)` arrays are Float64, C-contiguous, offset=0, offset % 8 == 0 ✓
-- `is_c_contiguous()` reads a cached flag (not recomputed) ✓
-- axis=0 → should hit the `copy_from_slice` memcpy at concat.rs:301 ✓
-
-**Yet 42 ops/s = 23.8ms/call for 1.6MB memcpy is ~100x slower than memory bandwidth allows.** Two hypotheses:
-
-1. **The fast path silently fails at runtime** despite code analysis saying it should fire. Could be a subtle issue in the napi-rs layer mangling flags, or `is_multiple_of` behaving unexpectedly. A `#[cfg(debug_assertions)] eprintln!` guard in `concatenate_contiguous_same_dtype` would confirm or rule this out in seconds.
-
-2. **GC pressure from 80 benchmark reps × 1.6MB = 128MB of short-lived garbage.** napi-rs registers a destructor for each NdArray's Arc buffer. If V8's GC is triggered mid-benchmark to finalize 80+ Rust-allocated 1.6MB buffers, the pauses could dominate. This would also explain why numjs (pure JS, V8-managed memory) shows 320 ops/s — V8's generational GC handles its own allocations better than cross-FFI destructor chains.
-
-**Required first action:** Add a one-line diagnostic to concat.rs before attempting any optimization:
-```rust
-// At the top of concatenate_contiguous_same_dtype, after all guards pass:
-#[cfg(debug_assertions)]
-eprintln!("[ndarx] concat fast path: axis={axis}, total_bytes={total_bytes}");
-```
-Build with `npm run build:rs:debug`, run the benchmark, check stderr. This takes 2 minutes and determines whether Phase 3A/3B or Phase 4A (buffer pool) is the right fix.
-
----
-
-### Phase 4: Structural improvements for sustained wins — DONE
-
-#### 4A. Buffer pool for repeated operations — DONE
-
-For benchmarks that run the same operation in a tight loop (e.g., 80 reps of concatenate), each call allocates a fresh buffer that becomes garbage. The GC pressure from dozens of MB of short-lived allocations can severely impact throughput.
-
-**The fix:** Thread-local buffer pool for output buffers:
-```rust
-thread_local! {
-    static BUFFER_POOL: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
-}
-
-fn take_buffer(min_capacity: usize) -> Vec<u8> {
-    BUFFER_POOL.with(|pool| {
-        let mut pool = pool.borrow_mut();
-        if let Some(idx) = pool.iter().position(|b| b.capacity() >= min_capacity) {
-            let mut buf = pool.swap_remove(idx);
-            buf.clear();
-            buf
-        } else {
-            Vec::with_capacity(min_capacity)
-        }
-    })
+fn try_binary_broadcast_row(
+    op: BinaryOp, a: &NdArray, b: &NdArray,
+    br: &BroadcastResult, result_dtype: DType,
+) -> Option<NdarxResult<NdArray>> {
+    // Check: 2-D result, a is C-contiguous 2-D, b is C-contiguous 1-D
+    if br.shape.len() != 2 { return None; }
+    let [rows, cols] = [br.shape[0], br.shape[1]];
+    // ... validate both are float64, a has matching shape, b has shape [cols]
+    // ... get typed slices, loop rows, apply contiguous kernel per row
 }
 ```
 
-Apply to: concatenate, cumsum/cumprod, sort, ufunc output allocation.
+**Risk:** Medium. New code path that must produce correct broadcast results. Needs careful testing with the existing broadcast test suite.
 
-**Expected impact:** Reduces GC pressure significantly for repeated same-shape operations. Could improve concatenate 2×100K from ~60-80 → ~120-200 ops/s.
+#### Fix D. Skip `compute_contiguity` for known-contiguous outputs — EASY MICRO-OPT
 
-#### 4B. `from_f64_vec` fast path for f32/i32
+**Target:** Shaves ~0.5-1µs per ufunc call (matters at 1K scale where total is ~7µs).
 
-Extend the bulk memcpy pattern from 1C to other common dtypes. For f32, allocate Vec<f32>, cast each f64→f32 in a tight loop, then transmute to bytes. For i32, same pattern with saturation.
+Every ufunc fast path constructs a fresh C-contiguous output, then calls `compute_contiguity()` to confirm what we already know. Replace with direct flag construction:
 
----
+```rust
+// Instead of:
+let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
 
-## 4. Execution Order
+// Use:
+let c_contig = true;
+let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
+```
 
-Strict sequence, each phase's gains compound:
+This applies to ~15 sites in ufunc.rs, concat.rs, sort.rs, stats.rs.
 
-| Step | Phase | Target | Expected Gain | Risk | Status |
-|------|-------|--------|---------------|------|--------|
-| 1 | 1B | `copy()` 1K | 53K → 120K+ (2.2x) | Near-zero — 3-line change | **DONE** |
-| 2 | 1A | `sort` 1M | 9 → 16-18 (1.8x) | Low — add fast path, keep fallback | **DONE** |
-| 3 | 1C | `from_f64_vec` bulk | Enables 2A | Near-zero | **DONE** |
-| 4 | 1D | `cumsum` 1M double-alloc | 9 → 14-16 (1.6x) | Low — pattern from ufunc.rs | **DONE** |
-| 5 | 2A | `array()` JS→TypedArray bridge | 9.8K → 100-200K (10-20x) | Low — JS-only change | **DONE** |
-| 6 | 3A+3B | `concatenate` alloc | 42 → 60-80 (1.5-2x) | Low | **DONE** |
-| 7 | 4A | Buffer pool | Cross-cutting 1.5-2x | Medium — thread-local lifetime | **DONE** |
+**Risk:** Near-zero. We control the output construction and know it's C-contiguous.
 
-**Rationale:** Start with pure Rust changes (phases 1-1D) because they're low-risk, high-impact, and require no JS changes or API modifications. Then layer the JS bridge (2A) and allocation improvements (3-4).
+#### ~~Fix E. Reduce `getItem` FFI overhead for simple 1-D slices — RESOLVED~~
 
----
-
-## 5. Realistic Expectations
-
-### What will NOT close to parity
-
-| Operation | Structural Floor | Why |
-|-----------|-----------------|-----|
-| `array` from JS data vs numjs | ~2-4x gap will remain | numjs is pure JS; ndarx FFI round-trip (~5-10µs) is irreducible |
-| `concatenate` vs Float64Array.set | ~10-20x gap will remain | Float64Array.set is V8-internal C++ with zero overhead |
-| `cumsum` vs pre-allocated JS loop | ~20-30x gap will remain | JS baseline uses pre-allocated output; ndarx allocates each call |
-
-These comparisons are structurally unfair: they compare FFI+alloc against zero-overhead-prealloc. The fair comparison is against **numjs** (also allocates output, but pure JS) and **NumPy** (also allocates, also FFI).
-
-### What WILL close to parity or leadership
-
-| Operation | After Plan | Target Competitor |
-|-----------|-----------|-------------------|
-| `array` from JS data (1K) | 100-200K ops/s | 2-4x from numjs (424K) — acceptable FFI tax |
-| `copy()` 1K | 120K+ ops/s | beats numjs (96K) |
-| `sort` 1M | 16-18 ops/s | near-parity Float64Array.sort (19) |
-| `add` 1M (already good) | 172 ops/s, stretch 200+ | closer to Float64Array (360) |
-| `sum` 10M | 243 ops/s | already leads all JS libs |
-| `matmul` 512×512 | 124 ops/s | already 46x faster than ndarray-gemm |
-
-### The honest gap vs NumPy
-
-NumPy's advantages are structural:
-- **No FFI**: CPython↔C boundary is essentially zero-cost for buffer operations
-- **OpenBLAS/MKL**: Hardware-optimized BLAS for matmul; ndarx uses pure-Rust `matrixmultiply`
-- **decades of optimization**: Memory allocators, SIMD kernels, cache-tuned algorithms
-
-ndarx will not beat NumPy in raw throughput. The value proposition is: **fastest JS ndarray library** + **no Python dependency** + **native Node.js integration**.
+> **No longer needed.** ndarx now leads numjs on all getItem benchmarks: `getItem("::2")` 100K at 476,839 ops/s (2.0x ahead of numjs 232,829); `getItem("...,0")` 100×100 at 445,051 (1.2x ahead of numjs 371,118).
 
 ---
 
-## 6. PR Policy and Acceptance Gates
+### Execution Order
 
-Every optimization PR must include:
+| Step | ID | Target | Expected Gain | Risk | Status |
+|------|-----|--------|---------------|------|--------|
+| 1 | Fix B | Eliminate `cast_slice().to_vec()` double-copy (13 sites) | ~1.3x in affected paths | Zero — search-and-replace | Pending |
+| 2 | Fix A | Contiguous fast path for unary ufuncs | sqrt/abs 1K: 71K→140K+ (2x) | Near-zero — parallel to binary fast path | Pending |
+| 3 | Fix D | Skip `compute_contiguity` for known outputs | ~0.5-1µs per call | Near-zero | Pending |
+| 4 | Fix C | Typed broadcast kernels (scalar-detect + row broadcast) | Broadcast add 6K→50K+ (8-10x) | Medium — new code path needs testing | Pending |
+| ~~5~~ | ~~Fix E~~ | ~~JS-side view creation for simple slices~~ | ~~Resolved — ndarx now wins~~ | — | ✅ N/A |
+
+**Rationale:** Steps 1-3 are mechanical fixes with zero/near-zero risk — do them first. Step 4 is the highest-impact change (8-10x for broadcasting) but needs more code. Step 5 (getItem) is no longer needed — ndarx already leads numjs by 2x.
+
+---
+
+### Realistic Expectations
+
+#### What these changes will achieve
+
+| Operation | Current | After Phase 2 | vs Best JS |
+|-----------|--------:|------:|:-----------|
+| sqrt 1K | 70,567 | ~140,000+ | No JS competitor has this API |
+| abs 1K | 70,791 | ~140,000+ | No JS competitor |
+| Broadcast add (10K,)+(1,) | 5,911 | ~50,000-100,000 | No JS competitor |
+| Broadcast add (100,100)+(100,) | 5,723 | ~30,000-60,000 | No JS competitor |
+
+#### What will NOT change
+
+| Operation | Current | Why it stays |
+|-----------|--------:|:-------------|
+| `array` from JS data 1K | 49,693 | FFI floor (~20µs); numjs 411K is pure JS |
+| `add` 100K vs F64Array prealloc | 2,084 vs 4,175 | Alloc vs prealloc — structurally unfair |
+| `cumsum` 1M | 15 vs F64Array 375 | Alloc + FFI overhead per call; may warrant dedicated investigation |
+
+#### Overall competitive position after Phase 2
+
+ndarx **already leads every JS competitor** on all non-creation benchmarks (including getItem, which flipped to a win). The remaining internal gaps (unary ufuncs 2x, broadcasting 24-25x, double-copies) will be closed by steps 1-4. The two structural losses — `array` from JS data (8.3x FFI tax vs numjs) and `cumsum` 1M (25x vs prealloc F64Array) — are allocation/FFI-dominated and won't change without architectural work (stretch goals 3/5).
+
+---
+
+## PR Policy (unchanged from Phase 1)
 
 1. **Before/after numbers** on same host for targeted rows.
-2. **No-go rule:** if targeted row does not improve by at least **20%**, do not merge unless it unblocks a later phase.
-3. **No hidden regressions:** run full test suite + benchmark gate; non-target rows must not regress >10%.
-4. **Matrix refresh:** regenerate `compatibility-matrix.md` after each phase milestone.
-
-Release gate:
-- Any row with gap ≥2x vs best **JS** competitor (not Float64Array baseline) stays in active priority queue.
-- Losses vs Float64Array pre-alloc baselines are accepted if structurally unavoidable (alloc vs pre-alloc).
+2. **No-go rule:** targeted row must improve ≥20%, or don't merge.
+3. **No hidden regressions:** full test suite + non-target rows must not regress >10%.
+4. **Matrix refresh:** regenerate `compatibility-matrix.md` after each step.
 
 ---
 
-## 7. Stretch Goals (only after Phases 1-4)
+## Stretch Goals (only after Phase 2)
 
-Only pursue if Phase 1-4 gains plateau and profiling shows these would help:
-
-1. **SIMD-explicit kernels** via `std::arch` for sort/cumsum/ufunc inner loops (requires `target_feature` dispatch for x86-64 vs ARM).
-2. **PGO (Profile-Guided Optimization)** for release builds — can help branch prediction in match-heavy dispatch code.
-3. **Zero-copy ArrayBuffer sharing** — investigate whether napi-rs can reference a JS-owned buffer without copying (lifetime management is the hard part).
+1. **SIMD-explicit kernels** via `std::arch` for ufunc inner loops (x86-64 AVX2 / ARM NEON dispatch).
+2. **PGO (Profile-Guided Optimization)** for release builds.
+3. **Zero-copy ArrayBuffer sharing** — napi-rs external buffer to avoid the `to_vec()` copy in array creation.
 4. **Wasm SIMD parity** — ensure Wasm tier gets the same contiguous fast paths.
+5. **In-place ufunc output reuse** — `add(a, b, { out })` should skip allocation entirely when `out` has the right shape/dtype.

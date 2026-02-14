@@ -28,7 +28,7 @@ const MANUAL_NOTES_END = '<!-- MANUAL_NOTES_END -->';
 const require = createRequire(import.meta.url);
 const CLI_ARGS = process.argv.slice(2);
 const samplesIdx = CLI_ARGS.indexOf('--samples');
-const BENCH_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 3;
+const BENCH_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 5;
 
 if (!Number.isInteger(BENCH_SAMPLES) || BENCH_SAMPLES <= 0) {
   console.error(`Invalid --samples: ${CLI_ARGS[samplesIdx + 1]}`);
@@ -559,7 +559,7 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, median of ${BENCH_SAMPLES} samples per metric.`;
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of ${BENCH_SAMPLES} samples per metric.`;
 const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline).';
 
 const DIST_ENTRY = join(ROOT, 'dist', 'index.js');
@@ -593,14 +593,10 @@ const {
   dot,
 } = ndarx;
 
-function median(values) {
-  const sorted = values
-    .filter((v) => Number.isFinite(v))
-    .slice()
-    .sort((a, b) => a - b);
-  if (!sorted.length) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+function benchMean(values) {
+  const valid = values.filter((v) => Number.isFinite(v));
+  if (!valid.length) return null;
+  return valid.reduce((a, b) => a + b, 0) / valid.length;
 }
 
 function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
@@ -613,7 +609,7 @@ function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(re
     if (!Number.isFinite(dtNs) || dtNs <= 0) continue;
     samples.push(reps / (dtNs / 1e9));
   }
-  return median(samples);
+  return benchMean(samples);
 }
 
 function shortErr(err, fallback) {
@@ -670,6 +666,19 @@ function runNdarxParityBenchmarks() {
     const bcCol = arange(100).reshape([100, 1]);
     const bc3dA = arange(1_000).reshape([10, 1, 100]);
     const bc3dB = arange(10).reshape([1, 10, 1]);
+
+    const shuffleF64 = (n) => {
+      const arr = new Float64Array(n);
+      for (let i = 0; i < n; i++) arr[i] = i;
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+      }
+      return arr;
+    };
+    const sort1kArr = array(Array.from(shuffleF64(1_000)), [1_000]);
+    const sort100kArr = array(Array.from(shuffleF64(100_000)), [100_000]);
+    const sort1mArr = array(Array.from(shuffleF64(1_000_000)), [1_000_000]);
 
     const conA1k = arange(1_000);
     const conB1k = arange(1_000);
@@ -806,9 +815,9 @@ function runNdarxParityBenchmarks() {
         },
       },
       sorting: {
-        sort1k: benchOpsPerSec(() => sort(add1kA), 800),
-        sort100k: benchOpsPerSec(() => sort(add100kA), 80),
-        sort1m: benchOpsPerSec(() => sort(add1mA), 15),
+        sort1k: benchOpsPerSec(() => sort(sort1kArr), 800),
+        sort100k: benchOpsPerSec(() => sort(sort100kArr), 80),
+        sort1m: benchOpsPerSec(() => sort(sort1mArr), 15),
       },
       concat: {
         c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
@@ -879,9 +888,18 @@ function runJsCrossBenchmarks() {
     const cumsum100kOut = new Float64Array(100_000);
     const cumsum1mOut = new Float64Array(1_000_000);
 
-    const sort1k = mkSeq(1_000, true);
-    const sort100k = mkSeq(100_000, true);
-    const sort1m = mkSeq(1_000_000, true);
+    const shuffleF64 = (n) => {
+      const arr = new Float64Array(n);
+      for (let i = 0; i < n; i++) arr[i] = i;
+      for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+      }
+      return arr;
+    };
+    const sort1k = shuffleF64(1_000);
+    const sort100k = shuffleF64(100_000);
+    const sort1m = shuffleF64(1_000_000);
 
     const con1kA = mkSeq(1_000);
     const con1kB = mkSeq(1_000);
@@ -961,9 +979,9 @@ function runJsCrossBenchmarks() {
       },
       sorting: {
         float64: {
-          k1: benchOpsPerSec(() => Float64Array.from(sort1k).sort(), 800),
-          k100: benchOpsPerSec(() => Float64Array.from(sort100k).sort(), 80),
-          m1: benchOpsPerSec(() => Float64Array.from(sort1m).sort(), 15),
+          k1: benchOpsPerSec(() => sort1k.slice().sort(), 800),
+          k100: benchOpsPerSec(() => sort100k.slice().sort(), 80),
+          m1: benchOpsPerSec(() => sort1m.slice().sort(), 15),
         },
       },
       concat: {
@@ -1103,15 +1121,11 @@ import numpy as np
 
 SAMPLES = ${BENCH_SAMPLES}
 
-def median(vals):
-    vals = sorted(v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf'))
-    if not vals:
+def bench_mean(vals):
+    valid = [v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')]
+    if not valid:
         return None
-    n = len(vals)
-    mid = n // 2
-    if n % 2 == 0:
-        return (vals[mid - 1] + vals[mid]) / 2.0
-    return vals[mid]
+    return sum(valid) / len(valid)
 
 def bench(fn, reps, warmup=8):
     samples = []
@@ -1124,7 +1138,7 @@ def bench(fn, reps, warmup=8):
         dt = time.perf_counter() - t0
         if dt > 0:
             samples.append(reps / dt)
-    return median(samples)
+    return bench_mean(samples)
 
 data1k = list(range(1000))
 arr2d = np.arange(10000, dtype=np.float64).reshape(100, 100)
@@ -1145,6 +1159,11 @@ add1m_b = np.arange(1000000, dtype=np.float64)
 add1k_out = np.empty(1000, dtype=np.float64)
 add100k_out = np.empty(100000, dtype=np.float64)
 add1m_out = np.empty(1000000, dtype=np.float64)
+
+rng = np.random.default_rng(42)
+sort1k_arr = rng.permutation(1000).astype(np.float64)
+sort100k_arr = rng.permutation(100000).astype(np.float64)
+sort1m_arr = rng.permutation(1000000).astype(np.float64)
 
 mm64_a = np.arange(64 * 64, dtype=np.float64).reshape(64, 64)
 mm64_b = np.arange(64 * 64, dtype=np.float64).reshape(64, 64)
@@ -1200,9 +1219,9 @@ out = {
     },
   },
   'sorting': {
-    'sort1k': bench(lambda: np.sort(arr1k), 1200),
-    'sort100k': bench(lambda: np.sort(arr100k), 220),
-    'sort1m': bench(lambda: np.sort(np.arange(1000000, dtype=np.float64)), 60),
+    'sort1k': bench(lambda: np.sort(sort1k_arr), 1200),
+    'sort100k': bench(lambda: np.sort(sort100k_arr), 220),
+    'sort1m': bench(lambda: np.sort(sort1m_arr), 60),
   },
   'concat': {
     'c2x1k': bench(lambda: np.concatenate([arr1k, arr1k]), 1200),
@@ -1347,7 +1366,7 @@ function buildDynamicParityRows(parity) {
     sorting: {
       ndarx: ['**ndarx**', ndarxValue(['sorting', 'sort1k']), ndarxValue(['sorting', 'sort100k']), ndarxValue(['sorting', 'sort1m'])],
       numjs: ['numjs', numjsValue(['sorting', 'sort1k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort100k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort1m'], 'no dedicated sort API in numjs 0.16.1')],
-      float64: ['Float64Array.from().sort()', jsValue(['sorting', 'float64', 'k1']), jsValue(['sorting', 'float64', 'k100']), jsValue(['sorting', 'float64', 'm1'])],
+      float64: ['Float64Array slice().sort()', jsValue(['sorting', 'float64', 'k1']), jsValue(['sorting', 'float64', 'k100']), jsValue(['sorting', 'float64', 'm1'])],
       numpy: ['NumPy `np.sort`', numpyValue(['sorting', 'sort1k']), numpyValue(['sorting', 'sort100k']), numpyValue(['sorting', 'sort1m'])],
     },
     concatenation: {
@@ -1447,7 +1466,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddAlloc,
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddPrealloc,
         ],
-        notes: 'At 1M: ndarx is 1.19× faster than numjs, 2.27× slower than NumPy (alloc). Note: ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers.',
+        notes: 'ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers — not a like-for-like comparison.',
       },
       {
         title: 'Elementwise operations — ndarx only (float64)',
@@ -1474,7 +1493,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductions.float64SumCross,
           DYNAMIC_PARITY_ROWS.reductions.numpySumCross,
         ],
-        notes: 'At 10M: ndarx is 2.95× faster than Float64Array loop, 3.16× faster than NumPy. At 100K ndarx matches NumPy throughput.',
+        notes: 'ndarx uses parallel reduction (Rayon) for large arrays; JS and NumPy baselines are single-threaded.',
       },
       {
         title: 'Reductions — ndarx only (float64)',
@@ -1491,7 +1510,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductions.float64Cumsum,
           DYNAMIC_PARITY_ROWS.reductions.numpyCumsum,
         ],
-        notes: `Cumsum is inherently sequential. ndarx still pays FFI + Rust allocation overhead per call, but at 1M it leads this local run (${DYNAMIC_PARITY_ROWS.reductions.ndarxCumsum[3]} ops/s vs ${DYNAMIC_PARITY_ROWS.reductions.float64Cumsum[3]} for a preallocated Float64Array loop and ${DYNAMIC_PARITY_ROWS.reductions.numpyCumsum[3]} for NumPy).`,
+        notes: `Cumsum is inherently sequential. At 1M: ndarx ${DYNAMIC_PARITY_ROWS.reductions.ndarxCumsum[3]} ops/s (allocates output each call) vs Float64Array loop ${DYNAMIC_PARITY_ROWS.reductions.float64Cumsum[3]} ops/s (pre-allocated) vs NumPy ${DYNAMIC_PARITY_ROWS.reductions.numpyCumsum[3]} ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.`,
       },
     ],
   },
@@ -1508,7 +1527,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.sorting.float64,
           DYNAMIC_PARITY_ROWS.sorting.numpy,
         ],
-        notes: 'ndarx sort includes FFI overhead + Rust pdqsort. Float64Array.sort uses V8 TimSort. NumPy uses C introsort. At 1M: ndarx is 1.7× slower than JS native sort, 5.8× slower than NumPy.',
+        notes: 'All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.',
       },
     ],
   },
@@ -1542,7 +1561,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.linalg.float64Matmul,
           DYNAMIC_PARITY_ROWS.linalg.numpyMatmul,
         ],
-        notes: 'At 512×512: ndarx is 46× faster than ndarray-gemm, 2.39× slower than NumPy+OpenBLAS. ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL.',
+        notes: 'ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. ndarray-gemm and Float64Array triple-loop use pre-allocated output.',
       },
       {
         title: 'Dot product and matmul — ndarx only',
