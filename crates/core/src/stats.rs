@@ -4,8 +4,10 @@
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
+use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
 use crate::reduce::{reduce_to_scalar, ReduceOp};
+use std::sync::Arc;
 
 /// Compute variance of all elements.
 ///
@@ -29,6 +31,326 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
         sum_sq += diff * diff;
     }
     Ok(sum_sq / (size - ddof) as f64)
+}
+
+/// Reinterpret a `Vec<T>` as `Vec<u8>` in-place — no copy, no allocation.
+#[inline]
+fn vec_typed_into_bytes<T: bytemuck::Pod>(mut v: Vec<T>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<T>();
+    let cap = v.capacity() * std::mem::size_of::<T>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<T> allocation and are
+    // converted to the exact byte length/capacity for that same allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn contiguous_typed_slice<T: bytemuck::Pod>(a: &NdArray) -> Option<&[T]> {
+    if !a.is_c_contiguous() || a.offset() != 0 {
+        return None;
+    }
+    bytemuck::try_cast_slice(a.buffer().as_slice()).ok()
+}
+
+fn build_c_contiguous_array(shape: &[usize], dtype: DType, out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
+    let strides = NdArray::c_strides(shape, dtype.itemsize());
+    let (c_contig, f_contig) = compute_contiguity(shape, &strides, dtype.itemsize());
+    NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        shape.to_vec(),
+        strides,
+        0,
+        dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    )
+}
+
+fn cumsum_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
+    let shape = [a.size()];
+    let out = match a.dtype() {
+        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
+            let mut acc = 0.0f64;
+            let mut dst = vec![0.0f64; src.len()];
+            for i in 0..src.len() {
+                acc += src[i];
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
+            let mut acc = 0.0f32;
+            let mut dst = vec![0.0f32; src.len()];
+            for i in 0..src.len() {
+                acc += src[i];
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
+            let mut acc = 0i32;
+            let mut dst = vec![0i32; src.len()];
+            for i in 0..src.len() {
+                acc = acc.wrapping_add(src[i]);
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
+            let mut acc = 0i64;
+            let mut dst = vec![0i64; src.len()];
+            for i in 0..src.len() {
+                acc = acc.wrapping_add(src[i]);
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        _ => None,
+    };
+
+    match out {
+        Some(buf) => Ok(Some(build_c_contiguous_array(&shape, a.dtype(), buf)?)),
+        None => Ok(None),
+    }
+}
+
+fn cumprod_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
+    let shape = [a.size()];
+    let out = match a.dtype() {
+        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
+            let mut acc = 1.0f64;
+            let mut dst = vec![0.0f64; src.len()];
+            for i in 0..src.len() {
+                acc *= src[i];
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
+            let mut acc = 1.0f32;
+            let mut dst = vec![0.0f32; src.len()];
+            for i in 0..src.len() {
+                acc *= src[i];
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
+            let mut acc = 1i32;
+            let mut dst = vec![0i32; src.len()];
+            for i in 0..src.len() {
+                acc = acc.wrapping_mul(src[i]);
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
+            let mut acc = 1i64;
+            let mut dst = vec![0i64; src.len()];
+            for i in 0..src.len() {
+                acc = acc.wrapping_mul(src[i]);
+                dst[i] = acc;
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        _ => None,
+    };
+
+    match out {
+        Some(buf) => Ok(Some(build_c_contiguous_array(&shape, a.dtype(), buf)?)),
+        None => Ok(None),
+    }
+}
+
+fn cumsum_axis_contiguous(a: &NdArray, axis: usize) -> NdarxResult<Option<NdArray>> {
+    if !a.is_c_contiguous() || a.offset() != 0 {
+        return Ok(None);
+    }
+
+    let shape = a.shape();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+    if axis_len == 0 {
+        return Ok(None);
+    }
+
+    let inner: usize = if axis + 1 >= ndim {
+        1
+    } else {
+        shape[axis + 1..].iter().product()
+    };
+    let outer: usize = if axis == 0 {
+        1
+    } else {
+        shape[..axis].iter().product()
+    };
+
+    let out = match a.dtype() {
+        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
+            let mut dst = vec![0.0f64; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 0.0f64;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc += src[idx];
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
+            let mut dst = vec![0.0f32; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 0.0f32;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc += src[idx];
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
+            let mut dst = vec![0i32; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 0i32;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc = acc.wrapping_add(src[idx]);
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
+            let mut dst = vec![0i64; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 0i64;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc = acc.wrapping_add(src[idx]);
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        _ => None,
+    };
+
+    match out {
+        Some(buf) => Ok(Some(build_c_contiguous_array(shape, a.dtype(), buf)?)),
+        None => Ok(None),
+    }
+}
+
+fn cumprod_axis_contiguous(a: &NdArray, axis: usize) -> NdarxResult<Option<NdArray>> {
+    if !a.is_c_contiguous() || a.offset() != 0 {
+        return Ok(None);
+    }
+
+    let shape = a.shape();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+    if axis_len == 0 {
+        return Ok(None);
+    }
+
+    let inner: usize = if axis + 1 >= ndim {
+        1
+    } else {
+        shape[axis + 1..].iter().product()
+    };
+    let outer: usize = if axis == 0 {
+        1
+    } else {
+        shape[..axis].iter().product()
+    };
+
+    let out = match a.dtype() {
+        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
+            let mut dst = vec![0.0f64; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 1.0f64;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc *= src[idx];
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
+            let mut dst = vec![0.0f32; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 1.0f32;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc *= src[idx];
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
+            let mut dst = vec![0i32; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 1i32;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc = acc.wrapping_mul(src[idx]);
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
+            let mut dst = vec![0i64; src.len()];
+            for o in 0..outer {
+                for i in 0..inner {
+                    let mut acc = 1i64;
+                    let mut idx = o * axis_len * inner + i;
+                    for _ in 0..axis_len {
+                        acc = acc.wrapping_mul(src[idx]);
+                        dst[idx] = acc;
+                        idx += inner;
+                    }
+                }
+            }
+            vec_typed_into_bytes(dst)
+        }),
+        _ => None,
+    };
+
+    match out {
+        Some(buf) => Ok(Some(build_c_contiguous_array(shape, a.dtype(), buf)?)),
+        None => Ok(None),
+    }
 }
 
 /// Compute standard deviation of all elements.
@@ -147,6 +469,10 @@ pub fn cumprod(a: &NdArray, axis: Option<usize>) -> NdarxResult<NdArray> {
 }
 
 fn cumsum_flat(a: &NdArray) -> NdarxResult<NdArray> {
+    if let Some(out) = cumsum_flat_contiguous(a)? {
+        return Ok(out);
+    }
+
     let size = a.size();
     let mut result = Vec::with_capacity(size);
     let mut acc = 0.0;
@@ -159,6 +485,10 @@ fn cumsum_flat(a: &NdArray) -> NdarxResult<NdArray> {
 }
 
 fn cumprod_flat(a: &NdArray) -> NdarxResult<NdArray> {
+    if let Some(out) = cumprod_flat_contiguous(a)? {
+        return Ok(out);
+    }
+
     let size = a.size();
     let mut result = Vec::with_capacity(size);
     let mut acc = 1.0;
@@ -174,6 +504,10 @@ fn cumsum_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let ndim = a.ndim();
     if axis >= ndim {
         return Err(NdarxError::AxisError { axis, ndim });
+    }
+
+    if let Some(out) = cumsum_axis_contiguous(a, axis)? {
+        return Ok(out);
     }
 
     let shape = a.shape().to_vec();
@@ -212,6 +546,10 @@ fn cumprod_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let ndim = a.ndim();
     if axis >= ndim {
         return Err(NdarxError::AxisError { axis, ndim });
+    }
+
+    if let Some(out) = cumprod_axis_contiguous(a, axis)? {
+        return Ok(out);
     }
 
     let shape = a.shape().to_vec();
@@ -367,5 +705,27 @@ mod tests {
         assert!((result.item(&[1, 0]).unwrap() - 4.0).abs() < 1e-10);
         assert!((result.item(&[1, 1]).unwrap() - 9.0).abs() < 1e-10);
         assert!((result.item(&[1, 2]).unwrap() - 15.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_cumsum_flat_int32() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[4], DType::Int32).unwrap();
+        let result = cumsum(&a, None).unwrap();
+        assert_eq!(result.dtype(), DType::Int32);
+        assert!((result.item(&[0]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((result.item(&[1]).unwrap() - 3.0).abs() < 1e-10);
+        assert!((result.item(&[2]).unwrap() - 6.0).abs() < 1e-10);
+        assert!((result.item(&[3]).unwrap() - 10.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_cumprod_axis_int32() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Int32).unwrap();
+        let result = cumprod(&a, Some(1)).unwrap();
+        assert_eq!(result.dtype(), DType::Int32);
+        assert!((result.item(&[0, 0]).unwrap() - 1.0).abs() < 1e-10);
+        assert!((result.item(&[0, 1]).unwrap() - 2.0).abs() < 1e-10);
+        assert!((result.item(&[1, 0]).unwrap() - 3.0).abs() < 1e-10);
+        assert!((result.item(&[1, 1]).unwrap() - 12.0).abs() < 1e-10);
     }
 }

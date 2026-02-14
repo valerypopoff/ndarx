@@ -1,0 +1,93 @@
+{
+  "timestamp": "2026-02-14T09:03:09.234Z",
+  "node": "v18.20.8",
+  "platform": "win32",
+  "arch": "x64",
+  "tier": "native",
+  "threshold": 10,
+  "winMargin": 0.15,
+  "samples": 5,
+  "results": {
+    "array_from_js_1K": {
+      "ndarx": {
+        "opsPerSec": 8455.257628664847,
+        "meanMs": 0.11826960737539442
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": {
+        "opsPerSec": 241132.85106745234,
+        "meanMs": 0.004147091512306089
+      }
+    },
+    "copy_1K": {
+      "ndarx": {
+        "opsPerSec": 57072.65308639953,
+        "meanMs": 0.017521526439048633
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": {
+        "opsPerSec": 100604.62714579389,
+        "meanMs": 0.009939900662330602
+      }
+    },
+    "add_alloc_1M": {
+      "ndarx": {
+        "opsPerSec": 150.67504552655006,
+        "meanMs": 6.636799056574984
+      },
+      "plain_js": {
+        "opsPerSec": 388.25870383851446,
+        "meanMs": 2.575602272694761
+      },
+      "ndarray_ops": {
+        "opsPerSec": 279.3943971218242,
+        "meanMs": 3.5791698412762747
+      },
+      "numjs": {
+        "opsPerSec": 114.60272304798845,
+        "meanMs": 8.725796153912178
+      }
+    },
+    "cumsum_1M": {
+      "ndarx": {
+        "opsPerSec": 8.663394213725088,
+        "meanMs": 115.42820000222751
+      },
+      "plain_js": {
+        "opsPerSec": 388.8471526295293,
+        "meanMs": 2.5717045714173996
+      },
+      "ndarray_ops": null,
+      "numjs": null
+    },
+    "sort_1M": {
+      "ndarx": {
+        "opsPerSec": 9.422480045363008,
+        "meanMs": 106.12917142680713
+      },
+      "plain_js": {
+        "opsPerSec": 20.445244262750794,
+        "meanMs": 48.911129999160764
+      },
+      "ndarray_ops": null,
+      "numjs": null
+    },
+    "concatenate_2x100K": {
+      "ndarx": {
+        "opsPerSec": 48.36897869208314,
+        "meanMs": 20.674407999515534
+      },
+      "plain_js": {
+        "opsPerSec": 2057.451328894201,
+        "meanMs": 0.48603822892736925
+      },
+      "ndarray_ops": null,
+      "numjs": {
+        "opsPerSec": 326.3732933557206,
+        "meanMs": 3.0639761903253544
+      }
+    }
+  }
+}

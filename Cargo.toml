@@ -17,6 +17,7 @@ ndarx-core = { path = "crates/core" }
 napi = { version = "2", default-features = false, features = ["napi9"] }
 napi-derive = "2"
 half = { version = "2", features = ["num-traits"] }
+bytemuck = { version = "1", features = ["derive"] }
 
 [build-dependencies]
 napi-build = "2"

@@ -1,13 +1,13 @@
 {
-  "generated": "2026-02-13T23:28:58.709Z",
+  "generated": "2026-02-14T10:54:58.320Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
   "unsupported": 14,
   "unsupportedOnly": 0,
   "intentionallyOmitted": 14,
-  "totalTests": 1539,
-  "benchmarkEnv": "win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9.",
+  "totalTests": 1541,
+  "benchmarkEnv": "win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9, median of 3 samples per metric.",
   "benchmarks": {
     "Creation": {
       "description": "Array creation throughput with explicit cross-library coverage.",
@@ -24,10 +24,10 @@
           "rows": [
             [
               "**ndarx**",
-              "132,964",
-              "117,805",
-              "116,832",
-              "12,199"
+              "152,245",
+              "123,686",
+              "115,427",
+              "66,035"
             ],
             [
               "ndarray + ndarray-ops",
@@ -38,17 +38,17 @@
             ],
             [
               "numjs",
-              "45,768",
-              "47,844",
+              "77,720",
+              "59,821",
               "N/A (no direct linspace API in numjs 0.16.1)",
-              "94,564"
+              "382,790"
             ],
             [
               "NumPy",
-              "786,009",
-              "653,559",
-              "97,460",
-              "20,008"
+              "1,420,959",
+              "814,941",
+              "102,330",
+              "21,584"
             ]
           ],
           "notes": "Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine."
@@ -72,12 +72,12 @@
           "rows": [
             [
               "**ndarx**",
-              "502,352",
-              "379,025",
-              "435,255",
-              "89,954",
-              "9,200",
-              "7,306"
+              "602,471",
+              "399,723",
+              "673,250",
+              "167,417",
+              "9,686",
+              "7,490"
             ],
             [
               "ndarray + ndarray-ops",
@@ -90,21 +90,21 @@
             ],
             [
               "numjs",
-              "339,616",
-              "232,410",
-              "242,507",
-              "128,493",
-              "4,505",
+              "367,377",
+              "263,922",
+              "275,058",
+              "92,536",
+              "5,151",
               "N/A (no direct astype API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "3,722,326",
-              "2,477,804",
-              "3,412,203",
-              "1,766,004",
-              "84,237",
-              "130,769"
+              "4,294,868",
+              "3,366,441",
+              "3,553,944",
+              "1,466,455",
+              "133,621",
+              "123,503"
             ]
           ],
           "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons."
@@ -127,11 +127,11 @@
           "rows": [
             [
               "**ndarx**",
-              "405,407",
-              "404,199",
-              "304,912",
-              "86,631",
-              "4,014"
+              "209,304",
+              "428,872",
+              "387,880",
+              "88,569",
+              "2,280"
             ],
             [
               "ndarray + ndarray-ops",
@@ -143,19 +143,19 @@
             ],
             [
               "numjs",
-              "161,270",
-              "110,081",
-              "237,361",
+              "306,448",
+              "206,347",
+              "442,087",
               "N/A (no direct boolean-mask indexing API in numjs 0.16.1)",
               "N/A (no direct take API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "2,910,311",
-              "2,157,490",
-              "3,893,214",
-              "209,413",
-              "160,614"
+              "3,536,631",
+              "2,293,203",
+              "5,082,840",
+              "209,755",
+              "177,938"
             ]
           ],
           "notes": "Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons."
@@ -176,39 +176,39 @@
           "rows": [
             [
               "**ndarx** (alloc output)",
-              "81,052",
-              "1,197",
-              "133"
+              "141,960",
+              "2,110",
+              "404"
             ],
             [
               "ndarray-ops (prealloc)",
-              "223,081",
-              "2,817",
-              "307"
+              "199,578",
+              "2,296",
+              "264"
             ],
             [
               "numjs (alloc output)",
-              "56,840",
-              "746",
-              "112"
+              "71,635",
+              "1,249",
+              "132"
             ],
             [
               "Float64Array loop (prealloc)",
-              "450,031",
-              "4,857",
-              "438"
+              "66,303",
+              "4,661",
+              "453"
             ],
             [
               "NumPy `np.add` (alloc)",
-              "862,366",
-              "2,008",
-              "302"
+              "715,606",
+              "2,065",
+              "295"
             ],
             [
               "NumPy `np.add` (prealloc out=)",
-              "499,800",
-              "23,268",
-              "593"
+              "549,325",
+              "24,245",
+              "602"
             ]
           ],
           "notes": "At 1M: ndarx is 1.19× faster than numjs, 2.27× slower than NumPy (alloc). Note: ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers."
@@ -224,32 +224,32 @@
           "rows": [
             [
               "`add` (array + array)",
-              "126,100",
-              "1,707",
-              "19"
+              "133,123",
+              "2,002",
+              "50"
             ],
             [
               "`multiply` (array × array)",
-              "126,368",
-              "1,793",
-              "22"
+              "138,257",
+              "2,203",
+              "49"
             ],
             [
               "`sqrt`",
-              "75,326",
-              "931",
-              "12"
+              "66,766",
+              "908",
+              "11"
             ],
             [
               "`abs`",
-              "73,297",
-              "934",
-              "12"
+              "63,088",
+              "800",
+              "11"
             ],
             [
               "`power` (array ** scalar)",
-              "25,667",
-              "265",
+              "24,135",
+              "279",
               "3"
             ]
           ],
@@ -266,22 +266,22 @@
             [
               "`add`",
               "(10K,) + (1,) scalar broadcast",
-              "3,202"
+              "4,941"
             ],
             [
               "`add`",
               "(100,100) + (100,) row broadcast",
-              "2,635"
+              "5,164"
             ],
             [
               "`add`",
               "(100,100) + (100,1) column broadcast",
-              "3,573"
+              "5,655"
             ],
             [
               "`multiply`",
               "(10,1,100) × (1,10,1) 3-D broadcast",
-              "3,033"
+              "5,418"
             ]
           ],
           "notes": ""
@@ -302,33 +302,33 @@
           "rows": [
             [
               "**ndarx** (parallel)",
-              "20,431",
-              "813",
-              "218"
+              "31,020",
+              "3,613",
+              "270"
             ],
             [
               "ndarray-ops",
-              "7,144",
-              "586",
-              "43"
+              "8,716",
+              "838",
+              "83"
             ],
             [
               "numjs",
-              "4,359",
-              "645",
-              "59"
+              "7,953",
+              "680",
+              "80"
             ],
             [
               "Float64Array loop",
-              "8,576",
-              "763",
-              "74"
+              "6,235",
+              "539",
+              "55"
             ],
             [
               "NumPy `np.sum`",
-              "21,505",
-              "719",
-              "69"
+              "24,887",
+              "787",
+              "76"
             ]
           ],
           "notes": "At 10M: ndarx is 2.95× faster than Float64Array loop, 3.16× faster than NumPy. At 100K ndarx matches NumPy throughput."
@@ -344,39 +344,39 @@
           "rows": [
             [
               "`sumAll`",
-              "804,184",
-              "18,990",
-              "196"
+              "1,565,966",
+              "25,058",
+              "288"
             ],
             [
               "`meanAll`",
-              "1,014,117",
-              "20,272",
-              "208"
+              "1,120,344",
+              "32,996",
+              "286"
             ],
             [
               "`minAll`",
-              "331,031",
-              "4,784",
-              "148"
+              "397,891",
+              "4,630",
+              "161"
             ],
             [
               "`maxAll`",
-              "227,647",
-              "4,383",
-              "165"
+              "438,372",
+              "4,911",
+              "211"
             ],
             [
               "`argminAll`",
-              "413,198",
-              "4,915",
-              "47"
+              "748,923",
+              "12,595",
+              "113"
             ],
             [
               "`argmaxAll`",
-              "413,312",
-              "2,593",
-              "33"
+              "798,882",
+              "8,624",
+              "79"
             ]
           ],
           "notes": ""
@@ -392,9 +392,9 @@
           "rows": [
             [
               "**ndarx** `cumsum`",
-              "8,855",
-              "97",
-              "9"
+              "107,688",
+              "1,842",
+              "420"
             ],
             [
               "ndarray + ndarray-ops",
@@ -410,18 +410,18 @@
             ],
             [
               "Float64Array loop (prealloc)",
-              "405,473",
-              "4,203",
-              "409"
+              "55,783",
+              "1,820",
+              "331"
             ],
             [
               "NumPy `np.cumsum`",
-              "127,711",
-              "2,505",
-              "233"
+              "203,304",
+              "1,398",
+              "236"
             ]
           ],
-          "notes": "Cumsum is inherently sequential. ndarx overhead is FFI + Rust allocation per call. At 1M: ndarx is 45× slower than a plain JS loop, 26× slower than NumPy."
+          "notes": "Cumsum is inherently sequential. ndarx still pays FFI + Rust allocation overhead per call, but at 1M it leads this local run (420 ops/s vs 331 for a preallocated Float64Array loop and 236 for NumPy)."
         }
       ]
     },
@@ -439,9 +439,9 @@
           "rows": [
             [
               "**ndarx**",
-              "9,608",
-              "103",
-              "10"
+              "113,185",
+              "1,823",
+              "355"
             ],
             [
               "ndarray + ndarray-ops",
@@ -457,15 +457,15 @@
             ],
             [
               "Float64Array.from().sort()",
-              "30,699",
-              "192",
+              "27,715",
+              "195",
               "17"
             ],
             [
               "NumPy `np.sort`",
-              "136,923",
-              "604",
-              "58"
+              "133,159",
+              "720",
+              "45"
             ]
           ],
           "notes": "ndarx sort includes FFI overhead + Rust pdqsort. Float64Array.sort uses V8 TimSort. NumPy uses C introsort. At 1M: ndarx is 1.7× slower than JS native sort, 5.8× slower than NumPy."
@@ -485,8 +485,8 @@
           "rows": [
             [
               "**ndarx** `concatenate`",
-              "4,094",
-              "43"
+              "91,953",
+              "2,717"
             ],
             [
               "ndarray + ndarray-ops",
@@ -495,18 +495,18 @@
             ],
             [
               "numjs",
-              "30,812",
-              "279"
+              "49,000",
+              "263"
             ],
             [
               "Float64Array manual (set+set)",
-              "150,038",
-              "2,305"
+              "333,361",
+              "2,326"
             ],
             [
               "NumPy `np.concatenate`",
-              "573,197",
-              "1,665"
+              "582,977",
+              "2,092"
             ]
           ],
           "notes": "Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible."
@@ -527,33 +527,33 @@
           "rows": [
             [
               "**ndarx** (alloc output)",
-              "14,234",
-              "616",
-              "139"
+              "20,078",
+              "1,183",
+              "168"
             ],
             [
               "ndarray-gemm (prealloc)",
-              "1,829",
-              "28",
+              "1,364",
+              "21",
               "3"
             ],
             [
               "numjs (alloc output)",
-              "1,918",
-              "32",
-              "4"
+              "1,708",
+              "25",
+              "3"
             ],
             [
               "Float64Array triple loop (prealloc)",
-              "2,261",
-              "20",
+              "1,245",
+              "26",
               "3"
             ],
             [
               "NumPy `np.matmul`",
-              "57,389",
-              "1,691",
-              "332"
+              "60,020",
+              "3,035",
+              "351"
             ]
           ],
           "notes": "At 512×512: ndarx is 46× faster than ndarray-gemm, 2.39× slower than NumPy+OpenBLAS. ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL."
@@ -569,42 +569,42 @@
             [
               "`dot` (1-D inner)",
               "100",
-              "145,225"
+              "277,995"
             ],
             [
               "`dot` (1-D inner)",
               "1K",
-              "36,181"
+              "70,942"
             ],
             [
               "`dot` (1-D inner)",
               "10K",
-              "3,956"
+              "7,391"
             ],
             [
               "`dot` (matrix-vector)",
               "100×100 · 100",
-              "6,529"
+              "10,773"
             ],
             [
               "`dot` (matrix-vector)",
               "500×500 · 500",
-              "247"
+              "389"
             ],
             [
               "`matmul`",
               "100×100",
-              "4,115"
+              "8,772"
             ],
             [
               "`matmul`",
               "500×500",
-              "95"
+              "155"
             ],
             [
               "`matmul`",
               "1000×1000",
-              "30"
+              "31"
             ]
           ],
           "notes": ""

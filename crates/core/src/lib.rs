@@ -12,6 +12,7 @@ pub mod flags;
 pub mod indexing;
 pub mod linalg;
 pub mod ndarray;
+pub mod pool;
 pub mod reduce;
 pub mod sort;
 pub mod stats;

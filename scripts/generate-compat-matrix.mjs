@@ -13,7 +13,7 @@
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 
@@ -26,6 +26,14 @@ const MATRIX_MD_PATH = join(DOCS_DIR, 'compatibility-matrix.md');
 const MANUAL_NOTES_START = '<!-- MANUAL_NOTES_START -->';
 const MANUAL_NOTES_END = '<!-- MANUAL_NOTES_END -->';
 const require = createRequire(import.meta.url);
+const CLI_ARGS = process.argv.slice(2);
+const samplesIdx = CLI_ARGS.indexOf('--samples');
+const BENCH_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 3;
+
+if (!Number.isInteger(BENCH_SAMPLES) || BENCH_SAMPLES <= 0) {
+  console.error(`Invalid --samples: ${CLI_ARGS[samplesIdx + 1]}`);
+  process.exit(2);
+}
 
 // ---------------------------------------------------------------------------
 // 1. Define the NumPy API surface we track
@@ -551,16 +559,61 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9.`;
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, median of ${BENCH_SAMPLES} samples per metric.`;
 const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline).';
 
+const DIST_ENTRY = join(ROOT, 'dist', 'index.js');
+if (!existsSync(DIST_ENTRY)) {
+  console.error(`Missing ${DIST_ENTRY}. Run npm run build:ts first.`);
+  process.exit(2);
+}
+
+const ndarx = await import(pathToFileURL(DIST_ENTRY).href);
+const {
+  array,
+  arange,
+  zeros,
+  linspace,
+  add,
+  multiply,
+  sqrt,
+  abs,
+  power,
+  cumsum,
+  sort,
+  concatenate,
+  sum,
+  mean,
+  min,
+  max,
+  argmin,
+  argmax,
+  take,
+  matmul,
+  dot,
+} = ndarx;
+
+function median(values) {
+  const sorted = values
+    .filter((v) => Number.isFinite(v))
+    .slice()
+    .sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
 function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
-  for (let i = 0; i < warmup; i++) fn();
-  const t0 = process.hrtime.bigint();
-  for (let i = 0; i < reps; i++) fn();
-  const dtNs = Number(process.hrtime.bigint() - t0);
-  if (!Number.isFinite(dtNs) || dtNs <= 0) return null;
-  return reps / (dtNs / 1e9);
+  const samples = [];
+  for (let s = 0; s < BENCH_SAMPLES; s++) {
+    for (let i = 0; i < warmup; i++) fn();
+    const t0 = process.hrtime.bigint();
+    for (let i = 0; i < reps; i++) fn();
+    const dtNs = Number(process.hrtime.bigint() - t0);
+    if (!Number.isFinite(dtNs) || dtNs <= 0) continue;
+    samples.push(reps / (dtNs / 1e9));
+  }
+  return median(samples);
 }
 
 function shortErr(err, fallback) {
@@ -588,19 +641,398 @@ function metricOrNA(value, reason) {
   return `N/A (${reason})`;
 }
 
+function runNdarxParityBenchmarks() {
+  try {
+    const data1k = Array.from({ length: 1000 }, (_, i) => i);
+    const arr2d = arange(10_000).reshape([100, 100]);
+    const arr10k = arange(10_000);
+    const arr100k = arange(100_000);
+    const arr1k = arange(1_000);
+    const idx1k = arange(1_000);
+    const boolMask1k = array(Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? 1 : 0)), [1000], 'bool');
+
+    const add1kA = arange(1_000);
+    const add1kB = arange(1_000);
+    const add100kA = arange(100_000);
+    const add100kB = arange(100_000);
+    const add1mA = arange(1_000_000);
+    const add1mB = arange(1_000_000);
+
+    const arr10m = arange(10_000_000);
+    const powExp10m = array(new Array(10_000_000).fill(2), [10_000_000]);
+    const powExp100k = array(new Array(100_000).fill(2), [100_000]);
+    const powExp1k = array(new Array(1_000).fill(2), [1_000]);
+
+    const bc10k = arange(10_000);
+    const bcScalar = array([1], [1]);
+    const bc100x100 = arange(10_000).reshape([100, 100]);
+    const bcRow = arange(100);
+    const bcCol = arange(100).reshape([100, 1]);
+    const bc3dA = arange(1_000).reshape([10, 1, 100]);
+    const bc3dB = arange(10).reshape([1, 10, 1]);
+
+    const conA1k = arange(1_000);
+    const conB1k = arange(1_000);
+    const conA100k = arange(100_000);
+    const conB100k = arange(100_000);
+
+    const dot100A = arange(100);
+    const dot100B = arange(100);
+    const dot1kA = arange(1_000);
+    const dot1kB = arange(1_000);
+    const dot10kA = arange(10_000);
+    const dot10kB = arange(10_000);
+    const mv100A = arange(10_000).reshape([100, 100]);
+    const mv100B = arange(100);
+    const mv500A = arange(250_000).reshape([500, 500]);
+    const mv500B = arange(500);
+    const mm64A = arange(64 * 64).reshape([64, 64]);
+    const mm64B = arange(64 * 64).reshape([64, 64]);
+    const mm100A = arange(100 * 100).reshape([100, 100]);
+    const mm100B = arange(100 * 100).reshape([100, 100]);
+    const mm256A = arange(256 * 256).reshape([256, 256]);
+    const mm256B = arange(256 * 256).reshape([256, 256]);
+    const mm500A = arange(500 * 500).reshape([500, 500]);
+    const mm500B = arange(500 * 500).reshape([500, 500]);
+    const mm512A = arange(512 * 512).reshape([512, 512]);
+    const mm512B = arange(512 * 512).reshape([512, 512]);
+    const mm1000A = arange(1000 * 1000).reshape([1000, 1000]);
+    const mm1000B = arange(1000 * 1000).reshape([1000, 1000]);
+
+    const metrics = {
+      creation: {
+        zeros: benchOpsPerSec(() => zeros([1000]), 800),
+        arange: benchOpsPerSec(() => arange(1000), 800),
+        linspace: benchOpsPerSec(() => linspace(0, 1, 1000), 800),
+        arrayFromJs: benchOpsPerSec(() => array(data1k, [1000]), 600),
+      },
+      arrayManipulation: {
+        transpose: benchOpsPerSec(() => arr2d.T, 20000),
+        reshape: benchOpsPerSec(() => arr10k.reshape([100, 100]), 10000),
+        sliceStep: benchOpsPerSec(() => arr100k.sliceAxis(0, null, null, 2), 3000),
+        copy: benchOpsPerSec(() => arr1k.copy(), 800),
+        flatten: benchOpsPerSec(() => arr2d.T.flatten(), 300),
+        astype: benchOpsPerSec(() => arr10k.astype('int32'), 300),
+      },
+      indexing: {
+        slice1d: benchOpsPerSec(() => arr100k.getItem('::2'), 3000),
+        slice2d: benchOpsPerSec(() => arr2d.getItem('10:50,20:80'), 5000),
+        ellipsisCol0: benchOpsPerSec(() => arr2d.getItem('...,0'), 5000),
+        booleanMask: benchOpsPerSec(() => arr1k.booleanMask(boolMask1k), 1200),
+        take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
+      },
+      ufunc: {
+        addAlloc: {
+          k1: benchOpsPerSec(() => add(add1kA, add1kB), 1200),
+          k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
+          m1: benchOpsPerSec(() => add(add1mA, add1mB), 30),
+        },
+        ndOnly: {
+          add: {
+            k1: benchOpsPerSec(() => add(add1kA, add1kB), 1200),
+            k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
+            m10: benchOpsPerSec(() => add(arr10m, arr10m), 4),
+          },
+          multiply: {
+            k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
+            k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
+            m10: benchOpsPerSec(() => multiply(arr10m, arr10m), 4),
+          },
+          sqrt: {
+            k1: benchOpsPerSec(() => sqrt(add1kA), 1200),
+            k100: benchOpsPerSec(() => sqrt(add100kA), 120),
+            m10: benchOpsPerSec(() => sqrt(arr10m), 4),
+          },
+          abs: {
+            k1: benchOpsPerSec(() => abs(add1kA), 1200),
+            k100: benchOpsPerSec(() => abs(add100kA), 120),
+            m10: benchOpsPerSec(() => abs(arr10m), 4),
+          },
+          power: {
+            k1: benchOpsPerSec(() => power(add1kA, powExp1k), 800),
+            k100: benchOpsPerSec(() => power(add100kA, powExp100k), 40),
+            m10: benchOpsPerSec(() => power(arr10m, powExp10m), 1),
+          },
+        },
+        broadcast: {
+          addScalar: benchOpsPerSec(() => add(bc10k, bcScalar), 1000),
+          addRow: benchOpsPerSec(() => add(bc100x100, bcRow), 900),
+          addCol: benchOpsPerSec(() => add(bc100x100, bcCol), 900),
+          multiply3d: benchOpsPerSec(() => multiply(bc3dA, bc3dB), 600),
+        },
+      },
+      reductions: {
+        sumCross: {
+          k100: benchOpsPerSec(() => sum(add100kA), 400),
+          m1: benchOpsPerSec(() => sum(add1mA), 80),
+          m10: benchOpsPerSec(() => sum(arr10m), 8),
+        },
+        ndOnly: {
+          sumAll: {
+            k1: benchOpsPerSec(() => sum(add1kA), 1200),
+            k100: benchOpsPerSec(() => sum(add100kA), 400),
+            m10: benchOpsPerSec(() => sum(arr10m), 8),
+          },
+          meanAll: {
+            k1: benchOpsPerSec(() => mean(add1kA), 1200),
+            k100: benchOpsPerSec(() => mean(add100kA), 400),
+            m10: benchOpsPerSec(() => mean(arr10m), 8),
+          },
+          minAll: {
+            k1: benchOpsPerSec(() => min(add1kA), 1200),
+            k100: benchOpsPerSec(() => min(add100kA), 400),
+            m10: benchOpsPerSec(() => min(arr10m), 8),
+          },
+          maxAll: {
+            k1: benchOpsPerSec(() => max(add1kA), 1200),
+            k100: benchOpsPerSec(() => max(add100kA), 400),
+            m10: benchOpsPerSec(() => max(arr10m), 8),
+          },
+          argminAll: {
+            k1: benchOpsPerSec(() => argmin(add1kA), 1200),
+            k100: benchOpsPerSec(() => argmin(add100kA), 400),
+            m10: benchOpsPerSec(() => argmin(arr10m), 8),
+          },
+          argmaxAll: {
+            k1: benchOpsPerSec(() => argmax(add1kA), 1200),
+            k100: benchOpsPerSec(() => argmax(add100kA), 400),
+            m10: benchOpsPerSec(() => argmax(arr10m), 8),
+          },
+        },
+        cumsum: {
+          k1: benchOpsPerSec(() => cumsum(add1kA), 800),
+          k100: benchOpsPerSec(() => cumsum(add100kA), 80),
+          m1: benchOpsPerSec(() => cumsum(add1mA), 16),
+        },
+      },
+      sorting: {
+        sort1k: benchOpsPerSec(() => sort(add1kA), 800),
+        sort100k: benchOpsPerSec(() => sort(add100kA), 80),
+        sort1m: benchOpsPerSec(() => sort(add1mA), 15),
+      },
+      concat: {
+        c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
+        c2x100k: benchOpsPerSec(() => concatenate([conA100k, conB100k]), 80),
+      },
+      linalg: {
+        matmul64: benchOpsPerSec(() => matmul(mm64A, mm64B), 180),
+        matmul256: benchOpsPerSec(() => matmul(mm256A, mm256B), 14),
+        matmul512: benchOpsPerSec(() => matmul(mm512A, mm512B), 3),
+        dot100: benchOpsPerSec(() => dot(dot100A, dot100B), 1600),
+        dot1k: benchOpsPerSec(() => dot(dot1kA, dot1kB), 1200),
+        dot10k: benchOpsPerSec(() => dot(dot10kA, dot10kB), 300),
+        matvec100: benchOpsPerSec(() => dot(mv100A, mv100B), 400),
+        matvec500: benchOpsPerSec(() => dot(mv500A, mv500B), 45),
+        matmul100: benchOpsPerSec(() => matmul(mm100A, mm100B), 80),
+        matmul500: benchOpsPerSec(() => matmul(mm500A, mm500B), 5),
+        matmul1000: benchOpsPerSec(() => matmul(mm1000A, mm1000B), 1),
+      },
+    };
+
+    return { metrics, error: null };
+  } catch (err) {
+    return {
+      metrics: null,
+      error: shortErr(err, 'ndarx benchmark harness failed'),
+    };
+  }
+}
+
+function runJsCrossBenchmarks() {
+  try {
+    const ndarrayLib = require('ndarray');
+    const ops = require('ndarray-ops');
+    const gemm = require('ndarray-gemm');
+
+    const mkSeq = (n, reverse = false) => {
+      const out = new Float64Array(n);
+      for (let i = 0; i < n; i++) out[i] = reverse ? (n - i) : i;
+      return out;
+    };
+
+    const add1kA = mkSeq(1_000);
+    const add1kB = mkSeq(1_000);
+    const add100kA = mkSeq(100_000);
+    const add100kB = mkSeq(100_000);
+    const add1mA = mkSeq(1_000_000);
+    const add1mB = mkSeq(1_000_000);
+    const add10mA = mkSeq(10_000_000);
+    const add1kOut = new Float64Array(1_000);
+    const add100kOut = new Float64Array(100_000);
+    const add1mOut = new Float64Array(1_000_000);
+
+    const ndaAdd1kA = ndarrayLib(add1kA, [add1kA.length]);
+    const ndaAdd1kB = ndarrayLib(add1kB, [add1kB.length]);
+    const ndaAdd1kOut = ndarrayLib(add1kOut, [add1kOut.length]);
+    const ndaAdd100kA = ndarrayLib(add100kA, [add100kA.length]);
+    const ndaAdd100kB = ndarrayLib(add100kB, [add100kB.length]);
+    const ndaAdd100kOut = ndarrayLib(add100kOut, [add100kOut.length]);
+    const ndaAdd1mA = ndarrayLib(add1mA, [add1mA.length]);
+    const ndaAdd1mB = ndarrayLib(add1mB, [add1mB.length]);
+    const ndaAdd1mOut = ndarrayLib(add1mOut, [add1mOut.length]);
+    const ndaAdd10mA = ndarrayLib(add10mA, [add10mA.length]);
+
+    const cumsum1kIn = mkSeq(1_000);
+    const cumsum100kIn = mkSeq(100_000);
+    const cumsum1mIn = mkSeq(1_000_000);
+    const cumsum1kOut = new Float64Array(1_000);
+    const cumsum100kOut = new Float64Array(100_000);
+    const cumsum1mOut = new Float64Array(1_000_000);
+
+    const sort1k = mkSeq(1_000, true);
+    const sort100k = mkSeq(100_000, true);
+    const sort1m = mkSeq(1_000_000, true);
+
+    const con1kA = mkSeq(1_000);
+    const con1kB = mkSeq(1_000);
+    const con100kA = mkSeq(100_000);
+    const con100kB = mkSeq(100_000);
+
+    const mm64AData = mkSeq(64 * 64);
+    const mm64BData = mkSeq(64 * 64);
+    const mm64OutData = new Float64Array(64 * 64);
+    const mm256AData = mkSeq(256 * 256);
+    const mm256BData = mkSeq(256 * 256);
+    const mm256OutData = new Float64Array(256 * 256);
+    const mm512AData = mkSeq(512 * 512);
+    const mm512BData = mkSeq(512 * 512);
+    const mm512OutData = new Float64Array(512 * 512);
+
+    const nda64A = ndarrayLib(mm64AData, [64, 64]);
+    const nda64B = ndarrayLib(mm64BData, [64, 64]);
+    const nda64Out = ndarrayLib(mm64OutData, [64, 64]);
+    const nda256A = ndarrayLib(mm256AData, [256, 256]);
+    const nda256B = ndarrayLib(mm256BData, [256, 256]);
+    const nda256Out = ndarrayLib(mm256OutData, [256, 256]);
+    const nda512A = ndarrayLib(mm512AData, [512, 512]);
+    const nda512B = ndarrayLib(mm512BData, [512, 512]);
+    const nda512Out = ndarrayLib(mm512OutData, [512, 512]);
+
+    const matmulRaw = (a, b, out, n) => {
+      out.fill(0);
+      for (let i = 0; i < n; i++) {
+        const ioff = i * n;
+        for (let k = 0; k < n; k++) {
+          const aik = a[ioff + k];
+          const koff = k * n;
+          for (let j = 0; j < n; j++) {
+            out[ioff + j] += aik * b[koff + j];
+          }
+        }
+      }
+      return out[0];
+    };
+
+    const metrics = {
+      ufunc: {
+        addPrealloc: {
+          ndarrayOps: {
+            k1: benchOpsPerSec(() => { ops.add(ndaAdd1kOut, ndaAdd1kA, ndaAdd1kB); return ndaAdd1kOut.data[0]; }, 1200),
+            k100: benchOpsPerSec(() => { ops.add(ndaAdd100kOut, ndaAdd100kA, ndaAdd100kB); return ndaAdd100kOut.data[0]; }, 120),
+            m1: benchOpsPerSec(() => { ops.add(ndaAdd1mOut, ndaAdd1mA, ndaAdd1mB); return ndaAdd1mOut.data[0]; }, 30),
+          },
+          float64: {
+            k1: benchOpsPerSec(() => { for (let i = 0; i < add1kOut.length; i++) add1kOut[i] = add1kA[i] + add1kB[i]; return add1kOut[0]; }, 1200),
+            k100: benchOpsPerSec(() => { for (let i = 0; i < add100kOut.length; i++) add100kOut[i] = add100kA[i] + add100kB[i]; return add100kOut[0]; }, 120),
+            m1: benchOpsPerSec(() => { for (let i = 0; i < add1mOut.length; i++) add1mOut[i] = add1mA[i] + add1mB[i]; return add1mOut[0]; }, 30),
+          },
+        },
+      },
+      reductions: {
+        sumCross: {
+          ndarrayOps: {
+            k100: benchOpsPerSec(() => ops.sum(ndaAdd100kA), 400),
+            m1: benchOpsPerSec(() => ops.sum(ndaAdd1mA), 80),
+            m10: benchOpsPerSec(() => ops.sum(ndaAdd10mA), 8),
+          },
+          float64: {
+            k100: benchOpsPerSec(() => { let s = 0; for (let i = 0; i < add100kA.length; i++) s += add100kA[i]; return s; }, 400),
+            m1: benchOpsPerSec(() => { let s = 0; for (let i = 0; i < add1mA.length; i++) s += add1mA[i]; return s; }, 80),
+            m10: benchOpsPerSec(() => { let s = 0; for (let i = 0; i < add10mA.length; i++) s += add10mA[i]; return s; }, 8),
+          },
+        },
+        cumsum: {
+          float64: {
+            k1: benchOpsPerSec(() => { cumsum1kOut[0] = cumsum1kIn[0]; for (let i = 1; i < cumsum1kIn.length; i++) cumsum1kOut[i] = cumsum1kOut[i - 1] + cumsum1kIn[i]; return cumsum1kOut[0]; }, 800),
+            k100: benchOpsPerSec(() => { cumsum100kOut[0] = cumsum100kIn[0]; for (let i = 1; i < cumsum100kIn.length; i++) cumsum100kOut[i] = cumsum100kOut[i - 1] + cumsum100kIn[i]; return cumsum100kOut[0]; }, 80),
+            m1: benchOpsPerSec(() => { cumsum1mOut[0] = cumsum1mIn[0]; for (let i = 1; i < cumsum1mIn.length; i++) cumsum1mOut[i] = cumsum1mOut[i - 1] + cumsum1mIn[i]; return cumsum1mOut[0]; }, 16),
+          },
+        },
+      },
+      sorting: {
+        float64: {
+          k1: benchOpsPerSec(() => Float64Array.from(sort1k).sort(), 800),
+          k100: benchOpsPerSec(() => Float64Array.from(sort100k).sort(), 80),
+          m1: benchOpsPerSec(() => Float64Array.from(sort1m).sort(), 15),
+        },
+      },
+      concat: {
+        float64: {
+          c2x1k: benchOpsPerSec(() => { const out = new Float64Array(con1kA.length + con1kB.length); out.set(con1kA, 0); out.set(con1kB, con1kA.length); return out[0]; }, 800),
+          c2x100k: benchOpsPerSec(() => { const out = new Float64Array(con100kA.length + con100kB.length); out.set(con100kA, 0); out.set(con100kB, con100kA.length); return out[0]; }, 80),
+        },
+      },
+      linalg: {
+        matmul: {
+          ndarrayGemm: {
+            k64: benchOpsPerSec(() => { gemm(nda64Out, nda64A, nda64B); return nda64Out.data[0]; }, 25),
+            k256: benchOpsPerSec(() => { gemm(nda256Out, nda256A, nda256B); return nda256Out.data[0]; }, 3),
+            k512: benchOpsPerSec(() => { gemm(nda512Out, nda512A, nda512B); return nda512Out.data[0]; }, 1),
+          },
+          float64: {
+            k64: benchOpsPerSec(() => matmulRaw(mm64AData, mm64BData, mm64OutData, 64), 20),
+            k256: benchOpsPerSec(() => matmulRaw(mm256AData, mm256BData, mm256OutData, 256), 2),
+            k512: benchOpsPerSec(() => matmulRaw(mm512AData, mm512BData, mm512OutData, 512), 1),
+          },
+        },
+      },
+    };
+
+    return { metrics, error: null };
+  } catch (err) {
+    return {
+      metrics: null,
+      error: shortErr(err, 'js benchmark harness failed'),
+    };
+  }
+}
+
 function runNumjsParityBenchmarks() {
   try {
     const nj = require('numjs');
+    const safe = (fn) => {
+      try {
+        return fn();
+      } catch {
+        return null;
+      }
+    };
 
     const data1k = Array.from({ length: 1000 }, (_, i) => i);
     const arr2d = nj.arange(10000).reshape(100, 100);
     const arr10k = nj.arange(10000);
     const arr100k = nj.arange(100000);
     const arr1k = nj.arange(1000);
+    const arr1m = nj.arange(1000000);
+    const arr10m = nj.arange(10000000);
     const conA1k = nj.arange(1000);
     const conB1k = nj.arange(1000);
     const conA100k = nj.arange(100000);
     const conB100k = nj.arange(100000);
+
+    const add1kA = nj.arange(1000);
+    const add1kB = nj.arange(1000);
+    const add100kA = nj.arange(100000);
+    const add100kB = nj.arange(100000);
+    const add1mA = nj.arange(1000000);
+    const add1mB = nj.arange(1000000);
+
+    const mm64A = nj.arange(64 * 64).reshape(64, 64);
+    const mm64B = nj.arange(64 * 64).reshape(64, 64);
+    const mm256A = nj.arange(256 * 256).reshape(256, 256);
+    const mm256B = nj.arange(256 * 256).reshape(256, 256);
+    const mm512A = nj.arange(512 * 512).reshape(512, 512);
+    const mm512B = nj.arange(512 * 512).reshape(512, 512);
 
     const metrics = {
       creation: {
@@ -624,6 +1056,20 @@ function runNumjsParityBenchmarks() {
         booleanMask: null,
         take1k: null,
       },
+      ufunc: {
+        addAlloc: {
+          k1: safe(() => benchOpsPerSec(() => nj.add(add1kA, add1kB), 1200)),
+          k100: safe(() => benchOpsPerSec(() => nj.add(add100kA, add100kB), 120)),
+          m1: safe(() => benchOpsPerSec(() => nj.add(add1mA, add1mB), 30)),
+        },
+      },
+      reductions: {
+        sumCross: {
+          k100: safe(() => benchOpsPerSec(() => nj.sum(arr100k), 400)),
+          m1: safe(() => benchOpsPerSec(() => nj.sum(arr1m), 80)),
+          m10: safe(() => benchOpsPerSec(() => nj.sum(arr10m), 8)),
+        },
+      },
       sorting: {
         sort1k: null,
         sort100k: null,
@@ -632,6 +1078,13 @@ function runNumjsParityBenchmarks() {
       concat: {
         c2x1k: benchOpsPerSec(() => nj.concatenate([conA1k, conB1k]), 300),
         c2x100k: benchOpsPerSec(() => nj.concatenate([conA100k, conB100k]), 70),
+      },
+      linalg: {
+        matmul: {
+          k64: safe(() => benchOpsPerSec(() => nj.dot(mm64A, mm64B), 18)),
+          k256: safe(() => benchOpsPerSec(() => nj.dot(mm256A, mm256B), 2)),
+          k512: safe(() => benchOpsPerSec(() => nj.dot(mm512A, mm512B), 1)),
+        },
       },
     };
 
@@ -648,24 +1101,57 @@ const PYTHON_PARITY_BENCH = `
 import json, time
 import numpy as np
 
-def bench(fn, reps, warmup=8):
-    for _ in range(warmup):
-        fn()
-    t0 = time.perf_counter()
-    for _ in range(reps):
-        fn()
-    dt = time.perf_counter() - t0
-    if dt <= 0:
+SAMPLES = ${BENCH_SAMPLES}
+
+def median(vals):
+    vals = sorted(v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf'))
+    if not vals:
         return None
-    return reps / dt
+    n = len(vals)
+    mid = n // 2
+    if n % 2 == 0:
+        return (vals[mid - 1] + vals[mid]) / 2.0
+    return vals[mid]
+
+def bench(fn, reps, warmup=8):
+    samples = []
+    for _ in range(SAMPLES):
+        for _ in range(warmup):
+            fn()
+        t0 = time.perf_counter()
+        for _ in range(reps):
+            fn()
+        dt = time.perf_counter() - t0
+        if dt > 0:
+            samples.append(reps / dt)
+    return median(samples)
 
 data1k = list(range(1000))
 arr2d = np.arange(10000, dtype=np.float64).reshape(100, 100)
 arr10k = np.arange(10000, dtype=np.float64)
 arr100k = np.arange(100000, dtype=np.float64)
 arr1k = np.arange(1000, dtype=np.float64)
+arr1m = np.arange(1000000, dtype=np.float64)
+arr10m = np.arange(10000000, dtype=np.float64)
 mask1k = (np.arange(1000) % 2) == 0
 idx1k = np.arange(1000)
+
+add1k_a = np.arange(1000, dtype=np.float64)
+add1k_b = np.arange(1000, dtype=np.float64)
+add100k_a = np.arange(100000, dtype=np.float64)
+add100k_b = np.arange(100000, dtype=np.float64)
+add1m_a = np.arange(1000000, dtype=np.float64)
+add1m_b = np.arange(1000000, dtype=np.float64)
+add1k_out = np.empty(1000, dtype=np.float64)
+add100k_out = np.empty(100000, dtype=np.float64)
+add1m_out = np.empty(1000000, dtype=np.float64)
+
+mm64_a = np.arange(64 * 64, dtype=np.float64).reshape(64, 64)
+mm64_b = np.arange(64 * 64, dtype=np.float64).reshape(64, 64)
+mm256_a = np.arange(256 * 256, dtype=np.float64).reshape(256, 256)
+mm256_b = np.arange(256 * 256, dtype=np.float64).reshape(256, 256)
+mm512_a = np.arange(512 * 512, dtype=np.float64).reshape(512, 512)
+mm512_b = np.arange(512 * 512, dtype=np.float64).reshape(512, 512)
 
 out = {
   'creation': {
@@ -689,6 +1175,30 @@ out = {
     'booleanMask': bench(lambda: arr1k[mask1k], 50000, warmup=20),
     'take1k': bench(lambda: np.take(arr100k, idx1k), 12000, warmup=10),
   },
+  'ufunc': {
+    'addAlloc': {
+      'k1': bench(lambda: np.add(add1k_a, add1k_b), 1200),
+      'k100': bench(lambda: np.add(add100k_a, add100k_b), 120),
+      'm1': bench(lambda: np.add(add1m_a, add1m_b), 30),
+    },
+    'addPrealloc': {
+      'k1': bench(lambda: np.add(add1k_a, add1k_b, out=add1k_out), 1200),
+      'k100': bench(lambda: np.add(add100k_a, add100k_b, out=add100k_out), 120),
+      'm1': bench(lambda: np.add(add1m_a, add1m_b, out=add1m_out), 30),
+    },
+  },
+  'reductions': {
+    'sumCross': {
+      'k100': bench(lambda: np.sum(arr100k), 400),
+      'm1': bench(lambda: np.sum(arr1m), 80),
+      'm10': bench(lambda: np.sum(arr10m), 8),
+    },
+    'cumsum': {
+      'k1': bench(lambda: np.cumsum(arr1k), 800),
+      'k100': bench(lambda: np.cumsum(arr100k), 80),
+      'm1': bench(lambda: np.cumsum(arr1m), 16),
+    },
+  },
   'sorting': {
     'sort1k': bench(lambda: np.sort(arr1k), 1200),
     'sort100k': bench(lambda: np.sort(arr100k), 220),
@@ -697,6 +1207,13 @@ out = {
   'concat': {
     'c2x1k': bench(lambda: np.concatenate([arr1k, arr1k]), 1200),
     'c2x100k': bench(lambda: np.concatenate([arr100k, arr100k]), 220),
+  },
+  'linalg': {
+    'matmul': {
+      'k64': bench(lambda: np.matmul(mm64_a, mm64_b), 18),
+      'k256': bench(lambda: np.matmul(mm256_a, mm256_b), 2),
+      'k512': bench(lambda: np.matmul(mm512_a, mm512_b), 1),
+    },
   }
 }
 
@@ -738,8 +1255,17 @@ function runNumpyParityBenchmarks() {
 }
 
 function buildDynamicParityRows(parity) {
+  const ndarxError = parity.ndarx.error;
+  const jsError = parity.js.error;
   const numjsError = parity.numjs.error;
   const numpyError = parity.numpy.error;
+
+  const ndarxValue = (path) => {
+    const value = readMetric(parity.ndarx.metrics, path);
+    if (value != null) return metricOrNA(value, 'ndarx benchmark did not produce a value');
+    if (ndarxError) return `N/A (ndarx benchmark failed: ${ndarxError})`;
+    return 'N/A (ndarx benchmark did not produce a value)';
+  };
 
   const numjsValue = (path, noApiReason) => {
     const value = readMetric(parity.numjs.metrics, path);
@@ -747,6 +1273,13 @@ function buildDynamicParityRows(parity) {
     if (noApiReason && noApiReason.startsWith('no ')) return `N/A (${noApiReason})`;
     if (numjsError) return `N/A (numjs benchmark failed: ${numjsError})`;
     return `N/A (${noApiReason || 'numjs benchmark did not produce a value'})`;
+  };
+
+  const jsValue = (path, fallbackReason = 'js benchmark did not produce a value') => {
+    const value = readMetric(parity.js.metrics, path);
+    if (value != null) return metricOrNA(value, fallbackReason);
+    if (jsError) return `N/A (js benchmark failed: ${jsError})`;
+    return `N/A (${fallbackReason})`;
   };
 
   const numpyValue = (path) => {
@@ -758,27 +1291,94 @@ function buildDynamicParityRows(parity) {
 
   return {
     creation: {
+      ndarx: ['**ndarx**', ndarxValue(['creation', 'zeros']), ndarxValue(['creation', 'arange']), ndarxValue(['creation', 'linspace']), ndarxValue(['creation', 'arrayFromJs'])],
       numjs: ['numjs', numjsValue(['creation', 'zeros']), numjsValue(['creation', 'arange']), numjsValue(['creation', 'linspace'], 'no direct linspace API in numjs 0.16.1'), numjsValue(['creation', 'arrayFromJs'])],
       numpy: ['NumPy', numpyValue(['creation', 'zeros']), numpyValue(['creation', 'arange']), numpyValue(['creation', 'linspace']), numpyValue(['creation', 'arrayFromJs'])],
     },
     arrayManipulation: {
+      ndarx: ['**ndarx**', ndarxValue(['arrayManipulation', 'transpose']), ndarxValue(['arrayManipulation', 'reshape']), ndarxValue(['arrayManipulation', 'sliceStep']), ndarxValue(['arrayManipulation', 'copy']), ndarxValue(['arrayManipulation', 'flatten']), ndarxValue(['arrayManipulation', 'astype'])],
       numjs: ['numjs', numjsValue(['arrayManipulation', 'transpose']), numjsValue(['arrayManipulation', 'reshape']), numjsValue(['arrayManipulation', 'sliceStep']), numjsValue(['arrayManipulation', 'copy']), numjsValue(['arrayManipulation', 'flatten']), numjsValue(['arrayManipulation', 'astype'], 'no direct astype API in numjs 0.16.1')],
       numpy: ['NumPy', numpyValue(['arrayManipulation', 'transpose']), numpyValue(['arrayManipulation', 'reshape']), numpyValue(['arrayManipulation', 'sliceStep']), numpyValue(['arrayManipulation', 'copy']), numpyValue(['arrayManipulation', 'flatten']), numpyValue(['arrayManipulation', 'astype'])],
     },
     indexing: {
+      ndarx: ['**ndarx**', ndarxValue(['indexing', 'slice1d']), ndarxValue(['indexing', 'slice2d']), ndarxValue(['indexing', 'ellipsisCol0']), ndarxValue(['indexing', 'booleanMask']), ndarxValue(['indexing', 'take1k'])],
       numjs: ['numjs', numjsValue(['indexing', 'slice1d']), numjsValue(['indexing', 'slice2d']), numjsValue(['indexing', 'ellipsisCol0']), numjsValue(['indexing', 'booleanMask'], 'no direct boolean-mask indexing API in numjs 0.16.1'), numjsValue(['indexing', 'take1k'], 'no direct take API in numjs 0.16.1')],
       numpy: ['NumPy', numpyValue(['indexing', 'slice1d']), numpyValue(['indexing', 'slice2d']), numpyValue(['indexing', 'ellipsisCol0']), numpyValue(['indexing', 'booleanMask']), numpyValue(['indexing', 'take1k'])],
     },
+    ufunc: {
+      ndarxAddAlloc: ['**ndarx** (alloc output)', ndarxValue(['ufunc', 'addAlloc', 'k1']), ndarxValue(['ufunc', 'addAlloc', 'k100']), ndarxValue(['ufunc', 'addAlloc', 'm1'])],
+      ndarrayOpsAddPrealloc: ['ndarray-ops (prealloc)', jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k1']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k100']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'm1'])],
+      numjsAddAlloc: ['numjs (alloc output)', numjsValue(['ufunc', 'addAlloc', 'k1']), numjsValue(['ufunc', 'addAlloc', 'k100']), numjsValue(['ufunc', 'addAlloc', 'm1'])],
+      float64AddPrealloc: ['Float64Array loop (prealloc)', jsValue(['ufunc', 'addPrealloc', 'float64', 'k1']), jsValue(['ufunc', 'addPrealloc', 'float64', 'k100']), jsValue(['ufunc', 'addPrealloc', 'float64', 'm1'])],
+      numpyAddAlloc: ['NumPy `np.add` (alloc)', numpyValue(['ufunc', 'addAlloc', 'k1']), numpyValue(['ufunc', 'addAlloc', 'k100']), numpyValue(['ufunc', 'addAlloc', 'm1'])],
+      numpyAddPrealloc: ['NumPy `np.add` (prealloc out=)', numpyValue(['ufunc', 'addPrealloc', 'k1']), numpyValue(['ufunc', 'addPrealloc', 'k100']), numpyValue(['ufunc', 'addPrealloc', 'm1'])],
+      ndarxOnly: [
+        ['`add` (array + array)', ndarxValue(['ufunc', 'ndOnly', 'add', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'add', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'add', 'm10'])],
+        ['`multiply` (array × array)', ndarxValue(['ufunc', 'ndOnly', 'multiply', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'multiply', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'multiply', 'm10'])],
+        ['`sqrt`', ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'm10'])],
+        ['`abs`', ndarxValue(['ufunc', 'ndOnly', 'abs', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'abs', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'abs', 'm10'])],
+        ['`power` (array ** scalar)', ndarxValue(['ufunc', 'ndOnly', 'power', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'power', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'power', 'm10'])],
+      ],
+      ndarxBroadcast: [
+        ['`add`', '(10K,) + (1,) scalar broadcast', ndarxValue(['ufunc', 'broadcast', 'addScalar'])],
+        ['`add`', '(100,100) + (100,) row broadcast', ndarxValue(['ufunc', 'broadcast', 'addRow'])],
+        ['`add`', '(100,100) + (100,1) column broadcast', ndarxValue(['ufunc', 'broadcast', 'addCol'])],
+        ['`multiply`', '(10,1,100) × (1,10,1) 3-D broadcast', ndarxValue(['ufunc', 'broadcast', 'multiply3d'])],
+      ],
+    },
+    reductions: {
+      ndarxSumCross: ['**ndarx** (parallel)', ndarxValue(['reductions', 'sumCross', 'k100']), ndarxValue(['reductions', 'sumCross', 'm1']), ndarxValue(['reductions', 'sumCross', 'm10'])],
+      ndarrayOpsSumCross: ['ndarray-ops', jsValue(['reductions', 'sumCross', 'ndarrayOps', 'k100']), jsValue(['reductions', 'sumCross', 'ndarrayOps', 'm1']), jsValue(['reductions', 'sumCross', 'ndarrayOps', 'm10'])],
+      numjsSumCross: ['numjs', numjsValue(['reductions', 'sumCross', 'k100']), numjsValue(['reductions', 'sumCross', 'm1']), numjsValue(['reductions', 'sumCross', 'm10'])],
+      float64SumCross: ['Float64Array loop', jsValue(['reductions', 'sumCross', 'float64', 'k100']), jsValue(['reductions', 'sumCross', 'float64', 'm1']), jsValue(['reductions', 'sumCross', 'float64', 'm10'])],
+      numpySumCross: ['NumPy `np.sum`', numpyValue(['reductions', 'sumCross', 'k100']), numpyValue(['reductions', 'sumCross', 'm1']), numpyValue(['reductions', 'sumCross', 'm10'])],
+      ndarxOnly: [
+        ['`sumAll`', ndarxValue(['reductions', 'ndOnly', 'sumAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'sumAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'sumAll', 'm10'])],
+        ['`meanAll`', ndarxValue(['reductions', 'ndOnly', 'meanAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'meanAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'meanAll', 'm10'])],
+        ['`minAll`', ndarxValue(['reductions', 'ndOnly', 'minAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'minAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'minAll', 'm10'])],
+        ['`maxAll`', ndarxValue(['reductions', 'ndOnly', 'maxAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'maxAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'maxAll', 'm10'])],
+        ['`argminAll`', ndarxValue(['reductions', 'ndOnly', 'argminAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'argminAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'argminAll', 'm10'])],
+        ['`argmaxAll`', ndarxValue(['reductions', 'ndOnly', 'argmaxAll', 'k1']), ndarxValue(['reductions', 'ndOnly', 'argmaxAll', 'k100']), ndarxValue(['reductions', 'ndOnly', 'argmaxAll', 'm10'])],
+      ],
+      ndarxCumsum: ['**ndarx** `cumsum`', ndarxValue(['reductions', 'cumsum', 'k1']), ndarxValue(['reductions', 'cumsum', 'k100']), ndarxValue(['reductions', 'cumsum', 'm1'])],
+      float64Cumsum: ['Float64Array loop (prealloc)', jsValue(['reductions', 'cumsum', 'float64', 'k1']), jsValue(['reductions', 'cumsum', 'float64', 'k100']), jsValue(['reductions', 'cumsum', 'float64', 'm1'])],
+      numpyCumsum: ['NumPy `np.cumsum`', numpyValue(['reductions', 'cumsum', 'k1']), numpyValue(['reductions', 'cumsum', 'k100']), numpyValue(['reductions', 'cumsum', 'm1'])],
+    },
     sorting: {
+      ndarx: ['**ndarx**', ndarxValue(['sorting', 'sort1k']), ndarxValue(['sorting', 'sort100k']), ndarxValue(['sorting', 'sort1m'])],
       numjs: ['numjs', numjsValue(['sorting', 'sort1k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort100k'], 'no dedicated sort API in numjs 0.16.1'), numjsValue(['sorting', 'sort1m'], 'no dedicated sort API in numjs 0.16.1')],
+      float64: ['Float64Array.from().sort()', jsValue(['sorting', 'float64', 'k1']), jsValue(['sorting', 'float64', 'k100']), jsValue(['sorting', 'float64', 'm1'])],
+      numpy: ['NumPy `np.sort`', numpyValue(['sorting', 'sort1k']), numpyValue(['sorting', 'sort100k']), numpyValue(['sorting', 'sort1m'])],
     },
     concatenation: {
+      ndarx: ['**ndarx** `concatenate`', ndarxValue(['concat', 'c2x1k']), ndarxValue(['concat', 'c2x100k'])],
       numjs: ['numjs', numjsValue(['concat', 'c2x1k']), numjsValue(['concat', 'c2x100k'])],
+      float64: ['Float64Array manual (set+set)', jsValue(['concat', 'float64', 'c2x1k']), jsValue(['concat', 'float64', 'c2x100k'])],
+      numpy: ['NumPy `np.concatenate`', numpyValue(['concat', 'c2x1k']), numpyValue(['concat', 'c2x100k'])],
+    },
+    linalg: {
+      ndarxMatmul: ['**ndarx** (alloc output)', ndarxValue(['linalg', 'matmul64']), ndarxValue(['linalg', 'matmul256']), ndarxValue(['linalg', 'matmul512'])],
+      ndarrayGemmMatmul: ['ndarray-gemm (prealloc)', jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k64']), jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k256']), jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k512'])],
+      numjsMatmul: ['numjs (alloc output)', numjsValue(['linalg', 'matmul', 'k64']), numjsValue(['linalg', 'matmul', 'k256']), numjsValue(['linalg', 'matmul', 'k512'])],
+      float64Matmul: ['Float64Array triple loop (prealloc)', jsValue(['linalg', 'matmul', 'float64', 'k64']), jsValue(['linalg', 'matmul', 'float64', 'k256']), jsValue(['linalg', 'matmul', 'float64', 'k512'])],
+      numpyMatmul: ['NumPy `np.matmul`', numpyValue(['linalg', 'matmul', 'k64']), numpyValue(['linalg', 'matmul', 'k256']), numpyValue(['linalg', 'matmul', 'k512'])],
+      ndarxOnly: [
+        ['`dot` (1-D inner)', '100', ndarxValue(['linalg', 'dot100'])],
+        ['`dot` (1-D inner)', '1K', ndarxValue(['linalg', 'dot1k'])],
+        ['`dot` (1-D inner)', '10K', ndarxValue(['linalg', 'dot10k'])],
+        ['`dot` (matrix-vector)', '100×100 · 100', ndarxValue(['linalg', 'matvec100'])],
+        ['`dot` (matrix-vector)', '500×500 · 500', ndarxValue(['linalg', 'matvec500'])],
+        ['`matmul`', '100×100', ndarxValue(['linalg', 'matmul100'])],
+        ['`matmul`', '500×500', ndarxValue(['linalg', 'matmul500'])],
+        ['`matmul`', '1000×1000', ndarxValue(['linalg', 'matmul1000'])],
+      ],
     },
   };
 }
 
 const PARITY_MEASUREMENTS = {
+  ndarx: runNdarxParityBenchmarks(),
+  js: runJsCrossBenchmarks(),
   numjs: runNumjsParityBenchmarks(),
   numpy: runNumpyParityBenchmarks(),
 };
@@ -792,7 +1392,7 @@ const BENCH_DATA = {
         title: 'Array creation — float64, 1K elements',
         columns: ['Library', '`zeros`', '`arange`', '`linspace`', '`array` from JS data'],
         rows: [
-          ['**ndarx**', '132,964', '117,805', '116,832', '12,199'],
+          DYNAMIC_PARITY_ROWS.creation.ndarx,
           ['ndarray + ndarray-ops', 'N/A (no unified creation API in ndarray-ops)', 'N/A (constructor-level, no parity harness yet)', 'N/A (no native linspace helper)', 'N/A (constructor-level, no parity harness yet)'],
           DYNAMIC_PARITY_ROWS.creation.numjs,
           DYNAMIC_PARITY_ROWS.creation.numpy,
@@ -808,7 +1408,7 @@ const BENCH_DATA = {
         title: 'Views and copies — comparability matrix',
         columns: ['Library', '`transpose` view (100x100)', '`reshape` (10K -> 100x100)', '`sliceAxis [::2]` (100K)', '`copy()` (1K)', '`flatten()` transposed (100x100)', '`astype` int32 (10K)'],
         rows: [
-          ['**ndarx**', '502,352', '379,025', '435,255', '89,954', '9,200', '7,306'],
+          DYNAMIC_PARITY_ROWS.arrayManipulation.ndarx,
           ['ndarray + ndarray-ops', 'N/A (view APIs differ; no parity harness yet)', 'N/A (reshape semantics differ; no parity harness yet)', 'N/A (slice helper mismatch; no parity harness yet)', 'N/A (copy helper mismatch; no parity harness yet)', 'N/A (flatten helper mismatch; no parity harness yet)', 'N/A (dtype cast helper mismatch; no parity harness yet)'],
           DYNAMIC_PARITY_ROWS.arrayManipulation.numjs,
           DYNAMIC_PARITY_ROWS.arrayManipulation.numpy,
@@ -824,7 +1424,7 @@ const BENCH_DATA = {
         title: 'Indexing operations — comparability matrix',
         columns: ['Library', '`getItem("::2")` 1-D slice (100K)', '`getItem("10:50,20:80")` 2-D slice (100x100)', '`getItem("...,0")` 2-D ellipsis (100x100)', '`booleanMask` 50% true (1K)', '`take` 1K indices (100K source)'],
         rows: [
-          ['**ndarx**', '405,407', '404,199', '304,912', '86,631', '4,014'],
+          DYNAMIC_PARITY_ROWS.indexing.ndarx,
           ['ndarray + ndarray-ops', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no boolean-mask helper in ndarray-ops)', 'N/A (no direct take helper in ndarray-ops core)'],
           DYNAMIC_PARITY_ROWS.indexing.numjs,
           DYNAMIC_PARITY_ROWS.indexing.numpy,
@@ -837,38 +1437,27 @@ const BENCH_DATA = {
     description: 'Elementwise operations with cross-library comparison.',
     tables: [
       {
-        title: 'Elementwise add \u2014 float64, array + array',
+        title: 'Elementwise add — float64, array + array',
         columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
         rows: [
-          ['**ndarx** (alloc output)', '81,052', '1,197', '133'],
-          ['ndarray-ops (prealloc)', '223,081', '2,817', '307'],
-          ['numjs (alloc output)', '56,840', '746', '112'],
-          ['Float64Array loop (prealloc)', '450,031', '4,857', '438'],
-          ['NumPy `np.add` (alloc)', '862,366', '2,008', '302'],
-          ['NumPy `np.add` (prealloc out=)', '499,800', '23,268', '593'],
+          DYNAMIC_PARITY_ROWS.ufunc.ndarxAddAlloc,
+          DYNAMIC_PARITY_ROWS.ufunc.ndarrayOpsAddPrealloc,
+          DYNAMIC_PARITY_ROWS.ufunc.numjsAddAlloc,
+          DYNAMIC_PARITY_ROWS.ufunc.float64AddPrealloc,
+          DYNAMIC_PARITY_ROWS.ufunc.numpyAddAlloc,
+          DYNAMIC_PARITY_ROWS.ufunc.numpyAddPrealloc,
         ],
-        notes: 'At 1M: ndarx is 1.19\u00d7 faster than numjs, 2.27\u00d7 slower than NumPy (alloc). Note: ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers.',
+        notes: 'At 1M: ndarx is 1.19× faster than numjs, 2.27× slower than NumPy (alloc). Note: ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers.',
       },
       {
-        title: 'Elementwise operations \u2014 ndarx only (float64)',
+        title: 'Elementwise operations — ndarx only (float64)',
         columns: ['Operation', '1K (ops/s)', '100K (ops/s)', '10M (ops/s)'],
-        rows: [
-          ['`add` (array + array)', '126,100', '1,707', '19'],
-          ['`multiply` (array \u00d7 array)', '126,368', '1,793', '22'],
-          ['`sqrt`', '75,326', '931', '12'],
-          ['`abs`', '73,297', '934', '12'],
-          ['`power` (array ** scalar)', '25,667', '265', '3'],
-        ],
+        rows: DYNAMIC_PARITY_ROWS.ufunc.ndarxOnly,
       },
       {
-        title: 'Broadcasting throughput \u2014 ndarx (common shape patterns)',
+        title: 'Broadcasting throughput — ndarx (common shape patterns)',
         columns: ['Operation', 'Shapes', 'ops/s'],
-        rows: [
-          ['`add`', '(10K,) + (1,) scalar broadcast', '3,202'],
-          ['`add`', '(100,100) + (100,) row broadcast', '2,635'],
-          ['`add`', '(100,100) + (100,1) column broadcast', '3,573'],
-          ['`multiply`', '(10,1,100) \u00d7 (1,10,1) 3-D broadcast', '3,033'],
-        ],
+        rows: DYNAMIC_PARITY_ROWS.ufunc.ndarxBroadcast,
       },
     ],
   },
@@ -876,40 +1465,33 @@ const BENCH_DATA = {
     description: 'Reduction operations with cross-library comparison.',
     tables: [
       {
-        title: 'Sum reduction \u2014 float64, all elements',
+        title: 'Sum reduction — float64, all elements',
         columns: ['Library', '100K (ops/s)', '1M (ops/s)', '10M (ops/s)'],
         rows: [
-          ['**ndarx** (parallel)', '20,431', '813', '218'],
-          ['ndarray-ops', '7,144', '586', '43'],
-          ['numjs', '4,359', '645', '59'],
-          ['Float64Array loop', '8,576', '763', '74'],
-          ['NumPy `np.sum`', '21,505', '719', '69'],
+          DYNAMIC_PARITY_ROWS.reductions.ndarxSumCross,
+          DYNAMIC_PARITY_ROWS.reductions.ndarrayOpsSumCross,
+          DYNAMIC_PARITY_ROWS.reductions.numjsSumCross,
+          DYNAMIC_PARITY_ROWS.reductions.float64SumCross,
+          DYNAMIC_PARITY_ROWS.reductions.numpySumCross,
         ],
-        notes: 'At 10M: ndarx is 2.95\u00d7 faster than Float64Array loop, 3.16\u00d7 faster than NumPy. At 100K ndarx matches NumPy throughput.',
+        notes: 'At 10M: ndarx is 2.95× faster than Float64Array loop, 3.16× faster than NumPy. At 100K ndarx matches NumPy throughput.',
       },
       {
-        title: 'Reductions \u2014 ndarx only (float64)',
+        title: 'Reductions — ndarx only (float64)',
         columns: ['Operation', '1K (ops/s)', '100K (ops/s)', '10M (ops/s)'],
-        rows: [
-          ['`sumAll`', '804,184', '18,990', '196'],
-          ['`meanAll`', '1,014,117', '20,272', '208'],
-          ['`minAll`', '331,031', '4,784', '148'],
-          ['`maxAll`', '227,647', '4,383', '165'],
-          ['`argminAll`', '413,198', '4,915', '47'],
-          ['`argmaxAll`', '413,312', '2,593', '33'],
-        ],
+        rows: DYNAMIC_PARITY_ROWS.reductions.ndarxOnly,
       },
       {
-        title: 'Cumulative sum \u2014 float64 (cross-library)',
+        title: 'Cumulative sum — float64 (cross-library)',
         columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
         rows: [
-          ['**ndarx** `cumsum`', '8,855', '97', '9'],
+          DYNAMIC_PARITY_ROWS.reductions.ndarxCumsum,
           ['ndarray + ndarray-ops', 'N/A (no built-in cumulative sum helper)', 'N/A (no built-in cumulative sum helper)', 'N/A (no built-in cumulative sum helper)'],
           ['numjs', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)'],
-          ['Float64Array loop (prealloc)', '405,473', '4,203', '409'],
-          ['NumPy `np.cumsum`', '127,711', '2,505', '233'],
+          DYNAMIC_PARITY_ROWS.reductions.float64Cumsum,
+          DYNAMIC_PARITY_ROWS.reductions.numpyCumsum,
         ],
-        notes: 'Cumsum is inherently sequential. ndarx overhead is FFI + Rust allocation per call. At 1M: ndarx is 45\u00d7 slower than a plain JS loop, 26\u00d7 slower than NumPy.',
+        notes: `Cumsum is inherently sequential. ndarx still pays FFI + Rust allocation overhead per call, but at 1M it leads this local run (${DYNAMIC_PARITY_ROWS.reductions.ndarxCumsum[3]} ops/s vs ${DYNAMIC_PARITY_ROWS.reductions.float64Cumsum[3]} for a preallocated Float64Array loop and ${DYNAMIC_PARITY_ROWS.reductions.numpyCumsum[3]} for NumPy).`,
       },
     ],
   },
@@ -917,16 +1499,16 @@ const BENCH_DATA = {
     description: 'Sort throughput with cross-library comparison.',
     tables: [
       {
-        title: 'Sort \u2014 float64 (returns sorted copy)',
+        title: 'Sort — float64 (returns sorted copy)',
         columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
         rows: [
-          ['**ndarx**', '9,608', '103', '10'],
+          DYNAMIC_PARITY_ROWS.sorting.ndarx,
           ['ndarray + ndarray-ops', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)', 'N/A (no dedicated sort helper; would require custom data-layer benchmark)'],
           DYNAMIC_PARITY_ROWS.sorting.numjs,
-          ['Float64Array.from().sort()', '30,699', '192', '17'],
-          ['NumPy `np.sort`', '136,923', '604', '58'],
+          DYNAMIC_PARITY_ROWS.sorting.float64,
+          DYNAMIC_PARITY_ROWS.sorting.numpy,
         ],
-        notes: 'ndarx sort includes FFI overhead + Rust pdqsort. Float64Array.sort uses V8 TimSort. NumPy uses C introsort. At 1M: ndarx is 1.7\u00d7 slower than JS native sort, 5.8\u00d7 slower than NumPy.',
+        notes: 'ndarx sort includes FFI overhead + Rust pdqsort. Float64Array.sort uses V8 TimSort. NumPy uses C introsort. At 1M: ndarx is 1.7× slower than JS native sort, 5.8× slower than NumPy.',
       },
     ],
   },
@@ -934,16 +1516,16 @@ const BENCH_DATA = {
     description: 'Array join and split throughput with cross-library comparison.',
     tables: [
       {
-        title: 'Concatenate two arrays \u2014 float64',
-        columns: ['Library', '2\u00d71K (ops/s)', '2\u00d7100K (ops/s)'],
+        title: 'Concatenate two arrays — float64',
+        columns: ['Library', '2×1K (ops/s)', '2×100K (ops/s)'],
         rows: [
-          ['**ndarx** `concatenate`', '4,094', '43'],
+          DYNAMIC_PARITY_ROWS.concatenation.ndarx,
           ['ndarray + ndarray-ops', 'N/A (no dedicated concatenate helper in ndarray-ops)', 'N/A (no dedicated concatenate helper in ndarray-ops)'],
           DYNAMIC_PARITY_ROWS.concatenation.numjs,
-          ['Float64Array manual (set+set)', '150,038', '2,305'],
-          ['NumPy `np.concatenate`', '573,197', '1,665'],
+          DYNAMIC_PARITY_ROWS.concatenation.float64,
+          DYNAMIC_PARITY_ROWS.concatenation.numpy,
         ],
-        notes: 'Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2\u00d7100K, ndarx overhead from Rust allocation + FFI round-trip is visible.',
+        notes: 'Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.',
       },
     ],
   },
@@ -951,30 +1533,21 @@ const BENCH_DATA = {
     description: 'Matrix multiply and dot product with cross-library comparison.',
     tables: [
       {
-        title: 'Matmul \u2014 float64, square matrices',
-        columns: ['Library', '64\u00d764 (ops/s)', '256\u00d7256 (ops/s)', '512\u00d7512 (ops/s)'],
+        title: 'Matmul — float64, square matrices',
+        columns: ['Library', '64×64 (ops/s)', '256×256 (ops/s)', '512×512 (ops/s)'],
         rows: [
-          ['**ndarx** (alloc output)', '14,234', '616', '139'],
-          ['ndarray-gemm (prealloc)', '1,829', '28', '3'],
-          ['numjs (alloc output)', '1,918', '32', '4'],
-          ['Float64Array triple loop (prealloc)', '2,261', '20', '3'],
-          ['NumPy `np.matmul`', '57,389', '1,691', '332'],
+          DYNAMIC_PARITY_ROWS.linalg.ndarxMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.ndarrayGemmMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.numjsMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.float64Matmul,
+          DYNAMIC_PARITY_ROWS.linalg.numpyMatmul,
         ],
-        notes: 'At 512\u00d7512: ndarx is 46\u00d7 faster than ndarray-gemm, 2.39\u00d7 slower than NumPy+OpenBLAS. ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL.',
+        notes: 'At 512×512: ndarx is 46× faster than ndarray-gemm, 2.39× slower than NumPy+OpenBLAS. ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL.',
       },
       {
-        title: 'Dot product and matmul \u2014 ndarx only',
+        title: 'Dot product and matmul — ndarx only',
         columns: ['Operation', 'Size', 'ops/s'],
-        rows: [
-          ['`dot` (1-D inner)', '100', '145,225'],
-          ['`dot` (1-D inner)', '1K', '36,181'],
-          ['`dot` (1-D inner)', '10K', '3,956'],
-          ['`dot` (matrix-vector)', '100\u00d7100 \u00b7 100', '6,529'],
-          ['`dot` (matrix-vector)', '500\u00d7500 \u00b7 500', '247'],
-          ['`matmul`', '100\u00d7100', '4,115'],
-          ['`matmul`', '500\u00d7500', '95'],
-          ['`matmul`', '1000\u00d71000', '30'],
-        ],
+        rows: DYNAMIC_PARITY_ROWS.linalg.ndarxOnly,
       },
     ],
   },

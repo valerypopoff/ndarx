@@ -3,8 +3,12 @@
 // Implements: concatenate, stack, vstack, hstack, split, vsplit, hsplit
 
 use crate::dtype;
+use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
+use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
+use half::f16;
+use std::sync::Arc;
 
 /// Concatenate arrays along an existing axis.
 ///
@@ -15,7 +19,6 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
             "need at least one array to concatenate".to_string(),
         ));
     }
-
     let ndim = arrays[0].ndim();
     if ndim == 0 {
         return Err(NdarxError::ValueError(
@@ -56,6 +59,15 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
 
     // Build output data
     let out_size: usize = out_shape.iter().product();
+
+    if let Some(out) = concatenate_contiguous_same_dtype(arrays, axis, &out_shape, out_dtype)? {
+        return Ok(out);
+    }
+
+    if let Some(out) = concatenate_contiguous_promoted(arrays, axis, &out_shape, out_dtype)? {
+        return Ok(out);
+    }
+
     let mut out_data = Vec::with_capacity(out_size);
 
     // For each position in the output, figure out which source array and index it comes from
@@ -88,6 +100,257 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     }
 
     NdArray::from_f64_vec(&out_data, &out_shape, out_dtype)
+}
+
+fn concatenate_contiguous_promoted(
+    arrays: &[&NdArray],
+    axis: usize,
+    out_shape: &[usize],
+    out_dtype: DType,
+) -> NdarxResult<Option<NdArray>> {
+    if arrays.iter().any(|a| !a.is_c_contiguous()) {
+        return Ok(None);
+    }
+    if arrays.iter().all(|a| a.dtype() == out_dtype) {
+        return Ok(None);
+    }
+    if arrays
+        .iter()
+        .any(|a| !a.offset().is_multiple_of(a.dtype().itemsize()))
+    {
+        return Ok(None);
+    }
+
+    let out_itemsize = out_dtype.itemsize();
+    let total_elems: usize = out_shape.iter().product();
+    let mut out_buffer = Vec::with_capacity(total_elems * out_itemsize);
+
+    if axis == 0 {
+        for arr in arrays {
+            let src_start = arr.offset();
+            let src_end = src_start + arr.nbytes();
+            append_casted_contiguous(
+                &arr.buffer()[src_start..src_end],
+                arr.dtype(),
+                out_dtype,
+                &mut out_buffer,
+            )?;
+        }
+    } else {
+        let ndim = out_shape.len();
+        let inner: usize = if axis + 1 >= ndim {
+            1
+        } else {
+            out_shape[axis + 1..].iter().product()
+        };
+        let outer: usize = if axis == 0 {
+            1
+        } else {
+            out_shape[..axis].iter().product()
+        };
+
+        for o in 0..outer {
+            for arr in arrays {
+                let axis_len = arr.shape()[axis];
+                let chunk_elems = axis_len * inner;
+                let src_itemsize = arr.dtype().itemsize();
+                let chunk_bytes = chunk_elems * src_itemsize;
+                let src_start = arr.offset() + o * chunk_bytes;
+                let src_end = src_start + chunk_bytes;
+                append_casted_contiguous(
+                    &arr.buffer()[src_start..src_end],
+                    arr.dtype(),
+                    out_dtype,
+                    &mut out_buffer,
+                )?;
+            }
+        }
+    }
+
+    let strides = NdArray::c_strides(out_shape, out_itemsize);
+    let (c_contig, f_contig) = compute_contiguity(out_shape, &strides, out_itemsize);
+    let out = NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape.to_vec(),
+        strides,
+        0,
+        out_dtype,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    )?;
+    Ok(Some(out))
+}
+
+fn append_casted_contiguous(
+    src: &[u8],
+    src_dtype: DType,
+    dst_dtype: DType,
+    out: &mut Vec<u8>,
+) -> NdarxResult<()> {
+    let src_itemsize = src_dtype.itemsize();
+    if src_itemsize == 0 || !src.len().is_multiple_of(src_itemsize) {
+        return Err(NdarxError::ValueError(
+            "invalid contiguous source byte span for dtype conversion".to_string(),
+        ));
+    }
+    let count = src.len() / src_itemsize;
+    for i in 0..count {
+        let off = i * src_itemsize;
+        let v = decode_to_f64(&src[off..off + src_itemsize], src_dtype)?;
+        encode_from_f64(v, dst_dtype, out);
+    }
+    Ok(())
+}
+
+fn decode_to_f64(bytes: &[u8], dtype: DType) -> NdarxResult<f64> {
+    let v = match dtype {
+        DType::Bool => bytes.first().copied().unwrap_or(0) as f64,
+        DType::Int8 => i8::from_ne_bytes([bytes[0]]) as f64,
+        DType::Int16 => i16::from_ne_bytes([bytes[0], bytes[1]]) as f64,
+        DType::Int32 => i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64,
+        DType::Int64 => i64::from_ne_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ]) as f64,
+        DType::Uint8 => bytes[0] as f64,
+        DType::Uint16 => u16::from_ne_bytes([bytes[0], bytes[1]]) as f64,
+        DType::Uint32 => u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64,
+        DType::Uint64 => u64::from_ne_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ]) as f64,
+        DType::Float16 => f16::from_ne_bytes([bytes[0], bytes[1]]).to_f64(),
+        DType::Float32 => f32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64,
+        DType::Float64 => f64::from_ne_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ]),
+        DType::Complex64 => f32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as f64,
+        DType::Complex128 => f64::from_ne_bytes([
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        ]),
+    };
+    Ok(v)
+}
+
+fn encode_from_f64(val: f64, dtype: DType, out: &mut Vec<u8>) {
+    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
+    match dtype {
+        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
+        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
+        DType::Int16 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
+        }
+        DType::Int32 => {
+            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
+        }
+        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
+        DType::Uint8 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
+        }
+        DType::Uint16 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
+        }
+        DType::Uint32 => {
+            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
+        }
+        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
+        DType::Float16 => out.extend_from_slice(&f16::from_f64(val).to_ne_bytes()),
+        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
+        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
+        DType::Complex64 => {
+            out.extend_from_slice(&(val as f32).to_ne_bytes());
+            out.extend_from_slice(&0.0f32.to_ne_bytes());
+        }
+        DType::Complex128 => {
+            out.extend_from_slice(&val.to_ne_bytes());
+            out.extend_from_slice(&0.0f64.to_ne_bytes());
+        }
+    }
+}
+
+fn concatenate_contiguous_same_dtype(
+    arrays: &[&NdArray],
+    axis: usize,
+    out_shape: &[usize],
+    out_dtype: crate::dtype::DType,
+) -> NdarxResult<Option<NdArray>> {
+    if arrays.iter().any(|a| a.dtype() != out_dtype || !a.is_c_contiguous()) {
+        return Ok(None);
+    }
+
+    let itemsize = out_dtype.itemsize();
+    if arrays.iter().any(|a| !a.offset().is_multiple_of(itemsize)) {
+        return Ok(None);
+    }
+
+    let total_elems: usize = out_shape.iter().product();
+    let total_bytes = total_elems
+        .checked_mul(itemsize)
+        .ok_or_else(|| NdarxError::ValueError("concatenate output size overflow".to_string()))?;
+    // Use pool to reuse buffers from prior operations; skip zero-initialization
+    // since every byte is overwritten by copy_from_slice below.
+    let mut out_buffer = crate::pool::take_buffer(total_bytes);
+    // SAFETY: all bytes in 0..total_bytes will be written before being read.
+    // The axis==0 path writes sequentially; the axis>0 path writes all chunks.
+    unsafe { out_buffer.set_len(total_bytes); }
+
+    if axis == 0 {
+        let mut write_off = 0usize;
+        for arr in arrays {
+            let src_start = arr.offset();
+            let src_end = src_start + arr.nbytes();
+            let src = &arr.buffer()[src_start..src_end];
+            let dst_end = write_off + src.len();
+            out_buffer[write_off..dst_end].copy_from_slice(src);
+            write_off = dst_end;
+        }
+    } else {
+        let ndim = out_shape.len();
+        let inner: usize = if axis + 1 >= ndim {
+            1
+        } else {
+            out_shape[axis + 1..].iter().product()
+        };
+        let outer: usize = if axis == 0 {
+            1
+        } else {
+            out_shape[..axis].iter().product()
+        };
+
+        let mut write_off = 0usize;
+        for o in 0..outer {
+            for arr in arrays {
+                let axis_len = arr.shape()[axis];
+                let chunk_elems = axis_len * inner;
+                let chunk_bytes = chunk_elems * itemsize;
+                let src_start = arr.offset() + o * chunk_bytes;
+                let src_end = src_start + chunk_bytes;
+                let src = &arr.buffer()[src_start..src_end];
+                let dst_end = write_off + chunk_bytes;
+                out_buffer[write_off..dst_end].copy_from_slice(src);
+                write_off = dst_end;
+            }
+        }
+    }
+
+    // Output is always fresh C-contiguous — skip compute_contiguity
+    let strides = NdArray::c_strides(out_shape, itemsize);
+    let out = NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        out_shape.to_vec(),
+        strides,
+        0,
+        out_dtype,
+        ArrayFlags {
+            c_contiguous: true,
+            f_contiguous: out_shape.len() <= 1,
+            writeable: true,
+            owns_data: true,
+        },
+    )?;
+    Ok(Some(out))
 }
 
 /// Stack arrays along a new axis.
@@ -309,6 +572,17 @@ mod tests {
         let result = concatenate(&[&a, &b], 0).unwrap();
         assert_eq!(result.shape(), &[3, 3]);
         assert!((result.item(&[2, 0]).unwrap() - 7.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_concatenate_promoted_contiguous_fast_path() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap();
+        let b = NdArray::from_f64_vec(&[0.5, 1.5], &[2], DType::Float64).unwrap();
+        let result = concatenate(&[&a, &b], 0).unwrap();
+        assert_eq!(result.shape(), &[5]);
+        assert_eq!(result.dtype(), DType::Float64);
+        let vals = result.to_f64_vec().unwrap();
+        assert_eq!(vals, vec![1.0, 2.0, 3.0, 0.5, 1.5]);
     }
 
     #[test]

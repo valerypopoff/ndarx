@@ -2,9 +2,40 @@
 //
 // Implements: sort, argsort, searchsorted
 
+use std::sync::Arc;
+
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
+use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
+
+#[inline]
+fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f64>();
+    let cap = v.capacity() * std::mem::size_of::<f64>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
+    let strides = NdArray::c_strides(shape, 8);
+    let (c_contig, f_contig) = compute_contiguity(shape, &strides, 8);
+    NdArray::from_raw_parts(
+        Arc::new(out_buffer),
+        shape.to_vec(),
+        strides,
+        0,
+        DType::Float64,
+        ArrayFlags {
+            c_contiguous: c_contig,
+            f_contiguous: f_contig,
+            writeable: true,
+            owns_data: true,
+        },
+    )
+}
 
 /// Sort an array along an axis (or flattened).
 /// Returns a new sorted array.
@@ -82,6 +113,18 @@ pub fn searchsorted(a: &NdArray, v: &NdArray, side: &str) -> NdarxResult<NdArray
 
 fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
     let size = a.size();
+
+    // Fast path: contiguous float64 — extract typed slice, sort, rebuild bytes directly
+    if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
+            let mut values: Vec<f64> = src[..size].to_vec();
+            values.sort_unstable_by(|a, b| a.total_cmp(b));
+            let out_bytes = vec_f64_into_bytes(values);
+            return build_c_contiguous_f64_array(&[size], out_bytes);
+        }
+    }
+
+    // Generic path for non-contiguous or non-float64 arrays
     let mut values = Vec::with_capacity(size);
     for i in 0..size {
         let indices = unflatten_index(i, a.shape());
@@ -137,6 +180,18 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
 
 fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
     let size = a.size();
+
+    // Fast path: contiguous float64 — extract typed slice directly
+    if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
+            let mut indexed: Vec<(usize, f64)> = src[..size].iter().copied().enumerate().collect();
+            indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let result: Vec<f64> = indexed.iter().map(|(i, _)| *i as f64).collect();
+            return NdArray::from_f64_vec(&result, &[size], DType::Float64);
+        }
+    }
+
+    // Generic path
     let mut indexed: Vec<(usize, f64)> = Vec::with_capacity(size);
     for i in 0..size {
         let indices = unflatten_index(i, a.shape());

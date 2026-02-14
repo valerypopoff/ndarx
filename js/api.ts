@@ -28,6 +28,7 @@ import {
   empty as nativeEmpty,
   full as nativeFull,
   array as nativeArrayFromFlat,
+  fromFloat64Array as nativeFromFloat64Array,
   eye as nativeEye,
   sort as nativeSort,
   argsort as nativeArgsort,
@@ -210,6 +211,11 @@ export function arrayFromFlat(
   if (!isFlatNumberArray(data)) {
     throw new Error('arrayFromFlat(): data must be a flat number[]');
   }
+  // Hot path: convert number[] → Float64Array on JS side (single V8 optimized call)
+  // then pass the TypedArray across FFI for bulk memcpy instead of per-element extraction
+  if (!dtype || dtype === 'float64') {
+    return nativeFromFloat64Array(new Float64Array(data), shape);
+  }
   return nativeArrayFromFlat(data, shape, dtype);
 }
 
@@ -245,6 +251,10 @@ export function array(
   }
 
   const { flat, shape } = inferShapeAndFlatten(data);
+  // Hot path: use TypedArray bridge for float64 (default dtype)
+  if (!shapeOrDtype || shapeOrDtype === 'float64') {
+    return nativeFromFloat64Array(new Float64Array(flat), shape);
+  }
   return nativeArrayFromFlat(flat, shape, shapeOrDtype);
 }
 

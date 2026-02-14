@@ -18,6 +18,9 @@ import {
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   NdArray,
 } from '../../index.js';
+import { add as addWithOpts } from '../../js/ufunc.js';
+
+const addWithOptsAny = addWithOpts as any;
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
@@ -79,6 +82,26 @@ describe('Binary ufuncs', () => {
       const b = array([0.5, 1.5, 2.5], [3]);
       const c = add(a, b);
       expect(c.dtype).toBe('float64');
+    });
+
+    it('should reuse pooled output buffer when requested', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([4, 5, 6], [3]);
+      const c1 = addWithOptsAny(a, b, { pooled: true });
+      const c2 = addWithOptsAny(a, b, { pooled: true });
+      expect(c1.bufferPtr()).toBe(c2.bufferPtr());
+      expect(items(c2)).toEqual([5, 7, 9]);
+    });
+
+    it('should not alias pooled outputs across different shapes', () => {
+      const a3 = array([1, 2, 3], [3]);
+      const b3 = array([4, 5, 6], [3]);
+      const a4 = array([1, 2, 3, 4], [4]);
+      const b4 = array([5, 6, 7, 8], [4]);
+      const c3 = addWithOptsAny(a3, b3, { pooled: true });
+      const c4 = addWithOptsAny(a4, b4, { pooled: true });
+      expect(c3).not.toBe(c4);
+      expect(items(c4)).toEqual([6, 8, 10, 12]);
     });
   });
 

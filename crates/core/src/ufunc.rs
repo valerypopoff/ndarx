@@ -16,7 +16,70 @@ use crate::dtype::{promote, DType};
 use crate::error::{format_shape, NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
+use std::cell::RefCell;
 use std::sync::Arc;
+
+thread_local! {
+    static ENCODE_SCRATCH_POOL: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+
+#[inline]
+fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f64>();
+    let cap = v.capacity() * std::mem::size_of::<f64>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation and are
+    // converted to the exact byte length/capacity for that same allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f32>();
+    let cap = v.capacity() * std::mem::size_of::<f32>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<f32> allocation and are
+    // converted to the exact byte length/capacity for that same allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn vec_i32_into_bytes(mut v: Vec<i32>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<i32>();
+    let cap = v.capacity() * std::mem::size_of::<i32>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<i32> allocation and are
+    // converted to the exact byte length/capacity for that same allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn take_encode_scratch(min_capacity: usize) -> Vec<u8> {
+    ENCODE_SCRATCH_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if let Some(idx) = pool.iter().position(|b| b.capacity() >= min_capacity) {
+            pool.swap_remove(idx)
+        } else {
+            Vec::with_capacity(min_capacity)
+        }
+    })
+}
+
+#[inline]
+fn return_encode_scratch(mut buf: Vec<u8>) {
+    // Keep a bounded local stash to avoid unbounded growth.
+    const MAX_SCRATCH: usize = 8;
+    buf.clear();
+    ENCODE_SCRATCH_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < MAX_SCRATCH {
+            pool.push(buf);
+        }
+    });
+}
 
 // ---------------------------------------------------------------------------
 // Contiguous fast-path helpers (P0-C: native dtype dispatch)
@@ -166,7 +229,7 @@ fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
             }
         }
     }
-    bytemuck::cast_slice::<f64, u8>(&result).to_vec()
+    vec_f64_into_bytes(result)
 }
 
 /// Apply a binary op to two contiguous f32 slices, producing an f32 result buffer.
@@ -200,7 +263,7 @@ fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
             }
         }
     }
-    bytemuck::cast_slice::<f32, u8>(&result).to_vec()
+    vec_f32_into_bytes(result)
 }
 
 /// Apply a binary op to two contiguous i32 slices, producing an i32 result buffer.
@@ -239,7 +302,7 @@ fn binary_i32_contiguous(op: BinaryOp, a: &[i32], b: &[i32]) -> Vec<u8> {
             }
         }
     }
-    bytemuck::cast_slice::<i32, u8>(&result).to_vec()
+    vec_i32_into_bytes(result)
 }
 
 /// Try the contiguous fast path for binary ufuncs.
@@ -1605,7 +1668,7 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
     };
 
     let itemsize = a_dtype.itemsize();
-    let mut encoded = Vec::with_capacity(itemsize);
+    let mut encoded = take_encode_scratch(itemsize);
 
     if out_shape.is_empty() {
         // 0-d: single element
@@ -1631,6 +1694,7 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &mut NdArray, b: &NdArray) -> Ndarx
         }
     }
 
+    return_encode_scratch(encoded);
     Ok(())
 }
 
@@ -1675,7 +1739,7 @@ pub fn binary_ufunc_scalar_inplace(
     };
 
     let itemsize = a_dtype.itemsize();
-    let mut encoded = Vec::with_capacity(itemsize);
+    let mut encoded = take_encode_scratch(itemsize);
 
     if shape.is_empty() {
         // 0-d
@@ -1698,6 +1762,7 @@ pub fn binary_ufunc_scalar_inplace(
         }
     }
 
+    return_encode_scratch(encoded);
     Ok(())
 }
 
@@ -1801,7 +1866,7 @@ pub fn binary_ufunc_into(
     };
 
     let itemsize = result_dtype.itemsize();
-    let mut encoded = Vec::with_capacity(itemsize);
+    let mut encoded = take_encode_scratch(itemsize);
 
     if out_shape.is_empty() {
         let va = read_element(a_buf, a_offset, a_dtype);
@@ -1827,6 +1892,7 @@ pub fn binary_ufunc_into(
         }
     }
 
+    return_encode_scratch(encoded);
     Ok(())
 }
 

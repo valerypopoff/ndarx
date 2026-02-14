@@ -175,10 +175,16 @@ impl NdArray {
         }
 
         let itemsize = dtype.itemsize();
-        let mut buffer = Vec::with_capacity(expected_size * itemsize);
-        for &val in data {
-            encode_f64_as_dtype(val, dtype, &mut buffer);
-        }
+        let buffer = if dtype == DType::Float64 {
+            // Fast path: f64 bytes ARE the storage format — single memcpy
+            bytemuck::cast_slice::<f64, u8>(data).to_vec()
+        } else {
+            let mut buf = Vec::with_capacity(expected_size * itemsize);
+            for &val in data {
+                encode_f64_as_dtype(val, dtype, &mut buf);
+            }
+            buf
+        };
 
         let strides = Self::c_strides(shape, itemsize);
         let (c_contig, f_contig) = compute_contiguity(shape, &strides, itemsize);
@@ -482,7 +488,7 @@ impl NdArray {
     pub fn touched_byte_bounds(&self) -> Option<(usize, usize)> {
         let itemsize = self.dtype.itemsize();
 
-        if self.shape.iter().any(|&dim| dim == 0) {
+        if self.shape.contains(&0) {
             return None;
         }
 
@@ -1924,9 +1930,15 @@ impl NdArray {
     fn to_c_contiguous_copy(&self) -> Self {
         let itemsize = self.dtype.itemsize();
         let nbytes = self.size() * itemsize;
-        let mut buffer = vec![0u8; nbytes];
 
-        self.copy_strided_to_c_contiguous(&mut buffer);
+        let buffer = if self.is_c_contiguous() {
+            // Fast path: single memcpy for already-contiguous data
+            self.buffer[self.offset..self.offset + nbytes].to_vec()
+        } else {
+            let mut buf = vec![0u8; nbytes];
+            self.copy_strided_to_c_contiguous(&mut buf);
+            buf
+        };
 
         let strides = Self::c_strides(&self.shape, itemsize);
         let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
@@ -1943,6 +1955,19 @@ impl NdArray {
                 writeable: true,
                 owns_data: true,
             },
+        }
+    }
+}
+
+impl Drop for NdArray {
+    fn drop(&mut self) {
+        // Reclaim sole-owner buffers into the thread-local pool for reuse.
+        // This reduces malloc/free churn in repeated operations (benchmarks, streaming).
+        if self.flags.owns_data && Arc::strong_count(&self.buffer) == 1 {
+            let arc = std::mem::replace(&mut self.buffer, Arc::new(Vec::new()));
+            if let Ok(buf) = Arc::try_unwrap(arc) {
+                crate::pool::return_buffer(buf);
+            }
         }
     }
 }

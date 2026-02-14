@@ -22,7 +22,7 @@ const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
 const nj = require('numjs');
 
-import { add, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
+import { add, addInto, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -43,6 +43,7 @@ const addLabels = ['1K', '100K', '1M'] as const;
 // ndarx
 const ndarxA = addSizes.map((n) => arange(n));
 const ndarxB = addSizes.map((n) => arange(n));
+const ndarxAddOut = addSizes.map((n) => zeros([n]));
 
 // ndarray-ops
 const ndA = addSizes.map((n) => ndarray(makeF64(n), [n]));
@@ -62,6 +63,22 @@ describe('add — ndarx (allocates output)', () => {
   for (let i = 0; i < addSizes.length; i++) {
     bench(addLabels[i], () => {
       add(ndarxA[i], ndarxB[i]);
+    });
+  }
+});
+
+describe('add — ndarx (pooled output)', () => {
+  for (let i = 0; i < addSizes.length; i++) {
+    bench(addLabels[i], () => {
+      add(ndarxA[i], ndarxB[i], { pooled: true });
+    });
+  }
+});
+
+describe('add — ndarx (pre-alloc out=)', () => {
+  for (let i = 0; i < addSizes.length; i++) {
+    bench(addLabels[i], () => {
+      addInto(ndarxA[i], ndarxB[i], ndarxAddOut[i]);
     });
   }
 });

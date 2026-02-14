@@ -895,11 +895,8 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray
         )));
     }
 
-    // Copy f64 values into byte buffer
-    let mut buffer = Vec::with_capacity(expected_size * 8);
-    for &val in data.as_ref() {
-        buffer.extend_from_slice(&val.to_ne_bytes());
-    }
+    // Bulk memcpy: f64 bytes ARE the storage format
+    let buffer = bytemuck::cast_slice::<f64, u8>(data.as_ref()).to_vec();
 
     let strides = CoreNdArray::c_strides(&shape_usize, 8);
     let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 8);
@@ -940,10 +937,8 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
         )));
     }
 
-    let mut buffer = Vec::with_capacity(expected_size * 4);
-    for &val in data.as_ref() {
-        buffer.extend_from_slice(&val.to_ne_bytes());
-    }
+    // Bulk memcpy: i32 bytes ARE the storage format
+    let buffer = bytemuck::cast_slice::<i32, u8>(data.as_ref()).to_vec();
 
     let strides = CoreNdArray::c_strides(&shape_usize, 4);
     let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 4);
@@ -1865,7 +1860,7 @@ fn collect_strided_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> 
             DType::Int32 => decode_i32_at(buf, a.offset()).map(|v| vec![v]),
             _ => unreachable!(),
         };
-        return out.ok().map(|v| Ok(v));
+        return out.ok().map(Ok);
     }
 
     let mut out = Vec::with_capacity(size);
@@ -1983,6 +1978,7 @@ fn quantile_axis_core(
         for k in 0..axis_len {
             let mut full = vec![0usize; ndim];
             let mut oi = 0usize;
+            #[allow(clippy::needless_range_loop)]
             for d in 0..ndim {
                 if d == axis {
                     full[d] = k;
@@ -2237,6 +2233,7 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
     let sa = c_strides(shape_a);
     let sb = c_strides(shape_b);
     let mut out = vec![0.0; outer];
+    #[allow(clippy::needless_range_loop)]
     for o in 0..outer {
         let ridx = unflatten_index(o, &rem_a);
         let mut acc = 0.0;
@@ -2374,7 +2371,7 @@ pub fn kernel_random_exponential(
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
-    if !(scale > 0.0) {
+    if scale.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!(
             "scale must be positive, got {scale}"
         )));
@@ -2397,7 +2394,7 @@ pub fn kernel_random_standard_t(
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
-    if !(df > 0.0) {
+    if df.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!("df must be positive, got {df}")));
     }
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
