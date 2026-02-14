@@ -372,9 +372,9 @@ fn reduce_typed_slice_f64_via<T>(
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 1_000_000;
+const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 100_000;
 #[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 262_144;
+const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 65_536;
 
 #[cfg(feature = "parallel")]
 #[inline]

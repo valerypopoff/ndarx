@@ -8,6 +8,7 @@ use napi_derive::napi;
 use ndarx_core::blas;
 use ndarx_core::concat;
 use ndarx_core::creation;
+use ndarx_core::fft as core_fft;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::linalg;
@@ -1197,6 +1198,286 @@ pub fn exp(a: &NdArray) -> Result<NdArray> {
 #[napi]
 pub fn log(a: &NdArray) -> Result<NdArray> {
     unary_ufunc(UnaryOp::Log, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- FFT kernels (P0: native rustfft path) --
+
+#[napi(js_name = "kernelFft")]
+pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
+    let real_vec = real
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let imag_vec = imag
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let (out_real, out_imag) =
+        core_fft::fft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let n = out_real.len();
+    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    Ok(vec![
+        NdArray { inner: out_real_arr },
+        NdArray { inner: out_imag_arr },
+    ])
+}
+
+#[napi(js_name = "kernelIfft")]
+pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
+    let real_vec = real
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let imag_vec = imag
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let (out_real, out_imag) =
+        core_fft::ifft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let n = out_real.len();
+    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    Ok(vec![
+        NdArray { inner: out_real_arr },
+        NdArray { inner: out_imag_arr },
+    ])
+}
+
+#[napi(js_name = "kernelRfft")]
+pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
+    let real_vec = real
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let (out_real, out_imag) =
+        core_fft::rfft_1d(&real_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let n = out_real.len();
+    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    Ok(vec![
+        NdArray { inner: out_real_arr },
+        NdArray { inner: out_imag_arr },
+    ])
+}
+
+#[napi(js_name = "kernelIrfft")]
+pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: u32) -> Result<NdArray> {
+    let real_vec = real
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let imag_vec = imag
+        .inner
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+
+    let out_real = core_fft::irfft_1d(&real_vec, &imag_vec, n as usize)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let out_len = out_real.len();
+    let out_arr = CoreNdArray::from_f64_vec(&out_real, &[out_len], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(NdArray { inner: out_arr })
+}
+
+// -- Trig ufuncs --
+
+#[napi(js_name = "kernelSin")]
+pub fn sin_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Sin, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelCos")]
+pub fn cos_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Cos, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelTan")]
+pub fn tan_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Tan, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAsin")]
+pub fn asin_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Asin, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAcos")]
+pub fn acos_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Acos, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAtan")]
+pub fn atan_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Atan, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Hyperbolic ufuncs --
+
+#[napi(js_name = "kernelSinh")]
+pub fn sinh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Sinh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelCosh")]
+pub fn cosh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Cosh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelTanh")]
+pub fn tanh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Tanh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAsinh")]
+pub fn asinh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Asinh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAcosh")]
+pub fn acosh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Acosh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelAtanh")]
+pub fn atanh_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Atanh, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Transcendental ufuncs --
+
+#[napi(js_name = "kernelExp2")]
+pub fn exp2_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Exp2, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelLog2")]
+pub fn log2_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Log2, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelLog10")]
+pub fn log10_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Log10, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelLog1p")]
+pub fn log1p_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Log1p, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelExpm1")]
+pub fn expm1_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Expm1, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Rounding ufuncs --
+
+#[napi(js_name = "kernelFloor")]
+pub fn floor_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Floor, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelCeil")]
+pub fn ceil_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Ceil, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelRound")]
+pub fn round_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Round, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelTrunc")]
+pub fn trunc_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Trunc, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+// -- Other unary ufuncs --
+
+#[napi(js_name = "kernelSign")]
+pub fn sign_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Sign, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelSquare")]
+pub fn square_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Square, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelReciprocal")]
+pub fn reciprocal_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Reciprocal, &a.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "kernelCbrt")]
+pub fn cbrt_array(a: &NdArray) -> Result<NdArray> {
+    unary_ufunc(UnaryOp::Cbrt, &a.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

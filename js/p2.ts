@@ -33,6 +33,17 @@ import {
   kernelRandomExponential as nativeKernelRandomExponential,
   kernelRandomStandardT as nativeKernelRandomStandardT,
   kernelRandomMultivariateNormal as nativeKernelRandomMultivariateNormal,
+  kernelFft,
+  kernelIfft,
+  kernelRfft,
+  kernelIrfft,
+  kernelSin, kernelCos, kernelTan,
+  kernelAsin, kernelAcos, kernelAtan,
+  kernelSinh, kernelCosh, kernelTanh,
+  kernelAsinh, kernelAcosh, kernelAtanh,
+  kernelExp2, kernelLog2, kernelLog10, kernelLog1p, kernelExpm1,
+  kernelFloor, kernelCeil, kernelRound, kernelTrunc,
+  kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
 } from './loader.js';
 
 type NdArrayLike = INdArray & {
@@ -2760,6 +2771,19 @@ export function triu_indices_from(arr: NdArrayLike, k = 0): NdArrayLike[] {
   return triu_indices(arr.shape[0], k, arr.shape[1]);
 }
 
+/** Try a native unary kernel; fall back to JS-side unaryMap if kernel is unavailable (wasm tier). */
+function nativeUnary(
+  kernel: ((a: NdArrayLike) => NdArrayLike) | undefined,
+  a: NdArrayLike,
+  jsFallback: (x: number) => number,
+  dtype: DTypeLike | string = 'float64',
+): NdArrayLike {
+  if (kernel) {
+    try { return kernel(a) as NdArrayLike; } catch { /* fall through to JS */ }
+  }
+  return unaryMap(a, jsFallback, dtype);
+}
+
 function unaryMap(a: NdArrayLike, fn: (x: number) => number, dtype: DTypeLike | string = a.dtype): NdArrayLike {
   const src = flatData(a);
   const out = src.map(fn);
@@ -2845,21 +2869,21 @@ function isComplexArrayLike(value: unknown): value is ComplexArray {
   return isNdArrayLike(candidate.real) && isNdArrayLike(candidate.imag);
 }
 
-export function square(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => x * x, a.dtype); }
-export function log2(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log2(x), 'float64'); }
-export function log10(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log10(x), 'float64'); }
-export function log1p(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.log1p(x), 'float64'); }
-export function expm1(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.expm1(x), 'float64'); }
+export function square(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelSquare, a, (x) => x * x, a.dtype); }
+export function log2(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelLog2, a, (x) => Math.log2(x)); }
+export function log10(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelLog10, a, (x) => Math.log10(x)); }
+export function log1p(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelLog1p, a, (x) => Math.log1p(x)); }
+export function expm1(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelExpm1, a, (x) => Math.expm1(x)); }
 export function positive(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => x, a.dtype); }
-export function reciprocal(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => 1 / x, 'float64'); }
-export function exp2(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.pow(2, x), 'float64'); }
-export function arcsinh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.asinh(x), 'float64'); }
-export function arccosh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.acosh(x), 'float64'); }
-export function arctanh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.atanh(x), 'float64'); }
+export function reciprocal(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelReciprocal, a, (x) => 1 / x); }
+export function exp2(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelExp2, a, (x) => Math.pow(2, x)); }
+export function arcsinh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAsinh, a, (x) => Math.asinh(x)); }
+export function arccosh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAcosh, a, (x) => Math.acosh(x)); }
+export function arctanh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAtanh, a, (x) => Math.atanh(x)); }
 export function asinh(a: NdArrayLike): NdArrayLike { return arcsinh(a); }
 export function acosh(a: NdArrayLike): NdArrayLike { return arccosh(a); }
 export function atanh(a: NdArrayLike): NdArrayLike { return arctanh(a); }
-export function trunc(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.trunc(x), 'float64'); }
+export function trunc(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelTrunc, a, (x) => Math.trunc(x)); }
 export function fix(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (x < 0 ? Math.ceil(x) : Math.floor(x)), 'float64'); }
 export function rint(a: NdArrayLike): NdArrayLike { return unaryMap(a, rintScalar, 'float64'); }
 export function sinc(a: NdArrayLike): NdArrayLike {
@@ -2956,21 +2980,21 @@ export function divmod(a: NdArrayLike, b: NdArrayLike): [NdArrayLike, NdArrayLik
   return [q, r];
 }
 
-export function sin(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.sin(x), 'float64'); }
-export function cos(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.cos(x), 'float64'); }
-export function tan(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.tan(x), 'float64'); }
-export function arcsin(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.asin(x), 'float64'); }
-export function arccos(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.acos(x), 'float64'); }
-export function arctan(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.atan(x), 'float64'); }
+export function sin(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelSin, a, (x) => Math.sin(x)); }
+export function cos(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelCos, a, (x) => Math.cos(x)); }
+export function tan(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelTan, a, (x) => Math.tan(x)); }
+export function arcsin(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAsin, a, (x) => Math.asin(x)); }
+export function arccos(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAcos, a, (x) => Math.acos(x)); }
+export function arctan(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAtan, a, (x) => Math.atan(x)); }
 export function arctan2(y: NdArrayLike, x: NdArrayLike): NdArrayLike { return binaryMap(y, x, (a0, b0) => Math.atan2(a0, b0), 'float64'); }
-export function sinh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.sinh(x), 'float64'); }
-export function cosh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.cosh(x), 'float64'); }
-export function tanh(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.tanh(x), 'float64'); }
+export function sinh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelSinh, a, (x) => Math.sinh(x)); }
+export function cosh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelCosh, a, (x) => Math.cosh(x)); }
+export function tanh(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelTanh, a, (x) => Math.tanh(x)); }
 
 export function isfinite(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (Number.isFinite(x) ? 1 : 0), 'bool'); }
 export function isnan(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (Number.isNaN(x) ? 1 : 0), 'bool'); }
 export function isinf(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (!Number.isFinite(x) && !Number.isNaN(x) ? 1 : 0), 'bool'); }
-export function sign(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.sign(x), 'float64'); }
+export function sign(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelSign, a, (x) => Math.sign(x)); }
 export function signbit(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (Object.is(x, -0) || x < 0 ? 1 : 0), 'bool'); }
 
 export function mod(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
@@ -2986,9 +3010,9 @@ export function fmod(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
   return binaryMap(a, b, (x, y) => (y === 0 ? Number.NaN : x % y), 'float64');
 }
 
-export function floor(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.floor(x), 'float64'); }
-export function ceil(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.ceil(x), 'float64'); }
-export function round(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => Math.round(x), 'float64'); }
+export function floor(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelFloor, a, (x) => Math.floor(x)); }
+export function ceil(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelCeil, a, (x) => Math.ceil(x)); }
+export function round(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelRound, a, (x) => Math.round(x)); }
 
 export function maximum(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
   return binaryMap(a, b, (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? Number.NaN : (x >= y ? x : y)), 'float64');
@@ -4901,12 +4925,33 @@ function fftLastAxis(
   const outShape = shape.slice(0, -1).concat([outAxis]);
   const outR = new Array<number>(outer * outAxis);
   const outI = new Array<number>(outer * outAxis);
+  const fftKernel = inverse ? kernelIfft : kernelFft;
+  const canUseNativeKernel = typeof fftKernel === 'function';
 
   for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
     const offset = outerIdx * n;
     const rowR = real.slice(offset, offset + n);
     const rowI = imag.slice(offset, offset + n);
-    const transformed = dft1d(rowR, rowI, inverse);
+    let transformed: { real: number[]; imag: number[] } | null = null;
+
+    if (canUseNativeKernel) {
+      try {
+        const realArr = makeArray(rowR, [n], 'float64');
+        const imagArr = makeArray(rowI, [n], 'float64');
+        const [outRealArr, outImagArr] = fftKernel(realArr, imagArr) as [NdArrayLike, NdArrayLike];
+        transformed = {
+          real: flatData(outRealArr),
+          imag: flatData(outImagArr),
+        };
+      } catch {
+        transformed = null;
+      }
+    }
+
+    if (!transformed) {
+      transformed = dft1d(rowR, rowI, inverse);
+    }
+
     for (let k = 0; k < outAxis; k++) {
       outR[outerIdx * outAxis + k] = transformed.real[k];
       outI[outerIdx * outAxis + k] = transformed.imag[k];
@@ -4931,6 +4976,35 @@ export function rfft(a: NdArrayLike): ComplexArray {
   const shape = Array.from(a.shape);
   const n = shape.length === 0 ? 1 : shape[shape.length - 1];
   if (n <= 0) throw new Error('rfft length along the last axis must be > 0');
+  if (typeof kernelRfft === 'function') {
+    const src = flatData(a);
+    const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
+    const outAxis = Math.floor(n / 2) + 1;
+    const outShape = shape.length <= 1 ? [outAxis] : [...shape.slice(0, -1), outAxis];
+    const outR = new Array<number>(outer * outAxis);
+    const outI = new Array<number>(outer * outAxis);
+
+    try {
+      for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
+        const offset = outerIdx * n;
+        const row = src.slice(offset, offset + n);
+        const rowArr = makeArray(row, [n], 'float64');
+        const [outRealArr, outImagArr] = kernelRfft(rowArr) as [NdArrayLike, NdArrayLike];
+        const rr = flatData(outRealArr);
+        const ri = flatData(outImagArr);
+        for (let k = 0; k < outAxis; k++) {
+          outR[outerIdx * outAxis + k] = rr[k];
+          outI[outerIdx * outAxis + k] = ri[k];
+        }
+      }
+      return {
+        real: makeArray(outR, outShape, 'float64'),
+        imag: makeArray(outI, outShape, 'float64'),
+      };
+    } catch {
+      // Fall through to generic path.
+    }
+  }
   return fftLastAxis(a, false, Math.floor(n / 2) + 1);
 }
 
@@ -4996,6 +5070,26 @@ export function irfft(a: NdArrayLike | ComplexArray, n?: number): NdArrayLike {
   const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
   const outShape = shape.length <= 1 ? [outLen] : [...shape.slice(0, -1), outLen];
   const outR = new Array<number>(outer * outLen);
+
+  if (typeof kernelIrfft === 'function') {
+    try {
+      for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
+        const offset = outerIdx * inputLen;
+        const rowR = real.slice(offset, offset + inputLen);
+        const rowI = imag.slice(offset, offset + inputLen);
+        const rowRealArr = makeArray(rowR, [inputLen], 'float64');
+        const rowImagArr = makeArray(rowI, [inputLen], 'float64');
+        const out = kernelIrfft(rowRealArr, rowImagArr, outLen) as NdArrayLike;
+        const vals = flatData(out);
+        for (let k = 0; k < outLen; k++) {
+          outR[outerIdx * outLen + k] = vals[k];
+        }
+      }
+      return makeArray(outR, outShape, 'float64');
+    } catch {
+      // Fall through to JS fallback.
+    }
+  }
 
   for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
     const offset = outerIdx * inputLen;

@@ -8,6 +8,7 @@ pub mod concat;
 pub mod creation;
 pub mod dtype;
 pub mod error;
+pub mod fft;
 pub mod flags;
 pub mod indexing;
 pub mod linalg;

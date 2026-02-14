@@ -29,11 +29,20 @@ const require = createRequire(import.meta.url);
 const CLI_ARGS = process.argv.slice(2);
 const samplesIdx = CLI_ARGS.indexOf('--samples');
 const benchIdx = CLI_ARGS.indexOf('--bench');
+const sectionIdx = CLI_ARGS.indexOf('--section');
 const BENCH_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 5;
 const PROGRESS_ENABLED = !CLI_ARGS.includes('--quiet');
 const REQUESTED_BENCHES = benchIdx >= 0
   ? new Set(
     String(CLI_ARGS[benchIdx + 1] || '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean),
+  )
+  : null;
+const REQUESTED_SECTIONS = sectionIdx >= 0
+  ? new Set(
+    String(CLI_ARGS[sectionIdx + 1] || '')
       .split(',')
       .map((part) => part.trim())
       .filter(Boolean),
@@ -106,6 +115,11 @@ if (!Number.isInteger(BENCH_SAMPLES) || BENCH_SAMPLES <= 0) {
 
 if (REQUESTED_BENCHES && REQUESTED_BENCHES.size === 0) {
   console.error('Invalid --bench: provide a comma-separated list like --bench ndarx,tfjs');
+  process.exit(2);
+}
+
+if (REQUESTED_SECTIONS && REQUESTED_SECTIONS.size === 0) {
+  console.error('Invalid --section: provide a comma-separated list like --section Ufuncs,FFT');
   process.exit(2);
 }
 
@@ -2497,6 +2511,19 @@ const BENCH_DATA = {
   },
 };
 
+const ALL_BENCH_SECTIONS = Object.keys(BENCH_DATA);
+if (REQUESTED_SECTIONS) {
+  const invalid = Array.from(REQUESTED_SECTIONS).filter((name) => !ALL_BENCH_SECTIONS.includes(name));
+  if (invalid.length > 0) {
+    console.error(`Invalid --section value(s): ${invalid.join(', ')}. Allowed: ${ALL_BENCH_SECTIONS.join(', ')}`);
+    process.exit(2);
+  }
+}
+
+function includeBenchSection(cat) {
+  return !REQUESTED_SECTIONS || REQUESTED_SECTIONS.has(cat);
+}
+
 // ---------------------------------------------------------------------------
 // 2. Scan test files for coverage signals
 // ---------------------------------------------------------------------------
@@ -2708,7 +2735,7 @@ ${BENCH_NA_POLICY}
     md += '\n';
 
     // Inject benchmark tables for categories that have perf data
-    if (BENCH_DATA[cat]) {
+    if (BENCH_DATA[cat] && includeBenchSection(cat)) {
       const bench = BENCH_DATA[cat];
       md += `### ${cat} — Performance\n\n`;
       md += `*${bench.description}*\n\n`;
@@ -2776,7 +2803,9 @@ function generateJSON(entries, testInfo) {
     totalTests: testInfo.totalTests,
     benchmarkEnv: BENCH_ENV,
     benchmarks: Object.fromEntries(
-      Object.entries(BENCH_DATA).map(([cat, data]) => [cat, {
+      Object.entries(BENCH_DATA)
+        .filter(([cat]) => includeBenchSection(cat))
+        .map(([cat, data]) => [cat, {
         description: data.description,
         tables: data.tables.map(t => ({
           title: t.title,

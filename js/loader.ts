@@ -240,6 +240,16 @@ const ARENA_RESULT_FUNCTIONS = [
   'kernelQuantileAll', 'kernelQuantileAxis', 'kernelHistogramFromEdges',
   'kernelRavelMultiIndex', 'kernelUnravelIndex', 'kernelVecdot',
   'kernelRandomExponential', 'kernelRandomStandardT', 'kernelRandomMultivariateNormal',
+  // FFT kernels
+  'kernelFft', 'kernelIfft', 'kernelRfft', 'kernelIrfft',
+  // Trig / transcendental / rounding kernels
+  'kernelSin', 'kernelCos', 'kernelTan',
+  'kernelAsin', 'kernelAcos', 'kernelAtan',
+  'kernelSinh', 'kernelCosh', 'kernelTanh',
+  'kernelAsinh', 'kernelAcosh', 'kernelAtanh',
+  'kernelExp2', 'kernelLog2', 'kernelLog10', 'kernelLog1p', 'kernelExpm1',
+  'kernelFloor', 'kernelCeil', 'kernelRound', 'kernelTrunc',
+  'kernelSign', 'kernelSquare', 'kernelReciprocal', 'kernelCbrt',
 ];
 
 for (const name of ARENA_RESULT_FUNCTIONS) {
@@ -629,6 +639,19 @@ export const {
   kernelRandomExponential,
   kernelRandomStandardT,
   kernelRandomMultivariateNormal,
+  // FFT kernels
+  kernelFft,
+  kernelIfft,
+  kernelRfft,
+  kernelIrfft,
+  // Trig / transcendental / rounding kernels
+  kernelSin, kernelCos, kernelTan,
+  kernelAsin, kernelAcos, kernelAtan,
+  kernelSinh, kernelCosh, kernelTanh,
+  kernelAsinh, kernelAcosh, kernelAtanh,
+  kernelExp2, kernelLog2, kernelLog10, kernelLog1p, kernelExpm1,
+  kernelFloor, kernelCeil, kernelRound, kernelTrunc,
+  kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
   // Conditional & clipping
   where: whereBinding,
   clipArray,

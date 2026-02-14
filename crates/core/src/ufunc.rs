@@ -763,6 +763,36 @@ pub enum UnaryOp {
     Sqrt,
     Exp,
     Log,
+    // Trig
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    // Hyperbolic
+    Sinh,
+    Cosh,
+    Tanh,
+    Asinh,
+    Acosh,
+    Atanh,
+    // Transcendental
+    Exp2,
+    Log2,
+    Log10,
+    Log1p,
+    Expm1,
+    // Rounding
+    Floor,
+    Ceil,
+    Round,
+    Trunc,
+    // Other
+    Sign,
+    Square,
+    Reciprocal,
+    Cbrt,
 }
 
 /// Supported binary ufunc operations.
@@ -1360,6 +1390,40 @@ fn apply_unary_op(op: UnaryOp, val: f64) -> f64 {
         UnaryOp::Sqrt => val.sqrt(),
         UnaryOp::Exp => val.exp(),
         UnaryOp::Log => val.ln(),
+        UnaryOp::Sin => val.sin(),
+        UnaryOp::Cos => val.cos(),
+        UnaryOp::Tan => val.tan(),
+        UnaryOp::Asin => val.asin(),
+        UnaryOp::Acos => val.acos(),
+        UnaryOp::Atan => val.atan(),
+        UnaryOp::Sinh => val.sinh(),
+        UnaryOp::Cosh => val.cosh(),
+        UnaryOp::Tanh => val.tanh(),
+        UnaryOp::Asinh => val.asinh(),
+        UnaryOp::Acosh => val.acosh(),
+        UnaryOp::Atanh => val.atanh(),
+        UnaryOp::Exp2 => val.exp2(),
+        UnaryOp::Log2 => val.log2(),
+        UnaryOp::Log10 => val.log10(),
+        UnaryOp::Log1p => val.ln_1p(),
+        UnaryOp::Expm1 => val.exp_m1(),
+        UnaryOp::Floor => val.floor(),
+        UnaryOp::Ceil => val.ceil(),
+        UnaryOp::Round => {
+            // Match JS Math.round: round half toward +Infinity
+            let f = val.floor();
+            if val - f >= 0.5 { f + 1.0 } else { f }
+        }
+        UnaryOp::Trunc => val.trunc(),
+        UnaryOp::Sign => {
+            if val.is_nan() { f64::NAN }
+            else if val > 0.0 { 1.0 }
+            else if val < 0.0 { -1.0 }
+            else { val } // preserves +0.0/-0.0
+        }
+        UnaryOp::Square => val * val,
+        UnaryOp::Reciprocal => 1.0 / val,
+        UnaryOp::Cbrt => val.cbrt(),
     }
 }
 
@@ -1446,35 +1510,22 @@ fn try_unary_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let src = try_as_f64(a_buf, a_off, size)?;
-            let mut result = vec![0.0f64; size];
-            match op {
-                UnaryOp::Negative => for i in 0..size { result[i] = -src[i]; },
-                UnaryOp::Abs      => for i in 0..size { result[i] = src[i].abs(); },
-                UnaryOp::Sqrt     => for i in 0..size { result[i] = src[i].sqrt(); },
-                UnaryOp::Exp      => for i in 0..size { result[i] = src[i].exp(); },
-                UnaryOp::Log      => for i in 0..size { result[i] = src[i].ln(); },
-            }
+            let result: Vec<f64> = src.iter().map(|&v| apply_unary_op(op, v)).collect();
             vec_f64_into_bytes(result)
         }
         DType::Float32 => {
             let src = try_as_f32(a_buf, a_off, size)?;
-            let mut result = vec![0.0f32; size];
-            match op {
-                UnaryOp::Negative => for i in 0..size { result[i] = -src[i]; },
-                UnaryOp::Abs      => for i in 0..size { result[i] = src[i].abs(); },
-                UnaryOp::Sqrt     => for i in 0..size { result[i] = src[i].sqrt(); },
-                UnaryOp::Exp      => for i in 0..size { result[i] = src[i].exp(); },
-                UnaryOp::Log      => for i in 0..size { result[i] = src[i].ln(); },
-            }
+            let result: Vec<f32> = src.iter().map(|&v| apply_unary_op(op, v as f64) as f32).collect();
             vec_f32_into_bytes(result)
         }
         DType::Int32 => {
-            // Only negative and abs make sense for int32 (sqrt/exp/log promote to float)
+            // Only negative, abs, and square make sense for int32 (others promote to float)
             let src = try_as_i32(a_buf, a_off, size)?;
             let mut result = vec![0i32; size];
             match op {
                 UnaryOp::Negative => for i in 0..size { result[i] = src[i].wrapping_neg(); },
                 UnaryOp::Abs      => for i in 0..size { result[i] = src[i].wrapping_abs(); },
+                UnaryOp::Square   => for i in 0..size { result[i] = src[i].wrapping_mul(src[i]); },
                 _ => return None,
             }
             vec_i32_into_bytes(result)
@@ -1573,7 +1624,16 @@ fn unary_result_dtype(op: UnaryOp, input: DType) -> DType {
             }
         }
         UnaryOp::Abs => input,
-        UnaryOp::Sqrt | UnaryOp::Exp | UnaryOp::Log => {
+        UnaryOp::Square => input,
+        UnaryOp::Sqrt | UnaryOp::Exp | UnaryOp::Log
+        | UnaryOp::Sin | UnaryOp::Cos | UnaryOp::Tan
+        | UnaryOp::Asin | UnaryOp::Acos | UnaryOp::Atan
+        | UnaryOp::Sinh | UnaryOp::Cosh | UnaryOp::Tanh
+        | UnaryOp::Asinh | UnaryOp::Acosh | UnaryOp::Atanh
+        | UnaryOp::Exp2 | UnaryOp::Log2 | UnaryOp::Log10
+        | UnaryOp::Log1p | UnaryOp::Expm1
+        | UnaryOp::Floor | UnaryOp::Ceil | UnaryOp::Round | UnaryOp::Trunc
+        | UnaryOp::Sign | UnaryOp::Reciprocal | UnaryOp::Cbrt => {
             if input.is_float() || input.is_complex() {
                 input
             } else {

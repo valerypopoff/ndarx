@@ -23,6 +23,12 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     if ddof >= size {
         return Ok(f64::NAN);
     }
+
+    // Contiguous fast path: avoid per-element unflatten_index allocation
+    if let Some(result) = var_all_contiguous(a, ddof) {
+        return Ok(result);
+    }
+
     let mean = reduce_to_scalar(ReduceOp::Mean, a)?;
     let mut sum_sq = 0.0;
     for i in 0..size {
@@ -31,6 +37,41 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
         sum_sq += diff * diff;
     }
     Ok(sum_sq / (size - ddof) as f64)
+}
+
+/// Fast contiguous variance: two-pass (mean then sum-of-squares) on typed slices.
+fn var_all_contiguous(a: &NdArray, ddof: usize) -> Option<f64> {
+    let size = a.size();
+    match a.dtype() {
+        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|slice| {
+            let mean = slice.iter().sum::<f64>() / size as f64;
+            let mut sum_sq = 0.0;
+            for &v in slice {
+                let d = v - mean;
+                sum_sq += d * d;
+            }
+            sum_sq / (size - ddof) as f64
+        }),
+        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|slice| {
+            let mean = slice.iter().map(|&v| v as f64).sum::<f64>() / size as f64;
+            let mut sum_sq = 0.0;
+            for &v in slice {
+                let d = v as f64 - mean;
+                sum_sq += d * d;
+            }
+            sum_sq / (size - ddof) as f64
+        }),
+        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|slice| {
+            let mean = slice.iter().map(|&v| v as f64).sum::<f64>() / size as f64;
+            let mut sum_sq = 0.0;
+            for &v in slice {
+                let d = v as f64 - mean;
+                sum_sq += d * d;
+            }
+            sum_sq / (size - ddof) as f64
+        }),
+        _ => None,
+    }
 }
 
 /// Reinterpret a `Vec<T>` as `Vec<u8>` in-place — no copy, no allocation.
@@ -373,6 +414,11 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
         ));
     }
 
+    // Try contiguous fast path
+    if let Some(result) = var_axis_contiguous(a, axis, ddof, keepdims)? {
+        return Ok(result);
+    }
+
     // Build output shape
     let mut out_shape: Vec<usize> = Vec::with_capacity(ndim);
     for (i, &dim) in a.shape().iter().enumerate() {
@@ -440,10 +486,84 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
     NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
 }
 
+/// Contiguous fast path for axis variance on C-contiguous f64 arrays.
+fn var_axis_contiguous(
+    a: &NdArray,
+    axis: usize,
+    ddof: usize,
+    keepdims: bool,
+) -> NdarxResult<Option<NdArray>> {
+    let slice: &[f64] = match contiguous_typed_slice::<f64>(a) {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+
+    let shape = a.shape();
+    let ndim = shape.len();
+    let axis_len = shape[axis];
+
+    // Build output shape
+    let mut out_shape: Vec<usize> = Vec::with_capacity(ndim);
+    for (i, &dim) in shape.iter().enumerate() {
+        if i == axis {
+            if keepdims {
+                out_shape.push(1);
+            }
+        } else {
+            out_shape.push(dim);
+        }
+    }
+
+    // Compute stride along axis and inner/outer sizes
+    let inner: usize = shape[axis + 1..].iter().product();
+    let outer: usize = shape[..axis].iter().product();
+    let denom = if ddof >= axis_len {
+        0.0
+    } else {
+        (axis_len - ddof) as f64
+    };
+
+    let out_size = outer * inner;
+    let mut out_data = vec![0.0f64; out_size];
+
+    for o in 0..outer {
+        for i in 0..inner {
+            let base = o * axis_len * inner + i;
+            // Two-pass: mean then sum-of-squares
+            let mut sum = 0.0;
+            for k in 0..axis_len {
+                sum += slice[base + k * inner];
+            }
+            let mean = sum / axis_len as f64;
+            let mut sum_sq = 0.0;
+            for k in 0..axis_len {
+                let d = slice[base + k * inner] - mean;
+                sum_sq += d * d;
+            }
+            out_data[o * inner + i] = if denom == 0.0 {
+                f64::NAN
+            } else {
+                sum_sq / denom
+            };
+        }
+    }
+
+    Ok(Some(NdArray::from_f64_vec(
+        &out_data,
+        &out_shape,
+        DType::Float64,
+    )?))
+}
+
 /// Compute standard deviation along an axis.
 pub fn std_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxResult<NdArray> {
     let var = var_axis(a, axis, ddof, keepdims)?;
-    // Apply sqrt elementwise
+    // Apply sqrt elementwise — var result is always contiguous f64
+    if let Some(var_slice) = contiguous_typed_slice::<f64>(&var) {
+        let result: Vec<f64> = var_slice.iter().map(|&v| v.sqrt()).collect();
+        return NdArray::from_f64_vec(&result, var.shape(), DType::Float64);
+    }
+    // Fallback
     let size = var.size();
     let mut result = Vec::with_capacity(size);
     for i in 0..size {
@@ -591,10 +711,21 @@ pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
         ));
     }
 
-    let mut values = Vec::with_capacity(size);
-    for i in 0..size {
-        values.push(read_element_f64(a, i)?);
-    }
+    // Contiguous fast path: copy typed slice directly
+    let mut values: Vec<f64> = if let Some(slice) = contiguous_typed_slice::<f64>(a) {
+        slice.to_vec()
+    } else if let Some(slice) = contiguous_typed_slice::<f32>(a) {
+        slice.iter().map(|&v| v as f64).collect()
+    } else if let Some(slice) = contiguous_typed_slice::<i32>(a) {
+        slice.iter().map(|&v| v as f64).collect()
+    } else {
+        let mut v = Vec::with_capacity(size);
+        for i in 0..size {
+            v.push(read_element_f64(a, i)?);
+        }
+        v
+    };
+
     values.sort_unstable_by(|a, b| a.total_cmp(b));
 
     if size % 2 == 1 {

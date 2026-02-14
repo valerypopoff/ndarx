@@ -29,6 +29,23 @@ ndarx has strong architectural foundations: a Rust core, zero-copy views, contig
 
 ### 0.1 Move Trig/Transcendental Functions to Rust Ufunc Engine
 
+**Status: DONE ✅**
+
+**Validation run (scoped section only):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --section Ufuncs --bench ndarx,numpy
+```
+
+**Measured win (from generated `Ufuncs` performance section):**
+
+- `sin` 1K: **2,287 → 35,053 ops/s** (**15.3x** improvement)
+- `sin` 100K: **102 ops/s** (current measured)
+- `sin` 1M: **62 ops/s** (current measured)
+- Current parity vs NumPy (`sin` 1K): **35,053 / 108,991 = 0.32x**
+
+This confirms the core bottleneck described here (JS fallback path) is removed for `sin` and related transcendentals wired through `kernel*` → Rust `unary_ufunc`.
+
 **Impact: 10-40x improvement for sin, cos, tan, arcsin, arccos, arctan, sinh, cosh, tanh, exp2, log2, log10, log1p, expm1, and 30+ more functions**
 
 **Current state:** All trig/transcendental functions (except `exp`, `log`, `sqrt`, `abs`, `negative`) are implemented as JS-side fallbacks via `unaryMap()` in [p2.ts:2763-2767](js/p2.ts#L2763-L2767):
@@ -62,6 +79,24 @@ Add corresponding `#[napi]` exports in [lib.rs](src/lib.rs) and wire them throug
 **Expected result:** ~30-40x for sin/cos/tan (matching or exceeding NumPy for compute-bound transcendentals).
 
 ### 0.2 Replace O(n^2) JS DFT with Rust-Side FFT (Cooley-Tukey or RustFFT)
+
+**Status: DONE ✅**
+
+**Validation run (scoped section only):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --section FFT --bench ndarx,numpy,fftjs
+```
+
+**Measured win (from generated `FFT` performance section):**
+
+- `fft` 1024-pt: **14 → 994 ops/s** (**71x** improvement)
+- `fft` 4096-pt: **1 → 249 ops/s** (**249x** improvement)
+- `rfft` 1024-pt: **16 → 1,905 ops/s** (**119x** improvement)
+- `rfft` 4096-pt: **1 → 471 ops/s** (**471x** improvement)
+- Current parity vs NumPy (`fft` 1024-pt): **994 / 44,896 = 0.022x**
+
+This confirms the JS O(n^2) DFT bottleneck has been replaced on the native path by Rust-side FFT kernels (`kernelFft`/`kernelIfft`/`kernelRfft`/`kernelIrfft`) wired into `fft`/`ifft`/`rfft`/`irfft`.
 
 **Impact: 1000-3000x improvement for FFT**
 
