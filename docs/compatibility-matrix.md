@@ -90,10 +90,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `zeros` | `arange` | `linspace` | `array` from JS data |
 |---|---:|---:|---:|---:|
-| **ndarx** | 147,553 | 98,194 | 108,324 | 49,693 |
+| **ndarx** | 132,672 | 113,532 | 105,254 | 64,288 |
 | ndarray + ndarray-ops | N/A (no unified creation API in ndarray-ops) | N/A (constructor-level, no parity harness yet) | N/A (no native linspace helper) | N/A (constructor-level, no parity harness yet) |
-| numjs | 107,856 | 68,567 | N/A (no direct linspace API in numjs 0.16.1) | 410,947 |
-| NumPy | 1,247,684 | 809,705 | 107,309 | 24,288 |
+| numjs | 90,642 | 68,826 | N/A (no direct linspace API in numjs 0.16.1) | 324,754 |
+| NumPy | 1,282,836 | 420,572 | 138,404 | 23,646 |
 
 > Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine.
 
@@ -137,10 +137,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `transpose` view (100x100) | `reshape` (10K -> 100x100) | `sliceAxis [::2]` (100K) | `copy()` (1K) | `flatten()` transposed (100x100) | `astype` int32 (10K) |
 |---|---:|---:|---:|---:|---:|---:|
-| **ndarx** | 636,095 | 467,711 | 598,716 | 220,172 | 8,856 | 7,597 |
+| **ndarx** | 596,317 | 473,823 | 548,457 | 242,341 | 9,259 | 6,911 |
 | ndarray + ndarray-ops | N/A (view APIs differ; no parity harness yet) | N/A (reshape semantics differ; no parity harness yet) | N/A (slice helper mismatch; no parity harness yet) | N/A (copy helper mismatch; no parity harness yet) | N/A (flatten helper mismatch; no parity harness yet) | N/A (dtype cast helper mismatch; no parity harness yet) |
-| numjs | 261,553 | 153,334 | 169,529 | 121,697 | 5,078 | N/A (no direct astype API in numjs 0.16.1) |
-| NumPy | 5,953,118 | 3,890,594 | 4,552,093 | 1,193,057 | 146,324 | 143,089 |
+| numjs | 344,113 | 197,843 | 190,618 | 116,120 | 2,425 | N/A (no direct astype API in numjs 0.16.1) |
+| NumPy | 5,763,100 | 3,577,328 | 4,510,223 | 1,685,324 | 135,706 | 146,660 |
 
 > This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.
 
@@ -249,10 +249,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `getItem("::2")` 1-D slice (100K) | `getItem("10:50,20:80")` 2-D slice (100x100) | `getItem("...,0")` 2-D ellipsis (100x100) | `booleanMask` 50% true (1K) | `take` 1K indices (100K source) |
 |---|---:|---:|---:|---:|---:|
-| **ndarx** | 476,839 | 348,073 | 445,051 | 93,362 | 2,390 |
+| **ndarx** | 411,621 | 352,637 | 407,610 | 104,910 | 2,248 |
 | ndarray + ndarray-ops | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no boolean-mask helper in ndarray-ops) | N/A (no direct take helper in ndarray-ops core) |
-| numjs | 232,829 | 183,230 | 371,118 | N/A (no direct boolean-mask indexing API in numjs 0.16.1) | N/A (no direct take API in numjs 0.16.1) |
-| NumPy | 4,686,791 | 2,880,512 | 5,195,583 | 234,332 | 207,238 |
+| numjs | 114,876 | 112,709 | 257,356 | N/A (no direct boolean-mask indexing API in numjs 0.16.1) | N/A (no direct take API in numjs 0.16.1) |
+| NumPy | 4,270,245 | 2,793,055 | 4,435,422 | 229,498 | 206,208 |
 
 > Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.
 
@@ -358,12 +358,12 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (alloc output) | 141,605 | 2,084 | 397 |
-| ndarray-ops (prealloc) | 217,028 | 2,883 | 283 |
-| numjs (alloc output) | 77,358 | 303 | 103 |
-| Float64Array loop (prealloc) | 58,936 | 4,175 | 340 |
-| NumPy `np.add` (alloc) | 976,925 | 24,655 | 328 |
-| NumPy `np.add` (prealloc out=) | 1,240,451 | 24,211 | 671 |
+| **ndarx** (alloc output) | 144,189 | 2,026 | 394 |
+| ndarray-ops (prealloc) | 236,128 | 2,897 | 250 |
+| numjs (alloc output) | 45,328 | 308 | 117 |
+| Float64Array loop (prealloc) | 68,863 | 4,647 | 449 |
+| NumPy `np.add` (alloc) | 800,560 | 23,696 | 287 |
+| NumPy `np.add` (prealloc out=) | 778,437 | 23,547 | 657 |
 
 > ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers — not a like-for-like comparison.
 
@@ -371,20 +371,20 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| `add` (array + array) | 142,771 | 2,149 | 48 |
-| `multiply` (array × array) | 140,157 | 2,030 | 48 |
-| `sqrt` | 70,567 | 852 | 11 |
-| `abs` | 70,791 | 902 | 11 |
-| `power` (array ** scalar) | 25,808 | 288 | 3 |
+| `add` (array + array) | 135,510 | 1,925 | 46 |
+| `multiply` (array × array) | 139,431 | 2,005 | 47 |
+| `sqrt` | 121,140 | 1,879 | 47 |
+| `abs` | 145,403 | 1,930 | 46 |
+| `power` (array ** scalar) | 21,275 | 239 | 3 |
 
 **Broadcasting throughput — ndarx (common shape patterns)**
 
 | Operation | Shapes | ops/s |
 |---|---:|---:|
-| `add` | (10K,) + (1,) scalar broadcast | 5,911 |
-| `add` | (100,100) + (100,) row broadcast | 5,723 |
-| `add` | (100,100) + (100,1) column broadcast | 5,301 |
-| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 1,203 |
+| `add` | (10K,) + (1,) scalar broadcast | 20,475 |
+| `add` | (100,100) + (100,) row broadcast | 19,574 |
+| `add` | (100,100) + (100,1) column broadcast | 5,385 |
+| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 5,234 |
 
 ## Reductions
 
@@ -440,11 +440,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (parallel) | 33,082 | 3,832 | 265 |
-| ndarray-ops | 6,644 | 627 | 79 |
-| numjs | 6,923 | 678 | 67 |
-| Float64Array loop | 5,691 | 614 | 60 |
-| NumPy `np.sum` | 25,545 | 938 | 83 |
+| **ndarx** (parallel) | 33,177 | 3,398 | 248 |
+| ndarray-ops | 8,737 | 812 | 78 |
+| numjs | 7,959 | 798 | 84 |
+| Float64Array loop | 5,877 | 492 | 56 |
+| NumPy `np.sum` | 25,468 | 924 | 82 |
 
 > ndarx uses parallel reduction (Rayon) for large arrays; JS and NumPy baselines are single-threaded.
 
@@ -452,24 +452,24 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| `sumAll` | 848,350 | 33,594 | 264 |
-| `meanAll` | 1,848,688 | 33,144 | 267 |
-| `minAll` | 430,596 | 4,948 | 238 |
-| `maxAll` | 401,868 | 4,955 | 221 |
-| `argminAll` | 694,525 | 12,083 | 99 |
-| `argmaxAll` | 724,617 | 8,109 | 83 |
+| `sumAll` | 1,666,424 | 30,299 | 254 |
+| `meanAll` | 1,339,676 | 31,687 | 243 |
+| `minAll` | 421,729 | 4,915 | 219 |
+| `maxAll` | 420,055 | 4,896 | 203 |
+| `argminAll` | 648,859 | 12,431 | 105 |
+| `argmaxAll` | 613,474 | 9,946 | 87 |
 
 **Cumulative sum — float64 (cross-library)**
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** `cumsum` | 12,440 | 153 | 15 |
+| **ndarx** `cumsum` | 127,124 | 1,844 | 432 |
 | ndarray + ndarray-ops | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) |
 | numjs | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) |
-| Float64Array loop (prealloc) | 69,755 | 3,541 | 375 |
-| NumPy `np.cumsum` | 195,672 | 4,049 | 242 |
+| Float64Array loop (prealloc) | 64,152 | 4,088 | 387 |
+| NumPy `np.cumsum` | 216,789 | 4,063 | 243 |
 
-> Cumsum is inherently sequential. At 1M: ndarx 15 ops/s (allocates output each call) vs Float64Array loop 375 ops/s (pre-allocated) vs NumPy 242 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.
+> Cumsum is inherently sequential. At 1M: ndarx 432 ops/s (allocates output each call) vs Float64Array loop 387 ops/s (pre-allocated) vs NumPy 243 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.
 
 ## Sorting
 
@@ -494,11 +494,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 8,829 | 111 | 25 |
+| **ndarx** | 50,643 | 275 | 26 |
 | ndarray + ndarray-ops | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) |
 | numjs | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) |
-| Float64Array slice().sort() | 14,872 | 91 | 7 |
-| NumPy `np.sort` | 126,872 | 898 | 61 |
+| Float64Array slice().sort() | 13,224 | 90 | 7 |
+| NumPy `np.sort` | 119,828 | 898 | 59 |
 
 > All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.
 
@@ -530,11 +530,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 2×1K (ops/s) | 2×100K (ops/s) |
 |---|---:|---:|
-| **ndarx** `concatenate` | 45,575 | 457 |
+| **ndarx** `concatenate` | 72,509 | 2,098 |
 | ndarray + ndarray-ops | N/A (no dedicated concatenate helper in ndarray-ops) | N/A (no dedicated concatenate helper in ndarray-ops) |
-| numjs | 36,314 | 284 |
-| Float64Array manual (set+set) | 317,552 | 2,044 |
-| NumPy `np.concatenate` | 634,713 | 2,240 |
+| numjs | 44,042 | 328 |
+| Float64Array manual (set+set) | 336,329 | 1,989 |
+| NumPy `np.concatenate` | 581,799 | 2,111 |
 
 > Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.
 
@@ -590,11 +590,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 64×64 (ops/s) | 256×256 (ops/s) | 512×512 (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (alloc output) | 22,506 | 1,015 | 85 |
-| ndarray-gemm (prealloc) | 1,637 | 25 | 3 |
-| numjs (alloc output) | 1,822 | 29 | 3 |
-| Float64Array triple loop (prealloc) | 1,507 | 27 | 3 |
-| NumPy `np.matmul` | 63,931 | 2,614 | 404 |
+| **ndarx** (alloc output) | 25,233 | 1,135 | 138 |
+| ndarray-gemm (prealloc) | 1,538 | 25 | 3 |
+| numjs (alloc output) | 1,905 | 29 | 3 |
+| Float64Array triple loop (prealloc) | 1,762 | 27 | 3 |
+| NumPy `np.matmul` | 62,749 | 2,682 | 352 |
 
 > ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. ndarray-gemm and Float64Array triple-loop use pre-allocated output.
 
@@ -602,14 +602,14 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Operation | Size | ops/s |
 |---|---:|---:|
-| `dot` (1-D inner) | 100 | 276,897 |
-| `dot` (1-D inner) | 1K | 70,889 |
-| `dot` (1-D inner) | 10K | 8,494 |
-| `dot` (matrix-vector) | 100×100 · 100 | 11,286 |
-| `dot` (matrix-vector) | 500×500 · 500 | 416 |
-| `matmul` | 100×100 | 10,694 |
-| `matmul` | 500×500 | 161 |
-| `matmul` | 1000×1000 | 34 |
+| `dot` (1-D inner) | 100 | 293,093 |
+| `dot` (1-D inner) | 1K | 71,538 |
+| `dot` (1-D inner) | 10K | 6,939 |
+| `dot` (matrix-vector) | 100×100 · 100 | 13,084 |
+| `dot` (matrix-vector) | 500×500 · 500 | 462 |
+| `matmul` | 100×100 | 10,808 |
+| `matmul` | 500×500 | 163 |
+| `matmul` | 1000×1000 | 32 |
 
 ## Random
 

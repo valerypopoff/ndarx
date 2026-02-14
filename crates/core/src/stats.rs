@@ -4,7 +4,7 @@
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::reduce::{reduce_to_scalar, ReduceOp};
 use std::sync::Arc;
@@ -55,7 +55,8 @@ fn contiguous_typed_slice<T: bytemuck::Pod>(a: &NdArray) -> Option<&[T]> {
 
 fn build_c_contiguous_array(shape: &[usize], dtype: DType, out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
     let strides = NdArray::c_strides(shape, dtype.itemsize());
-    let (c_contig, f_contig) = compute_contiguity(shape, &strides, dtype.itemsize());
+    let c_contig = true;
+    let f_contig = shape.len() <= 1 || shape.iter().filter(|&&d| d > 1).count() <= 1;
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
         shape.to_vec(),

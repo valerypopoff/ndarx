@@ -5,7 +5,7 @@
 use crate::dtype;
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use half::f16;
 use std::sync::Arc;
@@ -168,7 +168,8 @@ fn concatenate_contiguous_promoted(
     }
 
     let strides = NdArray::c_strides(out_shape, out_itemsize);
-    let (c_contig, f_contig) = compute_contiguity(out_shape, &strides, out_itemsize);
+    let c_contig = true;
+    let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
     let out = NdArray::from_raw_parts(
         Arc::new(out_buffer),
         out_shape.to_vec(),

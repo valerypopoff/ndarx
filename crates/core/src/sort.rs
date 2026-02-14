@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 
 #[inline]
@@ -21,7 +21,8 @@ fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
 
 fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
     let strides = NdArray::c_strides(shape, 8);
-    let (c_contig, f_contig) = compute_contiguity(shape, &strides, 8);
+    let c_contig = true;
+    let f_contig = shape.len() <= 1 || shape.iter().filter(|&&d| d > 1).count() <= 1;
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
         shape.to_vec(),
