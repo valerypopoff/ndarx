@@ -29,6 +29,22 @@ const require = createRequire(import.meta.url);
 const CLI_ARGS = process.argv.slice(2);
 const samplesIdx = CLI_ARGS.indexOf('--samples');
 const BENCH_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 5;
+const PROGRESS_ENABLED = !CLI_ARGS.includes('--quiet');
+
+function progress(message) {
+  if (!PROGRESS_ENABLED) return;
+  const ts = new Date().toISOString().slice(11, 19);
+  console.error(`[compat ${ts}] ${message}`);
+}
+
+function withProgress(label, fn) {
+  const start = Date.now();
+  progress(`${label}...`);
+  const result = fn();
+  const secs = ((Date.now() - start) / 1000).toFixed(1);
+  progress(`${label} done (${secs}s)`);
+  return result;
+}
 
 if (!Number.isInteger(BENCH_SAMPLES) || BENCH_SAMPLES <= 0) {
   console.error(`Invalid --samples: ${CLI_ARGS[samplesIdx + 1]}`);
@@ -579,6 +595,8 @@ const {
   sqrt,
   abs,
   power,
+  exp,
+  sin,
   cumsum,
   sort,
   concatenate,
@@ -591,6 +609,11 @@ const {
   take,
   matmul,
   dot,
+  linalg,
+  random,
+  fft,
+  ifft,
+  rfft,
 } = ndarx;
 
 function benchMean(values) {
@@ -835,6 +858,66 @@ function runNdarxParityBenchmarks() {
         matmul100: benchOpsPerSec(() => matmul(mm100A, mm100B), 80),
         matmul500: benchOpsPerSec(() => matmul(mm500A, mm500B), 5),
         matmul1000: benchOpsPerSec(() => matmul(mm1000A, mm1000B), 1),
+        svd64: (() => { try { return benchOpsPerSec(() => linalg.svd(mm64A), 8); } catch { return null; } })(),
+        svd128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); return benchOpsPerSec(() => linalg.svd(m128), 2); } catch { return null; } })(),
+        inv64: (() => { try { return benchOpsPerSec(() => linalg.inv(mm64A), 30); } catch { return null; } })(),
+        inv128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); return benchOpsPerSec(() => linalg.inv(m128), 8); } catch { return null; } })(),
+        solve64: (() => { try { const b64 = arange(64); return benchOpsPerSec(() => linalg.solve(mm64A, b64), 30); } catch { return null; } })(),
+        solve128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); const b128 = arange(128); return benchOpsPerSec(() => linalg.solve(m128, b128), 8); } catch { return null; } })(),
+        det64: (() => { try { return benchOpsPerSec(() => linalg.det(mm64A), 60); } catch { return null; } })(),
+        det128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); return benchOpsPerSec(() => linalg.det(m128), 20); } catch { return null; } })(),
+      },
+      ufuncExpanded: {
+        multiply: {
+          k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
+          k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
+          m1: benchOpsPerSec(() => multiply(add1mA, add1mB), 30),
+        },
+        exp: {
+          k1: benchOpsPerSec(() => exp(add1kA), 1200),
+          k100: benchOpsPerSec(() => exp(add100kA), 120),
+          m1: benchOpsPerSec(() => exp(add1mA), 30),
+        },
+        sin: {
+          k1: benchOpsPerSec(() => sin(add1kA), 1200),
+          k100: benchOpsPerSec(() => sin(add100kA), 120),
+          m1: benchOpsPerSec(() => sin(add1mA), 30),
+        },
+      },
+      reductionsExpanded: {
+        mean: {
+          k100: benchOpsPerSec(() => mean(add100kA), 400),
+          m1: benchOpsPerSec(() => mean(add1mA), 80),
+          m10: benchOpsPerSec(() => mean(arr10m), 8),
+        },
+        min: {
+          k100: benchOpsPerSec(() => min(add100kA), 400),
+          m1: benchOpsPerSec(() => min(add1mA), 80),
+          m10: benchOpsPerSec(() => min(arr10m), 8),
+        },
+        max: {
+          k100: benchOpsPerSec(() => max(add100kA), 400),
+          m1: benchOpsPerSec(() => max(add1mA), 80),
+          m10: benchOpsPerSec(() => max(arr10m), 8),
+        },
+      },
+      random: {
+        rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
+        rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
+        rand1m: (() => { try { return benchOpsPerSec(() => random.rand(1000000), 8); } catch { return null; } })(),
+        randn1k: (() => { try { return benchOpsPerSec(() => random.randn(1000), 800); } catch { return null; } })(),
+        randn100k: (() => { try { return benchOpsPerSec(() => random.randn(100000), 80); } catch { return null; } })(),
+        randn1m: (() => { try { return benchOpsPerSec(() => random.randn(1000000), 8); } catch { return null; } })(),
+        randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
+        randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
+      },
+      fftBench: {
+        fft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => fft(sig256), 400); } catch { return null; } })(),
+        fft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => fft(sig1k), 100); } catch { return null; } })(),
+        fft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => fft(sig4k), 30); } catch { return null; } })(),
+        rfft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => rfft(sig256), 400); } catch { return null; } })(),
+        rfft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => rfft(sig1k), 100); } catch { return null; } })(),
+        rfft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => rfft(sig4k), 30); } catch { return null; } })(),
       },
     };
 
@@ -1012,6 +1095,266 @@ function runJsCrossBenchmarks() {
       metrics: null,
       error: shortErr(err, 'js benchmark harness failed'),
     };
+  }
+}
+
+function runTfjsBenchmarks() {
+  try {
+    let tf;
+    try { tf = require('@tensorflow/tfjs'); } catch { return { metrics: null, error: 'tfjs not installed' }; }
+
+    // Disable tf warnings/logs
+    try { tf.env().set('PROD', true); } catch {}
+
+    const safe = (fn) => { try { return fn(); } catch { return null; } };
+
+    const mkTensor = (n) => tf.tensor1d(Float64Array.from({ length: n }, (_, i) => i + 1));
+    const mkTensor2d = (r, c) => tf.tensor2d(Float64Array.from({ length: r * c }, (_, i) => i + 1), [r, c]);
+
+    const t1k = mkTensor(1_000);
+    const t100k = mkTensor(100_000);
+    const t1m = mkTensor(1_000_000);
+    const t1kB = mkTensor(1_000);
+    const t100kB = mkTensor(100_000);
+    const t1mB = mkTensor(1_000_000);
+
+    const tm64A = mkTensor2d(64, 64);
+    const tm64B = mkTensor2d(64, 64);
+    const tm256A = mkTensor2d(256, 256);
+    const tm256B = mkTensor2d(256, 256);
+
+    const metrics = {
+      creation: {
+        zeros: safe(() => benchOpsPerSec(() => { const t = tf.zeros([1000]); t.dispose(); }, 800)),
+        arange: safe(() => benchOpsPerSec(() => { const t = tf.range(0, 1000); t.dispose(); }, 800)),
+        linspace: safe(() => benchOpsPerSec(() => { const t = tf.linspace(0, 1, 1000); t.dispose(); }, 800)),
+      },
+      ufunc: {
+        addAlloc: {
+          k1: safe(() => benchOpsPerSec(() => { const r = tf.add(t1k, t1kB); r.dispose(); }, 800)),
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.add(t100k, t100kB); r.dispose(); }, 80)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.add(t1m, t1mB); r.dispose(); }, 10)),
+        },
+        multiplyAlloc: {
+          k1: safe(() => benchOpsPerSec(() => { const r = tf.mul(t1k, t1kB); r.dispose(); }, 800)),
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.mul(t100k, t100kB); r.dispose(); }, 80)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.mul(t1m, t1mB); r.dispose(); }, 10)),
+        },
+        expAlloc: {
+          k1: safe(() => benchOpsPerSec(() => { const r = tf.exp(t1k); r.dispose(); }, 800)),
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.exp(t100k); r.dispose(); }, 80)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.exp(t1m); r.dispose(); }, 10)),
+        },
+        sinAlloc: {
+          k1: safe(() => benchOpsPerSec(() => { const r = tf.sin(t1k); r.dispose(); }, 800)),
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.sin(t100k); r.dispose(); }, 80)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.sin(t1m); r.dispose(); }, 10)),
+        },
+      },
+      reductions: {
+        sumCross: {
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.sum(t100k); r.dispose(); }, 400)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.sum(t1m); r.dispose(); }, 80)),
+        },
+        meanCross: {
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.mean(t100k); r.dispose(); }, 400)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.mean(t1m); r.dispose(); }, 80)),
+        },
+        minCross: {
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.min(t100k); r.dispose(); }, 400)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.min(t1m); r.dispose(); }, 80)),
+        },
+        maxCross: {
+          k100: safe(() => benchOpsPerSec(() => { const r = tf.max(t100k); r.dispose(); }, 400)),
+          m1: safe(() => benchOpsPerSec(() => { const r = tf.max(t1m); r.dispose(); }, 80)),
+        },
+      },
+      linalg: {
+        matmul: {
+          k64: safe(() => benchOpsPerSec(() => { const r = tf.matMul(tm64A, tm64B); r.dispose(); }, 18)),
+          k256: safe(() => benchOpsPerSec(() => { const r = tf.matMul(tm256A, tm256B); r.dispose(); }, 2)),
+        },
+      },
+      random: {
+        rand1k: safe(() => benchOpsPerSec(() => { const r = tf.randomUniform([1000]); r.dispose(); }, 400)),
+        rand100k: safe(() => benchOpsPerSec(() => { const r = tf.randomUniform([100000]); r.dispose(); }, 40)),
+        randn1k: safe(() => benchOpsPerSec(() => { const r = tf.randomNormal([1000]); r.dispose(); }, 400)),
+        randn100k: safe(() => benchOpsPerSec(() => { const r = tf.randomNormal([100000]); r.dispose(); }, 40)),
+      },
+    };
+
+    // Cleanup
+    try { [t1k, t100k, t1m, t1kB, t100kB, t1mB, tm64A, tm64B, tm256A, tm256B].forEach(t => t.dispose()); } catch {}
+
+    return { metrics, error: null };
+  } catch (err) {
+    return { metrics: null, error: shortErr(err, 'tfjs benchmark harness failed') };
+  }
+}
+
+function runMlMatrixBenchmarks() {
+  try {
+    let MLMatrix;
+    try { MLMatrix = require('ml-matrix'); } catch { return { metrics: null, error: 'ml-matrix not installed' }; }
+
+    const { Matrix, inverse, solve, determinant, SVD, QR: QrDecomposition } = MLMatrix;
+    const safe = (fn) => { try { return fn(); } catch { return null; } };
+
+    const mkMatrix = (n) => {
+      const data = [];
+      for (let i = 0; i < n; i++) {
+        const row = [];
+        for (let j = 0; j < n; j++) row.push(i * n + j + 1);
+        data.push(row);
+      }
+      return new Matrix(data);
+    };
+
+    const m64 = mkMatrix(64);
+    const m128 = mkMatrix(128);
+    const b64 = Matrix.columnVector(Array.from({ length: 64 }, (_, i) => i + 1));
+    const b128 = Matrix.columnVector(Array.from({ length: 128 }, (_, i) => i + 1));
+
+    const mm64A = mkMatrix(64);
+    const mm64B = mkMatrix(64);
+    const mm256A = mkMatrix(256);
+    const mm256B = mkMatrix(256);
+
+    const metrics = {
+      matmul: {
+        k64: safe(() => benchOpsPerSec(() => mm64A.mmul(mm64B), 18)),
+        k256: safe(() => benchOpsPerSec(() => mm256A.mmul(mm256B), 2)),
+      },
+      svd64: safe(() => benchOpsPerSec(() => new SVD(m64), 8)),
+      svd128: safe(() => benchOpsPerSec(() => new SVD(m128), 2)),
+      inv64: safe(() => benchOpsPerSec(() => inverse(m64), 30)),
+      inv128: safe(() => benchOpsPerSec(() => inverse(m128), 8)),
+      solve64: safe(() => benchOpsPerSec(() => solve(m64, b64), 30)),
+      solve128: safe(() => benchOpsPerSec(() => solve(m128, b128), 8)),
+      det64: safe(() => benchOpsPerSec(() => determinant(m64), 60)),
+      det128: safe(() => benchOpsPerSec(() => determinant(m128), 20)),
+    };
+
+    return { metrics, error: null };
+  } catch (err) {
+    return { metrics: null, error: shortErr(err, 'ml-matrix benchmark harness failed') };
+  }
+}
+
+function runMathjsBenchmarks() {
+  try {
+    let math;
+    try { math = require('mathjs'); } catch { return { metrics: null, error: 'mathjs not installed' }; }
+
+    const safe = (fn) => { try { return fn(); } catch { return null; } };
+    const mkArray = (n) => Array.from({ length: n }, (_, i) => i + 1);
+    const mkMatrix = (n) => {
+      const rows = [];
+      for (let i = 0; i < n; i++) {
+        const row = [];
+        for (let j = 0; j < n; j++) row.push(i * n + j + 1);
+        rows.push(row);
+      }
+      return rows;
+    };
+
+    const data1k = mkArray(1_000);
+    const add1kA = mkArray(1_000);
+    const add1kB = mkArray(1_000);
+    const add100kA = mkArray(100_000);
+    const add100kB = mkArray(100_000);
+    const red100k = mkArray(100_000);
+    const red1m = mkArray(1_000_000);
+
+    const mm64A = mkMatrix(64);
+    const mm64B = mkMatrix(64);
+    const mm256A = mkMatrix(256);
+    const mm256B = mkMatrix(256);
+
+    const m64 = mkMatrix(64);
+    const m128 = mkMatrix(128);
+    const m64Shifted = m64.map((row, i) => row.map((v, j) => (i === j ? v + 1 : v)));
+    const m128Shifted = m128.map((row, i) => row.map((v, j) => (i === j ? v + 1 : v)));
+    const b64 = mkArray(64).map((v) => [v]);
+    const b128 = mkArray(128).map((v) => [v]);
+
+    const metrics = {
+      creation: {
+        zeros: safe(() => benchOpsPerSec(() => math.zeros([1000]), 700)),
+        arange: safe(() => benchOpsPerSec(() => math.range(0, 1000).toArray(), 700)),
+        linspace: null,
+        arrayFromJs: safe(() => benchOpsPerSec(() => math.matrix(data1k), 700)),
+      },
+      ufunc: {
+        addAlloc: {
+          k1: safe(() => benchOpsPerSec(() => math.add(add1kA, add1kB), 600)),
+          k100: safe(() => benchOpsPerSec(() => math.add(add100kA, add100kB), 40)),
+          m1: null,
+        },
+      },
+      ufuncExpanded: {
+        multiply: {
+          k1: safe(() => benchOpsPerSec(() => math.dotMultiply(add1kA, add1kB), 600)),
+          k100: safe(() => benchOpsPerSec(() => math.dotMultiply(add100kA, add100kB), 40)),
+          m1: null,
+        },
+        exp: {
+          k1: safe(() => benchOpsPerSec(() => math.map(add1kA, Math.exp), 600)),
+          k100: safe(() => benchOpsPerSec(() => math.map(add100kA, Math.exp), 40)),
+          m1: null,
+        },
+        sin: {
+          k1: safe(() => benchOpsPerSec(() => math.map(add1kA, Math.sin), 600)),
+          k100: safe(() => benchOpsPerSec(() => math.map(add100kA, Math.sin), 40)),
+          m1: null,
+        },
+      },
+      reductions: {
+        sumCross: {
+          k100: safe(() => benchOpsPerSec(() => math.sum(red100k), 300)),
+          m1: safe(() => benchOpsPerSec(() => math.sum(red1m), 25)),
+          m10: null,
+        },
+      },
+      reductionsExpanded: {
+        mean: {
+          k100: safe(() => benchOpsPerSec(() => math.mean(red100k), 300)),
+          m1: safe(() => benchOpsPerSec(() => math.mean(red1m), 25)),
+          m10: null,
+        },
+        min: {
+          k100: safe(() => benchOpsPerSec(() => math.min(red100k), 300)),
+          m1: safe(() => benchOpsPerSec(() => math.min(red1m), 25)),
+          m10: null,
+        },
+        max: {
+          k100: safe(() => benchOpsPerSec(() => math.max(red100k), 300)),
+          m1: safe(() => benchOpsPerSec(() => math.max(red1m), 25)),
+          m10: null,
+        },
+      },
+      linalg: {
+        matmul: {
+          k64: safe(() => benchOpsPerSec(() => math.multiply(mm64A, mm64B), 10)),
+          k256: safe(() => benchOpsPerSec(() => math.multiply(mm256A, mm256B), 1)),
+          k512: null,
+        },
+      },
+      decompositions: {
+        svd64: null,
+        svd128: null,
+        inv64: safe(() => benchOpsPerSec(() => math.inv(m64Shifted), 12)),
+        inv128: safe(() => benchOpsPerSec(() => math.inv(m128Shifted), 2)),
+        solve64: safe(() => benchOpsPerSec(() => math.lusolve(m64Shifted, b64), 12)),
+        solve128: safe(() => benchOpsPerSec(() => math.lusolve(m128Shifted, b128), 2)),
+        det64: safe(() => benchOpsPerSec(() => math.det(m64Shifted), 20)),
+        det128: safe(() => benchOpsPerSec(() => math.det(m128Shifted), 4)),
+      },
+    };
+
+    return { metrics, error: null };
+  } catch (err) {
+    return { metrics: null, error: shortErr(err, 'mathjs benchmark harness failed') };
   }
 }
 
@@ -1233,6 +1576,66 @@ out = {
       'k256': bench(lambda: np.matmul(mm256_a, mm256_b), 2),
       'k512': bench(lambda: np.matmul(mm512_a, mm512_b), 1),
     },
+    'svd64': bench(lambda: np.linalg.svd(mm64_a), 8),
+    'svd128': bench(lambda: np.linalg.svd(np.arange(128*128, dtype=np.float64).reshape(128, 128)), 2),
+    'inv64': bench(lambda: np.linalg.inv(mm64_a + np.eye(64)), 30),
+    'inv128': bench(lambda: np.linalg.inv(np.arange(128*128, dtype=np.float64).reshape(128, 128) + np.eye(128)), 8),
+    'solve64': bench(lambda: np.linalg.solve(mm64_a + np.eye(64), np.arange(64, dtype=np.float64)), 30),
+    'solve128': bench(lambda: np.linalg.solve(np.arange(128*128, dtype=np.float64).reshape(128, 128) + np.eye(128), np.arange(128, dtype=np.float64)), 8),
+    'det64': bench(lambda: np.linalg.det(mm64_a), 60),
+    'det128': bench(lambda: np.linalg.det(np.arange(128*128, dtype=np.float64).reshape(128, 128)), 20),
+  },
+  'ufuncExpanded': {
+    'multiply': {
+      'k1': bench(lambda: np.multiply(add1k_a, add1k_b), 1200),
+      'k100': bench(lambda: np.multiply(add100k_a, add100k_b), 120),
+      'm1': bench(lambda: np.multiply(add1m_a, add1m_b), 30),
+    },
+    'exp': {
+      'k1': bench(lambda: np.exp(add1k_a), 1200),
+      'k100': bench(lambda: np.exp(add100k_a), 120),
+      'm1': bench(lambda: np.exp(add1m_a), 30),
+    },
+    'sin': {
+      'k1': bench(lambda: np.sin(add1k_a), 1200),
+      'k100': bench(lambda: np.sin(add100k_a), 120),
+      'm1': bench(lambda: np.sin(add1m_a), 30),
+    },
+  },
+  'reductionsExpanded': {
+    'mean': {
+      'k100': bench(lambda: np.mean(arr100k), 400),
+      'm1': bench(lambda: np.mean(arr1m), 80),
+      'm10': bench(lambda: np.mean(arr10m), 8),
+    },
+    'min': {
+      'k100': bench(lambda: np.min(arr100k), 400),
+      'm1': bench(lambda: np.min(arr1m), 80),
+      'm10': bench(lambda: np.min(arr10m), 8),
+    },
+    'max': {
+      'k100': bench(lambda: np.max(arr100k), 400),
+      'm1': bench(lambda: np.max(arr1m), 80),
+      'm10': bench(lambda: np.max(arr10m), 8),
+    },
+  },
+  'random': {
+    'rand1k': bench(lambda: np.random.rand(1000), 800),
+    'rand100k': bench(lambda: np.random.rand(100000), 80),
+    'rand1m': bench(lambda: np.random.rand(1000000), 8),
+    'randn1k': bench(lambda: np.random.randn(1000), 800),
+    'randn100k': bench(lambda: np.random.randn(100000), 80),
+    'randn1m': bench(lambda: np.random.randn(1000000), 8),
+    'randint1k': bench(lambda: np.random.randint(0, 100, 1000), 800),
+    'randint100k': bench(lambda: np.random.randint(0, 100, 100000), 80),
+  },
+  'fft': {
+    'fft256': bench(lambda: np.fft.fft(np.arange(256, dtype=np.float64)), 400),
+    'fft1024': bench(lambda: np.fft.fft(np.arange(1024, dtype=np.float64)), 100),
+    'fft4096': bench(lambda: np.fft.fft(np.arange(4096, dtype=np.float64)), 30),
+    'rfft256': bench(lambda: np.fft.rfft(np.arange(256, dtype=np.float64)), 400),
+    'rfft1024': bench(lambda: np.fft.rfft(np.arange(1024, dtype=np.float64)), 100),
+    'rfft4096': bench(lambda: np.fft.rfft(np.arange(4096, dtype=np.float64)), 30),
   }
 }
 
@@ -1308,9 +1711,38 @@ function buildDynamicParityRows(parity) {
     return 'N/A (NumPy benchmark did not produce a value)';
   };
 
+  const tfjsError = parity.tfjs.error;
+  const tfjsValue = (path, noApiReason) => {
+    const value = readMetric(parity.tfjs.metrics, path);
+    if (value != null) return metricOrNA(value, noApiReason);
+    if (noApiReason && noApiReason.startsWith('no ')) return `N/A (${noApiReason})`;
+    if (tfjsError) return `N/A (TensorFlow.js: ${tfjsError})`;
+    return `N/A (${noApiReason || 'TensorFlow.js benchmark did not produce a value'})`;
+  };
+
+  const mlMatrixError = parity.mlMatrix.error;
+  const mlMatrixValue = (path, noApiReason) => {
+    const value = readMetric(parity.mlMatrix.metrics, path);
+    if (value != null) return metricOrNA(value, noApiReason);
+    if (noApiReason && noApiReason.startsWith('no ')) return `N/A (${noApiReason})`;
+    if (mlMatrixError) return `N/A (ml-matrix: ${mlMatrixError})`;
+    return `N/A (${noApiReason || 'ml-matrix benchmark did not produce a value'})`;
+  };
+
+  const mathjsError = parity.mathjs.error;
+  const mathjsValue = (path, noApiReason) => {
+    const value = readMetric(parity.mathjs.metrics, path);
+    if (value != null) return metricOrNA(value, noApiReason);
+    if (noApiReason && noApiReason.startsWith('no ')) return `N/A (${noApiReason})`;
+    if (mathjsError) return `N/A (mathjs: ${mathjsError})`;
+    return `N/A (${noApiReason || 'mathjs benchmark did not produce a value'})`;
+  };
+
   return {
     creation: {
       ndarx: ['**ndarx**', ndarxValue(['creation', 'zeros']), ndarxValue(['creation', 'arange']), ndarxValue(['creation', 'linspace']), ndarxValue(['creation', 'arrayFromJs'])],
+      tfjs: ['TensorFlow.js', tfjsValue(['creation', 'zeros']), tfjsValue(['creation', 'arange']), tfjsValue(['creation', 'linspace']), 'N/A (no direct array-from-JS-data API)'],
+      mathjs: ['mathjs', mathjsValue(['creation', 'zeros']), mathjsValue(['creation', 'arange']), mathjsValue(['creation', 'linspace'], 'no direct linspace API in mathjs core'), mathjsValue(['creation', 'arrayFromJs'])],
       numjs: ['numjs', numjsValue(['creation', 'zeros']), numjsValue(['creation', 'arange']), numjsValue(['creation', 'linspace'], 'no direct linspace API in numjs 0.16.1'), numjsValue(['creation', 'arrayFromJs'])],
       numpy: ['NumPy', numpyValue(['creation', 'zeros']), numpyValue(['creation', 'arange']), numpyValue(['creation', 'linspace']), numpyValue(['creation', 'arrayFromJs'])],
     },
@@ -1326,6 +1758,7 @@ function buildDynamicParityRows(parity) {
     },
     ufunc: {
       ndarxAddAlloc: ['**ndarx** (alloc output)', ndarxValue(['ufunc', 'addAlloc', 'k1']), ndarxValue(['ufunc', 'addAlloc', 'k100']), ndarxValue(['ufunc', 'addAlloc', 'm1'])],
+      mathjsAddAlloc: ['mathjs (alloc output)', mathjsValue(['ufunc', 'addAlloc', 'k1']), mathjsValue(['ufunc', 'addAlloc', 'k100']), mathjsValue(['ufunc', 'addAlloc', 'm1'], 'no 1M benchmark in mathjs harness')],
       ndarrayOpsAddPrealloc: ['ndarray-ops (prealloc)', jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k1']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k100']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'm1'])],
       numjsAddAlloc: ['numjs (alloc output)', numjsValue(['ufunc', 'addAlloc', 'k1']), numjsValue(['ufunc', 'addAlloc', 'k100']), numjsValue(['ufunc', 'addAlloc', 'm1'])],
       float64AddPrealloc: ['Float64Array loop (prealloc)', jsValue(['ufunc', 'addPrealloc', 'float64', 'k1']), jsValue(['ufunc', 'addPrealloc', 'float64', 'k100']), jsValue(['ufunc', 'addPrealloc', 'float64', 'm1'])],
@@ -1347,6 +1780,7 @@ function buildDynamicParityRows(parity) {
     },
     reductions: {
       ndarxSumCross: ['**ndarx** (parallel)', ndarxValue(['reductions', 'sumCross', 'k100']), ndarxValue(['reductions', 'sumCross', 'm1']), ndarxValue(['reductions', 'sumCross', 'm10'])],
+      mathjsSumCross: ['mathjs', mathjsValue(['reductions', 'sumCross', 'k100']), mathjsValue(['reductions', 'sumCross', 'm1']), mathjsValue(['reductions', 'sumCross', 'm10'], 'no 10M benchmark in mathjs harness')],
       ndarrayOpsSumCross: ['ndarray-ops', jsValue(['reductions', 'sumCross', 'ndarrayOps', 'k100']), jsValue(['reductions', 'sumCross', 'ndarrayOps', 'm1']), jsValue(['reductions', 'sumCross', 'ndarrayOps', 'm10'])],
       numjsSumCross: ['numjs', numjsValue(['reductions', 'sumCross', 'k100']), numjsValue(['reductions', 'sumCross', 'm1']), numjsValue(['reductions', 'sumCross', 'm10'])],
       float64SumCross: ['Float64Array loop', jsValue(['reductions', 'sumCross', 'float64', 'k100']), jsValue(['reductions', 'sumCross', 'float64', 'm1']), jsValue(['reductions', 'sumCross', 'float64', 'm10'])],
@@ -1378,6 +1812,9 @@ function buildDynamicParityRows(parity) {
     linalg: {
       ndarxMatmul: ['**ndarx** (alloc output)', ndarxValue(['linalg', 'matmul64']), ndarxValue(['linalg', 'matmul256']), ndarxValue(['linalg', 'matmul512'])],
       ndarrayGemmMatmul: ['ndarray-gemm (prealloc)', jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k64']), jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k256']), jsValue(['linalg', 'matmul', 'ndarrayGemm', 'k512'])],
+      tfjsMatmul: ['TensorFlow.js', tfjsValue(['linalg', 'matmul', 'k64']), tfjsValue(['linalg', 'matmul', 'k256']), 'N/A (not benchmarked at 512)'],
+      mlMatrixMatmul: ['ml-matrix', mlMatrixValue(['matmul', 'k64']), mlMatrixValue(['matmul', 'k256']), 'N/A (not benchmarked at 512)'],
+      mathjsMatmul: ['mathjs', mathjsValue(['linalg', 'matmul', 'k64']), mathjsValue(['linalg', 'matmul', 'k256']), mathjsValue(['linalg', 'matmul', 'k512'], 'no 512 benchmark in mathjs harness')],
       numjsMatmul: ['numjs (alloc output)', numjsValue(['linalg', 'matmul', 'k64']), numjsValue(['linalg', 'matmul', 'k256']), numjsValue(['linalg', 'matmul', 'k512'])],
       float64Matmul: ['Float64Array triple loop (prealloc)', jsValue(['linalg', 'matmul', 'float64', 'k64']), jsValue(['linalg', 'matmul', 'float64', 'k256']), jsValue(['linalg', 'matmul', 'float64', 'k512'])],
       numpyMatmul: ['NumPy `np.matmul`', numpyValue(['linalg', 'matmul', 'k64']), numpyValue(['linalg', 'matmul', 'k256']), numpyValue(['linalg', 'matmul', 'k512'])],
@@ -1391,15 +1828,93 @@ function buildDynamicParityRows(parity) {
         ['`matmul`', '500×500', ndarxValue(['linalg', 'matmul500'])],
         ['`matmul`', '1000×1000', ndarxValue(['linalg', 'matmul1000'])],
       ],
+      decompositions: {
+        ndarxSvd: ['**ndarx** `linalg.svd`', ndarxValue(['linalg', 'svd64']), ndarxValue(['linalg', 'svd128'])],
+        mlMatrixSvd: ['ml-matrix `SVD`', mlMatrixValue(['svd64']), mlMatrixValue(['svd128'])],
+        numpySvd: ['NumPy `np.linalg.svd`', numpyValue(['linalg', 'svd64']), numpyValue(['linalg', 'svd128'])],
+        ndarxInv: ['**ndarx** `linalg.inv`', ndarxValue(['linalg', 'inv64']), ndarxValue(['linalg', 'inv128'])],
+        mlMatrixInv: ['ml-matrix `inverse`', mlMatrixValue(['inv64']), mlMatrixValue(['inv128'])],
+        numpyInv: ['NumPy `np.linalg.inv`', numpyValue(['linalg', 'inv64']), numpyValue(['linalg', 'inv128'])],
+        ndarxSolve: ['**ndarx** `linalg.solve`', ndarxValue(['linalg', 'solve64']), ndarxValue(['linalg', 'solve128'])],
+        mlMatrixSolve: ['ml-matrix `solve`', mlMatrixValue(['solve64']), mlMatrixValue(['solve128'])],
+        numpySolve: ['NumPy `np.linalg.solve`', numpyValue(['linalg', 'solve64']), numpyValue(['linalg', 'solve128'])],
+        ndarxDet: ['**ndarx** `linalg.det`', ndarxValue(['linalg', 'det64']), ndarxValue(['linalg', 'det128'])],
+        mlMatrixDet: ['ml-matrix `determinant`', mlMatrixValue(['det64']), mlMatrixValue(['det128'])],
+        mathjsDet: ['mathjs `det`', mathjsValue(['decompositions', 'det64']), mathjsValue(['decompositions', 'det128'])],
+        numpyDet: ['NumPy `np.linalg.det`', numpyValue(['linalg', 'det64']), numpyValue(['linalg', 'det128'])],
+        mathjsInv: ['mathjs `inv`', mathjsValue(['decompositions', 'inv64']), mathjsValue(['decompositions', 'inv128'])],
+        mathjsSolve: ['mathjs `lusolve`', mathjsValue(['decompositions', 'solve64']), mathjsValue(['decompositions', 'solve128'])],
+      },
+    },
+    ufuncExpanded: {
+      multiply: {
+        ndarx: ['**ndarx**', ndarxValue(['ufuncExpanded', 'multiply', 'k1']), ndarxValue(['ufuncExpanded', 'multiply', 'k100']), ndarxValue(['ufuncExpanded', 'multiply', 'm1'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['ufunc', 'multiplyAlloc', 'k1']), tfjsValue(['ufunc', 'multiplyAlloc', 'k100']), tfjsValue(['ufunc', 'multiplyAlloc', 'm1'])],
+        mathjs: ['mathjs', mathjsValue(['ufuncExpanded', 'multiply', 'k1']), mathjsValue(['ufuncExpanded', 'multiply', 'k100']), mathjsValue(['ufuncExpanded', 'multiply', 'm1'], 'no 1M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['ufuncExpanded', 'multiply', 'k1']), numpyValue(['ufuncExpanded', 'multiply', 'k100']), numpyValue(['ufuncExpanded', 'multiply', 'm1'])],
+      },
+      exp: {
+        ndarx: ['**ndarx**', ndarxValue(['ufuncExpanded', 'exp', 'k1']), ndarxValue(['ufuncExpanded', 'exp', 'k100']), ndarxValue(['ufuncExpanded', 'exp', 'm1'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['ufunc', 'expAlloc', 'k1']), tfjsValue(['ufunc', 'expAlloc', 'k100']), tfjsValue(['ufunc', 'expAlloc', 'm1'])],
+        mathjs: ['mathjs', mathjsValue(['ufuncExpanded', 'exp', 'k1']), mathjsValue(['ufuncExpanded', 'exp', 'k100']), mathjsValue(['ufuncExpanded', 'exp', 'm1'], 'no 1M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['ufuncExpanded', 'exp', 'k1']), numpyValue(['ufuncExpanded', 'exp', 'k100']), numpyValue(['ufuncExpanded', 'exp', 'm1'])],
+      },
+      sin: {
+        ndarx: ['**ndarx**', ndarxValue(['ufuncExpanded', 'sin', 'k1']), ndarxValue(['ufuncExpanded', 'sin', 'k100']), ndarxValue(['ufuncExpanded', 'sin', 'm1'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['ufunc', 'sinAlloc', 'k1']), tfjsValue(['ufunc', 'sinAlloc', 'k100']), tfjsValue(['ufunc', 'sinAlloc', 'm1'])],
+        mathjs: ['mathjs', mathjsValue(['ufuncExpanded', 'sin', 'k1']), mathjsValue(['ufuncExpanded', 'sin', 'k100']), mathjsValue(['ufuncExpanded', 'sin', 'm1'], 'no 1M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['ufuncExpanded', 'sin', 'k1']), numpyValue(['ufuncExpanded', 'sin', 'k100']), numpyValue(['ufuncExpanded', 'sin', 'm1'])],
+      },
+      tfjsAdd: ['TensorFlow.js', tfjsValue(['ufunc', 'addAlloc', 'k1']), tfjsValue(['ufunc', 'addAlloc', 'k100']), tfjsValue(['ufunc', 'addAlloc', 'm1'])],
+    },
+    reductionsExpanded: {
+      mean: {
+        ndarx: ['**ndarx**', ndarxValue(['reductionsExpanded', 'mean', 'k100']), ndarxValue(['reductionsExpanded', 'mean', 'm1']), ndarxValue(['reductionsExpanded', 'mean', 'm10'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['reductions', 'meanCross', 'k100']), tfjsValue(['reductions', 'meanCross', 'm1']), 'N/A (not benchmarked at 10M)'],
+        mathjs: ['mathjs', mathjsValue(['reductionsExpanded', 'mean', 'k100']), mathjsValue(['reductionsExpanded', 'mean', 'm1']), mathjsValue(['reductionsExpanded', 'mean', 'm10'], 'no 10M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['reductionsExpanded', 'mean', 'k100']), numpyValue(['reductionsExpanded', 'mean', 'm1']), numpyValue(['reductionsExpanded', 'mean', 'm10'])],
+      },
+      min: {
+        ndarx: ['**ndarx**', ndarxValue(['reductionsExpanded', 'min', 'k100']), ndarxValue(['reductionsExpanded', 'min', 'm1']), ndarxValue(['reductionsExpanded', 'min', 'm10'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['reductions', 'minCross', 'k100']), tfjsValue(['reductions', 'minCross', 'm1']), 'N/A (not benchmarked at 10M)'],
+        mathjs: ['mathjs', mathjsValue(['reductionsExpanded', 'min', 'k100']), mathjsValue(['reductionsExpanded', 'min', 'm1']), mathjsValue(['reductionsExpanded', 'min', 'm10'], 'no 10M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['reductionsExpanded', 'min', 'k100']), numpyValue(['reductionsExpanded', 'min', 'm1']), numpyValue(['reductionsExpanded', 'min', 'm10'])],
+      },
+      max: {
+        ndarx: ['**ndarx**', ndarxValue(['reductionsExpanded', 'max', 'k100']), ndarxValue(['reductionsExpanded', 'max', 'm1']), ndarxValue(['reductionsExpanded', 'max', 'm10'])],
+        tfjs: ['TensorFlow.js', tfjsValue(['reductions', 'maxCross', 'k100']), tfjsValue(['reductions', 'maxCross', 'm1']), 'N/A (not benchmarked at 10M)'],
+        mathjs: ['mathjs', mathjsValue(['reductionsExpanded', 'max', 'k100']), mathjsValue(['reductionsExpanded', 'max', 'm1']), mathjsValue(['reductionsExpanded', 'max', 'm10'], 'no 10M benchmark in mathjs harness')],
+        numpy: ['NumPy', numpyValue(['reductionsExpanded', 'max', 'k100']), numpyValue(['reductionsExpanded', 'max', 'm1']), numpyValue(['reductionsExpanded', 'max', 'm10'])],
+      },
+      tfjsSum: ['TensorFlow.js', tfjsValue(['reductions', 'sumCross', 'k100']), tfjsValue(['reductions', 'sumCross', 'm1']), 'N/A (not benchmarked at 10M)'],
+    },
+    random: {
+      ndarxRand: ['**ndarx** `random.rand`', ndarxValue(['random', 'rand1k']), ndarxValue(['random', 'rand100k']), ndarxValue(['random', 'rand1m'])],
+      ndarxRandn: ['**ndarx** `random.randn`', ndarxValue(['random', 'randn1k']), ndarxValue(['random', 'randn100k']), ndarxValue(['random', 'randn1m'])],
+      ndarxRandint: ['**ndarx** `random.randint`', ndarxValue(['random', 'randint1k']), ndarxValue(['random', 'randint100k']), 'N/A (not benchmarked at 1M)'],
+      tfjsRand: ['TensorFlow.js `randomUniform`', tfjsValue(['random', 'rand1k']), tfjsValue(['random', 'rand100k']), 'N/A (not benchmarked at 1M)'],
+      tfjsRandn: ['TensorFlow.js `randomNormal`', tfjsValue(['random', 'randn1k']), tfjsValue(['random', 'randn100k']), 'N/A (not benchmarked at 1M)'],
+      numpyRand: ['NumPy `np.random.rand`', numpyValue(['random', 'rand1k']), numpyValue(['random', 'rand100k']), numpyValue(['random', 'rand1m'])],
+      numpyRandn: ['NumPy `np.random.randn`', numpyValue(['random', 'randn1k']), numpyValue(['random', 'randn100k']), numpyValue(['random', 'randn1m'])],
+      numpyRandint: ['NumPy `np.random.randint`', numpyValue(['random', 'randint1k']), numpyValue(['random', 'randint100k']), 'N/A (not benchmarked at 1M)'],
+    },
+    fft: {
+      ndarxFft: ['**ndarx** `fft`', ndarxValue(['fftBench', 'fft256']), ndarxValue(['fftBench', 'fft1024']), ndarxValue(['fftBench', 'fft4096'])],
+      ndarxRfft: ['**ndarx** `rfft`', ndarxValue(['fftBench', 'rfft256']), ndarxValue(['fftBench', 'rfft1024']), ndarxValue(['fftBench', 'rfft4096'])],
+      numpyFft: ['NumPy `np.fft.fft`', numpyValue(['fft', 'fft256']), numpyValue(['fft', 'fft1024']), numpyValue(['fft', 'fft4096'])],
+      numpyRfft: ['NumPy `np.fft.rfft`', numpyValue(['fft', 'rfft256']), numpyValue(['fft', 'rfft1024']), numpyValue(['fft', 'rfft4096'])],
     },
   };
 }
 
 const PARITY_MEASUREMENTS = {
-  ndarx: runNdarxParityBenchmarks(),
-  js: runJsCrossBenchmarks(),
-  numjs: runNumjsParityBenchmarks(),
-  numpy: runNumpyParityBenchmarks(),
+  ndarx: withProgress('Running ndarx benchmark harness', () => runNdarxParityBenchmarks()),
+  js: withProgress('Running ndarray/Float64Array benchmark harness', () => runJsCrossBenchmarks()),
+  numjs: withProgress('Running numjs benchmark harness', () => runNumjsParityBenchmarks()),
+  numpy: withProgress('Running NumPy benchmark harness (python)', () => runNumpyParityBenchmarks()),
+  tfjs: withProgress('Running TensorFlow.js benchmark harness', () => runTfjsBenchmarks()),
+  mlMatrix: withProgress('Running ml-matrix benchmark harness', () => runMlMatrixBenchmarks()),
+  mathjs: withProgress('Running mathjs benchmark harness', () => runMathjsBenchmarks()),
 };
 const DYNAMIC_PARITY_ROWS = buildDynamicParityRows(PARITY_MEASUREMENTS);
 
@@ -1412,11 +1927,13 @@ const BENCH_DATA = {
         columns: ['Library', '`zeros`', '`arange`', '`linspace`', '`array` from JS data'],
         rows: [
           DYNAMIC_PARITY_ROWS.creation.ndarx,
+          DYNAMIC_PARITY_ROWS.creation.tfjs,
+          DYNAMIC_PARITY_ROWS.creation.mathjs,
           ['ndarray + ndarray-ops', 'N/A (no unified creation API in ndarray-ops)', 'N/A (constructor-level, no parity harness yet)', 'N/A (no native linspace helper)', 'N/A (constructor-level, no parity harness yet)'],
           DYNAMIC_PARITY_ROWS.creation.numjs,
           DYNAMIC_PARITY_ROWS.creation.numpy,
         ],
-        notes: 'Cross-library rows are generated at matrix build time from local numjs and NumPy benchmark runs on this machine.',
+        notes: 'Cross-library rows are generated at matrix build time from local benchmark runs. TensorFlow.js uses CPU backend.',
       },
     ],
   },
@@ -1460,13 +1977,47 @@ const BENCH_DATA = {
         columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
         rows: [
           DYNAMIC_PARITY_ROWS.ufunc.ndarxAddAlloc,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.tfjsAdd,
+          DYNAMIC_PARITY_ROWS.ufunc.mathjsAddAlloc,
           DYNAMIC_PARITY_ROWS.ufunc.ndarrayOpsAddPrealloc,
           DYNAMIC_PARITY_ROWS.ufunc.numjsAddAlloc,
           DYNAMIC_PARITY_ROWS.ufunc.float64AddPrealloc,
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddAlloc,
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddPrealloc,
         ],
-        notes: 'ndarx and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers — not a like-for-like comparison.',
+        notes: 'ndarx, TensorFlow.js, and numjs allocate output each call; ndarray-ops and Float64Array use pre-allocated buffers — not a like-for-like comparison.',
+      },
+      {
+        title: 'Elementwise multiply — float64, array × array (cross-library)',
+        columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.ndarx,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.tfjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.mathjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.numpy,
+        ],
+        notes: 'All libraries allocate output each call.',
+      },
+      {
+        title: 'Elementwise exp — float64, unary (cross-library)',
+        columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.exp.ndarx,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.exp.tfjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.exp.mathjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.exp.numpy,
+        ],
+        notes: 'Transcendental functions are compute-bound; allocation overhead is secondary.',
+      },
+      {
+        title: 'Elementwise sin — float64, unary (cross-library)',
+        columns: ['Library', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.ndarx,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.tfjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.mathjs,
+          DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.numpy,
+        ],
       },
       {
         title: 'Elementwise operations — ndarx only (float64)',
@@ -1488,12 +2039,44 @@ const BENCH_DATA = {
         columns: ['Library', '100K (ops/s)', '1M (ops/s)', '10M (ops/s)'],
         rows: [
           DYNAMIC_PARITY_ROWS.reductions.ndarxSumCross,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.tfjsSum,
+          DYNAMIC_PARITY_ROWS.reductions.mathjsSumCross,
           DYNAMIC_PARITY_ROWS.reductions.ndarrayOpsSumCross,
           DYNAMIC_PARITY_ROWS.reductions.numjsSumCross,
           DYNAMIC_PARITY_ROWS.reductions.float64SumCross,
           DYNAMIC_PARITY_ROWS.reductions.numpySumCross,
         ],
         notes: 'ndarx uses parallel reduction (Rayon) for large arrays; JS and NumPy baselines are single-threaded.',
+      },
+      {
+        title: 'Mean reduction — float64, all elements (cross-library)',
+        columns: ['Library', '100K (ops/s)', '1M (ops/s)', '10M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.ndarx,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.tfjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.mathjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.numpy,
+        ],
+      },
+      {
+        title: 'Min reduction — float64, all elements (cross-library)',
+        columns: ['Library', '100K (ops/s)', '1M (ops/s)', '10M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.min.ndarx,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.min.tfjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.min.mathjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.min.numpy,
+        ],
+      },
+      {
+        title: 'Max reduction — float64, all elements (cross-library)',
+        columns: ['Library', '100K (ops/s)', '1M (ops/s)', '10M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.max.ndarx,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.max.tfjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.max.mathjs,
+          DYNAMIC_PARITY_ROWS.reductionsExpanded.max.numpy,
+        ],
       },
       {
         title: 'Reductions — ndarx only (float64)',
@@ -1549,24 +2132,85 @@ const BENCH_DATA = {
     ],
   },
   'Linear Algebra': {
-    description: 'Matrix multiply and dot product with cross-library comparison.',
+    description: 'Matrix multiply, dot product, and decompositions with cross-library comparison.',
     tables: [
       {
         title: 'Matmul — float64, square matrices',
         columns: ['Library', '64×64 (ops/s)', '256×256 (ops/s)', '512×512 (ops/s)'],
         rows: [
           DYNAMIC_PARITY_ROWS.linalg.ndarxMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.tfjsMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.mlMatrixMatmul,
+          DYNAMIC_PARITY_ROWS.linalg.mathjsMatmul,
           DYNAMIC_PARITY_ROWS.linalg.ndarrayGemmMatmul,
           DYNAMIC_PARITY_ROWS.linalg.numjsMatmul,
           DYNAMIC_PARITY_ROWS.linalg.float64Matmul,
           DYNAMIC_PARITY_ROWS.linalg.numpyMatmul,
         ],
-        notes: 'ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. ndarray-gemm and Float64Array triple-loop use pre-allocated output.',
+        notes: 'ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output.',
+      },
+      {
+        title: 'Decompositions — float64, square matrices (cross-library)',
+        columns: ['Library / Operation', '64×64 (ops/s)', '128×128 (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.ndarxSvd,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mlMatrixSvd,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.numpySvd,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.ndarxInv,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mlMatrixInv,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mathjsInv,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.numpyInv,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.ndarxSolve,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mlMatrixSolve,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mathjsSolve,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.numpySolve,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.ndarxDet,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mlMatrixDet,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.mathjsDet,
+          DYNAMIC_PARITY_ROWS.linalg.decompositions.numpyDet,
+        ],
+        notes: 'ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level.',
       },
       {
         title: 'Dot product and matmul — ndarx only',
         columns: ['Operation', 'Size', 'ops/s'],
         rows: DYNAMIC_PARITY_ROWS.linalg.ndarxOnly,
+      },
+    ],
+  },
+  'Random': {
+    description: 'Random number generation throughput with cross-library comparison.',
+    tables: [
+      {
+        title: 'Random generation — float64',
+        columns: ['Library / Distribution', '1K (ops/s)', '100K (ops/s)', '1M (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.random.ndarxRand,
+          DYNAMIC_PARITY_ROWS.random.ndarxRandn,
+          DYNAMIC_PARITY_ROWS.random.ndarxRandint,
+          DYNAMIC_PARITY_ROWS.random.tfjsRand,
+          DYNAMIC_PARITY_ROWS.random.tfjsRandn,
+          DYNAMIC_PARITY_ROWS.random.numpyRand,
+          DYNAMIC_PARITY_ROWS.random.numpyRandn,
+          DYNAMIC_PARITY_ROWS.random.numpyRandint,
+        ],
+        notes: 'ndarx uses xorshift PRNG; NumPy uses PCG64. TensorFlow.js uses its own PRNG. ndarray-ops/numjs have no built-in random generation APIs.',
+      },
+    ],
+  },
+  'FFT': {
+    description: 'FFT throughput with cross-library comparison.',
+    tables: [
+      {
+        title: 'FFT — float64, 1-D (cross-library)',
+        columns: ['Library / Transform', '256-pt (ops/s)', '1024-pt (ops/s)', '4096-pt (ops/s)'],
+        rows: [
+          DYNAMIC_PARITY_ROWS.fft.ndarxFft,
+          DYNAMIC_PARITY_ROWS.fft.ndarxRfft,
+          DYNAMIC_PARITY_ROWS.fft.numpyFft,
+          DYNAMIC_PARITY_ROWS.fft.numpyRfft,
+        ],
+        notes: 'ndarx FFT is a pure-Rust Cooley-Tukey implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.',
       },
     ],
   },
@@ -1761,7 +2405,7 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
 **Benchmark environment:** ${BENCH_ENV}
-JS competitor packages: \`ndarray@1.0.19\`, \`ndarray-ops@1.2.2\`, \`ndarray-gemm@1.0.0\`, \`numjs@0.16.1\`. NumPy 2.2.6 (Python 3.12.6).
+JS competitor packages: \`ndarray@1.0.19\`, \`ndarray-ops@1.2.2\`, \`ndarray-gemm@1.0.0\`, \`numjs@0.16.1\`, \`@tensorflow/tfjs@4.22.0\`, \`ml-matrix@6.12.0\`, \`mathjs@14.7.0\`. NumPy 2.2.6 (Python 3.12.6).
 ${BENCH_NA_POLICY}
 
 ---
@@ -1916,16 +2560,16 @@ function validateGeneratedArtifacts(entries, markdown, jsonData) {
 
 if (!existsSync(DOCS_DIR)) mkdirSync(DOCS_DIR);
 
-const testInfo = scanTestFiles();
-const manualNotes = loadManualNotesBlock();
-validateCompatEntries(COMPAT_ENTRIES);
-const md = generateMarkdown(COMPAT_ENTRIES, testInfo, manualNotes);
-const jsonData = generateJSON(COMPAT_ENTRIES, testInfo);
-validateGeneratedArtifacts(COMPAT_ENTRIES, md, jsonData);
+const testInfo = withProgress('Scanning tests', () => scanTestFiles());
+const manualNotes = withProgress('Loading manual notes block', () => loadManualNotesBlock());
+withProgress('Validating compatibility entries', () => validateCompatEntries(COMPAT_ENTRIES));
+const md = withProgress('Generating compatibility markdown', () => generateMarkdown(COMPAT_ENTRIES, testInfo, manualNotes));
+const jsonData = withProgress('Generating compatibility JSON', () => generateJSON(COMPAT_ENTRIES, testInfo));
+withProgress('Validating generated artifacts', () => validateGeneratedArtifacts(COMPAT_ENTRIES, md, jsonData));
 const json = JSON.stringify(jsonData, null, 2);
 
-writeFileSync(MATRIX_MD_PATH, md);
-writeFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), json);
+withProgress('Writing compatibility-matrix.md', () => writeFileSync(MATRIX_MD_PATH, md));
+withProgress('Writing compatibility-matrix.json', () => writeFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), json));
 
 console.log(`✔ Compatibility matrix generated:`);
 console.log(`  docs/compatibility-matrix.md`);
