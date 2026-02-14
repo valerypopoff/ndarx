@@ -1,5 +1,5 @@
 {
-  "generated": "2026-02-14T18:23:53.071Z",
+  "generated": "2026-02-14T18:32:53.743Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
@@ -9,285 +9,59 @@
   "totalTests": 1542,
   "benchmarkEnv": "win32 x64, Node v18.20.8, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of 1 sample per metric, fast mode (max benchmark size: 100K).",
   "benchmarks": {
-    "Ufuncs": {
-      "description": "Elementwise operations with cross-library comparison.",
+    "Array Manipulation": {
+      "description": "View/copy throughput with explicit cross-library comparability status.",
       "tables": [
         {
-          "title": "Elementwise add — float64, array + array",
+          "title": "Views and copies — comparability matrix",
           "columns": [
             "Library",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "1M (ops/s)"
+            "`transpose` view (100x100)",
+            "`reshape` (10K -> 100x100)",
+            "`sliceAxis [::2]` (100K)",
+            "`copy()` (1K)",
+            "`flatten()` transposed (100x100)",
+            "`astype` int32 (10K)"
           ],
           "rows": [
             [
-              "**ndarx** (alloc output)",
-              "155,069",
-              "1,680",
-              "N/A (ndarx benchmark did not produce a value)"
+              "**ndarx**",
+              "523,449",
+              "333,752",
+              "652,855",
+              "207,404",
+              "8,804",
+              "6,656"
             ],
             [
-              "**ndarx** `add(..., { out })` (prealloc)",
-              "59,931",
-              "625",
-              "N/A (ndarx benchmark did not produce a value)"
+              "ndarray + ndarray-ops",
+              "N/A (view APIs differ; no parity harness yet)",
+              "N/A (reshape semantics differ; no parity harness yet)",
+              "N/A (slice helper mismatch; no parity harness yet)",
+              "N/A (copy helper mismatch; no parity harness yet)",
+              "N/A (flatten helper mismatch; no parity harness yet)",
+              "N/A (dtype cast helper mismatch; no parity harness yet)"
             ],
             [
-              "TensorFlow.js",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
-            ],
-            [
-              "mathjs (alloc output)",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
-            ],
-            [
-              "ndarray-ops (prealloc)",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))"
-            ],
-            [
-              "numjs (alloc output)",
+              "numjs",
               "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
               "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
-              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))"
-            ],
-            [
-              "Float64Array loop (prealloc)",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))",
-              "N/A (js benchmark failed: benchmark skipped by --bench (js))"
-            ],
-            [
-              "NumPy `np.add` (alloc)",
-              "1,091,008",
-              "25,224",
-              "N/A (NumPy benchmark did not produce a value)"
-            ],
-            [
-              "NumPy `np.add` (prealloc out=)",
-              "1,249,609",
-              "18,871",
-              "N/A (NumPy benchmark did not produce a value)"
-            ]
-          ],
-          "notes": "ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers."
-        },
-        {
-          "title": "Elementwise multiply — float64, array × array (cross-library)",
-          "columns": [
-            "Library",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "1M (ops/s)"
-          ],
-          "rows": [
-            [
-              "**ndarx**",
-              "143,445",
-              "1,771",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "TensorFlow.js",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
-            ],
-            [
-              "mathjs",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
+              "N/A (numjs benchmark failed: benchmark skipped by --bench (numjs))",
+              "N/A (no direct astype API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "1,102,435",
-              "21,704",
-              "N/A (NumPy benchmark did not produce a value)"
+              "4,911,891",
+              "3,095,669",
+              "3,375,518",
+              "1,811,594",
+              "146,683",
+              "145,013"
             ]
           ],
-          "notes": "All libraries allocate output each call."
-        },
-        {
-          "title": "Elementwise exp — float64, unary (cross-library)",
-          "columns": [
-            "Library",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "1M (ops/s)"
-          ],
-          "rows": [
-            [
-              "**ndarx**",
-              "34,846",
-              "243",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "TensorFlow.js",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
-            ],
-            [
-              "mathjs",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
-            ],
-            [
-              "NumPy",
-              "35,448",
-              "184",
-              "N/A (NumPy benchmark did not produce a value)"
-            ]
-          ],
-          "notes": "Transcendental functions are compute-bound; allocation overhead is secondary."
-        },
-        {
-          "title": "Elementwise sin — float64, unary (cross-library)",
-          "columns": [
-            "Library",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "1M (ops/s)"
-          ],
-          "rows": [
-            [
-              "**ndarx**",
-              "61,489",
-              "934",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "TensorFlow.js",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))",
-              "N/A (TensorFlow.js: benchmark skipped by --bench (tfjs))"
-            ],
-            [
-              "mathjs",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))",
-              "N/A (mathjs: benchmark skipped by --bench (mathjs))"
-            ],
-            [
-              "NumPy",
-              "124,144",
-              "1,255",
-              "N/A (NumPy benchmark did not produce a value)"
-            ]
-          ],
-          "notes": ""
-        },
-        {
-          "title": "Fused multiply-add (`a*b + c`) — float64",
-          "columns": [
-            "Library / Form",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "1M (ops/s)"
-          ],
-          "rows": [
-            [
-              "**ndarx** `add(multiply(a,b),c)`",
-              "67,215",
-              "908",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "**ndarx** `fma(a,b,c)`",
-              "84,192",
-              "914",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "NumPy `a*b+c`",
-              "473,884",
-              "1,066",
-              "N/A (NumPy benchmark did not produce a value)"
-            ]
-          ],
-          "notes": "Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`."
-        },
-        {
-          "title": "Elementwise operations — ndarx only (float64)",
-          "columns": [
-            "Operation",
-            "1K (ops/s)",
-            "100K (ops/s)",
-            "10M (ops/s)"
-          ],
-          "rows": [
-            [
-              "`add` (array + array)",
-              "133,870",
-              "1,669",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "`multiply` (array × array)",
-              "137,758",
-              "1,750",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "`sqrt`",
-              "90,464",
-              "1,566",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "`abs`",
-              "126,277",
-              "1,590",
-              "N/A (ndarx benchmark did not produce a value)"
-            ],
-            [
-              "`power` (array ** scalar)",
-              "23,750",
-              "406",
-              "N/A (ndarx benchmark did not produce a value)"
-            ]
-          ],
-          "notes": ""
-        },
-        {
-          "title": "Broadcasting throughput — ndarx (common shape patterns)",
-          "columns": [
-            "Operation",
-            "Shapes",
-            "ops/s"
-          ],
-          "rows": [
-            [
-              "`add`",
-              "(10K,) + (1,) scalar broadcast",
-              "22,143"
-            ],
-            [
-              "`add`",
-              "(100,100) + (100,) row broadcast",
-              "20,273"
-            ],
-            [
-              "`add`",
-              "(100,100) + (100,1) column broadcast",
-              "5,566"
-            ],
-            [
-              "`multiply`",
-              "(10,1,100) × (1,10,1) 3-D broadcast",
-              "5,185"
-            ]
-          ],
-          "notes": ""
+          "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons."
         }
       ]
     }

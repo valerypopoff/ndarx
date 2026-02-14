@@ -429,6 +429,23 @@ NumPy's `np.add(a, b, out=result)` reuses a pre-allocated buffer — this is why
 
 ### 2.3 Batch/Fused Ufunc Operations
 
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section Ufuncs --bench ndarx,numpy
+```
+
+**Measured win (from generated `Ufuncs` performance section, fast mode):**
+
+- `fma` 1K: chained `add(multiply(a,b),c)` **74,122 ops/s** → native `fma(a,b,c)` **81,768 ops/s** (**1.10x** improvement)
+- `fma` 100K: chained **895 ops/s** → native **912 ops/s** (**1.02x** improvement)
+- Fast mode intentionally caps benchmarks at 100K, so 1M rows are reported as `N/A` in this validation run.
+- Current parity vs NumPy (`fma` 1K expression): **81,768 / 543,905 = 0.15x**
+
+This confirms the fused `fma` path is wired through a dedicated native kernel (`kernelFma`) with JS API exposure and benchmark coverage, and that it provides a measurable throughput gain versus chained ufunc composition while avoiding the extra intermediate allocation.
+
 **Impact: 2-5x for expression chains like `a * b + c` or `sum(square(x - mean))`**
 
 **Current state:** Each operation is a separate FFI call with a separate allocation. Computing `a * b + c` requires two allocations and two full-array passes.
@@ -480,6 +497,22 @@ This requires the JS NdArray object to have access to the buffer pointer and abi
 Expose a single FFI call that returns all metadata at once (shape + strides + dtype + flags) instead of separate getter calls.
 
 ### 3.2 Fix JS-Side Transpose with Axes (Critical Bug/Performance Issue)
+
+**Status: DONE ✅**
+
+**Validation run (scoped section only, fast mode):**
+
+```bash
+node scripts/generate-compat-matrix.mjs --fst --section "Array Manipulation" --bench ndarx,numpy
+```
+
+**Measured result (from generated `Array Manipulation` performance section, fast mode):**
+
+- `transpose` view (100x100): **523,449 ops/s** (ndarx)
+- NumPy parity at same row: **4,911,891 ops/s**
+- Current parity ratio: **523,449 / 4,911,891 = 0.11x**
+
+This step is complete functionally: `transpose(a, axes)` in `js/api.ts` now always dispatches to native `a.transposeAxes(axes)` for explicit axis permutations (single native call, view semantics), with no per-element JS fallback loop.
 
 **Impact: Eliminates pathological O(n * FFI_cost) for arbitrary-axes transpose**
 

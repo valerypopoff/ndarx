@@ -114,6 +114,21 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 | `np.trim_zeros` | `trim_zeros(filt, trim?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.pad` | `pad(a, pad_width, mode?, kwargs?)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | Supports constant, edge, and reflect modes. |
 
+### Array Manipulation — Performance
+
+*View/copy throughput with explicit cross-library comparability status.*
+
+**Views and copies — comparability matrix**
+
+| Library | `transpose` view (100x100) | `reshape` (10K -> 100x100) | `sliceAxis [::2]` (100K) | `copy()` (1K) | `flatten()` transposed (100x100) | `astype` int32 (10K) |
+|---|---:|---:|---:|---:|---:|---:|
+| **ndarx** | 523,449 | 333,752 | 652,855 | 207,404 | 8,804 | 6,656 |
+| ndarray + ndarray-ops | N/A (view APIs differ; no parity harness yet) | N/A (reshape semantics differ; no parity harness yet) | N/A (slice helper mismatch; no parity harness yet) | N/A (copy helper mismatch; no parity harness yet) | N/A (flatten helper mismatch; no parity harness yet) | N/A (dtype cast helper mismatch; no parity harness yet) |
+| numjs | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (no direct astype API in numjs 0.16.1) |
+| NumPy | 4,911,891 | 3,095,669 | 3,375,518 | 1,811,594 | 146,683 | 145,013 |
+
+> This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.
+
 ## Data Types
 
 | NumPy | ndarx | Status | Similarity to NumPy | Notes |
@@ -304,86 +319,6 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 | `np.real` | `real(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.imag` | `imag(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
 | `np.conj / np.conjugate` | `conj(a) / conjugate(a)` | ✅ implemented | High: naming and primary parameters closely mirror NumPy. | — |
-
-### Ufuncs — Performance
-
-*Elementwise operations with cross-library comparison.*
-
-**Elementwise add — float64, array + array**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** (alloc output) | 155,069 | 1,680 | N/A (ndarx benchmark did not produce a value) |
-| **ndarx** `add(..., { out })` (prealloc) | 59,931 | 625 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs (alloc output) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| ndarray-ops (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
-| numjs (alloc output) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) | N/A (numjs benchmark failed: benchmark skipped by --bench (numjs)) |
-| Float64Array loop (prealloc) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) | N/A (js benchmark failed: benchmark skipped by --bench (js)) |
-| NumPy `np.add` (alloc) | 1,091,008 | 25,224 | N/A (NumPy benchmark did not produce a value) |
-| NumPy `np.add` (prealloc out=) | 1,249,609 | 18,871 | N/A (NumPy benchmark did not produce a value) |
-
-> ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers.
-
-**Elementwise multiply — float64, array × array (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 143,445 | 1,771 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 1,102,435 | 21,704 | N/A (NumPy benchmark did not produce a value) |
-
-> All libraries allocate output each call.
-
-**Elementwise exp — float64, unary (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 34,846 | 243 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 35,448 | 184 | N/A (NumPy benchmark did not produce a value) |
-
-> Transcendental functions are compute-bound; allocation overhead is secondary.
-
-**Elementwise sin — float64, unary (cross-library)**
-
-| Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** | 61,489 | 934 | N/A (ndarx benchmark did not produce a value) |
-| TensorFlow.js | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) | N/A (TensorFlow.js: benchmark skipped by --bench (tfjs)) |
-| mathjs | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) | N/A (mathjs: benchmark skipped by --bench (mathjs)) |
-| NumPy | 124,144 | 1,255 | N/A (NumPy benchmark did not produce a value) |
-
-**Fused multiply-add (`a*b + c`) — float64**
-
-| Library / Form | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
-|---|---:|---:|---:|
-| **ndarx** `add(multiply(a,b),c)` | 67,215 | 908 | N/A (ndarx benchmark did not produce a value) |
-| **ndarx** `fma(a,b,c)` | 84,192 | 914 | N/A (ndarx benchmark did not produce a value) |
-| NumPy `a*b+c` | 473,884 | 1,066 | N/A (NumPy benchmark did not produce a value) |
-
-> Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`.
-
-**Elementwise operations — ndarx only (float64)**
-
-| Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
-|---|---:|---:|---:|
-| `add` (array + array) | 133,870 | 1,669 | N/A (ndarx benchmark did not produce a value) |
-| `multiply` (array × array) | 137,758 | 1,750 | N/A (ndarx benchmark did not produce a value) |
-| `sqrt` | 90,464 | 1,566 | N/A (ndarx benchmark did not produce a value) |
-| `abs` | 126,277 | 1,590 | N/A (ndarx benchmark did not produce a value) |
-| `power` (array ** scalar) | 23,750 | 406 | N/A (ndarx benchmark did not produce a value) |
-
-**Broadcasting throughput — ndarx (common shape patterns)**
-
-| Operation | Shapes | ops/s |
-|---|---:|---:|
-| `add` | (10K,) + (1,) scalar broadcast | 22,143 |
-| `add` | (100,100) + (100,) row broadcast | 20,273 |
-| `add` | (100,100) + (100,1) column broadcast | 5,566 |
-| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 5,185 |
 
 ## Reductions
 
