@@ -732,28 +732,39 @@ function runNdarxParityBenchmarks() {
     const mm1000B = arange(1000 * 1000).reshape([1000, 1000]);
 
     const metrics = {
-      creation: {
+      creation: (() => {
+        progress('ndarx: creation benchmarks');
+        return {
         zeros: benchOpsPerSec(() => zeros([1000]), 800),
         arange: benchOpsPerSec(() => arange(1000), 800),
         linspace: benchOpsPerSec(() => linspace(0, 1, 1000), 800),
         arrayFromJs: benchOpsPerSec(() => array(data1k, [1000]), 600),
-      },
-      arrayManipulation: {
+      };
+      })(),
+      arrayManipulation: (() => {
+        progress('ndarx: array manipulation benchmarks');
+        return {
         transpose: benchOpsPerSec(() => arr2d.T, 20000),
         reshape: benchOpsPerSec(() => arr10k.reshape([100, 100]), 10000),
         sliceStep: benchOpsPerSec(() => arr100k.sliceAxis(0, null, null, 2), 3000),
         copy: benchOpsPerSec(() => arr1k.copy(), 800),
         flatten: benchOpsPerSec(() => arr2d.T.flatten(), 300),
         astype: benchOpsPerSec(() => arr10k.astype('int32'), 300),
-      },
-      indexing: {
+      };
+      })(),
+      indexing: (() => {
+        progress('ndarx: indexing benchmarks');
+        return {
         slice1d: benchOpsPerSec(() => arr100k.getItem('::2'), 3000),
         slice2d: benchOpsPerSec(() => arr2d.getItem('10:50,20:80'), 5000),
         ellipsisCol0: benchOpsPerSec(() => arr2d.getItem('...,0'), 5000),
         booleanMask: benchOpsPerSec(() => arr1k.booleanMask(boolMask1k), 1200),
         take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
-      },
-      ufunc: {
+      };
+      })(),
+      ufunc: (() => {
+        progress('ndarx: ufunc benchmarks');
+        return {
         addAlloc: {
           k1: benchOpsPerSec(() => add(add1kA, add1kB), 1200),
           k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
@@ -792,8 +803,11 @@ function runNdarxParityBenchmarks() {
           addCol: benchOpsPerSec(() => add(bc100x100, bcCol), 900),
           multiply3d: benchOpsPerSec(() => multiply(bc3dA, bc3dB), 600),
         },
-      },
-      reductions: {
+      };
+      })(),
+      reductions: (() => {
+        progress('ndarx: reductions benchmarks');
+        return {
         sumCross: {
           k100: benchOpsPerSec(() => sum(add100kA), 400),
           m1: benchOpsPerSec(() => sum(add1mA), 80),
@@ -836,17 +850,26 @@ function runNdarxParityBenchmarks() {
           k100: benchOpsPerSec(() => cumsum(add100kA), 80),
           m1: benchOpsPerSec(() => cumsum(add1mA), 16),
         },
-      },
-      sorting: {
+      };
+      })(),
+      sorting: (() => {
+        progress('ndarx: sorting benchmarks');
+        return {
         sort1k: benchOpsPerSec(() => sort(sort1kArr), 800),
         sort100k: benchOpsPerSec(() => sort(sort100kArr), 80),
         sort1m: benchOpsPerSec(() => sort(sort1mArr), 15),
-      },
-      concat: {
+      };
+      })(),
+      concat: (() => {
+        progress('ndarx: concatenation benchmarks');
+        return {
         c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
         c2x100k: benchOpsPerSec(() => concatenate([conA100k, conB100k]), 80),
-      },
-      linalg: {
+      };
+      })(),
+      linalg: (() => {
+        progress('ndarx: linear algebra benchmarks');
+        return {
         matmul64: benchOpsPerSec(() => matmul(mm64A, mm64B), 180),
         matmul256: benchOpsPerSec(() => matmul(mm256A, mm256B), 14),
         matmul512: benchOpsPerSec(() => matmul(mm512A, mm512B), 3),
@@ -866,8 +889,11 @@ function runNdarxParityBenchmarks() {
         solve128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); const b128 = arange(128); return benchOpsPerSec(() => linalg.solve(m128, b128), 8); } catch { return null; } })(),
         det64: (() => { try { return benchOpsPerSec(() => linalg.det(mm64A), 60); } catch { return null; } })(),
         det128: (() => { try { const m128 = arange(128 * 128).reshape([128, 128]); return benchOpsPerSec(() => linalg.det(m128), 20); } catch { return null; } })(),
-      },
-      ufuncExpanded: {
+      };
+      })(),
+      ufuncExpanded: (() => {
+        progress('ndarx: expanded ufunc benchmarks');
+        return {
         multiply: {
           k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
           k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
@@ -883,8 +909,11 @@ function runNdarxParityBenchmarks() {
           k100: benchOpsPerSec(() => sin(add100kA), 120),
           m1: benchOpsPerSec(() => sin(add1mA), 30),
         },
-      },
-      reductionsExpanded: {
+      };
+      })(),
+      reductionsExpanded: (() => {
+        progress('ndarx: expanded reduction benchmarks');
+        return {
         mean: {
           k100: benchOpsPerSec(() => mean(add100kA), 400),
           m1: benchOpsPerSec(() => mean(add1mA), 80),
@@ -900,8 +929,11 @@ function runNdarxParityBenchmarks() {
           m1: benchOpsPerSec(() => max(add1mA), 80),
           m10: benchOpsPerSec(() => max(arr10m), 8),
         },
-      },
-      random: {
+      };
+      })(),
+      random: (() => {
+        progress('ndarx: random benchmarks');
+        return {
         rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
         rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
         rand1m: (() => { try { return benchOpsPerSec(() => random.rand(1000000), 8); } catch { return null; } })(),
@@ -910,15 +942,19 @@ function runNdarxParityBenchmarks() {
         randn1m: (() => { try { return benchOpsPerSec(() => random.randn(1000000), 8); } catch { return null; } })(),
         randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
         randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
-      },
-      fftBench: {
+      };
+      })(),
+      fftBench: (() => {
+        progress('ndarx: FFT benchmarks');
+        return {
         fft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => fft(sig256), 400); } catch { return null; } })(),
         fft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => fft(sig1k), 100); } catch { return null; } })(),
         fft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => fft(sig4k), 30); } catch { return null; } })(),
         rfft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => rfft(sig256), 400); } catch { return null; } })(),
         rfft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => rfft(sig1k), 100); } catch { return null; } })(),
         rfft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => rfft(sig4k), 30); } catch { return null; } })(),
-      },
+      };
+      })(),
     };
 
     return { metrics, error: null };
