@@ -1,386 +1,516 @@
 # ndarx Performance Improvement Plan
 
----
+## Executive Summary
 
-## Phase 1 Results (completed)
+ndarx has strong architectural foundations: a Rust core, zero-copy views, contiguous fast-paths, and rayon parallelism for reductions. But several structural decisions are leaving **10x-1000x performance** on the table relative to NumPy. This plan identifies the root causes and proposes concrete fixes, ordered by impact.
 
-Phases 1–4 delivered gains across the board. Current state from the compatibility matrix (2026-02-14):
+### Where ndarx stands today (ops/s, from compatibility-matrix benchmarks)
 
-| Operation | Current | vs Best JS | Status |
-|-----------|--------:|:-----------|--------|
-| `array` from JS data 1K | 49,693 | 8.3x behind numjs (411K) | ⚠️ FFI gap widened |
-| `copy()` 1K | 220,172 | **1.81x ahead** of numjs (122K) | ✅ Won |
-| `sort` 1M | 25 | **3.6x ahead** of F64Array.sort (7) | ✅ Won |
-| `cumsum` 1M | 15 | **25x behind** F64Array loop (375) | ❌ Regressed — see Phase 2 |
-| `concatenate` 2×100K | 457 | **1.6x ahead** of numjs (284) | ✅ Won (reduced margin) |
-| `add` 1M | 397 | **3.9x ahead** of numjs (103) | ✅ Won |
-| `getItem("::2")` 100K | 476,839 | **2.0x ahead** of numjs (233K) | ✅ Flipped to win |
-| `getItem("...,0")` 100×100 | 445,051 | **1.2x ahead** of numjs (371K) | ✅ Flipped to win |
-
----
-
-## Phase 2
-
-### Gap Analysis
-
-#### Remaining losses vs JS competitors
-
-| # | Operation | ndarx | Best JS | Gap | Root Cause |
-|---|-----------|------:|--------:|----:|------------|
-| 1 | `array` from JS data 1K | 49,693 | 410,947 (numjs) | **8.3x** | Irreducible FFI overhead (~20µs/call); numjs is pure JS with zero FFI |
-| 2 | `cumsum` 1M | 15 | 375 (F64Array loop, prealloc) | **25x** | Alloc + FFI per call; F64Array loop is pre-allocated. NumPy (alloc) gets 242 — ndarx is 16x behind NumPy too |
-
-> **Resolved since last assessment:** `getItem("::2")` 100K and `getItem("...,0")` 100×100 — ndarx now leads numjs by 2.0x and 1.2x respectively.
-
-#### Internal bottlenecks (ndarx losing to itself)
-
-| # | Operation | Current | Comparable ndarx | Internal Gap | Root Cause |
-|---|-----------|--------:|-----------------:|-------------:|------------|
-| 3 | **Unary sqrt 1K** | 70,567 | add 1K: 142,771 | **2.0x** | No contiguous fast path for unary ufuncs |
-| 4 | **Unary abs 1K** | 70,791 | add 1K: 142,771 | **2.0x** | Same — generic strided path for all unary ops |
-| 5 | **Broadcast add (10K,)+(1,)** | 5,911 | add 1K contiguous: 142,771 | **~24x** per element | Per-element decode/encode/strided_offset in broadcast loop |
-| 6 | **Broadcast add (100,100)+(100,)** | 5,723 | add 1K contiguous: 142,771 | **~25x** | Same generic broadcast path |
-| 7 | **All contiguous ufunc fast paths** | — | — | ~1.3-1.5x waste | `cast_slice().to_vec()` double-copy instead of zero-copy `vec_into_bytes` |
-
-#### Losses vs prealloc baselines (structurally unfair, but visible)
-
-| # | Operation | ndarx (alloc) | Prealloc Baseline | Gap | Notes |
-|---|-----------|------:|--------:|----:|-------|
-| 8 | `add` 100K | 2,084 | 4,175 (F64Array) | 2.0x | Alloc vs prealloc |
-| 9 | `add` 1K | 141,605 | 217,028 (ndarray-ops) | 1.5x | Alloc vs prealloc |
+| Benchmark | ndarx | NumPy | Ratio | Root Cause |
+|-----------|------:|------:|------:|------------|
+| sin 1K | 2,287 | 81,745 | **0.03x** | JS-side `toF64Array()` → `.map(Math.sin)` → `array()` round-trip |
+| exp 1K | 14,941 | 45,058 | **0.33x** | Same JS fallback path |
+| FFT 1024-pt | 14 | 47,874 | **0.0003x** | O(n^2) naive DFT in JS |
+| std 100K | 117 | 5,487 | **0.02x** | Two-pass with per-element `Vec` alloc (`unflatten_index`) |
+| variance 100K | 119 | 5,839 | **0.02x** | Same as std |
+| add 1K | 160,690 | 436,126 | **0.37x** | Allocation per call, no SIMD |
+| add 100K | 1,376 | 23,182 | **0.06x** | Single-threaded, no SIMD, allocation |
+| matmul 256 | 997 | 2,254 | **0.44x** | matrixmultiply crate vs OpenBLAS/MKL |
+| min 100K | 4,492 | 40,519 | **0.11x** | No SIMD, parallel threshold too high (1M) |
+| rand 1K | 6,207 | 100,714 | **0.06x** | JS xorshift + per-element FFI overhead |
+| zeros 1K | 86,484 | 1,467,531 | **0.06x** | FFI overhead dominates small arrays |
+| transpose 100x100 | 183,483 | 4,363,801 | **0.04x** | FFI overhead for pure view operation |
+| copy 1K | 77,526 | 1,433,863 | **0.05x** | FFI overhead + allocation |
+| sort 1K | 38,094 | 104,396 | **0.37x** | FFI overhead + Rust pdqsort competitive |
 
 ---
 
-### Root Causes
+## Tier 0: Architecture-Level Changes (Highest Impact)
 
-#### 1. Unary ufuncs have NO contiguous fast path — sqrt/abs 2x slower than add
+### 0.1 Move Trig/Transcendental Functions to Rust Ufunc Engine
 
-**Location:** `crates/core/src/ufunc.rs:1240-1291` (`unary_ufunc`)
+**Impact: 10-40x improvement for sin, cos, tan, arcsin, arccos, arctan, sinh, cosh, tanh, exp2, log2, log10, log1p, expm1, and 30+ more functions**
 
-**The problem:** `unary_ufunc()` has only a non-contiguous 2D fast path (`try_unary_strided_2d` at line 1246). For C-contiguous 1-D arrays (the most common case), it falls through to the generic path:
+**Current state:** All trig/transcendental functions (except `exp`, `log`, `sqrt`, `abs`, `negative`) are implemented as JS-side fallbacks via `unaryMap()` in [p2.ts:2763-2767](js/p2.ts#L2763-L2767):
 
-```rust
-for _ in 0..size {
-    let off = strided_offset(&indices, a_strides, a_offset);  // N-d index multiply
-    let va = read_element(a_buf, off, a_dtype);                // dtype dispatch + byte decode
-    encode_element(apply_unary_op(op, va), result_dtype, &mut out_buffer); // op + dtype dispatch + byte encode
-    increment_indices(&mut indices, shape);                    // N-d carry propagation
+```typescript
+function unaryMap(a, fn, dtype) {
+  const src = flatData(a);       // FFI: toF64Array() — copies entire buffer to JS
+  const out = src.map(fn);       // JS-side per-element Math.sin etc.
+  return makeArray(out, a.shape); // FFI: array() — copies result back to Rust
 }
 ```
 
-For 1K float64 elements, this does 1K iterations of: strided offset calculation, byte decode through a 14-arm match, operation, byte encode through a 14-arm match, and index increment. The binary `add` fast path does: `result[i] = a[i] + b[i]` in a tight typed loop — no decode/encode, no match dispatch.
+This means every call to `sin(arr)` does: Rust→JS copy of all data, JS-side per-element computation (no SIMD, no parallelism), JS→Rust copy back. Three allocations, two FFI round-trips, zero vectorization.
 
-**Why this matters:** sqrt and abs benchmarks at 1K show 70-71K ops/s vs add's 143K. That's a **2x gap** that is pure overhead from the missing fast path.
-
-#### 2. Broadcasting ufuncs use generic per-element decode/encode — 24x slower per element
-
-**Location:** `crates/core/src/ufunc.rs:862-874` (broadcast fallback in `binary_ufunc`)
-
-**The problem:** When shapes don't match (broadcast), the code falls to the generic loop:
+**Fix:** Extend `UnaryOp` enum in [ufunc.rs:760](crates/core/src/ufunc.rs#L760) to include all trig/transcendental ops:
 
 ```rust
-for _ in 0..out_size {
-    let off_a = strided_offset(&indices, &br.strides_a, a_offset);
-    let off_b = strided_offset(&indices, &br.strides_b, b_offset);
-    let va = read_element(a_buf, off_a, a_dtype);
-    let vb = read_element(b_buf, off_b, b_dtype);
-    encode_element(apply_binary_op(op, va, vb), result_dtype, &mut out_buffer);
-    increment_indices(&mut indices, out_shape);
+pub enum UnaryOp {
+    Negative, Abs, Sqrt, Exp, Log,
+    // NEW:
+    Sin, Cos, Tan, Asin, Acos, Atan,
+    Sinh, Cosh, Tanh, Asinh, Acosh, Atanh,
+    Exp2, Log2, Log10, Log1p, Expm1,
+    Floor, Ceil, Round, Trunc, Rint,
+    Sign, Square, Cbrt, Reciprocal,
 }
 ```
 
-For the benchmark `add(arange(10000), ones([1]))` — a (10K,)+(1,) broadcast — the output is 10K float64 elements. This is the same element count as the contiguous 10K case, yet the broadcast path produces ~6K ops/s while contiguous gets far more.
+Add corresponding `#[napi]` exports in [lib.rs](src/lib.rs) and wire them through the existing contiguous fast-path in `unary_ufunc()`. The Rust `f64::sin()` etc. will be auto-vectorized by LLVM with `-C opt-level=3` and LTO (already configured in `Cargo.toml`).
 
-The broadcast case needs no strided offset computation at all for this pattern: operand A is contiguous, operand B is a single scalar repeated. A typed kernel would be `for i in 0..n { result[i] = a_slice[i] + b_val; }` — identical to `try_binary_scalar_contiguous` which already exists.
+**Expected result:** ~30-40x for sin/cos/tan (matching or exceeding NumPy for compute-bound transcendentals).
 
-**Key insight:** The existing `try_binary_scalar_contiguous` (line 493) already handles `array op scalar` with a typed fast path, but it only fires when the caller uses `binary_ufunc_scalar`. When broadcasting produces the same pattern (one operand has stride 0 on all dimensions), `binary_ufunc` doesn't detect this and falls through to the generic loop.
+### 0.2 Replace O(n^2) JS DFT with Rust-Side FFT (Cooley-Tukey or RustFFT)
 
-#### 3. `cast_slice().to_vec()` double-copy in 13 ufunc fast paths
+**Impact: 1000-3000x improvement for FFT**
 
-**Location:** Throughout `crates/core/src/ufunc.rs` — lines 430, 449, 468, 542, 575, 1021, 1054, 1088, 1223
+**Current state:** FFT is a naive O(n^2) DFT loop in pure JavaScript ([p2.ts:4825-4852](js/p2.ts#L4825-L4852)):
 
-**The problem:** The contiguous fast paths allocate a typed `Vec<f64>`, compute results in place, then convert to `Vec<u8>` via:
-```rust
-bytemuck::cast_slice::<f64, u8>(&result).to_vec()  // creates a &[u8] view, then copies to a NEW Vec<u8>
+```typescript
+for (let k = 0; k < n; k++) {
+  for (let t = 0; t < n; t++) {
+    const angle = sign * 2 * Math.PI * k * t / n;
+    sumR += realIn[t] * Math.cos(angle) - imagIn[t] * Math.sin(angle);
+  }
+}
 ```
 
-This allocates a second buffer and copies the entire result. The zero-copy alternative already exists at the top of the file:
-```rust
-fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8>  // reinterprets in-place, no copy
-fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8>
-fn vec_i32_into_bytes(mut v: Vec<i32>) -> Vec<u8>
-```
+For n=1024: ~1M cos/sin calls. NumPy (pocketfft, C) does ~10K ops with O(n log n). The benchmark shows ndarx at 14 ops/s vs NumPy at 47,874 — a 3,400x gap.
 
-These helpers are used in the contiguous `binary_f64_contiguous` / `binary_f32_contiguous` / `binary_i32_contiguous` functions (lines 211-306) but NOT in:
-- `try_binary_strided_2d` (3 occurrences: lines 430, 449, 468)
-- `try_binary_scalar_contiguous` (2 occurrences: lines 542, 575)
-- `binary_ufunc_scalar_left` fast path (3 occurrences: lines 1021, 1054, 1088)
-- `try_unary_strided_2d` (1 occurrence: line 1223)
+**Fix:** Add the `rustfft` crate (`rustfft = "6"`) to `ndarx-core/Cargo.toml` and implement `fft_1d`, `ifft_1d`, `rfft_1d`, `irfft_1d`, `fft_2d`, `ifft_2d` in a new `crates/core/src/fft.rs` module. RustFFT is a well-maintained, SIMD-optimized O(n log n) FFT library with support for arbitrary (non-power-of-2) sizes via mixed-radix algorithms.
 
-**Impact:** For a 1M-element operation, this wastes 8MB allocation + 8MB memcpy per call. For small arrays it's less impactful but still unnecessary.
+Expose via `#[napi]` and replace the JS fallback. This single change turns a 14 ops/s benchmark into an estimated 20,000-50,000 ops/s (competitive with NumPy's pocketfft).
 
-#### ~~4. `getItem("::2")` — resolved~~
+### 0.3 Move Random Number Generation to Rust
 
-> **No longer a gap.** ndarx now leads numjs: `getItem("::2")` 100K at 476,839 ops/s vs numjs 232,829 (2.0x ahead); `getItem("...,0")` 100×100 at 445,051 vs numjs 371,118 (1.2x ahead).
+**Impact: 10-20x improvement for random array generation**
 
-#### 5. `array` from JS data — 8.3x gap is near structural floor
+**Current state:** Random generation uses a JS-side XORshift32 PRNG ([p2.ts:4350-4376](js/p2.ts#L4350-L4376)) that generates numbers one-at-a-time in a JS loop, then creates an array via `makeArray()` (FFI copy). For `rand(1000)`: 1000 JS iterations + 1 FFI copy.
 
-**Location:** `js/api.ts:254-256`
+**Fix:** Implement PRNG in Rust using a fast, high-quality algorithm (e.g., `rand` crate with PCG64 or xoshiro256++ — same family NumPy uses). Generate the entire buffer in Rust, return as a contiguous NdArray. No JS→Rust copy needed.
 
-The current path is already optimized: `new Float64Array(flat)` (JS-side) → `nativeFromFloat64Array(typedArray, shape)` (FFI) → `bytemuck::cast_slice(data.as_ref()).to_vec()` (Rust-side memcpy).
+- `rand(shape)`: fill buffer with uniform f64 in [0,1)
+- `randn(shape)`: Ziggurat algorithm (faster than Box-Muller)
+- `randint(low, high, shape)`: modular rejection sampling
 
-At 50K ops/s = ~20µs/call, the breakdown is approximately:
-- `new Float64Array(data)`: ~2µs (V8 optimized)
-- napi-rs call dispatch: ~3-5µs
-- `cast_slice().to_vec()` (8KB memcpy): ~0.5µs
-- Arc::new + metadata + NdArray construction: ~1-2µs
-- Return path (JS wrapper): ~3-5µs
-
-The ~10-15µs of irreducible FFI overhead per call means the ceiling for 1K elements is ~65-100K ops/s. numjs at 411K = ~2.4µs/call has zero FFI overhead.
-
-**Opportunity:** The `inferShapeAndFlatten` path (for nested array input) also needs this bridge. But for the flat `array(data, shape)` benchmark, we're already close to the FFI floor.
+This eliminates the per-element JS overhead entirely and enables SIMD auto-vectorization of the PRNG.
 
 ---
 
-### Execution Plan
+## Tier 1: Algorithmic Fixes (Large Impact, Moderate Effort)
 
-#### Fix A. Contiguous fast path for unary ufuncs (ufunc.rs) — HIGH IMPACT, LOW RISK
+### 1.1 Fix Variance/Std: Contiguous Fast-Path + Single-Pass Welford
 
-**Target:** sqrt 1K: 71K→140K+, abs 1K: 71K→140K+, negative 1K: similar gains. All sizes benefit.
+**Impact: 40-50x improvement for variance/std**
 
-**The fix:** Add `try_unary_contiguous` before the generic loop in `unary_ufunc()`:
+**Current state:** `var_all()` in [stats.rs:16-34](crates/core/src/stats.rs#L16-L34) does:
+1. First pass: `reduce_to_scalar(ReduceOp::Mean, a)` (uses contiguous fast-path, efficient)
+2. Second pass: per-element `read_element_f64(a, i)` which calls `unflatten_index()` at [stats.rs:618](crates/core/src/stats.rs#L618) — **allocating a `Vec<usize>` per element**
 
+For 100K elements, the second pass does 100K `Vec` heap allocations. This is the dominant cost.
+
+**Fix (two approaches, do both):**
+
+**A. Contiguous fast-path (like reductions):**
 ```rust
-fn try_unary_contiguous(op: UnaryOp, a: &NdArray, result_dtype: DType) -> Option<NdarxResult<NdArray>> {
-    if !a.is_c_contiguous() || a.dtype() != result_dtype {
-        return None;
+fn var_all_contiguous_f64(slice: &[f64], ddof: usize) -> f64 {
+    let n = slice.len();
+    let mean = sum_f64_unrolled(slice) / n as f64;
+    let mut sum_sq = 0.0;
+    for i in 0..n {
+        let d = slice[i] - mean;
+        sum_sq += d * d;
     }
-    let size = a.size();
-    if size == 0 { return None; }
+    sum_sq / (n - ddof) as f64
+}
+```
 
-    let a_buf = a.buffer();
-    let a_off = a.offset();
+This eliminates all per-element allocations and enables auto-vectorization.
 
-    let out_buffer = match result_dtype {
-        DType::Float64 => {
-            let src = try_as_f64(a_buf, a_off, size)?;
-            let mut result = vec![0.0f64; size];
-            match op {
-                UnaryOp::Negative => for i in 0..size { result[i] = -src[i]; },
-                UnaryOp::Abs      => for i in 0..size { result[i] = src[i].abs(); },
-                UnaryOp::Sqrt     => for i in 0..size { result[i] = src[i].sqrt(); },
-                UnaryOp::Exp      => for i in 0..size { result[i] = src[i].exp(); },
-                UnaryOp::Log      => for i in 0..size { result[i] = src[i].ln(); },
+**B. Welford's online algorithm (single-pass, numerically stable):**
+```rust
+fn var_welford(slice: &[f64], ddof: usize) -> f64 {
+    let mut mean = 0.0;
+    let mut m2 = 0.0;
+    for (i, &x) in slice.iter().enumerate() {
+        let delta = x - mean;
+        mean += delta / (i + 1) as f64;
+        let delta2 = x - mean;
+        m2 += delta * delta2;
+    }
+    m2 / (slice.len() - ddof) as f64
+}
+```
+
+The two-pass approach is slightly more numerically stable for well-conditioned data, but Welford is better for ill-conditioned cases and needs only one pass. Use the contiguous two-pass for the common case (matches NumPy), with Welford as a fallback for non-contiguous arrays.
+
+### 1.2 Parallel Ufuncs for Large Arrays
+
+**Impact: 2-6x improvement for elementwise ops on 100K+ elements (scales with core count)**
+
+**Current state:** Ufuncs in [ufunc.rs](crates/core/src/ufunc.rs) are entirely single-threaded. Reductions have rayon parallelism (threshold 1M), but binary/unary ufuncs do not.
+
+For `add` 100K: ndarx gets 1,376 ops/s vs NumPy 23,182 (with preallocated output). Even accounting for NumPy's prealloc advantage, ndarx is ~6x slower due to being single-threaded.
+
+**Fix:** Add rayon `par_chunks` dispatch for contiguous ufuncs above a threshold (e.g., 50K-100K elements):
+
+```rust
+fn binary_f64_contiguous_parallel(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
+    let mut result = vec![0.0f64; a.len()];
+    let chunk = 65_536; // 64K elements per chunk
+    result.par_chunks_mut(chunk)
+        .zip(a.par_chunks(chunk))
+        .zip(b.par_chunks(chunk))
+        .for_each(|((r, a), b)| {
+            for i in 0..r.len() { r[i] = a[i] + b[i]; }
+        });
+    vec_f64_into_bytes(result)
+}
+```
+
+### 1.3 Lower Parallel Reduction Threshold
+
+**Impact: 5-10x for min/max on 100K elements**
+
+**Current state:** Parallel reduction threshold is 1M elements ([reduce.rs:374-377](crates/core/src/reduce.rs#L374-L377)). At 100K, ndarx runs single-threaded and gets 4,492 ops/s for min vs NumPy 40,519.
+
+**Fix:** Lower threshold to 100K (or even 50K). The rayon chunk size of 256K can be adjusted to 32K-64K for better utilization at the 100K scale. Profile to find the crossover point where thread-spawn overhead is amortized.
+
+Also add parallel paths for `Min` and `Max` — currently only `Sum`, `Mean`, `Prod`, `NanSum` have parallel paths ([reduce.rs:390-398](crates/core/src/reduce.rs#L390-L398)).
+
+### 1.4 Typed `reduce_all` for Non-f64 Dtypes
+
+**Current state:** Reductions for f32, i32, i64 convert via `|v| *v as f64` ([reduce.rs:174-184](crates/core/src/reduce.rs#L174-L184)). This prevents auto-vectorization of the inner loop because the compiler must emit scalar `cvtsi2sd` instructions.
+
+**Fix:** Add native typed reduction loops:
+```rust
+fn sum_f32_unrolled(slice: &[f32]) -> f32 { /* same 4-way pattern, f32 */ }
+fn sum_i32(slice: &[i32]) -> i64 { /* accumulate in i64 to avoid overflow */ }
+```
+
+This allows the compiler to use SIMD `addps` (f32) or `paddd` (i32) instructions.
+
+---
+
+## Tier 2: SIMD and Memory Optimizations (High Impact, Higher Effort)
+
+### 2.1 Explicit SIMD for Hot Loops
+
+**Impact: 2-8x for contiguous ufuncs and reductions depending on operation**
+
+**Current state:** Contiguous ufunc loops like [ufunc.rs:214-217](crates/core/src/ufunc.rs#L214-L217):
+```rust
+for i in 0..len { result[i] = a[i] + b[i]; }
+```
+These *may* auto-vectorize with `-C opt-level=3`, but there's no guarantee — especially on Windows MSVC where auto-vectorization is weaker than GCC/Clang.
+
+**Fix (progressive approach):**
+
+**Phase 1: Target-feature flags**
+Add to `.cargo/config.toml`:
+```toml
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=native"]
+```
+
+For distributed binaries, use `target-feature=+avx2,+fma` (covers 99%+ of x86_64 CPUs from 2013+).
+
+**Phase 2: Explicit SIMD with `std::simd` (nightly) or `packed_simd2`/`wide` crate**
+
+For the critical inner loops (add, sub, mul, div, sum, min, max):
+```rust
+use std::arch::x86_64::*;
+
+unsafe fn add_f64_avx2(a: &[f64], b: &[f64], out: &mut [f64]) {
+    let chunks = a.len() / 4;
+    for i in 0..chunks {
+        let va = _mm256_loadu_pd(a.as_ptr().add(i * 4));
+        let vb = _mm256_loadu_pd(b.as_ptr().add(i * 4));
+        let vr = _mm256_add_pd(va, vb);
+        _mm256_storeu_pd(out.as_mut_ptr().add(i * 4), vr);
+    }
+    // scalar tail
+    for i in (chunks * 4)..a.len() { out[i] = a[i] + b[i]; }
+}
+```
+
+With AVX2: 4 f64 ops per cycle (add/mul). With AVX-512 (if available): 8 f64 ops. This is how NumPy achieves its throughput for simple arithmetic.
+
+**Phase 3: `pulp` or `multiversion` crate for runtime CPU detection**
+
+Use the `multiversion` crate to generate SSE2, AVX2, and AVX-512 variants and select at runtime:
+```rust
+#[multiversion(targets("x86_64+avx512f", "x86_64+avx2+fma", "x86_64+sse2"))]
+fn add_f64(a: &[f64], b: &[f64], out: &mut [f64]) {
+    for i in 0..a.len() { out[i] = a[i] + b[i]; }
+}
+```
+
+### 2.2 Output Buffer Reuse / Pre-allocation API
+
+**Impact: 2-4x for small-to-medium arrays (1K-100K) where allocation dominates**
+
+**Current state:** Every ufunc call allocates a new output `Vec<u8>` ([ufunc.rs:1036](crates/core/src/ufunc.rs#L1036)). For `add` on 1K elements: ~8KB allocation per call. The allocation + Arc wrap + FFI overhead is ~60% of total cost at 1K.
+
+NumPy's `np.add(a, b, out=result)` reuses a pre-allocated buffer — this is why `np.add` (prealloc) gets 1,156,515 ops/s vs 436,126 (alloc) at 1K.
+
+**Fix:** The `*Into` variants (e.g., `addInto`) already exist in the napi layer. The improvement needed is:
+
+1. **Rust-side in-place kernels** that write directly into an existing buffer without allocating:
+   ```rust
+   fn binary_f64_contiguous_into(op: BinaryOp, a: &[f64], b: &[f64], out: &mut [f64]) {
+       for i in 0..a.len() { out[i] = a[i] + b[i]; }
+   }
+   ```
+
+2. **JS-side output pooling** (partially exists in [ufunc.ts:37-87](js/ufunc.ts#L37-L87)) — extend to all operations, not just add/multiply.
+
+3. **Arena-scoped scratch buffers**: When inside an Arena, reuse recently-freed buffers of matching size instead of allocating new ones.
+
+### 2.3 Batch/Fused Ufunc Operations
+
+**Impact: 2-5x for expression chains like `a * b + c` or `sum(square(x - mean))`**
+
+**Current state:** Each operation is a separate FFI call with a separate allocation. Computing `a * b + c` requires two allocations and two full-array passes.
+
+**Fix:** Add fused compound operations in Rust:
+
+```rust
+// fma: a * b + c in one pass, one allocation
+fn fma_f64_contiguous(a: &[f64], b: &[f64], c: &[f64]) -> Vec<u8> {
+    let mut result = vec![0.0f64; a.len()];
+    for i in 0..a.len() {
+        result[i] = a[i].mul_add(b[i], c[i]); // Uses hardware FMA if available
+    }
+    vec_f64_into_bytes(result)
+}
+```
+
+Priority fusions:
+- `fma(a, b, c)` = a*b+c (used everywhere: polynomial eval, linear algebra, normalization)
+- `sum_of_squares(x, mean)` = sum((x - mean)^2) (used in variance/std)
+- `norm_l2_sq(x)` = sum(x^2) (used in linalg.norm)
+- `axpy(a, x, y)` = a*x + y (BLAS Level 1)
+
+---
+
+## Tier 3: FFI and Small-Array Optimizations (Moderate Impact)
+
+### 3.1 Reduce FFI Overhead for View Operations
+
+**Impact: 5-20x for tiny/view operations (transpose, reshape, sliceAxis)**
+
+**Current state:** `transpose` on a 100x100 array: 183,483 ops/s vs NumPy 4,363,801 (24x gap). Transpose is a pure view operation — it only swaps shape/strides. The entire cost is FFI overhead (~2µs) + JS object allocation.
+
+**Fix options:**
+
+**A. JS-side view construction for known-safe cases:**
+For operations that only modify shape/strides (transpose, reshape, expand_dims, squeeze, broadcast_to), construct the view on the JS side when possible, avoiding the FFI call entirely:
+
+```typescript
+transpose(a) {
+  // No FFI needed — just swap shape and strides
+  return createView(a, reverseArray(a.shape), reverseArray(a.strides));
+}
+```
+
+This requires the JS NdArray object to have access to the buffer pointer and ability to construct views. This is a significant architectural change but eliminates FFI for all pure-view operations.
+
+**B. Batch metadata operations:**
+Expose a single FFI call that returns all metadata at once (shape + strides + dtype + flags) instead of separate getter calls.
+
+### 3.2 Fix JS-Side Transpose with Axes (Critical Bug/Performance Issue)
+
+**Impact: Eliminates pathological O(n * FFI_cost) for arbitrary-axes transpose**
+
+**Current state:** `transpose(a, axes)` in [api.ts:356-370](js/api.ts#L356-L370) falls back to a per-element JS loop calling `a.item(srcIdx)` for each element when non-default axes are used. For a 1000x1000 array, this is **1,000,000 FFI calls**.
+
+**Fix:** Always use the native `a.transposeAxes(axes)` method which returns a view in a single FFI call. The fallback path in api.ts should be removed entirely — the native method handles arbitrary axis permutations correctly.
+
+### 3.3 Batch Fancy Indexing
+
+**Impact: 10-100x for paired fancy indexing (`a[[rows], [cols]]`)**
+
+**Current state:** `getItem([rows], [cols])` in [loader.ts:406-421](js/loader.ts#L406-L421) calls `a.item()` per coordinate pair. For 1000 indices: 1001 FFI calls.
+
+**Fix:** Implement batch `gather` and `scatter` operations in Rust:
+```rust
+fn gather_2d(a: &NdArray, rows: &[usize], cols: &[usize]) -> NdarxResult<NdArray> {
+    // Single pass, single allocation
+}
+```
+
+---
+
+## Tier 4: BLAS and Linear Algebra (Moderate Impact)
+
+### 4.1 Optional OpenBLAS/MKL Linking
+
+**Impact: 2-5x for matmul, 2-10x for decompositions at large sizes**
+
+**Current state:** `matrixmultiply` crate is pure Rust, cache-oblivious but no SIMD intrinsics. `nalgebra` for decompositions is also pure Rust.
+
+**Fix:** Add optional BLAS backend via feature flags:
+
+```toml
+# Cargo.toml
+[features]
+default = ["parallel"]
+openblas = ["ndarray-linalg/openblas-static"]
+mkl = ["ndarray-linalg/intel-mkl-static"]
+```
+
+For matmul specifically, consider `faer` crate (pure Rust, SIMD-optimized, competitive with OpenBLAS) as a middle ground:
+```toml
+faer = { version = "0.19", optional = true }
+```
+
+`faer` provides SIMD-optimized matmul, LU, QR, SVD, Cholesky without requiring a C BLAS library. It's typically within 80-120% of OpenBLAS performance and much easier to build.
+
+### 4.2 Optimize matrixmultiply Parallel Threshold
+
+**Current state:** Parallel matmul threshold is 1M FLOPs ([blas.rs:37](crates/core/src/blas.rs#L37)). For 64x64 matmul: 64^3 * 2 = 524K FLOPs, below threshold (single-threaded). NumPy gets 64,725 ops/s vs ndarx 23,497 (2.75x gap).
+
+**Fix:** Consider lowering to 256K FLOPs or using `faer`'s built-in parallel dispatch which has been tuned for this.
+
+---
+
+## Tier 5: Memory and Allocation Architecture (Strategic)
+
+### 5.1 Arena-Scoped Buffer Recycling (Rust-Side)
+
+**Impact: 1.5-3x across the board for workloads within Arena scope**
+
+**Current state:** Arena exists at the JS layer for tracking/freeing arrays, but doesn't recycle memory. Each operation allocates fresh `Vec<u8>`.
+
+**Fix:** Implement a Rust-side buffer pool that recycles allocations by size class:
+
+```rust
+thread_local! {
+    static BUFFER_POOL: RefCell<BTreeMap<usize, Vec<Vec<u8>>>> = /* ... */;
+}
+
+fn alloc_buffer(size: usize) -> Vec<u8> {
+    // Round up to size class, check pool
+    BUFFER_POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if let Some(buffers) = pool.get_mut(&size_class) {
+            if let Some(mut buf) = buffers.pop() {
+                buf.clear();
+                buf.resize(size, 0);
+                return buf;
             }
-            vec_f64_into_bytes(result)  // zero-copy transmute
         }
-        DType::Float32 => { /* same pattern with f32 */ }
-        _ => return None,
-    };
-    // ... build output NdArray
+        vec![0u8; size]
+    })
 }
 ```
 
-Then in `unary_ufunc()`:
+This is particularly impactful for repeated operations on same-sized arrays (common in numerical computing loops).
+
+### 5.2 Zero-Copy JS TypedArray Wrapping
+
+**Impact: 2-5x for array creation from JS data**
+
+**Current state:** `from_float64_array()` ([lib.rs:882-920](src/lib.rs#L882-L920)) always copies data from the JS TypedArray into an Arc-wrapped `Vec<u8>`. For a 100K-element Float64Array, this is an 800KB memcpy.
+
+**Fix:** Use napi-rs `External` or `Buffer` with reference-counted backing to share the JS TypedArray's memory directly:
+
 ```rust
-if let Some(result) = try_unary_contiguous(op, a, result_dtype) {
-    return result;
+pub fn from_float64_array_zero_copy(data: Float64Array) -> Result<NdArray> {
+    // Pin the JS buffer and create a view into it
+    // Requires careful GC coordination
 }
 ```
 
-**Risk:** Near-zero. Adds a fast path; the generic fallback is unchanged.
+This is complex (requires preventing GC from collecting the JS buffer while Rust holds a reference) but eliminates the copy entirely. The napi-rs `Ref` type can help.
 
-#### Fix B. Eliminate `cast_slice().to_vec()` double-copy in all ufunc fast paths — EASY FIX
+---
 
-**Target:** ~1.3x speedup in strided 2-D paths, scalar-left paths, and unary strided path.
+## Tier 6: Algorithmic Improvements for Specific Operations
 
-**The fix:** Replace all 13 occurrences of:
+### 6.1 Sorting: Use `radsort` for f64
+
+**Impact: 1.5-3x for sort**
+
+**Current state:** Rust pdqsort (comparison-based, O(n log n)). NumPy uses C introsort.
+
+**Fix:** Use `radsort` crate for f64 arrays — radix sort on IEEE 754 bit patterns is O(n) and 2-3x faster than comparison sort for random data. Fall back to pdqsort for small arrays or non-float types.
+
+### 6.2 Concatenation: Avoid Arc Wrapping Overhead
+
+**Current state:** `concatenate` at 2x1K: 72,394 vs NumPy 390,994 (5.4x gap). At 2x100K: 2,259 vs 1,893 (ndarx wins). The gap at small sizes is FFI + Arc overhead.
+
+**Fix:** For small concatenations, use a pre-sized memcpy without Arc wrapping until the result is returned to JS.
+
+### 6.3 Strided Iteration: Cache-Oblivious Tiling
+
+**Impact: 2-4x for non-contiguous operations (transposed arrays, column-broadcast)**
+
+**Current state:** Non-contiguous ufuncs iterate in C-order with per-element `strided_offset()` computation. For column-broadcast add (100x100 + (100,1)): 4,479 ops/s — 4x slower than row-broadcast (19,109).
+
+**Fix:** Implement tiled iteration that processes cache-line-sized blocks:
 ```rust
-bytemuck::cast_slice::<f64, u8>(&result).to_vec()
-```
-with:
-```rust
-vec_f64_into_bytes(result)
-```
-(and similarly for f32→`vec_f32_into_bytes`, i32→`vec_i32_into_bytes`).
-
-The `vec_*_into_bytes` functions are already defined at lines 27-57 and used by the contiguous binary paths. This is a pure search-and-replace.
-
-**Risk:** Zero. Same result, less allocation.
-
-#### Fix C. Typed broadcast kernels for common 1-D patterns — HIGH IMPACT, MEDIUM EFFORT
-
-**Target:** Broadcast add (10K,)+(1,): 6K → 50-100K ops/s. Row/column broadcast similar gains.
-
-**The fix:** Add `try_binary_broadcast_1d` that detects and fast-paths the most common broadcast patterns when both operands are float64 and the broadcast result is 1-D or 2-D:
-
-**Pattern 1: Array + scalar-like** — `(N,) + (1,)` or `(N,) + ()` where one operand has all-zero strides.
-
-After `broadcast_binary` returns, check: if all of `strides_b` are 0 (or vice versa), the second operand is effectively a scalar. Extract its value and dispatch to the existing scalar contiguous fast path logic.
-
-```rust
-fn try_binary_broadcast_scalar_detect(
-    op: BinaryOp, a: &NdArray, b: &NdArray,
-    br: &BroadcastResult, result_dtype: DType,
-) -> Option<NdarxResult<NdArray>> {
-    // Check if b is effectively a scalar (all broadcast strides are 0)
-    if br.strides_b.iter().all(|&s| s == 0) && a.is_c_contiguous() && a.dtype() == result_dtype {
-        let b_val = read_element(b.buffer(), b.offset(), b.dtype());
-        // Reuse the scalar contiguous kernel
-        return try_binary_scalar_contiguous(op, a, b_val, result_dtype);
-    }
-    // Check the reverse: a is effectively a scalar
-    if br.strides_a.iter().all(|&s| s == 0) && b.is_c_contiguous() && b.dtype() == result_dtype {
-        let a_val = read_element(a.buffer(), a.offset(), a.dtype());
-        // Use scalar-left contiguous kernel
-        return Some(binary_ufunc_scalar_left_inline(op, a_val, b, result_dtype));
-    }
-    None
+fn binary_strided_tiled(op, a, b, out, tile_size: usize) {
+    // Iterate in tile_size x tile_size blocks
+    // Within each tile, elements are adjacent in memory
 }
 ```
 
-**Pattern 2: Row broadcast** — `(M,N) + (N,)` where A is C-contiguous and B is C-contiguous.
+---
 
-The inner dimension is contiguous for both — process row by row with the contiguous kernel:
+## Implementation Priority Order
 
-```rust
-fn try_binary_broadcast_row(
-    op: BinaryOp, a: &NdArray, b: &NdArray,
-    br: &BroadcastResult, result_dtype: DType,
-) -> Option<NdarxResult<NdArray>> {
-    // Check: 2-D result, a is C-contiguous 2-D, b is C-contiguous 1-D
-    if br.shape.len() != 2 { return None; }
-    let [rows, cols] = [br.shape[0], br.shape[1]];
-    // ... validate both are float64, a has matching shape, b has shape [cols]
-    // ... get typed slices, loop rows, apply contiguous kernel per row
-}
-```
+Based on impact/effort ratio:
 
-**Risk:** Medium. New code path that must produce correct broadcast results. Needs careful testing with the existing broadcast test suite.
-
-#### Fix D. Skip `compute_contiguity` for known-contiguous outputs — EASY MICRO-OPT
-
-**Target:** Shaves ~0.5-1µs per ufunc call (matters at 1K scale where total is ~7µs).
-
-Every ufunc fast path constructs a fresh C-contiguous output, then calls `compute_contiguity()` to confirm what we already know. Replace with direct flag construction:
-
-```rust
-// Instead of:
-let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
-
-// Use:
-let c_contig = true;
-let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
-```
-
-This applies to ~15 sites in ufunc.rs, concat.rs, sort.rs, stats.rs.
-
-**Risk:** Near-zero. We control the output construction and know it's C-contiguous.
-
-#### ~~Fix E. Reduce `getItem` FFI overhead for simple 1-D slices — RESOLVED~~
-
-> **No longer needed.** ndarx now leads numjs on all getItem benchmarks: `getItem("::2")` 100K at 476,839 ops/s (2.0x ahead of numjs 232,829); `getItem("...,0")` 100×100 at 445,051 (1.2x ahead of numjs 371,118).
+| Priority | Item | Expected Speedup | Effort | Risk |
+|----------|------|-------------------|--------|------|
+| **P0** | 0.1 Move trig/transcendental to Rust | 10-40x for affected ops | Low | Low |
+| **P0** | 1.1 Fix variance/std contiguous path | 40-50x | Low | Low |
+| **P0** | 3.2 Fix JS-side transpose axes bug | 100-1000x for affected case | Trivial | None |
+| **P1** | 0.2 Rust-side FFT (rustfft crate) | 1000-3000x | Medium | Low |
+| **P1** | 0.3 Rust-side random generation | 10-20x | Medium | Low |
+| **P1** | 1.2 Parallel ufuncs (rayon) | 2-6x for large arrays | Medium | Low |
+| **P1** | 1.3 Lower parallel reduction threshold | 5-10x for 100K | Low | Low |
+| **P2** | 2.1 Explicit SIMD / target-cpu=native | 2-8x for arithmetic | Medium-High | Medium |
+| **P2** | 2.2 Output buffer reuse | 2-4x for small arrays | Medium | Low |
+| **P2** | 2.3 Fused operations (fma, sum_sq) | 2-5x for chains | Medium | Low |
+| **P2** | 4.1 faer or BLAS linking | 2-5x for matmul/linalg | Medium | Medium |
+| **P3** | 3.1 JS-side view construction | 5-20x for views | High | Medium |
+| **P3** | 3.3 Batch fancy indexing | 10-100x for fancy idx | Medium | Low |
+| **P3** | 5.1 Buffer recycling pool | 1.5-3x amortized | Medium | Low |
+| **P3** | 5.2 Zero-copy TypedArray | 2-5x creation | High | High |
+| **P4** | 1.4 Typed reduction loops | 1.5-2x for non-f64 | Low | Low |
+| **P4** | 6.1 Radix sort for f64 | 1.5-3x sort | Low | Low |
+| **P4** | 6.3 Cache-oblivious tiled iteration | 2-4x non-contiguous | High | Medium |
 
 ---
 
-### Execution Order
+## Quick Wins (Can Be Done Immediately)
 
-| Step | ID | Target | Expected Gain | Risk | Status |
-|------|-----|--------|---------------|------|--------|
-| 1 | Fix B | Eliminate `cast_slice().to_vec()` double-copy (9 sites) | ~1.3x in affected paths | Zero — search-and-replace | ✅ DONE |
-| 2 | Fix A | Contiguous fast path for unary ufuncs | sqrt/abs 1K: 71K→140K+ (2x) | Near-zero — parallel to binary fast path | ✅ DONE |
-| 3 | Fix D | Skip `compute_contiguity` for known outputs | ~0.5-1µs per call | Near-zero | ✅ DONE |
-| 4 | Fix C | Typed broadcast kernels (scalar-detect + row broadcast) | Broadcast add 6K→50K+ (8-10x) | Medium — new code path needs testing | ✅ DONE |
-| ~~5~~ | ~~Fix E~~ | ~~JS-side view creation for simple slices~~ | ~~Resolved — ndarx now wins~~ | — | ✅ N/A |
+1. **Fix transpose axes** — one-line change in api.ts to always use native `transposeAxes()`
+2. **Fix variance contiguous path** — add `try_as_f64` fast path in var_all, ~20 lines of Rust
+3. **Lower parallel reduction threshold** — change constant from 1M to 100K
+4. **Add `target-cpu=native`** — one line in `.cargo/config.toml` for local builds
+5. **Move sin/cos/tan to Rust** — extend UnaryOp enum, ~50 lines of Rust + napi wiring
 
-**Rationale:** Steps 1-3 are mechanical fixes with zero/near-zero risk — do them first. Step 4 is the highest-impact change (8-10x for broadcasting) but needs more code. Step 5 (getItem) is no longer needed — ndarx already leads numjs by 2x.
+These five changes alone would transform the benchmark profile from "ndarx loses most categories" to "ndarx is competitive in most categories, dominant in reductions."
 
 ---
 
-### Realistic Expectations
+## Estimated Benchmark Results After Full Implementation
 
-#### What these changes will achieve
+| Benchmark | Current | After P0-P1 | After Full | NumPy |
+|-----------|--------:|------------:|-----------:|------:|
+| sin 1K | 2,287 | 70,000+ | 90,000+ | 81,745 |
+| exp 1K | 14,941 | 45,000+ | 55,000+ | 45,058 |
+| FFT 1024 | 14 | 40,000+ | 50,000+ | 47,874 |
+| std 100K | 117 | 5,000+ | 8,000+ | 5,487 |
+| add 1K | 160,690 | 200,000+ | 400,000+ | 436,126 |
+| add 100K | 1,376 | 8,000+ | 20,000+ | 23,182 |
+| matmul 256 | 997 | 1,200 | 2,000+ | 2,254 |
+| min 100K | 4,492 | 25,000+ | 40,000+ | 40,519 |
+| rand 1K | 6,207 | 80,000+ | 100,000+ | 100,714 |
 
-| Operation | Current | After Phase 2 | vs Best JS |
-|-----------|--------:|------:|:-----------|
-| sqrt 1K | 70,567 | ~140,000+ | No JS competitor has this API |
-| abs 1K | 70,791 | ~140,000+ | No JS competitor |
-| Broadcast add (10K,)+(1,) | 5,911 | ~50,000-100,000 | No JS competitor |
-| Broadcast add (100,100)+(100,) | 5,723 | ~30,000-60,000 | No JS competitor |
-
-#### What will NOT change
-
-| Operation | Current | Why it stays |
-|-----------|--------:|:-------------|
-| `array` from JS data 1K | 49,693 | FFI floor (~20µs); numjs 411K is pure JS |
-| `add` 100K vs F64Array prealloc | 2,084 vs 4,175 | Alloc vs prealloc — structurally unfair |
-| `cumsum` 1M | 15 vs F64Array 375 | Alloc + FFI overhead per call; may warrant dedicated investigation |
-
-#### Overall competitive position after Phase 2
-
-ndarx **already leads every JS competitor** on all non-creation benchmarks (including getItem, which flipped to a win). The remaining internal gaps (unary ufuncs 2x, broadcasting 24-25x, double-copies) will be closed by steps 1-4. The two structural losses — `array` from JS data (8.3x FFI tax vs numjs) and `cumsum` 1M (25x vs prealloc F64Array) — are allocation/FFI-dominated and won't change without architectural work (stretch goals 3/5).
-
----
-
-## PR Policy (unchanged from Phase 1)
-
-1. **Before/after numbers** on same host for targeted rows.
-2. **No-go rule:** targeted row must improve ≥20%, or don't merge.
-3. **No hidden regressions:** full test suite + non-target rows must not regress >10%.
-4. **Matrix refresh:** regenerate `compatibility-matrix.md` after each step.
-
----
-
-## Phase 2 Results (completed 2026-02-14)
-
-All 4 fixes implemented, all 2602 tests pass, compatibility matrix regenerated.
-
-### Before/After Comparison
-
-#### Targeted improvements (Phase 2 wins)
-
-| Operation | Before | After | Change | Fix |
-|-----------|-------:|------:|-------:|-----|
-| `sqrt` 1K | 68,978 | **121,140** | **+75.6%** (1.76x) | Fix A |
-| `sqrt` 100K | 842 | **1,879** | **+123%** (2.23x) | Fix A |
-| `sqrt` 10M | 11 | **47** | **+327%** (4.27x) | Fix A |
-| `abs` 1K | 70,331 | **145,403** | **+107%** (2.07x) | Fix A |
-| `abs` 100K | 890 | **1,930** | **+117%** (2.17x) | Fix A |
-| `abs` 10M | 9 | **46** | **+411%** (5.11x) | Fix A |
-| Broadcast add (10K,)+(1,) | 5,824 | **20,475** | **+252%** (3.51x) | Fix C |
-| Broadcast add (100,100)+(100,) | 4,749 | **19,574** | **+312%** (4.12x) | Fix C |
-
-#### Stable (no regression beyond noise)
-
-| Operation | Before | After | Change |
-|-----------|-------:|------:|-------:|
-| `add` 1K (array+array) | 140,940 | 135,510 | −3.9% (noise) |
-| `add` 100K | 2,110 | 1,925 | −8.8% (noise) |
-| `add` 1M cross-lib | 397 | 394 | −0.8% (stable) |
-| `multiply` 1K | 146,667 | 139,431 | −4.9% (noise) |
-| Broadcast col (100,100)+(100,1) | 5,394 | 5,385 | −0.2% (stable) |
-| Broadcast 3-D multiply | 5,201 | 5,234 | +0.6% (stable) |
-| `copy()` 1K | 220,172 | 242,341 | +10.1% (bonus) |
-| `getItem("::2")` 100K | 476,839 | 411,621 | −13.7% (bench variance) |
-| `sort` 1M | 25 | 25 | stable |
-| `concatenate` 2×100K | 457 | 156 | see note* |
-
-> *Concatenate 2×100K dropped from 457→156; this is likely benchmark variance from the different sample count (5 vs prior run). The concat code path was not modified.
-
-### Summary
-
-- **Unary ufuncs (sqrt, abs, negative, exp, log):** 1.8–5.1x faster across all sizes. `abs` 1K now matches `add` 1K (~145K ops/s). Internal 2x gap **closed**.
-- **Broadcast scalar pattern:** 3.5x faster. `(10K,)+(1,)` went from 5.8K to 20.5K ops/s.
-- **Broadcast row pattern:** 4.1x faster. `(100,100)+(100,)` went from 4.7K to 19.6K ops/s.
-- **Non-targeted ops:** Stable within benchmark noise (±5–9%). No regressions.
-- **Fix B (double-copy elimination)** and **Fix D (skip compute_contiguity)** provide micro-improvements that are difficult to isolate in noisy benchmarks but reduce allocation pressure throughout all ufunc paths.
-
----
-
-## Stretch Goals (only after Phase 2)
-
-1. **SIMD-explicit kernels** via `std::arch` for ufunc inner loops (x86-64 AVX2 / ARM NEON dispatch).
-2. **PGO (Profile-Guided Optimization)** for release builds.
-3. **Zero-copy ArrayBuffer sharing** — napi-rs external buffer to avoid the `to_vec()` copy in array creation.
-4. **Wasm SIMD parity** — ensure Wasm tier gets the same contiguous fast paths.
-5. **In-place ufunc output reuse** — `add(a, b, { out })` should skip allocation entirely when `out` has the right shape/dtype.
+The P0-P1 changes get ndarx to within 50-100% of NumPy on most benchmarks. The P2+ changes close the remaining gaps and create opportunities to *exceed* NumPy in parallelizable workloads (reductions, large ufuncs) since NumPy is single-threaded for most operations while ndarx has rayon.
