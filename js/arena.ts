@@ -15,6 +15,18 @@ const _arenaStack: Arena[] = [];
 /** Public live binding for ultra-cheap hot-path checks. */
 export let activeArenaDepth = 0;
 
+let nativeArenaEnter: (() => void) | null = null;
+let nativeArenaExit: (() => void) | null = null;
+
+/** Internal: loader wires native arena lifecycle hooks when available. */
+export function __setNativeArenaHooks(
+  enter?: (() => void) | null,
+  exit?: (() => void) | null,
+): void {
+  nativeArenaEnter = enter ?? null;
+  nativeArenaExit = exit ?? null;
+}
+
 export class Arena {
   private _arrays: Set<NdArrayLike> = new Set();
   private _freed = false;
@@ -48,7 +60,12 @@ export class Arena {
     }
     _arenaStack.push(this);
     activeArenaDepth += 1;
+    let nativeScopeActive = false;
     try {
+      if (nativeArenaEnter) {
+        nativeArenaEnter();
+        nativeScopeActive = true;
+      }
       const result = fn_();
       if (
         result !== null &&
@@ -59,6 +76,9 @@ export class Arena {
       }
       return result;
     } finally {
+      if (nativeScopeActive && nativeArenaExit) {
+        nativeArenaExit();
+      }
       _arenaStack.pop();
       activeArenaDepth -= 1;
     }

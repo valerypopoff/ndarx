@@ -11,7 +11,7 @@
  */
 
 import { join } from 'path';
-import { currentArena, activeArenaDepth } from './arena.js';
+import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
 import {
   parseForceWasm,
   wasmLoadCandidates,
@@ -88,6 +88,11 @@ if (!binding) {
   ].join('\n');
   throw new Error(msg);
 }
+
+__setNativeArenaHooks(
+  typeof binding.arenaEnter === 'function' ? binding.arenaEnter.bind(binding) : null,
+  typeof binding.arenaExit === 'function' ? binding.arenaExit.bind(binding) : null,
+);
 
 // ---------------------------------------------------------------------------
 // P3-B: Arena-aware auto-tracking
@@ -647,6 +652,12 @@ export const {
   sqrt,
   exp: expBinding,
   log: logBinding,
+  // Unary ufuncs with `out` parameter (Phase 10.3)
+  negativeInto,
+  absInto,
+  sqrtInto,
+  expInto,
+  logInto,
   // Comparison ufuncs
   equal,
   notEqual,

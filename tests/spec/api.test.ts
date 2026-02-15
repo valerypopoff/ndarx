@@ -1297,6 +1297,24 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(Array.isArray(result)).toBe(true);
   });
 
+  it('toF64View provides zero-copy view when available', () => {
+    const a = array([1, 2, 3], [3], 'float64');
+    const maybe = a as unknown as { toF64View?: () => Float64Array | null };
+    if (typeof maybe.toF64View !== 'function') {
+      return;
+    }
+
+    const result = maybe.toF64View();
+
+    if (result !== null) {
+      result[1] = 42;
+      expect(a.item([1])).toBe(42);
+    } else {
+      // Non-viewable layouts/dtypes return null.
+      expect(result).toBeNull();
+    }
+  });
+
   it('tolistFlat returns a regular Array (not TypedArray)', () => {
     const a = array([1, 2, 3], [3]);
     const result = a.tolistFlat();

@@ -197,6 +197,18 @@ function isFlatNumberArray(data: unknown): data is number[] {
   return true;
 }
 
+function validatedNumberArrayToFloat64Array(data: number[]): Float64Array {
+  const out = new Float64Array(data.length);
+  for (let i = 0; i < data.length; i++) {
+    // Preserve dense flat-array validation semantics in the hot float64 path.
+    if (!(i in data) || typeof data[i] !== 'number') {
+      throw new Error('arrayFromFlat(): data must be a flat number[]');
+    }
+    out[i] = data[i];
+  }
+  return out;
+}
+
 /**
  * Low-level flat constructor with explicit shape.
  *
@@ -208,14 +220,16 @@ export function arrayFromFlat(
   shape: number[],
   dtype?: DTypeLike,
 ): NdArrayLike {
+  // Hot path: validate + convert number[] -> Float64Array in one pass, then use
+  // TypedArray bridge for bulk memcpy across FFI.
+  if (!dtype || dtype === 'float64') {
+    return nativeFromFloat64Array(validatedNumberArrayToFloat64Array(data), shape);
+  }
+
   if (!isFlatNumberArray(data)) {
     throw new Error('arrayFromFlat(): data must be a flat number[]');
   }
-  // Hot path: convert number[] → Float64Array on JS side (single V8 optimized call)
-  // then pass the TypedArray across FFI for bulk memcpy instead of per-element extraction
-  if (!dtype || dtype === 'float64') {
-    return nativeFromFloat64Array(new Float64Array(data), shape);
-  }
+
   return nativeArrayFromFlat(data, shape, dtype);
 }
 

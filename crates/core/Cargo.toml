@@ -15,13 +15,15 @@ rayon = { version = "1.10", optional = true }
 bytemuck = { version = "1", features = ["derive"] }
 thiserror = "2"
 rustfft = "6"
+realfft = "3"
 ndarray-linalg = { version = "0.16", optional = true }
 faer = { version = "0.19", optional = true }
+cblas-sys = { version = "0.1", optional = true }
 
 [features]
 default = ["parallel"]
 parallel = ["rayon"]
-openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system"]
+openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system", "cblas-sys"]
 mkl = ["ndarray-linalg", "ndarray-linalg/intel-mkl-static"]
 faer-backend = ["faer"]
 

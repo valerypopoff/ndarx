@@ -13,13 +13,14 @@ use ndarx_core::fft as core_fft;
 use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::linalg;
+use ndarx_core::pool;
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
-    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
-    where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, fma_f64_contiguous,
+    unary_ufunc, unary_ufunc_into, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -51,6 +52,16 @@ pub struct NdArrayMetadata {
 pub struct LinalgBackendConfig {
     pub matmul: String,
     pub decomposition: String,
+}
+
+#[napi(js_name = "arenaEnter")]
+pub fn arena_enter() {
+    pool::arena_enter();
+}
+
+#[napi(js_name = "arenaExit")]
+pub fn arena_exit() {
+    pool::arena_exit();
 }
 
 #[napi]
@@ -208,7 +219,7 @@ impl NdArray {
         let parsed: Vec<isize> = axes
             .iter()
             .enumerate()
-            .map(|(i, &v)| parse_js_integer(v, &format!("axes[{i}]")))
+            .map(|(i, &v)| parse_js_integer_indexed(v, "axes", i))
             .collect::<Result<Vec<_>>>()?;
         self.inner
             .transpose_axes(&parsed)
@@ -410,7 +421,7 @@ impl NdArray {
         let idx: Vec<isize> = indices
             .iter()
             .enumerate()
-            .map(|(i, &v)| parse_js_integer(v, &format!("indices[{i}]")))
+            .map(|(i, &v)| parse_js_integer_indexed(v, "indices", i))
             .collect::<Result<Vec<_>>>()?;
         let axis_isize = parse_js_integer(axis, "axis")?;
         let normalized_axis = normalize_axis(axis_isize, self.inner.ndim())?;
@@ -442,8 +453,8 @@ impl NdArray {
 
         let mut gathered = Vec::with_capacity(rows.len());
         for i in 0..rows.len() {
-            let r_raw = parse_js_integer(rows[i], &format!("rows[{i}]"))?;
-            let c_raw = parse_js_integer(cols[i], &format!("cols[{i}]"))?;
+            let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
+            let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
             let r = normalize_index(r_raw, shape[0]).map_err(|_| {
                 Error::from_reason(format!(
                     "index {r_raw} is out of bounds for axis 0 with size {}",
@@ -499,8 +510,8 @@ impl NdArray {
         }
 
         for i in 0..rows.len() {
-            let r_raw = parse_js_integer(rows[i], &format!("rows[{i}]"))?;
-            let c_raw = parse_js_integer(cols[i], &format!("cols[{i}]"))?;
+            let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
+            let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
             let r = normalize_index(r_raw, shape[0]).map_err(|_| {
                 Error::from_reason(format!(
                     "index {r_raw} is out of bounds for axis 0 with size {}",
@@ -533,7 +544,7 @@ impl NdArray {
         }
         let mut idx = Vec::with_capacity(indices.len());
         for (axis, &raw) in indices.iter().enumerate() {
-            let parsed = parse_js_integer(raw, &format!("indices[{axis}]"))?;
+            let parsed = parse_js_integer_indexed(raw, "indices", axis)?;
             let norm = normalize_index(parsed, self.inner.shape()[axis]).map_err(|_| {
                 Error::from_reason(format!(
                     "index {parsed} is out of bounds for axis {axis} with size {}",
@@ -589,6 +600,42 @@ impl NdArray {
         self.inner
             .to_f64_vec()
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Return an optional zero-copy Float64Array view for contiguous float64 arrays.
+    ///
+    /// Returns `null` when a zero-copy view is not possible (non-float64 dtype,
+    /// non-C-contiguous layout, bounds/alignment mismatch).
+    #[napi(js_name = "toF64View")]
+    pub fn to_f64_view(&self) -> Result<Option<Float64Array>> {
+        if self.inner.dtype() != DType::Float64
+            || !self.inner.is_c_contiguous()
+            || !self.inner.is_writeable()
+        {
+            return Ok(None);
+        }
+
+        let size = self.inner.size();
+        let bytes = size.saturating_mul(std::mem::size_of::<f64>());
+        let start = self.inner.offset();
+        let end = start.saturating_add(bytes);
+
+        let buffer = self.inner.buffer().clone();
+        if end > buffer.len() {
+            return Ok(None);
+        }
+
+        let slice = match bytemuck::try_cast_slice::<u8, f64>(&buffer[start..end]) {
+            Ok(s) => s,
+            Err(_) => return Ok(None),
+        };
+
+        let ptr = slice.as_ptr() as *mut f64;
+        let len = slice.len();
+        let keep_alive = buffer.clone();
+
+        let view = unsafe { Float64Array::with_external_data(ptr, len, move |_, _| drop(keep_alive)) };
+        Ok(Some(view))
     }
 
     // -- Reduction methods on NdArray -----------------------------------------
@@ -1333,6 +1380,38 @@ pub fn log(a: &NdArray) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+// -- Unary ufuncs with `out` parameter (Phase 10.3) --
+
+#[napi(js_name = "negativeInto")]
+pub fn negative_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Negative, &a.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "absInto")]
+pub fn abs_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Abs, &a.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "sqrtInto")]
+pub fn sqrt_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "expInto")]
+pub fn exp_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Exp, &a.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+#[napi(js_name = "logInto")]
+pub fn log_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Log, &a.inner, &mut out.inner)
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 // -- FFT kernels (P0: native rustfft path) --
 
 #[napi(js_name = "kernelFft")]
@@ -2058,6 +2137,25 @@ fn parse_js_integer(value: f64, field: &str) -> Result<isize> {
     Ok(value as isize)
 }
 
+fn parse_js_integer_indexed(value: f64, field: &str, index: usize) -> Result<isize> {
+    if !value.is_finite() {
+        return Err(Error::from_reason(format!(
+            "{field}[{index}] must be a finite integer, got {value}"
+        )));
+    }
+    if value.fract() != 0.0 {
+        return Err(Error::from_reason(format!(
+            "{field}[{index}] must be an integer, got {value}"
+        )));
+    }
+    if value < isize::MIN as f64 || value > isize::MAX as f64 {
+        return Err(Error::from_reason(format!(
+            "{field}[{index}] is out of range for platform index size: {value}"
+        )));
+    }
+    Ok(value as isize)
+}
+
 fn parse_axis_argument(axis: Either<f64, Vec<f64>>, ndim: usize) -> Result<Vec<usize>> {
     match axis {
         Either::A(single) => {
@@ -2067,7 +2165,7 @@ fn parse_axis_argument(axis: Either<f64, Vec<f64>>, ndim: usize) -> Result<Vec<u
         Either::B(list) => {
             let mut out = Vec::with_capacity(list.len());
             for (i, value) in list.iter().enumerate() {
-                let axis_isize = parse_js_integer(*value, &format!("axis[{i}]"))?;
+                let axis_isize = parse_js_integer_indexed(*value, "axis", i)?;
                 out.push(normalize_axis(axis_isize, ndim)?);
             }
             Ok(out)
@@ -2639,10 +2737,7 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
         )));
     }
 
-    let mut out = vec![0.0f64; av.len()];
-    for i in 0..av.len() {
-        out[i] = av[i].mul_add(bv[i], cv[i]);
-    }
+    let out = fma_f64_contiguous(&av, &bv, &cv);
 
     let out_arr = CoreNdArray::from_f64_vec(&out, a.inner.shape(), DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;

@@ -76,6 +76,11 @@ export interface INdArray {
   item(indices: number[]): number;
   /** Return all elements as a flat number array. */
   toF64Array(): number[] | Float64Array;
+  /**
+   * Optional zero-copy Float64Array view (native tier only, when layout permits).
+   * Returns null when a view cannot be exposed safely.
+   */
+  toF64View?(): Float64Array | null;
   /** Write array data to a file (binary by default, text when sep is provided). */
   tofile(path: string, opts?: { sep?: string }): void;
   /** Convert array contents to nested JS arrays (NumPy-style). */

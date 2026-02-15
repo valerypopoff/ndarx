@@ -119,6 +119,50 @@ fn sum_f64_unrolled(slice: &[f64]) -> f64 {
 }
 
 #[inline]
+fn sum_f64(slice: &[f64]) -> f64 {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: guarded by runtime AVX2 feature detection.
+            return unsafe { sum_f64_avx2(slice) };
+        }
+    }
+    sum_f64_unrolled(slice)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn sum_f64_avx2(slice: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{
+        __m256d, _mm256_add_pd, _mm256_loadu_pd, _mm256_setzero_pd, _mm256_storeu_pd,
+    };
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{
+        __m256d, _mm256_add_pd, _mm256_loadu_pd, _mm256_setzero_pd, _mm256_storeu_pd,
+    };
+
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut acc: __m256d = _mm256_setzero_pd();
+
+    while i + 4 <= len {
+        let v = unsafe { _mm256_loadu_pd(slice.as_ptr().add(i)) };
+        acc = _mm256_add_pd(acc, v);
+        i += 4;
+    }
+
+    let mut lanes = [0.0f64; 4];
+    unsafe { _mm256_storeu_pd(lanes.as_mut_ptr(), acc) };
+    let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+    while i < len {
+        sum += slice[i];
+        i += 1;
+    }
+    sum
+}
+
+#[inline]
 fn nansum_f64_unrolled(slice: &[f64]) -> f64 {
     let len = slice.len();
     let mut i = 0usize;
@@ -158,6 +202,209 @@ fn nansum_f64_unrolled(slice: &[f64]) -> f64 {
     sum
 }
 
+/// NaN-propagating min with 4-wide accumulator unrolling for auto-vectorization.
+/// Two-pass: fast branch-free loop when no NaN, fallback with NaN check otherwise.
+#[inline]
+fn min_f64_nan_propagating(slice: &[f64]) -> f64 {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if std::is_x86_feature_detected!("avx2") && slice.len() >= 8 {
+            // SAFETY: guarded by runtime AVX2 feature detection.
+            return unsafe { min_f64_nan_propagating_avx2(slice) };
+        }
+    }
+    min_f64_nan_propagating_scalar(slice)
+}
+
+#[inline]
+fn min_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+
+    // 4-wide accumulator for SIMD-friendly min
+    let mut m0 = slice[0];
+    let mut m1 = slice[0];
+    let mut m2 = slice[0];
+    let mut m3 = slice[0];
+    let mut i = 1usize;
+    while i + 4 <= len {
+        let v0 = slice[i];
+        let v1 = slice[i + 1];
+        let v2 = slice[i + 2];
+        let v3 = slice[i + 3];
+        if v0 < m0 { m0 = v0; }
+        if v1 < m1 { m1 = v1; }
+        if v2 < m2 { m2 = v2; }
+        if v3 < m3 { m3 = v3; }
+        i += 4;
+    }
+    let mut result = if m0 < m1 { m0 } else { m1 };
+    let m23 = if m2 < m3 { m2 } else { m3 };
+    if m23 < result { result = m23; }
+    while i < len {
+        if slice[i] < result { result = slice[i]; }
+        i += 1;
+    }
+    // If result is NaN, we already have it. If any element is NaN,
+    // the < comparisons never triggered, so check explicitly.
+    if result.is_nan() {
+        return result;
+    }
+    // Check if any NaN exists (it wouldn't have been caught by < comparisons)
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn max_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{__m256d, _mm256_loadu_pd, _mm256_max_pd, _mm256_storeu_pd};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{__m256d, _mm256_loadu_pd, _mm256_max_pd, _mm256_storeu_pd};
+
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut acc: __m256d = unsafe { _mm256_loadu_pd(slice.as_ptr()) };
+    i += 4;
+
+    while i + 4 <= len {
+        let v = unsafe { _mm256_loadu_pd(slice.as_ptr().add(i)) };
+        acc = _mm256_max_pd(acc, v);
+        i += 4;
+    }
+
+    let mut lanes = [0.0f64; 4];
+    unsafe { _mm256_storeu_pd(lanes.as_mut_ptr(), acc) };
+    let mut result = lanes[0];
+    if lanes[1] > result {
+        result = lanes[1];
+    }
+    if lanes[2] > result {
+        result = lanes[2];
+    }
+    if lanes[3] > result {
+        result = lanes[3];
+    }
+
+    while i < len {
+        if slice[i] > result {
+            result = slice[i];
+        }
+        i += 1;
+    }
+
+    if result.is_nan() {
+        return result;
+    }
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn min_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{__m256d, _mm256_loadu_pd, _mm256_min_pd, _mm256_storeu_pd};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{__m256d, _mm256_loadu_pd, _mm256_min_pd, _mm256_storeu_pd};
+
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut acc: __m256d = unsafe { _mm256_loadu_pd(slice.as_ptr()) };
+    i += 4;
+
+    while i + 4 <= len {
+        let v = unsafe { _mm256_loadu_pd(slice.as_ptr().add(i)) };
+        acc = _mm256_min_pd(acc, v);
+        i += 4;
+    }
+
+    let mut lanes = [0.0f64; 4];
+    unsafe { _mm256_storeu_pd(lanes.as_mut_ptr(), acc) };
+    let mut result = lanes[0];
+    if lanes[1] < result {
+        result = lanes[1];
+    }
+    if lanes[2] < result {
+        result = lanes[2];
+    }
+    if lanes[3] < result {
+        result = lanes[3];
+    }
+
+    while i < len {
+        if slice[i] < result {
+            result = slice[i];
+        }
+        i += 1;
+    }
+
+    if result.is_nan() {
+        return result;
+    }
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
+}
+
+/// NaN-propagating max with 4-wide accumulator unrolling.
+#[inline]
+fn max_f64_nan_propagating(slice: &[f64]) -> f64 {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if std::is_x86_feature_detected!("avx2") && slice.len() >= 8 {
+            // SAFETY: guarded by runtime AVX2 feature detection.
+            return unsafe { max_f64_nan_propagating_avx2(slice) };
+        }
+    }
+    max_f64_nan_propagating_scalar(slice)
+}
+
+#[inline]
+fn max_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+
+    let mut m0 = slice[0];
+    let mut m1 = slice[0];
+    let mut m2 = slice[0];
+    let mut m3 = slice[0];
+    let mut i = 1usize;
+    while i + 4 <= len {
+        let v0 = slice[i];
+        let v1 = slice[i + 1];
+        let v2 = slice[i + 2];
+        let v3 = slice[i + 3];
+        if v0 > m0 { m0 = v0; }
+        if v1 > m1 { m1 = v1; }
+        if v2 > m2 { m2 = v2; }
+        if v3 > m3 { m3 = v3; }
+        i += 4;
+    }
+    let mut result = if m0 > m1 { m0 } else { m1 };
+    let m23 = if m2 > m3 { m2 } else { m3 };
+    if m23 > result { result = m23; }
+    while i < len {
+        if slice[i] > result { result = slice[i]; }
+        i += 1;
+    }
+    if result.is_nan() {
+        return result;
+    }
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
+}
+
 /// Contiguous fast-path reduction for all elements.
 /// Returns `Some(result)` if the fast path was taken, `None` to fall back.
 fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
@@ -192,24 +439,11 @@ fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> 
 fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
     debug_assert!(!slice.is_empty());
     match op {
-        ReduceOp::Sum => Ok(sum_f64_unrolled(slice)),
+        ReduceOp::Sum => Ok(sum_f64(slice)),
         ReduceOp::Prod => Ok(slice.iter().copied().product()),
-        ReduceOp::Mean => Ok(sum_f64_unrolled(slice) / slice.len() as f64),
-        ReduceOp::Min => {
-            // NaN-propagating min (matches NumPy: any NaN → result is NaN)
-            let first = slice[0];
-            Ok(slice[1..]
-                .iter()
-                .copied()
-                .fold(first, |acc, v| if v < acc || v.is_nan() { v } else { acc }))
-        }
-        ReduceOp::Max => {
-            let first = slice[0];
-            Ok(slice[1..]
-                .iter()
-                .copied()
-                .fold(first, |acc, v| if v > acc || v.is_nan() { v } else { acc }))
-        }
+        ReduceOp::Mean => Ok(sum_f64(slice) / slice.len() as f64),
+        ReduceOp::Min => Ok(min_f64_nan_propagating(slice)),
+        ReduceOp::Max => Ok(max_f64_nan_propagating(slice)),
         ReduceOp::ArgMin => {
             let mut best_val = slice[0];
             let mut best_idx: usize = 0;
@@ -526,6 +760,8 @@ fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
 const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 100_000;
 #[cfg(feature = "parallel")]
 const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 65_536;
+#[cfg(feature = "parallel")]
+const PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS: usize = 500_000;
 
 #[cfg(feature = "parallel")]
 #[inline]
@@ -535,18 +771,54 @@ fn should_use_parallel_reduce_all(
     is_c_contiguous: bool,
     size: usize,
 ) -> bool {
-    if !is_c_contiguous || dtype != DType::Float64 || size < PARALLEL_REDUCE_ALL_MIN_ELEMS {
+    if !is_c_contiguous || dtype != DType::Float64 {
         return false;
     }
-    matches!(
-        op,
+
+    match op {
+        ReduceOp::ArgMin | ReduceOp::ArgMax => size >= PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS,
         ReduceOp::Sum
-            | ReduceOp::Mean
-            | ReduceOp::Prod
-            | ReduceOp::Min
-            | ReduceOp::Max
-            | ReduceOp::NanSum
-    )
+        | ReduceOp::Mean
+        | ReduceOp::Prod
+        | ReduceOp::Min
+        | ReduceOp::Max
+        | ReduceOp::NanSum => size >= PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        _ => false,
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[inline]
+fn argmin_prefers_candidate(cand_val: f64, cand_idx: usize, best_val: f64, best_idx: usize) -> bool {
+    let cand_nan = cand_val.is_nan();
+    let best_nan = best_val.is_nan();
+    if cand_nan != best_nan {
+        return cand_nan;
+    }
+    if cand_val < best_val {
+        return true;
+    }
+    if cand_val > best_val {
+        return false;
+    }
+    cand_idx < best_idx
+}
+
+#[cfg(feature = "parallel")]
+#[inline]
+fn argmax_prefers_candidate(cand_val: f64, cand_idx: usize, best_val: f64, best_idx: usize) -> bool {
+    let cand_nan = cand_val.is_nan();
+    let best_nan = best_val.is_nan();
+    if cand_nan != best_nan {
+        return cand_nan;
+    }
+    if cand_val > best_val {
+        return true;
+    }
+    if cand_val < best_val {
+        return false;
+    }
+    cand_idx < best_idx
 }
 
 /// Parallel contiguous reduction for very large arrays.
@@ -582,30 +854,22 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
         ReduceOp::Prod => Some(Ok(slice.par_iter().copied().product())),
         ReduceOp::Min => {
             let result = slice
-                .par_iter()
-                .copied()
-                .fold(
-                    || f64::INFINITY,
-                    |acc, v| if v < acc || v.is_nan() { v } else { acc },
-                )
-                .reduce(
-                    || f64::INFINITY,
-                    |a, b| if b < a || b.is_nan() { b } else { a },
-                );
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .map(min_f64_nan_propagating)
+                .reduce(|| f64::INFINITY, |a, b| {
+                    if a.is_nan() || b.is_nan() { f64::NAN }
+                    else if b < a { b } else { a }
+                });
             Some(Ok(result))
         }
         ReduceOp::Max => {
             let result = slice
-                .par_iter()
-                .copied()
-                .fold(
-                    || f64::NEG_INFINITY,
-                    |acc, v| if v > acc || v.is_nan() { v } else { acc },
-                )
-                .reduce(
-                    || f64::NEG_INFINITY,
-                    |a, b| if b > a || b.is_nan() { b } else { a },
-                );
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .map(max_f64_nan_propagating)
+                .reduce(|| f64::NEG_INFINITY, |a, b| {
+                    if a.is_nan() || b.is_nan() { f64::NAN }
+                    else if b > a { b } else { a }
+                });
             Some(Ok(result))
         }
         ReduceOp::NanSum => {
@@ -614,6 +878,58 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
                 .map(nansum_f64_unrolled)
                 .sum();
             Some(Ok(r + 0.0))
+        }
+        ReduceOp::ArgMin => {
+            let best = slice
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .enumerate()
+                .map(|(chunk_i, chunk)| {
+                    let base = chunk_i * PARALLEL_REDUCE_CHUNK_ELEMS;
+                    let mut best_val = chunk[0];
+                    let mut best_idx = base;
+                    for (i, &v) in chunk.iter().enumerate().skip(1) {
+                        let idx = base + i;
+                        if argmin_prefers_candidate(v, idx, best_val, best_idx) {
+                            best_val = v;
+                            best_idx = idx;
+                        }
+                    }
+                    (best_val, best_idx)
+                })
+                .reduce_with(|a, b| {
+                    if argmin_prefers_candidate(b.0, b.1, a.0, a.1) {
+                        b
+                    } else {
+                        a
+                    }
+                })?;
+            Some(Ok(best.1 as f64))
+        }
+        ReduceOp::ArgMax => {
+            let best = slice
+                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+                .enumerate()
+                .map(|(chunk_i, chunk)| {
+                    let base = chunk_i * PARALLEL_REDUCE_CHUNK_ELEMS;
+                    let mut best_val = chunk[0];
+                    let mut best_idx = base;
+                    for (i, &v) in chunk.iter().enumerate().skip(1) {
+                        let idx = base + i;
+                        if argmax_prefers_candidate(v, idx, best_val, best_idx) {
+                            best_val = v;
+                            best_idx = idx;
+                        }
+                    }
+                    (best_val, best_idx)
+                })
+                .reduce_with(|a, b| {
+                    if argmax_prefers_candidate(b.0, b.1, a.0, a.1) {
+                        b
+                    } else {
+                        a
+                    }
+                })?;
+            Some(Ok(best.1 as f64))
         }
         _ => None, // ArgMin, ArgMax, NanMean, NanMin, NanMax need sequential logic
     }
@@ -690,11 +1006,22 @@ fn reduce_axis_contiguous(
 
             // Reducing the last axis — rows are contiguous f32 chunks
             if axis == ndim - 1 {
+                #[cfg(feature = "parallel")]
+                if out_size > 1000 {
+                    use rayon::prelude::*;
+                    let results: std::result::Result<Vec<f64>, _> = slice
+                        .par_chunks_exact(axis_len)
+                        .map(|chunk| reduce_typed_slice_f32(op, chunk))
+                        .collect();
+                    return match results {
+                        Ok(v) => Some(Ok(v)),
+                        Err(e) => Some(Err(e)),
+                    };
+                }
+
                 let mut results = Vec::with_capacity(out_size);
                 for chunk in slice.chunks_exact(axis_len) {
-                    // Convert chunk to f64 and use the existing f64 reduction
-                    let f64_chunk: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
-                    match reduce_typed_slice_f64(op, &f64_chunk) {
+                    match reduce_typed_slice_f32(op, chunk) {
                         Ok(v) => results.push(v),
                         Err(e) => return Some(Err(e)),
                     }

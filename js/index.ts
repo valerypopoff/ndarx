@@ -26,7 +26,7 @@ export type {
   ArrayLike as NumpyArrayLike,
   FromBufferOptions as NumpyFromBufferOptions,
 } from './typing.js';
-export { add, subtract, multiply, divide, fma } from './ufunc.js';
+export { add, subtract, multiply, divide, negative, abs, sqrt, exp, log, fma } from './ufunc.js';
 
 // Re-export indexing helpers
 export { newaxis, ellipsis, s, parseIndexString, toSpecObjects } from './indexing.js';
@@ -199,8 +199,6 @@ export {
   divideScalar, power, powerScalar,
   // Binary ufuncs with `out` parameter (P0-A)
   addInto, subtractInto, multiplyInto, divideInto,
-  // Unary ufuncs
-  negative, abs, sqrt, exp, log,
   // Comparison ufuncs
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   // Linear algebra (basic)

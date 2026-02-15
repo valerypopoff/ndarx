@@ -235,6 +235,20 @@ describe('>2D broadcasting', () => {
     }
   });
 
+  it('(10,1,100) × (1,10,1) → (10,10,100)', () => {
+    const a = arange(1000).reshape([10, 1, 100]);
+    const b = ones([1, 10, 1]);
+    const r = multiply(a, b);
+    expect(r.shape).toEqual([10, 10, 100]);
+    // multiplying by ones should preserve source values replicated across axis 1
+    const vals = items(r);
+    expect(vals[0]).toBe(0);
+    expect(vals[99]).toBe(99);
+    expect(vals[100]).toBe(0);
+    expect(vals[199]).toBe(99);
+    expect(vals[9999]).toBe(999);
+  });
+
   it('5-D: (1,1,1,1,3) + (2,1,1,1,1) → (2,1,1,1,3)', () => {
     const a = ones([1, 1, 1, 1, 3]);
     const b = ones([2, 1, 1, 1, 1]);

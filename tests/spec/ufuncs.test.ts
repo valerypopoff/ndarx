@@ -18,7 +18,11 @@ import {
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   NdArray,
 } from '../../index.js';
-import { add as addWithOpts } from '../../js/ufunc.js';
+import {
+  add as addWithOpts,
+  negative as negativeWithOpts,
+  sqrt as sqrtWithOpts,
+} from '../../js/ufunc.js';
 
 const addWithOptsAny = addWithOpts as any;
 
@@ -59,6 +63,14 @@ describe('Binary ufuncs', () => {
       const c = add(a, b);
       expect(c.shape).toEqual([3, 3]);
       expect(items(c)).toEqual([11, 21, 31, 12, 22, 32, 13, 23, 33]);
+    });
+
+    it('should broadcast (2,3) + (2,1) column-wise', () => {
+      const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const b = array([10, 20], [2, 1]);
+      const c = add(a, b);
+      expect(c.shape).toEqual([2, 3]);
+      expect(items(c)).toEqual([11, 12, 13, 24, 25, 26]);
     });
 
     it('should handle 0-d arrays', () => {
@@ -131,6 +143,14 @@ describe('Binary ufuncs', () => {
       const b = array([1, 2, 3], [3]);
       const c = subtract(a, b);
       expect(items(c)).toEqual([9, 18, 27]);
+    });
+
+    it('should preserve operand order for (M,1) - (M,N) column broadcast', () => {
+      const col = array([10, 20], [2, 1]);
+      const mat = array([1, 2, 3, 4, 5, 6], [2, 3]);
+      const c = subtract(col, mat);
+      expect(c.shape).toEqual([2, 3]);
+      expect(items(c)).toEqual([9, 8, 7, 16, 15, 14]);
     });
   });
 
@@ -240,6 +260,15 @@ describe('Unary ufuncs', () => {
       const c = negative(a);
       expect(c.item([])).toBe(-5);
     });
+
+    it('supports opts.out for preallocated output', () => {
+      const a = array([1, -2, 3], [3], 'int32');
+      const out = zeros([3], 'int32');
+      const c = negativeWithOpts(a as unknown as any, { out: out as unknown as any });
+      expect(c).toBe(out);
+      expect(items(out)).toEqual([-1, 2, -3]);
+      expect(out.dtype).toBe('int32');
+    });
   });
 
   describe('abs', () => {
@@ -261,6 +290,15 @@ describe('Unary ufuncs', () => {
       const a = array([4, 9], [2], 'int32');
       const c = sqrt(a);
       expect(c.dtype).toBe('float64');
+    });
+
+    it('supports opts.out for preallocated float output', () => {
+      const a = array([1, 4, 9, 16], [4]);
+      const out = zeros([4]);
+      const c = sqrtWithOpts(a as unknown as any, { out: out as unknown as any });
+      expect(c).toBe(out);
+      expect(items(out)).toEqual([1, 2, 3, 4]);
+      expect(out.dtype).toBe('float64');
     });
   });
 

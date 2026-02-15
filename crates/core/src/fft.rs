@@ -1,7 +1,46 @@
 // FFT module using rustfft for O(n log n) transforms.
+// Uses thread-local cached planner and scratch buffers to avoid per-call allocation.
 
 use crate::error::{NdarxError, NdarxResult};
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use rustfft::{num_complex::Complex, FftPlanner};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+thread_local! {
+    static FFT_PLANNER: RefCell<FftPlanner<f64>> = RefCell::new(FftPlanner::new());
+    static FFT_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
+    static RFFT_PLANNER: RefCell<RealFftPlanner<f64>> = RefCell::new(RealFftPlanner::new());
+    static RFFT_FORWARD_PLANS: RefCell<HashMap<usize, Arc<dyn RealToComplex<f64>>>> = RefCell::new(HashMap::new());
+    static RFFT_INVERSE_PLANS: RefCell<HashMap<usize, Arc<dyn ComplexToReal<f64>>>> = RefCell::new(HashMap::new());
+    static RFFT_FORWARD_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
+    static RFFT_INVERSE_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
+}
+
+fn rfft_forward_plan(n: usize) -> Arc<dyn RealToComplex<f64>> {
+    RFFT_FORWARD_PLANS.with(|plans| {
+        let mut plans = plans.borrow_mut();
+        if let Some(existing) = plans.get(&n) {
+            return existing.clone();
+        }
+        let planned = RFFT_PLANNER.with(|planner| planner.borrow_mut().plan_fft_forward(n));
+        plans.insert(n, planned.clone());
+        planned
+    })
+}
+
+fn rfft_inverse_plan(n: usize) -> Arc<dyn ComplexToReal<f64>> {
+    RFFT_INVERSE_PLANS.with(|plans| {
+        let mut plans = plans.borrow_mut();
+        if let Some(existing) = plans.get(&n) {
+            return existing.clone();
+        }
+        let planned = RFFT_PLANNER.with(|planner| planner.borrow_mut().plan_fft_inverse(n));
+        plans.insert(n, planned.clone());
+        planned
+    })
+}
 
 /// Compute 1-D forward FFT on interleaved (real, imag) pairs.
 /// Input: real[n], imag[n]. Output: (real[n], imag[n]).
@@ -22,9 +61,15 @@ pub fn fft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f6
         .map(|(&r, &i)| Complex::new(r, i))
         .collect();
 
-    let mut planner = FftPlanner::new();
-    let fft = planner.plan_fft_forward(n);
-    fft.process(&mut buffer);
+    FFT_PLANNER.with(|planner| {
+        let fft = planner.borrow_mut().plan_fft_forward(n);
+        let scratch_len = fft.get_inplace_scratch_len();
+        FFT_SCRATCH.with(|scratch| {
+            let mut scratch = scratch.borrow_mut();
+            scratch.resize(scratch_len, Complex::new(0.0, 0.0));
+            fft.process_with_scratch(&mut buffer, &mut scratch);
+        });
+    });
 
     let mut out_real = Vec::with_capacity(n);
     let mut out_imag = Vec::with_capacity(n);
@@ -54,9 +99,15 @@ pub fn ifft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f
         .map(|(&r, &i)| Complex::new(r, i))
         .collect();
 
-    let mut planner = FftPlanner::new();
-    let fft = planner.plan_fft_inverse(n);
-    fft.process(&mut buffer);
+    FFT_PLANNER.with(|planner| {
+        let fft = planner.borrow_mut().plan_fft_inverse(n);
+        let scratch_len = fft.get_inplace_scratch_len();
+        FFT_SCRATCH.with(|scratch| {
+            let mut scratch = scratch.borrow_mut();
+            scratch.resize(scratch_len, Complex::new(0.0, 0.0));
+            fft.process_with_scratch(&mut buffer, &mut scratch);
+        });
+    });
 
     let scale = 1.0 / n as f64;
     let mut out_real = Vec::with_capacity(n);
@@ -69,20 +120,32 @@ pub fn ifft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f
 }
 
 /// Real-input FFT: compute FFT of real data, returning n/2+1 complex coefficients.
+/// Uses `realfft` with cached plans/scratch for reduced work vs complex FFT path.
 pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
     let n = real_in.len();
     if n == 0 {
         return Ok((vec![], vec![]));
     }
 
-    let imag_in = vec![0.0; n];
-    let (full_real, full_imag) = fft_1d(real_in, &imag_in)?;
+    let mut in_real = real_in.to_vec();
+    let plan = rfft_forward_plan(n);
+    let mut spectrum = plan.make_output_vec();
 
-    let out_len = n / 2 + 1;
-    Ok((
-        full_real[..out_len].to_vec(),
-        full_imag[..out_len].to_vec(),
-    ))
+    let required_scratch = plan.get_scratch_len();
+    RFFT_FORWARD_SCRATCH.with(|scratch| {
+        let mut scratch = scratch.borrow_mut();
+        scratch.resize(required_scratch, Complex::new(0.0, 0.0));
+        plan.process_with_scratch(&mut in_real, &mut spectrum, &mut scratch)
+            .map_err(|e| NdarxError::InternalError(format!("rfft_1d failed: {e}")))
+    })?;
+
+    let mut out_real = Vec::with_capacity(spectrum.len());
+    let mut out_imag = Vec::with_capacity(spectrum.len());
+    for c in &spectrum {
+        out_real.push(c.re);
+        out_imag.push(c.im);
+    }
+    Ok((out_real, out_imag))
 }
 
 /// Inverse real FFT: from n/2+1 complex coefficients, reconstruct n real values.
@@ -100,24 +163,33 @@ pub fn irfft_1d(
         return Ok(vec![]);
     }
 
-    // Reconstruct full spectrum from Hermitian symmetry
-    let mut full_real = vec![0.0; n];
-    let mut full_imag = vec![0.0; n];
-    let half = real_in.len();
-
-    for i in 0..half.min(n) {
-        full_real[i] = real_in[i];
-        full_imag[i] = imag_in[i];
-    }
-    // Mirror: X[n-k] = conj(X[k])
-    for k in 1..half.min(n) {
-        if n - k < n && n - k >= half {
-            full_real[n - k] = real_in[k];
-            full_imag[n - k] = -imag_in[k];
-        }
+    let expected = n / 2 + 1;
+    if real_in.len() != expected {
+        return Err(NdarxError::ValueError(format!(
+            "irfft_1d: expected {expected} frequency bins for n={n}, got {}",
+            real_in.len()
+        )));
     }
 
-    let (out_real, _) = ifft_1d(&full_real, &full_imag)?;
+    let plan = rfft_inverse_plan(n);
+    let mut spectrum = plan.make_input_vec();
+    for i in 0..expected {
+        spectrum[i] = Complex::new(real_in[i], imag_in[i]);
+    }
+
+    let mut out_real = plan.make_output_vec();
+    let required_scratch = plan.get_scratch_len();
+    RFFT_INVERSE_SCRATCH.with(|scratch| {
+        let mut scratch = scratch.borrow_mut();
+        scratch.resize(required_scratch, Complex::new(0.0, 0.0));
+        plan.process_with_scratch(&mut spectrum, &mut out_real, &mut scratch)
+            .map_err(|e| NdarxError::InternalError(format!("irfft_1d failed: {e}")))
+    })?;
+
+    let scale = 1.0 / n as f64;
+    for x in &mut out_real {
+        *x *= scale;
+    }
     Ok(out_real)
 }
 

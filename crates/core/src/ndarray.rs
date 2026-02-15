@@ -32,6 +32,153 @@ fn encode_f64_as_dtype(val: f64, dtype: DType, out: &mut Vec<u8>) {
     }
 }
 
+#[inline]
+fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f64>();
+    let cap = v.capacity() * std::mem::size_of::<f64>();
+    std::mem::forget(v);
+    // SAFETY: ptr/len/cap are derived from a valid Vec<f64> allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f32>();
+    let cap = v.capacity() * std::mem::size_of::<f32>();
+    std::mem::forget(v);
+    // SAFETY: ptr/len/cap are derived from a valid Vec<f32> allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn vec_i32_into_bytes(mut v: Vec<i32>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<i32>();
+    let cap = v.capacity() * std::mem::size_of::<i32>();
+    std::mem::forget(v);
+    // SAFETY: ptr/len/cap are derived from a valid Vec<i32> allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+#[inline]
+fn try_byte_region(buf: &[u8], offset_bytes: usize, len: usize, itemsize: usize) -> Option<&[u8]> {
+    let bytes = len.checked_mul(itemsize)?;
+    let end = offset_bytes.checked_add(bytes)?;
+    if end > buf.len() {
+        return None;
+    }
+    Some(&buf[offset_bytes..end])
+}
+
+#[inline]
+fn bytes_to_i32(chunk: &[u8]) -> i32 {
+    i32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+}
+
+#[inline]
+fn bytes_to_f32(chunk: &[u8]) -> f32 {
+    f32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+}
+
+#[inline]
+fn bytes_to_f64(chunk: &[u8]) -> f64 {
+    f64::from_ne_bytes([
+        chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+    ])
+}
+
+#[inline]
+fn try_as_i32_region(buf: &[u8], offset: usize, count: usize) -> Option<&[i32]> {
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() {
+        return None;
+    }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+#[inline]
+fn try_as_f32_region(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
+    let end = offset.checked_add(count.checked_mul(4)?)?;
+    if end > buf.len() {
+        return None;
+    }
+    bytemuck::try_cast_slice(&buf[offset..end]).ok()
+}
+
+#[inline]
+fn cast_i32_to_f64_vec(src: &[i32]) -> Vec<f64> {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: guarded by runtime AVX2 feature detection.
+            return unsafe { cast_i32_to_f64_vec_avx2(src) };
+        }
+    }
+    src.iter().map(|&x| x as f64).collect()
+}
+
+#[inline]
+fn cast_f32_to_f64_vec(src: &[f32]) -> Vec<f64> {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: guarded by runtime AVX2 feature detection.
+            return unsafe { cast_f32_to_f64_vec_avx2(src) };
+        }
+    }
+    src.iter().map(|&x| x as f64).collect()
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn cast_i32_to_f64_vec_avx2(src: &[i32]) -> Vec<f64> {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{_mm256_cvtepi32_pd, _mm256_storeu_pd, _mm_loadu_si128};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{_mm256_cvtepi32_pd, _mm256_storeu_pd, _mm_loadu_si128};
+
+    let len = src.len();
+    let mut out = vec![0.0f64; len];
+    let mut i = 0usize;
+    while i + 4 <= len {
+        let vi = unsafe { _mm_loadu_si128(src.as_ptr().add(i) as *const _) };
+        let vf = _mm256_cvtepi32_pd(vi);
+        unsafe { _mm256_storeu_pd(out.as_mut_ptr().add(i), vf) };
+        i += 4;
+    }
+    while i < len {
+        out[i] = src[i] as f64;
+        i += 1;
+    }
+    out
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn cast_f32_to_f64_vec_avx2(src: &[f32]) -> Vec<f64> {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{_mm256_cvtps_pd, _mm256_storeu_pd, _mm_loadu_ps};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{_mm256_cvtps_pd, _mm256_storeu_pd, _mm_loadu_ps};
+
+    let len = src.len();
+    let mut out = vec![0.0f64; len];
+    let mut i = 0usize;
+    while i + 4 <= len {
+        let vf32 = unsafe { _mm_loadu_ps(src.as_ptr().add(i)) };
+        let vf64 = _mm256_cvtps_pd(vf32);
+        unsafe { _mm256_storeu_pd(out.as_mut_ptr().add(i), vf64) };
+        i += 4;
+    }
+    while i < len {
+        out[i] = src[i] as f64;
+        i += 1;
+    }
+    out
+}
+
 fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
     let ndim_isize = isize::try_from(ndim)
         .map_err(|_| NdarxError::ValueError("ndim too large for axis normalization".to_string()))?;
@@ -584,8 +731,9 @@ impl NdArray {
         new_shape.reverse();
         new_strides.reverse();
 
-        let (c_contig, f_contig) =
-            compute_contiguity(&new_shape, &new_strides, self.dtype.itemsize());
+        // Transpose swaps C and F contiguity — no need to recompute.
+        let c_contig = self.flags.f_contiguous;
+        let f_contig = self.flags.c_contiguous;
 
         Self {
             buffer: Arc::clone(&self.buffer),
@@ -781,7 +929,10 @@ impl NdArray {
         let new_shape = &resolved;
 
         let strides = Self::c_strides(new_shape, self.dtype.itemsize());
-        let (c_contig, f_contig) = compute_contiguity(new_shape, &strides, self.dtype.itemsize());
+        // C-contiguous strides are always C-contiguous by construction.
+        // F-contiguous iff at most one dimension has size > 1.
+        let f_contig =
+            new_shape.len() <= 1 || new_shape.iter().filter(|&&d| d > 1).count() <= 1;
 
         Ok(Self {
             buffer: Arc::clone(&self.buffer),
@@ -789,7 +940,7 @@ impl NdArray {
             strides,
             offset: self.offset,
             dtype: self.dtype,
-            flags: self.derived_view_flags(c_contig, f_contig),
+            flags: self.derived_view_flags(true, f_contig),
         })
     }
 
@@ -811,7 +962,9 @@ impl NdArray {
         self.copy_strided_to_c_contiguous(&mut buffer);
 
         let strides = Self::c_strides(&self.shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
+        // C-strides are always C-contiguous; F-contiguous only when ≤1 non-unit dim
+        let f_contig =
+            self.shape.len() <= 1 || self.shape.iter().filter(|&&d| d > 1).count() <= 1;
 
         Self {
             buffer: Arc::new(buffer),
@@ -820,7 +973,7 @@ impl NdArray {
             offset: 0,
             dtype: self.dtype,
             flags: ArrayFlags {
-                c_contiguous: c_contig,
+                c_contiguous: true,
                 f_contiguous: f_contig,
                 writeable: true,
                 owns_data: true,
@@ -841,6 +994,80 @@ impl NdArray {
             return;
         }
 
+        // 1-D fast path: direct stride walk, no index vector
+        if ndim == 1 {
+            let n = self.shape[0];
+            let stride = self.strides[0];
+            let mut src_off = self.offset as isize;
+            let mut dst_pos = 0usize;
+            for _ in 0..n {
+                let s = src_off as usize;
+                dst[dst_pos..dst_pos + itemsize]
+                    .copy_from_slice(&self.buffer[s..s + itemsize]);
+                src_off += stride;
+                dst_pos += itemsize;
+            }
+            return;
+        }
+
+        // 2-D fast path: avoids index vector, increment logic, and per-element inner product
+        if ndim == 2 {
+            let rows = self.shape[0];
+            let cols = self.shape[1];
+            let s0 = self.strides[0]; // row stride (bytes)
+            let s1 = self.strides[1]; // col stride (bytes)
+
+            // Sub-path A: inner stride == itemsize → rows are contiguous → memcpy per row
+            if s1 == itemsize as isize {
+                let row_bytes = cols * itemsize;
+                for r in 0..rows {
+                    let src_start = (self.offset as isize + r as isize * s0) as usize;
+                    let dst_start = r * row_bytes;
+                    dst[dst_start..dst_start + row_bytes]
+                        .copy_from_slice(&self.buffer[src_start..src_start + row_bytes]);
+                }
+                return;
+            }
+
+            // Sub-path B: F-contiguous f64 (stride[0] == 8) → tiled transpose-copy
+            if s0 == itemsize as isize && itemsize == 8 {
+                let src_f64: &[f64] = bytemuck::cast_slice(&self.buffer);
+                let dst_f64: &mut [f64] = bytemuck::cast_slice_mut(dst);
+                let src_base = self.offset / 8;
+                let col_stride = (s1 / 8) as usize; // elements between columns
+                const TILE: usize = 8;
+                let mut ri = 0;
+                while ri < rows {
+                    let re = std::cmp::min(ri + TILE, rows);
+                    let mut ci = 0;
+                    while ci < cols {
+                        let ce = std::cmp::min(ci + TILE, cols);
+                        for r in ri..re {
+                            for c in ci..ce {
+                                dst_f64[r * cols + c] = src_f64[src_base + r + c * col_stride];
+                            }
+                        }
+                        ci += TILE;
+                    }
+                    ri += TILE;
+                }
+                return;
+            }
+
+            // Sub-path C: general 2D element-by-element (still faster than N-D generic)
+            let mut dst_pos = 0usize;
+            for r in 0..rows {
+                let row_base = self.offset as isize + r as isize * s0;
+                for c in 0..cols {
+                    let src_off = (row_base + c as isize * s1) as usize;
+                    dst[dst_pos..dst_pos + itemsize]
+                        .copy_from_slice(&self.buffer[src_off..src_off + itemsize]);
+                    dst_pos += itemsize;
+                }
+            }
+            return;
+        }
+
         // Generic N-d strided iteration in C order
         let mut indices = vec![0usize; ndim];
         let size = self.size();
@@ -852,24 +1079,7 @@ impl NdArray {
             }
 
             let dst_start = flat * itemsize;
-            assert!(
-                src_offset >= 0,
-                "BUG: negative byte offset {src_offset} at indices {indices:?} \
-                 (shape={:?}, strides={:?}, offset={})",
-                self.shape,
-                self.strides,
-                self.offset
-            );
             let src_start = src_offset as usize;
-            assert!(
-                src_start + itemsize <= self.buffer.len(),
-                "BUG: buffer overread at byte {src_start}+{itemsize} > {} \
-                 (indices={indices:?}, shape={:?}, strides={:?}, offset={})",
-                self.buffer.len(),
-                self.shape,
-                self.strides,
-                self.offset
-            );
             dst[dst_start..dst_start + itemsize]
                 .copy_from_slice(&self.buffer[src_start..src_start + itemsize]);
 
@@ -1249,6 +1459,103 @@ impl NdArray {
         if target == self.dtype {
             // Same dtype — still return a copy (matching NumPy behavior)
             return Ok(self.clone());
+        }
+
+        // Fast contiguous typed conversion path for common dtype pairs.
+        if self.is_c_contiguous() {
+            let size = self.size();
+            let offset = self.offset();
+            let src = self.buffer().as_slice();
+
+            let fast_buffer = match (self.dtype(), target) {
+                (DType::Int32, DType::Float64) => {
+                    if let Some(in_vals) = try_as_i32_region(src, offset, size) {
+                        Some(vec_f64_into_bytes(cast_i32_to_f64_vec(in_vals)))
+                    } else {
+                    let in_bytes = try_byte_region(src, offset, size, 4);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0.0f64; size];
+                        for (i, chunk) in v.chunks_exact(4).enumerate() {
+                            out[i] = bytes_to_i32(chunk) as f64;
+                        }
+                        vec_f64_into_bytes(out)
+                    })
+                    }
+                }
+                (DType::Float32, DType::Float64) => {
+                    if let Some(in_vals) = try_as_f32_region(src, offset, size) {
+                        Some(vec_f64_into_bytes(cast_f32_to_f64_vec(in_vals)))
+                    } else {
+                    let in_bytes = try_byte_region(src, offset, size, 4);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0.0f64; size];
+                        for (i, chunk) in v.chunks_exact(4).enumerate() {
+                            out[i] = bytes_to_f32(chunk) as f64;
+                        }
+                        vec_f64_into_bytes(out)
+                    })
+                    }
+                }
+                (DType::Float64, DType::Int32) => {
+                    let in_bytes = try_byte_region(src, offset, size, 8);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0i32; size];
+                        for (i, chunk) in v.chunks_exact(8).enumerate() {
+                            out[i] = bytes_to_f64(chunk) as i32;
+                        }
+                        vec_i32_into_bytes(out)
+                    })
+                }
+                (DType::Float32, DType::Int32) => {
+                    let in_bytes = try_byte_region(src, offset, size, 4);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0i32; size];
+                        for (i, chunk) in v.chunks_exact(4).enumerate() {
+                            out[i] = bytes_to_f32(chunk) as i32;
+                        }
+                        vec_i32_into_bytes(out)
+                    })
+                }
+                (DType::Int32, DType::Float32) => {
+                    let in_bytes = try_byte_region(src, offset, size, 4);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0.0f32; size];
+                        for (i, chunk) in v.chunks_exact(4).enumerate() {
+                            out[i] = bytes_to_i32(chunk) as f32;
+                        }
+                        vec_f32_into_bytes(out)
+                    })
+                }
+                (DType::Float64, DType::Float32) => {
+                    let in_bytes = try_byte_region(src, offset, size, 8);
+                    in_bytes.map(|v| {
+                        let mut out = vec![0.0f32; size];
+                        for (i, chunk) in v.chunks_exact(8).enumerate() {
+                            out[i] = bytes_to_f64(chunk) as f32;
+                        }
+                        vec_f32_into_bytes(out)
+                    })
+                }
+                _ => None,
+            };
+
+            if let Some(buffer) = fast_buffer {
+                let strides = Self::c_strides(&self.shape, target.itemsize());
+                let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, target.itemsize());
+                return Self::from_raw_parts(
+                    Arc::new(buffer),
+                    self.shape.clone(),
+                    strides,
+                    0,
+                    target,
+                    ArrayFlags {
+                        c_contiguous: c_contig,
+                        f_contiguous: f_contig,
+                        writeable: true,
+                        owns_data: true,
+                    },
+                );
+            }
         }
 
         let size = self.size();
@@ -1933,7 +2240,9 @@ impl NdArray {
 
         let buffer = if self.is_c_contiguous() {
             // Fast path: single memcpy for already-contiguous data
-            self.buffer[self.offset..self.offset + nbytes].to_vec()
+            let mut buf = vec![0u8; nbytes];
+            buf.copy_from_slice(&self.buffer[self.offset..self.offset + nbytes]);
+            buf
         } else {
             let mut buf = vec![0u8; nbytes];
             self.copy_strided_to_c_contiguous(&mut buf);
@@ -1941,7 +2250,9 @@ impl NdArray {
         };
 
         let strides = Self::c_strides(&self.shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
+        // C-strides are always C-contiguous; F-contiguous only when ≤1 non-unit dim
+        let f_contig =
+            self.shape.len() <= 1 || self.shape.iter().filter(|&&d| d > 1).count() <= 1;
 
         Self {
             buffer: Arc::new(buffer),
@@ -1950,7 +2261,7 @@ impl NdArray {
             offset: 0,
             dtype: self.dtype,
             flags: ArrayFlags {
-                c_contiguous: c_contig,
+                c_contiguous: true,
                 f_contiguous: f_contig,
                 writeable: true,
                 owns_data: true,

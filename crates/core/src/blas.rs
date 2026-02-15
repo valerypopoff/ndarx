@@ -20,6 +20,10 @@ use crate::dtype::{promote, DType};
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::ndarray::NdArray;
+#[cfg(feature = "openblas")]
+use cblas_sys::{
+    cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans,
+};
 use std::sync::Arc;
 
 const PARALLEL_DGEMM_MIN_FLOPS: usize = 256_000;
@@ -56,7 +60,55 @@ pub fn configured_matmul_backend() -> &'static str {
     "matrixmultiply"
 }
 
-#[cfg(feature = "faer-backend")]
+#[cfg(feature = "openblas")]
+fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
+    unsafe {
+        cblas_dgemm(
+            CblasRowMajor,
+            CblasNoTrans,
+            CblasNoTrans,
+            m as i32,
+            n as i32,
+            k as i32,
+            1.0,
+            a_data.as_ptr(),
+            k as i32,
+            b_data.as_ptr(),
+            n as i32,
+            0.0,
+            c_data.as_mut_ptr(),
+            n as i32,
+        );
+    }
+}
+
+#[cfg(all(feature = "mkl", not(feature = "openblas")))]
+fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
+    unsafe {
+        matrixmultiply::dgemm(
+            m,
+            k,
+            n,
+            1.0,
+            a_data.as_ptr(),
+            k as isize,
+            1,
+            b_data.as_ptr(),
+            n as isize,
+            1,
+            0.0,
+            c_data.as_mut_ptr(),
+            n as isize,
+            1,
+        );
+    }
+}
+
+#[cfg(all(
+    not(feature = "openblas"),
+    not(feature = "mkl"),
+    feature = "faer-backend"
+))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     let a = faer::mat::from_row_major_slice(a_data, m, k);
     let b = faer::mat::from_row_major_slice(b_data, k, n);
@@ -69,7 +121,11 @@ fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k
     }
 }
 
-#[cfg(not(feature = "faer-backend"))]
+#[cfg(all(
+    not(feature = "openblas"),
+    not(feature = "mkl"),
+    not(feature = "faer-backend")
+))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     unsafe {
         matrixmultiply::dgemm(
@@ -117,24 +173,9 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
                     let row_start = chunk_idx * chunk_rows;
                     let rows_in_chunk = chunk.len() / n;
                     if rows_in_chunk > 0 {
-                        unsafe {
-                            matrixmultiply::dgemm(
-                                rows_in_chunk,
-                                k,
-                                n,
-                                1.0,
-                                a_data.as_ptr().add(row_start * k),
-                                k as isize,
-                                1,
-                                b_data.as_ptr(),
-                                n as isize,
-                                1,
-                                0.0,
-                                chunk.as_mut_ptr(),
-                                n as isize,
-                                1,
-                            );
-                        }
+                        let a_start = row_start * k;
+                        let a_end = a_start + rows_in_chunk * k;
+                        dgemm_backend(&a_data[a_start..a_end], b_data, chunk, rows_in_chunk, k, n);
                     }
                 });
             return;
@@ -1098,6 +1139,38 @@ fn batch_linear_index(indices: &[usize], shape: &[usize]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "mkl")]
+    #[test]
+    fn test_configured_matmul_backend_mkl() {
+        assert_eq!(configured_matmul_backend(), "mkl");
+    }
+
+    #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+    #[test]
+    fn test_configured_matmul_backend_openblas() {
+        assert_eq!(configured_matmul_backend(), "openblas");
+    }
+
+    #[cfg(all(
+        not(feature = "mkl"),
+        not(feature = "openblas"),
+        feature = "faer-backend"
+    ))]
+    #[test]
+    fn test_configured_matmul_backend_faer() {
+        assert_eq!(configured_matmul_backend(), "faer");
+    }
+
+    #[cfg(all(
+        not(feature = "mkl"),
+        not(feature = "openblas"),
+        not(feature = "faer-backend")
+    ))]
+    #[test]
+    fn test_configured_matmul_backend_matrixmultiply() {
+        assert_eq!(configured_matmul_backend(), "matrixmultiply");
+    }
 
     fn arr1(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap_or_else(|_| {

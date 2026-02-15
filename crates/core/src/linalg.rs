@@ -5,23 +5,112 @@
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
+#[cfg(feature = "faer-backend")]
+use faer::prelude::SpSolver;
+
+#[cfg(feature = "parallel")]
+const PARALLEL_LINALG_CONVERT_MIN_ELEMS: usize = 64 * 1024;
 
 /// Compile-time selected decomposition backend descriptor.
+#[cfg(feature = "mkl")]
 pub fn configured_decomposition_backend() -> &'static str {
-    #[cfg(feature = "mkl")]
-    {
-        return "mkl";
-    }
-    #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
-    {
-        return "openblas";
-    }
+    "mkl"
+}
+
+/// Compile-time selected decomposition backend descriptor.
+#[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+pub fn configured_decomposition_backend() -> &'static str {
+    "openblas"
+}
+
+/// Compile-time selected decomposition backend descriptor.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+pub fn configured_decomposition_backend() -> &'static str {
+    "faer"
+}
+
+/// Compile-time selected decomposition backend descriptor.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    not(feature = "faer-backend")
+))]
+pub fn configured_decomposition_backend() -> &'static str {
     "nalgebra"
 }
 
 /// Solve a linear system Ax = b.
 ///
 /// `a` must be a square 2-D matrix, `b` can be 1-D or 2-D.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+pub fn solve(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
+    validate_2d(a, "solve")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "solve requires a square matrix, got ({m}, {n})"
+        )));
+    }
+
+    let a_data = to_row_major_f64_vec_2d(a)?;
+    let a_mat = faer::mat::from_row_major_slice(&a_data, m, n);
+    let decomp = a_mat.partial_piv_lu();
+
+    match b.ndim() {
+        1 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "solve: b has {} elements, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let b_data = to_row_major_f64_vec_1d(b)?;
+            let rhs = faer::mat::from_row_major_slice(&b_data, m, 1);
+            let x = decomp.solve(&rhs);
+            let mut data = Vec::with_capacity(n);
+            for i in 0..n {
+                data.push(x[(i, 0)]);
+            }
+            NdArray::from_f64_vec(&data, &[n], DType::Float64)
+        }
+        2 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "solve: b has {} rows, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            let k = b.shape()[1];
+            let b_data = to_row_major_f64_vec_2d(b)?;
+            let rhs = faer::mat::from_row_major_slice(&b_data, m, k);
+            let x = decomp.solve(&rhs);
+
+            let mut data = Vec::with_capacity(n * k);
+            for i in 0..n {
+                for j in 0..k {
+                    data.push(x[(i, j)]);
+                }
+            }
+            NdArray::from_f64_vec(&data, &[n, k], DType::Float64)
+        }
+        _ => Err(NdarxError::ValueError(
+            "solve: b must be 1-D or 2-D".to_string(),
+        )),
+    }
+}
+
+/// Solve a linear system Ax = b.
+///
+/// `a` must be a square 2-D matrix, `b` can be 1-D or 2-D.
+#[cfg(any(feature = "mkl", feature = "openblas", not(feature = "faer-backend")))]
 pub fn solve(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     validate_2d(a, "solve")?;
     let (m, n) = (a.shape()[0], a.shape()[1]);
@@ -93,6 +182,27 @@ pub fn inv(a: &NdArray) -> NdarxResult<NdArray> {
 }
 
 /// Compute the determinant of a square matrix.
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+pub fn det(a: &NdArray) -> NdarxResult<f64> {
+    validate_2d(a, "det")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if m != n {
+        return Err(NdarxError::ValueError(format!(
+            "det requires a square matrix, got ({m}, {n})"
+        )));
+    }
+
+    let data = to_row_major_f64_vec_2d(a)?;
+    let mat = faer::mat::from_row_major_slice(&data, m, n);
+    Ok(mat.determinant())
+}
+
+/// Compute the determinant of a square matrix.
+#[cfg(any(feature = "mkl", feature = "openblas", not(feature = "faer-backend")))]
 pub fn det(a: &NdArray) -> NdarxResult<f64> {
     validate_2d(a, "det")?;
     let (m, n) = (a.shape()[0], a.shape()[1]);
@@ -412,8 +522,100 @@ fn validate_2d(a: &NdArray, func: &str) -> NdarxResult<()> {
     Ok(())
 }
 
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+fn to_row_major_f64_vec_2d(a: &NdArray) -> NdarxResult<Vec<f64>> {
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    let size = m * n;
+
+    if a.dtype() == DType::Float64 && a.is_c_contiguous() {
+        let offset = a.offset();
+        let end = offset + size * std::mem::size_of::<f64>();
+        if end <= a.buffer().len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
+                return Ok(src.to_vec());
+            }
+        }
+    }
+
+    let mut data = Vec::with_capacity(size);
+    for i in 0..m {
+        for j in 0..n {
+            data.push(a.item(&[i, j])?);
+        }
+    }
+    Ok(data)
+}
+
+#[cfg(all(
+    not(feature = "mkl"),
+    not(feature = "openblas"),
+    feature = "faer-backend"
+))]
+fn to_row_major_f64_vec_1d(a: &NdArray) -> NdarxResult<Vec<f64>> {
+    let n = a.shape()[0];
+    if a.dtype() == DType::Float64 && a.is_c_contiguous() {
+        let offset = a.offset();
+        let end = offset + n * std::mem::size_of::<f64>();
+        if end <= a.buffer().len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
+                return Ok(src.to_vec());
+            }
+        }
+    }
+
+    let mut data = Vec::with_capacity(n);
+    for i in 0..n {
+        data.push(a.item(&[i])?);
+    }
+    Ok(data)
+}
+
 fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
     let (m, n) = (a.shape()[0], a.shape()[1]);
+
+    if a.dtype() == DType::Float64 && a.is_c_contiguous() {
+        let size = m * n;
+        let offset = a.offset();
+        let end = offset + size * std::mem::size_of::<f64>();
+        if end <= a.buffer().len() {
+            if let Ok(src_row_major) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
+                let mut data = vec![0.0f64; size];
+                #[cfg(feature = "parallel")]
+                {
+                    if size >= PARALLEL_LINALG_CONVERT_MIN_ELEMS {
+                        use rayon::prelude::*;
+                        data.par_chunks_mut(m).enumerate().for_each(|(j, col)| {
+                            for i in 0..m {
+                                col[i] = src_row_major[i * n + j];
+                            }
+                        });
+                    } else {
+                        for j in 0..n {
+                            let col = &mut data[j * m..(j + 1) * m];
+                            for i in 0..m {
+                                col[i] = src_row_major[i * n + j];
+                            }
+                        }
+                    }
+                }
+                #[cfg(not(feature = "parallel"))]
+                {
+                    for j in 0..n {
+                        let col = &mut data[j * m..(j + 1) * m];
+                        for i in 0..m {
+                            col[i] = src_row_major[i * n + j];
+                        }
+                    }
+                }
+                return Ok(nalgebra::DMatrix::from_vec(m, n, data));
+            }
+        }
+    }
+
     let mut data = Vec::with_capacity(m * n);
     // nalgebra uses column-major storage
     for j in 0..n {
@@ -426,6 +628,17 @@ fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
 
 fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
     let n = a.shape()[0];
+
+    if a.dtype() == DType::Float64 && a.is_c_contiguous() {
+        let offset = a.offset();
+        let end = offset + n * std::mem::size_of::<f64>();
+        if end <= a.buffer().len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
+                return Ok(nalgebra::DVector::from_vec(src.to_vec()));
+            }
+        }
+    }
+
     let mut data = Vec::with_capacity(n);
     for i in 0..n {
         data.push(a.item(&[i])?);
@@ -435,19 +648,76 @@ fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
 
 fn from_nalgebra_dmatrix(mat: &nalgebra::DMatrix<f64>) -> NdarxResult<NdArray> {
     let (m, n) = mat.shape();
-    let mut data = Vec::with_capacity(m * n);
-    // Convert from column-major to row-major
-    for i in 0..m {
-        for j in 0..n {
-            data.push(mat[(i, j)]);
+    let size = m * n;
+    let mut data = vec![0.0f64; size];
+    let src_col_major = mat.as_slice();
+
+    #[cfg(feature = "parallel")]
+    {
+        if size >= PARALLEL_LINALG_CONVERT_MIN_ELEMS {
+            use rayon::prelude::*;
+            data.par_chunks_mut(n).enumerate().for_each(|(i, row)| {
+                for j in 0..n {
+                    row[j] = src_col_major[j * m + i];
+                }
+            });
+        } else {
+            for i in 0..m {
+                let row = &mut data[i * n..(i + 1) * n];
+                for j in 0..n {
+                    row[j] = src_col_major[j * m + i];
+                }
+            }
         }
     }
+    #[cfg(not(feature = "parallel"))]
+    {
+        for i in 0..m {
+            let row = &mut data[i * n..(i + 1) * n];
+            for j in 0..n {
+                row[j] = src_col_major[j * m + i];
+            }
+        }
+    }
+
     NdArray::from_f64_vec(&data, &[m, n], DType::Float64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "mkl")]
+    #[test]
+    fn test_configured_decomposition_backend_mkl() {
+        assert_eq!(configured_decomposition_backend(), "mkl");
+    }
+
+    #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+    #[test]
+    fn test_configured_decomposition_backend_openblas() {
+        assert_eq!(configured_decomposition_backend(), "openblas");
+    }
+
+    #[cfg(all(
+        not(feature = "mkl"),
+        not(feature = "openblas"),
+        feature = "faer-backend"
+    ))]
+    #[test]
+    fn test_configured_decomposition_backend_faer() {
+        assert_eq!(configured_decomposition_backend(), "faer");
+    }
+
+    #[cfg(all(
+        not(feature = "mkl"),
+        not(feature = "openblas"),
+        not(feature = "faer-backend")
+    ))]
+    #[test]
+    fn test_configured_decomposition_backend_nalgebra() {
+        assert_eq!(configured_decomposition_backend(), "nalgebra");
+    }
 
     #[test]
     fn test_solve_simple() {

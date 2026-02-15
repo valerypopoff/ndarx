@@ -142,12 +142,44 @@ if (!PYTHON_BIN) {
 }
 
 const ALL_BENCH_NAMES = ['ndarx', 'js', 'numjs', 'numpy', 'tfjs', 'mlMatrix', 'mathjs', 'fftjs'];
+const ALL_BENCH_SECTIONS = [
+  'Creation',
+  'Array Manipulation',
+  'Indexing',
+  'Ufuncs',
+  'Reductions',
+  'Sorting',
+  'Concatenation',
+  'Linear Algebra',
+  'Random',
+  'FFT',
+];
 if (REQUESTED_BENCHES) {
   const invalid = Array.from(REQUESTED_BENCHES).filter((name) => !ALL_BENCH_NAMES.includes(name));
   if (invalid.length > 0) {
     console.error(`Invalid --bench value(s): ${invalid.join(', ')}. Allowed: ${ALL_BENCH_NAMES.join(', ')}`);
     process.exit(2);
   }
+}
+
+if (REQUESTED_SECTIONS) {
+  const invalid = Array.from(REQUESTED_SECTIONS).filter((name) => !ALL_BENCH_SECTIONS.includes(name));
+  if (invalid.length > 0) {
+    console.error(`Invalid --section value(s): ${invalid.join(', ')}. Allowed: ${ALL_BENCH_SECTIONS.join(', ')}`);
+    process.exit(2);
+  }
+}
+
+function includeBenchSection(cat) {
+  return !REQUESTED_SECTIONS || REQUESTED_SECTIONS.has(cat);
+}
+
+function runSectionBench(section, label, fn) {
+  if (!includeBenchSection(section)) {
+    progress(`${label} skipped (--section filter)`);
+    return null;
+  }
+  return fn();
 }
 
 function runSelectedBench(name, label, fn) {
@@ -928,17 +960,15 @@ function runNdarxParityBenchmarks() {
     const solve128B = arange(128);
 
     const metrics = {
-      creation: (() => {
-        progress('ndarx: creation benchmarks');
+      creation: runSectionBench('Creation', 'ndarx: creation benchmarks', () => {
         return {
         zeros: benchOpsPerSec(() => zeros([1000]), 800),
         arange: benchOpsPerSec(() => arange(1000), 800),
         linspace: benchOpsPerSec(() => linspace(0, 1, 1000), 800),
         arrayFromJs: benchOpsPerSec(() => array(data1k, [1000]), 600),
       };
-      })(),
-      arrayManipulation: (() => {
-        progress('ndarx: array manipulation benchmarks');
+      }),
+      arrayManipulation: runSectionBench('Array Manipulation', 'ndarx: array manipulation benchmarks', () => {
         return {
         transpose: benchOpsPerSec(() => arr2d.T, 20000),
         reshape: benchOpsPerSec(() => arr10k.reshape([100, 100]), 10000),
@@ -947,9 +977,8 @@ function runNdarxParityBenchmarks() {
         flatten: benchOpsPerSec(() => arr2d.T.flatten(), 300),
         astype: benchOpsPerSec(() => arr10k.astype('int32'), 300),
       };
-      })(),
-      indexing: (() => {
-        progress('ndarx: indexing benchmarks');
+      }),
+      indexing: runSectionBench('Indexing', 'ndarx: indexing benchmarks', () => {
         return {
         slice1d: benchOpsPerSec(() => arr100k.getItem('::2'), 3000),
         slice2d: benchOpsPerSec(() => arr2d.getItem('10:50,20:80'), 5000),
@@ -958,9 +987,23 @@ function runNdarxParityBenchmarks() {
         take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
         pairedFancy1k: benchOpsPerSec(() => arr2d.getItem([pairRows1k, pairCols1k]), 500),
       };
-      })(),
-      ufunc: (() => {
-        progress('ndarx: ufunc benchmarks');
+      }),
+      // Run random before heavier ufunc/reduction workloads to reduce
+      // order-dependent thermal bias in focused Ufuncs+Random runs.
+      random: runSectionBench('Random', 'ndarx: random benchmarks', () => {
+        return {
+        rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
+        rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
+        rand1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.rand(1000000), 8); } catch { return null; } })(),
+        randn1k: (() => { try { return benchOpsPerSec(() => random.randn(1000), 800); } catch { return null; } })(),
+        randn100k: (() => { try { return benchOpsPerSec(() => random.randn(100000), 80); } catch { return null; } })(),
+        randn1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randn(1000000), 8); } catch { return null; } })(),
+        randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
+        randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
+        randint1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randint(0, 100, [1000000]), 2); } catch { return null; } })(),
+      };
+      }),
+      ufunc: runSectionBench('Ufuncs', 'ndarx: ufunc benchmarks', () => {
         const addOut1k = zeros([1000]);
         const addOut100k = zeros([100000]);
         const addOut1m = FAST_MODE ? null : zeros([1000000]);
@@ -1009,9 +1052,8 @@ function runNdarxParityBenchmarks() {
           multiply3d: benchOpsPerSec(() => multiply(bc3dA, bc3dB), 600),
         },
       };
-      })(),
-      reductions: (() => {
-        progress('ndarx: reductions benchmarks');
+      }),
+      reductions: runSectionBench('Reductions', 'ndarx: reductions benchmarks', () => {
         return {
         sumCross: {
           k100: benchOpsPerSec(() => sum(add100kA), 400),
@@ -1056,24 +1098,21 @@ function runNdarxParityBenchmarks() {
           m1: benchOpsPerSecSized(1_000_000, () => cumsum(add1mA), 16),
         },
       };
-      })(),
-      sorting: (() => {
-        progress('ndarx: sorting benchmarks');
+      }),
+      sorting: runSectionBench('Sorting', 'ndarx: sorting benchmarks', () => {
         return {
         sort1k: benchOpsPerSec(() => sort(sort1kArr), 800),
         sort100k: benchOpsPerSec(() => sort(sort100kArr), 80),
         sort1m: benchOpsPerSecSized(1_000_000, () => sort(sort1mArr), 15),
       };
-      })(),
-      concat: (() => {
-        progress('ndarx: concatenation benchmarks');
+      }),
+      concat: runSectionBench('Concatenation', 'ndarx: concatenation benchmarks', () => {
         return {
         c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
         c2x100k: benchOpsPerSec(() => concatenate([conA100k, conB100k]), 80),
       };
-      })(),
-      linalg: (() => {
-        progress('ndarx: linear algebra benchmarks');
+      }),
+      linalg: runSectionBench('Linear Algebra', 'ndarx: linear algebra benchmarks', () => {
         return {
         matmul64: benchOpsPerSec(() => matmul(mm64A, mm64B), 180),
         matmul256: benchOpsPerSec(() => matmul(mm256A, mm256B), 14),
@@ -1095,9 +1134,8 @@ function runNdarxParityBenchmarks() {
         det64: (() => { try { return benchOpsPerSec(() => linalg.det(inv64A), 60); } catch { return null; } })(),
         det128: (() => { try { return benchOpsPerSec(() => linalg.det(inv128A), 20); } catch { return null; } })(),
       };
-      })(),
-      ufuncExpanded: (() => {
-        progress('ndarx: expanded ufunc benchmarks');
+      }),
+      ufuncExpanded: runSectionBench('Ufuncs', 'ndarx: expanded ufunc benchmarks', () => {
         return {
         multiply: {
           k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
@@ -1127,9 +1165,8 @@ function runNdarxParityBenchmarks() {
           },
         },
       };
-      })(),
-      reductionsExpanded: (() => {
-        progress('ndarx: expanded reduction benchmarks');
+      }),
+      reductionsExpanded: runSectionBench('Reductions', 'ndarx: expanded reduction benchmarks', () => {
         return {
         mean: {
           k100: benchOpsPerSec(() => mean(add100kA), 400),
@@ -1157,23 +1194,8 @@ function runNdarxParityBenchmarks() {
           m10: benchOpsPerSecSized(10_000_000, () => variance(arr10m), 2),
         },
       };
-      })(),
-      random: (() => {
-        progress('ndarx: random benchmarks');
-        return {
-        rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
-        rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
-        rand1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.rand(1000000), 8); } catch { return null; } })(),
-        randn1k: (() => { try { return benchOpsPerSec(() => random.randn(1000), 800); } catch { return null; } })(),
-        randn100k: (() => { try { return benchOpsPerSec(() => random.randn(100000), 80); } catch { return null; } })(),
-        randn1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randn(1000000), 8); } catch { return null; } })(),
-        randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
-        randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
-        randint1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randint(0, 100, [1000000]), 2); } catch { return null; } })(),
-      };
-      })(),
-      fftBench: (() => {
-        progress('ndarx: FFT benchmarks');
+      }),
+      fftBench: runSectionBench('FFT', 'ndarx: FFT benchmarks', () => {
         return {
         fft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => fft(sig256), 400); } catch { return null; } })(),
         fft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => fft(sig1k), 100); } catch { return null; } })(),
@@ -1182,7 +1204,7 @@ function runNdarxParityBenchmarks() {
         rfft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => rfft(sig1k), 100); } catch { return null; } })(),
         rfft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => rfft(sig4k), 30); } catch { return null; } })(),
       };
-      })(),
+      }),
     };
 
     return { metrics, error: null };
@@ -2650,19 +2672,6 @@ const BENCH_DATA = {
     ],
   },
 };
-
-const ALL_BENCH_SECTIONS = Object.keys(BENCH_DATA);
-if (REQUESTED_SECTIONS) {
-  const invalid = Array.from(REQUESTED_SECTIONS).filter((name) => !ALL_BENCH_SECTIONS.includes(name));
-  if (invalid.length > 0) {
-    console.error(`Invalid --section value(s): ${invalid.join(', ')}. Allowed: ${ALL_BENCH_SECTIONS.join(', ')}`);
-    process.exit(2);
-  }
-}
-
-function includeBenchSection(cat) {
-  return !REQUESTED_SECTIONS || REQUESTED_SECTIONS.has(cat);
-}
 
 // ---------------------------------------------------------------------------
 // 2. Scan test files for coverage signals

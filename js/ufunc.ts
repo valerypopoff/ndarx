@@ -13,12 +13,22 @@ import {
   __rawSubtract as nativeSubtract,
   __rawMultiply as nativeMultiply,
   __rawDivide as nativeDivide,
+  negative as nativeNegative,
+  abs as nativeAbs,
+  sqrt as nativeSqrt,
+  exp as nativeExp,
+  log as nativeLog,
   kernelFma as nativeKernelFma,
   zeros as nativeZeros,
   addInto as nativeAddInto,
   subtractInto as nativeSubtractInto,
   multiplyInto as nativeMultiplyInto,
   divideInto as nativeDivideInto,
+  negativeInto as nativeNegativeInto,
+  absInto as nativeAbsInto,
+  sqrtInto as nativeSqrtInto,
+  expInto as nativeExpInto,
+  logInto as nativeLogInto,
 } from './loader.js';
 
 /** Options for ufunc operations. */
@@ -34,6 +44,8 @@ export interface UfuncOptions {
 type NativeArray = INdArray & object;
 type MaybeArena = ReturnType<typeof currentArena>;
 type BinaryOpName = 'add' | 'subtract' | 'multiply' | 'divide';
+type UnaryNative = (a: NativeArray) => NativeArray;
+type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
 
 const pooledOutputs = new Map<string, NativeArray>();
 
@@ -215,4 +227,54 @@ export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
     return out;
   }
   return add(multiply(a, b), c);
+}
+
+function unaryWithOptions(
+  op: UnaryNative,
+  opInto: UnaryIntoNative | undefined,
+  a: INdArray,
+  opts?: UfuncOptions,
+): INdArray {
+  if (!opts?.out) {
+    const result = op(a as NativeArray) as NativeArray;
+    if (activeArenaDepth !== 0) {
+      const arena: MaybeArena = currentArena();
+      if (arena) arena.track(result);
+    }
+    return result;
+  }
+
+  if (typeof opInto === 'function') {
+    opInto(a as NativeArray, opts.out as NativeArray);
+    return opts.out;
+  }
+
+  const computed = op(a as NativeArray);
+  assignComputedIntoOut(opts.out as NativeArray, computed);
+  return opts.out;
+}
+
+/** Elementwise negation. Supports `opts.out` for in-place output. */
+export function negative(a: INdArray, opts?: UfuncOptions): INdArray {
+  return unaryWithOptions(nativeNegative as UnaryNative, nativeNegativeInto as UnaryIntoNative | undefined, a, opts);
+}
+
+/** Elementwise absolute value. Supports `opts.out` for in-place output. */
+export function abs(a: INdArray, opts?: UfuncOptions): INdArray {
+  return unaryWithOptions(nativeAbs as UnaryNative, nativeAbsInto as UnaryIntoNative | undefined, a, opts);
+}
+
+/** Elementwise square root. Supports `opts.out` for in-place output. */
+export function sqrt(a: INdArray, opts?: UfuncOptions): INdArray {
+  return unaryWithOptions(nativeSqrt as UnaryNative, nativeSqrtInto as UnaryIntoNative | undefined, a, opts);
+}
+
+/** Elementwise exponential. Supports `opts.out` for in-place output. */
+export function exp(a: INdArray, opts?: UfuncOptions): INdArray {
+  return unaryWithOptions(nativeExp as UnaryNative, nativeExpInto as UnaryIntoNative | undefined, a, opts);
+}
+
+/** Elementwise natural logarithm. Supports `opts.out` for in-place output. */
+export function log(a: INdArray, opts?: UfuncOptions): INdArray {
+  return unaryWithOptions(nativeLog as UnaryNative, nativeLogInto as UnaryIntoNative | undefined, a, opts);
 }
