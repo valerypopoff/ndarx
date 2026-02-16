@@ -60,11 +60,7 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     // Build output data
     let out_size: usize = out_shape.iter().product();
 
-    if let Some(out) = concatenate_contiguous_same_dtype(arrays, axis, &out_shape, out_dtype)? {
-        return Ok(out);
-    }
-
-    if let Some(out) = concatenate_contiguous_promoted(arrays, axis, &out_shape, out_dtype)? {
+    if let Some(out) = concatenate_contiguous(arrays, axis, &out_shape, out_dtype)? {
         return Ok(out);
     }
 
@@ -102,16 +98,15 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     NdArray::from_f64_vec(&out_data, &out_shape, out_dtype)
 }
 
-fn concatenate_contiguous_promoted(
+/// Unified contiguous fast path: handles both same-dtype (memcpy) and
+/// promoted-dtype (per-element cast) cases in a single pass.
+fn concatenate_contiguous(
     arrays: &[&NdArray],
     axis: usize,
     out_shape: &[usize],
     out_dtype: DType,
 ) -> NdarxResult<Option<NdArray>> {
     if arrays.iter().any(|a| !a.is_c_contiguous()) {
-        return Ok(None);
-    }
-    if arrays.iter().all(|a| a.dtype() == out_dtype) {
         return Ok(None);
     }
     if arrays
@@ -121,9 +116,65 @@ fn concatenate_contiguous_promoted(
         return Ok(None);
     }
 
+    let all_same_dtype = arrays.iter().all(|a| a.dtype() == out_dtype);
     let out_itemsize = out_dtype.itemsize();
     let total_elems: usize = out_shape.iter().product();
-    let mut out_buffer = Vec::with_capacity(total_elems * out_itemsize);
+    let total_bytes = total_elems
+        .checked_mul(out_itemsize)
+        .ok_or_else(|| NdarxError::ValueError("concatenate output size overflow".to_string()))?;
+
+    if all_same_dtype {
+        // Same-dtype path: direct memcpy, use pool for buffer reuse
+        let mut out_buffer = crate::pool::take_buffer(total_bytes);
+        // SAFETY: all bytes in 0..total_bytes will be written by copy_from_slice below.
+        unsafe { out_buffer.set_len(total_bytes); }
+
+        if axis == 0 {
+            let mut write_off = 0usize;
+            for arr in arrays {
+                let src_start = arr.offset();
+                let src_end = src_start + arr.nbytes();
+                let src = &arr.buffer()[src_start..src_end];
+                out_buffer[write_off..write_off + src.len()].copy_from_slice(src);
+                write_off += src.len();
+            }
+        } else {
+            let ndim = out_shape.len();
+            let inner: usize = if axis + 1 >= ndim { 1 } else { out_shape[axis + 1..].iter().product() };
+            let outer: usize = if axis == 0 { 1 } else { out_shape[..axis].iter().product() };
+
+            let mut write_off = 0usize;
+            for o in 0..outer {
+                for arr in arrays {
+                    let axis_len = arr.shape()[axis];
+                    let chunk_bytes = axis_len * inner * out_itemsize;
+                    let src_start = arr.offset() + o * chunk_bytes;
+                    let src = &arr.buffer()[src_start..src_start + chunk_bytes];
+                    out_buffer[write_off..write_off + chunk_bytes].copy_from_slice(src);
+                    write_off += chunk_bytes;
+                }
+            }
+        }
+
+        let strides = NdArray::c_strides(out_shape, out_itemsize);
+        let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
+        return Ok(Some(NdArray::from_raw_parts_unchecked(
+            Arc::new(out_buffer),
+            out_shape.to_vec(),
+            strides,
+            0,
+            out_dtype,
+            ArrayFlags {
+                c_contiguous: true,
+                f_contiguous: f_contig,
+                writeable: true,
+                owns_data: true,
+            },
+        )));
+    }
+
+    // Promoted-dtype path: per-element casting
+    let mut out_buffer = Vec::with_capacity(total_bytes);
 
     if axis == 0 {
         for arr in arrays {
@@ -138,16 +189,8 @@ fn concatenate_contiguous_promoted(
         }
     } else {
         let ndim = out_shape.len();
-        let inner: usize = if axis + 1 >= ndim {
-            1
-        } else {
-            out_shape[axis + 1..].iter().product()
-        };
-        let outer: usize = if axis == 0 {
-            1
-        } else {
-            out_shape[..axis].iter().product()
-        };
+        let inner: usize = if axis + 1 >= ndim { 1 } else { out_shape[axis + 1..].iter().product() };
+        let outer: usize = if axis == 0 { 1 } else { out_shape[..axis].iter().product() };
 
         for o in 0..outer {
             for arr in arrays {
@@ -168,22 +211,20 @@ fn concatenate_contiguous_promoted(
     }
 
     let strides = NdArray::c_strides(out_shape, out_itemsize);
-    let c_contig = true;
     let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
-    let out = NdArray::from_raw_parts(
+    Ok(Some(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),
         out_shape.to_vec(),
         strides,
         0,
         out_dtype,
         ArrayFlags {
-            c_contiguous: c_contig,
+            c_contiguous: true,
             f_contiguous: f_contig,
             writeable: true,
             owns_data: true,
         },
-    )?;
-    Ok(Some(out))
+    )))
 }
 
 fn append_casted_contiguous(
@@ -269,89 +310,6 @@ fn encode_from_f64(val: f64, dtype: DType, out: &mut Vec<u8>) {
             out.extend_from_slice(&0.0f64.to_ne_bytes());
         }
     }
-}
-
-fn concatenate_contiguous_same_dtype(
-    arrays: &[&NdArray],
-    axis: usize,
-    out_shape: &[usize],
-    out_dtype: crate::dtype::DType,
-) -> NdarxResult<Option<NdArray>> {
-    if arrays.iter().any(|a| a.dtype() != out_dtype || !a.is_c_contiguous()) {
-        return Ok(None);
-    }
-
-    let itemsize = out_dtype.itemsize();
-    if arrays.iter().any(|a| !a.offset().is_multiple_of(itemsize)) {
-        return Ok(None);
-    }
-
-    let total_elems: usize = out_shape.iter().product();
-    let total_bytes = total_elems
-        .checked_mul(itemsize)
-        .ok_or_else(|| NdarxError::ValueError("concatenate output size overflow".to_string()))?;
-    // Use pool to reuse buffers from prior operations; skip zero-initialization
-    // since every byte is overwritten by copy_from_slice below.
-    let mut out_buffer = crate::pool::take_buffer(total_bytes);
-    // SAFETY: all bytes in 0..total_bytes will be written before being read.
-    // The axis==0 path writes sequentially; the axis>0 path writes all chunks.
-    unsafe { out_buffer.set_len(total_bytes); }
-
-    if axis == 0 {
-        let mut write_off = 0usize;
-        for arr in arrays {
-            let src_start = arr.offset();
-            let src_end = src_start + arr.nbytes();
-            let src = &arr.buffer()[src_start..src_end];
-            let dst_end = write_off + src.len();
-            out_buffer[write_off..dst_end].copy_from_slice(src);
-            write_off = dst_end;
-        }
-    } else {
-        let ndim = out_shape.len();
-        let inner: usize = if axis + 1 >= ndim {
-            1
-        } else {
-            out_shape[axis + 1..].iter().product()
-        };
-        let outer: usize = if axis == 0 {
-            1
-        } else {
-            out_shape[..axis].iter().product()
-        };
-
-        let mut write_off = 0usize;
-        for o in 0..outer {
-            for arr in arrays {
-                let axis_len = arr.shape()[axis];
-                let chunk_elems = axis_len * inner;
-                let chunk_bytes = chunk_elems * itemsize;
-                let src_start = arr.offset() + o * chunk_bytes;
-                let src_end = src_start + chunk_bytes;
-                let src = &arr.buffer()[src_start..src_end];
-                let dst_end = write_off + chunk_bytes;
-                out_buffer[write_off..dst_end].copy_from_slice(src);
-                write_off = dst_end;
-            }
-        }
-    }
-
-    // Output is always fresh C-contiguous — skip compute_contiguity
-    let strides = NdArray::c_strides(out_shape, itemsize);
-    let out = NdArray::from_raw_parts(
-        Arc::new(out_buffer),
-        out_shape.to_vec(),
-        strides,
-        0,
-        out_dtype,
-        ArrayFlags {
-            c_contiguous: true,
-            f_contiguous: out_shape.len() <= 1,
-            writeable: true,
-            owns_data: true,
-        },
-    )?;
-    Ok(Some(out))
 }
 
 /// Stack arrays along a new axis.

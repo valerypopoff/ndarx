@@ -474,7 +474,7 @@ impl NdArray {
             gathered.push(v);
         }
 
-        let out = CoreNdArray::from_f64_vec(&gathered, &[gathered.len()], self.inner.dtype())
+        let out = CoreNdArray::from_f64_vec_owned(gathered, &[rows.len()], self.inner.dtype())
             .map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(NdArray { inner: out })
     }
@@ -1056,7 +1056,8 @@ fn one_bytes(dtype: DType) -> Vec<u8> {
 
 /// Create an array from a flat Float64Array with a given shape.
 ///
-/// This copies the data into a Rust-owned buffer.
+/// This uses a true zero-copy external-backed path: the JS Float64Array
+/// memory is adopted directly and kept alive via retained owner state.
 #[napi]
 pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray> {
     let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
@@ -1074,9 +1075,6 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray
         )));
     }
 
-    // Bulk memcpy: f64 bytes ARE the storage format
-    let buffer = bytemuck::cast_slice::<f64, u8>(data.as_ref()).to_vec();
-
     let strides = CoreNdArray::c_strides(&shape_usize, 8);
     let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 8);
     let flags = ndarx_core::ArrayFlags {
@@ -1086,16 +1084,27 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray
         owns_data: true,
     };
 
-    CoreNdArray::from_raw_parts(
-        std::sync::Arc::new(buffer),
-        shape_usize,
-        strides,
-        0,
-        DType::Float64,
-        flags,
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(|e| Error::from_reason(e.to_string()))
+    let ptr = data.as_ref().as_ptr() as *mut u8;
+    let len_bytes = expected_size * 8;
+    let owner: Box<dyn std::any::Any + Send> = Box::new(data);
+
+    // SAFETY: `ptr/len_bytes` originate from the live `Float64Array`, and `owner`
+    // retains the JS reference so memory remains valid for the array lifetime.
+    let inner = unsafe {
+        CoreNdArray::from_external_raw_parts(
+            ptr,
+            len_bytes,
+            owner,
+            shape_usize,
+            strides,
+            0,
+            DType::Float64,
+            flags,
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))?
+    };
+
+    Ok(NdArray { inner })
 }
 
 /// Create an array from a flat Int32Array with a given shape.
@@ -1128,16 +1137,16 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
         owns_data: true,
     };
 
-    CoreNdArray::from_raw_parts(
-        std::sync::Arc::new(buffer),
-        shape_usize,
-        strides,
-        0,
-        DType::Int32,
-        flags,
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(|e| Error::from_reason(e.to_string()))
+    Ok(NdArray {
+        inner: CoreNdArray::from_raw_parts_unchecked(
+            std::sync::Arc::new(buffer),
+            shape_usize,
+            strides,
+            0,
+            DType::Int32,
+            flags,
+        ),
+    })
 }
 
 /// Create an array from a flat JS array of numbers with a given shape and dtype.
@@ -1150,7 +1159,7 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
 pub fn array(data: Vec<f64>, shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
     let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    CoreNdArray::from_f64_vec(&data, &shape_usize, dt)
+    CoreNdArray::from_f64_vec_owned(data, &shape_usize, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -1429,9 +1438,9 @@ pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         core_fft::fft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
-    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+    let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+    let out_imag_arr = CoreNdArray::from_f64_vec_owned(out_imag, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
@@ -1455,9 +1464,9 @@ pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         core_fft::ifft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
-    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+    let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+    let out_imag_arr = CoreNdArray::from_f64_vec_owned(out_imag, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
@@ -1477,9 +1486,9 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
         core_fft::rfft_1d(&real_vec).map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
-    let out_real_arr = CoreNdArray::from_f64_vec(&out_real, &[n], DType::Float64)
+    let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    let out_imag_arr = CoreNdArray::from_f64_vec(&out_imag, &[n], DType::Float64)
+    let out_imag_arr = CoreNdArray::from_f64_vec_owned(out_imag, &[n], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
@@ -1502,7 +1511,7 @@ pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: u32) -> Result<NdArray> {
     let out_real = core_fft::irfft_1d(&real_vec, &imag_vec, n as usize)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     let out_len = out_real.len();
-    let out_arr = CoreNdArray::from_f64_vec(&out_real, &[out_len], DType::Float64)
+    let out_arr = CoreNdArray::from_f64_vec_owned(out_real, &[out_len], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: out_arr })
 }
@@ -2461,7 +2470,7 @@ fn quantile_all_core(a: &CoreNdArray, q: &[f64], ignore_nan: bool) -> Result<Cor
     for &qq in q {
         out.push(quantile_1d(&src, qq, ignore_nan)?);
     }
-    CoreNdArray::from_f64_vec(&out, &[out.len()], DType::Float64)
+    CoreNdArray::from_f64_vec_owned(out, &[q.len()], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2517,7 +2526,7 @@ fn quantile_axis_core(
         }
     }
 
-    CoreNdArray::from_f64_vec(&out, &out_shape, DType::Float64)
+    CoreNdArray::from_f64_vec_owned(out, &out_shape, DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2574,7 +2583,7 @@ pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<NdArr
         counts[lo] += 1.0;
     }
 
-    let out = CoreNdArray::from_f64_vec(&counts, &[counts.len()], DType::Int32)
+    let out = CoreNdArray::from_f64_vec_owned(counts, &[edges.len() - 1], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: out })
 }
@@ -2646,7 +2655,7 @@ pub fn kernel_ravel_multi_index(
         }
         out[i] = flat as f64;
     }
-    let arr = CoreNdArray::from_f64_vec(&out, &[out.len()], DType::Int32)
+    let arr = CoreNdArray::from_f64_vec_owned(out, &[n], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: arr })
 }
@@ -2689,7 +2698,7 @@ pub fn kernel_unravel_index(
     }
     let mut out = Vec::with_capacity(coords.len());
     for c in coords {
-        let arr = CoreNdArray::from_f64_vec(&c, &[c.len()], DType::Int32)
+        let arr = CoreNdArray::from_f64_vec_owned(c, &[indices.len()], DType::Int32)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         out.push(NdArray { inner: arr });
     }
@@ -2739,7 +2748,7 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
 
     let out = fma_f64_contiguous(&av, &bv, &cv);
 
-    let out_arr = CoreNdArray::from_f64_vec(&out, a.inner.shape(), DType::Float64)
+    let out_arr = CoreNdArray::from_f64_vec_owned(out, a.inner.shape(), DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: out_arr })
 }
@@ -2824,7 +2833,7 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
     } else {
         rem_a
     };
-    let arr = CoreNdArray::from_f64_vec(&out, &out_shape, DType::Float64)
+    let arr = CoreNdArray::from_f64_vec_owned(out, &out_shape, DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: arr })
 }
@@ -2924,7 +2933,7 @@ pub fn kernel_random_rand(
     for v in &mut data {
         *v = rng.next_uniform();
     }
-    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -2940,7 +2949,7 @@ pub fn kernel_random_randn(
     for v in &mut data {
         *v = rng.next_normal();
     }
-    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -2966,7 +2975,7 @@ pub fn kernel_random_randint(
         let sample = (rng.next_uniform() * span as f64).floor() as i64 + low as i64;
         *v = sample as f64;
     }
-    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Int32)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -2989,7 +2998,7 @@ pub fn kernel_random_exponential(
         let u = rng.next_uniform().max(f64::MIN_POSITIVE);
         *v = -u.ln() * scale;
     }
-    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -3011,7 +3020,7 @@ pub fn kernel_random_standard_t(
         let chi2 = 2.0 * rng.gamma_variate(df / 2.0);
         *v = z / (chi2 / df).sqrt();
     }
-    let out = CoreNdArray::from_f64_vec(&data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -3060,7 +3069,7 @@ pub fn kernel_random_multivariate_normal(
             out[s * d + i] = mu[i] + acc;
         }
     }
-    let arr = CoreNdArray::from_f64_vec(&out, &[n, d], DType::Float64)
+    let arr = CoreNdArray::from_f64_vec_owned(out, &[n, d], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: arr }, rng.state_array()?])
 }

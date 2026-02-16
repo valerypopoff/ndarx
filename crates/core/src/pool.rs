@@ -27,7 +27,7 @@ const NUM_BUCKETS: usize = SIZE_CLASSES.len() + 1;
 const MAX_PER_BUCKET: usize = 8;
 
 /// Minimum buffer size worth pooling (below this, allocation is cheap enough).
-const MIN_POOL_BYTES: usize = 256;
+const MIN_POOL_BYTES: usize = 4096;
 
 thread_local! {
     static BUFFER_POOL: RefCell<Vec<Vec<Vec<u8>>>> = RefCell::new((0..NUM_BUCKETS).map(|_| Vec::new()).collect());
@@ -36,12 +36,18 @@ thread_local! {
 
 #[inline]
 fn bucket_index_for_size(size: usize) -> usize {
-    for (i, &class_max) in SIZE_CLASSES.iter().enumerate() {
-        if size <= class_max {
-            return i;
-        }
+    if size <= SIZE_CLASSES[0] {
+        return 0;
     }
-    SIZE_CLASSES.len()
+    // O(1) lookup via bit tricks: SIZE_CLASSES[0] = 4KB = 2^12,
+    // each subsequent class doubles, so index = log2(size-1) - 11.
+    let log2 = (usize::BITS - (size - 1).leading_zeros()) as usize; // ceil-log2-ish
+    let idx = log2.saturating_sub(12); // 4KB = 2^12 is bucket 0
+    if idx >= SIZE_CLASSES.len() {
+        SIZE_CLASSES.len()
+    } else {
+        idx
+    }
 }
 
 #[inline]
@@ -92,7 +98,7 @@ pub fn arena_exit() {
 /// Take a buffer from the pool with at least `min_capacity` bytes.
 /// Returns a pooled buffer if one of sufficient capacity exists, otherwise allocates fresh.
 /// The returned buffer has length 0 but at least `min_capacity` bytes of capacity.
-#[inline]
+#[inline(always)]
 pub fn take_buffer(min_capacity: usize) -> Vec<u8> {
     if min_capacity < MIN_POOL_BYTES {
         return Vec::with_capacity(min_capacity);
@@ -174,6 +180,118 @@ pub fn take_zeroed_buffer(nbytes: usize) -> Vec<u8> {
     let mut buf = take_buffer(nbytes);
     buf.resize(nbytes, 0);
     buf
+}
+
+/// Allocate a `Vec<u8>` buffer suitable for `count` f64 elements, returning
+/// a `*mut f64` pointer into it.  The caller writes f64 results through the
+/// pointer, and the `Vec<u8>` already has its length set to `count * 8`.
+/// This avoids the `Vec<f64>` → `vec_f64_into_bytes` conversion entirely.
+///
+/// # Safety
+/// Caller MUST write all `count` f64 elements before the buffer is read.
+#[inline]
+pub fn alloc_uninit_byte_buffer_as_f64(count: usize) -> (*mut f64, Vec<u8>) {
+    let nbytes = count * std::mem::size_of::<f64>();
+    let mut buf = take_buffer(nbytes);
+    // SAFETY: all bytes in 0..nbytes will be written before being read.
+    unsafe { buf.set_len(nbytes); }
+    let ptr = buf.as_mut_ptr() as *mut f64;
+    debug_assert!(
+        (ptr as usize).is_multiple_of(std::mem::align_of::<f64>()),
+        "pool buffer alignment mismatch for f64"
+    );
+    (ptr, buf)
+}
+
+/// Reinterpret a pooled byte buffer as a typed Vec<T> with the given count.
+/// Returns None if alignment fails.
+#[inline]
+fn reinterpret_pool_buffer_uninit<T>(nbytes: usize, count: usize) -> Vec<T> {
+    let buf = take_buffer(nbytes);
+    let ptr = buf.as_ptr();
+    // Modern allocators always return 8+ byte aligned for allocations >= 8 bytes.
+    // Use debug_assert for safety; in release, skip the branch.
+    debug_assert!(
+        (ptr as usize).is_multiple_of(std::mem::align_of::<T>()),
+        "pool buffer alignment mismatch"
+    );
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<T>()) {
+        drop(buf);
+        let mut v = Vec::with_capacity(count);
+        // SAFETY: caller guarantees full overwrite before read.
+        unsafe { v.set_len(count); }
+        return v;
+    }
+    let byte_cap = buf.capacity();
+    let t_cap = byte_cap / std::mem::size_of::<T>();
+    let ptr = buf.as_ptr() as *mut T;
+    std::mem::forget(buf);
+    // SAFETY: ptr came from Vec<u8> with sufficient capacity and verified alignment.
+    let mut v = unsafe { Vec::from_raw_parts(ptr, 0, t_cap) };
+    // SAFETY: caller guarantees full overwrite before read.
+    unsafe { v.set_len(count); }
+    v
+}
+
+/// Take a `Vec<f64>` of `count` elements WITHOUT zeroing.
+/// Caller MUST fully overwrite all elements before reading.
+#[inline]
+pub fn take_f64_buffer_uninit(count: usize) -> Vec<f64> {
+    let nbytes = count * std::mem::size_of::<f64>();
+    if nbytes < MIN_POOL_BYTES {
+        let mut v = Vec::with_capacity(count);
+        unsafe { v.set_len(count); }
+        return v;
+    }
+    reinterpret_pool_buffer_uninit(nbytes, count)
+}
+
+/// Take a `Vec<f32>` of `count` elements WITHOUT zeroing.
+#[inline]
+pub fn take_f32_buffer_uninit(count: usize) -> Vec<f32> {
+    let nbytes = count * std::mem::size_of::<f32>();
+    if nbytes < MIN_POOL_BYTES {
+        let mut v = Vec::with_capacity(count);
+        unsafe { v.set_len(count); }
+        return v;
+    }
+    reinterpret_pool_buffer_uninit(nbytes, count)
+}
+
+/// Reinterpret a `Vec<f64>` as `Vec<u8>` without copying.
+/// This is the canonical zero-copy conversion used across the crate.
+#[inline]
+pub fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
+    let ptr = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * std::mem::size_of::<f64>();
+    let cap = v.capacity() * std::mem::size_of::<f64>();
+    std::mem::forget(v);
+    // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+}
+
+/// Take a `Vec<i32>` of `count` elements WITHOUT zeroing.
+#[inline]
+pub fn take_i32_buffer_uninit(count: usize) -> Vec<i32> {
+    let nbytes = count * std::mem::size_of::<i32>();
+    if nbytes < MIN_POOL_BYTES {
+        let mut v = Vec::with_capacity(count);
+        unsafe { v.set_len(count); }
+        return v;
+    }
+    reinterpret_pool_buffer_uninit(nbytes, count)
+}
+
+/// Take a `Vec<i64>` of `count` elements WITHOUT zeroing.
+#[inline]
+pub fn take_i64_buffer_uninit(count: usize) -> Vec<i64> {
+    let nbytes = count * std::mem::size_of::<i64>();
+    if nbytes < MIN_POOL_BYTES {
+        let mut v = Vec::with_capacity(count);
+        unsafe { v.set_len(count); }
+        return v;
+    }
+    reinterpret_pool_buffer_uninit(nbytes, count)
 }
 
 /// Take a zeroed `Vec<f64>` of `count` elements.

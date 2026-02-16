@@ -8,86 +8,24 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
-
-const RADIX_SORT_F64_MIN_LEN: usize = 2048;
-
-#[inline]
-fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<f64>();
-    let cap = v.capacity() * std::mem::size_of::<f64>();
-    std::mem::forget(v);
-    // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}
-
-#[inline]
-fn f64_total_order_key(x: f64) -> u64 {
-    let bits = x.to_bits();
-    if (bits >> 63) != 0 {
-        !bits
-    } else {
-        bits ^ (1u64 << 63)
-    }
-}
-
-fn radix_sort_f64_in_place(values: &mut [f64]) {
-    let n = values.len();
-    if n <= 1 {
-        return;
-    }
-
-    let mut keys: Vec<u64> = values.iter().map(|&v| f64_total_order_key(v)).collect();
-    let mut tmp_keys = vec![0u64; n];
-    let mut tmp_vals = vec![0.0f64; n];
-
-    for pass in 0..8u32 {
-        let shift = pass * 8;
-        let mut counts = [0usize; 256];
-
-        for &k in &keys {
-            let bucket = ((k >> shift) & 0xFF) as usize;
-            counts[bucket] += 1;
-        }
-
-        let mut offsets = [0usize; 256];
-        let mut running = 0usize;
-        for i in 0..256 {
-            offsets[i] = running;
-            running += counts[i];
-        }
-
-        for i in 0..n {
-            let k = keys[i];
-            let bucket = ((k >> shift) & 0xFF) as usize;
-            let dst = offsets[bucket];
-            offsets[bucket] += 1;
-            tmp_keys[dst] = k;
-            tmp_vals[dst] = values[i];
-        }
-
-        keys.copy_from_slice(&tmp_keys);
-        values.copy_from_slice(&tmp_vals);
-    }
-}
+use crate::pool;
 
 fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
     let strides = NdArray::c_strides(shape, 8);
-    let c_contig = true;
     let f_contig = shape.len() <= 1 || shape.iter().filter(|&&d| d > 1).count() <= 1;
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),
         shape.to_vec(),
         strides,
         0,
         DType::Float64,
         ArrayFlags {
-            c_contiguous: c_contig,
+            c_contiguous: true,
             f_contiguous: f_contig,
             writeable: true,
             owns_data: true,
         },
-    )
+    ))
 }
 
 /// Sort an array along an axis (or flattened).
@@ -170,14 +108,12 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
     // Fast path: contiguous float64 — extract typed slice, sort, rebuild bytes directly
     if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
         if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
-            let mut values: Vec<f64> = src[..size].to_vec();
-            if values.len() >= RADIX_SORT_F64_MIN_LEN {
-                radix_sort_f64_in_place(&mut values);
-            } else {
-                values.sort_unstable_by(|a, b| a.total_cmp(b));
-            }
-            let out_bytes = vec_f64_into_bytes(values);
-            return build_c_contiguous_f64_array(&[size], out_bytes);
+            let (ptr, buf) = pool::alloc_uninit_byte_buffer_as_f64(size);
+            // SAFETY: ptr has room for size f64s; we copy then sort in-place.
+            let values = unsafe { std::slice::from_raw_parts_mut(ptr, size) };
+            values.copy_from_slice(&src[..size]);
+            values.sort_unstable_by(|a, b| a.total_cmp(b));
+            return build_c_contiguous_f64_array(&[size], buf);
         }
     }
 
@@ -195,6 +131,47 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let shape = a.shape().to_vec();
     let ndim = shape.len();
     let axis_len = shape[axis];
+
+    // Fast path: C-contiguous float64, sort lines directly from typed slice.
+    // This avoids per-element item() decoding and index-vector allocations.
+    if a.dtype() == DType::Float64 && a.is_c_contiguous() && a.offset() == 0 {
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
+            let size = a.size();
+            let inner: usize = if axis + 1 >= ndim {
+                1
+            } else {
+                shape[axis + 1..].iter().product()
+            };
+            let outer: usize = if axis == 0 {
+                1
+            } else {
+                shape[..axis].iter().product()
+            };
+
+            let (out_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f64(size);
+            // SAFETY: out_ptr has room for size f64s; every element is written below.
+            let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, size) };
+            let mut line = Vec::with_capacity(axis_len);
+
+            for o in 0..outer {
+                for i in 0..inner {
+                    let base = o * axis_len * inner + i;
+                    line.clear();
+                    for k in 0..axis_len {
+                        line.push(src[base + k * inner]);
+                    }
+
+                    line.sort_unstable_by(|a, b| a.total_cmp(b));
+
+                    for k in 0..axis_len {
+                        out[base + k * inner] = line[k];
+                    }
+                }
+            }
+
+            return build_c_contiguous_f64_array(&shape, out_buf);
+        }
+    }
 
     // Compute the number of "lines" along the axis
     let outer_size: usize = shape.iter().product::<usize>() / axis_len;

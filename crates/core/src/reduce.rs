@@ -1804,14 +1804,14 @@ fn reduce_axis(
             encode_element(identity, result_dtype, &mut buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        return NdArray::from_raw_parts(
+        return Ok(NdArray::from_raw_parts_unchecked(
             Arc::new(buffer),
             out_shape.clone(),
             strides,
             0,
             result_dtype,
             ArrayFlags::new_c_owned(&out_shape),
-        );
+        ));
     }
 
     let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
@@ -1825,14 +1825,14 @@ fn reduce_axis(
             encode_element(v, result_dtype, &mut out_buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        return NdArray::from_raw_parts(
+        return Ok(NdArray::from_raw_parts_unchecked(
             Arc::new(out_buffer),
             out_shape.clone(),
             strides,
             0,
             result_dtype,
             ArrayFlags::new_c_owned(&out_shape),
-        );
+        ));
     }
 
     // --- Non-contiguous 2-D Float64 axis fast path (P1-C) ---
@@ -1843,14 +1843,14 @@ fn reduce_axis(
             encode_element(v, result_dtype, &mut out_buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        return NdArray::from_raw_parts(
+        return Ok(NdArray::from_raw_parts_unchecked(
             Arc::new(out_buffer),
             out_shape.clone(),
             strides,
             0,
             result_dtype,
             ArrayFlags::new_c_owned(&out_shape),
-        );
+        ));
     }
 
     let mut out_buffer = Vec::with_capacity(out_size * itemsize);
@@ -2015,14 +2015,14 @@ fn reduce_axis(
 
     let strides = NdArray::c_strides(&out_shape, itemsize);
 
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),
         out_shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&out_shape),
-    )
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -2051,17 +2051,17 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
                 // Keep all dims as size 1
                 let out_shape: Vec<usize> = a.shape().iter().map(|_| 1).collect();
                 let strides = NdArray::c_strides(&out_shape, itemsize);
-                NdArray::from_raw_parts(
+                Ok(NdArray::from_raw_parts_unchecked(
                     Arc::new(buffer),
                     out_shape.clone(),
                     strides,
                     0,
                     result_dtype,
                     ArrayFlags::new_c_owned(&out_shape),
-                )
+                ))
             } else {
                 // 0-d scalar
-                NdArray::from_raw_parts(
+                Ok(NdArray::from_raw_parts_unchecked(
                     Arc::new(buffer),
                     vec![],
                     vec![],
@@ -2073,7 +2073,7 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
                         writeable: true,
                         owns_data: true,
                     },
-                )
+                ))
             }
         }
         Some(axes) => {

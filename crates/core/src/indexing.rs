@@ -14,6 +14,7 @@
 use crate::error::{NdarxError, NdarxResult};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// A single slice specification along one axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,7 +231,7 @@ pub fn parse_index_str(s: &str) -> NdarxResult<Vec<IndexSpec>> {
 const INDEX_CACHE_MAX_ENTRIES: usize = 64;
 
 thread_local! {
-    static INDEX_CACHE: RefCell<HashMap<(u64, usize), Vec<IndexSpec>>> =
+    static INDEX_CACHE: RefCell<HashMap<(u64, usize), Arc<Vec<IndexSpec>>>> =
         RefCell::new(HashMap::with_capacity(INDEX_CACHE_MAX_ENTRIES));
 }
 
@@ -247,7 +248,7 @@ fn hash_index_str(s: &str) -> u64 {
 
 /// Parse an index string and expand it for the given ndim, using a thread-local cache.
 /// This avoids re-parsing and re-expanding the same string on repeated calls.
-pub fn parse_and_expand_cached(s: &str, ndim: usize) -> NdarxResult<Vec<IndexSpec>> {
+pub fn parse_and_expand_cached(s: &str, ndim: usize) -> NdarxResult<Arc<Vec<IndexSpec>>> {
     let key = (hash_index_str(s), ndim);
 
     // Check cache
@@ -258,7 +259,7 @@ pub fn parse_and_expand_cached(s: &str, ndim: usize) -> NdarxResult<Vec<IndexSpe
 
     // Parse + expand
     let specs = parse_index_str(s)?;
-    let expanded = expand_index_specs(&specs, ndim)?;
+    let expanded = Arc::new(expand_index_specs(&specs, ndim)?);
 
     // Store in cache (evict all if full — simple but effective for benchmarks)
     INDEX_CACHE.with(|cache| {

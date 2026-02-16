@@ -409,14 +409,14 @@ fn dot_with_scalar_operand(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),
         out_shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&out_shape),
-    )
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -500,14 +500,14 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let mut out_buffer = Vec::with_capacity(out_size * result_dtype.itemsize());
     if out_size == 0 {
         let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        return NdArray::from_raw_parts(
+        return Ok(NdArray::from_raw_parts_unchecked(
             Arc::new(out_buffer),
             out_shape.clone(),
             strides,
             0,
             result_dtype,
             ArrayFlags::new_c_owned(&out_shape),
-        );
+        ));
     }
 
     let a_vals = to_f64_flat(a);
@@ -550,14 +550,14 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),
         out_shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&out_shape),
-    )
+    ))
 }
 
 /// 1D × 1D inner product → 0-d scalar array.
@@ -585,14 +585,14 @@ fn dot_1d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     // Return 0-d scalar
     let mut buf = Vec::with_capacity(result_dtype.itemsize());
     encode_element(sum, result_dtype, &mut buf);
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(buf),
         vec![],
         vec![],
         0,
         result_dtype,
         ArrayFlags::new_scalar(),
-    )
+    ))
 }
 
 /// 2D × 1D matrix-vector → 1D result.
@@ -625,14 +625,14 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![m];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(result),
         shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&shape),
-    )
+    ))
 }
 
 /// 1D × 2D vector-matrix → 1D result.
@@ -665,14 +665,14 @@ fn dot_1d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(result),
         shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&shape),
-    )
+    ))
 }
 
 /// 2D × 2D matrix multiply using matrixmultiply crate for f64 fast path.
@@ -730,14 +730,14 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![m, n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(buf),
         shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&shape),
-    )
+    ))
 }
 
 /// Fast path: both inputs are C-contiguous f64, use dgemm directly on buffers.
@@ -750,15 +750,18 @@ fn matmul_2d_2d_dgemm(
     result_dtype: DType,
 ) -> NdarxResult<NdArray> {
     let out_size = m * n;
-    let mut c_vals = pool::take_f64_buffer(out_size);
 
-    // Use dgemm_auto (parallelized for large matrices)
-    dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-
-    // For Float64 result, use bulk copy instead of per-element encoding
     let buf = if result_dtype == DType::Float64 {
-        bytemuck::cast_slice::<f64, u8>(&c_vals).to_vec()
+        // Allocate a Vec<u8> and compute DGEMM directly into it — zero copy.
+        // All dgemm backends use beta=0.0, so no pre-zeroing needed.
+        let (c_ptr, buf) = pool::alloc_uninit_byte_buffer_as_f64(out_size);
+        // SAFETY: c_ptr points into buf with out_size f64 capacity; dgemm overwrites all elements.
+        let c_slice = unsafe { std::slice::from_raw_parts_mut(c_ptr, out_size) };
+        dgemm_auto(a_slice, b_slice, c_slice, m, k, n);
+        buf
     } else {
+        let mut c_vals = pool::take_f64_buffer(out_size);
+        dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
         let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
         for &v in &c_vals {
             encode_element(v, result_dtype, &mut buf);
@@ -768,14 +771,14 @@ fn matmul_2d_2d_dgemm(
 
     let shape = vec![m, n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(buf),
         shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&shape),
-    )
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -877,14 +880,14 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     };
     if actual_size == 0 {
         let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        return NdArray::from_raw_parts(
+        return Ok(NdArray::from_raw_parts_unchecked(
             Arc::new(Vec::new()),
             out_shape.clone(),
             strides,
             0,
             result_dtype,
             ArrayFlags::new_c_owned(&out_shape),
-        );
+        ));
     }
     if a_k == 0 {
         return Ok(NdArray::zeros(&out_shape, result_dtype));
@@ -1010,14 +1013,14 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    NdArray::from_raw_parts(
+    Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(buf),
         out_shape.clone(),
         strides,
         0,
         result_dtype,
         ArrayFlags::new_c_owned(&out_shape),
-    )
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1423,7 +1426,7 @@ mod tests {
                 let start = 1 + i * 8;
                 raw[start..start + 8].copy_from_slice(&v.to_ne_bytes());
             }
-            NdArray::from_raw_parts(
+            NdArray::from_raw_parts_unchecked(
                 Arc::new(raw),
                 vec![2, 2],
                 vec![16, 8],
@@ -1436,7 +1439,6 @@ mod tests {
                     owns_data: true,
                 },
             )
-            .unwrap_or_else(|_| std::process::abort())
         }
 
         let a = misaligned_2x2([1.0, 2.0, 3.0, 4.0]);

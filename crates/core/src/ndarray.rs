@@ -33,15 +33,7 @@ fn encode_f64_as_dtype(val: f64, dtype: DType, out: &mut Vec<u8>) {
     }
 }
 
-#[inline]
-fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<f64>();
-    let cap = v.capacity() * std::mem::size_of::<f64>();
-    std::mem::forget(v);
-    // SAFETY: ptr/len/cap are derived from a valid Vec<f64> allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}
+use crate::pool::vec_f64_into_bytes;
 
 #[inline]
 fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8> {
@@ -193,6 +185,91 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
         .map_err(|_| NdarxError::ValueError("axis normalization failed".to_string()))
 }
 
+pub struct ExternalOwner {
+    _holder: std::sync::Mutex<Option<Box<dyn std::any::Any + Send>>>,
+}
+
+pub enum BufferStorage {
+    Owned(Arc<Vec<u8>>),
+    External {
+        ptr: *mut u8,
+        len: usize,
+        owner: Arc<ExternalOwner>,
+    },
+}
+
+impl BufferStorage {
+    #[inline]
+    pub fn as_slice(&self) -> &[u8] {
+        self.as_bytes()
+    }
+
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Owned(buf) => buf.as_slice(),
+            Self::External { ptr, len, .. } => {
+                if *len == 0 {
+                    &[]
+                } else {
+                    // SAFETY: pointer + len are guaranteed valid by constructor contract.
+                    unsafe { std::slice::from_raw_parts(*ptr as *const u8, *len) }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    unsafe fn as_bytes_mut_unchecked(&self) -> &mut [u8] {
+        match self {
+            Self::Owned(buf) => {
+                // SAFETY: caller guarantees write aliasing constraints.
+                let v = Arc::as_ptr(buf) as *mut Vec<u8>;
+                (*v).as_mut_slice()
+            }
+            Self::External { ptr, len, .. } => {
+                // SAFETY: caller guarantees write aliasing constraints.
+                std::slice::from_raw_parts_mut(*ptr, *len)
+            }
+        }
+    }
+
+    #[inline]
+    fn data_ptr(&self) -> *const u8 {
+        match self {
+            Self::Owned(buf) => buf.as_ptr(),
+            Self::External { ptr, .. } => *ptr as *const u8,
+        }
+    }
+}
+
+impl std::ops::Deref for BufferStorage {
+    type Target = [u8];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.as_bytes()
+    }
+}
+
+pub trait IntoSharedBuffer {
+    fn into_shared(self) -> Arc<BufferStorage>;
+}
+
+impl IntoSharedBuffer for Arc<Vec<u8>> {
+    #[inline]
+    fn into_shared(self) -> Arc<BufferStorage> {
+        Arc::new(BufferStorage::Owned(self))
+    }
+}
+
+impl IntoSharedBuffer for Arc<BufferStorage> {
+    #[inline]
+    fn into_shared(self) -> Arc<BufferStorage> {
+        self
+    }
+}
+
 /// Core N-dimensional array structure.
 ///
 /// Modeled after NumPy's ndarray with:
@@ -204,7 +281,7 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
 pub struct NdArray {
     /// Reference-counted raw storage buffer.
     /// Multiple arrays (views) can share the same buffer via Arc.
-    buffer: Arc<Vec<u8>>,
+    buffer: Arc<BufferStorage>,
     /// Shape of the array. Empty Vec for 0-d (scalar) arrays.
     shape: Vec<usize>,
     /// Strides in BYTES. Empty Vec for 0-d arrays.
@@ -233,14 +310,14 @@ impl NdArray {
             )));
         }
         let buffer = value.to_vec();
-        Ok(Self {
-            buffer: Arc::new(buffer),
-            shape: vec![],
-            strides: vec![],
-            offset: 0,
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            vec![],
+            vec![],
+            0,
             dtype,
-            flags: ArrayFlags::new_scalar(),
-        })
+            ArrayFlags::new_scalar(),
+        ))
     }
 
     /// Create a new array filled with zeros.
@@ -252,14 +329,14 @@ impl NdArray {
         let buffer = pool::take_zeroed_buffer(nbytes);
         let strides = Self::c_strides(shape, dtype.itemsize());
 
-        Self {
-            buffer: Arc::new(buffer),
-            shape: shape.to_vec(),
+        Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            shape.to_vec(),
             strides,
-            offset: 0,
+            0,
             dtype,
-            flags: ArrayFlags::new_c_owned(shape),
-        }
+            ArrayFlags::new_c_owned(shape),
+        )
     }
 
     /// Create a new array filled with a repeated byte pattern.
@@ -278,20 +355,76 @@ impl NdArray {
         let size = shape.iter().product::<usize>();
         let nbytes = size * itemsize;
         let mut buffer = pool::take_buffer(nbytes);
-        for _ in 0..size {
+
+        // Fast fill: write one element, then double-copy to fill rest
+        if size > 0 {
             buffer.extend_from_slice(fill);
+            let mut filled = 1;
+            while filled < size {
+                let copy_count = filled.min(size - filled);
+                let copy_bytes = copy_count * itemsize;
+                let src_end = filled * itemsize;
+                // SAFETY: buffer has capacity for nbytes, we only copy within valid range
+                unsafe {
+                    let ptr = buffer.as_ptr();
+                    let dst = buffer.as_mut_ptr().add(src_end);
+                    std::ptr::copy_nonoverlapping(ptr, dst, copy_bytes);
+                    buffer.set_len(src_end + copy_bytes);
+                }
+                filled += copy_count;
+            }
         }
 
         let strides = Self::c_strides(shape, itemsize);
 
-        Ok(Self {
-            buffer: Arc::new(buffer),
-            shape: shape.to_vec(),
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            shape.to_vec(),
             strides,
-            offset: 0,
+            0,
             dtype,
-            flags: ArrayFlags::new_c_owned(shape),
-        })
+            ArrayFlags::new_c_owned(shape),
+        ))
+    }
+
+    /// Create an array from an owned Vec<f64> with a given shape.
+    ///
+    /// For Float64 dtype this reinterprets the Vec<f64> as bytes with no copy.
+    pub fn from_f64_vec_owned(data: Vec<f64>, shape: &[usize], dtype: DType) -> NdarxResult<Self> {
+        let expected_size: usize = if shape.is_empty() {
+            1
+        } else {
+            shape.iter().product()
+        };
+        if data.len() != expected_size {
+            return Err(NdarxError::ValueError(format!(
+                "data length ({}) does not match shape product ({})",
+                data.len(),
+                expected_size
+            )));
+        }
+
+        let itemsize = dtype.itemsize();
+        let buffer = if dtype == DType::Float64 {
+            vec_f64_into_bytes(data)
+        } else {
+            let mut buf = Vec::with_capacity(expected_size * itemsize);
+            for val in data {
+                encode_f64_as_dtype(val, dtype, &mut buf);
+            }
+            buf
+        };
+
+        let strides = Self::c_strides(shape, itemsize);
+
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            shape.to_vec(),
+            strides,
+            0,
+            dtype,
+            ArrayFlags::new_c_owned(shape),
+        ))
     }
 
     /// Create an array from a Vec of f64 values with a given shape.
@@ -324,14 +457,14 @@ impl NdArray {
 
         let strides = Self::c_strides(shape, itemsize);
 
-        Ok(Self {
-            buffer: Arc::new(buffer),
-            shape: shape.to_vec(),
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            shape.to_vec(),
             strides,
-            offset: 0,
+            0,
             dtype,
-            flags: ArrayFlags::new_c_owned(shape),
-        })
+            ArrayFlags::new_c_owned(shape),
+        ))
     }
 
     /// Create a 1-D array with evenly spaced values within a given interval.
@@ -360,22 +493,50 @@ impl NdArray {
         }
         let length = length_f as usize;
         let itemsize = dtype.itemsize();
-        let mut buffer = Vec::with_capacity(length * itemsize);
-        for i in 0..length {
-            let val = start + step * (i as f64);
-            encode_f64_as_dtype(val, dtype, &mut buffer);
-        }
+
+        // Typed fast paths: avoid per-element encode_f64_as_dtype match dispatch
+        let buffer = match dtype {
+            DType::Float64 => {
+                let mut dst = pool::take_f64_buffer_uninit(length);
+                for i in 0..length {
+                    dst[i] = start + step * (i as f64);
+                }
+                crate::stats::vec_typed_into_bytes(dst)
+            }
+            DType::Float32 => {
+                let mut dst = pool::take_f32_buffer_uninit(length);
+                for i in 0..length {
+                    dst[i] = (start + step * (i as f64)) as f32;
+                }
+                crate::stats::vec_typed_into_bytes(dst)
+            }
+            DType::Int32 => {
+                let mut dst = pool::take_i32_buffer_uninit(length);
+                for i in 0..length {
+                    dst[i] = (start + step * (i as f64)) as i32;
+                }
+                crate::stats::vec_typed_into_bytes(dst)
+            }
+            _ => {
+                let mut buf = Vec::with_capacity(length * itemsize);
+                for i in 0..length {
+                    let val = start + step * (i as f64);
+                    encode_f64_as_dtype(val, dtype, &mut buf);
+                }
+                buf
+            }
+        };
 
         let strides = Self::c_strides(&[length], itemsize);
 
-        Ok(Self {
-            buffer: Arc::new(buffer),
-            shape: vec![length],
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            vec![length],
             strides,
-            offset: 0,
+            0,
             dtype,
-            flags: ArrayFlags::new_c_owned(&[length]),
-        })
+            ArrayFlags::new_c_owned(&[length]),
+        ))
     }
 
     /// Create a 1-D array with `num` evenly spaced values between start and stop.
@@ -409,14 +570,14 @@ impl NdArray {
 
         let strides = Self::c_strides(&[num], itemsize);
 
-        Ok(Self {
-            buffer: Arc::new(buffer),
-            shape: vec![num],
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            vec![num],
             strides,
-            offset: 0,
+            0,
             dtype,
-            flags: ArrayFlags::new_c_owned(&[num]),
-        })
+            ArrayFlags::new_c_owned(&[num]),
+        ))
     }
 
     /// Create an array filled with a scalar f64 value (cast to the given dtype).
@@ -430,14 +591,15 @@ impl NdArray {
 
     /// Create an array from raw bytes with given shape, strides, offset.
     /// Used internally for creating views and from external data.
-    pub fn from_raw_parts(
-        buffer: Arc<Vec<u8>>,
+    pub fn from_raw_parts<B: IntoSharedBuffer>(
+        buffer: B,
         shape: Vec<usize>,
         strides: Vec<isize>,
         offset: usize,
         dtype: DType,
         flags: ArrayFlags,
     ) -> NdarxResult<Self> {
+        let buffer = buffer.into_shared();
         if shape.len() != strides.len() {
             return Err(NdarxError::ValueError(format!(
                 "shape length ({}) != strides length ({})",
@@ -529,6 +691,63 @@ impl NdArray {
         })
     }
 
+    /// Create an array from raw parts WITHOUT any validation.
+    ///
+    /// # Safety (logical)
+    /// Caller must guarantee:
+    /// - `shape.len() == strides.len()`
+    /// - All addressable byte offsets fit within `buffer`
+    /// - `offset` is valid
+    ///
+    /// This is for internal construction paths where correctness is
+    /// guaranteed by the caller (e.g., ufunc outputs, concat, zeros).
+    /// Skipping validation saves ~200-800ns per array construction.
+    #[inline]
+    pub fn from_raw_parts_unchecked<B: IntoSharedBuffer>(
+        buffer: B,
+        shape: Vec<usize>,
+        strides: Vec<isize>,
+        offset: usize,
+        dtype: DType,
+        flags: ArrayFlags,
+    ) -> Self {
+        let buffer = buffer.into_shared();
+        debug_assert_eq!(shape.len(), strides.len());
+        Self {
+            buffer,
+            shape,
+            strides,
+            offset,
+            dtype,
+            flags,
+        }
+    }
+
+    /// Create an array view over externally-owned bytes.
+    ///
+    /// The `owner` is retained to keep external memory alive for the lifetime
+    /// of all array views sharing this storage.
+    ///
+    /// # Safety
+    /// - `ptr..ptr+len` must remain valid while `owner` is retained.
+    /// - Memory layout must satisfy `shape/strides/offset` for `dtype`.
+    pub unsafe fn from_external_raw_parts(
+        ptr: *mut u8,
+        len: usize,
+        owner: Box<dyn std::any::Any + Send>,
+        shape: Vec<usize>,
+        strides: Vec<isize>,
+        offset: usize,
+        dtype: DType,
+        flags: ArrayFlags,
+    ) -> NdarxResult<Self> {
+        let owner = Arc::new(ExternalOwner {
+            _holder: std::sync::Mutex::new(Some(owner)),
+        });
+        let storage = Arc::new(BufferStorage::External { ptr, len, owner });
+        Self::from_raw_parts(storage, shape, strides, offset, dtype, flags)
+    }
+
     // -- Properties -----------------------------------------------------------
 
     /// Shape of the array. Empty slice for 0-d arrays.
@@ -596,8 +815,17 @@ impl NdArray {
     }
 
     /// Reference to the underlying shared buffer.
-    pub fn buffer(&self) -> &Arc<Vec<u8>> {
+    pub fn buffer(&self) -> &Arc<BufferStorage> {
         &self.buffer
+    }
+
+    /// Mutable raw bytes of the backing storage.
+    ///
+    /// # Safety
+    /// Caller must ensure no aliasing mutable accesses overlap.
+    pub unsafe fn buffer_mut_unchecked(&self) -> &mut [u8] {
+        // SAFETY: upheld by caller contract.
+        unsafe { self.buffer.as_bytes_mut_unchecked() }
     }
 
     /// Inclusive byte bounds touched by this view within the backing buffer.
@@ -650,7 +878,7 @@ impl NdArray {
 
     /// Raw pointer to the start of this array's data (offset applied).
     pub fn data_ptr(&self) -> *const u8 {
-        unsafe { self.buffer.as_ptr().add(self.offset) }
+        unsafe { self.buffer.data_ptr().add(self.offset) }
     }
 
     /// Whether the data is C-contiguous.
@@ -697,10 +925,8 @@ impl NdArray {
 
     /// Transpose the array (reverse axes). Always returns a view.
     pub fn transpose(&self) -> Self {
-        let mut new_shape = self.shape.clone();
-        let mut new_strides = self.strides.clone();
-        new_shape.reverse();
-        new_strides.reverse();
+        let new_shape: Vec<usize> = self.shape.iter().rev().copied().collect();
+        let new_strides: Vec<isize> = self.strides.iter().rev().copied().collect();
 
         // Transpose swaps C and F contiguity — no need to recompute.
         let c_contig = self.flags.f_contiguous;
@@ -889,25 +1115,32 @@ impl NdArray {
             return self.to_c_contiguous().reshape(new_shape);
         }
 
-        let resolved = Self::resolve_reshape(self.size(), new_shape)?;
-        let new_size: usize = resolved.iter().product();
+        let new_shape = Self::resolve_reshape(self.size(), new_shape)?;
+        let new_size: usize = new_shape.iter().product();
         if new_size != self.size() {
             return Err(NdarxError::ReshapeError {
                 size: self.size(),
                 shape: format!("{new_shape:?}"),
             });
         }
-        let new_shape = &resolved;
 
-        let strides = Self::c_strides(new_shape, self.dtype.itemsize());
-        // C-contiguous strides are always C-contiguous by construction.
-        // F-contiguous iff at most one dimension has size > 1.
-        let f_contig =
-            new_shape.len() <= 1 || new_shape.iter().filter(|&&d| d > 1).count() <= 1;
+        let itemsize = self.dtype.itemsize();
+        let ndim = new_shape.len();
+        // Fast path for 1-D reshape: avoid c_strides loop and f_contig scan
+        let (strides, f_contig) = if ndim == 1 {
+            (vec![itemsize as isize], true)
+        } else if ndim == 0 {
+            (vec![], true)
+        } else {
+            let s = Self::c_strides(&new_shape, itemsize);
+            // F-contiguous iff at most one dimension has size > 1
+            let fc = new_shape.iter().filter(|&&d| d > 1).count() <= 1;
+            (s, fc)
+        };
 
         Ok(Self {
             buffer: Arc::clone(&self.buffer),
-            shape: new_shape.to_vec(),
+            shape: new_shape,
             strides,
             offset: self.offset,
             dtype: self.dtype,
@@ -937,19 +1170,19 @@ impl NdArray {
         let f_contig =
             self.shape.len() <= 1 || self.shape.iter().filter(|&&d| d > 1).count() <= 1;
 
-        Self {
-            buffer: Arc::new(buffer),
-            shape: self.shape.clone(),
+        Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            self.shape.clone(),
             strides,
-            offset: 0,
-            dtype: self.dtype,
-            flags: ArrayFlags {
+            0,
+            self.dtype,
+            ArrayFlags {
                 c_contiguous: true,
                 f_contiguous: f_contig,
                 writeable: true,
                 owns_data: true,
             },
-        }
+        )
     }
 
     /// Copy elements from this (possibly strided) array into a C-contiguous destination buffer.
@@ -1668,6 +1901,10 @@ impl NdArray {
         let mut new_strides: Vec<isize> = Vec::new();
         let mut offset = self.offset as isize;
         let mut src_axis = 0usize;
+        let mut has_newaxis = false;
+        let mut retained_axes: Vec<usize> = Vec::new();
+        let mut retained_step_one: Vec<bool> = Vec::new();
+        let mut retained_full: Vec<bool> = Vec::new();
 
         for spec in &expanded {
             match spec {
@@ -1679,6 +1916,9 @@ impl NdArray {
                     }
                     new_shape.push(length);
                     new_strides.push(self.strides[src_axis] * step);
+                    retained_axes.push(src_axis);
+                    retained_step_one.push(step == 1);
+                    retained_full.push(step == 1 && length == dim);
                     src_axis += 1;
                 }
                 IndexSpec::Index(idx) => {
@@ -1695,6 +1935,7 @@ impl NdArray {
                 IndexSpec::NewAxis => {
                     new_shape.push(1);
                     new_strides.push(0);
+                    has_newaxis = true;
                     // Doesn't consume a source axis
                 }
                 IndexSpec::Ellipsis => {
@@ -1712,23 +1953,130 @@ impl NdArray {
         }
 
         let itemsize = self.dtype.itemsize();
-        let (c_contig, f_contig) = compute_contiguity(&new_shape, &new_strides, itemsize);
 
-        Self::from_raw_parts(
+        // Fast derivation for common basic-indexing views (no NewAxis) to avoid
+        // full contiguity recomputation.
+        let mut derived_contig: Option<(bool, bool)> = None;
+        if !has_newaxis {
+            let all_step_one = retained_step_one.iter().all(|&x| x);
+
+            let c_preserved = if self.flags.c_contiguous && all_step_one {
+                if retained_axes.is_empty() {
+                    true
+                } else {
+                    let first = retained_axes[0];
+                    let is_suffix = retained_axes
+                        .iter()
+                        .enumerate()
+                        .all(|(i, &ax)| ax == first + i);
+                    is_suffix && retained_full.iter().skip(1).all(|&f| f)
+                }
+            } else {
+                false
+            };
+
+            let f_preserved = if self.flags.f_contiguous && all_step_one {
+                if retained_axes.is_empty() {
+                    true
+                } else {
+                    let is_prefix = retained_axes.iter().enumerate().all(|(i, &ax)| ax == i);
+                    is_prefix
+                        && retained_full
+                            .iter()
+                            .take(retained_full.len().saturating_sub(1))
+                            .all(|&f| f)
+                }
+            } else {
+                false
+            };
+
+            if c_preserved || f_preserved {
+                derived_contig = Some((c_preserved, f_preserved));
+            }
+        }
+
+        let (c_contig, f_contig) =
+            derived_contig.unwrap_or_else(|| compute_contiguity(&new_shape, &new_strides, itemsize));
+
+        Ok(Self::from_raw_parts_unchecked(
             Arc::clone(&self.buffer),
             new_shape,
             new_strides,
             offset as usize,
             self.dtype,
             self.derived_view_flags(c_contig, f_contig),
-        )
+        ))
+    }
+
+    #[inline]
+    fn get_item_last_axis_index_fast(&self, idx: isize) -> NdarxResult<Self> {
+        use crate::indexing::normalize_index;
+
+        let ndim = self.ndim();
+        if ndim == 0 {
+            return Err(NdarxError::ValueError(
+                "too many indices for array: array is 0-dimensional".to_string(),
+            ));
+        }
+
+        let axis = ndim - 1;
+        let dim = self.shape[axis];
+        let norm = normalize_index(idx, dim).map_err(|_| NdarxError::IndexError {
+            index: idx,
+            axis,
+            size: dim,
+        })?;
+
+        let off = self.offset as isize + norm as isize * self.strides[axis];
+        if off < 0 {
+            return Err(NdarxError::InternalError(format!(
+                "negative byte offset {off} in get_item"
+            )));
+        }
+
+        let new_shape = self.shape[..axis].to_vec();
+        let new_strides = self.strides[..axis].to_vec();
+        let (c_contig, f_contig) = if new_shape.is_empty() {
+            (true, true)
+        } else {
+            // For last-axis integer indexing, remaining axes/strides are unchanged,
+            // so existing contiguity classification is preserved.
+            (self.flags.c_contiguous, self.flags.f_contiguous)
+        };
+
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::clone(&self.buffer),
+            new_shape,
+            new_strides,
+            off as usize,
+            self.dtype,
+            self.derived_view_flags(c_contig, f_contig),
+        ))
     }
 
     /// Apply multi-dimensional indexing from a string like "1:3, :, 0".
     pub fn get_item_str(&self, s: &str) -> NdarxResult<Self> {
+        // Hot-path specialization for "...,<int>" (common in benchmarks like "...,0").
+        // This avoids parse/expand/allocation overhead for simple last-axis indexing.
+        let trimmed = s.trim();
+        if let Some(rest) = trimmed.strip_prefix("...,") {
+            let idx_str = rest.trim();
+            if !idx_str.is_empty() && !idx_str.contains(',') && !idx_str.contains(':') {
+                if let Ok(idx) = idx_str.parse::<isize>() {
+                    return self.get_item_last_axis_index_fast(idx);
+                }
+            }
+        }
+        // 1-D fast path: "<int>"
+        if self.ndim() == 1 && !trimmed.contains(',') && !trimmed.contains(':') {
+            if let Ok(idx) = trimmed.parse::<isize>() {
+                return self.get_item_last_axis_index_fast(idx);
+            }
+        }
+
         // Use cached parse+expand to avoid re-parsing the same string on repeated calls.
         let expanded = crate::indexing::parse_and_expand_cached(s, self.ndim())?;
-        self.get_item(&expanded)
+        self.get_item(expanded.as_slice())
     }
 
     // -- Boolean mask indexing -------------------------------------------------
@@ -1895,8 +2243,7 @@ impl NdArray {
         // byte_off is validated by flat_byte_offset; writes through views are
         // visible in all sharing arrays, matching NumPy's view mutation semantics.
         unsafe {
-            let buf_ptr = Arc::as_ptr(&self.buffer) as *mut Vec<u8>;
-            let buf = &mut *buf_ptr;
+            let buf = self.buffer_mut_unchecked();
             buf[byte_off..byte_off + itemsize].copy_from_slice(&encoded);
         }
         Ok(())
@@ -1920,8 +2267,7 @@ impl NdArray {
 
         if ndim == 0 {
             unsafe {
-                let buf_ptr = Arc::as_ptr(&view.buffer) as *mut Vec<u8>;
-                let buf = &mut *buf_ptr;
+                let buf = view.buffer_mut_unchecked();
                 let off = view.offset;
                 buf[off..off + itemsize].copy_from_slice(&encoded);
             }
@@ -1930,8 +2276,7 @@ impl NdArray {
             for _ in 0..size {
                 let off = Self::byte_offset_for(&view.strides, view.offset, &indices);
                 unsafe {
-                    let buf_ptr = Arc::as_ptr(&view.buffer) as *mut Vec<u8>;
-                    let buf = &mut *buf_ptr;
+                    let buf = view.buffer_mut_unchecked();
                     buf[off..off + itemsize].copy_from_slice(&encoded);
                 }
                 for d in (0..ndim).rev() {
@@ -1999,8 +2344,7 @@ impl NdArray {
                 bytes
             };
             unsafe {
-                let buf_ptr = Arc::as_ptr(&view.buffer) as *mut Vec<u8>;
-                let buf = &mut *buf_ptr;
+                let buf = view.buffer_mut_unchecked();
                 let off = view.offset;
                 buf[off..off + itemsize].copy_from_slice(&encoded);
             }
@@ -2029,8 +2373,7 @@ impl NdArray {
                     let src_off =
                         Self::byte_offset_for(&source_ref.strides, source_ref.offset, &src_indices);
                     unsafe {
-                        let buf_ptr = Arc::as_ptr(&view.buffer) as *mut Vec<u8>;
-                        let buf = &mut *buf_ptr;
+                        let buf = view.buffer_mut_unchecked();
                         buf[off..off + itemsize]
                             .copy_from_slice(&source_ref.buffer[src_off..src_off + itemsize]);
                     }
@@ -2039,8 +2382,7 @@ impl NdArray {
                     encoded.clear();
                     encode_f64_as_dtype(val, view.dtype, &mut encoded);
                     unsafe {
-                        let buf_ptr = Arc::as_ptr(&view.buffer) as *mut Vec<u8>;
-                        let buf = &mut *buf_ptr;
+                        let buf = view.buffer_mut_unchecked();
                         buf[off..off + itemsize].copy_from_slice(&encoded);
                     }
                 }
@@ -2092,8 +2434,7 @@ impl NdArray {
         if ndim == 0 {
             if mask.buffer[mask.offset] != 0 {
                 unsafe {
-                    let buf_ptr = Arc::as_ptr(&self.buffer) as *mut Vec<u8>;
-                    let buf = &mut *buf_ptr;
+                    let buf = self.buffer_mut_unchecked();
                     let off = self.offset;
                     buf[off..off + itemsize].copy_from_slice(&encoded);
                 }
@@ -2105,8 +2446,7 @@ impl NdArray {
                 if mask.buffer[mask_off] != 0 {
                     let off = Self::byte_offset_for(&self.strides, self.offset, &indices);
                     unsafe {
-                        let buf_ptr = Arc::as_ptr(&self.buffer) as *mut Vec<u8>;
-                        let buf = &mut *buf_ptr;
+                        let buf = self.buffer_mut_unchecked();
                         buf[off..off + itemsize].copy_from_slice(&encoded);
                     }
                 }
@@ -2202,19 +2542,19 @@ impl NdArray {
         let f_contig =
             self.shape.len() <= 1 || self.shape.iter().filter(|&&d| d > 1).count() <= 1;
 
-        Self {
-            buffer: Arc::new(buffer),
-            shape: self.shape.clone(),
+        Self::from_raw_parts_unchecked(
+            Arc::new(buffer),
+            self.shape.clone(),
             strides,
-            offset: 0,
-            dtype: self.dtype,
-            flags: ArrayFlags {
+            0,
+            self.dtype,
+            ArrayFlags {
                 c_contiguous: true,
                 f_contiguous: f_contig,
                 writeable: true,
                 owns_data: true,
             },
-        }
+        )
     }
 }
 
@@ -2223,9 +2563,11 @@ impl Drop for NdArray {
         // Reclaim sole-owner buffers into the thread-local pool for reuse.
         // This reduces malloc/free churn in repeated operations (benchmarks, streaming).
         if self.flags.owns_data && Arc::strong_count(&self.buffer) == 1 {
-            let arc = std::mem::replace(&mut self.buffer, Arc::new(Vec::new()));
-            if let Ok(buf) = Arc::try_unwrap(arc) {
-                crate::pool::return_buffer(buf);
+            let arc = std::mem::replace(&mut self.buffer, Arc::new(BufferStorage::Owned(Arc::new(Vec::new()))));
+            if let Ok(BufferStorage::Owned(buf_arc)) = Arc::try_unwrap(arc) {
+                if let Ok(buf) = Arc::try_unwrap(buf_arc) {
+                    crate::pool::return_buffer(buf);
+                }
             }
         }
     }

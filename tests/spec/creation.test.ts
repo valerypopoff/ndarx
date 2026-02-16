@@ -111,6 +111,20 @@ describe('Array creation', () => {
       expect(a.shape).toEqual([3]);
       expect(a.size).toBe(3);
     });
+
+    it('should reflect JS-side Float64Array mutations (zero-copy)', () => {
+      const data = new Float64Array([1, 2, 3]);
+      const a = fromFloat64Array(data, [3]);
+      data[1] = 42;
+      expect(a.item([1])).toBe(42);
+    });
+
+    it('should reflect NdArray mutations back to source Float64Array (zero-copy)', () => {
+      const data = new Float64Array([5, 6, 7]);
+      const a = fromFloat64Array(data, [3]);
+      a.setItemScalar([2], 99);
+      expect(data[2]).toBe(99);
+    });
   });
 
   describe('fromInt32Array', () => {
