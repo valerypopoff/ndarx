@@ -5,6 +5,7 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::{compute_contiguity, ArrayFlags};
 use crate::indexing::IndexSpec;
+use crate::pool;
 
 /// Encode an f64 value as bytes for a given dtype, appending to the output buffer.
 fn encode_f64_as_dtype(val: f64, dtype: DType, out: &mut Vec<u8>) {
@@ -248,9 +249,8 @@ impl NdArray {
         // Note: product() of empty shape (0-d) returns 1 (multiplicative identity),
         // so 0-d scalars correctly get 1 element. Zero-size dims (e.g. [0,4]) get 0.
         let nbytes = size * dtype.itemsize();
-        let buffer = vec![0u8; nbytes];
+        let buffer = pool::take_zeroed_buffer(nbytes);
         let strides = Self::c_strides(shape, dtype.itemsize());
-        let (c_contig, f_contig) = compute_contiguity(shape, &strides, dtype.itemsize());
 
         Self {
             buffer: Arc::new(buffer),
@@ -258,12 +258,7 @@ impl NdArray {
             strides,
             offset: 0,
             dtype,
-            flags: ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            flags: ArrayFlags::new_c_owned(shape),
         }
     }
 
@@ -282,13 +277,12 @@ impl NdArray {
         // product() of empty shape (0-d) returns 1; zero-size dims return 0.
         let size = shape.iter().product::<usize>();
         let nbytes = size * itemsize;
-        let mut buffer = Vec::with_capacity(nbytes);
+        let mut buffer = pool::take_buffer(nbytes);
         for _ in 0..size {
             buffer.extend_from_slice(fill);
         }
 
         let strides = Self::c_strides(shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(shape, &strides, itemsize);
 
         Ok(Self {
             buffer: Arc::new(buffer),
@@ -296,12 +290,7 @@ impl NdArray {
             strides,
             offset: 0,
             dtype,
-            flags: ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            flags: ArrayFlags::new_c_owned(shape),
         })
     }
 
@@ -334,7 +323,6 @@ impl NdArray {
         };
 
         let strides = Self::c_strides(shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(shape, &strides, itemsize);
 
         Ok(Self {
             buffer: Arc::new(buffer),
@@ -342,12 +330,7 @@ impl NdArray {
             strides,
             offset: 0,
             dtype,
-            flags: ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            flags: ArrayFlags::new_c_owned(shape),
         })
     }
 
@@ -384,7 +367,6 @@ impl NdArray {
         }
 
         let strides = Self::c_strides(&[length], itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&[length], &strides, itemsize);
 
         Ok(Self {
             buffer: Arc::new(buffer),
@@ -392,12 +374,7 @@ impl NdArray {
             strides,
             offset: 0,
             dtype,
-            flags: ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            flags: ArrayFlags::new_c_owned(&[length]),
         })
     }
 
@@ -431,7 +408,6 @@ impl NdArray {
         }
 
         let strides = Self::c_strides(&[num], itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&[num], &strides, itemsize);
 
         Ok(Self {
             buffer: Arc::new(buffer),
@@ -439,12 +415,7 @@ impl NdArray {
             strides,
             offset: 0,
             dtype,
-            flags: ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            flags: ArrayFlags::new_c_owned(&[num]),
         })
     }
 
@@ -957,7 +928,7 @@ impl NdArray {
         let itemsize = self.dtype.itemsize();
         let size = self.size();
         let nbytes = size * itemsize;
-        let mut buffer = vec![0u8; nbytes];
+        let mut buffer = pool::take_zeroed_buffer(nbytes);
 
         self.copy_strided_to_c_contiguous(&mut buffer);
 
@@ -1541,19 +1512,13 @@ impl NdArray {
 
             if let Some(buffer) = fast_buffer {
                 let strides = Self::c_strides(&self.shape, target.itemsize());
-                let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, target.itemsize());
                 return Self::from_raw_parts(
                     Arc::new(buffer),
                     self.shape.clone(),
                     strides,
                     0,
                     target,
-                    ArrayFlags {
-                        c_contiguous: c_contig,
-                        f_contiguous: f_contig,
-                        writeable: true,
-                        owns_data: true,
-                    },
+                    ArrayFlags::new_c_owned(&self.shape),
                 );
             }
         }
@@ -1583,7 +1548,6 @@ impl NdArray {
         }
 
         let strides = Self::c_strides(&self.shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&self.shape, &strides, itemsize);
 
         Self::from_raw_parts(
             Arc::new(buffer),
@@ -1591,12 +1555,7 @@ impl NdArray {
             strides,
             0,
             target,
-            ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&self.shape),
         )
     }
 
@@ -1767,8 +1726,9 @@ impl NdArray {
 
     /// Apply multi-dimensional indexing from a string like "1:3, :, 0".
     pub fn get_item_str(&self, s: &str) -> NdarxResult<Self> {
-        let specs = crate::indexing::parse_index_str(s)?;
-        self.get_item(&specs)
+        // Use cached parse+expand to avoid re-parsing the same string on repeated calls.
+        let expanded = crate::indexing::parse_and_expand_cached(s, self.ndim())?;
+        self.get_item(&expanded)
     }
 
     // -- Boolean mask indexing -------------------------------------------------
@@ -1834,20 +1794,14 @@ impl NdArray {
         let true_count = buffer.len() / itemsize;
         let shape = vec![true_count];
         let strides = Self::c_strides(&shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&shape, &strides, itemsize);
 
         Self::from_raw_parts(
             Arc::new(buffer),
-            shape,
+            shape.clone(),
             strides,
             0,
             self.dtype,
-            ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&shape),
         )
     }
 
@@ -1914,20 +1868,14 @@ impl NdArray {
         }
 
         let strides = Self::c_strides(&out_shape, itemsize);
-        let (c_contig, f_contig) = compute_contiguity(&out_shape, &strides, itemsize);
 
         Self::from_raw_parts(
             Arc::new(buffer),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             self.dtype,
-            ArrayFlags {
-                c_contiguous: c_contig,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         )
     }
 

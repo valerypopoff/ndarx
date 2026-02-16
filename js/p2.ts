@@ -47,6 +47,7 @@ import {
   kernelExp2, kernelLog2, kernelLog10, kernelLog1p, kernelExpm1,
   kernelFloor, kernelCeil, kernelRound, kernelTrunc,
   kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
+  fromFloat64Array as nativeFromFloat64Array,
 } from './loader.js';
 
 type NdArrayLike = INdArray & {
@@ -578,6 +579,18 @@ function makeArray(
   dtype?: DTypeLike | string,
 ): NdArrayLike {
   return nativeArray(Array.from(data), Array.from(shape), dtype ?? null) as unknown as NdArrayLike;
+}
+
+/** Create an NdArray from Float64Array data using bulk memcpy (fast path). */
+function makeF64Array(
+  data: Float64Array | number[],
+  shape: readonly number[],
+): NdArrayLike {
+  if (typeof nativeFromFloat64Array === 'function') {
+    const typed = data instanceof Float64Array ? data : new Float64Array(data);
+    return nativeFromFloat64Array(typed, Array.from(shape)) as unknown as NdArrayLike;
+  }
+  return makeArray(Array.from(data), shape, 'float64');
 }
 
 function totalCmp(a: number, b: number): number {
@@ -4864,12 +4877,184 @@ function isComplexArray(value: unknown): value is ComplexArray {
     && isNdArrayLike(candidate.imag);
 }
 
+// ---------- Fast JS-side Cooley-Tukey radix-2 FFT ----------
+// For power-of-2 sizes ≤ JS_FFT_THRESHOLD this avoids all FFI overhead.
+// Caches bit-reversal tables and twiddle factors per size.
+
+const JS_FFT_THRESHOLD = 8192;
+
+// Cache: size → { bitrev, twiddleR, twiddleI }
+const fftPlanCache = new Map<number, {
+  bitrev: Uint32Array;
+  twiddleR: Float64Array;
+  twiddleI: Float64Array;
+}>();
+
+function isPow2(n: number): boolean {
+  return n > 0 && (n & (n - 1)) === 0;
+}
+
+function getFftPlan(n: number) {
+  let plan = fftPlanCache.get(n);
+  if (plan) return plan;
+
+  // Bit-reversal permutation table
+  const bits = Math.log2(n) | 0;
+  const bitrev = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    let rev = 0;
+    let x = i;
+    for (let b = 0; b < bits; b++) {
+      rev = (rev << 1) | (x & 1);
+      x >>= 1;
+    }
+    bitrev[i] = rev;
+  }
+
+  // Precompute twiddle factors for forward FFT (sign = -1)
+  // For each stage s (half = 1,2,4,...,n/2), store cos/sin for k=0..half-1
+  // Total entries = n/2 * log2(n) but we flatten to n-1 entries (geometric series)
+  // Layout: for stage with half=h, twiddles at offset (h-1) for k=0..h-1
+  const twiddleR = new Float64Array(n);
+  const twiddleI = new Float64Array(n);
+  for (let half = 1; half < n; half <<= 1) {
+    const step = -Math.PI / half; // forward: -2π/(2*half) = -π/half
+    for (let k = 0; k < half; k++) {
+      const angle = step * k;
+      twiddleR[half + k - 1] = Math.cos(angle); // offset = half-1+k
+      twiddleI[half + k - 1] = Math.sin(angle);
+    }
+  }
+
+  plan = { bitrev, twiddleR, twiddleI };
+  fftPlanCache.set(n, plan);
+  return plan;
+}
+
+function fftCooleyTukey(
+  realIn: ArrayLike<number>,
+  imagIn: ArrayLike<number>,
+  inverse: boolean,
+): { real: number[]; imag: number[] } {
+  const n = realIn.length;
+  const plan = getFftPlan(n);
+  const { bitrev, twiddleR, twiddleI } = plan;
+
+  // Bit-reversal copy into working arrays
+  const xr = new Float64Array(n);
+  const xi = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    xr[i] = realIn[bitrev[i]];
+    xi[i] = imagIn[bitrev[i]];
+  }
+
+  // Butterfly passes
+  const invSign = inverse ? -1.0 : 1.0;
+  for (let half = 1; half < n; half <<= 1) {
+    const twOff = half - 1;
+    for (let j = 0; j < n; j += half << 1) {
+      for (let k = 0; k < half; k++) {
+        const wr = twiddleR[twOff + k];
+        // Invert the imaginary twiddle for inverse FFT
+        const wi = twiddleI[twOff + k] * invSign;
+        const evenIdx = j + k;
+        const oddIdx = evenIdx + half;
+        const er = xr[evenIdx];
+        const ei = xi[evenIdx];
+        const or_ = xr[oddIdx];
+        const oi = xi[oddIdx];
+        // t = twiddle * odd
+        const tr = wr * or_ - wi * oi;
+        const ti = wr * oi + wi * or_;
+        xr[evenIdx] = er + tr;
+        xi[evenIdx] = ei + ti;
+        xr[oddIdx] = er - tr;
+        xi[oddIdx] = ei - ti;
+      }
+    }
+  }
+
+  // Scale for inverse FFT
+  if (inverse) {
+    const scale = 1 / n;
+    for (let i = 0; i < n; i++) {
+      xr[i] *= scale;
+      xi[i] *= scale;
+    }
+  }
+  return { real: xr as unknown as number[], imag: xi as unknown as number[] };
+}
+
+// Real-input FFT using the Cooley-Tukey kernel + complex-to-real unpacking.
+// For real input of length n (power-of-2), we pack pairs into n/2 complex FFT,
+// then unpack to get n/2+1 unique coefficients.
+function rfftCooleyTukey(
+  realIn: ArrayLike<number>,
+): { real: number[]; imag: number[] } {
+  const n = realIn.length;
+  if (n <= 1) {
+    return { real: [realIn[0] ?? 0], imag: [0] };
+  }
+  // For small n or non-power-of-2 at this level, fall back to full complex FFT
+  if (n <= 2) {
+    const outLen = 2; // n/2+1 = 2
+    const full = fftCooleyTukey(realIn, new Float64Array(n), false);
+    return { real: full.real.slice(0, outLen), imag: full.imag.slice(0, outLen) };
+  }
+
+  // Pack real input as n/2 complex: z[k] = x[2k] + i*x[2k+1]
+  const m = n >> 1;
+  const zr = new Float64Array(m);
+  const zi = new Float64Array(m);
+  for (let k = 0; k < m; k++) {
+    zr[k] = realIn[2 * k];
+    zi[k] = realIn[2 * k + 1];
+  }
+
+  // Compute m-point complex FFT
+  const Z = fftCooleyTukey(zr, zi, false);
+
+  // Unpack to n/2+1 real-FFT coefficients
+  const outLen = m + 1;
+  const outR = new Array<number>(outLen);
+  const outI = new Array<number>(outLen);
+
+  // X[0] = Z[0].re + Z[0].im, X[n/2] = Z[0].re - Z[0].im
+  outR[0] = Z.real[0] + Z.imag[0];
+  outI[0] = 0;
+  outR[m] = Z.real[0] - Z.imag[0];
+  outI[m] = 0;
+
+  for (let k = 1; k < m; k++) {
+    const mk = m - k;
+    // A[k] = (Z[k] + conj(Z[m-k])) / 2
+    const ar = (Z.real[k] + Z.real[mk]) * 0.5;
+    const ai = (Z.imag[k] - Z.imag[mk]) * 0.5;
+    // B[k] = (Z[k] - conj(Z[m-k])) / (2i) = -i*(Z[k] - conj(Z[m-k]))/2
+    const br = (Z.imag[k] + Z.imag[mk]) * 0.5;
+    const bi = -(Z.real[k] - Z.real[mk]) * 0.5;
+    // Twiddle: W = exp(-i*2*pi*k/n)
+    const angle = -2 * Math.PI * k / n;
+    const wr = Math.cos(angle);
+    const wi = Math.sin(angle);
+    // X[k] = A[k] + W*B[k]
+    outR[k] = ar + (wr * br - wi * bi);
+    outI[k] = ai + (wr * bi + wi * br);
+  }
+
+  return { real: outR, imag: outI };
+}
+
 function dft1d(
   realIn: readonly number[],
   imagIn: readonly number[],
   inverse: boolean,
 ): { real: number[]; imag: number[] } {
   const n = realIn.length;
+  // Fast path: Cooley-Tukey for power-of-2 sizes
+  if (isPow2(n) && n <= JS_FFT_THRESHOLD) {
+    return fftCooleyTukey(realIn, imagIn, inverse);
+  }
   const outR = new Array<number>(n).fill(0);
   const outI = new Array<number>(n).fill(0);
   const sign = inverse ? 1 : -1;
@@ -4946,13 +5131,18 @@ function fftLastAxis(
   const fftKernel = inverse ? kernelIfft : kernelFft;
   const canUseNativeKernel = typeof fftKernel === 'function';
 
+  // Prefer JS Cooley-Tukey for power-of-2 sizes within threshold — zero FFI overhead
+  const useJsFft = isPow2(n) && n <= JS_FFT_THRESHOLD;
+
   for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
     const offset = outerIdx * n;
     const rowR = real.slice(offset, offset + n);
     const rowI = imag.slice(offset, offset + n);
     let transformed: { real: number[]; imag: number[] } | null = null;
 
-    if (canUseNativeKernel) {
+    if (useJsFft) {
+      transformed = fftCooleyTukey(rowR, rowI, inverse);
+    } else if (canUseNativeKernel) {
       try {
         const realArr = makeArray(rowR, [n], 'float64');
         const imagArr = makeArray(rowI, [n], 'float64');
@@ -4983,10 +5173,36 @@ function fftLastAxis(
 }
 
 export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
+  // Fast path: 1-D real input with power-of-2 length
+  if (!isComplexArray(a) && a.shape.length === 1) {
+    const n = a.shape[0];
+    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
+      const realIn = flatData(a);
+      const imagIn = new Float64Array(n) as unknown as number[];
+      const result = fftCooleyTukey(realIn, imagIn, false);
+      return {
+        real: makeF64Array(result.real, [n]),
+        imag: makeF64Array(result.imag, [n]),
+      };
+    }
+  }
   return fftLastAxis(a, false);
 }
 
 export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
+  // Fast path: 1-D complex input with power-of-2 length
+  if (isComplexArray(a) && a.real.shape.length === 1) {
+    const n = a.real.shape[0];
+    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
+      const realIn = flatData(a.real);
+      const imagIn = flatData(a.imag);
+      const result = fftCooleyTukey(realIn, imagIn, true);
+      return {
+        real: makeF64Array(result.real, [n]),
+        imag: makeF64Array(result.imag, [n]),
+      };
+    }
+  }
   return fftLastAxis(a, true);
 }
 
@@ -4994,14 +5210,40 @@ export function rfft(a: NdArrayLike): ComplexArray {
   const shape = Array.from(a.shape);
   const n = shape.length === 0 ? 1 : shape[shape.length - 1];
   if (n <= 0) throw new Error('rfft length along the last axis must be > 0');
-  if (typeof kernelRfft === 'function') {
-    const src = flatData(a);
-    const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
-    const outAxis = Math.floor(n / 2) + 1;
-    const outShape = shape.length <= 1 ? [outAxis] : [...shape.slice(0, -1), outAxis];
-    const outR = new Array<number>(outer * outAxis);
-    const outI = new Array<number>(outer * outAxis);
 
+  const src = flatData(a);
+  const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
+  const outAxis = Math.floor(n / 2) + 1;
+  const outShape = shape.length <= 1 ? [outAxis] : [...shape.slice(0, -1), outAxis];
+  const outR = new Array<number>(outer * outAxis);
+  const outI = new Array<number>(outer * outAxis);
+
+  // JS-side fast path for power-of-2 sizes — zero FFI overhead
+  if (isPow2(n) && n <= JS_FFT_THRESHOLD) {
+    // Special fast path for 1-D: avoid intermediate arrays entirely
+    if (outer === 1) {
+      const result = rfftCooleyTukey(src);
+      return {
+        real: makeF64Array(result.real, outShape),
+        imag: makeF64Array(result.imag, outShape),
+      };
+    }
+    for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
+      const offset = outerIdx * n;
+      const row = src.slice(offset, offset + n);
+      const result = rfftCooleyTukey(row);
+      for (let k = 0; k < outAxis; k++) {
+        outR[outerIdx * outAxis + k] = result.real[k];
+        outI[outerIdx * outAxis + k] = result.imag[k];
+      }
+    }
+    return {
+      real: makeF64Array(outR, outShape),
+      imag: makeF64Array(outI, outShape),
+    };
+  }
+
+  if (typeof kernelRfft === 'function') {
     try {
       for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
         const offset = outerIdx * n;

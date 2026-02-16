@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 thread_local! {
     static FFT_PLANNER: RefCell<FftPlanner<f64>> = RefCell::new(FftPlanner::new());
-    static FFT_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
+    static FFT_SCRATCH: RefCell<Vec<Complex<f64>>> = const { RefCell::new(Vec::new()) };
     static RFFT_PLANNER: RefCell<RealFftPlanner<f64>> = RefCell::new(RealFftPlanner::new());
     static RFFT_FORWARD_PLANS: RefCell<HashMap<usize, Arc<dyn RealToComplex<f64>>>> = RefCell::new(HashMap::new());
     static RFFT_INVERSE_PLANS: RefCell<HashMap<usize, Arc<dyn ComplexToReal<f64>>>> = RefCell::new(HashMap::new());
-    static RFFT_FORWARD_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
-    static RFFT_INVERSE_SCRATCH: RefCell<Vec<Complex<f64>>> = RefCell::new(Vec::new());
+    static RFFT_FORWARD_SCRATCH: RefCell<Vec<Complex<f64>>> = const { RefCell::new(Vec::new()) };
+    static RFFT_INVERSE_SCRATCH: RefCell<Vec<Complex<f64>>> = const { RefCell::new(Vec::new()) };
 }
 
 fn rfft_forward_plan(n: usize) -> Arc<dyn RealToComplex<f64>> {

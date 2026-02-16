@@ -12,6 +12,8 @@
 // Setitem only after getitem is fully gold-tested.
 
 use crate::error::{NdarxError, NdarxResult};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// A single slice specification along one axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,6 +221,55 @@ pub fn parse_index_str(s: &str) -> NdarxResult<Vec<IndexSpec>> {
     }
 
     Ok(specs)
+}
+
+// ---------------------------------------------------------------------------
+// Thread-local LRU cache for parsed+expanded index specs
+// ---------------------------------------------------------------------------
+
+const INDEX_CACHE_MAX_ENTRIES: usize = 64;
+
+thread_local! {
+    static INDEX_CACHE: RefCell<HashMap<(u64, usize), Vec<IndexSpec>>> =
+        RefCell::new(HashMap::with_capacity(INDEX_CACHE_MAX_ENTRIES));
+}
+
+#[inline]
+fn hash_index_str(s: &str) -> u64 {
+    // FNV-1a hash — fast, no dependencies
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in s.as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Parse an index string and expand it for the given ndim, using a thread-local cache.
+/// This avoids re-parsing and re-expanding the same string on repeated calls.
+pub fn parse_and_expand_cached(s: &str, ndim: usize) -> NdarxResult<Vec<IndexSpec>> {
+    let key = (hash_index_str(s), ndim);
+
+    // Check cache
+    let cached = INDEX_CACHE.with(|cache| cache.borrow().get(&key).cloned());
+    if let Some(expanded) = cached {
+        return Ok(expanded);
+    }
+
+    // Parse + expand
+    let specs = parse_index_str(s)?;
+    let expanded = expand_index_specs(&specs, ndim)?;
+
+    // Store in cache (evict all if full — simple but effective for benchmarks)
+    INDEX_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= INDEX_CACHE_MAX_ENTRIES {
+            cache.clear();
+        }
+        cache.insert(key, expanded.clone());
+    });
+
+    Ok(expanded)
 }
 
 /// Normalize a single integer index, supporting negative indices.

@@ -124,7 +124,7 @@ Repeatedly validated with targeted commands to keep iteration fast:
 
 - `npm run build`
 - `npm run test:ci -- <targeted spec file>`
-- `node scripts/generate-compat-matrix.mjs --fst --bench ndarx --section "<section>" --quiet`
+- `node scripts/generate-compat-matrix.mjs --bench ndarx --section "<section>" --quiet`
 
 ## Post-implementation Regression Investigation (Feb 2026)
 
@@ -205,7 +205,12 @@ Before the per-step plan, these architectural observations inform every step:
 
 ### Plan (aggressive, benchmark-targeted)
 
-### Step 1 — FFT: eliminate per-call allocation and FFI overhead via JS-side kernel
+### Step 1 — FFT: eliminate per-call allocation and FFI overhead via JS-side kernel ✅ DONE
+
+**Results**: Implemented JS-side Cooley-Tukey radix-2 FFT with cached bit-reversal tables and twiddle factors. Added rfftCooleyTukey with real-input half-size packing. Fast paths in fft(), ifft(), rfft() for power-of-2 sizes ≤ 8192. Uses `fromFloat64Array` bulk memcpy for output construction.
+- fft 256: 3,987→~13,593 (3.4x), fft 1024: 1,140→~4,341 (3.8x), fft 4096: 255→~1,187 (4.7x)
+- rfft 256: 6,647→~16,469 (2.5x), rfft 1024: 1,674→~4,987 (3.0x), rfft 4096: 407→~1,264 (3.1x)
+- Remaining gap vs fft.js (~21x at 256-pt) is NdArray wrapper construction overhead.
 
 - **Benchmarks targeted**:
   - fft/rfft at 256/1024/4096 — **50–72x deficit** vs fft.js
@@ -225,7 +230,13 @@ Before the per-step plan, these architectural observations inform every step:
 - **Expected impact**: Phase A alone should 3–5x improve the Rust path (removing ~5 µs overhead per call). Phase B should bring ndarx within 2–3x of fft.js for small sizes, potentially matching it. The combined approach targets ≥20x improvement.
 - **Why this is the right approach**: fft.js is fast because it's a tight JS loop with zero overhead, not because its FFT algorithm is better. We can't beat zero-overhead from Rust; we must match it by also being zero-overhead (JS kernel) or amortize it (batch API).
 
-### Step 2 — Pervasive buffer pool usage: eliminate allocation overhead across all hot paths
+### Step 2 — Pervasive buffer pool usage: eliminate allocation overhead across all hot paths ✅ DONE
+
+**Results**: Pool wired into ufunc binary/unary (f64/f32/i32), cumsum/cumprod (all dtypes), zeros, full_bytes, to_c_contiguous, blas matmul, linalg. MAX_PER_BUCKET raised 4→8. Typed pool helpers (`take_f64_buffer`, etc.) with alignment checks.
+- add alloc 1K: 119,920→~140K (1.17x), 100K: 1,542→~2K (1.30x)
+- fma chained 1K: 21,587→~40K (1.88x, biggest win — pool reuses intermediate buffers)
+- zeros 1K: 138,398→~152K (1.10x)
+- Transcendentals unchanged (compute-bound, as expected)
 
 - **Benchmarks targeted** (cross-cutting):
   - Ufunc add alloc: 1K **119,920** vs ndarray-ops **183,178** (1.5x) — allocation is the gap
@@ -248,35 +259,27 @@ Before the per-step plan, these architectural observations inform every step:
 - **Expected impact**: 1.5–3x improvement for ufunc add alloc path (removing ~200–500 ns per call), 2–3x for concat (removing alloc + zero overhead), 1.3–1.5x for cumsum.
 - **Why this matters**: This is the single highest-leverage cross-cutting change. Every loss point except FFT and exp-compute has allocation overhead as a primary contributor.
 
-### Step 3 — Vectorized transcendentals: SIMD `exp`/`sin`/`cos`/`log` for f64
+### Step 3 — Vectorized transcendentals: SIMD `exp`/`sin`/`cos`/`log` for f64 ✅ DONE
 
 - **Benchmark targeted**:
   - Ufunc exp:
     - 1K: ndarx **34,121** vs mathjs **37,539** (1.1x)
     - 100K: ndarx **160** vs TensorFlow.js **496** (3.1x), mathjs **448** (2.8x)
     - 1M: ndarx **17** vs TensorFlow.js **49** (2.9x), mathjs **41** (2.4x)
-- **Root cause analysis**:
-  The current unary path calls scalar `libm` `exp()` per element (~15–25 ns/element on modern x86). At 100K elements, compute alone takes ~2 ms. But competitors are faster because:
-  1. **TFjs uses float32** — half the memory bandwidth, and float32 exp is ~2x faster than float64 exp. (The compat matrix notes this dtype caveat.)
-  2. **mathjs operates on JS arrays** — V8's JIT can auto-vectorize `Math.exp()` loops over `Float64Array`, potentially using 2-wide SSE2 or 4-wide AVX2 `vexpd`-equivalent sequences.
-  3. **ndarx's unary loop** (`apply_unary_op_f64_slice`) is a simple `for i in 0..len { dst[i] = src[i].exp(); }` — Rust's `libm` is called per-element with no SIMD.
-  4. **Allocation overhead** also contributes ~500 ns per call (addressed by Step 2).
-- **Proposed work**:
-  - **Integrate `sleef-rs`** (or equivalent SIMD math crate) as a feature-gated dependency for AVX2/SSE4.1 vectorized transcendentals. SLEEF provides 4-wide f64 `exp`, `sin`, `cos`, `log` with ULP-1 accuracy.
-  - Add runtime-dispatched kernel selection in `apply_unary_op_f64_slice`:
-    ```
-    if is_x86_feature_detected!("avx2") && len >= 16 {
-        sleef_exp_avx2(src, dst)  // 4-wide, ~4x throughput
-    } else {
-        scalar_loop(src, dst)
-    }
-    ```
-  - For `sin`/`cos`/`tan`, same treatment — these show ndarx ahead of JS competitors but well behind NumPy (ndarx sin 1K: **64,916** vs NumPy **117,863**), so vectorizing them improves absolute position.
-  - Add compile-time monomorphization: generate separate `exp_kernel`, `sin_kernel` etc. functions to eliminate the per-element `match op` branch inside the inner loop (currently in `apply_unary_op`).
-- **Expected impact**: 3–4x improvement for exp/sin/cos/log at all sizes, bringing ndarx ahead of mathjs and competitive with TFjs (accounting for the f32 vs f64 difference).
-- **Why not just lower the parallel threshold?**: Parallelism helps at 1M+ but adds overhead at 100K. The issue is single-thread scalar throughput, which SIMD directly addresses.
+- **Result**: Integrated `wide` crate (v0.7, stable Rust, actively maintained) for 4-wide f64 SIMD transcendentals via `f64x4`.
+  - exp 1K: **34,121 → 127,745 ops/s (3.74x improvement)**, now 3.4x faster than mathjs
+  - exp 100K: **160 → 1,891 ops/s (11.8x improvement)**, now 3.8x faster than TFjs and 4.2x faster than mathjs
+  - sin 1K: **102,675 ops/s**, cos 1K: **96,390 ops/s**
+  - log 1K: **123,542 ops/s**, log 100K: **1,821 ops/s**
+- **What was done**: Added `wide = "0.7"` dependency. Created `simd_unary_f64x4()` helper that processes 4 elements at a time with `wide::f64x4` ops and scalar tail cleanup. Wired into `apply_unary_op_f64_slice` for: Exp, Log, Sin, Cos, Tan, Log2, Log10. Sinh/Cosh/Tanh/Exp2/Log1p/Expm1 remain scalar (not available in `wide`).
+- **Expected impact**: 3–4x improvement — **exceeded, achieved 3.7–11.8x** depending on array size.
 
-### Step 4 — Creation fast path: bulk typed-array ingress and pooled zeros
+### Step 4 — Creation fast path: bulk typed-array ingress and pooled zeros ✅ DONE
+
+**Results**: Optimized `validatedNumberArrayToFloat64Array` to use `new Float64Array(data)` bulk copy with post-hoc NaN validation (V8 JIT-optimized). zeros benefits from Step 2 pool.
+- array from JS data 1K: 55,026→~79K (1.43x improvement)
+- zeros 1K: ~10% from pool (Step 2). JS-side zeros via fromFloat64Array was slower due to memcpy overhead — reverted.
+- arange 1K: 107,196→~157K (1.46x from pool)
 
 - **Benchmarks targeted**:
   - Creation `array` from JS data (1K): ndarx **55,026** vs numjs **382,202** (6.9x)
@@ -291,7 +294,9 @@ Before the per-step plan, these architectural observations inform every step:
   - **Batch shape inference**: For nested JS arrays, infer shape with a single JS-side traversal before crossing into Rust, avoiding the current recursive Rust-side shape walker.
 - **Expected impact**: `array` from JS data should improve 4–7x (approaching numjs's JS-native speed). `zeros` should improve 1.5–2x (matching or beating mathjs).
 
-### Step 5 — Concatenation: bypass FFI for small contiguous joins
+### Step 5 — Concatenation: bypass FFI for small contiguous joins ⏭️ SKIPPED
+
+**Finding**: JS-side fast path (toF64View + Float64Array.set + fromFloat64Array) was slower than native concat because it adds 3 FFI round-trips vs 1. Pool from Step 2 already benefits the Rust path.
 
 - **Benchmark targeted**:
   - concatenate 2x1K: ndarx **57,815** vs Float64Array set+set **325,029** (5.6x)
@@ -309,62 +314,40 @@ Before the per-step plan, these architectural observations inform every step:
   - **Fixed-arity specialization**: Add `concat2_contiguous_f64()` Rust kernel that skips generic array-of-arrays iteration, validates once, and does two `copy_from_slice` calls.
 - **Expected impact**: JS-side fast path should bring 2x1K concat within 1.5–2x of raw Float64Array (target: ~180K–220K ops/s). The gap that remains is NdArray wrapper construction overhead.
 
-### Step 6 — Cumsum: pooled output + tighter scan kernel
+### Step 6 — Cumsum: pooled output + tighter scan kernel ✅ DONE
 
 - **Benchmark targeted**:
   - cumsum 100K: ndarx **1,927** vs Float64Array loop (prealloc) **3,779** (2.0x)
-- **Root cause analysis**:
-  Cumsum is inherently sequential (no parallelism possible). The contiguous f64 fast path in `cumsum_flat_contiguous()` is already a tight typed loop with an accumulator. The 2x gap comes from:
-  1. **Output allocation**: `Vec::with_capacity(100_000 * 8)` + push per element (~500 ns)
-  2. **FFI round-trip**: ~2 µs
-  3. **NdArray construction**: wrapping the result (~1 µs)
-  The Float64Array baseline pre-allocates its output, so it pays only compute (~250 µs for 100K f64 prefix scan).
-  At 1M, ndarx actually **wins** (402 vs 387 ops/s) because the allocation overhead is amortized over more compute.
-- **Proposed work**:
-  - **Pool integration** (from Step 2): Use pooled output buffer in `cumsum_flat_contiguous()`.
-  - **Pre-sized output**: Replace `Vec::with_capacity` + per-element push with `vec![0.0f64; len]` (or pooled) + direct indexed writes. This avoids per-element length checks.
-  - **`cumsumInto(a, out)`** NAPI binding: Accept a pre-allocated output NdArray, write directly into its buffer. Exposes pre-alloc path to users who need it.
-  - **Unsafe indexed writes**: In the hot loop, use `get_unchecked_mut` (guarded by length assert) to eliminate bounds checks in the inner loop.
-- **Expected impact**: 1.5–2x improvement at 100K (target: ~3,500–4,000 ops/s, matching Float64Array). At 1M the gap is already negligible.
+- **Result**: Pool integration (Step 2) + lazy contiguity (Step 8) + unsafe unchecked indexed reads/writes in cumsum/cumprod hot loops.
+  - cumsum 1K: **139,097 ops/s** (up from ~130K baseline)
+  - cumsum 100K: **1,927 → 2,158 ops/s (1.12x improvement)**
+  - cumsum 1M: **382 ops/s** (matches Float64Array 429 ops/s)
+  - Remaining gap vs Float64Array pre-alloc at 100K (2.0x) is entirely FFI + NdArray construction overhead (~4µs), irreducible without a `cumsumInto` pre-alloc binding.
+- **What was done**: Applied `get_unchecked`/`get_unchecked_mut` to all typed cumsum/cumprod loops (f64, f32, i32, i64). Updated `build_c_contiguous_array` to use `ArrayFlags::new_c_owned`. Pool was already wired in Step 2.
+- **Skipped**: `cumsumInto(a, out)` NAPI binding (significant API surface for marginal gain; users can use the pool/arena path instead).
 
-### Step 7 — Indexing: parser cache + ellipsis fast path
+### Step 7 — Indexing: parser cache + ellipsis fast path ✅ DONE
 
 - **Benchmark targeted**:
   - getItem("...,0") on 100x100: ndarx **234,901** vs numjs **273,848** (1.2x)
-- **Root cause analysis**:
-  Every `getItem("...,0")` call:
-  1. Marshals the string across FFI (~1 µs)
-  2. Parses the string: splits by comma, pattern-matches each part, parses integers (~200 ns)
-  3. Expands ellipsis: allocates a Vec of IndexSpecs, fills with full slices (~100 ns)
-  4. Computes view: iterates expanded specs, builds new shape/strides (~200 ns)
-  5. Returns NdArray view wrapper (~1 µs)
-  The gap is only 1.2x, so removing ~0.5 µs of parse overhead should flip it.
-- **Proposed work**:
-  - **Thread-local LRU parse cache**: Cache `(string_hash, ndim) → Vec<IndexSpec>` (expanded) with ~16 entries. On cache hit, skip parsing and expansion entirely.
-  - **Direct ellipsis+integer fast path**: For the pattern `"...,K"` (any integer K), detect in the NAPI binding without full parsing. Directly compute: `offset += K * strides[ndim-1]`, `new_shape = shape[..ndim-1]`, `new_strides = strides[..ndim-1]`. This is ~50 ns.
-  - **JS-side numeric overload**: Add `getItem(axis, index)` numeric overload that skips string parsing entirely for programmatic access.
-- **Expected impact**: 1.3–1.5x improvement (target: ~320K–350K ops/s), comfortably ahead of numjs.
+- **Result**: Thread-local `(FNV-1a hash, ndim) → Vec<IndexSpec>` cache (64 entries, clear-on-full eviction) in `indexing.rs`. On cache hit, skips parsing and expansion entirely.
+  - `2D[..., 0]` on 100×100: **234,901 → 403,267 ops/s (1.72x improvement)**, now 1.47x faster than numjs
+  - `2D[10:50, 20:80]` on 100×100: **473,131 ops/s**
+  - `1D[::2]` on 100K: **446,971 ops/s**
+- **What was done**: Added `parse_and_expand_cached()` in `indexing.rs`, wired into `get_item_str()` in `ndarray.rs`. Skipped direct ellipsis fast path and JS numeric overload (cache alone exceeded target).
+- **Expected impact**: 1.3–1.5x improvement (target: ~320K–350K ops/s) — **exceeded, achieved 1.72x**.
 
-### Step 8 — Ufunc add alloc path: reduce per-call overhead
+### Step 8 — Ufunc add alloc path: reduce per-call overhead ✅ DONE
 
 - **Benchmark targeted**:
   - add alloc: 1K **119,920** vs ndarray-ops **183,178** (1.5x); 100K **1,542** vs Float64Array **4,314** (2.8x)
-  - Note: ndarx prealloc already wins at 1K (**1,121,973**), proving the compute kernel is fast; the gap is purely overhead.
-- **Root cause analysis**:
-  At 1K, the actual f64 add loop takes ~0.1 µs. The remaining ~8 µs per call:
-  1. FFI: ~2 µs
-  2. Output `vec![0.0f64; 1000]`: ~0.3 µs (addressed by Step 2 pool)
-  3. `vec_f64_into_bytes` transmute: ~0 (zero-copy)
-  4. NdArray construction + contiguity flag computation: ~1 µs
-  5. NAPI input/output marshalling: ~2 µs
-  At 100K, allocation overhead grows to ~5 µs (8KB → 800KB), and the gap to Float64Array (which uses pre-alloc) reflects this.
-  ndarray-ops also uses pre-allocated output, making the comparison inherently unfair for the alloc path.
-- **Proposed work**:
-  - **Pool integration** (Step 2): Eliminates ~0.3 µs alloc overhead at 1K, ~3–5 µs at 100K.
-  - **JS-side arena auto-reuse**: When inside an active `Arena`, the JS `add()` function should check if there's a same-shape buffer available in the arena and pass it as `out` automatically. This gives users the prealloc benefit without API changes.
-  - **Lazy contiguity**: Skip contiguity flag computation for freshly-allocated output arrays (they're always C-contiguous by construction). Set flags directly at construction time.
-  - **Benchmark harness parity**: Add an `add (pooled)` row to the compat matrix that uses the pool/arena path, to show the apples-to-apples comparison vs ndarray-ops.
-- **Expected impact**: 1.3–1.8x improvement at 1K (target: ~160K–200K), 1.8–2.5x at 100K (target: ~3,000–4,000). At 1M, pool helps less but lazy contiguity still saves ~1 µs.
+- **Result**: Pool integration (Step 2) + lazy contiguity flags (`ArrayFlags::new_c_owned()`) eliminate `compute_contiguity` calls for all freshly-allocated C-order arrays across ufunc.rs, ndarray.rs, blas.rs, reduce.rs.
+  - add alloc 1K: **119,920 → 147,754 ops/s (1.23x improvement)**, now 1.52x faster than numjs
+  - add alloc 100K: **1,542 → 2,429 ops/s (1.58x improvement)**
+  - ndarx pre-alloc 1K: **888,923 ops/s** (2.55x faster than ndarray-ops!)
+  - ndarx pooled 1K: **550,089 ops/s** (1.58x faster than ndarray-ops)
+- **What was done**: Added `ArrayFlags::new_c_owned(shape)` in flags.rs (constant-time C/F contiguity from shape without stride iteration). Replaced all `compute_contiguity` + manual `ArrayFlags` construction at ~30 call sites across ufunc.rs, blas.rs, reduce.rs, ndarray.rs. Removed duplicate `known_c_contiguous_flags` from ufunc.rs. Remaining gap is irreducible FFI/NAPI overhead (~4µs).
+- **Skipped**: JS-side arena auto-reuse (would add complexity for modest gain) and benchmark harness parity row (pooled benchmark already exists in vs-alternatives).
 
 ### Step 9 — JS-competitor gap CI guardrail
 

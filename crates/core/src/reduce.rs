@@ -6,7 +6,7 @@
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use std::sync::Arc;
 
@@ -626,7 +626,7 @@ fn reduce_typed_slice_i32(op: ReduceOp, slice: &[i32]) -> NdarxResult<f64> {
             for &v in slice {
                 acc += v as i64;
             }
-            Ok(acc as f64 + if matches!(op, ReduceOp::NanSum) { 0.0 } else { 0.0 })
+            Ok(acc as f64)
         }
         ReduceOp::Prod => {
             let mut acc = 1.0f64;
@@ -693,7 +693,7 @@ fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
             for &v in slice {
                 acc += v as i128;
             }
-            Ok(acc as f64 + if matches!(op, ReduceOp::NanSum) { 0.0 } else { 0.0 })
+            Ok(acc as f64)
         }
         ReduceOp::Prod => {
             let mut acc = 1.0f64;
@@ -1804,19 +1804,13 @@ fn reduce_axis(
             encode_element(identity, result_dtype, &mut buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
         return NdArray::from_raw_parts(
             Arc::new(buffer),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             result_dtype,
-            ArrayFlags {
-                c_contiguous: c,
-                f_contiguous: f,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         );
     }
 
@@ -1831,19 +1825,13 @@ fn reduce_axis(
             encode_element(v, result_dtype, &mut out_buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
         return NdArray::from_raw_parts(
             Arc::new(out_buffer),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             result_dtype,
-            ArrayFlags {
-                c_contiguous: c,
-                f_contiguous: f,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         );
     }
 
@@ -1855,19 +1843,13 @@ fn reduce_axis(
             encode_element(v, result_dtype, &mut out_buffer);
         }
         let strides = NdArray::c_strides(&out_shape, itemsize);
-        let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
         return NdArray::from_raw_parts(
             Arc::new(out_buffer),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             result_dtype,
-            ArrayFlags {
-                c_contiguous: c,
-                f_contiguous: f,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         );
     }
 
@@ -2032,20 +2014,14 @@ fn reduce_axis(
     }
 
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -2075,19 +2051,13 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
                 // Keep all dims as size 1
                 let out_shape: Vec<usize> = a.shape().iter().map(|_| 1).collect();
                 let strides = NdArray::c_strides(&out_shape, itemsize);
-                let (c, f) = compute_contiguity(&out_shape, &strides, itemsize);
                 NdArray::from_raw_parts(
                     Arc::new(buffer),
-                    out_shape,
+                    out_shape.clone(),
                     strides,
                     0,
                     result_dtype,
-                    ArrayFlags {
-                        c_contiguous: c,
-                        f_contiguous: f,
-                        writeable: true,
-                        owns_data: true,
-                    },
+                    ArrayFlags::new_c_owned(&out_shape),
                 )
             } else {
                 // 0-d scalar

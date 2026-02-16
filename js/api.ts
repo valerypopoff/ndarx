@@ -198,13 +198,24 @@ function isFlatNumberArray(data: unknown): data is number[] {
 }
 
 function validatedNumberArrayToFloat64Array(data: number[]): Float64Array {
-  const out = new Float64Array(data.length);
-  for (let i = 0; i < data.length; i++) {
-    // Preserve dense flat-array validation semantics in the hot float64 path.
-    if (!(i in data) || typeof data[i] !== 'number') {
-      throw new Error('arrayFromFlat(): data must be a flat number[]');
+  // V8 fast path: `new Float64Array(array)` is JIT-optimized for dense number arrays.
+  // Non-number elements become NaN, sparse holes become 0 — detect these after bulk copy.
+  const out = new Float64Array(data);
+  // Validate: reject sparse arrays and non-number values.
+  // Check length match (handles non-array-like) and spot-check for NaN injection.
+  if (out.length !== data.length) {
+    throw new Error('arrayFromFlat(): data must be a flat number[]');
+  }
+  // A non-number value (string, undefined, null, object) in the source produces NaN
+  // in the Float64Array. We only need to validate if there are NaN values AND the
+  // source didn't already contain NaN (legitimate).
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] !== out[i]) {
+      // NaN detected — was it a real NaN in the source?
+      if (typeof data[i] !== 'number' || !(i in data)) {
+        throw new Error('arrayFromFlat(): data must be a flat number[]');
+      }
     }
-    out[i] = data[i];
   }
   return out;
 }

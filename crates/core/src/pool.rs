@@ -24,7 +24,7 @@ const SIZE_CLASSES: [usize; 9] = [
 const NUM_BUCKETS: usize = SIZE_CLASSES.len() + 1;
 
 /// Maximum number of buffers to keep per bucket.
-const MAX_PER_BUCKET: usize = 4;
+const MAX_PER_BUCKET: usize = 8;
 
 /// Minimum buffer size worth pooling (below this, allocation is cheap enough).
 const MIN_POOL_BYTES: usize = 256;
@@ -139,10 +139,12 @@ pub fn return_buffer(buf: Vec<u8>) {
     let returned_to_arena = ARENA_POOL_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
         if let Some(current) = stack.last_mut() {
-            let mut taken = maybe_buf.take().expect("buffer present");
-            taken.clear();
-            current.push(taken);
-            true
+            if let Some(mut taken) = maybe_buf.take() {
+                taken.clear();
+                current.push(taken);
+                return true;
+            }
+            false
         } else {
             false
         }
@@ -152,7 +154,7 @@ pub fn return_buffer(buf: Vec<u8>) {
         return;
     }
 
-    let mut buf = maybe_buf.expect("buffer present when not returned to arena");
+    let Some(mut buf) = maybe_buf else { return };
     buf.clear();
     let bucket_idx = bucket_index_for_size(cap);
 
@@ -163,6 +165,110 @@ pub fn return_buffer(buf: Vec<u8>) {
             bucket.push(buf);
         }
     });
+}
+
+/// Take a zeroed buffer of exactly `nbytes` length from the pool.
+/// If a pooled buffer is available, it is resized and zeroed; otherwise a fresh one is allocated.
+#[inline]
+pub fn take_zeroed_buffer(nbytes: usize) -> Vec<u8> {
+    let mut buf = take_buffer(nbytes);
+    buf.resize(nbytes, 0);
+    buf
+}
+
+/// Take a zeroed `Vec<f64>` of `count` elements.
+/// Reuses a pooled byte buffer when available, falling back to fresh allocation.
+#[inline]
+pub fn take_f64_buffer(count: usize) -> Vec<f64> {
+    let nbytes = count * std::mem::size_of::<f64>();
+    if nbytes < MIN_POOL_BYTES {
+        return vec![0.0f64; count];
+    }
+    let buf = take_buffer(nbytes);
+    let ptr = buf.as_ptr();
+    // Check alignment: f64 requires 8-byte alignment. If the buffer from the pool
+    // happens to be mis-aligned (shouldn't happen with standard allocators but be safe),
+    // fall back to a fresh typed allocation.
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+        drop(buf);
+        return vec![0.0f64; count];
+    }
+    let byte_cap = buf.capacity();
+    let f64_cap = byte_cap / std::mem::size_of::<f64>();
+    let ptr = buf.as_ptr() as *mut f64;
+    std::mem::forget(buf);
+    // SAFETY: ptr came from Vec<u8> with sufficient capacity and verified alignment.
+    // The allocation layout is compatible because global allocator aligns to >= 8 bytes
+    // for allocations >= 8 bytes on all supported platforms.
+    let mut v = unsafe { Vec::from_raw_parts(ptr, 0, f64_cap) };
+    v.resize(count, 0.0);
+    v
+}
+
+/// Take a zeroed `Vec<f32>` of `count` elements.
+#[inline]
+pub fn take_f32_buffer(count: usize) -> Vec<f32> {
+    let nbytes = count * std::mem::size_of::<f32>();
+    if nbytes < MIN_POOL_BYTES {
+        return vec![0.0f32; count];
+    }
+    let buf = take_buffer(nbytes);
+    let ptr = buf.as_ptr();
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<f32>()) {
+        drop(buf);
+        return vec![0.0f32; count];
+    }
+    let byte_cap = buf.capacity();
+    let f32_cap = byte_cap / std::mem::size_of::<f32>();
+    let ptr = buf.as_ptr() as *mut f32;
+    std::mem::forget(buf);
+    let mut v = unsafe { Vec::from_raw_parts(ptr, 0, f32_cap) };
+    v.resize(count, 0.0);
+    v
+}
+
+/// Take a zeroed `Vec<i32>` of `count` elements.
+#[inline]
+pub fn take_i32_buffer(count: usize) -> Vec<i32> {
+    let nbytes = count * std::mem::size_of::<i32>();
+    if nbytes < MIN_POOL_BYTES {
+        return vec![0i32; count];
+    }
+    let buf = take_buffer(nbytes);
+    let ptr = buf.as_ptr();
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<i32>()) {
+        drop(buf);
+        return vec![0i32; count];
+    }
+    let byte_cap = buf.capacity();
+    let i32_cap = byte_cap / std::mem::size_of::<i32>();
+    let ptr = buf.as_ptr() as *mut i32;
+    std::mem::forget(buf);
+    let mut v = unsafe { Vec::from_raw_parts(ptr, 0, i32_cap) };
+    v.resize(count, 0);
+    v
+}
+
+/// Take a zeroed `Vec<i64>` of `count` elements.
+#[inline]
+pub fn take_i64_buffer(count: usize) -> Vec<i64> {
+    let nbytes = count * std::mem::size_of::<i64>();
+    if nbytes < MIN_POOL_BYTES {
+        return vec![0i64; count];
+    }
+    let buf = take_buffer(nbytes);
+    let ptr = buf.as_ptr();
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<i64>()) {
+        drop(buf);
+        return vec![0i64; count];
+    }
+    let byte_cap = buf.capacity();
+    let i64_cap = byte_cap / std::mem::size_of::<i64>();
+    let ptr = buf.as_ptr() as *mut i64;
+    std::mem::forget(buf);
+    let mut v = unsafe { Vec::from_raw_parts(ptr, 0, i64_cap) };
+    v.resize(count, 0);
+    v
 }
 
 #[cfg(test)]

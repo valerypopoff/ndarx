@@ -5,6 +5,7 @@
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
+use crate::pool;
 #[cfg(feature = "faer-backend")]
 use faer::prelude::SpSolver;
 
@@ -583,7 +584,7 @@ fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
         let end = offset + size * std::mem::size_of::<f64>();
         if end <= a.buffer().len() {
             if let Ok(src_row_major) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
-                let mut data = vec![0.0f64; size];
+                let mut data = pool::take_f64_buffer(size);
                 #[cfg(feature = "parallel")]
                 {
                     if size >= PARALLEL_LINALG_CONVERT_MIN_ELEMS {
@@ -649,7 +650,7 @@ fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
 fn from_nalgebra_dmatrix(mat: &nalgebra::DMatrix<f64>) -> NdarxResult<NdArray> {
     let (m, n) = mat.shape();
     let size = m * n;
-    let mut data = vec![0.0f64; size];
+    let mut data = pool::take_f64_buffer(size);
     let src_col_major = mat.as_slice();
 
     #[cfg(feature = "parallel")]

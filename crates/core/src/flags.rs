@@ -48,6 +48,23 @@ impl ArrayFlags {
         }
     }
 
+    /// Flags for a freshly-allocated C-order array, computed from shape
+    /// without iterating strides. 0-d and 1-d shapes are both C and F contiguous.
+    /// Multi-dimensional shapes are only C-contiguous (unless all-1 or zero-size).
+    pub fn new_c_owned(shape: &[usize]) -> Self {
+        let ndim = shape.len();
+        // 0-d, 1-d, zero-size, or all-size-1 → both C and F contiguous
+        let both = ndim <= 1
+            || shape.contains(&0)
+            || shape.iter().filter(|&&d| d != 1).count() <= 1;
+        Self {
+            c_contiguous: true,
+            f_contiguous: both,
+            writeable: true,
+            owns_data: true,
+        }
+    }
+
     /// Flags for a view (does not own data).
     pub fn new_view(c_contiguous: bool, f_contiguous: bool) -> Self {
         Self {

@@ -18,8 +18,9 @@
 
 use crate::dtype::{promote, DType};
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::{compute_contiguity, ArrayFlags};
+use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
+use crate::pool;
 #[cfg(feature = "openblas")]
 use cblas_sys::{
     cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans,
@@ -408,19 +409,13 @@ fn dot_with_scalar_operand(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&out_shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -505,19 +500,13 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let mut out_buffer = Vec::with_capacity(out_size * result_dtype.itemsize());
     if out_size == 0 {
         let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        let (c, f) = compute_contiguity(&out_shape, &strides, result_dtype.itemsize());
         return NdArray::from_raw_parts(
             Arc::new(out_buffer),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             result_dtype,
-            ArrayFlags {
-                c_contiguous: c,
-                f_contiguous: f,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         );
     }
 
@@ -561,19 +550,13 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&out_shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -642,19 +625,13 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![m];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(result),
-        shape,
+        shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&shape),
     )
 }
 
@@ -688,19 +665,13 @@ fn dot_1d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(result),
-        shape,
+        shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&shape),
     )
 }
 
@@ -747,7 +718,7 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let b_vals = to_f64_flat(b);
 
     let out_size = m * n;
-    let mut c_vals = vec![0.0f64; out_size];
+    let mut c_vals = pool::take_f64_buffer(out_size);
 
     // Use dgemm_auto (parallelized for large matrices)
     dgemm_auto(&a_vals, &b_vals, &mut c_vals, m, k, n);
@@ -759,19 +730,13 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let shape = vec![m, n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(buf),
-        shape,
+        shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&shape),
     )
 }
 
@@ -785,7 +750,7 @@ fn matmul_2d_2d_dgemm(
     result_dtype: DType,
 ) -> NdarxResult<NdArray> {
     let out_size = m * n;
-    let mut c_vals = vec![0.0f64; out_size];
+    let mut c_vals = pool::take_f64_buffer(out_size);
 
     // Use dgemm_auto (parallelized for large matrices)
     dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
@@ -803,19 +768,13 @@ fn matmul_2d_2d_dgemm(
 
     let shape = vec![m, n];
     let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(buf),
-        shape,
+        shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&shape),
     )
 }
 
@@ -918,19 +877,13 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     };
     if actual_size == 0 {
         let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        let (c, f) = compute_contiguity(&out_shape, &strides, result_dtype.itemsize());
         return NdArray::from_raw_parts(
             Arc::new(Vec::new()),
-            out_shape,
+            out_shape.clone(),
             strides,
             0,
             result_dtype,
-            ArrayFlags {
-                c_contiguous: c,
-                f_contiguous: f,
-                writeable: true,
-                owns_data: true,
-            },
+            ArrayFlags::new_c_owned(&out_shape),
         );
     }
     if a_k == 0 {
@@ -954,7 +907,7 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     let total_out = batch_size * mat_c_size;
     debug_assert_eq!(total_out, actual_size);
-    let mut out_flat = vec![0.0f64; total_out];
+    let mut out_flat = pool::take_f64_buffer(total_out);
 
     // Pre-compute batch offsets for both a and b (handles broadcasting)
     let batch_ndim = batch_shape.len();
@@ -1057,19 +1010,13 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    let (c, f) = compute_contiguity(&out_shape, &strides, result_dtype.itemsize());
     NdArray::from_raw_parts(
         Arc::new(buf),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c,
-            f_contiguous: f,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 

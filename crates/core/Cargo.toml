@@ -19,6 +19,7 @@ realfft = "3"
 ndarray-linalg = { version = "0.16", optional = true }
 faer = { version = "0.19", optional = true }
 cblas-sys = { version = "0.1", optional = true }
+wide = "0.7"
 
 [features]
 default = ["parallel"]

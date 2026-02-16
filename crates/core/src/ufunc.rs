@@ -16,16 +16,10 @@ use crate::dtype::{promote, DType};
 use crate::error::{format_shape, NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
+use crate::pool;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-/// For outputs we construct with `c_strides`, c_contiguous is always true.
-/// f_contiguous is true iff at most one dimension has size > 1.
-#[inline]
-fn known_c_contiguous_flags(shape: &[usize]) -> (bool, bool) {
-    let f_contig = shape.len() <= 1 || shape.iter().filter(|&&d| d > 1).count() <= 1;
-    (true, f_contig)
-}
 
 #[cfg(feature = "parallel")]
 const PARALLEL_UFUNC_MIN_ELEMS: usize = 4_000_000;
@@ -218,7 +212,31 @@ fn can_collapse_operand_dim(outer_stride: isize, inner_stride: isize, inner_exte
     }
 }
 
+/// Apply a `wide::f64x4` transcendental function across a contiguous slice,
+/// processing 4 elements at a time with scalar cleanup for the tail.
 #[inline]
+fn simd_unary_f64x4(src: &[f64], dst: &mut [f64], simd_fn: fn(wide::f64x4) -> wide::f64x4, scalar_fn: fn(f64) -> f64) {
+    let n = src.len();
+    let chunks = n / 4;
+    let remainder = n % 4;
+
+    for i in 0..chunks {
+        let base = i * 4;
+        let v = wide::f64x4::new([src[base], src[base + 1], src[base + 2], src[base + 3]]);
+        let r = simd_fn(v);
+        let arr = r.to_array();
+        dst[base] = arr[0];
+        dst[base + 1] = arr[1];
+        dst[base + 2] = arr[2];
+        dst[base + 3] = arr[3];
+    }
+
+    let tail_base = chunks * 4;
+    for i in 0..remainder {
+        dst[tail_base + i] = scalar_fn(src[tail_base + i]);
+    }
+}
+
 fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
     match op {
         UnaryOp::Negative => {
@@ -237,29 +255,25 @@ fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
             }
         }
         UnaryOp::Exp => {
-            for i in 0..dst.len() {
-                dst[i] = src[i].exp();
-            }
+            simd_unary_f64x4(src, dst, wide::f64x4::exp, f64::exp);
         }
         UnaryOp::Log => {
-            for i in 0..dst.len() {
-                dst[i] = src[i].ln();
-            }
+            simd_unary_f64x4(src, dst, wide::f64x4::ln, f64::ln);
         }
         UnaryOp::Sin => {
-            for i in 0..dst.len() {
-                dst[i] = src[i].sin();
-            }
+            simd_unary_f64x4(src, dst, wide::f64x4::sin, f64::sin);
         }
         UnaryOp::Cos => {
-            for i in 0..dst.len() {
-                dst[i] = src[i].cos();
-            }
+            simd_unary_f64x4(src, dst, wide::f64x4::cos, f64::cos);
         }
         UnaryOp::Tan => {
-            for i in 0..dst.len() {
-                dst[i] = src[i].tan();
-            }
+            simd_unary_f64x4(src, dst, wide::f64x4::tan, f64::tan);
+        }
+        UnaryOp::Log2 => {
+            simd_unary_f64x4(src, dst, wide::f64x4::log2, f64::log2);
+        }
+        UnaryOp::Log10 => {
+            simd_unary_f64x4(src, dst, wide::f64x4::log10, f64::log10);
         }
         _ => {
             for i in 0..dst.len() {
@@ -442,7 +456,7 @@ fn apply_binary_op_i32_fast(op: BinaryOp, a: i32, b: i32) -> i32 {
 /// Apply a binary op to two contiguous f64 slices, producing an f64 result buffer.
 fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
     let len = a.len();
-    let mut result = vec![0.0f64; len];
+    let mut result = pool::take_f64_buffer(len);
 
     #[cfg(feature = "parallel")]
     if len >= PARALLEL_UFUNC_MIN_ELEMS {
@@ -488,7 +502,7 @@ fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
 /// Apply a binary op to two contiguous f32 slices, producing an f32 result buffer.
 fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
     let len = a.len();
-    let mut result = vec![0.0f32; len];
+    let mut result = pool::take_f32_buffer(len);
     match op {
         BinaryOp::Add => {
             for i in 0..len {
@@ -524,7 +538,7 @@ fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
 /// Division produces f64 (handled separately by the caller for int÷int).
 fn binary_i32_contiguous(op: BinaryOp, a: &[i32], b: &[i32]) -> Vec<u8> {
     let len = a.len();
-    let mut result = vec![0i32; len];
+    let mut result = pool::take_i32_buffer(len);
     match op {
         BinaryOp::Add => {
             for i in 0..len {
@@ -646,20 +660,13 @@ fn try_binary_contiguous(
     let out_shape = a.shape().to_vec();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -668,6 +675,7 @@ fn try_binary_contiguous(
 /// Supports both operand orders while preserving operation order:
 /// - matrix op column
 /// - column op matrix
+#[allow(clippy::needless_range_loop)]
 fn try_binary_broadcast_column(
     op: BinaryOp,
     a: &NdArray,
@@ -708,7 +716,7 @@ fn try_binary_broadcast_column(
         DType::Float64 => {
             let matrix_slice = try_as_f64(matrix_buf, matrix_off, size)?;
             let column_slice = try_as_f64(column_buf, column_off, rows)?;
-            let mut result = vec![0.0f64; size];
+            let mut result = pool::take_f64_buffer(size);
             for r in 0..rows {
                 let col_val = column_slice[r];
                 let row_start = r * cols;
@@ -729,7 +737,7 @@ fn try_binary_broadcast_column(
         DType::Float32 => {
             let matrix_slice = try_as_f32(matrix_buf, matrix_off, size)?;
             let column_slice = try_as_f32(column_buf, column_off, rows)?;
-            let mut result = vec![0.0f32; size];
+            let mut result = pool::take_f32_buffer(size);
             for r in 0..rows {
                 let col_val = column_slice[r];
                 let row_start = r * cols;
@@ -750,7 +758,7 @@ fn try_binary_broadcast_column(
         DType::Int32 => {
             let matrix_slice = try_as_i32(matrix_buf, matrix_off, size)?;
             let column_slice = try_as_i32(column_buf, column_off, rows)?;
-            let mut result = vec![0i32; size];
+            let mut result = pool::take_i32_buffer(size);
             for r in 0..rows {
                 let col_val = column_slice[r];
                 let row_start = r * cols;
@@ -795,20 +803,13 @@ fn try_binary_broadcast_column(
     let out_shape = br.shape.clone();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -856,7 +857,7 @@ fn try_binary_strided_2d(
         DType::Float64 => {
             let a_slice = try_full_as_f64(a.buffer())?;
             let b_slice = try_full_as_f64(b.buffer())?;
-            let mut out = vec![0.0f64; size];
+            let mut out = pool::take_f64_buffer(size);
             for r0 in (0..rows).step_by(STRIDED_TILE) {
                 let r_end = (r0 + STRIDED_TILE).min(rows);
                 for c0 in (0..cols).step_by(STRIDED_TILE) {
@@ -880,7 +881,7 @@ fn try_binary_strided_2d(
         DType::Float32 => {
             let a_slice = try_full_as_f32(a.buffer())?;
             let b_slice = try_full_as_f32(b.buffer())?;
-            let mut out = vec![0.0f32; size];
+            let mut out = pool::take_f32_buffer(size);
             for r0 in (0..rows).step_by(STRIDED_TILE) {
                 let r_end = (r0 + STRIDED_TILE).min(rows);
                 for c0 in (0..cols).step_by(STRIDED_TILE) {
@@ -904,7 +905,7 @@ fn try_binary_strided_2d(
         DType::Int32 => {
             let a_slice = try_full_as_i32(a.buffer())?;
             let b_slice = try_full_as_i32(b.buffer())?;
-            let mut out = vec![0i32; size];
+            let mut out = pool::take_i32_buffer(size);
             for r0 in (0..rows).step_by(STRIDED_TILE) {
                 let r_end = (r0 + STRIDED_TILE).min(rows);
                 for c0 in (0..cols).step_by(STRIDED_TILE) {
@@ -954,20 +955,13 @@ fn try_binary_strided_2d(
 
     let out_shape = shape.to_vec();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -993,7 +987,7 @@ fn try_binary_scalar_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let a_slice = try_as_f64(a_buf, a_off, size)?;
-            let mut result = vec![0.0f64; size];
+            let mut result = pool::take_f64_buffer(size);
             match op {
                 BinaryOp::Add => {
                     for i in 0..size {
@@ -1026,7 +1020,7 @@ fn try_binary_scalar_contiguous(
         DType::Int32 => {
             let a_slice = try_as_i32(a_buf, a_off, size)?;
             let s_i32 = scalar as i32;
-            let mut result = vec![0i32; size];
+            let mut result = pool::take_i32_buffer(size);
             match op {
                 BinaryOp::Add => {
                     for i in 0..size {
@@ -1095,20 +1089,13 @@ fn try_binary_scalar_contiguous(
     let out_shape = a.shape().to_vec();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -1134,7 +1121,7 @@ fn try_binary_scalar_left_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let b_slice = try_as_f64(b_buf, b_off, size)?;
-            let mut result = vec![0.0f64; size];
+            let mut result = pool::take_f64_buffer(size);
             match op {
                 BinaryOp::Add      => for i in 0..size { result[i] = scalar + b_slice[i]; },
                 BinaryOp::Subtract => for i in 0..size { result[i] = scalar - b_slice[i]; },
@@ -1150,20 +1137,13 @@ fn try_binary_scalar_left_contiguous(
     let out_shape = b.shape().to_vec();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -1192,7 +1172,7 @@ fn try_binary_broadcast_row(
         return None;
     }
     // B must be C-contiguous 1-D with shape [cols]
-    if !b.is_c_contiguous() || b.dtype() != result_dtype || b.shape() != &[cols] {
+    if !b.is_c_contiguous() || b.dtype() != result_dtype || b.shape() != [cols] {
         return None;
     }
 
@@ -1206,7 +1186,7 @@ fn try_binary_broadcast_row(
         DType::Float64 => {
             let a_slice = try_as_f64(a_buf, a_off, size)?;
             let b_slice = try_as_f64(b_buf, b_off, cols)?;
-            let mut result = vec![0.0f64; size];
+            let mut result = pool::take_f64_buffer(size);
             for r in 0..rows {
                 let row_start = r * cols;
                 let a_row = &a_slice[row_start..row_start + cols];
@@ -1224,7 +1204,7 @@ fn try_binary_broadcast_row(
         DType::Float32 => {
             let a_slice = try_as_f32(a_buf, a_off, size)?;
             let b_slice = try_as_f32(b_buf, b_off, cols)?;
-            let mut result = vec![0.0f32; size];
+            let mut result = pool::take_f32_buffer(size);
             for r in 0..rows {
                 let row_start = r * cols;
                 let a_row = &a_slice[row_start..row_start + cols];
@@ -1245,20 +1225,13 @@ fn try_binary_broadcast_row(
     let out_shape = br.shape.clone();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -1606,7 +1579,6 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
     }
 
     let strides = NdArray::c_strides(out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
@@ -1614,12 +1586,7 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(out_shape),
     )
 }
 
@@ -1680,20 +1647,14 @@ pub fn binary_ufunc_scalar(
 
     let out_shape = shape.to_vec();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -1722,7 +1683,7 @@ pub fn binary_ufunc_scalar_left(
         let b_off = b.offset();
         let fast_result: Option<Vec<u8>> = match result_dtype {
             DType::Float64 => try_as_f64(b_buf, b_off, size).map(|b_slice| {
-                let mut result = vec![0.0f64; size];
+                let mut result = pool::take_f64_buffer(size);
                 match op {
                     BinaryOp::Add => {
                         for i in 0..size {
@@ -1755,7 +1716,7 @@ pub fn binary_ufunc_scalar_left(
             DType::Float32 => {
                 let s = scalar as f32;
                 try_as_f32(b_buf, b_off, size).map(|b_slice| {
-                    let mut result = vec![0.0f32; size];
+                    let mut result = pool::take_f32_buffer(size);
                     match op {
                         BinaryOp::Add => {
                             for i in 0..size {
@@ -1789,7 +1750,7 @@ pub fn binary_ufunc_scalar_left(
             DType::Int32 => {
                 let s = scalar as i32;
                 try_as_i32(b_buf, b_off, size).map(|b_slice| {
-                    let mut result = vec![0i32; size];
+                    let mut result = pool::take_i32_buffer(size);
                     match op {
                         BinaryOp::Add => {
                             for i in 0..size {
@@ -1826,19 +1787,13 @@ pub fn binary_ufunc_scalar_left(
             let out_shape = shape.to_vec();
             let itemsize = result_dtype.itemsize();
             let strides = NdArray::c_strides(&out_shape, itemsize);
-            let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
             return NdArray::from_raw_parts(
                 Arc::new(out_buffer),
-                out_shape,
+                out_shape.clone(),
                 strides,
                 0,
                 result_dtype,
-                ArrayFlags {
-                    c_contiguous: c_contig,
-                    f_contiguous: f_contig,
-                    writeable: true,
-                    owns_data: true,
-                },
+                ArrayFlags::new_c_owned(&out_shape),
             );
         }
     }
@@ -1875,20 +1830,14 @@ pub fn binary_ufunc_scalar_left(
 
     let out_shape = shape.to_vec();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -1971,7 +1920,7 @@ fn try_unary_strided_2d(
     let (row_stride, col_stride) = (strides[0], strides[1]);
 
     let src = try_full_as_f64(a.buffer())?;
-    let mut out = vec![0.0f64; size];
+    let mut out = pool::take_f64_buffer(size);
     let mut out_idx = 0usize;
     for r in 0..rows {
         let row_base = checked_stride_offset(base, r, row_stride)?;
@@ -1985,21 +1934,15 @@ fn try_unary_strided_2d(
 
     let out_shape = shape.to_vec();
     let out_strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
     let out_buffer = vec_f64_into_bytes(out);
 
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         out_strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -2024,7 +1967,7 @@ fn try_unary_contiguous(
     let out_buffer = match result_dtype {
         DType::Float64 => {
             let src = try_as_f64(a_buf, a_off, size)?;
-            let mut result = vec![0.0f64; size];
+            let mut result = pool::take_f64_buffer(size);
             #[cfg(feature = "parallel")]
             if size >= PARALLEL_UFUNC_MIN_ELEMS {
                 use rayon::prelude::*;
@@ -2051,7 +1994,7 @@ fn try_unary_contiguous(
         DType::Int32 => {
             // Only negative, abs, and square make sense for int32 (others promote to float)
             let src = try_as_i32(a_buf, a_off, size)?;
-            let mut result = vec![0i32; size];
+            let mut result = pool::take_i32_buffer(size);
             match op {
                 UnaryOp::Negative => for i in 0..size { result[i] = src[i].wrapping_neg(); },
                 UnaryOp::Abs      => for i in 0..size { result[i] = src[i].wrapping_abs(); },
@@ -2066,20 +2009,13 @@ fn try_unary_contiguous(
     let out_shape = a.shape().to_vec();
     let itemsize = result_dtype.itemsize();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
-
     Some(NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -2124,20 +2060,14 @@ pub fn unary_ufunc(op: UnaryOp, a: &NdArray) -> NdarxResult<NdArray> {
 
     let out_shape = shape.to_vec();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -2395,7 +2325,6 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
 
     let result_dtype = DType::Bool;
     let strides = NdArray::c_strides(out_shape, 1);
-    let (c_contig, f_contig) = known_c_contiguous_flags(out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
@@ -2403,12 +2332,7 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(out_shape),
     )
 }
 
@@ -2498,20 +2422,14 @@ pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResu
     }
 
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -2578,20 +2496,14 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
 
     let out_shape = shape.to_vec();
     let strides = NdArray::c_strides(&out_shape, itemsize);
-    let (c_contig, f_contig) = known_c_contiguous_flags(&out_shape);
 
     NdArray::from_raw_parts(
         Arc::new(out_buffer),
-        out_shape,
+        out_shape.clone(),
         strides,
         0,
         result_dtype,
-        ArrayFlags {
-            c_contiguous: c_contig,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
+        ArrayFlags::new_c_owned(&out_shape),
     )
 }
 
@@ -3053,7 +2965,7 @@ pub fn binary_ufunc_into(
 /// FMA on contiguous f64 slices with parallel dispatch for large arrays.
 pub fn fma_f64_contiguous(a: &[f64], b: &[f64], c: &[f64]) -> Vec<f64> {
     let len = a.len();
-    let mut out = vec![0.0f64; len];
+    let mut out = pool::take_f64_buffer(len);
 
     #[cfg(feature = "parallel")]
     if len >= PARALLEL_UFUNC_MIN_ELEMS {

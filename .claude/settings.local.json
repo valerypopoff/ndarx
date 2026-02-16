@@ -14,7 +14,10 @@
       "Read(//d/**)",
       "Bash(cargo clippy:*)",
       "WebFetch(domain:www.npmjs.com)",
-      "Bash(npm run build:rs:*)"
+      "Bash(npm run build:rs:*)",
+      "WebFetch(domain:shnatsel.medium.com)",
+      "WebFetch(domain:crates.io)",
+      "WebFetch(domain:docs.rs)"
     ]
   }
 }
