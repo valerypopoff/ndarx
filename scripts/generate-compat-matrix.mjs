@@ -1013,6 +1013,11 @@ function runNdarxParityBenchmarks() {
           k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
           m1: benchOpsPerSecSized(1_000_000, () => add(add1mA, add1mB), 30),
         },
+        multiplyAlloc: {
+          k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
+          k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
+          m1: benchOpsPerSecSized(1_000_000, () => multiply(add1mA, add1mB), 30),
+        },
         addPrealloc: {
           k1: benchOpsPerSec(() => { addInto(add1kA, add1kB, addOut1k); return addOut1k; }, 1200),
           k100: benchOpsPerSec(() => { addInto(add100kA, add100kB, addOut100k); return addOut100k; }, 120),
@@ -2252,7 +2257,7 @@ function buildDynamicParityRows(parity) {
     },
     ufuncExpanded: {
       multiply: {
-        ndarx: ['**ndarx**', ndarxValue(['ufuncExpanded', 'multiply', 'k1']), ndarxValue(['ufuncExpanded', 'multiply', 'k100']), ndarxValue(['ufuncExpanded', 'multiply', 'm1'])],
+        ndarx: ['**ndarx**', ndarxValue(['ufunc', 'multiplyAlloc', 'k1']), ndarxValue(['ufunc', 'multiplyAlloc', 'k100']), ndarxValue(['ufunc', 'multiplyAlloc', 'm1'])],
         tfjs: ['TensorFlow.js', tfjsValue(['ufunc', 'multiplyAlloc', 'k1']), tfjsValue(['ufunc', 'multiplyAlloc', 'k100']), tfjsValue(['ufunc', 'multiplyAlloc', 'm1'])],
         mathjs: ['mathjs', mathjsValue(['ufuncExpanded', 'multiply', 'k1']), mathjsValue(['ufuncExpanded', 'multiply', 'k100']), mathjsValue(['ufuncExpanded', 'multiply', 'm1'])],
         numpy: ['NumPy', numpyValue(['ufuncExpanded', 'multiply', 'k1']), numpyValue(['ufuncExpanded', 'multiply', 'k100']), numpyValue(['ufuncExpanded', 'multiply', 'm1'])],
@@ -2667,7 +2672,7 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.fft.numpyFft,
           DYNAMIC_PARITY_ROWS.fft.numpyRfft,
         ],
-        notes: 'ndarx FFT is a pure-Rust Cooley-Tukey implementation. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.',
+        notes: 'ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.',
       },
     ],
   },

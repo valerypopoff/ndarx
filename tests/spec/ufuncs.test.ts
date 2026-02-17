@@ -18,13 +18,18 @@ import {
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   NdArray,
 } from '../../index.js';
+import { Arena } from '../../js/index.js';
 import {
   add as addWithOpts,
+  multiply as multiplyWithOpts,
   negative as negativeWithOpts,
   sqrt as sqrtWithOpts,
 } from '../../js/ufunc.js';
 
 const addWithOptsAny = addWithOpts as any;
+const multiplyWithOptsAny = multiplyWithOpts as any;
+const negativeWithOptsAny = negativeWithOpts as any;
+const sqrtWithOptsAny = sqrtWithOpts as any;
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
@@ -115,6 +120,19 @@ describe('Binary ufuncs', () => {
       expect(c3).not.toBe(c4);
       expect(items(c4)).toEqual([6, 8, 10, 12]);
     });
+
+    it('should track pooled output inside an active arena', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([4, 5, 6], [3]);
+      const arena = new Arena();
+
+      arena.run(() => {
+        const before = arena.size;
+        const out = addWithOptsAny(a, b, { pooled: true });
+        expect(items(out)).toEqual([5, 7, 9]);
+        expect(arena.size).toBeGreaterThan(before);
+      });
+    });
   });
 
   describe('addScalar', () => {
@@ -166,6 +184,15 @@ describe('Binary ufuncs', () => {
       const a = array([1, 2, 3], [3]);
       const c = multiplyScalar(a, 3);
       expect(items(c)).toEqual([3, 6, 9]);
+    });
+
+    it('should reuse pooled output buffer when requested', () => {
+      const a = array([2, 3, 4], [3]);
+      const b = array([5, 6, 7], [3]);
+      const c1 = multiplyWithOptsAny(a, b, { pooled: true });
+      const c2 = multiplyWithOptsAny(a, b, { pooled: true });
+      expect(c1.bufferPtr()).toBe(c2.bufferPtr());
+      expect(items(c2)).toEqual([10, 18, 28]);
     });
   });
 
@@ -269,6 +296,14 @@ describe('Unary ufuncs', () => {
       expect(items(out)).toEqual([-1, 2, -3]);
       expect(out.dtype).toBe('int32');
     });
+
+    it('supports pooled output reuse', () => {
+      const a = array([1, -2, 3], [3]);
+      const c1 = negativeWithOptsAny(a, { pooled: true });
+      const c2 = negativeWithOptsAny(a, { pooled: true });
+      expect(c1.bufferPtr()).toBe(c2.bufferPtr());
+      expect(items(c2)).toEqual([-1, 2, -3]);
+    });
   });
 
   describe('abs', () => {
@@ -299,6 +334,14 @@ describe('Unary ufuncs', () => {
       expect(c).toBe(out);
       expect(items(out)).toEqual([1, 2, 3, 4]);
       expect(out.dtype).toBe('float64');
+    });
+
+    it('supports pooled output reuse', () => {
+      const a = array([1, 4, 9], [3]);
+      const c1 = sqrtWithOptsAny(a, { pooled: true });
+      const c2 = sqrtWithOptsAny(a, { pooled: true });
+      expect(c1.bufferPtr()).toBe(c2.bufferPtr());
+      expect(items(c2)).toEqual([1, 2, 3]);
     });
   });
 

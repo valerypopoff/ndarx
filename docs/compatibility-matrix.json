@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-16T22:00:14.318Z",
+  "generated": "2026-02-16T23:53:27.310Z",
   "totalTracked": 467,
   "implemented": 453,
   "partial": 0,
   "unsupported": 14,
   "unsupportedOnly": 0,
   "intentionallyOmitted": 14,
-  "totalTests": 1551,
+  "totalTests": 1555,
   "benchmarkEnv": "win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of 5 samples per metric.",
   "benchmarks": {
     "Creation": {
@@ -24,24 +24,24 @@
           "rows": [
             [
               "**ndarx**",
-              "157,189",
-              "164,670",
-              "125,429",
-              "71,417"
+              "128,271",
+              "141,018",
+              "111,055",
+              "67,045"
             ],
             [
               "TensorFlow.js",
-              "185,781",
-              "44,123",
-              "52,615",
+              "202,489",
+              "49,769",
+              "50,337",
               "N/A (no direct array-from-JS-data API)"
             ],
             [
               "mathjs",
-              "204,394",
-              "22,714",
+              "318,656",
+              "23,638",
               "N/A (no direct linspace API in mathjs core)",
-              "60,570"
+              "65,047"
             ],
             [
               "ndarray + ndarray-ops",
@@ -52,17 +52,17 @@
             ],
             [
               "numjs",
-              "83,653",
-              "52,186",
+              "116,505",
+              "69,202",
               "N/A (no direct linspace API in numjs 0.16.1)",
-              "284,022"
+              "400,549"
             ],
             [
               "NumPy",
-              "1,539,128",
-              "791,912",
-              "125,427",
-              "25,529"
+              "1,288,907",
+              "921,841",
+              "128,091",
+              "25,320"
             ]
           ],
           "notes": "Cross-library rows are generated at matrix build time from local benchmark runs. TensorFlow.js uses CPU backend."
@@ -86,12 +86,12 @@
           "rows": [
             [
               "**ndarx**",
-              "691,279",
-              "569,860",
-              "703,929",
-              "161,243",
-              "19,583",
-              "17,735"
+              "571,726",
+              "499,581",
+              "580,022",
+              "135,364",
+              "17,087",
+              "16,755"
             ],
             [
               "ndarray + ndarray-ops",
@@ -104,21 +104,21 @@
             ],
             [
               "numjs",
-              "335,606",
-              "281,493",
-              "311,477",
-              "117,504",
-              "5,303",
+              "327,246",
+              "265,343",
+              "203,804",
+              "129,671",
+              "5,157",
               "N/A (no direct astype API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "6,368,716",
-              "3,612,200",
-              "3,955,222",
-              "1,786,379",
-              "149,434",
-              "152,301"
+              "6,178,814",
+              "3,983,595",
+              "5,154,617",
+              "1,752,115",
+              "147,703",
+              "151,526"
             ]
           ],
           "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons."
@@ -142,12 +142,12 @@
           "rows": [
             [
               "**ndarx**",
-              "477,678",
-              "442,241",
-              "606,679",
-              "97,169",
-              "3,590",
-              "5,781"
+              "416,203",
+              "398,594",
+              "559,670",
+              "90,173",
+              "2,697",
+              "4,842"
             ],
             [
               "ndarray + ndarray-ops",
@@ -160,21 +160,21 @@
             ],
             [
               "numjs",
-              "290,707",
-              "292,718",
-              "344,551",
+              "298,146",
+              "217,132",
+              "297,079",
               "N/A (no direct boolean-mask indexing API in numjs 0.16.1)",
               "N/A (no direct take API in numjs 0.16.1)",
               "N/A (no paired fancy indexing API in numjs 0.16.1)"
             ],
             [
               "NumPy",
-              "4,796,853",
-              "3,266,244",
-              "4,903,203",
-              "224,424",
-              "188,639",
-              "171,349"
+              "5,068,281",
+              "3,082,344",
+              "5,618,099",
+              "244,568",
+              "215,287",
+              "181,747"
             ]
           ],
           "notes": "Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons."
@@ -195,57 +195,57 @@
           "rows": [
             [
               "**ndarx** (alloc output)",
-              "130,142",
-              "2,555",
-              "451"
+              "56,380",
+              "1,858",
+              "280"
             ],
             [
               "**ndarx** `add(..., { out })` (prealloc)",
-              "948,490",
-              "24,630",
-              "769"
+              "797,144",
+              "22,450",
+              "655"
             ],
             [
               "TensorFlow.js",
-              "18,204",
-              "228",
+              "19,730",
+              "216",
               "21"
             ],
             [
               "mathjs (alloc output)",
-              "22,108",
-              "156",
-              "14"
+              "23,591",
+              "172",
+              "15"
             ],
             [
               "ndarray-ops (prealloc)",
-              "253,530",
-              "3,298",
-              "323"
+              "251,725",
+              "3,157",
+              "352"
             ],
             [
               "numjs (alloc output)",
-              "83,446",
-              "1,309",
-              "128"
+              "89,303",
+              "1,318",
+              "134"
             ],
             [
               "Float64Array loop (prealloc)",
-              "72,673",
-              "5,161",
-              "423"
+              "69,974",
+              "5,663",
+              "518"
             ],
             [
               "NumPy `np.add` (alloc)",
-              "931,929",
-              "24,206",
-              "321"
+              "1,084,730",
+              "24,194",
+              "330"
             ],
             [
               "NumPy `np.add` (prealloc out=)",
-              "1,003,818",
-              "24,741",
-              "740"
+              "1,219,085",
+              "23,479",
+              "692"
             ]
           ],
           "notes": "ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers."
@@ -261,27 +261,27 @@
           "rows": [
             [
               "**ndarx**",
-              "142,176",
-              "332",
-              "38"
+              "66,053",
+              "1,900",
+              "288"
             ],
             [
               "TensorFlow.js",
-              "17,225",
-              "194",
-              "18"
+              "14,866",
+              "176",
+              "16"
             ],
             [
               "mathjs",
-              "16,183",
-              "112",
-              "12"
+              "17,821",
+              "140",
+              "13"
             ],
             [
               "NumPy",
-              "904,166",
-              "22,531",
-              "290"
+              "1,114,653",
+              "23,776",
+              "337"
             ]
           ],
           "notes": "All libraries allocate output each call."
@@ -297,27 +297,27 @@
           "rows": [
             [
               "**ndarx**",
-              "61,032",
-              "1,050",
-              "278"
+              "28,676",
+              "351",
+              "66"
             ],
             [
               "TensorFlow.js",
-              "25,792",
-              "542",
-              "55"
+              "24,553",
+              "512",
+              "51"
             ],
             [
               "mathjs",
-              "41,378",
-              "495",
-              "50"
+              "36,596",
+              "503",
+              "55"
             ],
             [
               "NumPy",
-              "42,296",
-              "174",
-              "17"
+              "48,120",
+              "188",
+              "18"
             ]
           ],
           "notes": "Transcendental functions are compute-bound; allocation overhead is secondary."
@@ -333,27 +333,27 @@
           "rows": [
             [
               "**ndarx**",
-              "20,538",
-              "837",
-              "66"
+              "11,864",
+              "327",
+              "58"
             ],
             [
               "TensorFlow.js",
-              "18,417",
-              "191",
+              "17,108",
+              "181",
               "18"
             ],
             [
               "mathjs",
-              "29,962",
-              "228",
-              "23"
+              "31,407",
+              "247",
+              "25"
             ],
             [
               "NumPy",
-              "118,753",
-              "1,176",
-              "101"
+              "104,673",
+              "1,244",
+              "102"
             ]
           ],
           "notes": ""
@@ -369,21 +369,21 @@
           "rows": [
             [
               "**ndarx** `add(multiply(a,b),c)`",
-              "24,810",
-              "241",
-              "13"
+              "12,631",
+              "225",
+              "31"
             ],
             [
               "**ndarx** `fma(a,b,c)`",
-              "73,539",
-              "643",
-              "48"
+              "64,631",
+              "662",
+              "47"
             ],
             [
               "NumPy `a*b+c`",
-              "515,614",
-              "1,061",
-              "165"
+              "536,787",
+              "1,001",
+              "144"
             ]
           ],
           "notes": "Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`."
@@ -399,33 +399,33 @@
           "rows": [
             [
               "`add` (array + array)",
-              "156,475",
-              "2,615",
-              "89"
+              "67,798",
+              "1,598",
+              "65"
             ],
             [
               "`multiply` (array × array)",
-              "151,456",
-              "2,571",
-              "88"
+              "61,298",
+              "1,987",
+              "64"
             ],
             [
               "`sqrt`",
-              "135,323",
-              "2,373",
-              "91"
+              "84,152",
+              "1,919",
+              "71"
             ],
             [
               "`abs`",
-              "149,692",
-              "2,670",
-              "92"
+              "74,560",
+              "2,092",
+              "65"
             ],
             [
               "`power` (array ** scalar)",
-              "27,766",
-              "306",
-              "13"
+              "21,390",
+              "247",
+              "11"
             ]
           ],
           "notes": ""
@@ -441,22 +441,22 @@
             [
               "`add`",
               "(10K,) + (1,) scalar broadcast",
-              "20,047"
+              "14,595"
             ],
             [
               "`add`",
               "(100,100) + (100,) row broadcast",
-              "19,898"
+              "16,262"
             ],
             [
               "`add`",
               "(100,100) + (100,1) column broadcast",
-              "20,951"
+              "15,894"
             ],
             [
               "`multiply`",
               "(10,1,100) × (1,10,1) 3-D broadcast",
-              "4,690"
+              "4,168"
             ]
           ],
           "notes": ""
@@ -477,45 +477,45 @@
           "rows": [
             [
               "**ndarx** (parallel)",
-              "16,270",
-              "6,926",
-              "296"
+              "15,090",
+              "4,935",
+              "244"
             ],
             [
               "TensorFlow.js",
-              "6,617",
-              "688",
-              "68"
+              "5,853",
+              "437",
+              "47"
             ],
             [
               "mathjs",
-              "815",
-              "78",
+              "853",
+              "79",
               "6"
             ],
             [
               "ndarray-ops",
-              "8,836",
-              "849",
-              "82"
+              "9,789",
+              "944",
+              "93"
             ],
             [
               "numjs",
-              "8,782",
-              "819",
-              "86"
+              "9,456",
+              "874",
+              "87"
             ],
             [
               "Float64Array loop",
-              "6,818",
-              "643",
-              "67"
+              "7,132",
+              "700",
+              "69"
             ],
             [
               "NumPy `np.sum`",
-              "26,860",
-              "900",
-              "82"
+              "24,310",
+              "1,067",
+              "85"
             ]
           ],
           "notes": "ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries."
@@ -531,27 +531,27 @@
           "rows": [
             [
               "**ndarx**",
-              "19,261",
-              "4,135",
-              "245"
+              "16,241",
+              "2,861",
+              "225"
             ],
             [
               "TensorFlow.js",
-              "181",
-              "18",
-              "2"
+              "384",
+              "39",
+              "4"
             ],
             [
               "mathjs",
-              "648",
+              "651",
               "61",
               "5"
             ],
             [
               "NumPy",
-              "26,782",
-              "1,005",
-              "85"
+              "23,304",
+              "827",
+              "75"
             ]
           ],
           "notes": ""
@@ -567,27 +567,27 @@
           "rows": [
             [
               "**ndarx**",
-              "11,832",
-              "2,754",
-              "224"
+              "10,434",
+              "2,441",
+              "193"
             ],
             [
               "TensorFlow.js",
-              "4,977",
-              "511",
-              "52"
+              "5,681",
+              "561",
+              "56"
             ],
             [
               "mathjs",
-              "581",
+              "579",
               "58",
-              "5"
+              "6"
             ],
             [
               "NumPy",
-              "45,481",
-              "2,902",
-              "213"
+              "45,364",
+              "2,107",
+              "182"
             ]
           ],
           "notes": ""
@@ -603,27 +603,27 @@
           "rows": [
             [
               "**ndarx**",
-              "9,637",
-              "2,446",
-              "225"
+              "8,704",
+              "2,066",
+              "178"
             ],
             [
               "TensorFlow.js",
-              "5,127",
-              "495",
-              "51"
+              "5,691",
+              "539",
+              "54"
             ],
             [
               "mathjs",
-              "414",
-              "43",
+              "443",
+              "42",
               "4"
             ],
             [
               "NumPy",
-              "50,099",
-              "2,833",
-              "208"
+              "43,434",
+              "2,039",
+              "186"
             ]
           ],
           "notes": ""
@@ -639,27 +639,27 @@
           "rows": [
             [
               "**ndarx**",
-              "4,671",
-              "436",
-              "44"
+              "3,998",
+              "337",
+              "42"
             ],
             [
               "TensorFlow.js",
-              "71",
-              "7",
+              "76",
+              "8",
               "1"
             ],
             [
               "mathjs",
-              "128",
+              "136",
               "13",
               "1"
             ],
             [
               "NumPy",
-              "7,365",
-              "172",
-              "17"
+              "6,694",
+              "141",
+              "15"
             ]
           ],
           "notes": ""
@@ -675,14 +675,14 @@
           "rows": [
             [
               "**ndarx**",
-              "4,728",
-              "440",
-              "45"
+              "4,235",
+              "411",
+              "42"
             ],
             [
               "TensorFlow.js",
-              "69",
-              "6",
+              "66",
+              "7",
               "1"
             ],
             [
@@ -693,9 +693,9 @@
             ],
             [
               "NumPy",
-              "7,526",
-              "178",
-              "17"
+              "7,110",
+              "162",
+              "15"
             ]
           ],
           "notes": ""
@@ -711,39 +711,39 @@
           "rows": [
             [
               "`sumAll`",
-              "1,567,485",
-              "18,680",
-              "296"
+              "1,878,206",
+              "16,694",
+              "236"
             ],
             [
               "`meanAll`",
-              "1,978,935",
-              "17,419",
-              "290"
+              "1,624,896",
+              "14,954",
+              "246"
             ],
             [
               "`minAll`",
-              "1,012,006",
-              "12,633",
-              "250"
+              "945,513",
+              "10,189",
+              "180"
             ],
             [
               "`maxAll`",
-              "1,066,119",
-              "11,101",
-              "248"
+              "791,421",
+              "9,071",
+              "207"
             ],
             [
               "`argminAll`",
-              "1,056,671",
-              "14,815",
-              "287"
+              "1,122,394",
+              "12,775",
+              "260"
             ],
             [
               "`argmaxAll`",
-              "893,009",
-              "11,457",
-              "280"
+              "689,656",
+              "8,516",
+              "239"
             ]
           ],
           "notes": ""
@@ -759,9 +759,9 @@
           "rows": [
             [
               "**ndarx** `cumsum`",
-              "128,628",
-              "2,117",
-              "385"
+              "112,536",
+              "1,865",
+              "367"
             ],
             [
               "ndarray + ndarray-ops",
@@ -777,18 +777,18 @@
             ],
             [
               "Float64Array loop (prealloc)",
-              "78,248",
-              "4,239",
-              "418"
+              "76,839",
+              "4,381",
+              "410"
             ],
             [
               "NumPy `np.cumsum`",
-              "199,422",
-              "4,033",
-              "244"
+              "205,424",
+              "4,061",
+              "246"
             ]
           ],
-          "notes": "Cumsum is inherently sequential. At 1M: ndarx 385 ops/s (allocates output each call) vs Float64Array loop 418 ops/s (pre-allocated) vs NumPy 244 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call."
+          "notes": "Cumsum is inherently sequential. At 1M: ndarx 367 ops/s (allocates output each call) vs Float64Array loop 410 ops/s (pre-allocated) vs NumPy 246 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call."
         }
       ]
     },
@@ -806,9 +806,9 @@
           "rows": [
             [
               "**ndarx**",
-              "51,584",
-              "318",
-              "31"
+              "45,895",
+              "273",
+              "26"
             ],
             [
               "ndarray + ndarray-ops",
@@ -824,15 +824,15 @@
             ],
             [
               "Float64Array slice().sort()",
-              "16,175",
-              "94",
+              "15,596",
+              "92",
               "7"
             ],
             [
               "NumPy `np.sort`",
-              "141,954",
+              "139,913",
               "927",
-              "58"
+              "62"
             ]
           ],
           "notes": "All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort."
@@ -852,8 +852,8 @@
           "rows": [
             [
               "**ndarx** `concatenate`",
-              "80,636",
-              "2,456"
+              "71,320",
+              "1,990"
             ],
             [
               "ndarray + ndarray-ops",
@@ -862,18 +862,18 @@
             ],
             [
               "numjs",
-              "36,321",
-              "322"
+              "48,540",
+              "343"
             ],
             [
               "Float64Array manual (set+set)",
-              "262,921",
-              "2,584"
+              "274,593",
+              "2,318"
             ],
             [
               "NumPy `np.concatenate`",
-              "575,315",
-              "1,959"
+              "553,684",
+              "2,293"
             ]
           ],
           "notes": "Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible."
@@ -894,51 +894,51 @@
           "rows": [
             [
               "**ndarx** (alloc output)",
-              "11,544",
-              "1,359",
-              "215"
+              "6,761",
+              "1,015",
+              "177"
             ],
             [
               "TensorFlow.js",
-              "1,226",
+              "1,259",
               "23",
               "3"
             ],
             [
               "ml-matrix",
-              "2,578",
-              "50",
-              "6"
+              "2,737",
+              "53",
+              "7"
             ],
             [
               "mathjs",
-              "334",
+              "357",
               "11",
               "N/A (mathjs benchmark did not produce a value)"
             ],
             [
               "ndarray-gemm (prealloc)",
-              "1,794",
+              "1,619",
               "28",
               "3"
             ],
             [
               "numjs (alloc output)",
-              "2,011",
-              "31",
+              "1,979",
+              "32",
               "4"
             ],
             [
               "Float64Array triple loop (prealloc)",
-              "1,883",
-              "31",
-              "3"
+              "1,857",
+              "29",
+              "4"
             ],
             [
               "NumPy `np.matmul`",
-              "62,639",
-              "2,326",
-              "313"
+              "62,378",
+              "2,596",
+              "469"
             ]
           ],
           "notes": "ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output."
@@ -953,78 +953,78 @@
           "rows": [
             [
               "**ndarx** `linalg.svd`",
-              "3,114",
-              "317"
+              "2,941",
+              "272"
             ],
             [
               "ml-matrix `SVD`",
-              "219",
-              "30"
+              "228",
+              "31"
             ],
             [
               "NumPy `np.linalg.svd`",
-              "746",
-              "95"
+              "742",
+              "101"
             ],
             [
               "**ndarx** `linalg.inv`",
-              "8,403",
-              "1,459"
+              "7,595",
+              "1,493"
             ],
             [
               "ml-matrix `inverse`",
-              "1,049",
-              "164"
+              "1,078",
+              "172"
             ],
             [
               "mathjs `inv`",
-              "65",
+              "74",
               "10"
             ],
             [
               "NumPy `np.linalg.inv`",
-              "12,645",
-              "44"
+              "13,433",
+              "344"
             ],
             [
               "**ndarx** `linalg.solve`",
-              "37,984",
-              "6,586"
+              "39,196",
+              "6,739"
             ],
             [
               "ml-matrix `solve`",
-              "3,023",
-              "558"
+              "3,120",
+              "606"
             ],
             [
               "mathjs `lusolve`",
-              "300",
-              "51"
+              "297",
+              "56"
             ],
             [
               "NumPy `np.linalg.solve`",
-              "25,767",
-              "8,597"
+              "29,318",
+              "8,078"
             ],
             [
               "**ndarx** `linalg.det`",
-              "43,829",
-              "6,589"
+              "39,417",
+              "5,805"
             ],
             [
               "ml-matrix `determinant`",
-              "3,126",
-              "623"
+              "3,472",
+              "667"
             ],
             [
               "mathjs `det`",
-              "120",
-              "17"
+              "129",
+              "18"
             ],
             [
               "NumPy `np.linalg.det`",
-              "30,136",
-              "7,888"
+              "32,113",
+              "8,767"
             ]
           ],
           "notes": "ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level."
@@ -1040,42 +1040,42 @@
             [
               "`dot` (1-D inner)",
               "100",
-              "336,514"
+              "262,462"
             ],
             [
               "`dot` (1-D inner)",
               "1K",
-              "71,392"
+              "56,078"
             ],
             [
               "`dot` (1-D inner)",
               "10K",
-              "8,395"
+              "6,293"
             ],
             [
               "`dot` (matrix-vector)",
               "100×100 · 100",
-              "13,690"
+              "9,967"
             ],
             [
               "`dot` (matrix-vector)",
               "500×500 · 500",
-              "452"
+              "351"
             ],
             [
               "`matmul`",
               "100×100",
-              "6,199"
+              "5,178"
             ],
             [
               "`matmul`",
               "500×500",
-              "220"
+              "182"
             ],
             [
               "`matmul`",
               "1000×1000",
-              "47"
+              "38"
             ]
           ],
           "notes": ""
@@ -1096,51 +1096,51 @@
           "rows": [
             [
               "**ndarx** `random.rand`",
-              "73,982",
-              "1,802",
-              "388"
+              "48,328",
+              "1,558",
+              "365"
             ],
             [
               "**ndarx** `random.randn`",
-              "36,374",
-              "547",
-              "65"
+              "31,457",
+              "474",
+              "56"
             ],
             [
               "**ndarx** `random.randint`",
-              "62,775",
-              "1,277",
-              "125"
+              "37,848",
+              "1,031",
+              "104"
             ],
             [
               "TensorFlow.js `randomUniform`",
-              "29,935",
-              "474",
-              "47"
+              "32,304",
+              "479",
+              "49"
             ],
             [
               "TensorFlow.js `randomNormal`",
-              "16,159",
-              "190",
+              "16,585",
+              "196",
               "19"
             ],
             [
               "NumPy `np.random.rand`",
-              "128,448",
-              "1,492",
-              "121"
+              "118,545",
+              "1,374",
+              "113"
             ],
             [
               "NumPy `np.random.randn`",
-              "45,799",
-              "487",
+              "42,943",
+              "491",
               "45"
             ],
             [
               "NumPy `np.random.randint`",
-              "66,737",
-              "1,324",
-              "122"
+              "62,293",
+              "1,336",
+              "125"
             ]
           ],
           "notes": "ndarx uses xorshift PRNG; NumPy uses PCG64. TensorFlow.js uses its own PRNG. ndarray-ops/numjs have no built-in random generation APIs."
@@ -1161,42 +1161,42 @@
           "rows": [
             [
               "**ndarx** `fft`",
-              "14,146",
-              "5,108",
-              "1,148"
+              "27,070",
+              "13,766",
+              "3,833"
             ],
             [
               "**ndarx** `rfft`",
-              "15,808",
-              "5,248",
-              "1,170"
+              "29,366",
+              "14,588",
+              "3,144"
             ],
             [
               "fft.js `transform`",
-              "341,527",
-              "63,217",
-              "16,440"
+              "337,471",
+              "77,918",
+              "18,957"
             ],
             [
               "fft.js `realTransform`",
-              "280,896",
-              "85,649",
-              "26,184"
+              "472,649",
+              "130,567",
+              "23,623"
             ],
             [
               "NumPy `np.fft.fft`",
-              "83,647",
-              "46,755",
-              "15,318"
+              "94,019",
+              "47,832",
+              "16,233"
             ],
             [
               "NumPy `np.fft.rfft`",
-              "100,653",
-              "48,583",
-              "20,433"
+              "106,202",
+              "65,768",
+              "22,574"
             ]
           ],
-          "notes": "ndarx FFT is a pure-Rust Cooley-Tukey implementation. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input."
+          "notes": "ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input."
         }
       ]
     }

@@ -616,15 +616,15 @@ export const {
   // NdArray class
   NdArray,
   // Array creation
-  zeros,
-  ones,
+  zeros: zerosBinding,
+  ones: onesBinding,
   empty,
   fromFloat64Array,
   fromInt32Array,
   array,
   arange: arangeBinding,
   linspace,
-  full,
+  full: fullBinding,
   // Array creation P2-D
   eye,
   diag,
@@ -735,7 +735,97 @@ export const arange = (
   stop?: number | null,
   step?: number | null,
   dtype?: string | null,
-): any => arangeBinding(start, stop ?? null, step ?? null, dtype ?? null);
+): any => {
+  const dt = dtype ?? null;
+  const actualStart = stop == null ? 0 : start;
+  const actualStop = stop == null ? start : stop;
+  const actualStep = step ?? 1;
+
+  if (dt === null || dt === 'float64') {
+    const count = arangeElementCount(actualStart, actualStop, actualStep);
+    if (count !== null && count * 8 <= JS_CREATION_THRESHOLD_BYTES) {
+      const out = new Float64Array(count);
+      let v = actualStart;
+      for (let i = 0; i < count; i++) {
+        out[i] = v;
+        v += actualStep;
+      }
+      return fromFloat64Array(out, [count]);
+    }
+  }
+
+  return arangeBinding(start, stop ?? null, step ?? null, dt);
+};
+
+const JS_CREATION_THRESHOLD_BYTES = 0;
+
+const shapeElementCount = (shape: readonly number[]): number | null => {
+  let total = 1;
+  for (let i = 0; i < shape.length; i++) {
+    const dim = Number(shape[i]);
+    if (!Number.isInteger(dim) || dim < 0) return null;
+    total *= dim;
+    if (!Number.isSafeInteger(total)) return null;
+  }
+  return total;
+};
+
+const shouldUseF64CreationFastPath = (
+  shape: readonly number[],
+  dtype?: string | null,
+): number | null => {
+  if (dtype != null && dtype !== 'float64') return null;
+  const total = shapeElementCount(shape);
+  if (total === null) return null;
+  return total * 8 <= JS_CREATION_THRESHOLD_BYTES ? total : null;
+};
+
+const arangeElementCount = (
+  start: number,
+  stop: number,
+  step: number,
+): number | null => {
+  if (!Number.isFinite(start) || !Number.isFinite(stop) || !Number.isFinite(step) || step === 0) {
+    return null;
+  }
+  if ((step > 0 && start >= stop) || (step < 0 && start <= stop)) return 0;
+  const raw = (stop - start) / step;
+  if (!Number.isFinite(raw) || raw < 0) return null;
+  const n = Math.ceil(raw - 1e-12);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
+export const zeros = (shape: readonly number[], dtype?: string | null): any => {
+  const n = shouldUseF64CreationFastPath(shape, dtype);
+  if (n !== null) {
+    return fromFloat64Array(new Float64Array(n), Array.from(shape));
+  }
+  return zerosBinding(Array.from(shape), dtype ?? null);
+};
+
+export const ones = (shape: readonly number[], dtype?: string | null): any => {
+  const n = shouldUseF64CreationFastPath(shape, dtype);
+  if (n !== null) {
+    const out = new Float64Array(n);
+    out.fill(1);
+    return fromFloat64Array(out, Array.from(shape));
+  }
+  return onesBinding(Array.from(shape), dtype ?? null);
+};
+
+export const full = (
+  shape: readonly number[],
+  fillValue: number,
+  dtype?: string | null,
+): any => {
+  const n = shouldUseF64CreationFastPath(shape, dtype);
+  if (n !== null) {
+    const out = new Float64Array(n);
+    out.fill(fillValue);
+    return fromFloat64Array(out, Array.from(shape));
+  }
+  return fullBinding(Array.from(shape), fillValue, dtype ?? null);
+};
 
 export const add = (a: unknown, b: unknown): any =>
   trackIfArenaActive(addBinding(a, b));

@@ -59,6 +59,20 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;
 
+const JS_CONCAT_THRESHOLD_ELEMENTS = 0;
+const JS_CONCAT_MAX_ARRAYS = 4;
+
+function getContiguousF64View(a: NdArrayLike): Float64Array | null {
+  if (a.dtype !== 'float64' || a.ndim !== 1 || typeof a.toF64View !== 'function') {
+    return null;
+  }
+  const view = a.toF64View();
+  if (!(view instanceof Float64Array) || view.length !== a.size) {
+    return null;
+  }
+  return view;
+}
+
 /** Options for reduction operations (matches NumPy kwargs). @alias ReduceOptions */
 export type ReduceOpts = ReduceOptions;
 
@@ -510,7 +524,40 @@ export function searchsorted(
 
 /** Concatenate arrays along an existing axis. */
 export function concatenate(arrays: NdArrayLike[], opts?: { axis?: number }): NdArrayLike {
-  return nativeConcatenate(arrays, opts?.axis ?? 0);
+  const axis = opts?.axis ?? 0;
+  if (
+    JS_CONCAT_THRESHOLD_ELEMENTS > 0
+    && axis === 0
+    && arrays.length > 0
+    && arrays.length <= JS_CONCAT_MAX_ARRAYS
+  ) {
+    const views = new Array<Float64Array>(arrays.length);
+    let total = 0;
+    for (let i = 0; i < arrays.length; i++) {
+      const view = getContiguousF64View(arrays[i]);
+      if (!view) {
+        total = -1;
+        break;
+      }
+      views[i] = view;
+      total += view.length;
+      if (total > JS_CONCAT_THRESHOLD_ELEMENTS) {
+        total = -1;
+        break;
+      }
+    }
+    if (total >= 0) {
+      const out = new Float64Array(total);
+      let offset = 0;
+      for (let i = 0; i < views.length; i++) {
+        out.set(views[i], offset);
+        offset += views[i].length;
+      }
+      return nativeFromFloat64Array(out, [total]);
+    }
+  }
+
+  return nativeConcatenate(arrays, axis);
 }
 
 /** Stack arrays along a new axis. */

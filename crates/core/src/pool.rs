@@ -203,6 +203,63 @@ pub fn alloc_uninit_byte_buffer_as_f64(count: usize) -> (*mut f64, Vec<u8>) {
     (ptr, buf)
 }
 
+/// Allocate a `Vec<u8>` buffer suitable for `count` f32 elements, returning
+/// a `*mut f32` pointer into it.
+///
+/// # Safety
+/// Caller MUST write all `count` f32 elements before the buffer is read.
+#[inline]
+pub fn alloc_uninit_byte_buffer_as_f32(count: usize) -> (*mut f32, Vec<u8>) {
+    let nbytes = count * std::mem::size_of::<f32>();
+    let mut buf = take_buffer(nbytes);
+    // SAFETY: all bytes in 0..nbytes will be written before being read.
+    unsafe { buf.set_len(nbytes); }
+    let ptr = buf.as_mut_ptr() as *mut f32;
+    debug_assert!(
+        (ptr as usize).is_multiple_of(std::mem::align_of::<f32>()),
+        "pool buffer alignment mismatch for f32"
+    );
+    (ptr, buf)
+}
+
+/// Allocate a `Vec<u8>` buffer suitable for `count` i32 elements, returning
+/// a `*mut i32` pointer into it.
+///
+/// # Safety
+/// Caller MUST write all `count` i32 elements before the buffer is read.
+#[inline]
+pub fn alloc_uninit_byte_buffer_as_i32(count: usize) -> (*mut i32, Vec<u8>) {
+    let nbytes = count * std::mem::size_of::<i32>();
+    let mut buf = take_buffer(nbytes);
+    // SAFETY: all bytes in 0..nbytes will be written before being read.
+    unsafe { buf.set_len(nbytes); }
+    let ptr = buf.as_mut_ptr() as *mut i32;
+    debug_assert!(
+        (ptr as usize).is_multiple_of(std::mem::align_of::<i32>()),
+        "pool buffer alignment mismatch for i32"
+    );
+    (ptr, buf)
+}
+
+/// Allocate a `Vec<u8>` buffer suitable for `count` i64 elements, returning
+/// a `*mut i64` pointer into it.
+///
+/// # Safety
+/// Caller MUST write all `count` i64 elements before the buffer is read.
+#[inline]
+pub fn alloc_uninit_byte_buffer_as_i64(count: usize) -> (*mut i64, Vec<u8>) {
+    let nbytes = count * std::mem::size_of::<i64>();
+    let mut buf = take_buffer(nbytes);
+    // SAFETY: all bytes in 0..nbytes will be written before being read.
+    unsafe { buf.set_len(nbytes); }
+    let ptr = buf.as_mut_ptr() as *mut i64;
+    debug_assert!(
+        (ptr as usize).is_multiple_of(std::mem::align_of::<i64>()),
+        "pool buffer alignment mismatch for i64"
+    );
+    (ptr, buf)
+}
+
 /// Reinterpret a pooled byte buffer as a typed Vec<T> with the given count.
 /// Returns None if alignment fails.
 #[inline]

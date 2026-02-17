@@ -130,52 +130,52 @@ fn cumsum_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
     let out = match a.dtype() {
         DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_f64_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f64(n);
             let mut acc = 0.0f64;
-            // SAFETY: dst.len() == n == src.len(), both allocated above.
+            // SAFETY: dst_ptr points to n writable f64 elements in out_buf.
             unsafe {
                 for i in 0..n {
                     acc += *src.get_unchecked(i);
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_f32_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f32(n);
             let mut acc = 0.0f32;
             unsafe {
                 for i in 0..n {
                     acc += *src.get_unchecked(i);
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_i32_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_i32(n);
             let mut acc = 0i32;
             unsafe {
                 for i in 0..n {
                     acc = acc.wrapping_add(*src.get_unchecked(i));
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_i64_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_i64(n);
             let mut acc = 0i64;
             unsafe {
                 for i in 0..n {
                     acc = acc.wrapping_add(*src.get_unchecked(i));
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         _ => None,
     };
@@ -191,51 +191,51 @@ fn cumprod_flat_contiguous(a: &NdArray) -> NdarxResult<Option<NdArray>> {
     let out = match a.dtype() {
         DType::Float64 => contiguous_typed_slice::<f64>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_f64_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f64(n);
             let mut acc = 1.0f64;
             unsafe {
                 for i in 0..n {
                     acc *= *src.get_unchecked(i);
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Float32 => contiguous_typed_slice::<f32>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_f32_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f32(n);
             let mut acc = 1.0f32;
             unsafe {
                 for i in 0..n {
                     acc *= *src.get_unchecked(i);
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Int32 => contiguous_typed_slice::<i32>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_i32_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_i32(n);
             let mut acc = 1i32;
             unsafe {
                 for i in 0..n {
                     acc = acc.wrapping_mul(*src.get_unchecked(i));
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         DType::Int64 => contiguous_typed_slice::<i64>(a).map(|src| {
             let n = src.len();
-            let mut dst = pool::take_i64_buffer_uninit(n);
+            let (dst_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_i64(n);
             let mut acc = 1i64;
             unsafe {
                 for i in 0..n {
                     acc = acc.wrapping_mul(*src.get_unchecked(i));
-                    *dst.get_unchecked_mut(i) = acc;
+                    dst_ptr.add(i).write(acc);
                 }
             }
-            vec_typed_into_bytes(dst)
+            out_buf
         }),
         _ => None,
     };

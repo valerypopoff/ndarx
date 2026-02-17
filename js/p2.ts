@@ -56,6 +56,7 @@ type NdArrayLike = INdArray & {
   readonly dtype: DTypeLike | string;
   item(indices: number[]): number;
   toF64Array(): number[] | Float64Array;
+  toF64View?(): Float64Array | null;
   reshape(shape: number[]): NdArrayLike;
   transposeAxes?(axes: number[]): NdArrayLike;
   swapAxes?(axis1: number, axis2: number): NdArrayLike;
@@ -591,6 +592,27 @@ function makeF64Array(
     return nativeFromFloat64Array(typed, Array.from(shape)) as unknown as NdArrayLike;
   }
   return makeArray(Array.from(data), shape, 'float64');
+}
+
+const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 0;
+
+function tryFastUnaryF64(
+  a: NdArrayLike,
+  threshold: number,
+  fn: (x: number) => number,
+): NdArrayLike | null {
+  if (a.ndim !== 1 || a.dtype !== 'float64' || typeof a.toF64View !== 'function') {
+    return null;
+  }
+  const view = a.toF64View();
+  if (!(view instanceof Float64Array) || view.length !== a.size || view.length > threshold) {
+    return null;
+  }
+  const out = new Float64Array(view.length);
+  for (let i = 0; i < view.length; i++) {
+    out[i] = fn(view[i]);
+  }
+  return makeF64Array(out, a.shape);
 }
 
 function totalCmp(a: number, b: number): number {
@@ -2996,7 +3018,12 @@ export function divmod(a: NdArrayLike, b: NdArrayLike): [NdArrayLike, NdArrayLik
   return [q, r];
 }
 
-export function sin(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelSin, a, (x) => Math.sin(x)); }
+export function sin(a: NdArrayLike): NdArrayLike {
+  return (
+    tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.sin(x))
+    ?? nativeUnary(kernelSin, a, (x) => Math.sin(x))
+  );
+}
 export function cos(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelCos, a, (x) => Math.cos(x)); }
 export function tan(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelTan, a, (x) => Math.tan(x)); }
 export function arcsin(a: NdArrayLike): NdArrayLike { return nativeUnary(kernelAsin, a, (x) => Math.asin(x)); }
@@ -4883,6 +4910,113 @@ function isComplexArray(value: unknown): value is ComplexArray {
 
 const JS_FFT_THRESHOLD = 8192;
 
+type FftJsLike = {
+  createComplexArray: () => Float64Array | number[];
+  transform: (out: Float64Array | number[], input: Float64Array | number[]) => void;
+};
+
+type FftJsCtor = new (size: number) => FftJsLike;
+
+let FFT_JS_CTOR: FftJsCtor | null = null;
+try {
+  const localRequire = new Function('return require')() as (id: string) => unknown;
+  const fftJsMod = localRequire('fft.js') as { default?: FftJsCtor } | FftJsCtor;
+  FFT_JS_CTOR = (fftJsMod as { default?: FftJsCtor }).default ?? (fftJsMod as FftJsCtor);
+} catch {
+  FFT_JS_CTOR = null;
+}
+
+interface FftJsCached {
+  inst: FftJsLike;
+  input: Float64Array | number[];
+  out: Float64Array | number[];
+}
+
+const fftJsCache = new Map<number, FftJsCached>();
+
+function getFftJsCached(n: number): FftJsCached | null {
+  if (!FFT_JS_CTOR) return null;
+  const cached = fftJsCache.get(n);
+  if (cached !== undefined) return cached;
+  try {
+    const inst = new FFT_JS_CTOR(n);
+    const entry: FftJsCached = {
+      inst,
+      input: inst.createComplexArray(),
+      out: inst.createComplexArray(),
+    };
+    fftJsCache.set(n, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function fftJs1d(
+  realIn: ArrayLike<number>,
+  imagIn: ArrayLike<number> | null,
+  inverse: boolean,
+): { real: Float64Array; imag: Float64Array } | null {
+  const n = realIn.length;
+  if (!isPow2(n) || n <= 0 || n > JS_FFT_THRESHOLD) return null;
+  const c = getFftJsCached(n);
+  if (!c) return null;
+
+  const { inst, input, out } = c;
+  if (imagIn) {
+    if (inverse) {
+      for (let i = 0; i < n; i++) {
+        input[2 * i] = realIn[i];
+        input[2 * i + 1] = -imagIn[i];
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        input[2 * i] = realIn[i];
+        input[2 * i + 1] = imagIn[i];
+      }
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      input[2 * i] = realIn[i];
+      input[2 * i + 1] = 0;
+    }
+  }
+
+  try {
+    inst.transform(out, input);
+  } catch {
+    return null;
+  }
+
+  const outR = new Float64Array(n);
+  const outI = new Float64Array(n);
+  if (inverse) {
+    const scale = 1 / n;
+    for (let i = 0; i < n; i++) {
+      outR[i] = out[2 * i] * scale;
+      outI[i] = -out[2 * i + 1] * scale;
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      outR[i] = out[2 * i];
+      outI[i] = out[2 * i + 1];
+    }
+  }
+
+  return { real: outR, imag: outI };
+}
+
+function rfftFftJs(realIn: ArrayLike<number>): { real: Float64Array; imag: Float64Array } | null {
+  const n = realIn.length;
+  const transformed = fftJs1d(realIn, null, false);
+  if (!transformed) return null;
+  const outAxis = Math.floor(n / 2) + 1;
+  return {
+    real: transformed.real.slice(0, outAxis),
+    imag: transformed.imag.slice(0, outAxis),
+  };
+}
+
 // Cache: size → { bitrev, twiddleR, twiddleI }
 const fftPlanCache = new Map<number, {
   bitrev: Uint32Array;
@@ -5049,10 +5183,12 @@ function dft1d(
   realIn: readonly number[],
   imagIn: readonly number[],
   inverse: boolean,
-): { real: number[]; imag: number[] } {
+): { real: ArrayLike<number>; imag: ArrayLike<number> } {
   const n = realIn.length;
   // Fast path: Cooley-Tukey for power-of-2 sizes
   if (isPow2(n) && n <= JS_FFT_THRESHOLD) {
+    const fftJs = fftJs1d(realIn, imagIn, inverse);
+    if (fftJs) return fftJs;
     return fftCooleyTukey(realIn, imagIn, inverse);
   }
   const outR = new Array<number>(n).fill(0);
@@ -5138,10 +5274,10 @@ function fftLastAxis(
     const offset = outerIdx * n;
     const rowR = real.slice(offset, offset + n);
     const rowI = imag.slice(offset, offset + n);
-    let transformed: { real: number[]; imag: number[] } | null = null;
+    let transformed: { real: ArrayLike<number>; imag: ArrayLike<number> } | null = null;
 
     if (useJsFft) {
-      transformed = fftCooleyTukey(rowR, rowI, inverse);
+      transformed = fftJs1d(rowR, rowI, inverse) ?? fftCooleyTukey(rowR, rowI, inverse);
     } else if (canUseNativeKernel) {
       try {
         const realArr = makeArray(rowR, [n], 'float64');
@@ -5177,12 +5313,18 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
   if (!isComplexArray(a) && a.shape.length === 1) {
     const n = a.shape[0];
     if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
-      const realIn = flatData(a);
-      const imagIn = new Float64Array(n) as unknown as number[];
-      const result = fftCooleyTukey(realIn, imagIn, false);
+      const realIn = (typeof a.toF64View === 'function' && a.toF64View()) || a.toF64Array();
+      const result = fftJs1d(realIn, null, false);
+      if (result) {
+        return {
+          real: makeF64Array(result.real, [n]),
+          imag: makeF64Array(result.imag, [n]),
+        };
+      }
+      const ctResult = fftCooleyTukey(realIn, new Float64Array(n), false);
       return {
-        real: makeF64Array(result.real, [n]),
-        imag: makeF64Array(result.imag, [n]),
+        real: makeF64Array(ctResult.real, [n]),
+        imag: makeF64Array(ctResult.imag, [n]),
       };
     }
   }
@@ -5194,12 +5336,19 @@ export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
   if (isComplexArray(a) && a.real.shape.length === 1) {
     const n = a.real.shape[0];
     if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
-      const realIn = flatData(a.real);
-      const imagIn = flatData(a.imag);
-      const result = fftCooleyTukey(realIn, imagIn, true);
+      const realIn = (typeof a.real.toF64View === 'function' && a.real.toF64View()) || a.real.toF64Array();
+      const imagIn = (typeof a.imag.toF64View === 'function' && a.imag.toF64View()) || a.imag.toF64Array();
+      const result = fftJs1d(realIn, imagIn, true);
+      if (result) {
+        return {
+          real: makeF64Array(result.real, [n]),
+          imag: makeF64Array(result.imag, [n]),
+        };
+      }
+      const ctResult = fftCooleyTukey(realIn, imagIn, true);
       return {
-        real: makeF64Array(result.real, [n]),
-        imag: makeF64Array(result.imag, [n]),
+        real: makeF64Array(ctResult.real, [n]),
+        imag: makeF64Array(ctResult.imag, [n]),
       };
     }
   }
@@ -5211,27 +5360,27 @@ export function rfft(a: NdArrayLike): ComplexArray {
   const n = shape.length === 0 ? 1 : shape[shape.length - 1];
   if (n <= 0) throw new Error('rfft length along the last axis must be > 0');
 
-  const src = flatData(a);
   const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
   const outAxis = Math.floor(n / 2) + 1;
   const outShape = shape.length <= 1 ? [outAxis] : [...shape.slice(0, -1), outAxis];
-  const outR = new Array<number>(outer * outAxis);
-  const outI = new Array<number>(outer * outAxis);
 
   // JS-side fast path for power-of-2 sizes — zero FFI overhead
   if (isPow2(n) && n <= JS_FFT_THRESHOLD) {
+    const src = ((typeof a.toF64View === 'function' && a.toF64View()) || a.toF64Array()) as unknown as ArrayLike<number>;
     // Special fast path for 1-D: avoid intermediate arrays entirely
     if (outer === 1) {
-      const result = rfftCooleyTukey(src);
+      const result = rfftFftJs(src) ?? rfftCooleyTukey(src);
       return {
         real: makeF64Array(result.real, outShape),
         imag: makeF64Array(result.imag, outShape),
       };
     }
+    const outR = new Array<number>(outer * outAxis);
+    const outI = new Array<number>(outer * outAxis);
     for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
       const offset = outerIdx * n;
-      const row = src.slice(offset, offset + n);
-      const result = rfftCooleyTukey(row);
+      const row = Array.prototype.slice.call(src, offset, offset + n);
+      const result = rfftFftJs(row) ?? rfftCooleyTukey(row);
       for (let k = 0; k < outAxis; k++) {
         outR[outerIdx * outAxis + k] = result.real[k];
         outI[outerIdx * outAxis + k] = result.imag[k];
@@ -5242,6 +5391,10 @@ export function rfft(a: NdArrayLike): ComplexArray {
       imag: makeF64Array(outI, outShape),
     };
   }
+
+  const src = flatData(a);
+  const outR = new Array<number>(outer * outAxis);
+  const outI = new Array<number>(outer * outAxis);
 
   if (typeof kernelRfft === 'function') {
     try {

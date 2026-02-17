@@ -4,6 +4,7 @@
  *
  * Operations covered:
  *   - elementwise add  (float64, array + array)
+ *   - elementwise multiply (float64, array × array)
  *   - sum reduction    (float64, all elements)
  *   - matrix multiply  (float64, square NxN)
  *
@@ -22,7 +23,7 @@ const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
 const nj = require('numjs');
 
-import { add, addInto, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
+import { add, addInto, multiply, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -107,6 +108,14 @@ describe('add — Float64Array loop (pre-alloc output)', () => {
       const b = rawB[i];
       const out = rawAddOut[i];
       for (let j = 0; j < n; j++) out[j] = a[j] + b[j];
+    });
+  }
+});
+
+describe('multiply — ndarx (alloc output)', () => {
+  for (let i = 0; i < addSizes.length; i++) {
+    bench(addLabels[i], () => {
+      multiply(ndarxA[i], ndarxB[i]);
     });
   }
 });
