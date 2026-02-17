@@ -20,6 +20,7 @@ const LITE_BRAND = '__ndarx_NdArrayLite__' as const;
 function cStrides(shape: readonly number[]): number[] {
   const ndim = shape.length;
   if (ndim === 0) return [];
+  if (ndim === 1) return STRIDES_1D as number[];
   const strides = new Array<number>(ndim);
   strides[ndim - 1] = 1;
   for (let i = ndim - 2; i >= 0; i--) {
@@ -27,6 +28,9 @@ function cStrides(shape: readonly number[]): number[] {
   }
   return strides;
 }
+
+/** Cached strides for 1-D arrays (most common case). */
+const STRIDES_1D: readonly number[] = Object.freeze([1]);
 
 /** Compute total number of elements from shape. */
 function shapeSize(shape: readonly number[]): number {
@@ -113,6 +117,18 @@ function copyStridedToContiguous(
     const stride = strides[0];
     for (let i = 0; i < shape[0]; i++) {
       out[i] = src[offset + i * stride];
+    }
+    return out;
+  }
+  if (ndim === 2) {
+    const [rows, cols] = shape;
+    const [s0, s1] = strides;
+    let flat = 0;
+    for (let r = 0; r < rows; r++) {
+      const rowOff = offset + r * s0;
+      for (let c = 0; c < cols; c++) {
+        out[flat++] = src[rowOff + c * s1];
+      }
     }
     return out;
   }
@@ -299,6 +315,9 @@ export class NdArrayLite implements INdArray {
   /** Whether this is a view (shares data with another NdArrayLite). */
   readonly isView: boolean;
 
+  /** @internal Cached contiguity flag (-1 = unknown, 0 = false, 1 = true). */
+  private _cContig: number;
+
   constructor(
     data: Float64Array,
     shape: readonly number[],
@@ -307,12 +326,24 @@ export class NdArrayLite implements INdArray {
     isView?: boolean,
   ) {
     this.data = data;
-    this.shape = Object.freeze(Array.from(shape));
-    this.strides = Object.freeze(strides ? Array.from(strides) : cStrides(shape));
+    this.shape = Object.freeze(Array.isArray(shape) ? shape : Array.from(shape));
+    this.strides = Object.freeze(strides ? (Array.isArray(strides) ? strides : Array.from(strides)) : cStrides(shape));
     this.offset = offset ?? 0;
     this.ndim = shape.length;
     this.size = shapeSize(shape);
     this.isView = isView ?? false;
+    // If no custom strides/offset, we know it's C-contiguous
+    this._cContig = (!strides && !offset) ? 1 : -1;
+  }
+
+  /**
+   * @internal Fast factory for internal hot paths.
+   * Caller guarantees shape is a plain number[] that won't be mutated,
+   * data is contiguous starting at offset 0, and no strides override is needed.
+   */
+  static _fastCreate(data: Float64Array, shape: number[]): NdArrayLite {
+    const lite = new NdArrayLite(data, shape);
+    return lite;
   }
 
   /** Total bytes of array data. */
@@ -327,7 +358,10 @@ export class NdArrayLite implements INdArray {
 
   /** Whether data is C-contiguous. */
   get isCContiguous(): boolean {
-    return checkCContiguous(this.shape, this.strides);
+    if (this._cContig !== -1) return this._cContig === 1;
+    const result = checkCContiguous(this.shape, this.strides);
+    this._cContig = result ? 1 : 0;
+    return result;
   }
 
   /** Whether data is Fortran-contiguous. */
@@ -609,6 +643,41 @@ export class NdArrayLite implements INdArray {
         return _applySliceSpecs(this, parsed);
       }
     }
+    // 1-D fancy indexing: a.getItem([0, 2, 4])
+    if (Array.isArray(indexOrStr) && indexOrStr.length > 0 && typeof indexOrStr[0] === 'number') {
+      return this.take(indexOrStr as number[], 0);
+    }
+    // 2-D paired fancy indexing: m.getItem([[rows], [cols]])
+    if (
+      Array.isArray(indexOrStr)
+      && indexOrStr.length === 2
+      && Array.isArray(indexOrStr[0])
+      && Array.isArray(indexOrStr[1])
+      && this.ndim === 2
+      && this.isCContiguous
+    ) {
+      const rows = indexOrStr[0] as number[];
+      const cols = indexOrStr[1] as number[];
+      if (rows.length !== cols.length) {
+        throw new Error(`paired fancy indices must have the same length, got ${rows.length} and ${cols.length}`);
+      }
+      const nRows = this.shape[0];
+      const nCols = this.shape[1];
+      const src = this.data;
+      const off = this.offset;
+      const out = new Float64Array(rows.length);
+      for (let i = 0; i < rows.length; i++) {
+        let r = rows[i];
+        let c = cols[i];
+        if (r < 0) r += nRows;
+        if (c < 0) c += nCols;
+        if (r < 0 || r >= nRows || c < 0 || c >= nCols) {
+          throw new Error(`index (${rows[i]}, ${cols[i]}) is out of bounds for shape (${nRows}, ${nCols})`);
+        }
+        out[i] = src[off + r * nCols + c];
+      }
+      return new NdArrayLite(out, [rows.length]);
+    }
     // Fallback: fancy indexing, array indices, etc.
     return this.toNative().getItem(indexOrStr as string);
   }
@@ -627,6 +696,61 @@ export class NdArrayLite implements INdArray {
   }
 
   take(indices: number[], axis: number): INdArray {
+    // JS fast path for 1-D contiguous take along axis 0
+    if (this.ndim === 1 && axis === 0 && this.isCContiguous) {
+      const src = this.data;
+      const off = this.offset;
+      const dim = this.shape[0];
+      const out = new Float64Array(indices.length);
+      for (let i = 0; i < indices.length; i++) {
+        let idx = indices[i];
+        if (idx < 0) idx += dim;
+        if (idx < 0 || idx >= dim) {
+          throw new Error(`index ${indices[i]} is out of bounds for axis 0 with size ${dim}`);
+        }
+        out[i] = src[off + idx];
+      }
+      return new NdArrayLite(out, [indices.length]);
+    }
+    // General N-D fast path for contiguous arrays
+    if (this.isCContiguous) {
+      const ndim = this.ndim;
+      const ax = axis < 0 ? axis + ndim : axis;
+      if (ax < 0 || ax >= ndim) {
+        throw new Error(`axis ${axis} out of range for ${ndim}-D array`);
+      }
+      const shape = this.shape;
+      const dim = shape[ax];
+      const src = this.data;
+      const off = this.offset;
+      // inner = product of shape[ax+1..]
+      let inner = 1;
+      for (let d = ax + 1; d < ndim; d++) inner *= shape[d];
+      // outer = product of shape[..ax]
+      let outer = 1;
+      for (let d = 0; d < ax; d++) outer *= shape[d];
+      const axisStride = dim * inner;
+      const outLen = outer * indices.length * inner;
+      const out = new Float64Array(outLen);
+      let outIdx = 0;
+      for (let o = 0; o < outer; o++) {
+        const outerOff = off + o * axisStride;
+        for (let ii = 0; ii < indices.length; ii++) {
+          let idx = indices[ii];
+          if (idx < 0) idx += dim;
+          if (idx < 0 || idx >= dim) {
+            throw new Error(`index ${indices[ii]} is out of bounds for axis ${axis} with size ${dim}`);
+          }
+          const srcStart = outerOff + idx * inner;
+          for (let k = 0; k < inner; k++) {
+            out[outIdx++] = src[srcStart + k];
+          }
+        }
+      }
+      const outShape = Array.from(shape);
+      outShape[ax] = indices.length;
+      return new NdArrayLite(out, outShape);
+    }
     return this.toNative().take(indices, axis);
   }
 

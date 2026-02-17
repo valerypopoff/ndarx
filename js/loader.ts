@@ -872,7 +872,7 @@ export const arange = (
   return arangeBinding(start, stop ?? null, step ?? null, dt);
 };
 
-const JS_CREATION_THRESHOLD_BYTES = 65536;
+const JS_CREATION_THRESHOLD_BYTES = 524288;
 
 const shapeElementCount = (shape: readonly number[]): number | null => {
   let total = 1;

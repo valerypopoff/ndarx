@@ -64,7 +64,7 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;
 
-const JS_CONCAT_THRESHOLD_ELEMENTS = 16384;
+const JS_CONCAT_THRESHOLD_ELEMENTS = 65536;
 const JS_CONCAT_MAX_ARRAYS = 4;
 
 function ensureNativeApi(a: NdArrayLike): NdArrayLike {
@@ -397,6 +397,24 @@ export function flatten(a: NdArrayLike): NdArrayLike {
   return a.flatten();
 }
 
+/** Copy array (free function). Returns a contiguous copy. */
+export function copy(a: NdArrayLike): NdArrayLike {
+  // JS fast path: contiguous float64 → slice + NdArrayLite
+  const view = getContiguousF64View(a);
+  if (view) {
+    return new NdArrayLite(view.slice(), Array.from(a.shape as number[])) as unknown as NdArrayLike;
+  }
+  return a.copy();
+}
+
+/** Type cast (free function). Returns NdArrayLite for float64→float64. */
+export function astype(a: NdArrayLike, dtype: DTypeLike): NdArrayLike {
+  if (dtype === 'float64' && a.dtype === 'float64') {
+    return copy(a);
+  }
+  return a.astype(dtype);
+}
+
 // ---------------------------------------------------------------------------
 // Nested array creation helper
 // ---------------------------------------------------------------------------
@@ -507,12 +525,43 @@ export function std(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
 
 /** Cumulative sum (flattened or along an axis). */
 export function cumsum(a: NdArrayLike, opts?: { axis?: number }): NdArrayLike {
-  return a.cumsum(opts?.axis ?? null);
+  const axis = opts?.axis;
+  // JS fast path: flat cumsum on contiguous float64 (avoids FFI overhead)
+  if (axis === undefined || axis === null) {
+    const view = getContiguousF64View(a);
+    if (view) {
+      const out = new Float64Array(view.length);
+      let acc = 0;
+      for (let i = 0; i < view.length; i++) {
+        acc += view[i];
+        out[i] = acc;
+      }
+      return new NdArrayLite(out, [view.length]) as unknown as NdArrayLike;
+    }
+  }
+  // JS fast path: axis cumsum on NdArrayLite
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).cumsum(axis ?? null) as unknown as NdArrayLike;
+  return a.cumsum(axis ?? null);
 }
 
 /** Cumulative product (flattened or along an axis). */
 export function cumprod(a: NdArrayLike, opts?: { axis?: number }): NdArrayLike {
-  return a.cumprod(opts?.axis ?? null);
+  const axis = opts?.axis;
+  // JS fast path: flat cumprod on contiguous float64
+  if (axis === undefined || axis === null) {
+    const view = getContiguousF64View(a);
+    if (view) {
+      const out = new Float64Array(view.length);
+      let acc = 1;
+      for (let i = 0; i < view.length; i++) {
+        acc *= view[i];
+        out[i] = acc;
+      }
+      return new NdArrayLite(out, [view.length]) as unknown as NdArrayLike;
+    }
+  }
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).cumprod(axis ?? null) as unknown as NdArrayLike;
+  return a.cumprod(axis ?? null);
 }
 
 /** Median of all array elements. */
@@ -527,8 +576,9 @@ export function median(a: NdArrayLike): number {
 /** Sort an array along an axis (or flattened). Returns a new sorted array. */
 export function sort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
   const axis = opts?.axis ?? null;
-  // JS fast path: NdArrayLite, flat sort (axis=null or 1-D)
-  if (isNdArrayLite(a) && (axis === null || (a as unknown as NdArrayLite).ndim === 1)) {
+  // JS fast path: NdArrayLite only — avoids toNative() FFI round-trip.
+  // Native inputs use Rust pdqsort directly (faster than JS TimSort, especially at small sizes).
+  if (isNdArrayLite(a) && (axis === null || a.ndim === 1)) {
     const lite = a as unknown as NdArrayLite;
     const view = lite.toF64View();
     if (view) {

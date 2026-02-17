@@ -49,8 +49,8 @@ type UnaryOpName = 'negative' | 'abs' | 'sqrt' | 'exp' | 'log';
 type UnaryNative = (a: NativeArray) => NativeArray;
 type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
 
-const JS_UFUNC_THRESHOLD_CHEAP = 8192;
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 8192;
+const JS_UFUNC_THRESHOLD_CHEAP = 65536;
+const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 65536;
 
 const pooledOutputs = new Map<string, NativeArray>();
 
@@ -74,7 +74,7 @@ function getContiguousF64View(a: INdArray): Float64Array | null {
 }
 
 function buildLiteFromF64(view: Float64Array, shape: readonly number[]): NativeArray {
-  return new NdArrayLite(view, Array.from(shape)) as unknown as NativeArray;
+  return new NdArrayLite(view, shape) as unknown as NativeArray;
 }
 
 function ensureNativeUfunc(a: INdArray): NativeArray {
@@ -197,12 +197,14 @@ export function add(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
     }
   }
   if (!opts?.out) {
-    const av = getContiguousF64View(a);
-    const bv = getContiguousF64View(b);
-    if (av && bv && av.length === bv.length && av.length <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const out = new Float64Array(av.length);
-      for (let i = 0; i < av.length; i++) out[i] = av[i] + bv[i];
-      return trackArenaResult(buildLiteFromF64(out, a.shape));
+    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
+      const av = getContiguousF64View(a);
+      const bv = getContiguousF64View(b);
+      if (av && bv && av.length === bv.length) {
+        const out = new Float64Array(av.length);
+        for (let i = 0; i < av.length; i++) out[i] = av[i] + bv[i];
+        return trackArenaResult(buildLiteFromF64(out, a.shape));
+      }
     }
     return trackArenaResult(nativeAdd(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -228,12 +230,14 @@ export function subtract(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArra
     }
   }
   if (!opts?.out) {
-    const av = getContiguousF64View(a);
-    const bv = getContiguousF64View(b);
-    if (av && bv && av.length === bv.length && av.length <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const out = new Float64Array(av.length);
-      for (let i = 0; i < av.length; i++) out[i] = av[i] - bv[i];
-      return trackArenaResult(buildLiteFromF64(out, a.shape));
+    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
+      const av = getContiguousF64View(a);
+      const bv = getContiguousF64View(b);
+      if (av && bv && av.length === bv.length) {
+        const out = new Float64Array(av.length);
+        for (let i = 0; i < av.length; i++) out[i] = av[i] - bv[i];
+        return trackArenaResult(buildLiteFromF64(out, a.shape));
+      }
     }
     return trackArenaResult(nativeSubtract(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -259,12 +263,14 @@ export function multiply(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArra
     }
   }
   if (!opts?.out) {
-    const av = getContiguousF64View(a);
-    const bv = getContiguousF64View(b);
-    if (av && bv && av.length === bv.length && av.length <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const out = new Float64Array(av.length);
-      for (let i = 0; i < av.length; i++) out[i] = av[i] * bv[i];
-      return trackArenaResult(buildLiteFromF64(out, a.shape));
+    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
+      const av = getContiguousF64View(a);
+      const bv = getContiguousF64View(b);
+      if (av && bv && av.length === bv.length) {
+        const out = new Float64Array(av.length);
+        for (let i = 0; i < av.length; i++) out[i] = av[i] * bv[i];
+        return trackArenaResult(buildLiteFromF64(out, a.shape));
+      }
     }
     return trackArenaResult(nativeMultiply(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -290,12 +296,14 @@ export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray 
     }
   }
   if (!opts?.out) {
-    const av = getContiguousF64View(a);
-    const bv = getContiguousF64View(b);
-    if (av && bv && av.length === bv.length && av.length <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const out = new Float64Array(av.length);
-      for (let i = 0; i < av.length; i++) out[i] = av[i] / bv[i];
-      return trackArenaResult(buildLiteFromF64(out, a.shape));
+    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
+      const av = getContiguousF64View(a);
+      const bv = getContiguousF64View(b);
+      if (av && bv && av.length === bv.length) {
+        const out = new Float64Array(av.length);
+        for (let i = 0; i < av.length; i++) out[i] = av[i] / bv[i];
+        return trackArenaResult(buildLiteFromF64(out, a.shape));
+      }
     }
     return trackArenaResult(nativeDivide(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -342,9 +350,9 @@ function unaryWithOptions(
   }
 
   if (!opts?.out) {
-    if (jsFastFn) {
+    if (jsFastFn && a.size <= jsFastThreshold) {
       const av = getContiguousF64View(a);
-      if (av && av.length <= jsFastThreshold) {
+      if (av) {
         const out = new Float64Array(av.length);
         for (let i = 0; i < av.length; i++) out[i] = jsFastFn(av[i]);
         return trackArenaResult(buildLiteFromF64(out, a.shape));

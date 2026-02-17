@@ -120,3 +120,47 @@ Compact historical record of completed improvements and observed outcomes.
     - Measured impact recorded in `REFACTOR_PLAN.md`:
       - major wins: `fft` 256 `27,070 -> 75,540`, `cumsum` 100K `1,865 -> 4,111`, `zeros` 1K `128,271 -> 170,971`;
       - mixed/limited gains where allocation dominates: alloc-output small ufuncs and small creation targets.
+
+24. **REFACTOR_PLAN phases 3–7 (post-regeneration result audit)** — mixed ⚠️
+    - Regenerated `compatibility-matrix` after implementation and compared against `REFACTOR_PLAN.md` success criteria.
+    - **What was changed in code (implemented work):**
+      - `src/lib.rs` (`get_item_paired_2d`): replaced per-element `self.inner.item(&[r,c])` calls with direct byte-buffer gather using normalized indices + byte strides, then rebuilt output via `from_raw_parts_unchecked`.
+      - `crates/core/src/ndarray.rs` (`take`): added C-contiguous fast path that copies contiguous inner blocks (`inner_bytes`) per normalized index instead of per-element N-D index mapping in the hot path.
+      - `crates/core/src/reduce.rs` (`min/max` scalar + SSE2 + AVX2): removed full second-pass NaN scans (`slice.iter().any(is_nan)`), added inline NaN detection in main loops (`_mm*_cmp*_pd` + movemask) and tail-flag propagation.
+      - `crates/core/src/reduce.rs` (parallel heuristic): split reduction threshold behavior by operation type; added separate min/max threshold constant to avoid premature parallel overhead on memory-bound reductions.
+      - `js/p2.ts` (`fftJs1d`/`rfftFftJs`): extended `FftJsCached` with reusable `outR`/`outI` buffers; added `outLen` path so `rfft` avoids full-output allocation + double `.slice()`.
+      - `js/api.ts` (`sort`): added NdArrayLite JS fast path for flat/1-D float64 view sorting (`slice().sort()`) before native fallback.
+      - `js/p2.ts` (`random.rand`): added small-array NdArrayLite fast path (<=8192 elems) using seeded `nextUniform()` loop to avoid FFI while preserving deterministic `random.seed()` behavior.
+      - `REFACTOR_PLAN.md`: each completed phase/substep explicitly marked as `✅ DONE`.
+    - **What worked (measured):**
+      - reduction kernel fixes landed strongly: `min` 100K `11,400 -> 36,053` (target `>=20K`) ✅
+      - reduction kernel fixes landed strongly: `max` 100K `12,800 -> 37,598` (target `>=22K`) ✅
+      - small random generation improved: `random.rand` 1K `60,000 -> 73,064` (still below aspirational `>=100K`) ⚠️
+    - **What did not hit plan targets:**
+      - `take` 1K (100K source): `7,790` vs target `>=80K` ❌
+      - paired fancy `getItem([[rows],[cols]])` 1K picks: `6,249` vs target `>=60K` ❌
+      - `sort` 1K: `38,088` vs target `>=100K` ❌
+      - `concatenate` 2x1K: `24,925` vs target `>=300K` ❌
+      - total losses: `77` vs target `<=55` ❌
+    - **Likely regressions vs prior plan baselines (needs direct A/B snapshot confirmation):**
+      - `sort` 1K (`52K -> 38,088`) and `concatenate` 2x1K (`175K -> 24,925`) underperformed prior baseline assumptions.
+
+25. **IMPROVEMENTS_PLAN implementation (Phases 1–5 complete, Phase 6 deferred)** ✅
+    - Completed and marked `✅ DONE` in `IMPROVEMENTS_PLAN.md` for:
+      - Phase 1a/1b/1c (wasted FFI dispatch removal, cumsum fast-path recovery, NdArrayLite construction overhead reduction)
+      - Phase 2 (NdArrayLite/JS threshold raise)
+      - Phase 3a/3b/3c (take + paired fancy indexing + sort-path audit/fixes)
+      - Phase 4 (FFT gap closure work)
+      - Phase 5 (view/copy/astype JS fast paths)
+      - Phase 6 explicitly marked `⏳ DEFERRED` (BLAS/Rust linkage scope)
+    - Measured wins from regenerated compatibility matrix + follow-up validation:
+      - `add` alloc: 100K `2,962 -> 3,697`, 1M `514 -> 620`
+      - `cumsum`: 100K `159 -> 629`, 1M `15 -> 61`
+      - `concatenate` 2×1K `24,925 -> 140,167`, 2×100K `204 -> 1,914`
+      - paired fancy indexing 1K picks `6,249 -> 77,637`
+      - view ops: transpose 100x100 `688,319 -> 4,546,363`; reshape 10K `517,555 -> 2,956,243`
+    - Post-regeneration regression triage + fixes:
+      - Restored sort dispatch guard so native arrays use Rust pdqsort (small-array sort recovered in latest run: 1K `66,456`)
+      - Added 2-D strided copy fast path in `NdArrayLite.copyStridedToContiguous` to reduce transposed flatten overhead (validated with targeted benchmark + tests)
+    - Validation:
+      - Full suite green after fixes (`2619` tests passed across spec + gold + crossval)

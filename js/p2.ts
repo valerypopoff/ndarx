@@ -626,7 +626,7 @@ function makeF64Array(
   return new NdArrayLite(typed, Array.from(shape)) as unknown as NdArrayLike;
 }
 
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 8192;
+const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 65536;
 
 function tryFastUnaryF64(
   a: NdArrayLike,
@@ -5022,7 +5022,7 @@ function isComplexArray(value: unknown): value is ComplexArray {
 // For power-of-2 sizes ≤ JS_FFT_THRESHOLD this avoids all FFI overhead.
 // Caches bit-reversal tables and twiddle factors per size.
 
-const JS_FFT_THRESHOLD = 8192;
+const JS_FFT_THRESHOLD = 65536;
 
 type FftJsLike = {
   createComplexArray: () => Float64Array | number[];
