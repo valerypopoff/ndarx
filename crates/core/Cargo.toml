@@ -19,12 +19,13 @@ realfft = "3"
 ndarray-linalg = { version = "0.16", optional = true }
 faer = { version = "0.19", optional = true }
 cblas-sys = { version = "0.1", optional = true }
+openblas-src = { version = "0.10", optional = true, features = ["cblas", "system"] }
 wide = "0.7"
 
 [features]
 default = ["parallel"]
 parallel = ["rayon"]
-openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system", "cblas-sys"]
+openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system", "cblas-sys", "openblas-src"]
 mkl = ["ndarray-linalg", "ndarray-linalg/intel-mkl-static"]
 faer-backend = ["faer"]
 

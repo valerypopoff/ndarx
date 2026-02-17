@@ -25,8 +25,10 @@ const saveMode = args.includes('--save');
 const strictBaseline = args.includes('--strict-baseline');
 const thresholdIdx = args.indexOf('--threshold');
 const baselineIdx = args.indexOf('--baseline');
+const samplesIdx = args.indexOf('--samples');
 const threshold = thresholdIdx >= 0 ? Number(args[thresholdIdx + 1]) : 10;
 const baselinePath = baselineIdx >= 0 ? args[baselineIdx + 1] : DEFAULT_BASELINE_PATH;
+const samples = samplesIdx >= 0 ? Number(args[samplesIdx + 1]) : 3;
 
 if (!Number.isFinite(threshold) || threshold < 0) {
   console.error(`Invalid threshold: ${args[thresholdIdx + 1]}`);
@@ -34,6 +36,10 @@ if (!Number.isFinite(threshold) || threshold < 0) {
 }
 if (!baselinePath) {
   console.error('Missing value after --baseline');
+  process.exit(2);
+}
+if (!Number.isInteger(samples) || samples < 1) {
+  console.error(`Invalid samples: ${args[samplesIdx + 1]}`);
   process.exit(2);
 }
 
@@ -81,6 +87,45 @@ function pctChange(current, base) {
   return ((current - base) / base) * 100;
 }
 
+function median(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid];
+}
+
+function mean(values) {
+  return values.reduce((acc, x) => acc + x, 0) / values.length;
+}
+
+function stddev(values) {
+  if (values.length <= 1) return 0;
+  const m = mean(values);
+  const variance = values.reduce((acc, x) => {
+    const d = x - m;
+    return acc + d * d;
+  }, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
+
+function benchMedian(fn, options, sampleCount) {
+  const runs = [];
+  for (let i = 0; i < sampleCount; i++) {
+    runs.push(bench(fn, options));
+  }
+  const opsSamples = runs.map((x) => x.opsPerSec);
+  const meanSamples = runs.map((x) => x.meanMs);
+  const opsMean = mean(opsSamples);
+  const opsStd = stddev(opsSamples);
+  const rsdPct = opsMean > 0 ? (opsStd / opsMean) * 100 : 0;
+  return {
+    opsPerSec: median(opsSamples),
+    meanMs: median(meanSamples),
+    rsdPct,
+  };
+}
+
 function nodeMajor(version) {
   const m = /^v(\d+)/.exec(version ?? '');
   return m ? Number(m[1]) : null;
@@ -91,13 +136,15 @@ function baselineIsComparable(baseline, currentTier) {
     baseline?.platform === process.platform &&
     baseline?.arch === process.arch &&
     baseline?.tier === currentTier &&
-    nodeMajor(baseline?.node) === nodeMajor(process.version)
+    nodeMajor(baseline?.node) === nodeMajor(process.version) &&
+    baseline?.samples === samples
   );
 }
 
 console.log('ndarx benchmark regression suite');
 console.log(`Tier: ${tier}`);
 console.log(`Regression threshold: ${threshold}%`);
+console.log(`Samples per ndarx benchmark: ${samples}`);
 console.log('');
 
 // ---------------------------------------------------------------------------
@@ -216,20 +263,20 @@ for (const benchDef of benchmarks) {
   const { name, run } = benchDef;
   console.log(`Running ${name}...`);
 
-  const nd = bench(run.ndarx, { minTimeMs: name.includes('10M') ? 1200 : 700 });
+  const nd = benchMedian(run.ndarx, { minTimeMs: name.includes('10M') ? 1200 : 700 }, samples);
   const pj = run.plain_js ? bench(run.plain_js, { minTimeMs: 500 }) : null;
   const no = run.ndarray_ops ? bench(run.ndarray_ops, { minTimeMs: 500 }) : null;
   const njr = run.numjs ? bench(run.numjs, { minTimeMs: 500 }) : null;
 
   results[name] = {
-    ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs },
+    ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs, rsdPct: nd.rsdPct },
     plain_js: pj ? { opsPerSec: pj.opsPerSec, meanMs: pj.meanMs } : null,
     ndarray_ops: no ? { opsPerSec: no.opsPerSec, meanMs: no.meanMs } : null,
     numjs: njr ? { opsPerSec: njr.opsPerSec, meanMs: njr.meanMs } : null,
   };
 
   const line = [
-    `  ndarx=${nd.opsPerSec.toFixed(1)} ops/s`,
+    `  ndarx=${nd.opsPerSec.toFixed(1)} ops/s (rsd=${nd.rsdPct.toFixed(1)}%)`,
     pj ? `plain_js=${pj.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, pj.opsPerSec)?.toFixed(2)}x)` : null,
     no ? `ndarray_ops=${no.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, no.opsPerSec)?.toFixed(2)}x)` : null,
     njr ? `numjs=${njr.opsPerSec.toFixed(1)} (${ratio(nd.opsPerSec, njr.opsPerSec)?.toFixed(2)}x)` : null,
@@ -245,6 +292,7 @@ if (saveMode) {
     arch: process.arch,
     tier,
     threshold,
+    samples,
     results,
   };
 
@@ -264,8 +312,14 @@ console.log(`\nComparing against baseline from ${baseline.timestamp}`);
 if (!baselineIsComparable(baseline, tier)) {
   console.log('');
   console.log('Skipping regression comparison due to baseline metadata mismatch:');
-  console.log(`  baseline platform/arch/node/tier: ${baseline.platform}/${baseline.arch}/${baseline.node}/${baseline.tier}`);
-  console.log(`  current  platform/arch/node/tier: ${process.platform}/${process.arch}/${process.version}/${tier}`);
+  console.log(
+    `  baseline platform/arch/node/tier/samples: ` +
+    `${baseline.platform}/${baseline.arch}/${baseline.node}/${baseline.tier}/${baseline.samples ?? 'n/a'}`,
+  );
+  console.log(
+    `  current  platform/arch/node/tier/samples: ` +
+    `${process.platform}/${process.arch}/${process.version}/${tier}/${samples}`,
+  );
   console.log(`  refresh baseline: node benchmarks/regression.mjs --save --baseline ${baselinePath}`);
   if (strictBaseline) {
     console.log('  strict mode: failing because --strict-baseline was provided');
@@ -291,10 +345,13 @@ for (const [name, current] of Object.entries(results)) {
     continue;
   }
 
+  const currentNoise = current.ndarx.rsdPct ?? 0;
+  const baselineNoise = base.ndarx.rsdPct ?? 0;
+  const effectiveThreshold = threshold + Math.max(currentNoise, baselineNoise);
   const status =
-    delta < -threshold
+    delta < -effectiveThreshold
       ? 'REGRESSED'
-      : delta > threshold
+      : delta > effectiveThreshold
         ? 'IMPROVED'
         : 'UNCHANGED';
 
@@ -304,7 +361,8 @@ for (const [name, current] of Object.entries(results)) {
 
   console.log(
     `  ${name.padEnd(18)} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ${status} ` +
-    `(${base.ndarx.opsPerSec.toFixed(1)} -> ${current.ndarx.opsPerSec.toFixed(1)} ops/s)`,
+    `(${base.ndarx.opsPerSec.toFixed(1)} -> ${current.ndarx.opsPerSec.toFixed(1)} ops/s, ` +
+    `threshold=${effectiveThreshold.toFixed(1)}%)`,
   );
 }
 

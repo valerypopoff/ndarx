@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { zeros, array, arange, NdArray } from '../../index.js';
+import { NdArrayLite } from '../../js/ndarray-lite.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
@@ -96,6 +97,52 @@ describe('Full reductions (all axes)', () => {
       const a = array([3, 1, 4, 2], [4]);
       expect(a.argmaxAll()).toBe(2);
     });
+  });
+});
+
+describe('NdArrayLite Phase 4 reduction/cumulative fast paths', () => {
+  it('handles single-axis reductions on NdArrayLite without native promotion', () => {
+    const lite2d = new NdArrayLite(new Float64Array([1, 4, 9, 16, 25, 36]), [2, 3]) as unknown as {
+      __ndarx_NdArrayLite__?: boolean;
+      sumAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      meanAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      minAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      maxAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      argminAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      argmaxAxis(axis: number): { toF64Array(): number[] | Float64Array };
+      prodAxis(axis: number): { toF64Array(): number[] | Float64Array };
+    };
+
+    expect(lite2d.__ndarx_NdArrayLite__).toBe(true);
+    expect(Array.from(lite2d.sumAxis(1).toF64Array())).toEqual([14, 77]);
+    expect(Array.from(lite2d.meanAxis(0).toF64Array())).toEqual([8.5, 14.5, 22.5]);
+    expect(Array.from(lite2d.minAxis(1).toF64Array())).toEqual([1, 16]);
+    expect(Array.from(lite2d.maxAxis(0).toF64Array())).toEqual([16, 25, 36]);
+    expect(Array.from(lite2d.argminAxis(1).toF64Array())).toEqual([0, 0]);
+    expect(Array.from(lite2d.argmaxAxis(0).toF64Array())).toEqual([1, 1, 1]);
+    expect(Array.from(lite2d.prodAxis(1).toF64Array())).toEqual([36, 14400]);
+  });
+
+  it('computes axis-aware cumsum/cumprod correctly on NdArrayLite', () => {
+    const lite2d = new NdArrayLite(new Float64Array([1, 4, 9, 16, 25, 36]), [2, 3]) as unknown as {
+      __ndarx_NdArrayLite__?: boolean;
+      cumsum(axis?: number | null): { shape: readonly number[]; toF64Array(): number[] | Float64Array };
+      cumprod(axis?: number | null): { shape: readonly number[]; toF64Array(): number[] | Float64Array };
+    };
+
+    expect(lite2d.__ndarx_NdArrayLite__).toBe(true);
+
+    const csumAxis1 = lite2d.cumsum(1);
+    expect(Array.from(csumAxis1.shape)).toEqual([2, 3]);
+    expect(Array.from(csumAxis1.toF64Array())).toEqual([1, 5, 14, 16, 41, 77]);
+
+    const cprodAxis0 = lite2d.cumprod(0);
+    expect(Array.from(cprodAxis0.shape)).toEqual([2, 3]);
+    expect(Array.from(cprodAxis0.toF64Array())).toEqual([1, 4, 9, 16, 100, 324]);
+
+    const csumFlat = lite2d.cumsum(null);
+    expect(Array.from(csumFlat.shape)).toEqual([6]);
+    expect(Array.from(csumFlat.toF64Array())).toEqual([1, 5, 14, 30, 55, 91]);
   });
 });
 

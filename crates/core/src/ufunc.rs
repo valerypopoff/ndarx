@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 
 #[cfg(feature = "parallel")]
-const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 4_000_000;
+const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 32_768;
 #[cfg(feature = "parallel")]
 const PARALLEL_UFUNC_MIN_ELEMS_HEAVY: usize = 500_000;
 #[cfg(feature = "parallel")]
@@ -136,7 +136,7 @@ fn binary_f64_scalar_left_into(op: BinaryOp, scalar: f64, rhs: &[f64], dst: &mut
     }
 }
 
-#[inline]
+#[inline(always)]
 fn binary_f64_subtract_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -153,7 +153,7 @@ fn binary_f64_subtract_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn binary_f64_divide_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -471,7 +471,7 @@ fn apply_binary_op_f64_fast(op: BinaryOp, a: f64, b: f64) -> f64 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn binary_f64_add_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -488,7 +488,7 @@ fn binary_f64_add_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn binary_f64_multiply_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -1871,7 +1871,7 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
         out_shape.iter().product()
     };
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+    let mut out_buffer = pool::take_buffer(out_size * itemsize);
 
     let a_buf = a.buffer();
     let b_buf = b.buffer();
@@ -1938,7 +1938,7 @@ pub fn binary_ufunc_scalar(
     let shape = a.shape();
     let size = a.size();
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(size * itemsize);
+    let mut out_buffer = pool::take_buffer(size * itemsize);
 
     let a_buf = a.buffer();
     let a_offset = a.offset();
@@ -2122,7 +2122,7 @@ pub fn binary_ufunc_scalar_left(
     }
 
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(size * itemsize);
+    let mut out_buffer = pool::take_buffer(size * itemsize);
 
     let b_buf = b.buffer();
     let b_offset = b.offset();
@@ -2367,7 +2367,7 @@ pub fn unary_ufunc(op: UnaryOp, a: &NdArray) -> NdarxResult<NdArray> {
     let shape = a.shape();
     let size = a.size();
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(size * itemsize);
+    let mut out_buffer = pool::take_buffer(size * itemsize);
 
     let a_buf = a.buffer();
     let a_offset = a.offset();
@@ -2708,7 +2708,7 @@ pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResu
     let y_strides = broadcast_strides(y.shape(), y.strides_bytes(), &out_shape);
 
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+    let mut out_buffer = pool::take_buffer(out_size * itemsize);
 
     let c_buf = condition.buffer();
     let x_buf = x.buffer();
@@ -2778,7 +2778,7 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
     let shape = a.shape();
     let size = a.size();
     let itemsize = result_dtype.itemsize();
-    let mut out_buffer = Vec::with_capacity(size * itemsize);
+    let mut out_buffer = pool::take_buffer(size * itemsize);
 
     let a_buf = a.buffer();
     let a_offset = a.offset();

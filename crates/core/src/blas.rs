@@ -952,24 +952,14 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
             .for_each(|(batch_idx, chunk)| {
                 let a_off = a_offsets[batch_idx] * mat_a_size;
                 let b_off = b_offsets[batch_idx] * mat_b_size;
-                unsafe {
-                    matrixmultiply::dgemm(
-                        a_m,
-                        a_k,
-                        b_n,
-                        1.0,
-                        a_flat.as_ptr().add(a_off),
-                        a_k as isize,
-                        1,
-                        b_flat.as_ptr().add(b_off),
-                        b_n as isize,
-                        1,
-                        0.0,
-                        chunk.as_mut_ptr(),
-                        b_n as isize,
-                        1,
-                    );
-                }
+                dgemm_backend(
+                    &a_flat[a_off..a_off + mat_a_size],
+                    &b_flat[b_off..b_off + mat_b_size],
+                    chunk,
+                    a_m,
+                    a_k,
+                    b_n,
+                );
             });
     }
 

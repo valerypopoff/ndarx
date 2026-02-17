@@ -79,7 +79,7 @@ describe('P3-B: Arena', () => {
 
   it('auto-tracks NdArray method results created inside run()', () => {
     const arena = new Arena();
-    const a = arange(6).reshape([2, 3]);
+    const a = arange(6, null, null, 'int32').reshape([2, 3]);
 
     arena.run(() => {
       const t = a.T;

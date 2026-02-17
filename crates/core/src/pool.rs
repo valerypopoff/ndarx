@@ -29,9 +29,31 @@ const MAX_PER_BUCKET: usize = 8;
 /// Minimum buffer size worth pooling (below this, allocation is cheap enough).
 const MIN_POOL_BYTES: usize = 4096;
 
+type Buckets = Vec<Vec<Vec<u8>>>;
+
+#[inline]
+fn new_buckets() -> Buckets {
+    (0..NUM_BUCKETS).map(|_| Vec::new()).collect()
+}
+
+#[inline]
+fn class_capacity_for_bucket(bucket_idx: usize) -> Option<usize> {
+    if bucket_idx < SIZE_CLASSES.len() {
+        Some(SIZE_CLASSES[bucket_idx])
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn normalized_alloc_capacity(min_capacity: usize) -> usize {
+    let bucket_idx = bucket_index_for_size(min_capacity);
+    class_capacity_for_bucket(bucket_idx).unwrap_or(min_capacity)
+}
+
 thread_local! {
-    static BUFFER_POOL: RefCell<Vec<Vec<Vec<u8>>>> = RefCell::new((0..NUM_BUCKETS).map(|_| Vec::new()).collect());
-    static ARENA_POOL_STACK: RefCell<Vec<Vec<Vec<u8>>>> = const { RefCell::new(Vec::new()) };
+    static BUFFER_POOL: RefCell<Buckets> = RefCell::new(new_buckets());
+    static ARENA_POOL_STACK: RefCell<Vec<Buckets>> = const { RefCell::new(Vec::new()) };
 }
 
 #[inline]
@@ -58,6 +80,11 @@ fn push_into_global_pool(mut buf: Vec<u8>, global_pool: &mut [Vec<Vec<u8>>]) {
     }
     buf.clear();
     let bucket_idx = bucket_index_for_size(cap);
+    if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
+        if cap < class_cap {
+            return;
+        }
+    }
     let bucket = &mut global_pool[bucket_idx];
     if bucket.len() < MAX_PER_BUCKET {
         bucket.push(buf);
@@ -68,7 +95,7 @@ fn push_into_global_pool(mut buf: Vec<u8>, global_pool: &mut [Vec<Vec<u8>>]) {
 #[inline]
 pub fn arena_enter() {
     ARENA_POOL_STACK.with(|stack| {
-        stack.borrow_mut().push(Vec::new());
+        stack.borrow_mut().push(new_buckets());
     });
 }
 
@@ -82,14 +109,18 @@ pub fn arena_exit() {
         };
 
         if let Some(parent) = stack.last_mut() {
-            parent.append(&mut finished);
+            for bucket_idx in 0..NUM_BUCKETS {
+                parent[bucket_idx].append(&mut finished[bucket_idx]);
+            }
             return;
         }
 
         BUFFER_POOL.with(|pool| {
             let mut pool = pool.borrow_mut();
-            for buf in finished.drain(..) {
-                push_into_global_pool(buf, &mut pool);
+            for bucket_idx in 0..NUM_BUCKETS {
+                for buf in finished[bucket_idx].drain(..) {
+                    push_into_global_pool(buf, &mut pool);
+                }
             }
         });
     });
@@ -104,31 +135,48 @@ pub fn take_buffer(min_capacity: usize) -> Vec<u8> {
         return Vec::with_capacity(min_capacity);
     }
 
+    let start_bucket = bucket_index_for_size(min_capacity);
+
     if let Some(buf) = ARENA_POOL_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
         let current = stack.last_mut()?;
-        let idx = current.iter().position(|b| b.capacity() >= min_capacity)?;
-        let mut buf = current.swap_remove(idx);
-        buf.clear();
-        Some(buf)
+        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
+            let bucket = &mut current[bucket_idx];
+            if let Some(mut buf) = bucket.pop() {
+                buf.clear();
+                return Some(buf);
+            }
+        }
+        let large_bucket = &mut current[SIZE_CLASSES.len()];
+        if let Some(buf_idx) = large_bucket.iter().position(|b| b.capacity() >= min_capacity) {
+            let mut buf = large_bucket.swap_remove(buf_idx);
+            buf.clear();
+            return Some(buf);
+        }
+        None
     }) {
         return buf;
     }
 
-    let start_bucket = bucket_index_for_size(min_capacity);
     BUFFER_POOL.with(|pool| {
         let mut pool = pool.borrow_mut();
 
-        for bucket_idx in start_bucket..NUM_BUCKETS {
+        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
             let bucket = &mut pool[bucket_idx];
-            if let Some(buf_idx) = bucket.iter().position(|b| b.capacity() >= min_capacity) {
-                let mut buf = bucket.swap_remove(buf_idx);
+            if let Some(mut buf) = bucket.pop() {
                 buf.clear();
                 return buf;
             }
         }
 
-        Vec::with_capacity(min_capacity)
+        let large_bucket = &mut pool[SIZE_CLASSES.len()];
+        if let Some(buf_idx) = large_bucket.iter().position(|b| b.capacity() >= min_capacity) {
+            let mut buf = large_bucket.swap_remove(buf_idx);
+            buf.clear();
+            return buf;
+        }
+
+        Vec::with_capacity(normalized_alloc_capacity(min_capacity))
     })
 }
 
@@ -147,8 +195,17 @@ pub fn return_buffer(buf: Vec<u8>) {
         if let Some(current) = stack.last_mut() {
             if let Some(mut taken) = maybe_buf.take() {
                 taken.clear();
-                current.push(taken);
-                return true;
+                let bucket_idx = bucket_index_for_size(cap);
+                if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
+                    if cap < class_cap {
+                        return false;
+                    }
+                }
+                let bucket = &mut current[bucket_idx];
+                if bucket.len() < MAX_PER_BUCKET {
+                    bucket.push(taken);
+                    return true;
+                }
             }
             false
         } else {
@@ -163,6 +220,11 @@ pub fn return_buffer(buf: Vec<u8>) {
     let Some(mut buf) = maybe_buf else { return };
     buf.clear();
     let bucket_idx = bucket_index_for_size(cap);
+    if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
+        if cap < class_cap {
+            return;
+        }
+    }
 
     BUFFER_POOL.with(|pool| {
         let mut pool = pool.borrow_mut();

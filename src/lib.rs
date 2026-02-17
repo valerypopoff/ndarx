@@ -991,6 +991,30 @@ fn parse_dtype(dtype: Option<String>) -> Result<DType> {
     }
 }
 
+/// Native scalar reduction: sum over all elements.
+#[napi(js_name = "sumAllScalar")]
+pub fn sum_all_scalar(a: &NdArray) -> Result<f64> {
+    reduce_to_scalar(ReduceOp::Sum, &a.inner).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Native scalar reduction: mean over all elements.
+#[napi(js_name = "meanAllScalar")]
+pub fn mean_all_scalar(a: &NdArray) -> Result<f64> {
+    reduce_to_scalar(ReduceOp::Mean, &a.inner).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Native scalar reduction: min over all elements.
+#[napi(js_name = "minAllScalar")]
+pub fn min_all_scalar(a: &NdArray) -> Result<f64> {
+    reduce_to_scalar(ReduceOp::Min, &a.inner).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Native scalar reduction: max over all elements.
+#[napi(js_name = "maxAllScalar")]
+pub fn max_all_scalar(a: &NdArray) -> Result<f64> {
+    reduce_to_scalar(ReduceOp::Max, &a.inner).map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Create an array filled with zeros.
 ///
 /// ```js

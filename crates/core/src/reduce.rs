@@ -212,6 +212,10 @@ fn min_f64_nan_propagating(slice: &[f64]) -> f64 {
             // SAFETY: guarded by runtime AVX2 feature detection.
             return unsafe { min_f64_nan_propagating_avx2(slice) };
         }
+        if std::is_x86_feature_detected!("sse2") && slice.len() >= 4 {
+            // SAFETY: guarded by runtime SSE2 feature detection.
+            return unsafe { min_f64_nan_propagating_sse2(slice) };
+        }
     }
     min_f64_nan_propagating_scalar(slice)
 }
@@ -251,6 +255,46 @@ fn min_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
         return result;
     }
     // Check if any NaN exists (it wouldn't have been caught by < comparisons)
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "sse2")]
+unsafe fn min_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{__m128d, _mm_loadu_pd, _mm_min_pd, _mm_storeu_pd};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{__m128d, _mm_loadu_pd, _mm_min_pd, _mm_storeu_pd};
+
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut acc: __m128d = unsafe { _mm_loadu_pd(slice.as_ptr()) };
+    i += 2;
+
+    while i + 2 <= len {
+        let v = unsafe { _mm_loadu_pd(slice.as_ptr().add(i)) };
+        acc = _mm_min_pd(acc, v);
+        i += 2;
+    }
+
+    let mut lanes = [0.0f64; 2];
+    unsafe { _mm_storeu_pd(lanes.as_mut_ptr(), acc) };
+    let mut result = if lanes[0] < lanes[1] { lanes[0] } else { lanes[1] };
+
+    while i < len {
+        if slice[i] < result {
+            result = slice[i];
+        }
+        i += 1;
+    }
+
+    if result.is_nan() {
+        return result;
+    }
     if slice.iter().any(|v| v.is_nan()) {
         return f64::NAN;
     }
@@ -364,8 +408,52 @@ fn max_f64_nan_propagating(slice: &[f64]) -> f64 {
             // SAFETY: guarded by runtime AVX2 feature detection.
             return unsafe { max_f64_nan_propagating_avx2(slice) };
         }
+        if std::is_x86_feature_detected!("sse2") && slice.len() >= 4 {
+            // SAFETY: guarded by runtime SSE2 feature detection.
+            return unsafe { max_f64_nan_propagating_sse2(slice) };
+        }
     }
     max_f64_nan_propagating_scalar(slice)
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "sse2")]
+unsafe fn max_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{__m128d, _mm_loadu_pd, _mm_max_pd, _mm_storeu_pd};
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{__m128d, _mm_loadu_pd, _mm_max_pd, _mm_storeu_pd};
+
+    debug_assert!(!slice.is_empty());
+    let len = slice.len();
+    let mut i = 0usize;
+    let mut acc: __m128d = unsafe { _mm_loadu_pd(slice.as_ptr()) };
+    i += 2;
+
+    while i + 2 <= len {
+        let v = unsafe { _mm_loadu_pd(slice.as_ptr().add(i)) };
+        acc = _mm_max_pd(acc, v);
+        i += 2;
+    }
+
+    let mut lanes = [0.0f64; 2];
+    unsafe { _mm_storeu_pd(lanes.as_mut_ptr(), acc) };
+    let mut result = if lanes[0] > lanes[1] { lanes[0] } else { lanes[1] };
+
+    while i < len {
+        if slice[i] > result {
+            result = slice[i];
+        }
+        i += 1;
+    }
+
+    if result.is_nan() {
+        return result;
+    }
+    if slice.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
+    result
 }
 
 #[inline]

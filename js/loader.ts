@@ -12,6 +12,7 @@
 
 import { join } from 'path';
 import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
+import { __setNativePromoter, NdArrayLite, isNdArrayLite } from './ndarray-lite.js';
 import {
   parseForceWasm,
   wasmLoadCandidates,
@@ -94,6 +95,11 @@ __setNativeArenaHooks(
   typeof binding.arenaExit === 'function' ? binding.arenaExit.bind(binding) : null,
 );
 
+// Wire up NdArrayLite → native promotion so NdArrayLite.toNative() works.
+if (typeof binding.fromFloat64Array === 'function') {
+  __setNativePromoter(binding.fromFloat64Array.bind(binding));
+}
+
 // ---------------------------------------------------------------------------
 // P3-B: Arena-aware auto-tracking
 //
@@ -173,13 +179,42 @@ const unaryFallbackCompute = (
   return trackArenaResultIn(result, currentArena());
 };
 
+const promoteNdArrayLiteArgs = (args: IArguments): unknown[] | IArguments => {
+  let needsCopy = false;
+  for (let i = 0; i < args.length; i++) {
+    if (isNdArrayLite(args[i])) { needsCopy = true; break; }
+  }
+  if (!needsCopy) return args;
+  const promoted = new Array<unknown>(args.length);
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (isNdArrayLite(a)) {
+      promoted[i] = (a as NdArrayLite).toNative();
+    } else if (Array.isArray(a)) {
+      let hasLite = false;
+      for (let j = 0; j < a.length; j++) {
+        if (isNdArrayLite(a[j])) { hasLite = true; break; }
+      }
+      if (hasLite) {
+        promoted[i] = a.map((x: unknown) => isNdArrayLite(x) ? (x as NdArrayLite).toNative() : x);
+      } else {
+        promoted[i] = a;
+      }
+    } else {
+      promoted[i] = a;
+    }
+  }
+  return promoted;
+};
+
 const wrapBindingFunction = (name: string): void => {
   const fn = binding[name];
   if (typeof fn !== 'function') return;
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
   const wrapped = function wrappedBinding(this: unknown): unknown {
-    const result = (fn as (...inner: unknown[]) => unknown).apply(this, arguments as unknown as unknown[]);
+    const args = promoteNdArrayLiteArgs(arguments);
+    const result = (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]);
     if (activeArenaDepth === 0) return result;
     return trackArenaResultIn(result, currentArena());
   };
@@ -195,7 +230,8 @@ const wrapPrototypeMethod = (name: string): void => {
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
   const wrapped = function wrappedMethod(this: unknown): unknown {
-    const result = (fn as (...inner: unknown[]) => unknown).apply(this, arguments as unknown as unknown[]);
+    const args = promoteNdArrayLiteArgs(arguments);
+    const result = (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]);
     if (activeArenaDepth === 0) return result;
     return trackArenaResultIn(result, currentArena());
   };
@@ -276,6 +312,16 @@ for (const name of ARENA_RESULT_METHODS) {
   wrapPrototypeMethod(name);
 }
 wrapPrototypeGetter('T');
+
+// Methods that accept NdArray arguments but aren't arena-tracked — still need arg promotion.
+const NDARRAY_ARG_METHODS = [
+  'sharesMemory', 'mayShareMemory',
+  'setSliceArray', 'setBooleanMaskScalar', 'setItem',
+  'addInPlace', 'subtractInPlace', 'multiplyInPlace', 'divideInPlace',
+];
+for (const name of NDARRAY_ARG_METHODS) {
+  wrapPrototypeMethod(name);
+}
 
 // ---------------------------------------------------------------------------
 // P1-C: JS-side metadata caching
@@ -610,11 +656,75 @@ export const tier: 'native' | 'wasm' = bindingTier!;
 /** Which wasm flavor was loaded when tier==='wasm' (null on native tier). */
 export const wasmTierFlavor: WasmTierFlavor | null = bindingWasmFlavor;
 
-// Re-export everything from the loaded binding.
+// ---------------------------------------------------------------------------
+// Universal NdArrayLite → native promotion for raw binding exports.
+// Every exported native function auto-promotes NdArrayLite args so callers
+// never hit "Failed to recover NdArray type from napi value".
+// ---------------------------------------------------------------------------
+function _promoteArg(a: unknown): unknown {
+  if (isNdArrayLite(a)) return (a as NdArrayLite).toNative();
+  if (Array.isArray(a)) {
+    let hasLite = false;
+    for (let i = 0; i < a.length; i++) {
+      if (isNdArrayLite(a[i])) { hasLite = true; break; }
+    }
+    if (hasLite) return a.map((x: unknown) => isNdArrayLite(x) ? (x as NdArrayLite).toNative() : x);
+  }
+  return a;
+}
+
+const _wrappedBinding: Record<string, unknown> = {};
+for (const key of Object.keys(binding)) {
+  const val = (binding as Record<string, unknown>)[key];
+  if (typeof val === 'function' && key !== 'NdArray') {
+    _wrappedBinding[key] = function (this: unknown, ...args: unknown[]) {
+      for (let i = 0; i < args.length; i++) args[i] = _promoteArg(args[i]);
+      return (val as Function).apply(this, args);
+    };
+  } else {
+    _wrappedBinding[key] = val;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Raw (unwrapped) bindings for internal hot paths that handle promotion
+// themselves (e.g. ufunc.ts calls ensureNativeUfunc before these).
+// ---------------------------------------------------------------------------
+const {
+  add: _rawAddBinding,
+  subtract: _rawSubtractBinding,
+  multiply: _rawMultiplyBinding,
+  divide: _rawDivideBinding,
+  zeros: _rawZerosBinding,
+  fromFloat64Array: _rawFromFloat64Array,
+  addInto: _rawAddInto,
+  subtractInto: _rawSubtractInto,
+  multiplyInto: _rawMultiplyInto,
+  divideInto: _rawDivideInto,
+  negative: _rawNegative,
+  abs: _rawAbs,
+  sqrt: _rawSqrt,
+  exp: _rawExp,
+  log: _rawLog,
+  negativeInto: _rawNegativeInto,
+  absInto: _rawAbsInto,
+  sqrtInto: _rawSqrtInto,
+  expInto: _rawExpInto,
+  logInto: _rawLogInto,
+  kernelFma: _rawKernelFma,
+  sumAllScalar: _rawSumAllScalar,
+  meanAllScalar: _rawMeanAllScalar,
+  minAllScalar: _rawMinAllScalar,
+  maxAllScalar: _rawMaxAllScalar,
+} = binding as any;
+
+// Re-export everything from the loaded binding (with auto-promotion wrappers).
 // The native (napi-rs) and wasm (wasm-bindgen) bindings expose the same API.
 export const {
-  // NdArray class
+  // NdArray class (from raw binding, not wrapped)
   NdArray,
+} = binding as any;
+export const {
   // Array creation
   zeros: zerosBinding,
   ones: onesBinding,
@@ -723,7 +833,12 @@ export const {
   // Conditional & clipping
   where: whereBinding,
   clipArray,
-} = binding;
+  // Native scalar reduction kernels (Phase 4)
+  sumAllScalar: sumAllScalarBinding,
+  meanAllScalar: meanAllScalarBinding,
+  minAllScalar: minAllScalarBinding,
+  maxAllScalar: maxAllScalarBinding,
+} = _wrappedBinding as any;
 
 const trackIfArenaActive = <T>(value: T): T => {
   if (activeArenaDepth === 0) return value;
@@ -750,14 +865,14 @@ export const arange = (
         out[i] = v;
         v += actualStep;
       }
-      return fromFloat64Array(out, [count]);
+      return new NdArrayLite(out, [count]);
     }
   }
 
   return arangeBinding(start, stop ?? null, step ?? null, dt);
 };
 
-const JS_CREATION_THRESHOLD_BYTES = 0;
+const JS_CREATION_THRESHOLD_BYTES = 65536;
 
 const shapeElementCount = (shape: readonly number[]): number | null => {
   let total = 1;
@@ -798,7 +913,7 @@ const arangeElementCount = (
 export const zeros = (shape: readonly number[], dtype?: string | null): any => {
   const n = shouldUseF64CreationFastPath(shape, dtype);
   if (n !== null) {
-    return fromFloat64Array(new Float64Array(n), Array.from(shape));
+    return new NdArrayLite(new Float64Array(n), Array.from(shape));
   }
   return zerosBinding(Array.from(shape), dtype ?? null);
 };
@@ -808,7 +923,7 @@ export const ones = (shape: readonly number[], dtype?: string | null): any => {
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(1);
-    return fromFloat64Array(out, Array.from(shape));
+    return new NdArrayLite(out, Array.from(shape));
   }
   return onesBinding(Array.from(shape), dtype ?? null);
 };
@@ -822,32 +937,71 @@ export const full = (
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(fillValue);
-    return fromFloat64Array(out, Array.from(shape));
+    return new NdArrayLite(out, Array.from(shape));
   }
   return fullBinding(Array.from(shape), fillValue, dtype ?? null);
 };
 
+const ensureNativeLoader = (a: unknown): unknown => {
+  if (isNdArrayLite(a)) return (a as NdArrayLite).toNative();
+  return a;
+};
+
 export const add = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(addBinding(a, b));
+  trackIfArenaActive(addBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
 
 export const subtract = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(subtractBinding(a, b));
+  trackIfArenaActive(subtractBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
 
 export const multiply = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(multiplyBinding(a, b));
+  trackIfArenaActive(multiplyBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
 
 export const divide = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(divideBinding(a, b));
+  trackIfArenaActive(divideBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
+
+export const sumAllScalar = (a: any): number =>
+  typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(ensureNativeLoader(a)) : a.sumAll();
+
+export const meanAllScalar = (a: any): number =>
+  typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(ensureNativeLoader(a)) : a.meanAll();
+
+export const minAllScalar = (a: any): number =>
+  typeof minAllScalarBinding === 'function' ? minAllScalarBinding(ensureNativeLoader(a)) : a.minAll();
+
+export const maxAllScalar = (a: any): number =>
+  typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(ensureNativeLoader(a)) : a.maxAll();
 
 // Internal raw exports for hot paths that handle arena tracking separately.
-export const __rawAdd = addBinding;
-export const __rawSubtract = subtractBinding;
-export const __rawMultiply = multiplyBinding;
-export const __rawDivide = divideBinding;
+// These bypass the auto-promotion wrapper — callers must promote NdArrayLite themselves.
+export const __rawAdd = _rawAddBinding;
+export const __rawSubtract = _rawSubtractBinding;
+export const __rawMultiply = _rawMultiplyBinding;
+export const __rawDivide = _rawDivideBinding;
+export const __rawZeros = _rawZerosBinding;
+export const __rawFromFloat64Array = _rawFromFloat64Array;
+export const __rawAddInto = _rawAddInto;
+export const __rawSubtractInto = _rawSubtractInto;
+export const __rawMultiplyInto = _rawMultiplyInto;
+export const __rawDivideInto = _rawDivideInto;
+export const __rawNegative = _rawNegative;
+export const __rawAbs = _rawAbs;
+export const __rawSqrt = _rawSqrt;
+export const __rawExp = _rawExp;
+export const __rawLog = _rawLog;
+export const __rawNegativeInto = _rawNegativeInto;
+export const __rawAbsInto = _rawAbsInto;
+export const __rawSqrtInto = _rawSqrtInto;
+export const __rawExpInto = _rawExpInto;
+export const __rawLogInto = _rawLogInto;
+export const __rawKernelFma = _rawKernelFma;
+export const __rawSumAllScalar = _rawSumAllScalar;
+export const __rawMeanAllScalar = _rawMeanAllScalar;
+export const __rawMinAllScalar = _rawMinAllScalar;
+export const __rawMaxAllScalar = _rawMaxAllScalar;
 
 export const exp = (a: UnaryFallbackInput): any => {
   try {
-    return expBinding(a);
+    return expBinding(ensureNativeLoader(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'exp');
@@ -858,7 +1012,7 @@ export const exp = (a: UnaryFallbackInput): any => {
 
 export const log = (a: UnaryFallbackInput): any => {
   try {
-    return logBinding(a);
+    return logBinding(ensureNativeLoader(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'log');

@@ -129,13 +129,22 @@ fn concatenate_contiguous(
         // SAFETY: all bytes in 0..total_bytes will be written by copy_from_slice below.
         unsafe { out_buffer.set_len(total_bytes); }
 
+        #[inline]
+        fn copy_bytes(dst: &mut [u8], src: &[u8]) {
+            debug_assert_eq!(dst.len(), src.len());
+            // SAFETY: caller guarantees non-overlapping regions and equal lengths.
+            unsafe {
+                std::ptr::copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr(), src.len());
+            }
+        }
+
         if axis == 0 {
             let mut write_off = 0usize;
             for arr in arrays {
                 let src_start = arr.offset();
                 let src_end = src_start + arr.nbytes();
                 let src = &arr.buffer()[src_start..src_end];
-                out_buffer[write_off..write_off + src.len()].copy_from_slice(src);
+                copy_bytes(&mut out_buffer[write_off..write_off + src.len()], src);
                 write_off += src.len();
             }
         } else {
@@ -150,7 +159,7 @@ fn concatenate_contiguous(
                     let chunk_bytes = axis_len * inner * out_itemsize;
                     let src_start = arr.offset() + o * chunk_bytes;
                     let src = &arr.buffer()[src_start..src_start + chunk_bytes];
-                    out_buffer[write_off..write_off + chunk_bytes].copy_from_slice(src);
+                    copy_bytes(&mut out_buffer[write_off..write_off + chunk_bytes], src);
                     write_off += chunk_bytes;
                 }
             }

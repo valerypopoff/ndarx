@@ -192,6 +192,8 @@ export {
   zeros, ones, empty, fromFloat64Array, fromInt32Array, arange, linspace, full,
   // NdArray class
   NdArray,
+  // Native scalar reduction kernels (Phase 4)
+  sumAllScalar, meanAllScalar, minAllScalar, maxAllScalar,
   // Array creation P2-D (raw bindings)
   diag, tril, triu,
   // Binary ufuncs

@@ -18,6 +18,7 @@
 
 import type { DTypeLike } from './dtypes.js';
 import type { ReduceOptions } from './ndarray.js';
+import { NdArrayLite, isNdArrayLite } from './ndarray-lite.js';
 
 // Import creation functions from the binding loader (native or Wasm).
 // This import targets js/loader.ts, NOT js/index.ts, so there is no
@@ -49,6 +50,10 @@ import {
   linalgLstsq,
   linalgMatrixRank,
   linalgPinv,
+  sumAllScalar as nativeSumAllScalar,
+  meanAllScalar as nativeMeanAllScalar,
+  minAllScalar as nativeMinAllScalar,
+  maxAllScalar as nativeMaxAllScalar,
 } from './loader.js';
 
 // The native NdArray class is imported at runtime from the generated binding.
@@ -59,10 +64,31 @@ import {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;
 
-const JS_CONCAT_THRESHOLD_ELEMENTS = 0;
+const JS_CONCAT_THRESHOLD_ELEMENTS = 16384;
 const JS_CONCAT_MAX_ARRAYS = 4;
 
+function ensureNativeApi(a: NdArrayLike): NdArrayLike {
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as NdArrayLike;
+  return a;
+}
+
+function ensureNativeAllApi(arrays: NdArrayLike[]): NdArrayLike[] {
+  let needsCopy = false;
+  for (let i = 0; i < arrays.length; i++) {
+    if (isNdArrayLite(arrays[i])) { needsCopy = true; break; }
+  }
+  if (!needsCopy) return arrays;
+  return arrays.map(ensureNativeApi);
+}
+
 function getContiguousF64View(a: NdArrayLike): Float64Array | null {
+  if (isNdArrayLite(a)) {
+    const lite = a as unknown as NdArrayLite;
+    if (lite.dtype === 'float64' && lite.isCContiguous) {
+      return lite.toF64View();
+    }
+    return null;
+  }
   if (a.dtype !== 'float64' || a.ndim !== 1 || typeof a.toF64View !== 'function') {
     return null;
   }
@@ -85,7 +111,8 @@ export function sum(a: NdArrayLike): number;
 export function sum(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function sum(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.sumAxis(opts.axis, opts.keepdims ?? false);
-  return a.sumAll();
+  if (isNdArrayLite(a)) return a.sumAll();
+  return nativeSumAllScalar(ensureNativeApi(a));
 }
 
 /** Arithmetic mean. */
@@ -93,7 +120,8 @@ export function mean(a: NdArrayLike): number;
 export function mean(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function mean(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.meanAxis(opts.axis, opts.keepdims ?? false);
-  return a.meanAll();
+  if (isNdArrayLite(a)) return a.meanAll();
+  return nativeMeanAllScalar(ensureNativeApi(a));
 }
 
 /** Minimum value. */
@@ -101,7 +129,8 @@ export function min(a: NdArrayLike): number;
 export function min(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function min(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.minAxis(opts.axis, opts.keepdims ?? false);
-  return a.minAll();
+  if (isNdArrayLite(a)) return a.minAll();
+  return nativeMinAllScalar(ensureNativeApi(a));
 }
 
 /** Maximum value. */
@@ -109,7 +138,8 @@ export function max(a: NdArrayLike): number;
 export function max(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function max(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.maxAxis(opts.axis, opts.keepdims ?? false);
-  return a.maxAll();
+  if (isNdArrayLite(a)) return a.maxAll();
+  return nativeMaxAllScalar(ensureNativeApi(a));
 }
 
 /** Product of elements. */
@@ -496,12 +526,12 @@ export function median(a: NdArrayLike): number {
 
 /** Sort an array along an axis (or flattened). Returns a new sorted array. */
 export function sort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
-  return nativeSort(a, opts?.axis ?? null);
+  return nativeSort(ensureNativeApi(a), opts?.axis ?? null);
 }
 
 /** Return the indices that would sort an array. */
 export function argsort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
-  return nativeArgsort(a, opts?.axis ?? null);
+  return nativeArgsort(ensureNativeApi(a), opts?.axis ?? null);
 }
 
 /** Binary search in a sorted 1-D array. */
@@ -512,10 +542,10 @@ export function searchsorted(
   sorter?: number[] | null,
 ): NdArrayLike {
   if (sorter === undefined || sorter === null) {
-    return nativeSearchsorted(a, v, side ?? 'left');
+    return nativeSearchsorted(ensureNativeApi(a), ensureNativeApi(v), side ?? 'left');
   }
   const sorted = a.take(sorter, 0);
-  return nativeSearchsorted(sorted, v, side ?? 'left');
+  return nativeSearchsorted(ensureNativeApi(sorted), ensureNativeApi(v), side ?? 'left');
 }
 
 // ---------------------------------------------------------------------------
@@ -553,36 +583,41 @@ export function concatenate(arrays: NdArrayLike[], opts?: { axis?: number }): Nd
         out.set(views[i], offset);
         offset += views[i].length;
       }
-      return nativeFromFloat64Array(out, [total]);
+      // Compute output shape: sum axis-0 dimensions, keep others
+      const baseShape = Array.from(arrays[0].shape as number[]);
+      let axis0Sum = 0;
+      for (let i = 0; i < arrays.length; i++) axis0Sum += (arrays[i].shape as number[])[0] ?? 0;
+      const outShape = baseShape.length > 0 ? [axis0Sum, ...baseShape.slice(1)] : [total];
+      return new NdArrayLite(out, outShape);
     }
   }
 
-  return nativeConcatenate(arrays, axis);
+  return nativeConcatenate(ensureNativeAllApi(arrays), axis);
 }
 
 /** Stack arrays along a new axis. */
 export function stack(arrays: NdArrayLike[], opts?: { axis?: number }): NdArrayLike {
-  return nativeStack(arrays, opts?.axis ?? 0);
+  return nativeStack(ensureNativeAllApi(arrays), opts?.axis ?? 0);
 }
 
 /** Vertical stack (row-wise). */
 export function vstack(arrays: NdArrayLike[]): NdArrayLike {
-  return nativeVstack(arrays);
+  return nativeVstack(ensureNativeAllApi(arrays));
 }
 
 /** Horizontal stack (column-wise). */
 export function hstack(arrays: NdArrayLike[]): NdArrayLike {
-  return nativeHstack(arrays);
+  return nativeHstack(ensureNativeAllApi(arrays));
 }
 
 /** Split an array into sub-arrays at given indices. */
 export function split(a: NdArrayLike, indices: number[], opts?: { axis?: number }): NdArrayLike[] {
-  return nativeSplit(a, indices, opts?.axis ?? 0);
+  return nativeSplit(ensureNativeApi(a), indices, opts?.axis ?? 0);
 }
 
 /** Split an array into equal sections. */
 export function splitEqual(a: NdArrayLike, sections: number, opts?: { axis?: number }): NdArrayLike[] {
-  return nativeSplitEqual(a, sections, opts?.axis ?? 0);
+  return nativeSplitEqual(ensureNativeApi(a), sections, opts?.axis ?? 0);
 }
 
 // ---------------------------------------------------------------------------

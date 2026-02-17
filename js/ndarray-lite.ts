@@ -1,0 +1,1125 @@
+/**
+ * NdArrayLite — lightweight JS-only array wrapper for float64 data.
+ *
+ * Wraps a Float64Array + shape/strides/offset metadata. Implements the
+ * INdArray interface so it is accepted by all existing API functions.
+ *
+ * Key differences from the native NdArray:
+ * - No FFI crossing for construction — pure JS object creation (~0.1µs vs ~16µs)
+ * - View operations (reshape, transpose, slice) are metadata-only, no native calls
+ * - toNative() promotes to full native NdArray when needed (lazy, one-time cost)
+ */
+
+import type { DTypeLike } from './dtypes.js';
+import type { INdArray, ReduceOptions } from './ndarray.js';
+
+/** Sentinel key for NdArrayLite type checking. */
+const LITE_BRAND = '__ndarx_NdArrayLite__' as const;
+
+/** Compute C-contiguous strides for a given shape. */
+function cStrides(shape: readonly number[]): number[] {
+  const ndim = shape.length;
+  if (ndim === 0) return [];
+  const strides = new Array<number>(ndim);
+  strides[ndim - 1] = 1;
+  for (let i = ndim - 2; i >= 0; i--) {
+    strides[i] = strides[i + 1] * shape[i + 1];
+  }
+  return strides;
+}
+
+/** Compute total number of elements from shape. */
+function shapeSize(shape: readonly number[]): number {
+  let n = 1;
+  for (let i = 0; i < shape.length; i++) n *= shape[i];
+  return n;
+}
+
+function normalizeAxis(axis: number, ndim: number): number {
+  const ax = axis < 0 ? axis + ndim : axis;
+  if (ax < 0 || ax >= ndim) throw new Error(`axis ${axis} out of range for ${ndim}-D array`);
+  return ax;
+}
+
+/** Check if strides match C-contiguous layout (offset-agnostic). */
+function checkCContiguous(shape: readonly number[], strides: readonly number[]): boolean {
+  const ndim = shape.length;
+  if (ndim === 0) return true;
+  let expected = 1;
+  for (let i = ndim - 1; i >= 0; i--) {
+    if (shape[i] > 1 && strides[i] !== expected) return false;
+    expected *= shape[i];
+  }
+  return true;
+}
+
+/** Check if strides match Fortran-contiguous layout (offset-agnostic). */
+function checkFContiguous(shape: readonly number[], strides: readonly number[]): boolean {
+  const ndim = shape.length;
+  if (ndim === 0) return true;
+  let expected = 1;
+  for (let i = 0; i < ndim; i++) {
+    if (shape[i] > 1 && strides[i] !== expected) return false;
+    expected *= shape[i];
+  }
+  return true;
+}
+
+/** Build nested JS arrays from strided data. */
+function buildNestedFromStrided(
+  data: Float64Array,
+  shape: readonly number[],
+  strides: readonly number[],
+  offset: number,
+  depth: number,
+): unknown {
+  if (depth === shape.length) {
+    return data[offset];
+  }
+  const dimSize = shape[depth];
+  if (depth === shape.length - 1) {
+    const out = new Array<number>(dimSize);
+    for (let i = 0; i < dimSize; i++) {
+      out[i] = data[offset + i * strides[depth]];
+    }
+    return out;
+  }
+  const out: unknown[] = new Array(dimSize);
+  for (let i = 0; i < dimSize; i++) {
+    out[i] = buildNestedFromStrided(data, shape, strides, offset + i * strides[depth], depth + 1);
+  }
+  return out;
+}
+
+/**
+ * Copy strided data to a contiguous Float64Array in C-order.
+ */
+function copyStridedToContiguous(
+  src: Float64Array,
+  shape: readonly number[],
+  strides: readonly number[],
+  offset: number,
+): Float64Array {
+  const size = shapeSize(shape);
+  const out = new Float64Array(size);
+  if (size === 0) return out;
+
+  const ndim = shape.length;
+  if (ndim === 0) {
+    out[0] = src[offset];
+    return out;
+  }
+  if (ndim === 1) {
+    const stride = strides[0];
+    for (let i = 0; i < shape[0]; i++) {
+      out[i] = src[offset + i * stride];
+    }
+    return out;
+  }
+
+  // General N-d case: iterate with index array
+  const idx = new Array<number>(ndim).fill(0);
+  for (let flat = 0; flat < size; flat++) {
+    let srcIdx = offset;
+    for (let d = 0; d < ndim; d++) srcIdx += idx[d] * strides[d];
+    out[flat] = src[srcIdx];
+    // Increment index (C-order, rightmost first)
+    for (let d = ndim - 1; d >= 0; d--) {
+      if (++idx[d] < shape[d]) break;
+      idx[d] = 0;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// String-slice parsing helpers for getItem / getItemSpecs
+// ---------------------------------------------------------------------------
+
+/** A parsed index spec: either an integer index or a slice range. */
+type SliceSpec = { type: 'index'; value: number } | { type: 'slice'; start?: number; stop?: number; step?: number };
+
+/**
+ * Try to parse a NumPy-style index string (e.g. ':, 0:2', '::2', '0:2, :')
+ * into an array of SliceSpec, one per axis.  Returns null if the string
+ * contains unsupported patterns (fancy indexing, newaxis, boolean, etc.).
+ */
+function _tryParseSliceStr(str: string, ndim: number): SliceSpec[] | null {
+  const parts = str.split(',').map((s) => s.trim());
+
+  // Expand ellipsis: at most one '...' is allowed
+  let expanded: string[] | null = null;
+  const ellipsisIdx = parts.indexOf('...');
+  if (ellipsisIdx !== -1) {
+    if (parts.indexOf('...', ellipsisIdx + 1) !== -1) return null; // multiple ellipsis
+    const before = parts.slice(0, ellipsisIdx);
+    const after = parts.slice(ellipsisIdx + 1);
+    const fill = ndim - before.length - after.length;
+    if (fill < 0) return null;
+    expanded = [...before, ...Array(fill).fill(':'), ...after];
+  } else {
+    expanded = parts;
+  }
+
+  if (expanded.length > ndim) return null;
+  // Pad with full slices if fewer specs than dims
+  while (expanded.length < ndim) expanded.push(':');
+
+  const specs: SliceSpec[] = [];
+  for (const part of expanded) {
+    const spec = _parseOneSpec(part);
+    if (spec === null) return null;
+    specs.push(spec);
+  }
+  return specs;
+}
+
+function _parseOneSpec(s: string): SliceSpec | null {
+  // Full slice
+  if (s === ':' || s === '') return { type: 'slice' };
+
+  // Check for brackets/arrays (fancy indexing) — bail out
+  if (s.includes('[') || s.includes(']')) return null;
+
+  // Slice with colons: start:stop or start:stop:step or ::step etc.
+  if (s.includes(':')) {
+    const colParts = s.split(':');
+    if (colParts.length < 2 || colParts.length > 3) return null;
+    const start = colParts[0].trim() === '' ? undefined : Number(colParts[0].trim());
+    const stop = colParts[1].trim() === '' ? undefined : Number(colParts[1].trim());
+    const step = colParts.length === 3 ? (colParts[2].trim() === '' ? undefined : Number(colParts[2].trim())) : undefined;
+    if ((start !== undefined && !Number.isFinite(start)) ||
+        (stop !== undefined && !Number.isFinite(stop)) ||
+        (step !== undefined && !Number.isFinite(step))) return null;
+    return { type: 'slice', start, stop, step };
+  }
+
+  // Integer index
+  const n = Number(s);
+  if (!Number.isInteger(n)) return null;
+  return { type: 'index', value: n };
+}
+
+/**
+ * Try to convert structured specs (from getItemSpecs) to SliceSpec[].
+ * Returns null if any spec type is unsupported.
+ */
+function _tryConvertSpecs(
+  specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>,
+  ndim: number,
+): SliceSpec[] | null {
+  const result: SliceSpec[] = [];
+  let axisCount = 0;
+  let hasEllipsis = false;
+
+  for (const spec of specs) {
+    switch (spec.type) {
+      case 'index':
+        if (spec.value === undefined) return null;
+        result.push({ type: 'index', value: spec.value });
+        axisCount++;
+        break;
+      case 'slice': {
+        // Validate integer components — reject non-integer like 0.5
+        const { start, stop, step } = spec;
+        if ((start !== undefined && !Number.isInteger(start)) ||
+            (stop !== undefined && !Number.isInteger(stop)) ||
+            (step !== undefined && !Number.isInteger(step))) return null;
+        result.push({ type: 'slice', start, stop, step });
+        axisCount++;
+        break;
+      }
+      case 'ellipsis': {
+        if (hasEllipsis) return null; // double ellipsis — bail to native (will throw)
+        hasEllipsis = true;
+        const remaining = ndim - axisCount - (specs.length - specs.indexOf(spec) - 1);
+        for (let i = 0; i < remaining; i++) {
+          result.push({ type: 'slice' });
+          axisCount++;
+        }
+        break;
+      }
+      default:
+        // newaxis, boolean mask, fancy index etc. — bail
+        return null;
+    }
+  }
+
+  // Pad with full slices
+  while (result.length < ndim) {
+    result.push({ type: 'slice' });
+  }
+  return result;
+}
+
+/** Apply parsed slice specs to a NdArrayLite, returning a view. */
+function _applySliceSpecs(arr: NdArrayLite, specs: SliceSpec[]): NdArrayLite {
+  let result: NdArrayLite = arr;
+  let axisOffset = 0; // tracks axis shift from integer indexing (which removes axes)
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const axis = i - axisOffset;
+    if (spec.type === 'index') {
+      result = result.indexAxis(axis, spec.value);
+      axisOffset++;
+    } else {
+      result = result.sliceAxis(axis, spec.start ?? null, spec.stop ?? null, spec.step ?? null);
+    }
+  }
+  return result;
+}
+
+// Late-bound native promotion function — set by loader after binding loads.
+let _nativeFromFloat64Array: ((data: Float64Array, shape: number[]) => object) | null = null;
+
+/** @internal Set the native promotion function. Called once by loader.ts. */
+export function __setNativePromoter(fn: (data: Float64Array, shape: number[]) => object): void {
+  _nativeFromFloat64Array = fn;
+}
+
+export class NdArrayLite implements INdArray {
+  /** @internal Brand for fast type checking. */
+  readonly __ndarx_NdArrayLite__ = true as const;
+
+  /** The underlying Float64Array buffer. */
+  readonly data: Float64Array;
+  /** Shape of the array. */
+  readonly shape: readonly number[];
+  /** Element strides. */
+  readonly strides: readonly number[];
+  /** Byte offset into the data buffer. */
+  readonly offset: number;
+  /** Dtype is always float64. */
+  readonly dtype: DTypeLike = 'float64';
+  /** Number of dimensions. */
+  readonly ndim: number;
+  /** Total number of elements. */
+  readonly size: number;
+  /** Whether this is a view (shares data with another NdArrayLite). */
+  readonly isView: boolean;
+
+  constructor(
+    data: Float64Array,
+    shape: readonly number[],
+    strides?: readonly number[],
+    offset?: number,
+    isView?: boolean,
+  ) {
+    this.data = data;
+    this.shape = Object.freeze(Array.from(shape));
+    this.strides = Object.freeze(strides ? Array.from(strides) : cStrides(shape));
+    this.offset = offset ?? 0;
+    this.ndim = shape.length;
+    this.size = shapeSize(shape);
+    this.isView = isView ?? false;
+  }
+
+  /** Total bytes of array data. */
+  get nbytes(): number {
+    return this.size * 8;
+  }
+
+  /** Element size in bytes (always 8 for float64). */
+  get itemSize(): number {
+    return 8;
+  }
+
+  /** Whether data is C-contiguous. */
+  get isCContiguous(): boolean {
+    return checkCContiguous(this.shape, this.strides);
+  }
+
+  /** Whether data is Fortran-contiguous. */
+  get isFContiguous(): boolean {
+    return checkFContiguous(this.shape, this.strides);
+  }
+
+  /** Transpose view (reversed axes). */
+  get T(): NdArrayLite {
+    if (this.ndim <= 1) return this;
+    const newShape = Array.from(this.shape).reverse();
+    const newStrides = Array.from(this.strides).reverse();
+    return new NdArrayLite(this.data, newShape, newStrides, this.offset, true);
+  }
+
+  /** Flat iterator over array elements in C-order. */
+  get flat(): IterableIterator<number> {
+    return this._flatIterator();
+  }
+
+  private *_flatIterator(): IterableIterator<number> {
+    const { data, shape, strides, offset, size, ndim } = this;
+    if (size === 0) return;
+    if (ndim === 0) {
+      yield data[offset];
+      return;
+    }
+    if (this.isCContiguous) {
+      for (let i = 0; i < size; i++) yield data[offset + i];
+      return;
+    }
+    // General strided iteration
+    const idx = new Array<number>(ndim).fill(0);
+    for (let flat = 0; flat < size; flat++) {
+      let srcIdx = offset;
+      for (let d = 0; d < ndim; d++) srcIdx += idx[d] * strides[d];
+      yield data[srcIdx];
+      for (let d = ndim - 1; d >= 0; d--) {
+        if (++idx[d] < shape[d]) break;
+        idx[d] = 0;
+      }
+    }
+  }
+
+  // -- Core methods --
+
+  reshape(newShape: number[]): NdArrayLite {
+    // Handle -1 dimension
+    let unknownIdx = -1;
+    let knownProduct = 1;
+    for (let i = 0; i < newShape.length; i++) {
+      if (newShape[i] === -1) {
+        if (unknownIdx >= 0) throw new Error('can only specify one unknown dimension');
+        unknownIdx = i;
+      } else {
+        knownProduct *= newShape[i];
+      }
+    }
+    const resolvedShape = Array.from(newShape);
+    if (unknownIdx >= 0) {
+      if (knownProduct === 0) throw new Error('cannot reshape into shape with zero and -1');
+      resolvedShape[unknownIdx] = this.size / knownProduct;
+      if (!Number.isInteger(resolvedShape[unknownIdx]) || resolvedShape[unknownIdx] < 0) {
+        throw new Error(`cannot reshape array of size ${this.size} into shape [${newShape}]`);
+      }
+    }
+    const newSize = shapeSize(resolvedShape);
+    if (newSize !== this.size) {
+      throw new Error(`cannot reshape array of size ${this.size} into shape [${resolvedShape}]`);
+    }
+    // If C-contiguous, can just use new strides
+    if (this.isCContiguous) {
+      return new NdArrayLite(this.data, resolvedShape, cStrides(resolvedShape), this.offset, true);
+    }
+    // Otherwise need to copy to contiguous first
+    const contiguous = copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
+    return new NdArrayLite(contiguous, resolvedShape);
+  }
+
+  transposeAxes(axes: number[]): NdArrayLite {
+    if (axes.length !== this.ndim) {
+      throw new Error(`axes don't match array; expected ${this.ndim} axes, got ${axes.length}`);
+    }
+    const newShape = axes.map((ax) => this.shape[ax]);
+    const newStrides = axes.map((ax) => this.strides[ax]);
+    return new NdArrayLite(this.data, newShape, newStrides, this.offset, true);
+  }
+
+  swapAxes(axis1: number, axis2: number): NdArrayLite {
+    const ndim = this.ndim;
+    const a1 = axis1 < 0 ? axis1 + ndim : axis1;
+    const a2 = axis2 < 0 ? axis2 + ndim : axis2;
+    if (a1 < 0 || a1 >= ndim || a2 < 0 || a2 >= ndim) {
+      throw new Error(`axis out of range for ${ndim}-D array`);
+    }
+    const axes = Array.from({ length: ndim }, (_, i) => i);
+    axes[a1] = a2;
+    axes[a2] = a1;
+    return this.transposeAxes(axes);
+  }
+
+  moveAxis(source: number | number[], destination: number | number[]): NdArrayLite {
+    const ndim = this.ndim;
+    const src = Array.isArray(source) ? source : [source];
+    const dst = Array.isArray(destination) ? destination : [destination];
+    if (src.length !== dst.length) throw new Error('source and destination must have the same length');
+    const normSrc = src.map((s) => (s < 0 ? s + ndim : s));
+    const normDst = dst.map((d) => (d < 0 ? d + ndim : d));
+    // Build permutation
+    const order: number[] = [];
+    for (let i = 0; i < ndim; i++) {
+      if (!normSrc.includes(i)) order.push(i);
+    }
+    // Insert source axes at destination positions
+    const sorted = normDst.map((d, i) => ({ d, s: normSrc[i] })).sort((a, b) => a.d - b.d);
+    for (const { d, s } of sorted) order.splice(d, 0, s);
+    return this.transposeAxes(order);
+  }
+
+  broadcastTo(targetShape: number[]): NdArrayLite {
+    const ndim = targetShape.length;
+    if (ndim < this.ndim) throw new Error('cannot broadcast to fewer dimensions');
+    const padded = ndim - this.ndim;
+    const newStrides = new Array<number>(ndim).fill(0);
+    for (let i = 0; i < this.ndim; i++) {
+      const dim = this.shape[i];
+      const target = targetShape[padded + i];
+      if (dim === target) {
+        newStrides[padded + i] = this.strides[i];
+      } else if (dim === 1) {
+        newStrides[padded + i] = 0;
+      } else {
+        throw new Error(`cannot broadcast shape [${this.shape}] to [${targetShape}]`);
+      }
+    }
+    return new NdArrayLite(this.data, targetShape, newStrides, this.offset, true);
+  }
+
+  copy(): NdArrayLite {
+    const contiguous = this.isCContiguous
+      ? this.data.slice(this.offset, this.offset + this.size)
+      : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
+    return new NdArrayLite(contiguous, Array.from(this.shape));
+  }
+
+  toString(): string {
+    // Delegate to toNative for proper formatting
+    return this.toNative().toString();
+  }
+
+  shapeStr(): string {
+    return `(${this.shape.join(', ')})`;
+  }
+
+  // -- Element access --
+
+  item(indices: number[]): number {
+    let idx = this.offset;
+    for (let i = 0; i < indices.length; i++) {
+      let ix = indices[i];
+      if (ix < 0) ix += this.shape[i];
+      idx += ix * this.strides[i];
+    }
+    return this.data[idx];
+  }
+
+  toF64Array(): number[] {
+    if (this.isCContiguous) {
+      if (this.offset === 0 && this.data.length === this.size) return Array.from(this.data);
+      return Array.from(this.data.slice(this.offset, this.offset + this.size));
+    }
+    return Array.from(copyStridedToContiguous(this.data, this.shape, this.strides, this.offset));
+  }
+
+  /** Return the underlying Float64Array directly (no copy if contiguous). */
+  toF64TypedArray(): Float64Array {
+    if (this.isCContiguous) {
+      if (this.offset === 0 && this.data.length === this.size) return this.data;
+      return this.data.slice(this.offset, this.offset + this.size);
+    }
+    return copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
+  }
+
+  toF64View(): Float64Array | null {
+    if (this.isCContiguous) {
+      if (this.offset === 0 && this.data.length === this.size) return this.data;
+      return this.data.subarray(this.offset, this.offset + this.size);
+    }
+    return null;
+  }
+
+  tofile(path: string, opts?: { sep?: string }): void {
+    this.toNative().tofile(path, opts);
+  }
+
+  tolistFlat(): number[] {
+    return Array.from(this.toF64TypedArray());
+  }
+
+  tolist(): unknown {
+    const { shape, ndim } = this;
+    if (ndim === 0) return this.data[this.offset];
+    return buildNestedFromStrided(this.data, shape, this.strides, this.offset, 0);
+  }
+
+  flatten(): NdArrayLite {
+    const flat = this.toF64TypedArray();
+    const data = flat === this.data ? flat.slice() : flat;
+    return new NdArrayLite(data, [this.size]);
+  }
+
+  // -- Type casting --
+
+  astype(dtype: DTypeLike): INdArray {
+    if (dtype === 'float64') return this.copy();
+    // For non-float64 dtypes, promote to native
+    return this.toNative().astype(dtype);
+  }
+
+  // -- Slicing & indexing --
+
+  sliceAxis(axis: number, start?: number | null, stop?: number | null, step?: number | null): NdArrayLite {
+    const ndim = this.ndim;
+    const ax = axis < 0 ? axis + ndim : axis;
+    if (ax < 0 || ax >= ndim) throw new Error(`axis ${axis} out of range for ${ndim}-D array`);
+
+    const dimSize = this.shape[ax];
+    const s = step ?? 1;
+    if (s === 0) throw new Error('step cannot be zero');
+
+    // Normalize start/stop
+    let startN: number;
+    let stopN: number;
+    if (s > 0) {
+      startN = start == null ? 0 : (start < 0 ? Math.max(0, start + dimSize) : Math.min(start, dimSize));
+      stopN = stop == null ? dimSize : (stop < 0 ? Math.max(0, stop + dimSize) : Math.min(stop, dimSize));
+    } else {
+      startN = start == null ? dimSize - 1 : (start < 0 ? Math.max(-1, start + dimSize) : Math.min(start, dimSize - 1));
+      stopN = stop == null ? -1 : (stop < 0 ? Math.max(-1, stop + dimSize) : Math.min(stop, dimSize - 1));
+    }
+
+    const sliceLen = Math.max(0, Math.ceil((stopN - startN) / s));
+    const newShape = Array.from(this.shape);
+    newShape[ax] = sliceLen;
+
+    const newStrides = Array.from(this.strides);
+    const newOffset = this.offset + startN * this.strides[ax];
+    newStrides[ax] = this.strides[ax] * s;
+
+    return new NdArrayLite(this.data, newShape, newStrides, newOffset, true);
+  }
+
+  indexAxis(axis: number, index: number): NdArrayLite {
+    const ndim = this.ndim;
+    const ax = axis < 0 ? axis + ndim : axis;
+    if (ax < 0 || ax >= ndim) throw new Error(`axis ${axis} out of range for ${ndim}-D array`);
+
+    let ix = index < 0 ? index + this.shape[ax] : index;
+    if (ix < 0 || ix >= this.shape[ax]) {
+      throw new Error(`index ${index} out of bounds for axis ${axis} with size ${this.shape[ax]}`);
+    }
+
+    const newShape: number[] = [];
+    const newStrides: number[] = [];
+    const newOffset = this.offset + ix * this.strides[ax];
+    for (let i = 0; i < ndim; i++) {
+      if (i !== ax) {
+        newShape.push(this.shape[i]);
+        newStrides.push(this.strides[i]);
+      }
+    }
+    return new NdArrayLite(this.data, newShape, newStrides, newOffset, true);
+  }
+
+  getItem(indexOrStr: string | number[] | [number[], number[]]): INdArray {
+    if (typeof indexOrStr === 'string') {
+      const parsed = _tryParseSliceStr(indexOrStr, this.ndim);
+      if (parsed !== null) {
+        return _applySliceSpecs(this, parsed);
+      }
+    }
+    // Fallback: fancy indexing, array indices, etc.
+    return this.toNative().getItem(indexOrStr as string);
+  }
+
+  getItemSpecs(specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>): INdArray {
+    // Try to handle specs that are pure slices/indices in JS
+    const converted = _tryConvertSpecs(specs, this.ndim);
+    if (converted !== null) {
+      return _applySliceSpecs(this, converted);
+    }
+    return this.toNative().getItemSpecs(specs);
+  }
+
+  booleanMask(mask: INdArray): INdArray {
+    return this.toNative().booleanMask(mask);
+  }
+
+  take(indices: number[], axis: number): INdArray {
+    return this.toNative().take(indices, axis);
+  }
+
+  // -- Mutation --
+
+  setItemScalar(indices: number[], value: number): void {
+    let idx = this.offset;
+    for (let i = 0; i < indices.length; i++) {
+      let ix = indices[i];
+      if (ix < 0) ix += this.shape[i];
+      idx += ix * this.strides[i];
+    }
+    this.data[idx] = value;
+  }
+
+  setSliceScalar(indexStr: string, value: number): void {
+    this.toNative().setSliceScalar(indexStr, value);
+  }
+
+  setSliceArray(indexStr: string, source: INdArray): void {
+    this.toNative().setSliceArray(indexStr, source);
+  }
+
+  setBooleanMaskScalar(mask: INdArray, value: number): void {
+    this.toNative().setBooleanMaskScalar(mask, value);
+  }
+
+  setItem(
+    index: string | number[] | [number[], number[]],
+    value: number | number[] | INdArray,
+  ): void {
+    this.toNative().setItem(index, value);
+  }
+
+  // -- Clipping --
+
+  clip(aMin?: number | null, aMax?: number | null): NdArrayLite {
+    if (aMin == null && aMax == null) {
+      throw new Error('clip: at least one of a_min or a_max must be provided');
+    }
+    const src = this.toF64TypedArray();
+    const out = new Float64Array(src.length);
+    const lo = aMin ?? -Infinity;
+    const hi = aMax ?? Infinity;
+    for (let i = 0; i < src.length; i++) {
+      out[i] = Math.min(hi, Math.max(lo, src[i]));
+    }
+    return new NdArrayLite(out, Array.from(this.shape));
+  }
+
+  // -- Memory --
+
+  bufferPtr(): number {
+    return this.toNative().bufferPtr();
+  }
+
+  sharesMemory(other: INdArray): boolean {
+    if (other instanceof NdArrayLite) {
+      return this.data.buffer === other.data.buffer;
+    }
+    return false;
+  }
+
+  mayShareMemory(other: INdArray): boolean {
+    return this.sharesMemory(other);
+  }
+
+  __dlpack__(): unknown {
+    return this.toNative().__dlpack__();
+  }
+
+  __dlpack_device__(): [1, 0] {
+    return [1, 0];
+  }
+
+  // -- Reduction methods --
+
+  private reduceAxisSingle(
+    axis: number,
+    keepdims: boolean,
+    op: 'sum' | 'mean' | 'min' | 'max' | 'argmin' | 'argmax' | 'prod',
+  ): NdArrayLite {
+    const ax = normalizeAxis(axis, this.ndim);
+    const shape = Array.from(this.shape);
+    const axLen = shape[ax];
+    if (axLen <= 0) {
+      throw new Error(`cannot reduce axis ${axis} with length ${axLen}`);
+    }
+    const src = this.toF64TypedArray();
+    const inner = shapeSize(shape.slice(ax + 1));
+    const outer = shapeSize(shape.slice(0, ax));
+    const out = new Float64Array(outer * inner);
+
+    for (let o = 0; o < outer; o++) {
+      for (let i = 0; i < inner; i++) {
+        const base = o * axLen * inner + i;
+        if (op === 'sum' || op === 'mean') {
+          let acc = 0;
+          for (let k = 0; k < axLen; k++) acc += src[base + k * inner];
+          out[o * inner + i] = op === 'mean' ? acc / axLen : acc;
+          continue;
+        }
+        if (op === 'prod') {
+          let acc = 1;
+          for (let k = 0; k < axLen; k++) acc *= src[base + k * inner];
+          out[o * inner + i] = acc;
+          continue;
+        }
+        if (op === 'min' || op === 'max') {
+          let best = src[base];
+          for (let k = 1; k < axLen; k++) {
+            const v = src[base + k * inner];
+            if (Number.isNaN(v)) {
+              best = NaN;
+              break;
+            }
+            if ((op === 'min' && v < best) || (op === 'max' && v > best)) best = v;
+          }
+          out[o * inner + i] = best;
+          continue;
+        }
+
+        let bestIdx = 0;
+        let bestVal = src[base];
+        if (Number.isNaN(bestVal)) {
+          out[o * inner + i] = 0;
+          continue;
+        }
+        for (let k = 1; k < axLen; k++) {
+          const v = src[base + k * inner];
+          if (Number.isNaN(v)) {
+            bestIdx = k;
+            break;
+          }
+          if ((op === 'argmin' && v < bestVal) || (op === 'argmax' && v > bestVal)) {
+            bestVal = v;
+            bestIdx = k;
+          }
+        }
+        out[o * inner + i] = bestIdx;
+      }
+    }
+
+    if (keepdims) {
+      const outShape = shape.slice();
+      outShape[ax] = 1;
+      return new NdArrayLite(out, outShape);
+    }
+    const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
+    return new NdArrayLite(out, outShape);
+  }
+
+  sumAll(): number {
+    const src = this.toF64TypedArray();
+    let acc = 0;
+    for (let i = 0; i < src.length; i++) acc += src[i];
+    return acc;
+  }
+
+  sumAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'sum');
+    return this.toNative().sumAxis(axis, keepdims);
+  }
+
+  meanAll(): number {
+    return this.size === 0 ? NaN : this.sumAll() / this.size;
+  }
+
+  meanAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'mean');
+    return this.toNative().meanAxis(axis, keepdims);
+  }
+
+  minAll(): number {
+    const src = this.toF64TypedArray();
+    if (src.length === 0) throw new Error('zero-size array has no minimum');
+    let m = src[0];
+    for (let i = 1; i < src.length; i++) {
+      if (Number.isNaN(src[i])) return NaN;
+      if (src[i] < m) m = src[i];
+    }
+    return m;
+  }
+
+  minAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'min');
+    return this.toNative().minAxis(axis, keepdims);
+  }
+
+  maxAll(): number {
+    const src = this.toF64TypedArray();
+    if (src.length === 0) throw new Error('zero-size array has no maximum');
+    let m = src[0];
+    for (let i = 1; i < src.length; i++) {
+      if (Number.isNaN(src[i])) return NaN;
+      if (src[i] > m) m = src[i];
+    }
+    return m;
+  }
+
+  maxAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'max');
+    return this.toNative().maxAxis(axis, keepdims);
+  }
+
+  argminAll(): number {
+    const src = this.toF64TypedArray();
+    if (src.length === 0) throw new Error('zero-size array has no argmin');
+    let minIdx = 0;
+    for (let i = 0; i < src.length; i++) {
+      if (Number.isNaN(src[i])) return i;
+    }
+    for (let i = 1; i < src.length; i++) if (src[i] < src[minIdx]) minIdx = i;
+    return minIdx;
+  }
+
+  argminAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'argmin');
+    return this.toNative().argminAxis(axis, keepdims);
+  }
+
+  argmaxAll(): number {
+    const src = this.toF64TypedArray();
+    if (src.length === 0) throw new Error('zero-size array has no argmax');
+    for (let i = 0; i < src.length; i++) {
+      if (Number.isNaN(src[i])) return i;
+    }
+    let maxIdx = 0;
+    for (let i = 1; i < src.length; i++) if (src[i] > src[maxIdx]) maxIdx = i;
+    return maxIdx;
+  }
+
+  argmaxAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'argmax');
+    return this.toNative().argmaxAxis(axis, keepdims);
+  }
+
+  prodAll(): number {
+    const src = this.toF64TypedArray();
+    let acc = 1;
+    for (let i = 0; i < src.length; i++) acc *= src[i];
+    return acc;
+  }
+
+  prodAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'prod');
+    return this.toNative().prodAxis(axis, keepdims);
+  }
+
+  // -- NaN-aware reductions --
+
+  nansumAll(): number {
+    const src = this.toF64TypedArray();
+    let acc = 0;
+    for (let i = 0; i < src.length; i++) if (!Number.isNaN(src[i])) acc += src[i];
+    return acc;
+  }
+
+  nansumAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    return this.toNative().nansumAxis(axis, keepdims);
+  }
+
+  nanmeanAll(): number {
+    const src = this.toF64TypedArray();
+    let acc = 0;
+    let count = 0;
+    for (let i = 0; i < src.length; i++) {
+      if (!Number.isNaN(src[i])) { acc += src[i]; count++; }
+    }
+    return count === 0 ? NaN : acc / count;
+  }
+
+  nanmeanAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    return this.toNative().nanmeanAxis(axis, keepdims);
+  }
+
+  nanminAll(): number {
+    const src = this.toF64TypedArray();
+    let m = Infinity;
+    for (let i = 0; i < src.length; i++) if (!Number.isNaN(src[i]) && src[i] < m) m = src[i];
+    return m === Infinity ? NaN : m;
+  }
+
+  nanminAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    return this.toNative().nanminAxis(axis, keepdims);
+  }
+
+  nanmaxAll(): number {
+    const src = this.toF64TypedArray();
+    let m = -Infinity;
+    for (let i = 0; i < src.length; i++) if (!Number.isNaN(src[i]) && src[i] > m) m = src[i];
+    return m === -Infinity ? NaN : m;
+  }
+
+  nanmaxAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    return this.toNative().nanmaxAxis(axis, keepdims);
+  }
+
+  // -- In-place arithmetic --
+
+  /** @internal Apply a scalar operation in-place using strided iteration. */
+  private _scalarInPlace(fn: (val: number, scalar: number) => number, scalar: number): void {
+    const { data, shape, strides, offset, size, ndim } = this;
+    if (size === 0) return;
+    if (this.isCContiguous) {
+      for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], scalar);
+      return;
+    }
+    const idx = new Array<number>(ndim).fill(0);
+    for (let flat = 0; flat < size; flat++) {
+      let srcIdx = offset;
+      for (let d = 0; d < ndim; d++) srcIdx += idx[d] * strides[d];
+      data[srcIdx] = fn(data[srcIdx], scalar);
+      for (let d = ndim - 1; d >= 0; d--) {
+        if (++idx[d] < shape[d]) break;
+        idx[d] = 0;
+      }
+    }
+  }
+
+  /** @internal Apply an elementwise binary operation in-place from another array. */
+  private _arrayInPlace(fn: (a: number, b: number) => number, other: INdArray): void {
+    const { data, shape, strides, offset, size, ndim } = this;
+    if (size === 0) return;
+    const otherData = other instanceof NdArrayLite
+      ? (other as NdArrayLite).toF64TypedArray()
+      : (typeof other.toF64View === 'function' && other.toF64View() instanceof Float64Array
+        ? other.toF64View()!
+        : new Float64Array(other.toF64Array() as number[]));
+    if (otherData.length !== size) {
+      throw new Error(`operands could not be broadcast together with shapes (${shape}) and (${other.shape})`);
+    }
+    if (this.isCContiguous) {
+      for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], otherData[i]);
+      return;
+    }
+    const idx = new Array<number>(ndim).fill(0);
+    for (let flat = 0; flat < size; flat++) {
+      let srcIdx = offset;
+      for (let d = 0; d < ndim; d++) srcIdx += idx[d] * strides[d];
+      data[srcIdx] = fn(data[srcIdx], otherData[flat]);
+      for (let d = ndim - 1; d >= 0; d--) {
+        if (++idx[d] < shape[d]) break;
+        idx[d] = 0;
+      }
+    }
+  }
+
+  addInPlace(other: INdArray): void {
+    this._arrayInPlace((a, b) => a + b, other);
+  }
+
+  subtractInPlace(other: INdArray): void {
+    this._arrayInPlace((a, b) => a - b, other);
+  }
+
+  multiplyInPlace(other: INdArray): void {
+    this._arrayInPlace((a, b) => a * b, other);
+  }
+
+  divideInPlace(other: INdArray): void {
+    this._arrayInPlace((a, b) => a / b, other);
+  }
+
+  addScalarInPlace(scalar: number): void {
+    this._scalarInPlace((v, s) => v + s, scalar);
+  }
+
+  subtractScalarInPlace(scalar: number): void {
+    this._scalarInPlace((v, s) => v - s, scalar);
+  }
+
+  multiplyScalarInPlace(scalar: number): void {
+    this._scalarInPlace((v, s) => v * s, scalar);
+  }
+
+  divideScalarInPlace(scalar: number): void {
+    this._scalarInPlace((v, s) => v / s, scalar);
+  }
+
+  // -- Statistical methods --
+
+  varAll(ddof?: number): number {
+    const d = ddof ?? 0;
+    const mean = this.meanAll();
+    const src = this.toF64TypedArray();
+    let acc = 0;
+    for (let i = 0; i < src.length; i++) {
+      const diff = src[i] - mean;
+      acc += diff * diff;
+    }
+    return acc / (this.size - d);
+  }
+
+  varAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray {
+    return this.toNative().varAxis(axis, ddof, keepdims);
+  }
+
+  stdAll(ddof?: number): number {
+    return Math.sqrt(this.varAll(ddof));
+  }
+
+  stdAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray {
+    return this.toNative().stdAxis(axis, ddof, keepdims);
+  }
+
+  cumsum(axis?: number | null): NdArrayLite {
+    const src = this.toF64TypedArray();
+    const out = new Float64Array(src.length);
+    if (axis == null) {
+      let acc = 0;
+      for (let i = 0; i < src.length; i++) {
+        acc += src[i];
+        out[i] = acc;
+      }
+      return new NdArrayLite(out, [src.length]);
+    }
+
+    const ax = normalizeAxis(axis, this.ndim);
+    const shape = Array.from(this.shape);
+    const axLen = shape[ax];
+    const inner = shapeSize(shape.slice(ax + 1));
+    const outer = shapeSize(shape.slice(0, ax));
+    for (let o = 0; o < outer; o++) {
+      for (let i = 0; i < inner; i++) {
+        let acc = 0;
+        const base = o * axLen * inner + i;
+        for (let k = 0; k < axLen; k++) {
+          const idx = base + k * inner;
+          acc += src[idx];
+          out[idx] = acc;
+        }
+      }
+    }
+    return new NdArrayLite(out, Array.from(this.shape));
+  }
+
+  cumprod(axis?: number | null): NdArrayLite {
+    const src = this.toF64TypedArray();
+    const out = new Float64Array(src.length);
+    if (axis == null) {
+      let acc = 1;
+      for (let i = 0; i < src.length; i++) {
+        acc *= src[i];
+        out[i] = acc;
+      }
+      return new NdArrayLite(out, [src.length]);
+    }
+
+    const ax = normalizeAxis(axis, this.ndim);
+    const shape = Array.from(this.shape);
+    const axLen = shape[ax];
+    const inner = shapeSize(shape.slice(ax + 1));
+    const outer = shapeSize(shape.slice(0, ax));
+    for (let o = 0; o < outer; o++) {
+      for (let i = 0; i < inner; i++) {
+        let acc = 1;
+        const base = o * axLen * inner + i;
+        for (let k = 0; k < axLen; k++) {
+          const idx = base + k * inner;
+          acc *= src[idx];
+          out[idx] = acc;
+        }
+      }
+    }
+    return new NdArrayLite(out, Array.from(this.shape));
+  }
+
+  medianAll(): number {
+    const src = Array.from(this.toF64TypedArray()).sort((a, b) => a - b);
+    const n = src.length;
+    if (n === 0) throw new Error('zero-size array has no median');
+    if (n % 2 === 1) return src[(n - 1) / 2];
+    return (src[n / 2 - 1] + src[n / 2]) / 2;
+  }
+
+  // -- Promotion to native NdArray --
+
+  /** Promote this NdArrayLite to a full native NdArray. */
+  toNative(): INdArray {
+    if (!_nativeFromFloat64Array) {
+      throw new Error('NdArrayLite: native promotion function not set (loader not initialized)');
+    }
+    const contiguous = this.isCContiguous
+      ? (this.offset === 0 && this.data.length === this.size
+        ? this.data
+        : this.data.slice(this.offset, this.offset + this.size))
+      : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
+    return _nativeFromFloat64Array(contiguous, Array.from(this.shape)) as unknown as INdArray;
+  }
+}
+
+/** Fast type guard for NdArrayLite instances. */
+export function isNdArrayLite(value: unknown): value is NdArrayLite {
+  return value != null && typeof value === 'object' && (value as Record<string, unknown>)[LITE_BRAND] === true;
+}

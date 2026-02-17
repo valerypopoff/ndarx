@@ -25,6 +25,7 @@ import {
   linalgBackendConfig,
   // Phase 6 — loader re-exports (verify they exist)
   empty, fromFloat64Array, fromInt32Array, linspace,
+  sumAllScalar, meanAllScalar, minAllScalar, maxAllScalar,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
   fma,
   divide, divideScalar, power, powerScalar,
@@ -1153,6 +1154,19 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(typeof linspace).toBe('function');
     expect(typeof fromFloat64Array).toBe('function');
     expect(typeof fromInt32Array).toBe('function');
+  });
+
+  it('scalar reduction binding exports are defined and return correct values', () => {
+    expect(typeof sumAllScalar).toBe('function');
+    expect(typeof meanAllScalar).toBe('function');
+    expect(typeof minAllScalar).toBe('function');
+    expect(typeof maxAllScalar).toBe('function');
+
+    const a = array([3, 1, 4, 2], [2, 2]);
+    expect(sumAllScalar(a)).toBe(10);
+    expect(meanAllScalar(a)).toBe(2.5);
+    expect(minAllScalar(a)).toBe(1);
+    expect(maxAllScalar(a)).toBe(4);
   });
 
   it('binary ufuncs are all defined', () => {
