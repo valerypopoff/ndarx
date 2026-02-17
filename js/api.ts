@@ -526,7 +526,19 @@ export function median(a: NdArrayLike): number {
 
 /** Sort an array along an axis (or flattened). Returns a new sorted array. */
 export function sort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
-  return nativeSort(ensureNativeApi(a), opts?.axis ?? null);
+  const axis = opts?.axis ?? null;
+  // JS fast path: NdArrayLite, flat sort (axis=null or 1-D)
+  if (isNdArrayLite(a) && (axis === null || (a as unknown as NdArrayLite).ndim === 1)) {
+    const lite = a as unknown as NdArrayLite;
+    const view = lite.toF64View();
+    if (view) {
+      const copy = view.slice();
+      copy.sort();
+      const outShape = axis === null ? [copy.length] : Array.from(lite.shape as number[]);
+      return new NdArrayLite(copy, outShape) as unknown as NdArrayLike;
+    }
+  }
+  return nativeSort(ensureNativeApi(a), axis ?? null);
 }
 
 /** Return the indices that would sort an array. */

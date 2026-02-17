@@ -18,9 +18,12 @@
 
 **NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
 
-**Benchmark environment:** win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of 3 samples per metric.
+**Benchmark environment:** win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of 5 samples per metric.
 JS competitor packages: `ndarray@1.0.19`, `ndarray-ops@1.2.2`, `ndarray-gemm@1.0.0`, `numjs@0.16.1`, `@tensorflow/tfjs@4.22.0`, `ml-matrix@6.12.1`, `mathjs@14.9.1`, `fft.js@4.0.4`. NumPy 2.2.6 (Python 3.12.6).
 All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; thread counts are not pinned by this script.
+
+**Benchmark head-to-head summary (ops/s, higher is better):** ndarx wins 156 comparable cells and loses 77 (ties: 1) across 234 comparable cross-library measurements.
+Against competitors: NumPy: 32W/54L; TensorFlow.js: 39W/3L; mathjs: 37W/4L; numjs: 18W/4L; Float64Array loop: 11W/5L/1T; ml-matrix: 11W/0L; fft.js: 0W/6L; ndarray-ops: 5W/1L; ndarray-gemm: 3W/0L.
 
 ---
 
@@ -91,12 +94,12 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `zeros` | `arange` | `linspace` | `array` from JS data |
 |---|---:|---:|---:|---:|
-| **ndarx** | 170,971 | 164,445 | 107,400 | 60,631 |
-| TensorFlow.js | 137,679 | 39,771 | 50,366 | N/A (no direct array-from-JS-data API) |
-| mathjs | 128,974 | 20,627 | N/A (no direct linspace API in mathjs core) | 62,743 |
+| **ndarx** | 178,919 | 213,234 | 117,577 | 76,654 |
+| TensorFlow.js | 135,011 | 42,496 | 50,739 | N/A (no direct array-from-JS-data API) |
+| mathjs | 256,912 | 23,104 | N/A (no direct linspace API in mathjs core) | 66,181 |
 | ndarray + ndarray-ops | N/A (no unified creation API in ndarray-ops) | N/A (constructor-level, no parity harness yet) | N/A (no native linspace helper) | N/A (constructor-level, no parity harness yet) |
-| numjs | 110,955 | 66,875 | N/A (no direct linspace API in numjs 0.16.1) | 439,950 |
-| NumPy | 788,924 | 649,428 | 100,740 | 22,624 |
+| numjs | 114,499 | 65,375 | N/A (no direct linspace API in numjs 0.16.1) | 474,041 |
+| NumPy | 1,160,699 | 714,579 | 107,594 | 16,229 |
 
 > Cross-library rows are generated at matrix build time from local benchmark runs. TensorFlow.js uses CPU backend.
 
@@ -140,10 +143,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `transpose` view (100x100) | `reshape` (10K -> 100x100) | `sliceAxis [::2]` (100K) | `copy()` (1K) | `flatten()` transposed (100x100) | `astype` int32 (10K) |
 |---|---:|---:|---:|---:|---:|---:|
-| **ndarx** | 687,540 | 470,626 | 396,283 | 93,592 | 16,917 | 17,648 |
+| **ndarx** | 688,319 | 517,555 | 519,198 | 171,277 | 19,837 | 18,009 |
 | ndarray + ndarray-ops | N/A (view APIs differ; no parity harness yet) | N/A (reshape semantics differ; no parity harness yet) | N/A (slice helper mismatch; no parity harness yet) | N/A (copy helper mismatch; no parity harness yet) | N/A (flatten helper mismatch; no parity harness yet) | N/A (dtype cast helper mismatch; no parity harness yet) |
-| numjs | 301,134 | 201,971 | 306,358 | 119,627 | 5,802 | N/A (no direct astype API in numjs 0.16.1) |
-| NumPy | 5,454,603 | 3,608,873 | 4,530,898 | 1,357,402 | 139,370 | 148,243 |
+| numjs | 265,779 | 255,088 | 188,340 | 208,168 | 6,010 | N/A (no direct astype API in numjs 0.16.1) |
+| NumPy | 4,719,359 | 3,115,367 | 3,926,713 | 1,767,717 | 161,628 | 166,473 |
 
 > This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.
 
@@ -252,10 +255,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | `getItem("::2")` 1-D slice (100K) | `getItem("10:50,20:80")` 2-D slice (100x100) | `getItem("...,0")` 2-D ellipsis (100x100) | `booleanMask` 50% true (1K) | `take` 1K indices (100K source) | `getItem([[rows],[cols]])` paired fancy (1K picks) |
 |---|---:|---:|---:|---:|---:|---:|
-| **ndarx** | 423,264 | 457,330 | 571,715 | 73,074 | 5,019 | 5,485 |
+| **ndarx** | 509,010 | 519,650 | 575,529 | 77,213 | 7,790 | 6,249 |
 | ndarray + ndarray-ops | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no NumPy-like string indexing API) | N/A (no boolean-mask helper in ndarray-ops) | N/A (no direct take helper in ndarray-ops core) | N/A (no paired fancy indexing helper in ndarray-ops core) |
-| numjs | 325,806 | 258,724 | 374,852 | N/A (no direct boolean-mask indexing API in numjs 0.16.1) | N/A (no direct take API in numjs 0.16.1) | N/A (no paired fancy indexing API in numjs 0.16.1) |
-| NumPy | 4,853,293 | 2,822,244 | 5,473,468 | 232,171 | 211,850 | 174,230 |
+| numjs | 319,935 | 270,855 | 376,309 | N/A (no direct boolean-mask indexing API in numjs 0.16.1) | N/A (no direct take API in numjs 0.16.1) | N/A (no paired fancy indexing API in numjs 0.16.1) |
+| NumPy | 5,368,681 | 3,125,424 | 5,414,759 | 256,095 | 223,588 | 197,763 |
 
 > Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.
 
@@ -361,15 +364,15 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (alloc output) | 44,696 | 2,498 | 436 |
-| **ndarx** `add(..., { out })` (prealloc) | 123,607 | 7,905 | 723 |
-| TensorFlow.js | 16,494 | 217 | 22 |
-| mathjs (alloc output) | 21,368 | 157 | 13 |
-| ndarray-ops (prealloc) | 204,974 | 3,333 | 328 |
-| numjs (alloc output) | 82,849 | 1,196 | 142 |
-| Float64Array loop (prealloc) | 73,235 | 5,189 | 466 |
-| NumPy `np.add` (alloc) | 827,351 | 24,096 | 316 |
-| NumPy `np.add` (prealloc out=) | 837,892 | 20,638 | 674 |
+| **ndarx** (alloc output) | 50,414 | 2,962 | 514 |
+| **ndarx** `add(..., { out })` (prealloc) | 120,314 | 8,692 | 890 |
+| TensorFlow.js | 16,990 | 201 | 22 |
+| mathjs (alloc output) | 23,471 | 169 | 14 |
+| ndarray-ops (prealloc) | 192,581 | 2,966 | 312 |
+| numjs (alloc output) | 99,885 | 1,320 | 143 |
+| Float64Array loop (prealloc) | 69,914 | 5,109 | 470 |
+| NumPy `np.add` (alloc) | 1,115,662 | 25,447 | 398 |
+| NumPy `np.add` (prealloc out=) | 1,090,428 | 25,051 | 926 |
 
 > ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers.
 
@@ -377,10 +380,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 46,800 | 2,845 | 449 |
-| TensorFlow.js | 16,591 | 189 | 19 |
-| mathjs | 16,661 | 125 | 12 |
-| NumPy | 831,194 | 23,714 | 317 |
+| **ndarx** | 55,033 | 3,056 | 525 |
+| TensorFlow.js | 16,718 | 192 | 19 |
+| mathjs | 19,272 | 139 | 13 |
+| NumPy | 1,112,459 | 25,615 | 381 |
 
 > All libraries allocate output each call.
 
@@ -388,10 +391,10 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 20,436 | 2,722 | 568 |
-| TensorFlow.js | 26,074 | 526 | 55 |
-| mathjs | 39,727 | 476 | 47 |
-| NumPy | 46,072 | 186 | 18 |
+| **ndarx** | 18,738 | 383 | 66 |
+| TensorFlow.js | 27,292 | 585 | 59 |
+| mathjs | 42,443 | 509 | 46 |
+| NumPy | 51,074 | 196 | 19 |
 
 > Transcendental functions are compute-bound; allocation overhead is secondary.
 
@@ -399,18 +402,18 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 24,770 | 2,063 | 616 |
-| TensorFlow.js | 18,628 | 184 | 18 |
-| mathjs | 26,385 | 215 | 20 |
-| NumPy | 119,373 | 1,247 | 101 |
+| **ndarx** | 17,687 | 370 | 174 |
+| TensorFlow.js | 18,972 | 187 | 18 |
+| mathjs | 27,402 | 224 | 24 |
+| NumPy | 122,809 | 1,362 | 112 |
 
 **Fused multiply-add (`a*b + c`) — float64**
 
 | Library / Form | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** `add(multiply(a,b),c)` | 26,922 | 1,165 | 192 |
-| **ndarx** `fma(a,b,c)` | 52,883 | 1,190 | 72 |
-| NumPy `a*b+c` | 481,989 | 988 | 143 |
+| **ndarx** `add(multiply(a,b),c)` | 25,907 | 611 | 54 |
+| **ndarx** `fma(a,b,c)` | 24,991 | 903 | 66 |
+| NumPy `a*b+c` | 509,677 | 1,200 | 176 |
 
 > Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`.
 
@@ -418,20 +421,20 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| `add` (array + array) | 48,123 | 2,842 | 71 |
-| `multiply` (array × array) | 46,813 | 2,716 | 74 |
-| `sqrt` | 50,952 | 3,902 | 79 |
-| `abs` | 39,158 | 3,473 | 74 |
-| `power` (array ** scalar) | 26,710 | 427 | 13 |
+| `add` (array + array) | 55,553 | 2,996 | 85 |
+| `multiply` (array × array) | 54,860 | 2,633 | 83 |
+| `sqrt` | 62,045 | 4,301 | 88 |
+| `abs` | 43,826 | 4,036 | 88 |
+| `power` (array ** scalar) | 28,108 | 472 | 16 |
 
 **Broadcasting throughput — ndarx (common shape patterns)**
 
 | Operation | Shapes | ops/s |
 |---|---:|---:|
-| `add` | (10K,) + (1,) scalar broadcast | 17,649 |
-| `add` | (100,100) + (100,) row broadcast | 16,827 |
-| `add` | (100,100) + (100,1) column broadcast | 16,301 |
-| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 4,964 |
+| `add` | (10K,) + (1,) scalar broadcast | 17,184 |
+| `add` | (100,100) + (100,) row broadcast | 16,905 |
+| `add` | (100,100) + (100,1) column broadcast | 16,637 |
+| `multiply` | (10,1,100) × (1,10,1) 3-D broadcast | 5,348 |
 
 ## Reductions
 
@@ -487,13 +490,13 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (parallel) | 16,815 | 5,232 | 271 |
-| TensorFlow.js | 6,245 | 646 | 66 |
-| mathjs | 730 | 72 | 6 |
-| ndarray-ops | 9,019 | 877 | 89 |
-| numjs | 9,321 | 854 | 89 |
-| Float64Array loop | 6,701 | 648 | 65 |
-| NumPy `np.sum` | 22,941 | 942 | 82 |
+| **ndarx** (parallel) | 16,657 | 8,082 | 316 |
+| TensorFlow.js | 6,318 | 701 | 71 |
+| mathjs | 844 | 77 | 6 |
+| ndarray-ops | 9,239 | 778 | 79 |
+| numjs | 9,825 | 946 | 93 |
+| Float64Array loop | 5,688 | 594 | 67 |
+| NumPy `np.sum` | 29,146 | 1,290 | 93 |
 
 > ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries.
 
@@ -501,69 +504,69 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 17,430 | 4,793 | 282 |
-| TensorFlow.js | 392 | 39 | 4 |
-| mathjs | 619 | 58 | 5 |
-| NumPy | 23,472 | 935 | 83 |
+| **ndarx** | 20,149 | 4,860 | 284 |
+| TensorFlow.js | 438 | 41 | 4 |
+| mathjs | 651 | 62 | 5 |
+| NumPy | 26,459 | 1,305 | 93 |
 
 **Min reduction — float64, all elements (cross-library)**
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 11,961 | 3,066 | 246 |
-| TensorFlow.js | 5,530 | 563 | 57 |
-| mathjs | 538 | 53 | 5 |
-| NumPy | 49,474 | 2,278 | 188 |
+| **ndarx** | 36,053 | 5,538 | 291 |
+| TensorFlow.js | 5,637 | 554 | 57 |
+| mathjs | 575 | 60 | 6 |
+| NumPy | 50,412 | 3,345 | 235 |
 
 **Max reduction — float64, all elements (cross-library)**
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 11,701 | 2,784 | 242 |
-| TensorFlow.js | 6,025 | 523 | 53 |
-| mathjs | 416 | 41 | 4 |
-| NumPy | 49,805 | 2,518 | 190 |
+| **ndarx** | 37,598 | 5,689 | 291 |
+| TensorFlow.js | 6,028 | 560 | 56 |
+| mathjs | 434 | 44 | 4 |
+| NumPy | 49,656 | 3,371 | 233 |
 
 **Std reduction — float64, all elements (cross-library)**
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 4,809 | 459 | 46 |
-| TensorFlow.js | 65 | 7 | 1 |
-| mathjs | 143 | 12 | 1 |
-| NumPy | 6,547 | 165 | 16 |
+| **ndarx** | 4,887 | 456 | 46 |
+| TensorFlow.js | 75 | 7 | 1 |
+| mathjs | 141 | 13 | 1 |
+| NumPy | 7,950 | 199 | 19 |
 
 **Variance reduction — float64, all elements (cross-library)**
 
 | Library | 100K (ops/s) | 1M (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 4,854 | 459 | 46 |
-| TensorFlow.js | 67 | 7 | 1 |
+| **ndarx** | 4,912 | 470 | 47 |
+| TensorFlow.js | 73 | 7 | 1 |
 | mathjs | 143 | 13 | 1 |
-| NumPy | 7,259 | 167 | 16 |
+| NumPy | 7,976 | 198 | 19 |
 
 **Reductions — ndarx only (float64)**
 
 | Operation | 1K (ops/s) | 100K (ops/s) | 10M (ops/s) |
 |---|---:|---:|---:|
-| `sumAll` | 70,166 | 17,476 | 285 |
-| `meanAll` | 69,927 | 17,425 | 282 |
-| `minAll` | 62,014 | 11,374 | 245 |
-| `maxAll` | 62,483 | 11,665 | 243 |
-| `argminAll` | 35,209 | 13,920 | 265 |
-| `argmaxAll` | 35,331 | 9,875 | 270 |
+| `sumAll` | 74,170 | 16,914 | 334 |
+| `meanAll` | 74,347 | 17,941 | 322 |
+| `minAll` | 63,501 | 35,663 | 331 |
+| `maxAll` | 67,363 | 38,196 | 326 |
+| `argminAll` | 31,639 | 15,193 | 324 |
+| `argmaxAll` | 38,209 | 10,281 | 315 |
 
 **Cumulative sum — float64 (cross-library)**
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** `cumsum` | 40,900 | 4,111 | 445 |
+| **ndarx** `cumsum` | 51,419 | 159 | 15 |
 | ndarray + ndarray-ops | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) | N/A (no built-in cumulative sum helper) |
 | numjs | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) | N/A (no built-in cumulative sum helper in numjs 0.16.1) |
-| Float64Array loop (prealloc) | 78,801 | 4,208 | 401 |
-| NumPy `np.cumsum` | 233,992 | 4,005 | 245 |
+| Float64Array loop (prealloc) | 77,739 | 4,176 | 417 |
+| NumPy `np.cumsum` | 232,855 | 4,322 | 266 |
 
-> Cumsum is inherently sequential. At 1M: ndarx 445 ops/s (allocates output each call) vs Float64Array loop 401 ops/s (pre-allocated) vs NumPy 245 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.
+> Cumsum is inherently sequential. At 1M: ndarx 15 ops/s (allocates output each call) vs Float64Array loop 417 ops/s (pre-allocated) vs NumPy 266 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.
 
 ## Sorting
 
@@ -588,11 +591,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** | 53,223 | 326 | 30 |
+| **ndarx** | 38,088 | 101 | 8 |
 | ndarray + ndarray-ops | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) | N/A (no dedicated sort helper; would require custom data-layer benchmark) |
 | numjs | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) | N/A (no dedicated sort API in numjs 0.16.1) |
-| Float64Array slice().sort() | 16,583 | 92 | 7 |
-| NumPy `np.sort` | 141,342 | 923 | 62 |
+| Float64Array slice().sort() | 16,048 | 93 | 8 |
+| NumPy `np.sort` | 148,726 | 997 | 68 |
 
 > All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.
 
@@ -624,11 +627,11 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 2×1K (ops/s) | 2×100K (ops/s) |
 |---|---:|---:|
-| **ndarx** `concatenate` | 97,648 | 2,467 |
+| **ndarx** `concatenate` | 24,925 | 204 |
 | ndarray + ndarray-ops | N/A (no dedicated concatenate helper in ndarray-ops) | N/A (no dedicated concatenate helper in ndarray-ops) |
-| numjs | 51,297 | 328 |
-| Float64Array manual (set+set) | 216,669 | 2,123 |
-| NumPy `np.concatenate` | 564,755 | 2,121 |
+| numjs | 50,039 | 364 |
+| Float64Array manual (set+set) | 235,590 | 2,260 |
+| NumPy `np.concatenate` | 639,892 | 2,166 |
 
 > Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.
 
@@ -684,14 +687,14 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library | 64×64 (ops/s) | 256×256 (ops/s) | 512×512 (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** (alloc output) | 6,977 | 1,412 | 185 |
-| TensorFlow.js | 993 | 20 | 3 |
-| ml-matrix | 2,331 | 49 | 6 |
-| mathjs | 306 | 11 | N/A (mathjs benchmark did not produce a value) |
-| ndarray-gemm (prealloc) | 1,567 | 26 | 3 |
-| numjs (alloc output) | 1,886 | 32 | 4 |
-| Float64Array triple loop (prealloc) | 1,692 | 29 | 4 |
-| NumPy `np.matmul` | 62,065 | 2,723 | 348 |
+| **ndarx** (alloc output) | 3,317 | 590 | 93 |
+| TensorFlow.js | 1,261 | 23 | 3 |
+| ml-matrix | 2,707 | 53 | 7 |
+| mathjs | 371 | 12 | N/A (mathjs benchmark did not produce a value) |
+| ndarray-gemm (prealloc) | 1,767 | 28 | 4 |
+| numjs (alloc output) | 2,077 | 29 | 3 |
+| Float64Array triple loop (prealloc) | 1,847 | 31 | 4 |
+| NumPy `np.matmul` | 64,535 | 2,826 | 496 |
 
 > ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output.
 
@@ -699,21 +702,21 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library / Operation | 64×64 (ops/s) | 128×128 (ops/s) |
 |---|---:|---:|
-| **ndarx** `linalg.svd` | 2,855 | 311 |
-| ml-matrix `SVD` | 190 | 29 |
-| NumPy `np.linalg.svd` | 802 | 103 |
-| **ndarx** `linalg.inv` | 7,966 | 1,493 |
-| ml-matrix `inverse` | 917 | 160 |
-| mathjs `inv` | 63 | 10 |
-| NumPy `np.linalg.inv` | 12,706 | 121 |
-| **ndarx** `linalg.solve` | 19,972 | 3,875 |
-| ml-matrix `solve` | 2,864 | 558 |
-| mathjs `lusolve` | 273 | 53 |
-| NumPy `np.linalg.solve` | 24,452 | 7,983 |
-| **ndarx** `linalg.det` | 35,494 | 6,058 |
-| ml-matrix `determinant` | 2,935 | 566 |
-| mathjs `det` | 119 | 16 |
-| NumPy `np.linalg.det` | 33,885 | 8,614 |
+| **ndarx** `linalg.svd` | 2,277 | 298 |
+| ml-matrix `SVD` | 227 | 32 |
+| NumPy `np.linalg.svd` | 795 | 102 |
+| **ndarx** `linalg.inv` | 6,563 | 1,415 |
+| ml-matrix `inverse` | 1,067 | 175 |
+| mathjs `inv` | 76 | 10 |
+| NumPy `np.linalg.inv` | 13,465 | 407 |
+| **ndarx** `linalg.solve` | 29,721 | 4,887 |
+| ml-matrix `solve` | 3,093 | 600 |
+| mathjs `lusolve` | 325 | 62 |
+| NumPy `np.linalg.solve` | 28,864 | 8,497 |
+| **ndarx** `linalg.det` | 26,671 | 5,665 |
+| ml-matrix `determinant` | 3,445 | 662 |
+| mathjs `det` | 132 | 18 |
+| NumPy `np.linalg.det` | 32,864 | 9,062 |
 
 > ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level.
 
@@ -721,14 +724,14 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Operation | Size | ops/s |
 |---|---:|---:|
-| `dot` (1-D inner) | 100 | 108,901 |
-| `dot` (1-D inner) | 1K | 48,815 |
-| `dot` (1-D inner) | 10K | 7,919 |
-| `dot` (matrix-vector) | 100×100 · 100 | 12,607 |
-| `dot` (matrix-vector) | 500×500 · 500 | 428 |
-| `matmul` | 100×100 | 6,576 |
-| `matmul` | 500×500 | 194 |
-| `matmul` | 1000×1000 | 38 |
+| `dot` (1-D inner) | 100 | 52,674 |
+| `dot` (1-D inner) | 1K | 34,112 |
+| `dot` (1-D inner) | 10K | 6,667 |
+| `dot` (matrix-vector) | 100×100 · 100 | 11,774 |
+| `dot` (matrix-vector) | 500×500 · 500 | 258 |
+| `matmul` | 100×100 | 3,161 |
+| `matmul` | 500×500 | 78 |
+| `matmul` | 1000×1000 | 21 |
 
 ## Random
 
@@ -766,14 +769,14 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library / Distribution | 1K (ops/s) | 100K (ops/s) | 1M (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** `random.rand` | 61,031 | 1,757 | 385 |
-| **ndarx** `random.randn` | 34,778 | 536 | 64 |
-| **ndarx** `random.randint` | 55,080 | 1,226 | 126 |
-| TensorFlow.js `randomUniform` | 30,415 | 351 | 44 |
-| TensorFlow.js `randomNormal` | 13,956 | 174 | 19 |
-| NumPy `np.random.rand` | 121,479 | 1,350 | 111 |
-| NumPy `np.random.randn` | 44,935 | 435 | 43 |
-| NumPy `np.random.randint` | 62,802 | 1,277 | 120 |
+| **ndarx** `random.rand` | 73,064 | 1,854 | 401 |
+| **ndarx** `random.randn` | 38,339 | 566 | 67 |
+| **ndarx** `random.randint` | 65,444 | 1,336 | 132 |
+| TensorFlow.js `randomUniform` | 32,258 | 475 | 48 |
+| TensorFlow.js `randomNormal` | 16,469 | 197 | 19 |
+| NumPy `np.random.rand` | 135,588 | 1,555 | 127 |
+| NumPy `np.random.randn` | 47,263 | 500 | 47 |
+| NumPy `np.random.randint` | 69,068 | 1,386 | 127 |
 
 > ndarx uses xorshift PRNG; NumPy uses PCG64. TensorFlow.js uses its own PRNG. ndarray-ops/numjs have no built-in random generation APIs.
 
@@ -806,12 +809,12 @@ All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N
 
 | Library / Transform | 256-pt (ops/s) | 1024-pt (ops/s) | 4096-pt (ops/s) |
 |---|---:|---:|---:|
-| **ndarx** `fft` | 75,540 | 23,413 | 4,350 |
-| **ndarx** `rfft` | 53,831 | 20,032 | 5,417 |
-| fft.js `transform` | 288,187 | 73,817 | 17,866 |
-| fft.js `realTransform` | 414,593 | 105,802 | 26,406 |
-| NumPy `np.fft.fft` | 84,645 | 41,867 | 16,099 |
-| NumPy `np.fft.rfft` | 71,428 | 57,111 | 19,284 |
+| **ndarx** `fft` | 74,651 | 20,119 | 4,296 |
+| **ndarx** `rfft` | 51,613 | 20,237 | 5,468 |
+| fft.js `transform` | 345,992 | 80,992 | 19,679 |
+| fft.js `realTransform` | 448,088 | 130,465 | 26,605 |
+| NumPy `np.fft.fft` | 92,994 | 47,968 | 16,092 |
+| NumPy `np.fft.rfft` | 106,228 | 65,380 | 23,619 |
 
 > ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.
 

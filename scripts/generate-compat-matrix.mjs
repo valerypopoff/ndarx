@@ -2837,10 +2837,98 @@ function renderBenchTable(table) {
   return out;
 }
 
+function parseOpsCell(cell) {
+  if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
+  if (typeof cell !== 'string') return null;
+  if (cell.includes('N/A')) return null;
+  const match = cell.match(/-?\d[\d,]*/);
+  if (!match) return null;
+  const parsed = Number(match[0].replace(/,/g, ''));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function canonicalBenchmarkLibraryName(label) {
+  const raw = String(label || '');
+  if (/ndarx/i.test(raw)) return 'ndarx';
+  if (/numpy/i.test(raw)) return 'NumPy';
+  if (/tensorflow\.js/i.test(raw)) return 'TensorFlow.js';
+  if (/numjs/i.test(raw)) return 'numjs';
+  if (/mathjs/i.test(raw)) return 'mathjs';
+  if (/ml-matrix/i.test(raw)) return 'ml-matrix';
+  if (/fft\.js/i.test(raw)) return 'fft.js';
+  if (/ndarray-gemm/i.test(raw)) return 'ndarray-gemm';
+  if (/ndarray-ops/i.test(raw)) return 'ndarray-ops';
+  if (/ndarray/i.test(raw)) return 'ndarray ecosystem';
+  if (/float64array/i.test(raw)) return 'Float64Array loop';
+  return raw.replace(/[`*]/g, '').trim() || 'Unknown';
+}
+
+function buildBenchmarkWinLossSummary(benchData) {
+  const totals = { wins: 0, losses: 0, ties: 0, comparable: 0 };
+  const byCompetitor = new Map();
+
+  const accFor = (name) => {
+    if (!byCompetitor.has(name)) {
+      byCompetitor.set(name, { wins: 0, losses: 0, ties: 0, comparable: 0 });
+    }
+    return byCompetitor.get(name);
+  };
+
+  for (const [cat, data] of Object.entries(benchData)) {
+    if (!includeBenchSection(cat)) continue;
+    for (const table of data.tables || []) {
+      const rows = Array.isArray(table.rows) ? table.rows : [];
+      const ndarxRows = rows.filter((row) => canonicalBenchmarkLibraryName(row?.[0]) === 'ndarx');
+      if (ndarxRows.length === 0) continue;
+
+      for (let col = 1; col < (table.columns || []).length; col++) {
+        const ndarxValues = ndarxRows
+          .map((row) => parseOpsCell(row[col]))
+          .filter((value) => value != null);
+        if (ndarxValues.length === 0) continue;
+        const ndarxBest = Math.max(...ndarxValues);
+
+        for (const row of rows) {
+          const competitorName = canonicalBenchmarkLibraryName(row?.[0]);
+          if (competitorName === 'ndarx') continue;
+          const competitorValue = parseOpsCell(row[col]);
+          if (competitorValue == null) continue;
+
+          const acc = accFor(competitorName);
+          totals.comparable++;
+          acc.comparable++;
+
+          if (ndarxBest > competitorValue) {
+            totals.wins++;
+            acc.wins++;
+          } else if (ndarxBest < competitorValue) {
+            totals.losses++;
+            acc.losses++;
+          } else {
+            totals.ties++;
+            acc.ties++;
+          }
+        }
+      }
+    }
+  }
+
+  const byCompetitorSorted = Array.from(byCompetitor.entries())
+    .sort((a, b) => b[1].comparable - a[1].comparable || a[0].localeCompare(b[0]))
+    .map(([name, stats]) => ({ name, ...stats }));
+
+  return { ...totals, byCompetitor: byCompetitorSorted };
+}
+
 function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
   const counts = computeStatusCounts(entries);
+  const benchSummary = buildBenchmarkWinLossSummary(BENCH_DATA);
+  const benchVsList = benchSummary.byCompetitor
+    .filter((c) => c.comparable > 0)
+    .map((c) => `${c.name}: ${c.wins}W/${c.losses}L${c.ties ? `/${c.ties}T` : ''}`)
+    .join('; ');
   const statusLabel = (entry) => {
     if (entry.status === 'implemented') return '✅ implemented';
     if (entry.status === 'partial') return '⚠️ partial';
@@ -2871,6 +2959,9 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 **Benchmark environment:** ${BENCH_ENV}
 JS competitor packages: ${BENCH_JS_PACKAGE_VERSIONS}. ${BENCH_PY_NUMPY_VERSION}.
 ${BENCH_NA_POLICY}
+
+**Benchmark head-to-head summary (ops/s, higher is better):** ndarx wins ${benchSummary.wins} comparable cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} comparable cross-library measurements.
+${benchVsList ? `Against competitors: ${benchVsList}.` : 'Against competitors: no comparable cross-library benchmark cells were available in this run.'}
 
 ---
 

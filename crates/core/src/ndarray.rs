@@ -2195,23 +2195,42 @@ impl NdArray {
         };
         let mut buffer = Vec::with_capacity(out_size * itemsize);
 
-        // Iterate through output in C order
-        let mut out_indices = vec![0usize; ndim];
-        for _ in 0..out_size {
-            // Map output indices to source indices
-            let mut src_indices = out_indices.clone();
-            src_indices[axis] = norm_indices[out_indices[axis]];
+        // Fast path: C-contiguous source — direct buffer gather via stride arithmetic
+        if self.is_c_contiguous() {
+            // inner_bytes = product of shape[axis+1..] * itemsize
+            let inner_bytes: usize = self.shape[(axis + 1)..].iter().product::<usize>() * itemsize;
+            // outer_count = product of shape[..axis]
+            let outer_count: usize = if axis == 0 { 1 } else { self.shape[..axis].iter().product() };
+            // axis_stride_bytes = dim_along_axis * inner_bytes (C-contiguous stride for axis)
+            let axis_stride_bytes = dim * inner_bytes;
+            let src = &self.buffer[self.offset..];
 
-            let src_off = Self::byte_offset_for(&self.strides, self.offset, &src_indices);
-            buffer.extend_from_slice(&self.buffer[src_off..src_off + itemsize]);
-
-            // Increment output indices in C order
-            for d in (0..ndim).rev() {
-                out_indices[d] += 1;
-                if out_indices[d] < out_shape[d] {
-                    break;
+            if inner_bytes > 0 {
+                for outer in 0..outer_count {
+                    let outer_off = outer * axis_stride_bytes;
+                    for &idx in &norm_indices {
+                        let start = outer_off + idx * inner_bytes;
+                        buffer.extend_from_slice(&src[start..start + inner_bytes]);
+                    }
                 }
-                out_indices[d] = 0;
+            }
+        } else {
+            // General path: per-element index mapping
+            let mut out_indices = vec![0usize; ndim];
+            for _ in 0..out_size {
+                let mut src_indices = out_indices.clone();
+                src_indices[axis] = norm_indices[out_indices[axis]];
+
+                let src_off = Self::byte_offset_for(&self.strides, self.offset, &src_indices);
+                buffer.extend_from_slice(&self.buffer[src_off..src_off + itemsize]);
+
+                for d in (0..ndim).rev() {
+                    out_indices[d] += 1;
+                    if out_indices[d] < out_shape[d] {
+                        break;
+                    }
+                    out_indices[d] = 0;
+                }
             }
         }
 

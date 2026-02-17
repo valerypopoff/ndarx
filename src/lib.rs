@@ -451,7 +451,16 @@ impl NdArray {
             )));
         }
 
-        let mut gathered = Vec::with_capacity(rows.len());
+        let buf = self.inner.buffer();
+        let strides = self.inner.strides_bytes();
+        let base_offset = self.inner.offset();
+        let itemsize = self.inner.dtype().itemsize();
+        let stride0 = strides[0];
+        let stride1 = strides[1];
+
+        // Validate and normalize all indices first
+        let mut norm_rows = Vec::with_capacity(rows.len());
+        let mut norm_cols = Vec::with_capacity(rows.len());
         for i in 0..rows.len() {
             let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
             let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
@@ -467,15 +476,30 @@ impl NdArray {
                     shape[1]
                 ))
             })?;
-            let v = self
-                .inner
-                .item(&[r, c])
-                .map_err(|e| Error::from_reason(e.to_string()))?;
-            gathered.push(v);
+            norm_rows.push(r);
+            norm_cols.push(c);
         }
 
-        let out = CoreNdArray::from_f64_vec_owned(gathered, &[rows.len()], self.inner.dtype())
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+        // Bulk gather: direct byte-buffer access, no per-element item() overhead
+        let mut out_buf = Vec::with_capacity(rows.len() * itemsize);
+        let buf_bytes: &[u8] = &**buf;
+        for i in 0..rows.len() {
+            let byte_off = (base_offset as isize
+                + norm_rows[i] as isize * stride0
+                + norm_cols[i] as isize * stride1) as usize;
+            out_buf.extend_from_slice(&buf_bytes[byte_off..byte_off + itemsize]);
+        }
+
+        let out_shape = vec![rows.len()];
+        let out_strides = CoreNdArray::c_strides(&out_shape, itemsize);
+        let out = CoreNdArray::from_raw_parts_unchecked(
+            std::sync::Arc::new(out_buf),
+            out_shape.clone(),
+            out_strides,
+            0,
+            self.inner.dtype(),
+            ndarx_core::flags::ArrayFlags::new_c_owned(&out_shape),
+        );
         Ok(NdArray { inner: out })
     }
 

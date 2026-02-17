@@ -4654,6 +4654,12 @@ export const random = {
   rand(...shape: number[]): NdArrayLike {
     const shp = parseShape(shape.length === 0 ? [] : shape);
     const size = product(shp);
+    // JS fast path: NdArrayLite for small arrays avoids FFI overhead
+    if (size <= 8192) {
+      const out = new Float64Array(size);
+      for (let i = 0; i < size; i++) out[i] = nextUniform();
+      return new NdArrayLite(out, shp.length === 0 ? [] : Array.from(shp)) as unknown as NdArrayLike;
+    }
     if (typeof nativeKernelRandomRand === 'function') {
       const [data, state] = nativeKernelRandomRand(size, rngState, spareGaussian) as NdArrayLike[];
       applyNativeRandomState(state);
@@ -5038,6 +5044,8 @@ interface FftJsCached {
   inst: FftJsLike;
   input: Float64Array | number[];
   out: Float64Array | number[];
+  outR: Float64Array;
+  outI: Float64Array;
 }
 
 const fftJsCache = new Map<number, FftJsCached>();
@@ -5052,6 +5060,8 @@ function getFftJsCached(n: number): FftJsCached | null {
       inst,
       input: inst.createComplexArray(),
       out: inst.createComplexArray(),
+      outR: new Float64Array(n),
+      outI: new Float64Array(n),
     };
     fftJsCache.set(n, entry);
     return entry;
@@ -5064,6 +5074,7 @@ function fftJs1d(
   realIn: ArrayLike<number>,
   imagIn: ArrayLike<number> | null,
   inverse: boolean,
+  outLen?: number,
 ): { real: Float64Array; imag: Float64Array } | null {
   const n = realIn.length;
   if (!isPow2(n) || n <= 0 || n > JS_FFT_THRESHOLD) return null;
@@ -5096,16 +5107,18 @@ function fftJs1d(
     return null;
   }
 
-  const outR = new Float64Array(n);
-  const outI = new Float64Array(n);
+  const len = outLen !== undefined ? outLen : n;
+  // Reuse cached buffers when outputting full size; allocate only for truncated output
+  const outR = len === n ? c.outR : new Float64Array(len);
+  const outI = len === n ? c.outI : new Float64Array(len);
   if (inverse) {
     const scale = 1 / n;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < len; i++) {
       outR[i] = out[2 * i] * scale;
       outI[i] = -out[2 * i + 1] * scale;
     }
   } else {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < len; i++) {
       outR[i] = out[2 * i];
       outI[i] = out[2 * i + 1];
     }
@@ -5116,13 +5129,9 @@ function fftJs1d(
 
 function rfftFftJs(realIn: ArrayLike<number>): { real: Float64Array; imag: Float64Array } | null {
   const n = realIn.length;
-  const transformed = fftJs1d(realIn, null, false);
-  if (!transformed) return null;
   const outAxis = Math.floor(n / 2) + 1;
-  return {
-    real: transformed.real.slice(0, outAxis),
-    imag: transformed.imag.slice(0, outAxis),
-  };
+  // Pass outLen to avoid allocating full-size buffers then slicing
+  return fftJs1d(realIn, null, false, outAxis);
 }
 
 // Cache: size → { bitrev, twiddleR, twiddleI }
