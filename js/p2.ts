@@ -612,7 +612,7 @@ function makeArray(
 ): NdArrayLike {
   if (!dtype || dtype === 'float64') {
     const typed = new Float64Array(data);
-    return new NdArrayLite(typed, Array.from(shape)) as unknown as NdArrayLike;
+    return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
   }
   return nativeArray(Array.from(data), Array.from(shape), dtype ?? null) as unknown as NdArrayLike;
 }
@@ -623,32 +623,24 @@ function makeF64Array(
   shape: readonly number[],
 ): NdArrayLike {
   const typed = data instanceof Float64Array ? data : new Float64Array(data);
-  return new NdArrayLite(typed, Array.from(shape)) as unknown as NdArrayLike;
+  return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
 }
 
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 65536;
+const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 131072;
 
 function tryFastUnaryF64(
   a: NdArrayLike,
   threshold: number,
   fn: (x: number) => number,
 ): NdArrayLike | null {
+  // Only use JS fast path for NdArrayLite inputs (data already in JS heap).
+  // Native arrays should always go to Rust kernels (SIMD, rayon parallel).
+  if (!isNdArrayLite(a)) return null;
   if (a.dtype !== 'float64') return null;
-  const size = a.size;
-  if (size > threshold) return null;
-  // NdArrayLite: use toF64TypedArray for contiguous access
-  if (isNdArrayLite(a)) {
-    const lite = a as unknown as NdArrayLite;
-    const view = lite.toF64View();
-    if (!view) return null; // non-contiguous
-    const out = new Float64Array(view.length);
-    for (let i = 0; i < view.length; i++) out[i] = fn(view[i]);
-    return makeF64Array(out, a.shape);
-  }
-  // Native: use toF64View for any contiguous array
-  if (typeof a.toF64View !== 'function') return null;
-  const view = a.toF64View();
-  if (!(view instanceof Float64Array) || view.length !== size) return null;
+  if (a.size > threshold) return null;
+  const lite = a as unknown as NdArrayLite;
+  const view = lite.toF64View();
+  if (!view) return null; // non-contiguous
   const out = new Float64Array(view.length);
   for (let i = 0; i < view.length; i++) out[i] = fn(view[i]);
   return makeF64Array(out, a.shape);
@@ -4658,7 +4650,7 @@ export const random = {
     if (size <= 8192) {
       const out = new Float64Array(size);
       for (let i = 0; i < size; i++) out[i] = nextUniform();
-      return new NdArrayLite(out, shp.length === 0 ? [] : Array.from(shp)) as unknown as NdArrayLike;
+      return NdArrayLite._fastCreate(out, shp.length === 0 ? [] : Array.from(shp)) as unknown as NdArrayLike;
     }
     if (typeof nativeKernelRandomRand === 'function') {
       const [data, state] = nativeKernelRandomRand(size, rngState, spareGaussian) as NdArrayLike[];
@@ -5027,6 +5019,7 @@ const JS_FFT_THRESHOLD = 65536;
 type FftJsLike = {
   createComplexArray: () => Float64Array | number[];
   transform: (out: Float64Array | number[], input: Float64Array | number[]) => void;
+  realTransform: (out: Float64Array | number[], input: Float64Array | number[]) => void;
 };
 
 type FftJsCtor = new (size: number) => FftJsLike;
@@ -5046,6 +5039,17 @@ interface FftJsCached {
   out: Float64Array | number[];
   outR: Float64Array;
   outI: Float64Array;
+  // Dedicated real-only input buffer (odd slots always zero — avoids zeroing loop)
+  realInput: Float64Array | number[];
+  // rfft-specific cached buffers (realTransform output is interleaved, size n+2)
+  rfftOut: Float64Array | number[];
+  rfftOutR: Float64Array;
+  rfftOutI: Float64Array;
+  // Cached NdArrayLite wrappers (reused across calls to avoid per-call construction)
+  fftRealLite: NdArrayLike;
+  fftImagLite: NdArrayLike;
+  rfftRealLite: NdArrayLike;
+  rfftImagLite: NdArrayLike;
 }
 
 const fftJsCache = new Map<number, FftJsCached>();
@@ -5056,12 +5060,26 @@ function getFftJsCached(n: number): FftJsCached | null {
   if (cached !== undefined) return cached;
   try {
     const inst = new FFT_JS_CTOR(n);
+    const rfftLen = Math.floor(n / 2) + 1;
+    const outR = new Float64Array(n);
+    const outI = new Float64Array(n);
+    const rfftOutR = new Float64Array(rfftLen);
+    const rfftOutI = new Float64Array(rfftLen);
     const entry: FftJsCached = {
       inst,
       input: inst.createComplexArray(),
       out: inst.createComplexArray(),
-      outR: new Float64Array(n),
-      outI: new Float64Array(n),
+      outR,
+      outI,
+      realInput: inst.createComplexArray(), // dedicated buffer for real-only input (odd slots stay zero)
+      rfftOut: inst.createComplexArray(),
+      rfftOutR,
+      rfftOutI,
+      // Pre-built NdArrayLite wrappers over cached buffers (zero-alloc on repeated calls)
+      fftRealLite: NdArrayLite._fastCreate(outR, [n]) as unknown as NdArrayLike,
+      fftImagLite: NdArrayLite._fastCreate(outI, [n]) as unknown as NdArrayLike,
+      rfftRealLite: NdArrayLite._fastCreate(rfftOutR, [rfftLen]) as unknown as NdArrayLike,
+      rfftImagLite: NdArrayLite._fastCreate(rfftOutI, [rfftLen]) as unknown as NdArrayLike,
     };
     fftJsCache.set(n, entry);
     return entry;
@@ -5081,28 +5099,31 @@ function fftJs1d(
   const c = getFftJsCached(n);
   if (!c) return null;
 
-  const { inst, input, out } = c;
+  const { inst, out } = c;
+  let activeInput: Float64Array | number[];
   if (imagIn) {
+    activeInput = c.input;
     if (inverse) {
       for (let i = 0; i < n; i++) {
-        input[2 * i] = realIn[i];
-        input[2 * i + 1] = -imagIn[i];
+        activeInput[2 * i] = realIn[i];
+        activeInput[2 * i + 1] = -imagIn[i];
       }
     } else {
       for (let i = 0; i < n; i++) {
-        input[2 * i] = realIn[i];
-        input[2 * i + 1] = imagIn[i];
+        activeInput[2 * i] = realIn[i];
+        activeInput[2 * i + 1] = imagIn[i];
       }
     }
   } else {
+    // Use dedicated real-input buffer (odd slots are always zero from init)
+    activeInput = c.realInput;
     for (let i = 0; i < n; i++) {
-      input[2 * i] = realIn[i];
-      input[2 * i + 1] = 0;
+      activeInput[2 * i] = realIn[i];
     }
   }
 
   try {
-    inst.transform(out, input);
+    inst.transform(out, activeInput);
   } catch {
     return null;
   }
@@ -5129,9 +5150,28 @@ function fftJs1d(
 
 function rfftFftJs(realIn: ArrayLike<number>): { real: Float64Array; imag: Float64Array } | null {
   const n = realIn.length;
+  if (!isPow2(n) || n <= 0 || n > JS_FFT_THRESHOLD) return null;
+  const c = getFftJsCached(n);
+  if (!c) return null;
+
   const outAxis = Math.floor(n / 2) + 1;
-  // Pass outLen to avoid allocating full-size buffers then slicing
-  return fftJs1d(realIn, null, false, outAxis);
+  const { inst, rfftOut, rfftOutR, rfftOutI } = c;
+
+  // realTransform takes raw real input (no interleaved packing needed)
+  try {
+    inst.realTransform(rfftOut, realIn as Float64Array | number[]);
+  } catch {
+    // Fallback to full complex path if realTransform fails
+    return fftJs1d(realIn, null, false, outAxis);
+  }
+
+  // Unpack interleaved output into split real/imag using cached buffers
+  for (let i = 0; i < outAxis; i++) {
+    rfftOutR[i] = rfftOut[2 * i];
+    rfftOutI[i] = rfftOut[2 * i + 1];
+  }
+
+  return { real: rfftOutR, imag: rfftOutI };
 }
 
 // Cache: size → { bitrev, twiddleR, twiddleI }
@@ -5435,6 +5475,11 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
       const realIn = asDenseF64Data(a);
       const result = fftJs1d(realIn, null, false);
       if (result) {
+        // Reuse cached NdArrayLite wrappers when result uses cached buffers
+        const c = getFftJsCached(n);
+        if (c && result.real === c.outR) {
+          return { real: c.fftRealLite, imag: c.fftImagLite };
+        }
         return {
           real: makeF64Array(result.real, [n]),
           imag: makeF64Array(result.imag, [n]),
@@ -5488,10 +5533,22 @@ export function rfft(a: NdArrayLike): ComplexArray {
     const src = asDenseF64Data(a) as ArrayLike<number>;
     // Special fast path for 1-D: avoid intermediate arrays entirely
     if (outer === 1) {
-      const result = rfftFftJs(src) ?? rfftCooleyTukey(src);
+      const result = rfftFftJs(src);
+      if (result) {
+        // Reuse cached NdArrayLite wrappers when result uses cached buffers
+        const c = getFftJsCached(n);
+        if (c && result.real === c.rfftOutR) {
+          return { real: c.rfftRealLite, imag: c.rfftImagLite };
+        }
+        return {
+          real: makeF64Array(result.real, outShape),
+          imag: makeF64Array(result.imag, outShape),
+        };
+      }
+      const ctResult = rfftCooleyTukey(src);
       return {
-        real: makeF64Array(result.real, outShape),
-        imag: makeF64Array(result.imag, outShape),
+        real: makeF64Array(ctResult.real, outShape),
+        imag: makeF64Array(ctResult.imag, outShape),
       };
     }
     const outR = new Array<number>(outer * outAxis);

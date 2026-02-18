@@ -232,6 +232,7 @@ function _tryConvertSpecs(
     switch (spec.type) {
       case 'index':
         if (spec.value === undefined) return null;
+        if (!Number.isInteger(spec.value)) return null; // fall through to native which validates and throws
         result.push({ type: 'index', value: spec.value });
         axisCount++;
         break;
@@ -340,9 +341,20 @@ export class NdArrayLite implements INdArray {
    * @internal Fast factory for internal hot paths.
    * Caller guarantees shape is a plain number[] that won't be mutated,
    * data is contiguous starting at offset 0, and no strides override is needed.
+   * Skips Object.freeze() and strides computation for maximum throughput.
    */
   static _fastCreate(data: Float64Array, shape: number[]): NdArrayLite {
-    const lite = new NdArrayLite(data, shape);
+    const lite = Object.create(NdArrayLite.prototype) as NdArrayLite;
+    (lite as any).__ndarx_NdArrayLite__ = true;
+    (lite as any).data = data;
+    (lite as any).shape = shape;
+    (lite as any).strides = shape.length === 1 ? STRIDES_1D : cStrides(shape);
+    (lite as any).offset = 0;
+    (lite as any).dtype = 'float64';
+    (lite as any).ndim = shape.length;
+    (lite as any).size = shapeSize(shape);
+    (lite as any).isView = false;
+    (lite as any)._cContig = 1;
     return lite;
   }
 
@@ -438,7 +450,7 @@ export class NdArrayLite implements INdArray {
     }
     // Otherwise need to copy to contiguous first
     const contiguous = copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
-    return new NdArrayLite(contiguous, resolvedShape);
+    return NdArrayLite._fastCreate(contiguous, Array.from(resolvedShape));
   }
 
   transposeAxes(axes: number[]): NdArrayLite {
@@ -504,7 +516,7 @@ export class NdArrayLite implements INdArray {
     const contiguous = this.isCContiguous
       ? this.data.slice(this.offset, this.offset + this.size)
       : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
-    return new NdArrayLite(contiguous, Array.from(this.shape));
+    return NdArrayLite._fastCreate(contiguous, Array.from(this.shape));
   }
 
   toString(): string {
@@ -570,7 +582,7 @@ export class NdArrayLite implements INdArray {
   flatten(): NdArrayLite {
     const flat = this.toF64TypedArray();
     const data = flat === this.data ? flat.slice() : flat;
-    return new NdArrayLite(data, [this.size]);
+    return NdArrayLite._fastCreate(data, [this.size]);
   }
 
   // -- Type casting --
@@ -676,7 +688,7 @@ export class NdArrayLite implements INdArray {
         }
         out[i] = src[off + r * nCols + c];
       }
-      return new NdArrayLite(out, [rows.length]);
+      return NdArrayLite._fastCreate(out, [rows.length]);
     }
     // Fallback: fancy indexing, array indices, etc.
     return this.toNative().getItem(indexOrStr as string);
@@ -692,10 +704,37 @@ export class NdArrayLite implements INdArray {
   }
 
   booleanMask(mask: INdArray): INdArray {
+    // JS fast path: only when BOTH this and mask are NdArrayLite.
+    // Native bool masks have slow toF64Array (~130µs FFI), so we skip the JS path
+    // for native masks and let Rust handle it (~10µs).
+    if (this.ndim === 1 && this.isCContiguous && mask.dtype === 'bool'
+      && mask.size === this.size && (mask as any).__ndarx_NdArrayLite__) {
+      const ml = mask as unknown as NdArrayLite;
+      if (ml.isCContiguous) {
+        const maskData = ml.toF64View();
+        if (maskData) {
+          const src = this.data;
+          const off = this.offset;
+          const n = this.size;
+          let count = 0;
+          for (let i = 0; i < n; i++) if (maskData[i] !== 0) count++;
+          const out = new Float64Array(count);
+          let j = 0;
+          for (let i = 0; i < n; i++) {
+            if (maskData[i] !== 0) out[j++] = src[off + i];
+          }
+          return NdArrayLite._fastCreate(out, [count]);
+        }
+      }
+    }
     return this.toNative().booleanMask(mask);
   }
 
   take(indices: number[], axis: number): INdArray {
+    if (!Number.isInteger(axis)) throw new Error(`axis must be an integer, got ${axis}`);
+    for (let i = 0; i < indices.length; i++) {
+      if (!Number.isInteger(indices[i])) throw new Error(`index ${indices[i]} is not an integer`);
+    }
     // JS fast path for 1-D contiguous take along axis 0
     if (this.ndim === 1 && axis === 0 && this.isCContiguous) {
       const src = this.data;
@@ -710,7 +749,7 @@ export class NdArrayLite implements INdArray {
         }
         out[i] = src[off + idx];
       }
-      return new NdArrayLite(out, [indices.length]);
+      return NdArrayLite._fastCreate(out, [indices.length]);
     }
     // General N-D fast path for contiguous arrays
     if (this.isCContiguous) {
@@ -749,7 +788,7 @@ export class NdArrayLite implements INdArray {
       }
       const outShape = Array.from(shape);
       outShape[ax] = indices.length;
-      return new NdArrayLite(out, outShape);
+      return NdArrayLite._fastCreate(out, outShape);
     }
     return this.toNative().take(indices, axis);
   }
@@ -760,6 +799,12 @@ export class NdArrayLite implements INdArray {
     let idx = this.offset;
     for (let i = 0; i < indices.length; i++) {
       let ix = indices[i];
+      if (!Number.isInteger(ix)) {
+        throw new Error(`index ${ix} is not an integer`);
+      }
+      if (this.strides[i] === 0) {
+        throw new Error('assignment destination is read-only (broadcast view)');
+      }
       if (ix < 0) ix += this.shape[i];
       idx += ix * this.strides[i];
     }
@@ -782,7 +827,8 @@ export class NdArrayLite implements INdArray {
     index: string | number[] | [number[], number[]],
     value: number | number[] | INdArray,
   ): void {
-    this.toNative().setItem(index, value);
+    const v = isNdArrayLite(value) ? (value as unknown as NdArrayLite).toNative() : value;
+    this.toNative().setItem(index, v);
   }
 
   // -- Clipping --
@@ -798,7 +844,7 @@ export class NdArrayLite implements INdArray {
     for (let i = 0; i < src.length; i++) {
       out[i] = Math.min(hi, Math.max(lo, src[i]));
     }
-    return new NdArrayLite(out, Array.from(this.shape));
+    return NdArrayLite._fastCreate(out, Array.from(this.shape));
   }
 
   // -- Memory --
@@ -897,10 +943,10 @@ export class NdArrayLite implements INdArray {
     if (keepdims) {
       const outShape = shape.slice();
       outShape[ax] = 1;
-      return new NdArrayLite(out, outShape);
+      return NdArrayLite._fastCreate(out, outShape);
     }
     const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
-    return new NdArrayLite(out, outShape);
+    return NdArrayLite._fastCreate(out, outShape);
   }
 
   sumAll(): number {
@@ -968,8 +1014,10 @@ export class NdArrayLite implements INdArray {
   }
 
   argminAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    // Prefer native for argmin (returns int64 dtype); fall back to JS if loader not initialized
+    if (_nativeFromFloat64Array) return this.toNative().argminAxis(axis, keepdims);
     if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'argmin');
-    return this.toNative().argminAxis(axis, keepdims);
+    throw new Error('NdArrayLite: multi-axis argmin requires native loader');
   }
 
   argmaxAll(): number {
@@ -984,8 +1032,10 @@ export class NdArrayLite implements INdArray {
   }
 
   argmaxAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    // Prefer native for argmax (returns int64 dtype); fall back to JS if loader not initialized
+    if (_nativeFromFloat64Array) return this.toNative().argmaxAxis(axis, keepdims);
     if (!Array.isArray(axis)) return this.reduceAxisSingle(axis, keepdims ?? false, 'argmax');
-    return this.toNative().argmaxAxis(axis, keepdims);
+    throw new Error('NdArrayLite: multi-axis argmax requires native loader');
   }
 
   prodAll(): number {
@@ -1166,7 +1216,7 @@ export class NdArrayLite implements INdArray {
         acc += src[i];
         out[i] = acc;
       }
-      return new NdArrayLite(out, [src.length]);
+      return NdArrayLite._fastCreate(out, [src.length]);
     }
 
     const ax = normalizeAxis(axis, this.ndim);
@@ -1185,7 +1235,7 @@ export class NdArrayLite implements INdArray {
         }
       }
     }
-    return new NdArrayLite(out, Array.from(this.shape));
+    return NdArrayLite._fastCreate(out, Array.from(this.shape));
   }
 
   cumprod(axis?: number | null): NdArrayLite {
@@ -1197,7 +1247,7 @@ export class NdArrayLite implements INdArray {
         acc *= src[i];
         out[i] = acc;
       }
-      return new NdArrayLite(out, [src.length]);
+      return NdArrayLite._fastCreate(out, [src.length]);
     }
 
     const ax = normalizeAxis(axis, this.ndim);
@@ -1216,7 +1266,7 @@ export class NdArrayLite implements INdArray {
         }
       }
     }
-    return new NdArrayLite(out, Array.from(this.shape));
+    return NdArrayLite._fastCreate(out, Array.from(this.shape));
   }
 
   medianAll(): number {

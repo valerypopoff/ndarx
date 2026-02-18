@@ -708,6 +708,52 @@ describe('Bug fix: divide on integers produces float64', () => {
   });
 });
 
+describe('Regression: NdArrayLite view offset correctness', () => {
+  it('add() correctly reads both operands when they are views with non-zero offset', () => {
+    const base = array([0, 1, 2, 3, 4, 5], [6]);
+    const a = base.sliceAxis(0, 0, 3); // [0,1,2], offset=0
+    const b = base.sliceAxis(0, 3, 6); // [3,4,5], offset=3
+    const c = add(a, b);
+    expect(items(c)).toEqual([3, 5, 7]);
+  });
+
+  it('add() correctly reads a view with offset as the first operand', () => {
+    const base = array([10, 20, 30, 40, 50], [5]);
+    const a = base.sliceAxis(0, 2, 5); // [30,40,50], offset=2
+    const b = array([1, 2, 3], [3]);
+    const c = add(a, b);
+    expect(items(c)).toEqual([31, 42, 53]);
+  });
+
+  it('add() correctly reads a view with offset as the second operand', () => {
+    const base = array([10, 20, 30, 40, 50], [5]);
+    const b = base.sliceAxis(0, 2, 5); // [30,40,50], offset=2
+    const a = array([1, 2, 3], [3]);
+    const c = add(a, b);
+    expect(items(c)).toEqual([31, 42, 53]);
+  });
+
+  it('addInto() correctly reads/writes when all three operands are views with non-zero offset', () => {
+    const srcA = array([0, 1, 2, 3, 4, 5], [6]);
+    const srcB = array([0, 10, 20, 30, 40, 50], [6]);
+    const dst  = array([0, 0, 0, 0, 0, 0], [6]);
+    const a   = srcA.sliceAxis(0, 2, 5); // [2,3,4], offset=2
+    const b   = srcB.sliceAxis(0, 2, 5); // [20,30,40], offset=2
+    const out = dst.sliceAxis(0, 1, 4);  // writes into dst[1..3], offset=1
+    addInto(a, b, out);
+    expect(items(out)).toEqual([22, 33, 44]);
+    expect(items(dst)).toEqual([0, 22, 33, 44, 0, 0]);
+  });
+
+  it('addInto() with all zero-offset operands is unaffected', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = array([4, 5, 6], [3]);
+    const out = array([0, 0, 0], [3]);
+    addInto(a, b, out);
+    expect(items(out)).toEqual([5, 7, 9]);
+  });
+});
+
 describe('Ufuncs on sliced arrays', () => {
   it('power on sliced array', () => {
     const a = arange(1, 5, 1); // [1, 2, 3, 4]

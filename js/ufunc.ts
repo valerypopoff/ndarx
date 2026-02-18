@@ -49,8 +49,8 @@ type UnaryOpName = 'negative' | 'abs' | 'sqrt' | 'exp' | 'log';
 type UnaryNative = (a: NativeArray) => NativeArray;
 type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
 
-const JS_UFUNC_THRESHOLD_CHEAP = 65536;
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 65536;
+const JS_UFUNC_THRESHOLD_CHEAP = 131072;
+const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 131072;
 
 const pooledOutputs = new Map<string, NativeArray>();
 
@@ -73,8 +73,25 @@ function getContiguousF64View(a: INdArray): Float64Array | null {
   return view;
 }
 
-function buildLiteFromF64(view: Float64Array, shape: readonly number[]): NativeArray {
-  return new NdArrayLite(view, shape) as unknown as NativeArray;
+function fastLiteFromF64(view: Float64Array, shape: readonly number[]): NativeArray {
+  return NdArrayLite._fastCreate(view, Array.from(shape)) as unknown as NativeArray;
+}
+
+// Brand-check fast path for binary ops on two NdArrayLite (avoids getContiguousF64View overhead)
+function tryFastBinaryLite(
+  a: INdArray, b: INdArray,
+  fn: (ad: Float64Array, bd: Float64Array, out: Float64Array, n: number) => void,
+): NativeArray | null {
+  if (!(a as any).__ndarx_NdArrayLite__ || !(b as any).__ndarx_NdArrayLite__) return null;
+  const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite;
+  if (al.size !== bl.size || !al.isCContiguous || !bl.isCContiguous) return null;
+  const n = al.size;
+  const ad = al.toF64View();
+  const bd = bl.toF64View();
+  if (!ad || !bd) return null;
+  const out = new Float64Array(n);
+  fn(ad, bd, out, n);
+  return fastLiteFromF64(out, al.shape);
 }
 
 function ensureNativeUfunc(a: INdArray): NativeArray {
@@ -197,15 +214,12 @@ export function add(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
     }
   }
   if (!opts?.out) {
+    // JS fast path: NdArrayLite brand check — data is in JS heap, avoids FFI.
     if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const av = getContiguousF64View(a);
-      const bv = getContiguousF64View(b);
-      if (av && bv && av.length === bv.length) {
-        const out = new Float64Array(av.length);
-        for (let i = 0; i < av.length; i++) out[i] = av[i] + bv[i];
-        return trackArenaResult(buildLiteFromF64(out, a.shape));
-      }
+      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] + bd[i]; });
+      if (fast) return trackArenaResult(fast);
     }
+    // Native path: Rust parallel for medium/large arrays.
     return trackArenaResult(nativeAdd(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
   if (tryBinaryIntoLite(a, b, opts.out, (x, y) => x + y)) return opts.out;
@@ -231,13 +245,8 @@ export function subtract(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArra
   }
   if (!opts?.out) {
     if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const av = getContiguousF64View(a);
-      const bv = getContiguousF64View(b);
-      if (av && bv && av.length === bv.length) {
-        const out = new Float64Array(av.length);
-        for (let i = 0; i < av.length; i++) out[i] = av[i] - bv[i];
-        return trackArenaResult(buildLiteFromF64(out, a.shape));
-      }
+      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] - bd[i]; });
+      if (fast) return trackArenaResult(fast);
     }
     return trackArenaResult(nativeSubtract(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -264,13 +273,8 @@ export function multiply(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArra
   }
   if (!opts?.out) {
     if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const av = getContiguousF64View(a);
-      const bv = getContiguousF64View(b);
-      if (av && bv && av.length === bv.length) {
-        const out = new Float64Array(av.length);
-        for (let i = 0; i < av.length; i++) out[i] = av[i] * bv[i];
-        return trackArenaResult(buildLiteFromF64(out, a.shape));
-      }
+      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] * bd[i]; });
+      if (fast) return trackArenaResult(fast);
     }
     return trackArenaResult(nativeMultiply(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -297,13 +301,8 @@ export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray 
   }
   if (!opts?.out) {
     if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const av = getContiguousF64View(a);
-      const bv = getContiguousF64View(b);
-      if (av && bv && av.length === bv.length) {
-        const out = new Float64Array(av.length);
-        for (let i = 0; i < av.length; i++) out[i] = av[i] / bv[i];
-        return trackArenaResult(buildLiteFromF64(out, a.shape));
-      }
+      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] / bd[i]; });
+      if (fast) return trackArenaResult(fast);
     }
     return trackArenaResult(nativeDivide(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
   }
@@ -319,14 +318,28 @@ export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray 
 
 /** Fused multiply-add: `a * b + c` computed in one native pass when available. */
 export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
-  if (typeof nativeKernelFma === 'function') {
-    const out = nativeKernelFma(ensureNativeUfunc(a), ensureNativeUfunc(b), ensureNativeUfunc(c)) as NativeArray;
-    if (activeArenaDepth !== 0) {
-      const arena: MaybeArena = currentArena();
-      if (arena) arena.track(out);
+  // JS fast path: all three inputs are NdArrayLite, contiguous, same size
+  if (a.size <= JS_UFUNC_THRESHOLD_CHEAP
+    && (a as any).__ndarx_NdArrayLite__
+    && (b as any).__ndarx_NdArrayLite__
+    && (c as any).__ndarx_NdArrayLite__) {
+    const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite, cl = c as unknown as NdArrayLite;
+    if (al.isCContiguous && bl.isCContiguous && cl.isCContiguous
+      && al.size === bl.size && al.size === cl.size) {
+      const av = al.toF64View();
+      const bv = bl.toF64View();
+      const cv = cl.toF64View();
+      if (av && bv && cv) {
+        const n = al.size;
+        const out = new Float64Array(n);
+        for (let i = 0; i < n; i++) out[i] = av[i] * bv[i] + cv[i];
+        return trackArenaResult(fastLiteFromF64(out, al.shape));
+      }
     }
-    return out;
   }
+  // For native arrays, add(multiply(a,b),c) is faster than kernelFma because
+  // kernelFma copies all 3 inputs via collect_kernel_input_f64, while separate
+  // add+multiply operate on internal buffers without copying.
   return add(multiply(a, b), c);
 }
 
@@ -350,24 +363,44 @@ function unaryWithOptions(
   }
 
   if (!opts?.out) {
-    if (jsFastFn && a.size <= jsFastThreshold) {
-      const av = getContiguousF64View(a);
-      if (av) {
-        const out = new Float64Array(av.length);
-        for (let i = 0; i < av.length; i++) out[i] = jsFastFn(av[i]);
-        return trackArenaResult(buildLiteFromF64(out, a.shape));
+    // JS fast path: only for NdArrayLite inputs where data is already in JS heap.
+    // Native arrays should always go to Rust (parallel processing for medium/large).
+    if (jsFastFn && a.size <= jsFastThreshold && (a as any).__ndarx_NdArrayLite__) {
+      const al = a as unknown as NdArrayLite;
+      if (al.isCContiguous) {
+        const av = al.toF64View();
+        if (av) {
+          const out = new Float64Array(av.length);
+          for (let i = 0; i < av.length; i++) out[i] = jsFastFn(av[i]);
+          return trackArenaResult(fastLiteFromF64(out, a.shape));
+        }
       }
     }
     return trackArenaResult(op(ensureNativeUfunc(a)) as NativeArray);
   }
 
-  if (typeof opInto === 'function') {
-    opInto(ensureNativeUfunc(a), opts.out as NativeArray);
-    return opts.out;
+  // Fast path: opts.out is NdArrayLite with contiguous float64 data — use JS loop.
+  // Only when input is also NdArrayLite (avoids stealing native data to JS heap).
+  if (jsFastFn && isNdArrayLite(opts.out) && (a as any).__ndarx_NdArrayLite__) {
+    const al = a as unknown as NdArrayLite;
+    const lite = opts.out as unknown as NdArrayLite;
+    if (al.isCContiguous && lite.isCContiguous && lite.size === al.size) {
+      const av = al.toF64View();
+      if (av) {
+        const dst = lite.data;
+        const off = lite.offset;
+        for (let i = 0; i < av.length; i++) dst[off + i] = jsFastFn(av[i]);
+        return opts.out;
+      }
+    }
   }
 
-  const computed = op(ensureNativeUfunc(a));
-  assignComputedIntoOut(opts.out as NativeArray, computed);
+  const nOut = ensureNativeOut(opts.out);
+  if (typeof opInto === 'function') {
+    opInto(ensureNativeUfunc(a), nOut);
+  } else {
+    assignComputedIntoOut(nOut, op(ensureNativeUfunc(a)));
+  }
   return opts.out;
 }
 

@@ -261,6 +261,37 @@ const wrapPrototypeGetter = (name: string): void => {
   });
 };
 
+// ---------------------------------------------------------------------------
+// Extract raw (unwrapped) bindings BEFORE arena wrapping mutates binding[name].
+// These are used by ufunc.ts and other hot paths that handle promotion
+// themselves (e.g. ensureNativeUfunc before calling these).
+// ---------------------------------------------------------------------------
+const _rawAddBinding = binding.add;
+const _rawSubtractBinding = binding.subtract;
+const _rawMultiplyBinding = binding.multiply;
+const _rawDivideBinding = binding.divide;
+const _rawZerosBinding = binding.zeros;
+const _rawFromFloat64Array = binding.fromFloat64Array;
+const _rawAddInto = binding.addInto;
+const _rawSubtractInto = binding.subtractInto;
+const _rawMultiplyInto = binding.multiplyInto;
+const _rawDivideInto = binding.divideInto;
+const _rawNegative = binding.negative;
+const _rawAbs = binding.abs;
+const _rawSqrt = binding.sqrt;
+const _rawExp = binding.exp;
+const _rawLog = binding.log;
+const _rawNegativeInto = binding.negativeInto;
+const _rawAbsInto = binding.absInto;
+const _rawSqrtInto = binding.sqrtInto;
+const _rawExpInto = binding.expInto;
+const _rawLogInto = binding.logInto;
+const _rawKernelFma = binding.kernelFma;
+const _rawSumAllScalar = binding.sumAllScalar;
+const _rawMeanAllScalar = binding.meanAllScalar;
+const _rawMinAllScalar = binding.minAllScalar;
+const _rawMaxAllScalar = binding.maxAllScalar;
+
 const ARENA_RESULT_FUNCTIONS = [
   // Creation
   'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
@@ -686,38 +717,6 @@ for (const key of Object.keys(binding)) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Raw (unwrapped) bindings for internal hot paths that handle promotion
-// themselves (e.g. ufunc.ts calls ensureNativeUfunc before these).
-// ---------------------------------------------------------------------------
-const {
-  add: _rawAddBinding,
-  subtract: _rawSubtractBinding,
-  multiply: _rawMultiplyBinding,
-  divide: _rawDivideBinding,
-  zeros: _rawZerosBinding,
-  fromFloat64Array: _rawFromFloat64Array,
-  addInto: _rawAddInto,
-  subtractInto: _rawSubtractInto,
-  multiplyInto: _rawMultiplyInto,
-  divideInto: _rawDivideInto,
-  negative: _rawNegative,
-  abs: _rawAbs,
-  sqrt: _rawSqrt,
-  exp: _rawExp,
-  log: _rawLog,
-  negativeInto: _rawNegativeInto,
-  absInto: _rawAbsInto,
-  sqrtInto: _rawSqrtInto,
-  expInto: _rawExpInto,
-  logInto: _rawLogInto,
-  kernelFma: _rawKernelFma,
-  sumAllScalar: _rawSumAllScalar,
-  meanAllScalar: _rawMeanAllScalar,
-  minAllScalar: _rawMinAllScalar,
-  maxAllScalar: _rawMaxAllScalar,
-} = binding as any;
-
 // Re-export everything from the loaded binding (with auto-promotion wrappers).
 // The native (napi-rs) and wasm (wasm-bindgen) bindings expose the same API.
 export const {
@@ -752,10 +751,10 @@ export const {
   power,
   powerScalar,
   // Binary ufuncs with `out` parameter (P0-A)
-  addInto,
-  subtractInto,
-  multiplyInto,
-  divideInto,
+  addInto: _addIntoBinding,
+  subtractInto: _subtractIntoBinding,
+  multiplyInto: _multiplyIntoBinding,
+  divideInto: _divideIntoBinding,
   // Unary ufuncs
   negative,
   abs,
@@ -845,6 +844,47 @@ const trackIfArenaActive = <T>(value: T): T => {
   return trackArenaResultIn(value, currentArena());
 };
 
+// JS fast-path *Into functions: avoid triple NdArrayLite→native promotion
+function _tryBinaryIntoLite(
+  a: unknown, b: unknown, out: unknown,
+  fn: (x: number, y: number) => number,
+): boolean {
+  if (!isNdArrayLite(a) || !isNdArrayLite(b) || !isNdArrayLite(out)) return false;
+  const al = a as NdArrayLite, bl = b as NdArrayLite, ol = out as NdArrayLite;
+  if (!al.isCContiguous || !bl.isCContiguous || !ol.isCContiguous) return false;
+  if (al.size !== bl.size || ol.size !== al.size) return false;
+  const ad = al.data, bd = bl.data, od = ol.data;
+  const aOff = al.offset, bOff = bl.offset, oOff = ol.offset;
+  const n = al.size;
+  for (let i = 0; i < n; i++) od[oOff + i] = fn(ad[aOff + i], bd[bOff + i]);
+  return true;
+}
+
+export const addInto = (a: unknown, b: unknown, out: unknown): void => {
+  if (_tryBinaryIntoLite(a, b, out, (x, y) => x + y)) return;
+  if (typeof _rawAddInto === 'function') {
+    _rawAddInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+  }
+};
+export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
+  if (_tryBinaryIntoLite(a, b, out, (x, y) => x - y)) return;
+  if (typeof _rawSubtractInto === 'function') {
+    _rawSubtractInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+  }
+};
+export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
+  if (_tryBinaryIntoLite(a, b, out, (x, y) => x * y)) return;
+  if (typeof _rawMultiplyInto === 'function') {
+    _rawMultiplyInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+  }
+};
+export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
+  if (_tryBinaryIntoLite(a, b, out, (x, y) => x / y)) return;
+  if (typeof _rawDivideInto === 'function') {
+    _rawDivideInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+  }
+};
+
 export const arange = (
   start: number,
   stop?: number | null,
@@ -865,7 +905,7 @@ export const arange = (
         out[i] = v;
         v += actualStep;
       }
-      return new NdArrayLite(out, [count]);
+      return NdArrayLite._fastCreate(out, [count]);
     }
   }
 
@@ -913,7 +953,7 @@ const arangeElementCount = (
 export const zeros = (shape: readonly number[], dtype?: string | null): any => {
   const n = shouldUseF64CreationFastPath(shape, dtype);
   if (n !== null) {
-    return new NdArrayLite(new Float64Array(n), Array.from(shape));
+    return NdArrayLite._fastCreate(new Float64Array(n), Array.from(shape));
   }
   return zerosBinding(Array.from(shape), dtype ?? null);
 };
@@ -923,7 +963,7 @@ export const ones = (shape: readonly number[], dtype?: string | null): any => {
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(1);
-    return new NdArrayLite(out, Array.from(shape));
+    return NdArrayLite._fastCreate(out, Array.from(shape));
   }
   return onesBinding(Array.from(shape), dtype ?? null);
 };
@@ -937,7 +977,7 @@ export const full = (
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(fillValue);
-    return new NdArrayLite(out, Array.from(shape));
+    return NdArrayLite._fastCreate(out, Array.from(shape));
   }
   return fullBinding(Array.from(shape), fillValue, dtype ?? null);
 };
