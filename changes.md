@@ -164,3 +164,89 @@ Compact historical record of completed improvements and observed outcomes.
       - Added 2-D strided copy fast path in `NdArrayLite.copyStridedToContiguous` to reduce transposed flatten overhead (validated with targeted benchmark + tests)
     - Validation:
       - Full suite green after fixes (`2619` tests passed across spec + gold + crossval)
+
+26. **IMPROVEMENTS_PLAN post-implementation A/B (2026-02-17 -> 2026-02-18 matrix)** ✅
+    - Scope confirmed:
+      - Same compatibility coverage (`453/467` implemented, `0` unsupported), test defs `1558 -> 1563`.
+      - Head-to-head improved: `162W/72L -> 164W/70L` (same 234 comparable cells).
+    - **Step-level implementation details (what changed in code):**
+      - **1a — Wasted FFI dispatch removal (hot ufunc/into paths):**
+        - `js/loader.ts`: added `_tryBinaryIntoLite(...)` and wired `addInto/subtractInto/multiplyInto/divideInto` to run direct NdArrayLite loops before native fallback.
+        - `js/ufunc.ts`: added brand-check fast path (`tryFastBinaryLite`) using `__ndarx_NdArrayLite__` + contiguous float64 views to skip generic `getContiguousF64View()` overhead in common binary ops.
+        - Effect: much lower per-call overhead on small/medium elementwise ops; main contributor to ufunc jump (`1K +382.8%`).
+      - **1b — Cumsum/cumprod fast-path recovery + allocation controls:**
+        - `js/api.ts`: added `getContiguousF64Flat(...)` so flat cumulative ops stay on JS contiguous buffers (including native arrays that are contiguous float64).
+        - Added `out` support and `pooled` mode in `cumsum`/`cumprod` with reusable caches (`cumsumPoolCache`, `cumprodPoolCache`) and zero-alloc writeback paths.
+        - Effect: reduction/cumulative pipelines spend less time in allocation/FFI; contributes to reductions gains (especially `1M +13.0%`).
+      - **1c — NdArrayLite construction overhead reduction:**
+        - Broadly replaced constructor-heavy paths with `NdArrayLite._fastCreate(...)` in hot return paths (`js/api.ts`, `js/loader.ts`, `js/p2.ts`).
+        - Effect: reduced wrapper overhead for fast-path outputs; supports wins across creation/indexing/view/copy cases.
+      - **2 — NdArrayLite/JS threshold raise and fast-path envelope expansion:**
+        - `js/ufunc.ts`: split thresholds into `JS_UFUNC_THRESHOLD_CHEAP` and `JS_UFUNC_THRESHOLD_TRANSCENDENTAL`, both set to `131072` (from prior 65536 class behavior).
+        - `js/api.ts`: float64 creation paths keep data in NdArrayLite for threshold-eligible sizes (avoid native round-trip).
+        - Effect: more workloads remain in optimized JS typed-array loops; visible in creation wins (`array from JS +52.4%`, `zeros +10.2%`).
+      - **3a — `take` kernel rewrite for contiguous source:**
+        - `crates/core/src/ndarray.rs` (`take`): added C-contiguous fast path that copies `inner_bytes` blocks per normalized index instead of per-element N-D index mapping.
+        - Effect: direct driver for `take` improvement (`+30.2%`), though still a target area for further work.
+      - **3b — Paired fancy indexing gather rewrite:**
+        - `src/lib.rs` (`get_item_paired_2d`): replaced per-element `item()` access with direct byte-buffer gather using normalized `(row,col)` + byte strides, then rebuilds output once.
+        - Effect: major paired fancy gain (`+72.1%`).
+      - **3c — Sort-path audit and dispatch corrections:**
+        - `js/api.ts`: `sort(...)` now always delegates to native Rust pdqsort (`nativeSort(ensureNativeApi(...))`) rather than JS-side TimSort experimentation.
+        - Effect: stabilized medium-size sorting (`100K +2.4%`), but 1K/1M still regressed in this A/B and remain optimization targets.
+      - **4 — FFT gap-closure implementation (fft.js integration hardening):**
+        - `js/p2.ts`: `FftJsLike` now exposes `realTransform`; `rfftFftJs(...)` calls `inst.realTransform(...)` with fallback to complex path on failure.
+        - Added per-size cached buffers (`realInput`, `rfftOut`, `rfftOutR`, `rfftOutI`) plus cached NdArrayLite wrappers (`fftRealLite/fftImagLite/rfftRealLite/rfftImagLite`) to reduce per-call allocations/wrapping.
+        - Effect: mixed FFT outcome (strong `fft 256` gain, but regressions at `fft 1024/4096` and `rfft 256` indicate remaining pack/unpack and backend crossover issues).
+      - **5 — View/copy/astype path tightening:**
+        - `js/ndarray-lite.ts`: `copyStridedToContiguous(...)` now has specialized 1-D and 2-D loops before generic N-D iterator, reducing strided materialization overhead.
+        - `js/api.ts`/`js/ufunc.ts`: additional contiguous-float64 direct-view + `_fastCreate` return paths for copy/cast-related operations.
+        - Effect: clear wins in reshape/slice/copy/astype, but transpose-view regression indicates view metadata path still needs tuning.
+    - **Phase 1 (FFI + cumsum + NdArrayLite construction overhead) -> wins:**
+      - Ufunc throughput improved strongly (reduced wrapper/allocation pressure on hot paths):
+        - ufunc 1K `37,065 -> 178,933` (**+382.8%**)
+        - ufunc 100K `3,191 -> 3,936` (+23.3%)
+        - ufunc 1M `552 -> 625` (+13.2%)
+      - Cumulative/reduction-style throughput improved materially:
+        - reductions 100K `17,285 -> 18,012` (+4.2%)
+        - reductions 1M `5,924 -> 6,693` (+13.0%)
+        - reductions 10M `297 -> 305` (+2.7%)
+    - **Phase 2 (NdArrayLite/JS threshold raise) -> wins:**
+      - More work staying on JS hot paths for small/medium arrays helped:
+        - creation `array` from JS data `73,617 -> 112,172` (**+52.4%**)
+        - creation `zeros` `175,357 -> 193,186` (+10.2%)
+        - creation `linspace` `113,900 -> 118,992` (+4.5%)
+    - **Phase 3 (take + paired fancy indexing + sort-path work) -> wins:**
+      - Indexing gains aligned with targeted kernel/path rewrites:
+        - paired fancy `getItem([[rows],[cols]])` `48,104 -> 82,800` (**+72.1%**)
+        - `take` 1K indices `6,483 -> 8,444` (+30.2%)
+        - `getItem("...,0")` `690,629 -> 769,599` (+11.4%)
+        - `getItem("10:50,20:80")` `603,883 -> 645,758` (+6.9%)
+        - 1-D slice `getItem("::2")` `476,528 -> 490,790` (+3.0%)
+      - Sorting result was mixed after dispatch changes:
+        - sort 100K `339 -> 347` (+2.4%)
+        - regressions remained at sort 1K `62,310 -> 57,431` (-7.8%), sort 1M `31 -> 27` (-12.9%)
+    - **Phase 4 (FFT gap closure work) -> wins:**
+      - FFT path changes produced selective gains:
+        - fft 256 `57,786 -> 69,266` (+19.9%)
+        - rfft 1024 `19,642 -> 20,547` (+4.6%)
+        - rfft 4096 `4,161 -> 4,252` (+2.2%)
+      - But some FFT points regressed:
+        - fft 1024 `20,770 -> 18,469` (-11.1%)
+        - fft 4096 `3,470 -> 3,356` (-3.3%)
+        - rfft 256 `54,875 -> 43,197` (-21.3%)
+    - **Phase 5 (view/copy/astype fast paths) -> wins:**
+      - Major view/copy/shape-path improvements:
+        - reshape `3,209,764 -> 3,913,730` (+21.9%)
+        - sliceAxis `[::2]` `577,961 -> 674,723` (+16.7%)
+        - copy 1K `182,894 -> 186,558` (+2.0%)
+        - astype int32 10K `17,072 -> 17,624` (+3.2%)
+      - One key view metric regressed:
+        - transpose view `4,408,377 -> 3,583,218` (-18.7%)
+    - **Cross-section net wins from combined phases:**
+      - Concatenation small-case improved strongly: 2x1K `111,100 -> 213,044` (**+91.8%**)
+      - Random improved/held: 1K `67,328 -> 72,130` (+7.1%), 100K `1,683 -> 1,689` (+0.4%), 1M flat (`369 -> 369`)
+      - Linalg small/medium held or slightly improved: 64x64 `5,748 -> 5,791`, 256x256 `1,392 -> 1,393`
+      - Remaining large-case regressions to track:
+        - concat 2x100K `2,525 -> 2,070` (-18.0%)
+        - linalg 512x512 `230 -> 198` (-13.9%)
