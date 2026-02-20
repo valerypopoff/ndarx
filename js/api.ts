@@ -113,20 +113,6 @@ function getContiguousF64Flat(a: NdArrayLike): Float64Array | null {
   return view;
 }
 
-function getWritableF64View(a: NdArrayLike): Float64Array | null {
-  if (isNdArrayLite(a)) {
-    const lite = a as unknown as NdArrayLite;
-    if (lite.dtype === 'float64' && lite.isCContiguous) {
-      if (lite.offset === 0 && lite.data.length === lite.size) return lite.data;
-      return lite.data.subarray(lite.offset, lite.offset + lite.size);
-    }
-    return null;
-  }
-  if (a.dtype !== 'float64' || typeof a.toF64View !== 'function') return null;
-  const view = a.toF64View();
-  if (!(view instanceof Float64Array) || view.length !== a.size) return null;
-  return view;
-}
 
 /** Options for reduction operations (matches NumPy kwargs). @alias ReduceOptions */
 export type ReduceOpts = ReduceOptions;
@@ -443,7 +429,7 @@ export function flatten(a: NdArrayLike): NdArrayLike {
 /** Copy array (free function). Returns a contiguous copy. */
 export function copy(a: NdArrayLike): NdArrayLike {
   // JS fast path: contiguous float64 → slice + NdArrayLite
-  const view = getContiguousF64View(a);
+  const view = getF64View(a, 'read-1d');
   if (view) {
     return NdArrayLite._fastCreate(view.slice(), Array.from(a.shape as number[])) as unknown as NdArrayLike;
   }
@@ -599,77 +585,55 @@ function getPooledCumBuf(
   return entry;
 }
 
-/** Cumulative sum (flattened or along an axis). */
-export function cumsum(a: NdArrayLike, opts?: { axis?: number; out?: NdArrayLike; pooled?: boolean }): NdArrayLike {
+type CumOpts = { axis?: number; out?: NdArrayLike; pooled?: boolean };
+
+function cumulativeOp(
+  a: NdArrayLike,
+  opts: CumOpts | undefined,
+  identity: number,
+  accumulate: (acc: number, val: number) => number,
+  poolCache: Map<number, { buf: Float64Array; lite: NdArrayLike }>,
+  nativeMethod: 'cumsum' | 'cumprod',
+): NdArrayLike {
   const axis = opts?.axis;
-  // JS fast path: flat cumsum on contiguous float64 (avoids FFI overhead)
   if (axis === undefined || axis === null) {
-    const view = getContiguousF64Flat(a);
+    const view = getF64View(a, 'flat');
     if (view) {
-      // out= parameter: write directly into caller's buffer (zero allocation)
       if (opts?.out) {
-        const dst = getWritableF64View(opts.out);
+        const dst = getF64View(opts.out, 'write');
         if (dst && dst.length >= view.length) {
-          let acc = 0;
-          for (let i = 0; i < view.length; i++) { acc += view[i]; dst[i] = acc; }
+          let acc = identity;
+          for (let i = 0; i < view.length; i++) { acc = accumulate(acc, view[i]); dst[i] = acc; }
           return opts.out;
         }
       }
-      // pooled mode: reuse cached buffer per size (zero allocation for repeated calls)
       if (opts?.pooled) {
-        const { buf, lite } = getPooledCumBuf(cumsumPoolCache, view.length);
-        let acc = 0;
-        for (let i = 0; i < view.length; i++) { acc += view[i]; buf[i] = acc; }
+        const { buf, lite } = getPooledCumBuf(poolCache, view.length);
+        let acc = identity;
+        for (let i = 0; i < view.length; i++) { acc = accumulate(acc, view[i]); buf[i] = acc; }
         return lite;
       }
       const out = new Float64Array(view.length);
-      let acc = 0;
+      let acc = identity;
       for (let i = 0; i < view.length; i++) {
-        acc += view[i];
+        acc = accumulate(acc, view[i]);
         out[i] = acc;
       }
       return NdArrayLite._fastCreate(out, [view.length]) as unknown as NdArrayLike;
     }
   }
-  // JS fast path: axis cumsum on NdArrayLite
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).cumsum(axis ?? null) as unknown as NdArrayLike;
-  return a.cumsum(axis ?? null);
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite)[nativeMethod](axis ?? null) as unknown as NdArrayLike;
+  return a[nativeMethod](axis ?? null);
+}
+
+/** Cumulative sum (flattened or along an axis). */
+export function cumsum(a: NdArrayLike, opts?: CumOpts): NdArrayLike {
+  return cumulativeOp(a, opts, 0, (acc, v) => acc + v, cumsumPoolCache, 'cumsum');
 }
 
 /** Cumulative product (flattened or along an axis). */
-export function cumprod(a: NdArrayLike, opts?: { axis?: number; out?: NdArrayLike; pooled?: boolean }): NdArrayLike {
-  const axis = opts?.axis;
-  // JS fast path: flat cumprod on contiguous float64
-  if (axis === undefined || axis === null) {
-    const view = getContiguousF64Flat(a);
-    if (view) {
-      // out= parameter: write directly into caller's buffer (zero allocation)
-      if (opts?.out) {
-        const dst = getWritableF64View(opts.out);
-        if (dst && dst.length >= view.length) {
-          let acc = 1;
-          for (let i = 0; i < view.length; i++) { acc *= view[i]; dst[i] = acc; }
-          return opts.out;
-        }
-      }
-      // pooled mode: reuse cached buffer per size (zero allocation for repeated calls)
-      if (opts?.pooled) {
-        const { buf, lite } = getPooledCumBuf(cumprodPoolCache, view.length);
-        let acc = 1;
-        for (let i = 0; i < view.length; i++) { acc *= view[i]; buf[i] = acc; }
-        return lite;
-      }
-      const out = new Float64Array(view.length);
-      let acc = 1;
-      for (let i = 0; i < view.length; i++) {
-        acc *= view[i];
-        out[i] = acc;
-      }
-      return NdArrayLite._fastCreate(out, [view.length]) as unknown as NdArrayLike;
-    }
-  }
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).cumprod(axis ?? null) as unknown as NdArrayLike;
-  return a.cumprod(axis ?? null);
+export function cumprod(a: NdArrayLike, opts?: CumOpts): NdArrayLike {
+  return cumulativeOp(a, opts, 1, (acc, v) => acc * v, cumprodPoolCache, 'cumprod');
 }
 
 /** Median of all array elements. */
@@ -702,10 +666,10 @@ export function searchsorted(
   sorter?: number[] | null,
 ): NdArrayLike {
   if (sorter === undefined || sorter === null) {
-    return nativeSearchsorted(ensureNativeApi(a), ensureNativeApi(v), side ?? 'left');
+    return nativeSearchsorted(ensureNativeApi(a), ensureNativeApi(v), side ?? 'left', null);
   }
   const sorted = a.take(sorter, 0);
-  return nativeSearchsorted(ensureNativeApi(sorted), ensureNativeApi(v), side ?? 'left');
+  return nativeSearchsorted(ensureNativeApi(sorted), ensureNativeApi(v), side ?? 'left', null);
 }
 
 // ---------------------------------------------------------------------------

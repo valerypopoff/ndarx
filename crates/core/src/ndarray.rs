@@ -1672,74 +1672,12 @@ impl NdArray {
             let src = self.buffer().as_slice();
 
             let fast_buffer = match (self.dtype(), target) {
-                (DType::Int32, DType::Float64) => {
-                    if let Some(in_vals) = try_as_i32_region(src, offset, size) {
-                        Some(vec_f64_into_bytes(cast_i32_to_f64_vec(in_vals)))
-                    } else {
-                    let in_bytes = try_byte_region(src, offset, size, 4);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0.0f64; size];
-                        for (i, chunk) in v.chunks_exact(4).enumerate() {
-                            out[i] = bytes_to_i32(chunk) as f64;
-                        }
-                        vec_f64_into_bytes(out)
-                    })
-                    }
-                }
-                (DType::Float32, DType::Float64) => {
-                    if let Some(in_vals) = try_as_f32_region(src, offset, size) {
-                        Some(vec_f64_into_bytes(cast_f32_to_f64_vec(in_vals)))
-                    } else {
-                    let in_bytes = try_byte_region(src, offset, size, 4);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0.0f64; size];
-                        for (i, chunk) in v.chunks_exact(4).enumerate() {
-                            out[i] = bytes_to_f32(chunk) as f64;
-                        }
-                        vec_f64_into_bytes(out)
-                    })
-                    }
-                }
-                (DType::Float64, DType::Int32) => {
-                    let in_bytes = try_byte_region(src, offset, size, 8);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0i32; size];
-                        for (i, chunk) in v.chunks_exact(8).enumerate() {
-                            out[i] = bytes_to_f64(chunk) as i32;
-                        }
-                        vec_i32_into_bytes(out)
-                    })
-                }
-                (DType::Float32, DType::Int32) => {
-                    let in_bytes = try_byte_region(src, offset, size, 4);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0i32; size];
-                        for (i, chunk) in v.chunks_exact(4).enumerate() {
-                            out[i] = bytes_to_f32(chunk) as i32;
-                        }
-                        vec_i32_into_bytes(out)
-                    })
-                }
-                (DType::Int32, DType::Float32) => {
-                    let in_bytes = try_byte_region(src, offset, size, 4);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0.0f32; size];
-                        for (i, chunk) in v.chunks_exact(4).enumerate() {
-                            out[i] = bytes_to_i32(chunk) as f32;
-                        }
-                        vec_f32_into_bytes(out)
-                    })
-                }
-                (DType::Float64, DType::Float32) => {
-                    let in_bytes = try_byte_region(src, offset, size, 8);
-                    in_bytes.map(|v| {
-                        let mut out = vec![0.0f32; size];
-                        for (i, chunk) in v.chunks_exact(8).enumerate() {
-                            out[i] = bytes_to_f64(chunk) as f32;
-                        }
-                        vec_f32_into_bytes(out)
-                    })
-                }
+                (DType::Int32, DType::Float64) => convert_i32_to_f64(src, offset, size),
+                (DType::Float32, DType::Float64) => convert_f32_to_f64(src, offset, size),
+                (DType::Float64, DType::Int32) => convert_f64_to_i32(src, offset, size),
+                (DType::Float32, DType::Int32) => convert_f32_to_i32(src, offset, size),
+                (DType::Int32, DType::Float32) => convert_i32_to_f32(src, offset, size),
+                (DType::Float64, DType::Float32) => convert_f64_to_f32(src, offset, size),
                 _ => None,
             };
 

@@ -380,13 +380,36 @@ pub fn take_f32_buffer_uninit(count: usize) -> Vec<f32> {
 /// Reinterpret a `Vec<f64>` as `Vec<u8>` without copying.
 /// This is the canonical zero-copy conversion used across the crate.
 #[inline]
-pub fn vec_f64_into_bytes(mut v: Vec<f64>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<f64>();
-    let cap = v.capacity() * std::mem::size_of::<f64>();
-    std::mem::forget(v);
-    // SAFETY: ptr/cap/len originate from a valid Vec<f64> allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
+pub fn vec_f64_into_bytes(v: Vec<f64>) -> Vec<u8> {
+    let mut v = std::mem::ManuallyDrop::new(v);
+    let p = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * 8;
+    let cap = v.capacity() * 8;
+    unsafe { Vec::from_raw_parts(p, len, cap) }
+}
+
+pub fn vec_f32_into_bytes(v: Vec<f32>) -> Vec<u8> {
+    let mut v = std::mem::ManuallyDrop::new(v);
+    let p = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * 4;
+    let cap = v.capacity() * 4;
+    unsafe { Vec::from_raw_parts(p, len, cap) }
+}
+
+pub fn vec_i32_into_bytes(v: Vec<i32>) -> Vec<u8> {
+    let mut v = std::mem::ManuallyDrop::new(v);
+    let p = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * 4;
+    let cap = v.capacity() * 4;
+    unsafe { Vec::from_raw_parts(p, len, cap) }
+}
+
+pub fn vec_i64_into_bytes(v: Vec<i64>) -> Vec<u8> {
+    let mut v = std::mem::ManuallyDrop::new(v);
+    let p = v.as_mut_ptr() as *mut u8;
+    let len = v.len() * 8;
+    let cap = v.capacity() * 8;
+    unsafe { Vec::from_raw_parts(p, len, cap) }
 }
 
 /// Take a `Vec<i32>` of `count` elements WITHOUT zeroing.

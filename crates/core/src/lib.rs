@@ -4,6 +4,7 @@
 
 pub mod blas;
 pub mod broadcast;
+pub mod codec;
 pub mod concat;
 pub mod creation;
 pub mod dtype;
@@ -17,6 +18,7 @@ pub mod pool;
 pub mod reduce;
 pub mod sort;
 pub mod stats;
+pub mod tuning;
 pub mod ufunc;
 
 // Re-export primary types at crate root for convenience.

@@ -17,15 +17,6 @@ use std::sync::Arc;
 /// Try to reinterpret a byte sub-slice as a typed slice.
 /// Returns `None` if alignment requirements are not met.
 #[inline]
-fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
-    let end = offset.checked_add(count.checked_mul(8)?)?;
-    if end > buf.len() {
-        return None;
-    }
-    bytemuck::try_cast_slice(&buf[offset..end]).ok()
-}
-
-#[inline]
 fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
     let end = offset.checked_add(count.checked_mul(4)?)?;
     if end > buf.len() {
@@ -829,14 +820,10 @@ fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
 // Parallel full-reduction fast path (P1-B)
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 100_000;
-#[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 65_536;
-#[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS: usize = 500_000;
-#[cfg(feature = "parallel")]
-const PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS: usize = 200_000;
+use crate::tuning::{
+    PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS, PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS,
+    PARALLEL_REDUCE_ALL_MIN_ELEMS, PARALLEL_REDUCE_CHUNK_ELEMS,
+};
 
 #[cfg(feature = "parallel")]
 #[inline]
@@ -1446,123 +1433,8 @@ pub struct ReduceOptions {
 // Element decode helper (reused from ufunc pattern)
 // ---------------------------------------------------------------------------
 
-#[allow(clippy::expect_used)]
-fn expect_byte(bytes: &[u8], message: &'static str) -> u8 {
-    *bytes.first().expect(message)
-}
+use crate::codec::{decode_element, encode_element, try_as_f64};
 
-#[allow(clippy::expect_used)]
-fn expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
-    bytes
-        .get(..N)
-        .and_then(|slice| slice.try_into().ok())
-        .expect(message)
-}
-
-fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
-    match dtype {
-        DType::Bool => {
-            if expect_byte(
-                bytes,
-                "reduce decode invariant violated: bool requires 1 byte",
-            ) != 0
-            {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        DType::Int8 => i8::from_ne_bytes([expect_byte(
-            bytes,
-            "reduce decode invariant violated: int8 requires 1 byte",
-        )]) as f64,
-        DType::Int16 => i16::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: int16 requires 2 bytes",
-        )) as f64,
-        DType::Int32 => i32::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: int32 requires 4 bytes",
-        )) as f64,
-        DType::Int64 => i64::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: int64 requires 8 bytes",
-        )) as f64,
-        DType::Uint8 => expect_byte(
-            bytes,
-            "reduce decode invariant violated: uint8 requires 1 byte",
-        ) as f64,
-        DType::Uint16 => u16::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: uint16 requires 2 bytes",
-        )) as f64,
-        DType::Uint32 => u32::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: uint32 requires 4 bytes",
-        )) as f64,
-        DType::Uint64 => u64::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: uint64 requires 8 bytes",
-        )) as f64,
-        DType::Float16 => half::f16::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: float16 requires 2 bytes",
-        ))
-        .to_f64(),
-        DType::Float32 => f32::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: float32 requires 4 bytes",
-        )) as f64,
-        DType::Float64 => f64::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: float64 requires 8 bytes",
-        )),
-        DType::Complex64 => f32::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: complex64 real part requires 4 bytes",
-        )) as f64,
-        DType::Complex128 => f64::from_ne_bytes(expect_prefix(
-            bytes,
-            "reduce decode invariant violated: complex128 real part requires 8 bytes",
-        )),
-    }
-}
-
-fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
-    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
-    match dtype {
-        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
-        DType::Int16 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
-        }
-        DType::Int32 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
-        }
-        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
-        DType::Uint8 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
-        }
-        DType::Uint16 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
-        }
-        DType::Uint32 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
-        }
-        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
-        DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
-        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
-        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
-        DType::Complex64 => {
-            out.extend_from_slice(&(val as f32).to_ne_bytes());
-            out.extend_from_slice(&0.0f32.to_ne_bytes());
-        }
-        DType::Complex128 => {
-            out.extend_from_slice(&val.to_ne_bytes());
-            out.extend_from_slice(&0.0f64.to_ne_bytes());
-        }
-    }
-}
 
 #[inline]
 #[allow(clippy::expect_used)]

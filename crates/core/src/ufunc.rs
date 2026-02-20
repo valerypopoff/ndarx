@@ -12,21 +12,19 @@
 // This is correct for all dtypes. SIMD specialization deferred to later.
 
 use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strides};
+use crate::codec::{decode_element, encode_element};
 use crate::dtype::{promote, DType};
 use crate::error::{format_shape, NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::pool;
+use crate::pool::{vec_f32_into_bytes, vec_f64_into_bytes, vec_i32_into_bytes, vec_i64_into_bytes};
 use std::cell::RefCell;
 use std::sync::Arc;
 
-
-#[cfg(feature = "parallel")]
-const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 32_768;
-#[cfg(feature = "parallel")]
-const PARALLEL_UFUNC_MIN_ELEMS_HEAVY: usize = 500_000;
-#[cfg(feature = "parallel")]
-const PARALLEL_UFUNC_CHUNK_ELEMS: usize = 65_536;
+use crate::tuning::{
+    PARALLEL_UFUNC_CHUNK_ELEMS, PARALLEL_UFUNC_MIN_ELEMS_CHEAP, PARALLEL_UFUNC_MIN_ELEMS_HEAVY,
+};
 
 thread_local! {
     static ENCODE_SCRATCH_POOL: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
@@ -170,40 +168,6 @@ fn binary_f64_divide_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     }
 }
 
-use crate::pool::vec_f64_into_bytes;
-
-#[inline]
-fn vec_i64_into_bytes(mut v: Vec<i64>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<i64>();
-    let cap = v.capacity() * std::mem::size_of::<i64>();
-    std::mem::forget(v);
-    // SAFETY: ptr/cap/len originate from a valid Vec<i64> allocation and are
-    // converted to the exact byte length/capacity for that same allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}
-
-#[inline]
-fn vec_f32_into_bytes(mut v: Vec<f32>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<f32>();
-    let cap = v.capacity() * std::mem::size_of::<f32>();
-    std::mem::forget(v);
-    // SAFETY: ptr/cap/len originate from a valid Vec<f32> allocation and are
-    // converted to the exact byte length/capacity for that same allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}
-
-#[inline]
-fn vec_i32_into_bytes(mut v: Vec<i32>) -> Vec<u8> {
-    let ptr = v.as_mut_ptr() as *mut u8;
-    let len = v.len() * std::mem::size_of::<i32>();
-    let cap = v.capacity() * std::mem::size_of::<i32>();
-    std::mem::forget(v);
-    // SAFETY: ptr/cap/len originate from a valid Vec<i32> allocation and are
-    // converted to the exact byte length/capacity for that same allocation.
-    unsafe { Vec::from_raw_parts(ptr, len, cap) }
-}
 
 #[inline]
 fn take_encode_scratch(min_capacity: usize) -> Vec<u8> {
@@ -1619,122 +1583,6 @@ pub enum CompareOp {
     GreaterEqual,
 }
 
-// ---------------------------------------------------------------------------
-// Element decode/encode helpers (work in f64 space)
-// ---------------------------------------------------------------------------
-
-#[allow(clippy::expect_used)]
-fn ufunc_expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
-    bytes
-        .get(..N)
-        .and_then(|slice| slice.try_into().ok())
-        .expect(message)
-}
-
-/// Decode a single element from raw bytes into f64.
-/// For complex types, returns the real part.
-#[allow(clippy::expect_used)]
-fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
-    match dtype {
-        DType::Bool => {
-            if *bytes.first().expect("ufunc decode invariant violated: bool requires 1 byte") != 0 {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        DType::Int8 => i8::from_ne_bytes([*bytes.first().expect(
-            "ufunc decode invariant violated: int8 requires 1 byte",
-        )]) as f64,
-        DType::Int16 => i16::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: int16 requires 2 bytes",
-        )) as f64,
-        DType::Int32 => i32::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: int32 requires 4 bytes",
-        )) as f64,
-        DType::Int64 => i64::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: int64 requires 8 bytes",
-        )) as f64,
-        DType::Uint8 => *bytes.first().expect(
-            "ufunc decode invariant violated: uint8 requires 1 byte",
-        ) as f64,
-        DType::Uint16 => u16::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: uint16 requires 2 bytes",
-        )) as f64,
-        DType::Uint32 => u32::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: uint32 requires 4 bytes",
-        )) as f64,
-        DType::Uint64 => u64::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: uint64 requires 8 bytes",
-        )) as f64,
-        DType::Float16 => {
-            half::f16::from_ne_bytes(ufunc_expect_prefix(
-                bytes,
-                "ufunc decode invariant violated: float16 requires 2 bytes",
-            )).to_f64()
-        }
-        DType::Float32 => f32::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: float32 requires 4 bytes",
-        )) as f64,
-        DType::Float64 => f64::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: float64 requires 8 bytes",
-        )),
-        DType::Complex64 => f32::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: complex64 requires 4 bytes",
-        )) as f64,
-        DType::Complex128 => f64::from_ne_bytes(ufunc_expect_prefix(
-            bytes,
-            "ufunc decode invariant violated: complex128 requires 8 bytes",
-        )),
-    }
-}
-
-/// Encode an f64 value into the target dtype, appending bytes to `out`.
-/// Integer types use NumPy-compatible wrapping semantics on overflow.
-fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
-    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
-    match dtype {
-        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
-        DType::Int16 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
-        }
-        DType::Int32 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
-        }
-        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
-        DType::Uint8 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
-        }
-        DType::Uint16 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
-        }
-        DType::Uint32 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
-        }
-        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
-        DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
-        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
-        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
-        DType::Complex64 => {
-            out.extend_from_slice(&(val as f32).to_ne_bytes());
-            out.extend_from_slice(&0.0f32.to_ne_bytes());
-        }
-        DType::Complex128 => {
-            out.extend_from_slice(&val.to_ne_bytes());
-            out.extend_from_slice(&0.0f64.to_ne_bytes());
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Strided element access

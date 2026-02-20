@@ -16,6 +16,7 @@
 //
 // LAPACK routines deferred to Phase 7.
 
+use crate::codec::{decode_element, encode_element, try_as_f64};
 use crate::dtype::{promote, DType};
 use crate::error::{NdarxError, NdarxResult};
 use crate::flags::ArrayFlags;
@@ -27,7 +28,7 @@ use cblas_sys::{
 };
 use std::sync::Arc;
 
-const PARALLEL_DGEMM_MIN_FLOPS: usize = 256_000;
+use crate::tuning::PARALLEL_DGEMM_MIN_FLOPS;
 
 /// Compile-time selected matmul backend descriptor.
 #[cfg(feature = "mkl")]
@@ -187,128 +188,6 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
     dgemm_backend(a_data, b_data, c_data, m, k, n);
 }
 
-#[inline]
-fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
-    let bytes = count.checked_mul(std::mem::size_of::<f64>())?;
-    let end = offset.checked_add(bytes)?;
-    if end > buf.len() {
-        return None;
-    }
-    bytemuck::try_cast_slice(&buf[offset..end]).ok()
-}
-
-// ---------------------------------------------------------------------------
-// Element decode helper (f64 space, matching ufunc/reduce pattern)
-// ---------------------------------------------------------------------------
-
-#[allow(clippy::expect_used)]
-fn blas_expect_prefix<const N: usize>(bytes: &[u8], message: &'static str) -> [u8; N] {
-    bytes
-        .get(..N)
-        .and_then(|slice| slice.try_into().ok())
-        .expect(message)
-}
-
-#[allow(clippy::expect_used)]
-fn decode_element(bytes: &[u8], dtype: DType) -> f64 {
-    match dtype {
-        DType::Bool => {
-            if *bytes.first().expect("blas decode invariant violated: bool requires 1 byte") != 0 {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        DType::Int8 => i8::from_ne_bytes([*bytes.first().expect(
-            "blas decode invariant violated: int8 requires 1 byte",
-        )]) as f64,
-        DType::Int16 => i16::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: int16 requires 2 bytes",
-        )) as f64,
-        DType::Int32 => i32::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: int32 requires 4 bytes",
-        )) as f64,
-        DType::Int64 => i64::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: int64 requires 8 bytes",
-        )) as f64,
-        DType::Uint8 => *bytes.first().expect(
-            "blas decode invariant violated: uint8 requires 1 byte",
-        ) as f64,
-        DType::Uint16 => u16::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: uint16 requires 2 bytes",
-        )) as f64,
-        DType::Uint32 => u32::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: uint32 requires 4 bytes",
-        )) as f64,
-        DType::Uint64 => u64::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: uint64 requires 8 bytes",
-        )) as f64,
-        DType::Float16 => {
-            half::f16::from_ne_bytes(blas_expect_prefix(
-                bytes,
-                "blas decode invariant violated: float16 requires 2 bytes",
-            )).to_f64()
-        }
-        DType::Float32 => f32::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: float32 requires 4 bytes",
-        )) as f64,
-        DType::Float64 => f64::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: float64 requires 8 bytes",
-        )),
-        DType::Complex64 => f32::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: complex64 requires 4 bytes",
-        )) as f64,
-        DType::Complex128 => f64::from_ne_bytes(blas_expect_prefix(
-            bytes,
-            "blas decode invariant violated: complex128 requires 8 bytes",
-        )),
-    }
-}
-
-fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>) {
-    use crate::dtype::{wrap_signed_from_f64, wrap_unsigned_from_f64};
-    match dtype {
-        DType::Bool => out.push(if val != 0.0 { 1 } else { 0 }),
-        DType::Int8 => out.extend_from_slice(&(wrap_signed_from_f64(val, 8) as i8).to_ne_bytes()),
-        DType::Int16 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 16) as i16).to_ne_bytes())
-        }
-        DType::Int32 => {
-            out.extend_from_slice(&(wrap_signed_from_f64(val, 32) as i32).to_ne_bytes())
-        }
-        DType::Int64 => out.extend_from_slice(&wrap_signed_from_f64(val, 64).to_ne_bytes()),
-        DType::Uint8 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 8) as u8).to_ne_bytes())
-        }
-        DType::Uint16 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 16) as u16).to_ne_bytes())
-        }
-        DType::Uint32 => {
-            out.extend_from_slice(&(wrap_unsigned_from_f64(val, 32) as u32).to_ne_bytes())
-        }
-        DType::Uint64 => out.extend_from_slice(&wrap_unsigned_from_f64(val, 64).to_ne_bytes()),
-        DType::Float16 => out.extend_from_slice(&half::f16::from_f64(val).to_ne_bytes()),
-        DType::Float32 => out.extend_from_slice(&(val as f32).to_ne_bytes()),
-        DType::Float64 => out.extend_from_slice(&val.to_ne_bytes()),
-        DType::Complex64 => {
-            out.extend_from_slice(&(val as f32).to_ne_bytes());
-            out.extend_from_slice(&0.0f32.to_ne_bytes());
-        }
-        DType::Complex128 => {
-            out.extend_from_slice(&val.to_ne_bytes());
-            out.extend_from_slice(&0.0f64.to_ne_bytes());
-        }
-    }
-}
 
 #[inline]
 fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
