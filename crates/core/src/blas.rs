@@ -23,11 +23,10 @@ use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::pool;
 #[cfg(feature = "openblas")]
-use cblas_sys::{
-    cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans,
-};
+use cblas_sys::{cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans};
 use std::sync::Arc;
 
+#[cfg(feature = "parallel")]
 use crate::tuning::PARALLEL_DGEMM_MIN_FLOPS;
 
 /// Compile-time selected matmul backend descriptor.
@@ -187,7 +186,6 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
     // Single-threaded GEMM for small matrices or when parallel feature is off
     dgemm_backend(a_data, b_data, c_data, m, k, n);
 }
-
 
 #[inline]
 fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {

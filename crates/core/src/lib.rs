@@ -1,6 +1,13 @@
 #![deny(clippy::unwrap_used)]
 #![warn(clippy::expect_used)]
 #![warn(clippy::panic)]
+#![allow(clippy::arc_with_non_send_sync)]
+#![allow(clippy::missing_const_for_thread_local)]
+#![allow(clippy::mut_from_ref)]
+#![allow(clippy::needless_range_loop)]
+#![allow(clippy::too_many_arguments)]
+#![allow(clippy::type_complexity)]
+#![allow(clippy::uninit_vec)]
 
 pub mod blas;
 pub mod broadcast;

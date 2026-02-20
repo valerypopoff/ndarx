@@ -318,6 +318,8 @@ export class NdArrayLite implements INdArray {
 
   /** @internal Cached contiguity flag (-1 = unknown, 0 = false, 1 = true). */
   private _cContig: number;
+  /** @internal Cached promoted native array to avoid repeated promotion/copies. */
+  private _nativeCache: INdArray | null;
 
   constructor(
     data: Float64Array,
@@ -335,6 +337,7 @@ export class NdArrayLite implements INdArray {
     this.isView = isView ?? false;
     // If no custom strides/offset, we know it's C-contiguous
     this._cContig = (!strides && !offset) ? 1 : -1;
+    this._nativeCache = null;
   }
 
   /**
@@ -355,6 +358,7 @@ export class NdArrayLite implements INdArray {
     (lite as any).size = shapeSize(shape);
     (lite as any).isView = false;
     (lite as any)._cContig = 1;
+    (lite as any)._nativeCache = null;
     return lite;
   }
 
@@ -742,11 +746,7 @@ export class NdArrayLite implements INdArray {
       const dim = this.shape[0];
       const out = new Float64Array(indices.length);
       for (let i = 0; i < indices.length; i++) {
-        let idx = indices[i];
-        if (idx < 0) idx += dim;
-        if (idx < 0 || idx >= dim) {
-          throw new Error(`index ${indices[i]} is out of bounds for axis 0 with size ${dim}`);
-        }
+        const idx = this.normalizeTakeIndex(indices[i], dim, 0);
         out[i] = src[off + idx];
       }
       return NdArrayLite._fastCreate(out, [indices.length]);
@@ -775,11 +775,7 @@ export class NdArrayLite implements INdArray {
       for (let o = 0; o < outer; o++) {
         const outerOff = off + o * axisStride;
         for (let ii = 0; ii < indices.length; ii++) {
-          let idx = indices[ii];
-          if (idx < 0) idx += dim;
-          if (idx < 0 || idx >= dim) {
-            throw new Error(`index ${indices[ii]} is out of bounds for axis ${axis} with size ${dim}`);
-          }
+          const idx = this.normalizeTakeIndex(indices[ii], dim, axis);
           const srcStart = outerOff + idx * inner;
           for (let k = 0; k < inner; k++) {
             out[outIdx++] = src[srcStart + k];
@@ -809,26 +805,63 @@ export class NdArrayLite implements INdArray {
       idx += ix * this.strides[i];
     }
     this.data[idx] = value;
+    this._nativeCache = null;
+  }
+
+  private syncFromNativeResult(native: INdArray): void {
+    const src = typeof (native as { toF64View?: () => Float64Array | null }).toF64View === 'function'
+      ? (native as { toF64View: () => Float64Array | null }).toF64View() ?? native.toF64Array()
+      : native.toF64Array();
+    if (src.length !== this.size) {
+      throw new Error(`assignment source size ${src.length} does not match target size ${this.size}`);
+    }
+    for (let i = 0; i < this.ndim; i++) {
+      if (this.shape[i] > 1 && this.strides[i] === 0) {
+        throw new Error('assignment destination is read-only (broadcast view)');
+      }
+    }
+    if (this.isCContiguous) {
+      for (let i = 0; i < this.size; i++) this.data[this.offset + i] = src[i];
+      return;
+    }
+    const idx = new Array<number>(this.ndim).fill(0);
+    for (let flat = 0; flat < this.size; flat++) {
+      let outIdx = this.offset;
+      for (let d = 0; d < this.ndim; d++) outIdx += idx[d] * this.strides[d];
+      this.data[outIdx] = src[flat];
+      for (let d = this.ndim - 1; d >= 0; d--) {
+        if (++idx[d] < this.shape[d]) break;
+        idx[d] = 0;
+      }
+    }
   }
 
   setSliceScalar(indexStr: string, value: number): void {
-    this.toNative().setSliceScalar(indexStr, value);
+    const native = this.toNative();
+    native.setSliceScalar(indexStr, value);
+    this.syncFromNativeResult(native);
   }
 
   setSliceArray(indexStr: string, source: INdArray): void {
-    this.toNative().setSliceArray(indexStr, source);
+    const native = this.toNative();
+    native.setSliceArray(indexStr, isNdArrayLite(source) ? (source as NdArrayLite).toNative() : source);
+    this.syncFromNativeResult(native);
   }
 
   setBooleanMaskScalar(mask: INdArray, value: number): void {
-    this.toNative().setBooleanMaskScalar(mask, value);
+    const native = this.toNative();
+    native.setBooleanMaskScalar(mask, value);
+    this.syncFromNativeResult(native);
   }
 
   setItem(
     index: string | number[] | [number[], number[]],
     value: number | number[] | INdArray,
   ): void {
+    const native = this.toNative();
     const v = isNdArrayLite(value) ? (value as unknown as NdArrayLite).toNative() : value;
-    this.toNative().setItem(index, v);
+    native.setItem(index, v);
+    this.syncFromNativeResult(native);
   }
 
   // -- Clipping --
@@ -874,6 +907,33 @@ export class NdArrayLite implements INdArray {
 
   // -- Reduction methods --
 
+  private normalizeTakeIndex(index: number, dim: number, axis: number): number {
+    let idx = index;
+    if (idx < 0) idx += dim;
+    if (idx < 0 || idx >= dim) {
+      throw new Error(`index ${index} is out of bounds for axis ${axis} with size ${dim}`);
+    }
+    return idx;
+  }
+
+  private reduceOutShape(shape: number[], axis: number, keepdims: boolean): number[] {
+    if (keepdims) {
+      const outShape = shape.slice();
+      outShape[axis] = 1;
+      return outShape;
+    }
+    return shape.slice(0, axis).concat(shape.slice(axis + 1));
+  }
+
+  private shouldReplaceBest(
+    op: 'min' | 'max' | 'argmin' | 'argmax',
+    candidate: number,
+    best: number,
+  ): boolean {
+    if (op === 'min' || op === 'argmin') return candidate < best;
+    return candidate > best;
+  }
+
   private reduceAxisSingle(
     axis: number,
     keepdims: boolean,
@@ -913,7 +973,7 @@ export class NdArrayLite implements INdArray {
               best = NaN;
               break;
             }
-            if ((op === 'min' && v < best) || (op === 'max' && v > best)) best = v;
+            if (this.shouldReplaceBest(op, v, best)) best = v;
           }
           out[o * inner + i] = best;
           continue;
@@ -931,7 +991,7 @@ export class NdArrayLite implements INdArray {
             bestIdx = k;
             break;
           }
-          if ((op === 'argmin' && v < bestVal) || (op === 'argmax' && v > bestVal)) {
+          if (this.shouldReplaceBest(op, v, bestVal)) {
             bestVal = v;
             bestIdx = k;
           }
@@ -939,14 +999,7 @@ export class NdArrayLite implements INdArray {
         out[o * inner + i] = bestIdx;
       }
     }
-
-    if (keepdims) {
-      const outShape = shape.slice();
-      outShape[ax] = 1;
-      return NdArrayLite._fastCreate(out, outShape);
-    }
-    const outShape = shape.slice(0, ax).concat(shape.slice(ax + 1));
-    return NdArrayLite._fastCreate(out, outShape);
+    return NdArrayLite._fastCreate(out, this.reduceOutShape(shape, ax, keepdims));
   }
 
   sumAll(): number {
@@ -1284,12 +1337,14 @@ export class NdArrayLite implements INdArray {
     if (!_nativeFromFloat64Array) {
       throw new Error('NdArrayLite: native promotion function not set (loader not initialized)');
     }
+    if (this._nativeCache) return this._nativeCache;
     const contiguous = this.isCContiguous
       ? (this.offset === 0 && this.data.length === this.size
         ? this.data
         : this.data.slice(this.offset, this.offset + this.size))
       : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
-    return _nativeFromFloat64Array(contiguous, Array.from(this.shape)) as unknown as INdArray;
+    this._nativeCache = _nativeFromFloat64Array(contiguous, Array.from(this.shape)) as unknown as INdArray;
+    return this._nativeCache;
   }
 }
 

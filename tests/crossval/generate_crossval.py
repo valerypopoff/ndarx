@@ -79,6 +79,17 @@ def scalar_result(val):
 # Test case generators
 # ============================================================================
 
+def gen_constants():
+    """NumPy-style constants."""
+    return [
+        {"id": "constant_pi", "op": "constant", "args": {"name": "pi"}, "expected": scalar_result(np.pi)},
+        {"id": "constant_e", "op": "constant", "args": {"name": "e"}, "expected": scalar_result(np.e)},
+        {"id": "constant_euler_gamma", "op": "constant", "args": {"name": "euler_gamma"}, "expected": scalar_result(np.euler_gamma)},
+        {"id": "constant_inf", "op": "constant", "args": {"name": "inf"}, "expected": scalar_result(np.inf)},
+        {"id": "constant_nan", "op": "constant", "args": {"name": "nan"}, "expected": scalar_result(np.nan)},
+    ]
+
+
 def gen_creation():
     """Array creation functions."""
     cases = []
@@ -1268,6 +1279,7 @@ def main():
     all_cases = []
 
     generators = [
+        ("constants", gen_constants),
         ("creation", gen_creation),
         ("reshape", gen_reshape),
         ("transpose", gen_transpose),

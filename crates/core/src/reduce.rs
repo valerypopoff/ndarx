@@ -229,21 +229,35 @@ fn min_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
         let v2 = slice[i + 2];
         let v3 = slice[i + 3];
         has_nan = has_nan || v0.is_nan() || v1.is_nan() || v2.is_nan() || v3.is_nan();
-        if v0 < m0 { m0 = v0; }
-        if v1 < m1 { m1 = v1; }
-        if v2 < m2 { m2 = v2; }
-        if v3 < m3 { m3 = v3; }
+        if v0 < m0 {
+            m0 = v0;
+        }
+        if v1 < m1 {
+            m1 = v1;
+        }
+        if v2 < m2 {
+            m2 = v2;
+        }
+        if v3 < m3 {
+            m3 = v3;
+        }
         i += 4;
     }
     let mut result = if m0 < m1 { m0 } else { m1 };
     let m23 = if m2 < m3 { m2 } else { m3 };
-    if m23 < result { result = m23; }
+    if m23 < result {
+        result = m23;
+    }
     while i < len {
         has_nan = has_nan || slice[i].is_nan();
-        if slice[i] < result { result = slice[i]; }
+        if slice[i] < result {
+            result = slice[i];
+        }
         i += 1;
     }
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -251,9 +265,13 @@ fn min_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
 #[target_feature(enable = "sse2")]
 unsafe fn min_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
     #[cfg(target_arch = "x86")]
-    use std::arch::x86::{__m128d, _mm_loadu_pd, _mm_min_pd, _mm_storeu_pd, _mm_cmpunord_pd, _mm_movemask_pd};
+    use std::arch::x86::{
+        __m128d, _mm_cmpunord_pd, _mm_loadu_pd, _mm_min_pd, _mm_movemask_pd, _mm_storeu_pd,
+    };
     #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{__m128d, _mm_loadu_pd, _mm_min_pd, _mm_storeu_pd, _mm_cmpunord_pd, _mm_movemask_pd};
+    use std::arch::x86_64::{
+        __m128d, _mm_cmpunord_pd, _mm_loadu_pd, _mm_min_pd, _mm_movemask_pd, _mm_storeu_pd,
+    };
 
     debug_assert!(!slice.is_empty());
     let len = slice.len();
@@ -264,14 +282,20 @@ unsafe fn min_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
 
     while i + 2 <= len {
         let v = _mm_loadu_pd(slice.as_ptr().add(i));
-        if _mm_movemask_pd(_mm_cmpunord_pd(v, v)) != 0 { has_nan = true; }
+        if _mm_movemask_pd(_mm_cmpunord_pd(v, v)) != 0 {
+            has_nan = true;
+        }
         acc = _mm_min_pd(acc, v);
         i += 2;
     }
 
     let mut lanes = [0.0f64; 2];
     _mm_storeu_pd(lanes.as_mut_ptr(), acc);
-    let mut result = if lanes[0] < lanes[1] { lanes[0] } else { lanes[1] };
+    let mut result = if lanes[0] < lanes[1] {
+        lanes[0]
+    } else {
+        lanes[1]
+    };
 
     while i < len {
         has_nan = has_nan || slice[i].is_nan();
@@ -281,7 +305,9 @@ unsafe fn min_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
         i += 1;
     }
 
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -289,9 +315,15 @@ unsafe fn min_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
 #[target_feature(enable = "avx2")]
 unsafe fn max_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
     #[cfg(target_arch = "x86")]
-    use std::arch::x86::{__m256d, _mm256_loadu_pd, _mm256_max_pd, _mm256_storeu_pd, _mm256_cmp_pd, _mm256_movemask_pd};
+    use std::arch::x86::{
+        __m256d, _mm256_cmp_pd, _mm256_loadu_pd, _mm256_max_pd, _mm256_movemask_pd,
+        _mm256_storeu_pd,
+    };
     #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{__m256d, _mm256_loadu_pd, _mm256_max_pd, _mm256_storeu_pd, _mm256_cmp_pd, _mm256_movemask_pd};
+    use std::arch::x86_64::{
+        __m256d, _mm256_cmp_pd, _mm256_loadu_pd, _mm256_max_pd, _mm256_movemask_pd,
+        _mm256_storeu_pd,
+    };
 
     debug_assert!(!slice.is_empty());
     let len = slice.len();
@@ -302,7 +334,9 @@ unsafe fn max_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
 
     while i + 4 <= len {
         let v = _mm256_loadu_pd(slice.as_ptr().add(i));
-        if _mm256_movemask_pd(_mm256_cmp_pd(v, v, 0x03)) != 0 { has_nan = true; }
+        if _mm256_movemask_pd(_mm256_cmp_pd(v, v, 0x03)) != 0 {
+            has_nan = true;
+        }
         acc = _mm256_max_pd(acc, v);
         i += 4;
     }
@@ -328,7 +362,9 @@ unsafe fn max_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
         i += 1;
     }
 
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -336,9 +372,15 @@ unsafe fn max_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
 #[target_feature(enable = "avx2")]
 unsafe fn min_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
     #[cfg(target_arch = "x86")]
-    use std::arch::x86::{__m256d, _mm256_loadu_pd, _mm256_min_pd, _mm256_storeu_pd, _mm256_cmp_pd, _mm256_movemask_pd};
+    use std::arch::x86::{
+        __m256d, _mm256_cmp_pd, _mm256_loadu_pd, _mm256_min_pd, _mm256_movemask_pd,
+        _mm256_storeu_pd,
+    };
     #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{__m256d, _mm256_loadu_pd, _mm256_min_pd, _mm256_storeu_pd, _mm256_cmp_pd, _mm256_movemask_pd};
+    use std::arch::x86_64::{
+        __m256d, _mm256_cmp_pd, _mm256_loadu_pd, _mm256_min_pd, _mm256_movemask_pd,
+        _mm256_storeu_pd,
+    };
 
     debug_assert!(!slice.is_empty());
     let len = slice.len();
@@ -349,7 +391,9 @@ unsafe fn min_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
 
     while i + 4 <= len {
         let v = _mm256_loadu_pd(slice.as_ptr().add(i));
-        if _mm256_movemask_pd(_mm256_cmp_pd(v, v, 0x03)) != 0 { has_nan = true; }
+        if _mm256_movemask_pd(_mm256_cmp_pd(v, v, 0x03)) != 0 {
+            has_nan = true;
+        }
         acc = _mm256_min_pd(acc, v);
         i += 4;
     }
@@ -375,7 +419,9 @@ unsafe fn min_f64_nan_propagating_avx2(slice: &[f64]) -> f64 {
         i += 1;
     }
 
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -400,9 +446,13 @@ fn max_f64_nan_propagating(slice: &[f64]) -> f64 {
 #[target_feature(enable = "sse2")]
 unsafe fn max_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
     #[cfg(target_arch = "x86")]
-    use std::arch::x86::{__m128d, _mm_loadu_pd, _mm_max_pd, _mm_storeu_pd, _mm_cmpunord_pd, _mm_movemask_pd};
+    use std::arch::x86::{
+        __m128d, _mm_cmpunord_pd, _mm_loadu_pd, _mm_max_pd, _mm_movemask_pd, _mm_storeu_pd,
+    };
     #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{__m128d, _mm_loadu_pd, _mm_max_pd, _mm_storeu_pd, _mm_cmpunord_pd, _mm_movemask_pd};
+    use std::arch::x86_64::{
+        __m128d, _mm_cmpunord_pd, _mm_loadu_pd, _mm_max_pd, _mm_movemask_pd, _mm_storeu_pd,
+    };
 
     debug_assert!(!slice.is_empty());
     let len = slice.len();
@@ -413,14 +463,20 @@ unsafe fn max_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
 
     while i + 2 <= len {
         let v = _mm_loadu_pd(slice.as_ptr().add(i));
-        if _mm_movemask_pd(_mm_cmpunord_pd(v, v)) != 0 { has_nan = true; }
+        if _mm_movemask_pd(_mm_cmpunord_pd(v, v)) != 0 {
+            has_nan = true;
+        }
         acc = _mm_max_pd(acc, v);
         i += 2;
     }
 
     let mut lanes = [0.0f64; 2];
     _mm_storeu_pd(lanes.as_mut_ptr(), acc);
-    let mut result = if lanes[0] > lanes[1] { lanes[0] } else { lanes[1] };
+    let mut result = if lanes[0] > lanes[1] {
+        lanes[0]
+    } else {
+        lanes[1]
+    };
 
     while i < len {
         has_nan = has_nan || slice[i].is_nan();
@@ -430,7 +486,9 @@ unsafe fn max_f64_nan_propagating_sse2(slice: &[f64]) -> f64 {
         i += 1;
     }
 
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -451,21 +509,35 @@ fn max_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
         let v2 = slice[i + 2];
         let v3 = slice[i + 3];
         has_nan = has_nan || v0.is_nan() || v1.is_nan() || v2.is_nan() || v3.is_nan();
-        if v0 > m0 { m0 = v0; }
-        if v1 > m1 { m1 = v1; }
-        if v2 > m2 { m2 = v2; }
-        if v3 > m3 { m3 = v3; }
+        if v0 > m0 {
+            m0 = v0;
+        }
+        if v1 > m1 {
+            m1 = v1;
+        }
+        if v2 > m2 {
+            m2 = v2;
+        }
+        if v3 > m3 {
+            m3 = v3;
+        }
         i += 4;
     }
     let mut result = if m0 > m1 { m0 } else { m1 };
     let m23 = if m2 > m3 { m2 } else { m3 };
-    if m23 > result { result = m23; }
+    if m23 > result {
+        result = m23;
+    }
     while i < len {
         has_nan = has_nan || slice[i].is_nan();
-        if slice[i] > result { result = slice[i]; }
+        if slice[i] > result {
+            result = slice[i];
+        }
         i += 1;
     }
-    if has_nan { return f64::NAN; }
+    if has_nan {
+        return f64::NAN;
+    }
     result
 }
 
@@ -820,6 +892,7 @@ fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
 // Parallel full-reduction fast path (P1-B)
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "parallel")]
 use crate::tuning::{
     PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS, PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS,
     PARALLEL_REDUCE_ALL_MIN_ELEMS, PARALLEL_REDUCE_CHUNK_ELEMS,
@@ -840,17 +913,21 @@ fn should_use_parallel_reduce_all(
     match op {
         ReduceOp::ArgMin | ReduceOp::ArgMax => size >= PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS,
         ReduceOp::Min | ReduceOp::Max => size >= PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS,
-        ReduceOp::Sum
-        | ReduceOp::Mean
-        | ReduceOp::Prod
-        | ReduceOp::NanSum => size >= PARALLEL_REDUCE_ALL_MIN_ELEMS,
+        ReduceOp::Sum | ReduceOp::Mean | ReduceOp::Prod | ReduceOp::NanSum => {
+            size >= PARALLEL_REDUCE_ALL_MIN_ELEMS
+        }
         _ => false,
     }
 }
 
 #[cfg(feature = "parallel")]
 #[inline]
-fn argmin_prefers_candidate(cand_val: f64, cand_idx: usize, best_val: f64, best_idx: usize) -> bool {
+fn argmin_prefers_candidate(
+    cand_val: f64,
+    cand_idx: usize,
+    best_val: f64,
+    best_idx: usize,
+) -> bool {
     let cand_nan = cand_val.is_nan();
     let best_nan = best_val.is_nan();
     if cand_nan != best_nan {
@@ -867,7 +944,12 @@ fn argmin_prefers_candidate(cand_val: f64, cand_idx: usize, best_val: f64, best_
 
 #[cfg(feature = "parallel")]
 #[inline]
-fn argmax_prefers_candidate(cand_val: f64, cand_idx: usize, best_val: f64, best_idx: usize) -> bool {
+fn argmax_prefers_candidate(
+    cand_val: f64,
+    cand_idx: usize,
+    best_val: f64,
+    best_idx: usize,
+) -> bool {
     let cand_nan = cand_val.is_nan();
     let best_nan = best_val.is_nan();
     if cand_nan != best_nan {
@@ -899,38 +981,50 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
     use rayon::prelude::*;
 
     match op {
-        ReduceOp::Sum => Some(Ok(
-            slice
-                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
-                .map(sum_f64_unrolled)
-                .sum::<f64>(),
-        )),
-        ReduceOp::Mean => Some(Ok(
-            slice
-                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
-                .map(sum_f64_unrolled)
-                .sum::<f64>()
-                / size as f64,
-        )),
+        ReduceOp::Sum => Some(Ok(slice
+            .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+            .map(sum_f64_unrolled)
+            .sum::<f64>())),
+        ReduceOp::Mean => Some(Ok(slice
+            .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
+            .map(sum_f64_unrolled)
+            .sum::<f64>()
+            / size as f64)),
         ReduceOp::Prod => Some(Ok(slice.par_iter().copied().product())),
         ReduceOp::Min => {
             let result = slice
                 .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
                 .map(min_f64_nan_propagating)
-                .reduce(|| f64::INFINITY, |a, b| {
-                    if a.is_nan() || b.is_nan() { f64::NAN }
-                    else if b < a { b } else { a }
-                });
+                .reduce(
+                    || f64::INFINITY,
+                    |a, b| {
+                        if a.is_nan() || b.is_nan() {
+                            f64::NAN
+                        } else if b < a {
+                            b
+                        } else {
+                            a
+                        }
+                    },
+                );
             Some(Ok(result))
         }
         ReduceOp::Max => {
             let result = slice
                 .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
                 .map(max_f64_nan_propagating)
-                .reduce(|| f64::NEG_INFINITY, |a, b| {
-                    if a.is_nan() || b.is_nan() { f64::NAN }
-                    else if b > a { b } else { a }
-                });
+                .reduce(
+                    || f64::NEG_INFINITY,
+                    |a, b| {
+                        if a.is_nan() || b.is_nan() {
+                            f64::NAN
+                        } else if b > a {
+                            b
+                        } else {
+                            a
+                        }
+                    },
+                );
             Some(Ok(result))
         }
         ReduceOp::NanSum => {
@@ -1434,7 +1528,6 @@ pub struct ReduceOptions {
 // ---------------------------------------------------------------------------
 
 use crate::codec::{decode_element, encode_element, try_as_f64};
-
 
 #[inline]
 #[allow(clippy::expect_used)]
@@ -2085,6 +2178,7 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::codec::decode_element_checked;
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
@@ -2093,13 +2187,13 @@ mod tests {
     #[test]
     #[should_panic(expected = "reduce decode invariant violated: uint8 requires 1 byte")]
     fn test_decode_invariant_panics_with_explicit_uint8_message() {
-        let _ = decode_element(&[], DType::Uint8);
+        let _ = decode_element_checked(&[], DType::Uint8, "reduce");
     }
 
     #[test]
     #[should_panic(expected = "reduce decode invariant violated: float64 requires 8 bytes")]
     fn test_decode_invariant_panics_with_explicit_float64_message() {
-        let _ = decode_element(&[1, 2, 3], DType::Float64);
+        let _ = decode_element_checked(&[1, 2, 3], DType::Float64, "reduce");
     }
 
     #[test]

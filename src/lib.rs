@@ -19,8 +19,8 @@ use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
-    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, fma_f64_contiguous,
-    unary_ufunc, unary_ufunc_into, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, fma_f64_contiguous, unary_ufunc,
+    unary_ufunc_into, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -250,15 +250,17 @@ impl NdArray {
         let src_isize: Vec<isize> = src
             .into_iter()
             .map(|v| {
-                isize::try_from(v)
-                    .map_err(|_| Error::from_reason("axis value exceeds platform index size".to_string()))
+                isize::try_from(v).map_err(|_| {
+                    Error::from_reason("axis value exceeds platform index size".to_string())
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         let dst_isize: Vec<isize> = dst
             .into_iter()
             .map(|v| {
-                isize::try_from(v)
-                    .map_err(|_| Error::from_reason("axis value exceeds platform index size".to_string()))
+                isize::try_from(v).map_err(|_| {
+                    Error::from_reason("axis value exceeds platform index size".to_string())
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         self.inner
@@ -482,7 +484,7 @@ impl NdArray {
 
         // Bulk gather: direct byte-buffer access, no per-element item() overhead
         let mut out_buf = Vec::with_capacity(rows.len() * itemsize);
-        let buf_bytes: &[u8] = &**buf;
+        let buf_bytes: &[u8] = buf;
         for i in 0..rows.len() {
             let byte_off = (base_offset as isize
                 + norm_rows[i] as isize * stride0
@@ -658,7 +660,8 @@ impl NdArray {
         let len = slice.len();
         let keep_alive = buffer.clone();
 
-        let view = unsafe { Float64Array::with_external_data(ptr, len, move |_, _| drop(keep_alive)) };
+        let view =
+            unsafe { Float64Array::with_external_data(ptr, len, move |_, _| drop(keep_alive)) };
         Ok(Some(view))
     }
 
@@ -1492,8 +1495,12 @@ pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray { inner: out_real_arr },
-        NdArray { inner: out_imag_arr },
+        NdArray {
+            inner: out_real_arr,
+        },
+        NdArray {
+            inner: out_imag_arr,
+        },
     ])
 }
 
@@ -1518,8 +1525,12 @@ pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray { inner: out_real_arr },
-        NdArray { inner: out_imag_arr },
+        NdArray {
+            inner: out_real_arr,
+        },
+        NdArray {
+            inner: out_imag_arr,
+        },
     ])
 }
 
@@ -1540,8 +1551,12 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray { inner: out_real_arr },
-        NdArray { inner: out_imag_arr },
+        NdArray {
+            inner: out_real_arr,
+        },
+        NdArray {
+            inner: out_imag_arr,
+        },
     ])
 }
 
@@ -2484,7 +2499,8 @@ fn collect_kernel_input_f64(a: &CoreNdArray) -> Result<Vec<f64>> {
     }
 
     // Generic fallback for remaining dtypes/layouts.
-    a.to_f64_vec().map_err(|e| Error::from_reason(e.to_string()))
+    a.to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
@@ -2876,11 +2892,7 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
         }
         out[o] = acc;
     }
-    let out_shape = if rem_a.is_empty() {
-        Vec::new()
-    } else {
-        rem_a
-    };
+    let out_shape = if rem_a.is_empty() { Vec::new() } else { rem_a };
     let arr = CoreNdArray::from_f64_vec_owned(out, &out_shape, DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(NdArray { inner: arr })
@@ -3101,7 +3113,9 @@ pub fn kernel_random_multivariate_normal(
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
     let mu = collect_kernel_input_f64(&mean.inner)?;
     let l = linalg::cholesky(&cov.inner).map_err(|e| Error::from_reason(e.to_string()))?;
-    let l_data = l.to_f64_vec().map_err(|e| Error::from_reason(e.to_string()))?;
+    let l_data = l
+        .to_f64_vec()
+        .map_err(|e| Error::from_reason(e.to_string()))?;
     let n = samples as usize;
     let mut out = vec![0.0; n * d];
     for s in 0..n {

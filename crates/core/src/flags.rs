@@ -54,9 +54,8 @@ impl ArrayFlags {
     pub fn new_c_owned(shape: &[usize]) -> Self {
         let ndim = shape.len();
         // 0-d, 1-d, zero-size, or all-size-1 → both C and F contiguous
-        let both = ndim <= 1
-            || shape.contains(&0)
-            || shape.iter().filter(|&&d| d != 1).count() <= 1;
+        let both =
+            ndim <= 1 || shape.contains(&0) || shape.iter().filter(|&&d| d != 1).count() <= 1;
         Self {
             c_contiguous: true,
             f_contiguous: both,

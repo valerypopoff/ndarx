@@ -181,19 +181,23 @@ pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
 
     RFFT_BUFS.with(|bufs| {
         let mut b = bufs.borrow_mut();
-        let RfftBufs { real_work, complex_work, forward_scratch, .. } = &mut *b;
+        let RfftBufs {
+            real_work,
+            complex_work,
+            forward_scratch,
+            ..
+        } = &mut *b;
         real_work.resize(n, 0.0);
         real_work[..n].copy_from_slice(real_in);
         complex_work.resize(spec_len, Complex::new(0.0, 0.0));
         forward_scratch.resize(required_scratch, Complex::new(0.0, 0.0));
 
-        plan
-            .process_with_scratch(
-                &mut real_work[..n],
-                &mut complex_work[..spec_len],
-                forward_scratch,
-            )
-            .map_err(|e| NdarxError::InternalError(format!("rfft_1d failed: {e}")))?;
+        plan.process_with_scratch(
+            &mut real_work[..n],
+            &mut complex_work[..spec_len],
+            forward_scratch,
+        )
+        .map_err(|e| NdarxError::InternalError(format!("rfft_1d failed: {e}")))?;
 
         let mut out_real = vec![0.0f64; spec_len];
         let mut out_imag = vec![0.0f64; spec_len];
@@ -206,11 +210,7 @@ pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
 }
 
 /// Inverse real FFT: from n/2+1 complex coefficients, reconstruct n real values.
-pub fn irfft_1d(
-    real_in: &[f64],
-    imag_in: &[f64],
-    n: usize,
-) -> NdarxResult<Vec<f64>> {
+pub fn irfft_1d(real_in: &[f64], imag_in: &[f64], n: usize) -> NdarxResult<Vec<f64>> {
     if real_in.len() != imag_in.len() {
         return Err(NdarxError::ValueError(
             "irfft_1d: real and imag length mismatch".to_string(),
@@ -233,7 +233,12 @@ pub fn irfft_1d(
 
     RFFT_BUFS.with(|bufs| {
         let mut b = bufs.borrow_mut();
-        let RfftBufs { complex_work, real_out_work, inverse_scratch, .. } = &mut *b;
+        let RfftBufs {
+            complex_work,
+            real_out_work,
+            inverse_scratch,
+            ..
+        } = &mut *b;
         complex_work.resize(expected, Complex::new(0.0, 0.0));
         for i in 0..expected {
             complex_work[i] = Complex::new(real_in[i], imag_in[i]);
@@ -241,13 +246,12 @@ pub fn irfft_1d(
         real_out_work.resize(n, 0.0);
         inverse_scratch.resize(required_scratch, Complex::new(0.0, 0.0));
 
-        plan
-            .process_with_scratch(
-                &mut complex_work[..expected],
-                &mut real_out_work[..n],
-                inverse_scratch,
-            )
-            .map_err(|e| NdarxError::InternalError(format!("irfft_1d failed: {e}")))?;
+        plan.process_with_scratch(
+            &mut complex_work[..expected],
+            &mut real_out_work[..n],
+            inverse_scratch,
+        )
+        .map_err(|e| NdarxError::InternalError(format!("irfft_1d failed: {e}")))?;
 
         let scale = 1.0 / n as f64;
         let mut out = vec![0.0f64; n];

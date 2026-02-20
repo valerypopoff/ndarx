@@ -148,7 +148,10 @@ pub fn take_buffer(min_capacity: usize) -> Vec<u8> {
             }
         }
         let large_bucket = &mut current[SIZE_CLASSES.len()];
-        if let Some(buf_idx) = large_bucket.iter().position(|b| b.capacity() >= min_capacity) {
+        if let Some(buf_idx) = large_bucket
+            .iter()
+            .position(|b| b.capacity() >= min_capacity)
+        {
             let mut buf = large_bucket.swap_remove(buf_idx);
             buf.clear();
             return Some(buf);
@@ -170,7 +173,10 @@ pub fn take_buffer(min_capacity: usize) -> Vec<u8> {
         }
 
         let large_bucket = &mut pool[SIZE_CLASSES.len()];
-        if let Some(buf_idx) = large_bucket.iter().position(|b| b.capacity() >= min_capacity) {
+        if let Some(buf_idx) = large_bucket
+            .iter()
+            .position(|b| b.capacity() >= min_capacity)
+        {
             let mut buf = large_bucket.swap_remove(buf_idx);
             buf.clear();
             return buf;
@@ -256,7 +262,9 @@ pub fn alloc_uninit_byte_buffer_as_f64(count: usize) -> (*mut f64, Vec<u8>) {
     let nbytes = count * std::mem::size_of::<f64>();
     let mut buf = take_buffer(nbytes);
     // SAFETY: all bytes in 0..nbytes will be written before being read.
-    unsafe { buf.set_len(nbytes); }
+    unsafe {
+        buf.set_len(nbytes);
+    }
     let ptr = buf.as_mut_ptr() as *mut f64;
     debug_assert!(
         (ptr as usize).is_multiple_of(std::mem::align_of::<f64>()),
@@ -275,7 +283,9 @@ pub fn alloc_uninit_byte_buffer_as_f32(count: usize) -> (*mut f32, Vec<u8>) {
     let nbytes = count * std::mem::size_of::<f32>();
     let mut buf = take_buffer(nbytes);
     // SAFETY: all bytes in 0..nbytes will be written before being read.
-    unsafe { buf.set_len(nbytes); }
+    unsafe {
+        buf.set_len(nbytes);
+    }
     let ptr = buf.as_mut_ptr() as *mut f32;
     debug_assert!(
         (ptr as usize).is_multiple_of(std::mem::align_of::<f32>()),
@@ -294,7 +304,9 @@ pub fn alloc_uninit_byte_buffer_as_i32(count: usize) -> (*mut i32, Vec<u8>) {
     let nbytes = count * std::mem::size_of::<i32>();
     let mut buf = take_buffer(nbytes);
     // SAFETY: all bytes in 0..nbytes will be written before being read.
-    unsafe { buf.set_len(nbytes); }
+    unsafe {
+        buf.set_len(nbytes);
+    }
     let ptr = buf.as_mut_ptr() as *mut i32;
     debug_assert!(
         (ptr as usize).is_multiple_of(std::mem::align_of::<i32>()),
@@ -313,7 +325,9 @@ pub fn alloc_uninit_byte_buffer_as_i64(count: usize) -> (*mut i64, Vec<u8>) {
     let nbytes = count * std::mem::size_of::<i64>();
     let mut buf = take_buffer(nbytes);
     // SAFETY: all bytes in 0..nbytes will be written before being read.
-    unsafe { buf.set_len(nbytes); }
+    unsafe {
+        buf.set_len(nbytes);
+    }
     let ptr = buf.as_mut_ptr() as *mut i64;
     debug_assert!(
         (ptr as usize).is_multiple_of(std::mem::align_of::<i64>()),
@@ -338,7 +352,9 @@ fn reinterpret_pool_buffer_uninit<T>(nbytes: usize, count: usize) -> Vec<T> {
         drop(buf);
         let mut v = Vec::with_capacity(count);
         // SAFETY: caller guarantees full overwrite before read.
-        unsafe { v.set_len(count); }
+        unsafe {
+            v.set_len(count);
+        }
         return v;
     }
     let byte_cap = buf.capacity();
@@ -348,7 +364,9 @@ fn reinterpret_pool_buffer_uninit<T>(nbytes: usize, count: usize) -> Vec<T> {
     // SAFETY: ptr came from Vec<u8> with sufficient capacity and verified alignment.
     let mut v = unsafe { Vec::from_raw_parts(ptr, 0, t_cap) };
     // SAFETY: caller guarantees full overwrite before read.
-    unsafe { v.set_len(count); }
+    unsafe {
+        v.set_len(count);
+    }
     v
 }
 
@@ -359,7 +377,9 @@ pub fn take_f64_buffer_uninit(count: usize) -> Vec<f64> {
     let nbytes = count * std::mem::size_of::<f64>();
     if nbytes < MIN_POOL_BYTES {
         let mut v = Vec::with_capacity(count);
-        unsafe { v.set_len(count); }
+        unsafe {
+            v.set_len(count);
+        }
         return v;
     }
     reinterpret_pool_buffer_uninit(nbytes, count)
@@ -371,7 +391,9 @@ pub fn take_f32_buffer_uninit(count: usize) -> Vec<f32> {
     let nbytes = count * std::mem::size_of::<f32>();
     if nbytes < MIN_POOL_BYTES {
         let mut v = Vec::with_capacity(count);
-        unsafe { v.set_len(count); }
+        unsafe {
+            v.set_len(count);
+        }
         return v;
     }
     reinterpret_pool_buffer_uninit(nbytes, count)
@@ -418,7 +440,9 @@ pub fn take_i32_buffer_uninit(count: usize) -> Vec<i32> {
     let nbytes = count * std::mem::size_of::<i32>();
     if nbytes < MIN_POOL_BYTES {
         let mut v = Vec::with_capacity(count);
-        unsafe { v.set_len(count); }
+        unsafe {
+            v.set_len(count);
+        }
         return v;
     }
     reinterpret_pool_buffer_uninit(nbytes, count)
@@ -430,7 +454,9 @@ pub fn take_i64_buffer_uninit(count: usize) -> Vec<i64> {
     let nbytes = count * std::mem::size_of::<i64>();
     if nbytes < MIN_POOL_BYTES {
         let mut v = Vec::with_capacity(count);
-        unsafe { v.set_len(count); }
+        unsafe {
+            v.set_len(count);
+        }
         return v;
     }
     reinterpret_pool_buffer_uninit(nbytes, count)

@@ -25,6 +25,7 @@ import {
   sum, mean, min, max, prod, argmin, argmax,
   nansum, nanmean, nanmin, nanmax,
   tolist, flatten, arrayNested,
+  pi, e, euler_gamma, inf, nan,
 } from '../../js/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -484,11 +485,25 @@ function runChained(c: Case): { result: ReturnType<typeof zeros> } | { scalar: n
 }
 
 // ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const CONSTANTS: Record<string, number> = { pi, e, euler_gamma, inf, nan };
+
+function runConstant(c: Case): { scalar: number } {
+  const name = c.args.name as string;
+  const val = CONSTANTS[name];
+  if (val === undefined) throw new Error(`Unknown constant: ${name}`);
+  return { scalar: val };
+}
+
+// ---------------------------------------------------------------------------
 // Master dispatcher
 // ---------------------------------------------------------------------------
 
 function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: number } | { nested: unknown } {
   switch (c.group) {
+    case 'constants': return runConstant(c);
     case 'creation': return runCreation(c);
     case 'reshape': return runReshape(c);
     case 'transpose': return runTranspose(c);
@@ -547,6 +562,76 @@ function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: numb
       throw new Error(`Unknown group: ${c.group}`);
   }
 }
+
+const FEATURE_SWEEP_OP_TO_NUMPY: Record<string, string> = {
+  constant: 'NumPy constants (np.pi, np.e, np.inf, np.nan, np.euler_gamma)',
+  zeros: 'np.zeros',
+  ones: 'np.ones',
+  full: 'np.full',
+  arange: 'np.arange',
+  linspace: 'np.linspace',
+  array: 'np.array',
+  reshape: 'np.reshape',
+  transpose: 'np.transpose',
+  transpose_double: 'np.transpose (double transpose identity)',
+  flatten: 'np.flatten',
+  flatten_transposed: 'np.flatten (on transposed input)',
+  add: 'np.add',
+  subtract: 'np.subtract',
+  multiply: 'np.multiply',
+  divide: 'np.divide',
+  power: 'np.power',
+  addScalar: 'np.add (array + scalar)',
+  subtractScalar: 'np.subtract (array - scalar)',
+  multiplyScalar: 'np.multiply (array * scalar)',
+  divideScalar: 'np.divide (array / scalar)',
+  powerScalar: 'np.power (array ** scalar)',
+  negative: 'np.negative',
+  abs: 'np.abs',
+  sqrt: 'np.sqrt',
+  exp: 'np.exp',
+  log: 'np.log',
+  equal: 'np.equal',
+  notEqual: 'np.not_equal',
+  less: 'np.less',
+  lessEqual: 'np.less_equal',
+  greater: 'np.greater',
+  greaterEqual: 'np.greater_equal',
+  sumAll: 'np.sum',
+  meanAll: 'np.mean',
+  minAll: 'np.min',
+  maxAll: 'np.max',
+  prodAll: 'np.prod',
+  argminAll: 'np.argmin',
+  argmaxAll: 'np.argmax',
+  nansumAll: 'np.nansum',
+  nanmeanAll: 'np.nanmean',
+  nanminAll: 'np.nanmin',
+  nanmaxAll: 'np.nanmax',
+  sumAxis: 'np.sum (axis)',
+  meanAxis: 'np.mean (axis)',
+  minAxis: 'np.min (axis)',
+  maxAxis: 'np.max (axis)',
+  prodAxis: 'np.prod (axis)',
+  argminAxis: 'np.argmin (axis)',
+  argmaxAxis: 'np.argmax (axis)',
+  nansumAxis: 'np.nansum (axis)',
+  nanmeanAxis: 'np.nanmean (axis)',
+  nanminAxis: 'np.nanmin (axis)',
+  nanmaxAxis: 'np.nanmax (axis)',
+  dot: 'np.dot',
+  matmul: 'np.matmul',
+  getItem: 'NumPy slicing/indexing',
+  sliceAxis: 'NumPy slicing',
+  indexAxis: 'NumPy indexing',
+  take: 'np.take',
+  booleanMask: 'boolean mask indexing',
+  where: 'np.where',
+  clip: 'np.clip',
+  astype: 'np.astype',
+  tolist: 'ndarray.tolist() parity',
+  chain: 'composed NumPy-equivalent operation chain',
+};
 
 // ---------------------------------------------------------------------------
 // Assertion
@@ -610,6 +695,18 @@ for (const c of fixtures.cases) {
   groups.set(c.group, list);
 }
 
+const casesById = new Map<string, Case>();
+for (const c of fixtures.cases) {
+  casesById.set(c.id, c);
+}
+
+const representativeCaseByOp = new Map<string, Case>();
+for (const c of fixtures.cases) {
+  if (!representativeCaseByOp.has(c.op)) {
+    representativeCaseByOp.set(c.op, c);
+  }
+}
+
 describe(`Cross-validation vs NumPy ${fixtures.numpy_version} (${fixtures.total_cases} cases)`, () => {
   for (const [groupName, cases] of groups) {
     describe(groupName, () => {
@@ -618,6 +715,22 @@ describe(`Cross-validation vs NumPy ${fixtures.numpy_version} (${fixtures.total_
           assertCase(c);
         });
       }
+    });
+  }
+});
+
+describe('Feature sweep coverage vs NumPy fixtures', () => {
+  it('contains representative fixture cases for every mapped feature', () => {
+    const missingOps = Object.keys(FEATURE_SWEEP_OP_TO_NUMPY)
+      .filter((op) => !representativeCaseByOp.has(op));
+    expect(missingOps).toEqual([]);
+  });
+
+  for (const [op, numpyFeature] of Object.entries(FEATURE_SWEEP_OP_TO_NUMPY)) {
+    it(`${numpyFeature} representative case`, () => {
+      const c = representativeCaseByOp.get(op);
+      if (!c) throw new Error(`Missing representative fixture case for op: ${op}`);
+      assertCase(c);
     });
   }
 });

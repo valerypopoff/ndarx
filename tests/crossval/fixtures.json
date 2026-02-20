@@ -1,7 +1,67 @@
 {
   "numpy_version": "2.2.6",
-  "total_cases": 688,
+  "total_cases": 693,
   "cases": [
+    {
+      "id": "constant_pi",
+      "op": "constant",
+      "args": {
+        "name": "pi"
+      },
+      "expected": {
+        "scalar": true,
+        "value": 3.141592653589793
+      },
+      "group": "constants"
+    },
+    {
+      "id": "constant_e",
+      "op": "constant",
+      "args": {
+        "name": "e"
+      },
+      "expected": {
+        "scalar": true,
+        "value": 2.718281828459045
+      },
+      "group": "constants"
+    },
+    {
+      "id": "constant_euler_gamma",
+      "op": "constant",
+      "args": {
+        "name": "euler_gamma"
+      },
+      "expected": {
+        "scalar": true,
+        "value": 0.5772156649015329
+      },
+      "group": "constants"
+    },
+    {
+      "id": "constant_inf",
+      "op": "constant",
+      "args": {
+        "name": "inf"
+      },
+      "expected": {
+        "scalar": true,
+        "value": "Inf"
+      },
+      "group": "constants"
+    },
+    {
+      "id": "constant_nan",
+      "op": "constant",
+      "args": {
+        "name": "nan"
+      },
+      "expected": {
+        "scalar": true,
+        "value": "NaN"
+      },
+      "group": "constants"
+    },
     {
       "id": "zeros_1d",
       "op": "zeros",

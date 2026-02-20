@@ -26,6 +26,7 @@ import {
   // Phase 6 — loader re-exports (verify they exist)
   empty, fromFloat64Array, fromInt32Array, linspace,
   sumAllScalar, meanAllScalar, minAllScalar, maxAllScalar,
+  cumsum, cumprod,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
   fma,
   divide, divideScalar, power, powerScalar,
@@ -1389,6 +1390,24 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(items(subOut)).toEqual([6, 3, 0]);
     expect(items(mulOut)).toEqual([16, 18, 16]);
     expect(items(divOut)).toEqual([4, 2, 1]);
+  });
+
+  it('cumsum/cumprod support opts.out and return the provided buffer', () => {
+    const a = array([1, 2, 3, 4], [4]);
+    const csumOut = zeros([4]);
+    const cprodOut = zeros([4]);
+
+    expect(cumsum(a, { out: csumOut })).toBe(csumOut);
+    expect(cumprod(a, { out: cprodOut })).toBe(cprodOut);
+
+    expect(items(csumOut)).toEqual([1, 3, 6, 10]);
+    expect(items(cprodOut)).toEqual([1, 2, 6, 24]);
+  });
+
+  it('cumsum rejects opts.out with mismatched shape', () => {
+    const a = array([1, 2, 3, 4], [2, 2]);
+    const badOut = zeros([2, 2]);
+    expect(() => cumsum(a, { out: badOut })).toThrow(/out shape mismatch/);
   });
 
   it('fma computes a*b+c in one call', () => {

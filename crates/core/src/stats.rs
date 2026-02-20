@@ -113,7 +113,11 @@ fn contiguous_typed_slice<T: bytemuck::Pod>(a: &NdArray) -> Option<&[T]> {
     bytemuck::try_cast_slice(a.buffer().as_slice()).ok()
 }
 
-fn build_c_contiguous_array(shape: &[usize], dtype: DType, out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
+fn build_c_contiguous_array(
+    shape: &[usize],
+    dtype: DType,
+    out_buffer: Vec<u8>,
+) -> NdarxResult<NdArray> {
     let strides = NdArray::c_strides(shape, dtype.itemsize());
     Ok(NdArray::from_raw_parts_unchecked(
         Arc::new(out_buffer),

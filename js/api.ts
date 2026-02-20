@@ -113,9 +113,47 @@ function getContiguousF64Flat(a: NdArrayLike): Float64Array | null {
   return view;
 }
 
+type F64ViewMode = 'read-1d' | 'flat' | 'write';
+
+function getF64View(a: NdArrayLike, mode: F64ViewMode): Float64Array | null {
+  if (mode === 'read-1d') return getContiguousF64View(a);
+  return getContiguousF64Flat(a);
+}
+
 
 /** Options for reduction operations (matches NumPy kwargs). @alias ReduceOptions */
 export type ReduceOpts = ReduceOptions;
+
+type AxisReduceMethod =
+  | 'sumAxis' | 'meanAxis' | 'minAxis' | 'maxAxis'
+  | 'prodAxis' | 'argminAxis' | 'argmaxAxis'
+  | 'nansumAxis' | 'nanmeanAxis' | 'nanminAxis' | 'nanmaxAxis';
+
+type ScalarReduceMethod =
+  | 'prodAll' | 'argminAll' | 'argmaxAll'
+  | 'nansumAll' | 'nanmeanAll' | 'nanminAll' | 'nanmaxAll';
+
+function reduceA(
+  a: NdArrayLike,
+  opts: ReduceOpts | undefined,
+  axisMethod: AxisReduceMethod,
+  liteAll: (lite: NdArrayLite) => number,
+  nativeAll: (arr: NdArrayLike) => number,
+): number | NdArrayLike {
+  if (opts?.axis !== undefined) return (a as Record<string, Function>)[axisMethod](opts.axis, opts.keepdims ?? false);
+  if (isNdArrayLite(a)) return liteAll(a as NdArrayLite);
+  return nativeAll(ensureNativeApi(a));
+}
+
+function reduceB(
+  a: NdArrayLike,
+  opts: ReduceOpts | undefined,
+  axisMethod: AxisReduceMethod,
+  allMethod: ScalarReduceMethod,
+): number | NdArrayLike {
+  if (opts?.axis !== undefined) return (a as Record<string, Function>)[axisMethod](opts.axis, opts.keepdims ?? false);
+  return (a as Record<string, Function>)[allMethod]();
+}
 
 // ---------------------------------------------------------------------------
 // Reduction free functions
@@ -125,60 +163,49 @@ export type ReduceOpts = ReduceOptions;
 export function sum(a: NdArrayLike): number;
 export function sum(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function sum(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.sumAxis(opts.axis, opts.keepdims ?? false);
-  if (isNdArrayLite(a)) return a.sumAll();
-  return nativeSumAllScalar(ensureNativeApi(a));
+  return reduceA(a, opts, 'sumAxis', (lite) => lite.sumAll(), nativeSumAllScalar);
 }
 
 /** Arithmetic mean. */
 export function mean(a: NdArrayLike): number;
 export function mean(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function mean(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.meanAxis(opts.axis, opts.keepdims ?? false);
-  if (isNdArrayLite(a)) return a.meanAll();
-  return nativeMeanAllScalar(ensureNativeApi(a));
+  return reduceA(a, opts, 'meanAxis', (lite) => lite.meanAll(), nativeMeanAllScalar);
 }
 
 /** Minimum value. */
 export function min(a: NdArrayLike): number;
 export function min(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function min(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.minAxis(opts.axis, opts.keepdims ?? false);
-  if (isNdArrayLite(a)) return a.minAll();
-  return nativeMinAllScalar(ensureNativeApi(a));
+  return reduceA(a, opts, 'minAxis', (lite) => lite.minAll(), nativeMinAllScalar);
 }
 
 /** Maximum value. */
 export function max(a: NdArrayLike): number;
 export function max(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function max(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.maxAxis(opts.axis, opts.keepdims ?? false);
-  if (isNdArrayLite(a)) return a.maxAll();
-  return nativeMaxAllScalar(ensureNativeApi(a));
+  return reduceA(a, opts, 'maxAxis', (lite) => lite.maxAll(), nativeMaxAllScalar);
 }
 
 /** Product of elements. */
 export function prod(a: NdArrayLike): number;
 export function prod(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function prod(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.prodAxis(opts.axis, opts.keepdims ?? false);
-  return a.prodAll();
+  return reduceB(a, opts, 'prodAxis', 'prodAll');
 }
 
 /** Index of minimum value. */
 export function argmin(a: NdArrayLike): number;
 export function argmin(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function argmin(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.argminAxis(opts.axis, opts.keepdims ?? false);
-  return a.argminAll();
+  return reduceB(a, opts, 'argminAxis', 'argminAll');
 }
 
 /** Index of maximum value. */
 export function argmax(a: NdArrayLike): number;
 export function argmax(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function argmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.argmaxAxis(opts.axis, opts.keepdims ?? false);
-  return a.argmaxAll();
+  return reduceB(a, opts, 'argmaxAxis', 'argmaxAll');
 }
 
 // -- NaN-aware reductions --
@@ -187,32 +214,28 @@ export function argmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike 
 export function nansum(a: NdArrayLike): number;
 export function nansum(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function nansum(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.nansumAxis(opts.axis, opts.keepdims ?? false);
-  return a.nansumAll();
+  return reduceB(a, opts, 'nansumAxis', 'nansumAll');
 }
 
 /** NaN-safe mean (skips NaN). */
 export function nanmean(a: NdArrayLike): number;
 export function nanmean(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function nanmean(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.nanmeanAxis(opts.axis, opts.keepdims ?? false);
-  return a.nanmeanAll();
+  return reduceB(a, opts, 'nanmeanAxis', 'nanmeanAll');
 }
 
 /** NaN-safe minimum. */
 export function nanmin(a: NdArrayLike): number;
 export function nanmin(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function nanmin(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.nanminAxis(opts.axis, opts.keepdims ?? false);
-  return a.nanminAll();
+  return reduceB(a, opts, 'nanminAxis', 'nanminAll');
 }
 
 /** NaN-safe maximum. */
 export function nanmax(a: NdArrayLike): number;
 export function nanmax(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
 export function nanmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
-  if (opts?.axis !== undefined) return a.nanmaxAxis(opts.axis, opts.keepdims ?? false);
-  return a.nanmaxAll();
+  return reduceB(a, opts, 'nanmaxAxis', 'nanmaxAll');
 }
 
 // ---------------------------------------------------------------------------
@@ -587,6 +610,14 @@ function getPooledCumBuf(
 
 type CumOpts = { axis?: number; out?: NdArrayLike; pooled?: boolean };
 
+function sameShape(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 function cumulativeOp(
   a: NdArrayLike,
   opts: CumOpts | undefined,
@@ -596,12 +627,21 @@ function cumulativeOp(
   nativeMethod: 'cumsum' | 'cumprod',
 ): NdArrayLike {
   const axis = opts?.axis;
+  if (opts?.out) {
+    const expectedShape = axis === undefined || axis === null ? [a.size] : Array.from(a.shape);
+    if (!sameShape(opts.out.shape, expectedShape)) {
+      throw new Error(
+        `${nativeMethod}: out shape mismatch, expected [${expectedShape.join(', ')}], got [${Array.from(opts.out.shape).join(', ')}]`,
+      );
+    }
+  }
+
   if (axis === undefined || axis === null) {
     const view = getF64View(a, 'flat');
     if (view) {
       if (opts?.out) {
         const dst = getF64View(opts.out, 'write');
-        if (dst && dst.length >= view.length) {
+        if (dst && dst.length === view.length) {
           let acc = identity;
           for (let i = 0; i < view.length; i++) { acc = accumulate(acc, view[i]); dst[i] = acc; }
           return opts.out;
@@ -622,8 +662,13 @@ function cumulativeOp(
       return NdArrayLite._fastCreate(out, [view.length]) as unknown as NdArrayLike;
     }
   }
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite)[nativeMethod](axis ?? null) as unknown as NdArrayLike;
-  return a[nativeMethod](axis ?? null);
+  const computed = isNdArrayLite(a)
+    ? (a as unknown as NdArrayLite)[nativeMethod](axis ?? null) as unknown as NdArrayLike
+    : a[nativeMethod](axis ?? null);
+
+  if (!opts?.out) return computed;
+  opts.out.setSliceArray('...', computed);
+  return opts.out;
 }
 
 /** Cumulative sum (flattened or along an axis). */

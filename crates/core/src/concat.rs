@@ -127,7 +127,9 @@ fn concatenate_contiguous(
         // Same-dtype path: direct memcpy, use pool for buffer reuse
         let mut out_buffer = crate::pool::take_buffer(total_bytes);
         // SAFETY: all bytes in 0..total_bytes will be written by copy_from_slice below.
-        unsafe { out_buffer.set_len(total_bytes); }
+        unsafe {
+            out_buffer.set_len(total_bytes);
+        }
 
         #[inline]
         fn copy_bytes(dst: &mut [u8], src: &[u8]) {
@@ -149,8 +151,16 @@ fn concatenate_contiguous(
             }
         } else {
             let ndim = out_shape.len();
-            let inner: usize = if axis + 1 >= ndim { 1 } else { out_shape[axis + 1..].iter().product() };
-            let outer: usize = if axis == 0 { 1 } else { out_shape[..axis].iter().product() };
+            let inner: usize = if axis + 1 >= ndim {
+                1
+            } else {
+                out_shape[axis + 1..].iter().product()
+            };
+            let outer: usize = if axis == 0 {
+                1
+            } else {
+                out_shape[..axis].iter().product()
+            };
 
             let mut write_off = 0usize;
             for o in 0..outer {
@@ -198,8 +208,16 @@ fn concatenate_contiguous(
         }
     } else {
         let ndim = out_shape.len();
-        let inner: usize = if axis + 1 >= ndim { 1 } else { out_shape[axis + 1..].iter().product() };
-        let outer: usize = if axis == 0 { 1 } else { out_shape[..axis].iter().product() };
+        let inner: usize = if axis + 1 >= ndim {
+            1
+        } else {
+            out_shape[axis + 1..].iter().product()
+        };
+        let outer: usize = if axis == 0 {
+            1
+        } else {
+            out_shape[..axis].iter().product()
+        };
 
         for o in 0..outer {
             for arr in arrays {

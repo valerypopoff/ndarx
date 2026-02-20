@@ -19,7 +19,6 @@ import {
   __rawSqrt as nativeSqrt,
   __rawExp as nativeExp,
   __rawLog as nativeLog,
-  __rawKernelFma as nativeKernelFma,
   __rawZeros as nativeZeros,
   __rawAddInto as nativeAddInto,
   __rawSubtractInto as nativeSubtractInto,
@@ -46,6 +45,8 @@ type NativeArray = INdArray & object;
 type MaybeArena = ReturnType<typeof currentArena>;
 type BinaryOpName = 'add' | 'subtract' | 'multiply' | 'divide';
 type UnaryOpName = 'negative' | 'abs' | 'sqrt' | 'exp' | 'log';
+type BinaryNative = (a: NativeArray, b: NativeArray) => NativeArray;
+type BinaryIntoNative = (a: NativeArray, b: NativeArray, out: NativeArray) => void;
 type UnaryNative = (a: NativeArray) => NativeArray;
 type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
 
@@ -202,119 +203,81 @@ function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
   (setter as (indexStr: string, source: NativeArray) => void).call(out, '...', computed);
 }
 
-/** Elementwise addition. Supports `opts.out` for in-place output. */
-export function add(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  if (opts?.pooled && !opts.out) {
-    const pooled = getOrCreatePooledOut('add', a as NativeArray, b as NativeArray);
-    if (pooled) {
-      const na = ensureNativeUfunc(a), nb = ensureNativeUfunc(b);
-      if (typeof nativeAddInto === 'function') nativeAddInto(na, nb, pooled);
-      else assignComputedIntoOut(pooled, nativeAdd(na, nb));
-      return trackArenaResult(pooled);
+function makeBinaryUfunc(
+  opName: BinaryOpName,
+  op: BinaryNative,
+  opInto: BinaryIntoNative | undefined,
+  jsFastFn: (x: number, y: number) => number,
+  jsFastThreshold = JS_UFUNC_THRESHOLD_CHEAP,
+): (a: INdArray, b: INdArray, opts?: UfuncOptions) => INdArray {
+  return function binaryUfunc(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
+    if (opts?.pooled && !opts.out) {
+      const pooled = getOrCreatePooledOut(opName, a as NativeArray, b as NativeArray);
+      if (pooled) {
+        const na = ensureNativeUfunc(a);
+        const nb = ensureNativeUfunc(b);
+        if (typeof opInto === 'function') opInto(na, nb, pooled);
+        else assignComputedIntoOut(pooled, op(na, nb));
+        return trackArenaResult(pooled);
+      }
     }
-  }
-  if (!opts?.out) {
-    // JS fast path: NdArrayLite brand check — data is in JS heap, avoids FFI.
-    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] + bd[i]; });
-      if (fast) return trackArenaResult(fast);
+
+    if (!opts?.out) {
+      // JS fast path: NdArrayLite brand check - data is in JS heap, avoids FFI.
+      if (jsFastThreshold > 0 && a.size <= jsFastThreshold) {
+        const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => {
+          for (let i = 0; i < n; i++) out[i] = jsFastFn(ad[i], bd[i]);
+        });
+        if (fast) return trackArenaResult(fast);
+      }
+      // Native path: Rust parallel for medium/large arrays.
+      return trackArenaResult(op(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
     }
-    // Native path: Rust parallel for medium/large arrays.
-    return trackArenaResult(nativeAdd(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
-  }
-  if (tryBinaryIntoLite(a, b, opts.out, (x, y) => x + y)) return opts.out;
-  const nOut = ensureNativeOut(opts.out);
-  if (typeof nativeAddInto === 'function') {
-    nativeAddInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
-  } else {
-    assignComputedIntoOut(nOut, nativeAdd(ensureNativeUfunc(a), ensureNativeUfunc(b)));
-  }
-  return opts.out;
+
+    if (tryBinaryIntoLite(a, b, opts.out, jsFastFn)) return opts.out;
+    const nOut = ensureNativeOut(opts.out);
+    if (typeof opInto === 'function') {
+      opInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
+    } else {
+      assignComputedIntoOut(nOut, op(ensureNativeUfunc(a), ensureNativeUfunc(b)));
+    }
+    return opts.out;
+  };
 }
+
+/** Elementwise addition. Supports `opts.out` for in-place output. */
+export const add = makeBinaryUfunc(
+  'add',
+  nativeAdd as BinaryNative,
+  nativeAddInto as BinaryIntoNative | undefined,
+  (x, y) => x + y,
+);
 
 /** Elementwise subtraction. Supports `opts.out` for in-place output. */
-export function subtract(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  if (opts?.pooled && !opts.out) {
-    const pooled = getOrCreatePooledOut('subtract', a as NativeArray, b as NativeArray);
-    if (pooled) {
-      const na = ensureNativeUfunc(a), nb = ensureNativeUfunc(b);
-      if (typeof nativeSubtractInto === 'function') nativeSubtractInto(na, nb, pooled);
-      else assignComputedIntoOut(pooled, nativeSubtract(na, nb));
-      return trackArenaResult(pooled);
-    }
-  }
-  if (!opts?.out) {
-    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] - bd[i]; });
-      if (fast) return trackArenaResult(fast);
-    }
-    return trackArenaResult(nativeSubtract(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
-  }
-  if (tryBinaryIntoLite(a, b, opts.out, (x, y) => x - y)) return opts.out;
-  const nOut = ensureNativeOut(opts.out);
-  if (typeof nativeSubtractInto === 'function') {
-    nativeSubtractInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
-  } else {
-    assignComputedIntoOut(nOut, nativeSubtract(ensureNativeUfunc(a), ensureNativeUfunc(b)));
-  }
-  return opts.out;
-}
+export const subtract = makeBinaryUfunc(
+  'subtract',
+  nativeSubtract as BinaryNative,
+  nativeSubtractInto as BinaryIntoNative | undefined,
+  (x, y) => x - y,
+);
 
 /** Elementwise multiplication. Supports `opts.out` for in-place output. */
-export function multiply(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  if (opts?.pooled && !opts.out) {
-    const pooled = getOrCreatePooledOut('multiply', a as NativeArray, b as NativeArray);
-    if (pooled) {
-      const na = ensureNativeUfunc(a), nb = ensureNativeUfunc(b);
-      if (typeof nativeMultiplyInto === 'function') nativeMultiplyInto(na, nb, pooled);
-      else assignComputedIntoOut(pooled, nativeMultiply(na, nb));
-      return trackArenaResult(pooled);
-    }
-  }
-  if (!opts?.out) {
-    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] * bd[i]; });
-      if (fast) return trackArenaResult(fast);
-    }
-    return trackArenaResult(nativeMultiply(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
-  }
-  if (tryBinaryIntoLite(a, b, opts.out, (x, y) => x * y)) return opts.out;
-  const nOut = ensureNativeOut(opts.out);
-  if (typeof nativeMultiplyInto === 'function') {
-    nativeMultiplyInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
-  } else {
-    assignComputedIntoOut(nOut, nativeMultiply(ensureNativeUfunc(a), ensureNativeUfunc(b)));
-  }
-  return opts.out;
-}
+export const multiply = makeBinaryUfunc(
+  'multiply',
+  nativeMultiply as BinaryNative,
+  nativeMultiplyInto as BinaryIntoNative | undefined,
+  (x, y) => x * y,
+  // 1K-lite multiply regressed heavily; native path is consistently faster.
+  0,
+);
 
 /** Elementwise division. Supports `opts.out` for in-place output. */
-export function divide(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
-  if (opts?.pooled && !opts.out) {
-    const pooled = getOrCreatePooledOut('divide', a as NativeArray, b as NativeArray);
-    if (pooled) {
-      const na = ensureNativeUfunc(a), nb = ensureNativeUfunc(b);
-      if (typeof nativeDivideInto === 'function') nativeDivideInto(na, nb, pooled);
-      else assignComputedIntoOut(pooled, nativeDivide(na, nb));
-      return trackArenaResult(pooled);
-    }
-  }
-  if (!opts?.out) {
-    if (a.size <= JS_UFUNC_THRESHOLD_CHEAP) {
-      const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => { for (let i = 0; i < n; i++) out[i] = ad[i] / bd[i]; });
-      if (fast) return trackArenaResult(fast);
-    }
-    return trackArenaResult(nativeDivide(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
-  }
-  if (tryBinaryIntoLite(a, b, opts.out, (x, y) => x / y)) return opts.out;
-  const nOut = ensureNativeOut(opts.out);
-  if (typeof nativeDivideInto === 'function') {
-    nativeDivideInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
-  } else {
-    assignComputedIntoOut(nOut, nativeDivide(ensureNativeUfunc(a), ensureNativeUfunc(b)));
-  }
-  return opts.out;
-}
+export const divide = makeBinaryUfunc(
+  'divide',
+  nativeDivide as BinaryNative,
+  nativeDivideInto as BinaryIntoNative | undefined,
+  (x, y) => x / y,
+);
 
 /** Fused multiply-add: `a * b + c` computed in one native pass when available. */
 export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
