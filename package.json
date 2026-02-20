@@ -52,7 +52,7 @@
     "bench:phase0:native": "node benchmarks/phase0-gate.mjs --samples 5 --baseline benchmarks/baseline.phase0.ci.native.linux-x64-node20.json",
     "bench:phase0:wasm": "node benchmarks/phase0-gate.mjs --force-wasm --samples 5 --baseline benchmarks/baseline.phase0.ci.wasm.linux-x64-node20.json --no-enforce-fastest",
     "bench:wasm:report": "node benchmarks/wasm-report.mjs",
-    "compat:matrix": "node scripts/generate-compat-matrix.mjs",
+    "compat:matrix": "node --expose-gc scripts/generate-compat-matrix.mjs",
     "compat:drift": "node scripts/check-compat-drift.mjs",
     "perf:report": "node scripts/generate-perf-report.mjs",
     "lint": "cargo clippy --workspace -- -D warnings",

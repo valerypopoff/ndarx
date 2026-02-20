@@ -10,6 +10,8 @@
  * Usage:
  *   node scripts/generate-compat-matrix.mjs
  *   node scripts/generate-compat-matrix.mjs --quiet --python-bin python
+ *   node scripts/generate-compat-matrix.mjs --stable
+ *   node scripts/generate-compat-matrix.mjs --stable --adaptive-rsd 5
  */
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -29,6 +31,22 @@ const MANUAL_NOTES_END = '<!-- MANUAL_NOTES_END -->';
 const require = createRequire(import.meta.url);
 const CLI_ARGS = process.argv.slice(2);
 const FAST_MODE = CLI_ARGS.includes('--fst') || CLI_ARGS.includes('--fast');
+const STABLE_MODE = CLI_ARGS.includes('--stable');
+const ADAPTIVE_ROUNDS_FORCED_ON = CLI_ARGS.includes('--adaptive');
+const ADAPTIVE_ROUNDS_FORCED_OFF = CLI_ARGS.includes('--no-adaptive');
+const adaptiveRsdEq = CLI_ARGS.find((arg) => arg.startsWith('--adaptive-rsd='));
+const adaptiveRsdIdx = CLI_ARGS.indexOf('--adaptive-rsd');
+const HAS_ADAPTIVE_RSD = Boolean(adaptiveRsdEq || adaptiveRsdIdx >= 0);
+const ADAPTIVE_RSD_RAW = adaptiveRsdEq
+  ? adaptiveRsdEq.slice('--adaptive-rsd='.length).trim()
+  : (adaptiveRsdIdx >= 0 ? String(CLI_ARGS[adaptiveRsdIdx + 1] || '').trim() : '');
+const ADAPTIVE_RSD_REQUESTED = HAS_ADAPTIVE_RSD ? Number(ADAPTIVE_RSD_RAW) : null;
+const workerEq = CLI_ARGS.find((arg) => arg.startsWith('--worker='));
+const workerIdx = CLI_ARGS.indexOf('--worker');
+const WORKER_KEY = workerEq
+  ? workerEq.slice('--worker='.length).trim()
+  : (workerIdx >= 0 ? String(CLI_ARGS[workerIdx + 1] || '').trim() : '');
+const IS_WORKER_MODE = WORKER_KEY.length > 0;
 const samplesIdx = CLI_ARGS.indexOf('--samples');
 const benchIdx = CLI_ARGS.indexOf('--bench');
 const sectionIdx = CLI_ARGS.indexOf('--section');
@@ -38,9 +56,21 @@ const PYTHON_BIN = pythonBinEq
   ? pythonBinEq.slice('--python-bin='.length).trim()
   : (pythonBinIdx >= 0 ? String(CLI_ARGS[pythonBinIdx + 1] || '').trim() : 'python');
 const REQUESTED_SAMPLES = samplesIdx >= 0 ? Number(CLI_ARGS[samplesIdx + 1]) : 5;
-const BENCH_SAMPLES = FAST_MODE ? 1 : REQUESTED_SAMPLES;
+const BENCH_ROUNDS = FAST_MODE ? 1 : REQUESTED_SAMPLES;
+const ADAPTIVE_ROUNDS_ENABLED = !FAST_MODE
+  && (ADAPTIVE_ROUNDS_FORCED_ON || (STABLE_MODE && !ADAPTIVE_ROUNDS_FORCED_OFF));
+const ADAPTIVE_MIN_ROUNDS = ADAPTIVE_ROUNDS_ENABLED ? Math.min(BENCH_ROUNDS, 3) : BENCH_ROUNDS;
+const ADAPTIVE_RSD_TARGET = Number.isFinite(ADAPTIVE_RSD_REQUESTED)
+  ? ADAPTIVE_RSD_REQUESTED
+  : 6;
+const ADAPTIVE_STREAK_REQUIRED = ADAPTIVE_ROUNDS_ENABLED ? Math.min(2, BENCH_ROUNDS) : 0;
+const BENCH_SAMPLES = STABLE_MODE ? 3 : 1;
 const FAST_MAX_BENCH_SIZE = 100_000;
-const PROGRESS_ENABLED = !CLI_ARGS.includes('--quiet');
+const WORKER_MAX_OLD_SPACE_MB = 4096;
+const WORKER_TIMEOUT_MS = 10 * 60 * 1000;
+const WINLOSS_EXCLUDE_1K_COLUMNS = true;
+const PROGRESS_ENABLED = !IS_WORKER_MODE && !CLI_ARGS.includes('--quiet');
+const VERBOSE_BENCH = CLI_ARGS.includes('--verbose');
 const REQUESTED_BENCHES = benchIdx >= 0
   ? new Set(
     String(CLI_ARGS[benchIdx + 1] || '')
@@ -62,6 +92,18 @@ function progress(message) {
   if (!PROGRESS_ENABLED) return;
   const ts = new Date().toISOString().slice(11, 19);
   console.error(`[compat ${ts}] ${message}`);
+}
+
+function benchmarkProcessEnv() {
+  if (!STABLE_MODE) return process.env;
+  const env = { ...process.env };
+  // Stabilize cross-runtime threading to reduce run-to-run benchmark jitter.
+  if (!env.OMP_NUM_THREADS) env.OMP_NUM_THREADS = '1';
+  if (!env.MKL_NUM_THREADS) env.MKL_NUM_THREADS = '1';
+  if (!env.OPENBLAS_NUM_THREADS) env.OPENBLAS_NUM_THREADS = '1';
+  if (!env.NUMEXPR_NUM_THREADS) env.NUMEXPR_NUM_THREADS = '1';
+  if (!env.RAYON_NUM_THREADS) env.RAYON_NUM_THREADS = '1';
+  return env;
 }
 
 function runFftJsBenchmarks() {
@@ -141,6 +183,26 @@ if (!PYTHON_BIN) {
   process.exit(2);
 }
 
+if (workerIdx >= 0 && !WORKER_KEY) {
+  console.error('Invalid --worker: provide a harness key, e.g. --worker ndarx');
+  process.exit(2);
+}
+
+if (ADAPTIVE_ROUNDS_FORCED_ON && ADAPTIVE_ROUNDS_FORCED_OFF) {
+  console.error('Invalid options: use either --adaptive or --no-adaptive, not both.');
+  process.exit(2);
+}
+
+if (HAS_ADAPTIVE_RSD && (!Number.isFinite(ADAPTIVE_RSD_REQUESTED) || ADAPTIVE_RSD_REQUESTED <= 0)) {
+  console.error(`Invalid --adaptive-rsd: ${ADAPTIVE_RSD_RAW}`);
+  process.exit(2);
+}
+
+if (!Number.isFinite(ADAPTIVE_RSD_TARGET) || ADAPTIVE_RSD_TARGET <= 0) {
+  console.error(`Invalid adaptive RSD target: ${ADAPTIVE_RSD_TARGET}`);
+  process.exit(2);
+}
+
 const ALL_BENCH_NAMES = ['ndarx', 'js', 'numjs', 'numpy', 'tfjs', 'mlMatrix', 'mathjs', 'fftjs'];
 const ALL_BENCH_SECTIONS = [
   'Creation',
@@ -170,8 +232,30 @@ if (REQUESTED_SECTIONS) {
   }
 }
 
+if (IS_WORKER_MODE && !ALL_BENCH_NAMES.includes(WORKER_KEY)) {
+  console.error(`Invalid --worker value: ${WORKER_KEY}. Allowed: ${ALL_BENCH_NAMES.join(', ')}`);
+  process.exit(2);
+}
+
 function includeBenchSection(cat) {
   return !REQUESTED_SECTIONS || REQUESTED_SECTIONS.has(cat);
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+  return arr;
+}
+
+function latinSquareHarnessOrder(harnesses, roundIndex) {
+  if (!Array.isArray(harnesses) || harnesses.length <= 1) return Array.isArray(harnesses) ? harnesses.slice() : [];
+  const n = harnesses.length;
+  const offset = roundIndex % n;
+  const rotated = harnesses.slice(offset).concat(harnesses.slice(0, offset));
+  // Alternate direction each round so each harness appears in both early and late positions.
+  return roundIndex % 2 === 1 ? rotated.slice().reverse() : rotated;
 }
 
 function runSectionBench(section, label, fn) {
@@ -179,7 +263,95 @@ function runSectionBench(section, label, fn) {
     progress(`${label} skipped (--section filter)`);
     return null;
   }
-  return fn();
+  const start = Date.now();
+  const result = fn();
+  const secs = ((Date.now() - start) / 1000).toFixed(1);
+  progress(`  ${section} done (${secs}s)`);
+  return result;
+}
+
+/**
+ * Run benchmark sections in random order to avoid systematic positional bias
+ * (e.g. thermal throttling, background process spikes affecting later sections).
+ * Takes an array of { key, section, label, fn } and returns { [key]: result }.
+ */
+function runSectionsShuffled(sections) {
+  const order = shuffle(sections.slice());
+  const result = {};
+  for (const { key, section, label, fn } of order) {
+    result[key] = runSectionBench(section, label, fn);
+  }
+  return result;
+}
+
+function aggregateMetricNode(values) {
+  const numeric = values.filter((value) => typeof value === 'number' && Number.isFinite(value));
+  if (numeric.length > 0) return benchTrimmedMean(numeric);
+
+  const objectValues = values.filter((value) => value && typeof value === 'object' && !Array.isArray(value));
+  if (objectValues.length === 0) return null;
+
+  const keys = new Set();
+  for (const obj of objectValues) {
+    for (const key of Object.keys(obj)) keys.add(key);
+  }
+
+  const out = {};
+  for (const key of keys) {
+    out[key] = aggregateMetricNode(values.map((value) => (
+      value && typeof value === 'object' && !Array.isArray(value) ? value[key] : null
+    )));
+  }
+  return out;
+}
+
+function collectNumericMetricPaths(node, prefix = '', out = new Map()) {
+  if (typeof node === 'number' && Number.isFinite(node)) {
+    out.set(prefix, node);
+    return out;
+  }
+  if (!node || typeof node !== 'object' || Array.isArray(node)) return out;
+  for (const key of Object.keys(node)) {
+    const nextPrefix = prefix ? `${prefix}.${key}` : key;
+    collectNumericMetricPaths(node[key], nextPrefix, out);
+  }
+  return out;
+}
+
+function evaluateHarnessRoundStability(rounds) {
+  if (!ADAPTIVE_ROUNDS_ENABLED) {
+    return { stable: false, p90Rsd: null, metricCount: 0 };
+  }
+  const successful = rounds.filter((round) => round && !round.error && round.metrics && typeof round.metrics === 'object');
+  if (successful.length < ADAPTIVE_MIN_ROUNDS) {
+    return { stable: false, p90Rsd: null, metricCount: 0 };
+  }
+
+  const seriesByPath = new Map();
+  for (const round of successful) {
+    const flat = collectNumericMetricPaths(round.metrics);
+    for (const [path, value] of flat.entries()) {
+      if (!seriesByPath.has(path)) seriesByPath.set(path, []);
+      seriesByPath.get(path).push(value);
+    }
+  }
+
+  const rsds = [];
+  for (const values of seriesByPath.values()) {
+    if (values.length < ADAPTIVE_MIN_ROUNDS) continue;
+    rsds.push(benchRsd(values));
+  }
+  if (rsds.length === 0) {
+    return { stable: false, p90Rsd: null, metricCount: 0 };
+  }
+
+  const sorted = rsds.slice().sort((a, b) => a - b);
+  const p90 = sorted[Math.floor((sorted.length - 1) * 0.9)];
+  return {
+    stable: p90 <= ADAPTIVE_RSD_TARGET,
+    p90Rsd: p90,
+    metricCount: rsds.length,
+  };
 }
 
 function runSelectedBench(name, label, fn) {
@@ -188,6 +360,24 @@ function runSelectedBench(name, label, fn) {
     return { metrics: null, error: `benchmark skipped by --bench (${name})` };
   }
   return withProgress(label, fn);
+}
+
+function aggregateBenchmarkRounds(name, rounds) {
+  const totalRounds = rounds.length;
+  const errors = rounds
+    .map((roundResult, idx) => roundResult?.error ? `r${idx + 1}: ${roundResult.error}` : null)
+    .filter(Boolean);
+  const metrics = aggregateMetricNode(rounds.map((roundResult) => roundResult?.metrics ?? null));
+
+  if (!metrics && errors.length > 0) {
+    return { metrics: null, error: `${name} failed in all rounds (${errors.join('; ')})` };
+  }
+
+  if (errors.length > 0) {
+    progress(`  ${name}: ${errors.length}/${totalRounds} round(s) failed but using successful rounds for aggregation`);
+  }
+
+  return { metrics, error: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -714,8 +904,8 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, mean of ${BENCH_SAMPLES} sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}.`;
-const BENCH_NA_POLICY = 'All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; thread counts are not pinned by this script.';
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}, per-harness subprocess isolation with --max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}${STABLE_MODE ? ', stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1)' : ''}${ADAPTIVE_ROUNDS_ENABLED ? `, adaptive stop on (min rounds ${ADAPTIVE_MIN_ROUNDS}, p90 RSD <= ${ADAPTIVE_RSD_TARGET.toFixed(1)}%, streak ${ADAPTIVE_STREAK_REQUIRED})` : ''}.`;
+const BENCH_NA_POLICY = `All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. \`N/A\` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; ${STABLE_MODE ? 'stable mode pins worker subprocess thread env vars to 1 unless pre-set externally.' : 'thread counts are not pinned by this script.'}`;
 
 const BENCH_JS_PACKAGES = [
   'ndarray',
@@ -764,6 +954,7 @@ function resolvePythonNumpyVersion() {
     '    print(f"NumPy unavailable ({e.__class__.__name__}) (Python {platform.python_version()})")',
   ].join('\n')], {
     cwd: ROOT,
+    env: benchmarkProcessEnv(),
     encoding: 'utf-8',
     timeout: 15000,
   });
@@ -819,23 +1010,83 @@ const {
   rfft,
 } = ndarx;
 
-function benchMean(values) {
+function benchMedian(values) {
   const valid = values.filter((v) => Number.isFinite(v));
   if (!valid.length) return null;
-  return valid.reduce((a, b) => a + b, 0) / valid.length;
+  const sorted = valid.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[mid - 1] + sorted[mid]) / 2
+    : sorted[mid];
 }
 
+function benchTrimmedMean(values, trimFrac = 0.2) {
+  const valid = values.filter((v) => Number.isFinite(v));
+  if (valid.length <= 2) return benchMedian(values);
+  const sorted = valid.slice().sort((a, b) => a - b);
+  const trimCount = Math.max(1, Math.floor(sorted.length * trimFrac));
+  const trimmed = sorted.slice(trimCount, sorted.length - trimCount);
+  if (!trimmed.length) return benchMedian(values);
+  return trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
+}
+
+function benchRsd(values) {
+  const valid = values.filter((v) => Number.isFinite(v));
+  if (valid.length <= 1) return 0;
+  const m = valid.reduce((a, b) => a + b, 0) / valid.length;
+  const variance = valid.reduce((acc, x) => { const d = x - m; return acc + d * d; }, 0) / (valid.length - 1);
+  return m > 0 ? (Math.sqrt(variance) / m) * 100 : 0;
+}
+
+const MIN_SAMPLE_DURATION_NS = STABLE_MODE ? 50_000_000 : 10_000_000;
+
 function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
+  // Warmup: at least 3 iterations for JIT
+  const effectiveWarmup = Math.max(3, warmup);
+  for (let i = 0; i < effectiveWarmup; i++) fn();
+  if (global.gc) global.gc(); // free warmup temporaries (native NdArray buffers are invisible to V8)
+
+  // Calibrate reps for minimum timing floor using a bounded probe.
+  // This prevents ultra-fast kernels (e.g. creation 1K) from being timed on
+  // too-short windows where scheduler jitter dominates.
+  let effectiveReps = reps;
+  const probeReps = Math.max(1, Math.min(reps, 64));
+  const probeStart = process.hrtime.bigint();
+  for (let i = 0; i < probeReps; i++) fn();
+  const probeNs = Number(process.hrtime.bigint() - probeStart);
+  if (probeNs > 0 && Number.isFinite(probeNs)) {
+    const nsPerRep = probeNs / probeReps;
+    const projectedNs = nsPerRep * reps;
+    if (projectedNs > 0 && projectedNs < MIN_SAMPLE_DURATION_NS) {
+      effectiveReps = Math.max(reps, Math.ceil(MIN_SAMPLE_DURATION_NS / nsPerRep));
+    }
+  }
+  if (global.gc) global.gc(); // free calibration temporaries
+
+  // More samples for inherently noisy low-rep benchmarks
+  const effectiveSamples = (!FAST_MODE && BENCH_ROUNDS === 1 && reps <= 5)
+    ? Math.max(BENCH_SAMPLES, 9)
+    : BENCH_SAMPLES;
+
+  // Collect samples with per-sample mini-warmup
   const samples = [];
-  for (let s = 0; s < BENCH_SAMPLES; s++) {
-    for (let i = 0; i < warmup; i++) fn();
+  for (let s = 0; s < effectiveSamples; s++) {
+    fn(); fn(); // re-prime caches
     const t0 = process.hrtime.bigint();
-    for (let i = 0; i < reps; i++) fn();
+    for (let i = 0; i < effectiveReps; i++) fn();
     const dtNs = Number(process.hrtime.bigint() - t0);
     if (!Number.isFinite(dtNs) || dtNs <= 0) continue;
-    samples.push(reps / (dtNs / 1e9));
+    samples.push(effectiveReps / (dtNs / 1e9));
   }
-  return benchMean(samples);
+
+  if (VERBOSE_BENCH && samples.length >= 2) {
+    const rsd = benchRsd(samples);
+    if (rsd > 5) {
+      progress(`  [NOISY rsd=${rsd.toFixed(1)}%] samples=[${samples.map((s) => s.toFixed(0)).join(', ')}]`);
+    }
+  }
+
+  return benchTrimmedMean(samples);
 }
 
 function benchOpsPerSecSized(size, fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
@@ -959,39 +1210,30 @@ function runNdarxParityBenchmarks() {
     const solve64B = arange(64);
     const solve128B = arange(128);
 
-    const metrics = {
-      creation: runSectionBench('Creation', 'ndarx: creation benchmarks', () => {
-        return {
+    const metrics = runSectionsShuffled([
+      { key: 'creation', section: 'Creation', label: 'ndarx: creation benchmarks', fn: () => ({
         zeros: benchOpsPerSec(() => zeros([1000]), 800),
         arange: benchOpsPerSec(() => arange(1000), 800),
         linspace: benchOpsPerSec(() => linspace(0, 1, 1000), 800),
         arrayFromJs: benchOpsPerSec(() => array(data1k, [1000]), 600),
-      };
-      }),
-      arrayManipulation: runSectionBench('Array Manipulation', 'ndarx: array manipulation benchmarks', () => {
-        return {
+      })},
+      { key: 'arrayManipulation', section: 'Array Manipulation', label: 'ndarx: array manipulation benchmarks', fn: () => ({
         transpose: benchOpsPerSec(() => arr2d.T, 20000),
         reshape: benchOpsPerSec(() => arr10k.reshape([100, 100]), 10000),
         sliceStep: benchOpsPerSec(() => arr100k.sliceAxis(0, null, null, 2), 3000),
         copy: benchOpsPerSec(() => arr1k.copy(), 800),
         flatten: benchOpsPerSec(() => arr2d.T.flatten(), 300),
         astype: benchOpsPerSec(() => arr10k.astype('int32'), 300),
-      };
-      }),
-      indexing: runSectionBench('Indexing', 'ndarx: indexing benchmarks', () => {
-        return {
+      })},
+      { key: 'indexing', section: 'Indexing', label: 'ndarx: indexing benchmarks', fn: () => ({
         slice1d: benchOpsPerSec(() => arr100k.getItem('::2'), 3000),
         slice2d: benchOpsPerSec(() => arr2d.getItem('10:50,20:80'), 5000),
         ellipsisCol0: benchOpsPerSec(() => arr2d.getItem('...,0'), 5000),
         booleanMask: benchOpsPerSec(() => arr1k.booleanMask(boolMask1k), 1200),
         take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
         pairedFancy1k: benchOpsPerSec(() => arr2d.getItem([pairRows1k, pairCols1k]), 500),
-      };
-      }),
-      // Run random before heavier ufunc/reduction workloads to reduce
-      // order-dependent thermal bias in focused Ufuncs+Random runs.
-      random: runSectionBench('Random', 'ndarx: random benchmarks', () => {
-        return {
+      })},
+      { key: 'random', section: 'Random', label: 'ndarx: random benchmarks', fn: () => ({
         rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
         rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
         rand1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.rand(1000000), 8); } catch { return null; } })(),
@@ -1001,9 +1243,8 @@ function runNdarxParityBenchmarks() {
         randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
         randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
         randint1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randint(0, 100, [1000000]), 2); } catch { return null; } })(),
-      };
-      }),
-      ufunc: runSectionBench('Ufuncs', 'ndarx: ufunc benchmarks', () => {
+      })},
+      { key: 'ufunc', section: 'Ufuncs', label: 'ndarx: ufunc benchmarks', fn: () => {
         const addOut1k = zeros([1000]);
         const addOut100k = zeros([100000]);
         const addOut1m = FAST_MODE ? null : zeros([1000000]);
@@ -1057,9 +1298,8 @@ function runNdarxParityBenchmarks() {
           multiply3d: benchOpsPerSec(() => multiply(bc3dA, bc3dB), 600),
         },
       };
-      }),
-      reductions: runSectionBench('Reductions', 'ndarx: reductions benchmarks', () => {
-        return {
+      }},
+      { key: 'reductions', section: 'Reductions', label: 'ndarx: reductions benchmarks', fn: () => ({
         sumCross: {
           k100: benchOpsPerSec(() => sum(add100kA), 400),
           m1: benchOpsPerSecSized(1_000_000, () => sum(add1mA), 80),
@@ -1102,23 +1342,17 @@ function runNdarxParityBenchmarks() {
           k100: benchOpsPerSec(() => cumsum(add100kA), 80),
           m1: benchOpsPerSecSized(1_000_000, () => cumsum(add1mA), 16),
         },
-      };
-      }),
-      sorting: runSectionBench('Sorting', 'ndarx: sorting benchmarks', () => {
-        return {
+      })},
+      { key: 'sorting', section: 'Sorting', label: 'ndarx: sorting benchmarks', fn: () => ({
         sort1k: benchOpsPerSec(() => sort(sort1kArr), 800),
         sort100k: benchOpsPerSec(() => sort(sort100kArr), 80),
         sort1m: benchOpsPerSecSized(1_000_000, () => sort(sort1mArr), 15),
-      };
-      }),
-      concat: runSectionBench('Concatenation', 'ndarx: concatenation benchmarks', () => {
-        return {
+      })},
+      { key: 'concat', section: 'Concatenation', label: 'ndarx: concatenation benchmarks', fn: () => ({
         c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
         c2x100k: benchOpsPerSec(() => concatenate([conA100k, conB100k]), 80),
-      };
-      }),
-      linalg: runSectionBench('Linear Algebra', 'ndarx: linear algebra benchmarks', () => {
-        return {
+      })},
+      { key: 'linalg', section: 'Linear Algebra', label: 'ndarx: linear algebra benchmarks', fn: () => ({
         matmul64: benchOpsPerSec(() => matmul(mm64A, mm64B), 180),
         matmul256: benchOpsPerSec(() => matmul(mm256A, mm256B), 14),
         matmul512: benchOpsPerSec(() => matmul(mm512A, mm512B), 3),
@@ -1138,10 +1372,8 @@ function runNdarxParityBenchmarks() {
         solve128: (() => { try { return benchOpsPerSec(() => linalg.solve(inv128A, solve128B), 8); } catch { return null; } })(),
         det64: (() => { try { return benchOpsPerSec(() => linalg.det(inv64A), 60); } catch { return null; } })(),
         det128: (() => { try { return benchOpsPerSec(() => linalg.det(inv128A), 20); } catch { return null; } })(),
-      };
-      }),
-      ufuncExpanded: runSectionBench('Ufuncs', 'ndarx: expanded ufunc benchmarks', () => {
-        return {
+      })},
+      { key: 'ufuncExpanded', section: 'Ufuncs', label: 'ndarx: expanded ufunc benchmarks', fn: () => ({
         multiply: {
           k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
           k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
@@ -1169,10 +1401,8 @@ function runNdarxParityBenchmarks() {
             m1: (() => { try { return benchOpsPerSecSized(1_000_000, () => fma(add1mA, add1mB, add1mA), 20); } catch { return null; } })(),
           },
         },
-      };
-      }),
-      reductionsExpanded: runSectionBench('Reductions', 'ndarx: expanded reduction benchmarks', () => {
-        return {
+      })},
+      { key: 'reductionsExpanded', section: 'Reductions', label: 'ndarx: expanded reduction benchmarks', fn: () => ({
         mean: {
           k100: benchOpsPerSec(() => mean(add100kA), 400),
           m1: benchOpsPerSecSized(1_000_000, () => mean(add1mA), 80),
@@ -1198,19 +1428,16 @@ function runNdarxParityBenchmarks() {
           m1: benchOpsPerSecSized(1_000_000, () => variance(add1mA), 40),
           m10: benchOpsPerSecSized(10_000_000, () => variance(arr10m), 2),
         },
-      };
-      }),
-      fftBench: runSectionBench('FFT', 'ndarx: FFT benchmarks', () => {
-        return {
+      })},
+      { key: 'fftBench', section: 'FFT', label: 'ndarx: FFT benchmarks', fn: () => ({
         fft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => fft(sig256), 400); } catch { return null; } })(),
         fft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => fft(sig1k), 100); } catch { return null; } })(),
         fft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => fft(sig4k), 30); } catch { return null; } })(),
         rfft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => rfft(sig256), 400); } catch { return null; } })(),
         rfft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => rfft(sig1k), 100); } catch { return null; } })(),
         rfft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => rfft(sig4k), 30); } catch { return null; } })(),
-      };
-      }),
-    };
+      })},
+    ]);
 
     return { metrics, error: null };
   } catch (err) {
@@ -1824,27 +2051,59 @@ import json, time
 import numpy as np
 
 SAMPLES = ${BENCH_SAMPLES}
+BENCH_ROUNDS = ${BENCH_ROUNDS}
 FAST_MODE = ${FAST_MODE ? 'True' : 'False'}
 MAX_BENCH_N = 100000
 
-def bench_mean(vals):
-    valid = [v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')]
+def bench_median(vals):
+    valid = sorted([v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')])
     if not valid:
         return None
-    return sum(valid) / len(valid)
+    n = len(valid)
+    mid = n // 2
+    return (valid[mid - 1] + valid[mid]) / 2 if n % 2 == 0 else valid[mid]
+
+def bench_trimmed_mean(vals, trim_frac=0.2):
+    valid = sorted([v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')])
+    if len(valid) <= 2:
+        return bench_median(vals)
+    trim_count = max(1, int(len(valid) * trim_frac))
+    trimmed = valid[trim_count:len(valid) - trim_count]
+    if not trimmed:
+        return bench_median(vals)
+    return sum(trimmed) / len(trimmed)
+
+MIN_SAMPLE_DURATION = 0.01  # 10ms
 
 def bench(fn, reps, warmup=8):
+    effective_warmup = max(3, warmup)
+    for _ in range(effective_warmup):
+        fn()
+
+    effective_reps = reps
+    probe_reps = max(1, min(reps, 64))
+    t0 = time.perf_counter()
+    for _ in range(probe_reps):
+        fn()
+    probe_dt = time.perf_counter() - t0
+    if probe_dt > 0:
+        dt_per_rep = probe_dt / probe_reps
+        projected_dt = dt_per_rep * reps
+        if projected_dt > 0 and projected_dt < MIN_SAMPLE_DURATION:
+            effective_reps = max(reps, int((MIN_SAMPLE_DURATION / dt_per_rep)) + 1)
+
+    effective_samples = max(SAMPLES, 9) if (BENCH_ROUNDS == 1 and reps <= 5) else SAMPLES
+
     samples = []
-    for _ in range(SAMPLES):
-        for _ in range(warmup):
-            fn()
+    for _ in range(effective_samples):
+        fn(); fn()
         t0 = time.perf_counter()
-        for _ in range(reps):
+        for _ in range(effective_reps):
             fn()
         dt = time.perf_counter() - t0
         if dt > 0:
-            samples.append(reps / dt)
-    return bench_mean(samples)
+            samples.append(effective_reps / dt)
+    return bench_trimmed_mean(samples)
 
 def bench_sized(n, fn, reps, warmup=8):
     if FAST_MODE and n > MAX_BENCH_N:
@@ -1897,14 +2156,24 @@ decomp128 = mk_invertible(128)
 b64 = np.arange(64, dtype=np.float64)
 b128 = np.arange(128, dtype=np.float64)
 
-out = {
-  'creation': {
+import random as _rng
+
+def _run_sections(sections):
+    items = list(sections.items())
+    _rng.shuffle(items)
+    out = {}
+    for key, fn in items:
+        out[key] = fn()
+    return out
+
+out = _run_sections({
+  'creation': lambda: {
     'zeros': bench(lambda: np.zeros(1000, dtype=np.float64), 1200),
     'arange': bench(lambda: np.arange(1000, dtype=np.float64), 1200),
     'linspace': bench(lambda: np.linspace(0.0, 1.0, 1000, dtype=np.float64), 1200),
     'arrayFromJs': bench(lambda: np.array(data1k, dtype=np.float64), 1000),
   },
-  'arrayManipulation': {
+  'arrayManipulation': lambda: {
     'transpose': bench(lambda: arr2d.T, 250000, warmup=20),
     'reshape': bench(lambda: arr10k.reshape(100, 100), 250000, warmup=20),
     'sliceStep': bench(lambda: arr100k[::2], 120000, warmup=20),
@@ -1912,7 +2181,7 @@ out = {
     'flatten': bench(lambda: arr2d.T.flatten(), 2500, warmup=10),
     'astype': bench(lambda: arr10k.astype(np.int32), 2500, warmup=10),
   },
-  'indexing': {
+  'indexing': lambda: {
     'slice1d': bench(lambda: arr100k[::2], 120000, warmup=20),
     'slice2d': bench(lambda: arr2d[10:50, 20:80], 250000, warmup=20),
     'ellipsisCol0': bench(lambda: arr2d[..., 0], 250000, warmup=20),
@@ -1920,7 +2189,7 @@ out = {
     'take1k': bench(lambda: np.take(arr100k, idx1k), 12000, warmup=10),
     'pairedFancy1k': bench(lambda: arr2d[pair_rows_1k, pair_cols_1k], 20000, warmup=10),
   },
-  'ufunc': {
+  'ufunc': lambda: {
     'addAlloc': {
       'k1': bench(lambda: np.add(add1k_a, add1k_b), 1200),
       'k100': bench(lambda: np.add(add100k_a, add100k_b), 120),
@@ -1932,7 +2201,7 @@ out = {
       'm1': bench_sized(1000000, lambda: np.add(add1m_a, add1m_b, out=add1m_out), 30),
     },
   },
-  'reductions': {
+  'reductions': lambda: {
     'sumCross': {
       'k100': bench(lambda: np.sum(arr100k), 400),
       'm1': bench_sized(1000000, lambda: np.sum(arr1m), 80),
@@ -1944,16 +2213,16 @@ out = {
       'm1': bench_sized(1000000, lambda: np.cumsum(arr1m), 16),
     },
   },
-  'sorting': {
+  'sorting': lambda: {
     'sort1k': bench(lambda: np.sort(sort1k_arr), 1200),
     'sort100k': bench(lambda: np.sort(sort100k_arr), 220),
     'sort1m': bench_sized(1000000, lambda: np.sort(sort1m_arr), 60),
   },
-  'concat': {
+  'concat': lambda: {
     'c2x1k': bench(lambda: np.concatenate([arr1k, arr1k]), 1200),
     'c2x100k': bench(lambda: np.concatenate([arr100k, arr100k]), 220),
   },
-  'linalg': {
+  'linalg': lambda: {
     'matmul': {
       'k64': bench(lambda: np.matmul(mm64_a, mm64_b), 18),
       'k256': bench(lambda: np.matmul(mm256_a, mm256_b), 2),
@@ -1968,7 +2237,7 @@ out = {
     'det64': bench(lambda: np.linalg.det(decomp64), 60),
     'det128': bench(lambda: np.linalg.det(decomp128), 20),
   },
-  'ufuncExpanded': {
+  'ufuncExpanded': lambda: {
     'multiply': {
       'k1': bench(lambda: np.multiply(add1k_a, add1k_b), 1200),
       'k100': bench(lambda: np.multiply(add100k_a, add100k_b), 120),
@@ -1990,7 +2259,7 @@ out = {
       'm1': bench_sized(1000000, lambda: np.add(np.multiply(add1m_a, add1m_b), add1m_a), 20),
     },
   },
-  'reductionsExpanded': {
+  'reductionsExpanded': lambda: {
     'mean': {
       'k100': bench(lambda: np.mean(arr100k), 400),
       'm1': bench_sized(1000000, lambda: np.mean(arr1m), 80),
@@ -2017,7 +2286,7 @@ out = {
       'm10': bench_sized(10000000, lambda: np.var(arr10m), 2),
     },
   },
-  'random': {
+  'random': lambda: {
     'rand1k': bench(lambda: np.random.rand(1000), 800),
     'rand100k': bench(lambda: np.random.rand(100000), 80),
     'rand1m': bench_sized(1000000, lambda: np.random.rand(1000000), 8),
@@ -2028,15 +2297,15 @@ out = {
     'randint100k': bench(lambda: np.random.randint(0, 100, 100000), 80),
     'randint1m': bench_sized(1000000, lambda: np.random.randint(0, 100, 1000000), 8),
   },
-  'fft': {
+  'fft': lambda: {
     'fft256': bench(lambda: np.fft.fft(np.arange(256, dtype=np.float64)), 400),
     'fft1024': bench(lambda: np.fft.fft(np.arange(1024, dtype=np.float64)), 100),
     'fft4096': bench(lambda: np.fft.fft(np.arange(4096, dtype=np.float64)), 30),
     'rfft256': bench(lambda: np.fft.rfft(np.arange(256, dtype=np.float64)), 400),
     'rfft1024': bench(lambda: np.fft.rfft(np.arange(1024, dtype=np.float64)), 100),
     'rfft4096': bench(lambda: np.fft.rfft(np.arange(4096, dtype=np.float64)), 30),
-  }
-}
+  },
+})
 
 print(json.dumps(out))
 `;
@@ -2044,6 +2313,7 @@ print(json.dumps(out))
 function runNumpyParityBenchmarks() {
   const proc = spawnSync(PYTHON_BIN, ['-c', PYTHON_PARITY_BENCH], {
     cwd: ROOT,
+    env: benchmarkProcessEnv(),
     encoding: 'utf-8',
     timeout: 180000,
   });
@@ -2335,16 +2605,159 @@ function buildDynamicParityRows(parity) {
   };
 }
 
-const PARITY_MEASUREMENTS = {
-  ndarx: runSelectedBench('ndarx', 'Running ndarx benchmark harness', () => runNdarxParityBenchmarks()),
-  js: runSelectedBench('js', 'Running ndarray/Float64Array benchmark harness', () => runJsCrossBenchmarks()),
-  numjs: runSelectedBench('numjs', 'Running numjs benchmark harness', () => runNumjsParityBenchmarks()),
-  numpy: runSelectedBench('numpy', 'Running NumPy benchmark harness (python)', () => runNumpyParityBenchmarks()),
-  tfjs: runSelectedBench('tfjs', 'Running TensorFlow.js benchmark harness', () => runTfjsBenchmarks()),
-  mlMatrix: runSelectedBench('mlMatrix', 'Running ml-matrix benchmark harness', () => runMlMatrixBenchmarks()),
-  mathjs: runSelectedBench('mathjs', 'Running mathjs benchmark harness', () => runMathjsBenchmarks()),
-  fftjs: runSelectedBench('fftjs', 'Running fft.js benchmark harness', () => runFftJsBenchmarks()),
-};
+const BENCH_HARNESSES = [
+  { key: 'ndarx', label: 'Running ndarx benchmark harness', fn: () => runNdarxParityBenchmarks() },
+  { key: 'js', label: 'Running ndarray/Float64Array benchmark harness', fn: () => runJsCrossBenchmarks() },
+  { key: 'numjs', label: 'Running numjs benchmark harness', fn: () => runNumjsParityBenchmarks() },
+  { key: 'numpy', label: 'Running NumPy benchmark harness (python)', fn: () => runNumpyParityBenchmarks() },
+  { key: 'tfjs', label: 'Running TensorFlow.js benchmark harness', fn: () => runTfjsBenchmarks() },
+  { key: 'mlMatrix', label: 'Running ml-matrix benchmark harness', fn: () => runMlMatrixBenchmarks() },
+  { key: 'mathjs', label: 'Running mathjs benchmark harness', fn: () => runMathjsBenchmarks() },
+  { key: 'fftjs', label: 'Running fft.js benchmark harness', fn: () => runFftJsBenchmarks() },
+];
+
+const BENCH_HARNESS_RUNNERS = Object.fromEntries(
+  BENCH_HARNESSES.map(({ key, fn }) => [key, fn]),
+);
+
+function buildWorkerArgs(harnessKey) {
+  const forwarded = [];
+  for (let i = 0; i < CLI_ARGS.length; i++) {
+    const arg = CLI_ARGS[i];
+    if (arg === '--worker' || arg === '--bench') {
+      i++;
+      continue;
+    }
+    if (arg.startsWith('--worker=') || arg.startsWith('--bench=')) continue;
+    forwarded.push(arg);
+  }
+  forwarded.push('--worker', harnessKey);
+  return forwarded;
+}
+
+function runHarnessInSubprocess(harnessKey, roundLabel) {
+  const childArgs = [
+    `--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}`,
+    '--expose-gc',
+    __filename,
+    ...buildWorkerArgs(harnessKey),
+  ];
+
+  const proc = spawnSync(process.execPath, childArgs, {
+    cwd: ROOT,
+    env: benchmarkProcessEnv(),
+    encoding: 'utf-8',
+    timeout: WORKER_TIMEOUT_MS,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+
+  if (proc.error) {
+    return { metrics: null, error: shortErr(proc.error, `${harnessKey} worker execution failed`) };
+  }
+  if (proc.status !== 0) {
+    const errText = String(proc.stderr || proc.stdout || `worker exited with code ${proc.status}`).trim();
+    return { metrics: null, error: shortErr(errText, `${harnessKey} worker exited with code ${proc.status}`) };
+  }
+
+  const output = String(proc.stdout || '').trim();
+  const payload = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1);
+  if (!payload) {
+    return { metrics: null, error: `${harnessKey} worker produced no JSON output (${roundLabel})` };
+  }
+
+  try {
+    const parsed = JSON.parse(payload);
+    return {
+      metrics: parsed?.metrics ?? null,
+      error: parsed?.error ?? null,
+    };
+  } catch (err) {
+    return { metrics: null, error: shortErr(err, `${harnessKey} worker returned invalid JSON`) };
+  }
+}
+
+if (IS_WORKER_MODE) {
+  const runHarness = BENCH_HARNESS_RUNNERS[WORKER_KEY];
+  if (!runHarness) {
+    console.error(`Unknown worker harness: ${WORKER_KEY}`);
+    process.exit(2);
+  }
+
+  try {
+    const result = runHarness();
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    process.exit(0);
+  } catch (err) {
+    process.stdout.write(`${JSON.stringify({ metrics: null, error: shortErr(err, 'worker failed') })}\n`);
+    process.exit(0);
+  }
+}
+
+const SCRIPT_START = Date.now();
+
+const PARITY_MEASUREMENTS = {};
+{
+  const selectedHarnesses = REQUESTED_BENCHES
+    ? BENCH_HARNESSES.filter(({ key }) => REQUESTED_BENCHES.has(key))
+    : BENCH_HARNESSES;
+  const roundResults = Object.fromEntries(BENCH_HARNESSES.map(({ key }) => [key, []]));
+  const activeHarnessKeys = new Set(selectedHarnesses.map(({ key }) => key));
+  const stableStreaks = new Map(selectedHarnesses.map(({ key }) => [key, 0]));
+  let executedRounds = 0;
+
+  for (let round = 0; round < BENCH_ROUNDS; round++) {
+    const orderedHarnesses = latinSquareHarnessOrder(selectedHarnesses, round)
+      .filter(({ key }) => activeHarnessKeys.has(key));
+    if (orderedHarnesses.length === 0) break;
+
+    executedRounds++;
+    progress(`Benchmark round ${round + 1}/${BENCH_ROUNDS} (Latin-square, active harnesses: ${orderedHarnesses.length})`);
+    for (const { key, label } of orderedHarnesses) {
+      roundResults[key].push(runSelectedBench(
+        key,
+        `${label} [round ${round + 1}/${BENCH_ROUNDS}]`,
+        () => runHarnessInSubprocess(key, `${round + 1}/${BENCH_ROUNDS}`),
+      ));
+      if (global.gc) global.gc();
+    }
+
+    if (ADAPTIVE_ROUNDS_ENABLED && executedRounds >= ADAPTIVE_MIN_ROUNDS && activeHarnessKeys.size > 0) {
+      for (const { key } of selectedHarnesses) {
+        if (!activeHarnessKeys.has(key)) continue;
+        const recentRounds = roundResults[key].slice(-ADAPTIVE_MIN_ROUNDS);
+        const recentFailures = recentRounds.some((roundResult) => (
+          !roundResult
+          || roundResult.error
+          || !roundResult.metrics
+          || typeof roundResult.metrics !== 'object'
+        ));
+        if (recentFailures) {
+          stableStreaks.set(key, 0);
+          continue;
+        }
+        const stability = evaluateHarnessRoundStability(roundResults[key]);
+        const nextStreak = stability.stable ? (stableStreaks.get(key) || 0) + 1 : 0;
+        stableStreaks.set(key, nextStreak);
+        if (nextStreak >= ADAPTIVE_STREAK_REQUIRED) {
+          activeHarnessKeys.delete(key);
+          progress(`Adaptive stop: ${key} stabilized (p90 RSD=${stability.p90Rsd.toFixed(2)}%, metrics=${stability.metricCount}, rounds=${roundResults[key].length})`);
+        }
+      }
+    }
+  }
+
+  if (ADAPTIVE_ROUNDS_ENABLED && executedRounds < BENCH_ROUNDS) {
+    progress(`Adaptive stop ended benchmark rounds early: executed ${executedRounds}/${BENCH_ROUNDS} rounds.`);
+  }
+
+  for (const { key } of BENCH_HARNESSES) {
+    if (REQUESTED_BENCHES && !REQUESTED_BENCHES.has(key)) {
+      PARITY_MEASUREMENTS[key] = { metrics: null, error: `benchmark skipped by --bench (${key})` };
+      continue;
+    }
+    PARITY_MEASUREMENTS[key] = aggregateBenchmarkRounds(key, roundResults[key]);
+  }
+}
 const DYNAMIC_PARITY_ROWS = buildDynamicParityRows(PARITY_MEASUREMENTS);
 
 const BENCH_DATA = {
@@ -2863,6 +3276,15 @@ function canonicalBenchmarkLibraryName(label) {
   return raw.replace(/[`*]/g, '').trim() || 'Unknown';
 }
 
+function isMicro1kBenchmarkColumn(tableTitle, columnLabel) {
+  if (!WINLOSS_EXCLUDE_1K_COLUMNS) return false;
+  const tableRaw = String(tableTitle || '');
+  const raw = String(columnLabel || '');
+  // Some tables are entirely 1K-scale by context (e.g. "... 1K elements").
+  if (/\b1K\b/i.test(tableRaw) && !/\b100K\b|\b1M\b|\b10M\b/i.test(tableRaw)) return true;
+  return /\b1K\b|2(?:x|\u00D7)1K/i.test(raw);
+}
+
 function buildBenchmarkWinLossSummary(benchData) {
   const totals = { wins: 0, losses: 0, ties: 0, comparable: 0 };
   const byCompetitor = new Map();
@@ -2882,6 +3304,7 @@ function buildBenchmarkWinLossSummary(benchData) {
       if (ndarxRows.length === 0) continue;
 
       for (let col = 1; col < (table.columns || []).length; col++) {
+        if (isMicro1kBenchmarkColumn(table.title, table.columns[col])) continue;
         const ndarxValues = ndarxRows
           .map((row) => parseOpsCell(row[col]))
           .filter((value) => value != null);
@@ -2960,7 +3383,7 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 JS competitor packages: ${BENCH_JS_PACKAGE_VERSIONS}. ${BENCH_PY_NUMPY_VERSION}.
 ${BENCH_NA_POLICY}
 
-**Benchmark head-to-head summary (ops/s, higher is better):** ndarx wins ${benchSummary.wins} comparable cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} comparable cross-library measurements.
+**Benchmark head-to-head summary (ops/s, higher is better, excludes 1K microbenchmark columns):** ndarx wins ${benchSummary.wins} comparable cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} comparable cross-library measurements.
 ${benchVsList ? `Against competitors: ${benchVsList}.` : 'Against competitors: no comparable cross-library benchmark cells were available in this run.'}
 
 ---
@@ -3135,3 +3558,4 @@ console.log(`  docs/compatibility-matrix.md`);
 console.log(`  docs/compatibility-matrix.json`);
 console.log(`  Tracked: ${COMPAT_ENTRIES.length} APIs (${COMPAT_ENTRIES.filter(e => e.status === 'implemented').length} implemented, ${COMPAT_ENTRIES.filter(e => e.status === 'unsupported').length} unsupported)`);
 console.log(`  Tests: ${testInfo.totalTests} across ${Object.keys(testInfo.testCounts).length} files`);
+console.log(`  Total time: ${((Date.now() - SCRIPT_START) / 1000).toFixed(1)}s`);
