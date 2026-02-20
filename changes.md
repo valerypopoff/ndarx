@@ -249,4 +249,24 @@ Compact historical record of completed improvements and observed outcomes.
       - Linalg small/medium held or slightly improved: 64x64 `5,748 -> 5,791`, 256x256 `1,392 -> 1,393`
       - Remaining large-case regressions to track:
         - concat 2x100K `2,525 -> 2,070` (-18.0%)
-        - linalg 512x512 `230 -> 198` (-13.9%)
+      - linalg 512x512 `230 -> 198` (-13.9%)
+
+27. **Refactor program summary (from `refactor.md`)** ✅
+    - Scope/intent:
+      - Maintainability-first refactor targeting code reduction and consistency while preserving behavior/perf.
+      - Guardrails defined per phase: `test:ci` + `test:gold` + `test:crossval` + benchmark checks + compat-matrix stability.
+    - Core Rust consolidation work:
+      - Introduced shared codec layer (`crates/core/src/codec.rs`) and replaced duplicated `decode_element`/`encode_element`/`try_as_f64` logic in `ufunc.rs`, `blas.rs`, `reduce.rs`.
+      - Centralized duplicated `vec_*_into_bytes` helpers into `pool.rs`, removing per-module copies.
+      - Centralized parallel tuning constants into `crates/core/src/tuning.rs`, replacing scattered constant declarations in `ufunc.rs`, `reduce.rs`, `blas.rs`, `linalg.rs`.
+    - TypeScript/API refactor work:
+      - Consolidated API float64 fast-path checks in `js/api.ts` via `getF64View(a, mode)`.
+      - Replaced binary ufunc boilerplate with shared `makeBinaryUfunc` factory in `js/ufunc.ts` (shared `out`, pooling, fast-path/native fallback handling).
+      - Deduplicated `cumsum`/`cumprod` flow in `js/api.ts` using shared `cumulativeOp` helper.
+      - Split monolithic `js/p2.ts` into a thin barrel plus domain modules (`p2-array`, `p2-indexing`, `p2-stats`, `p2-linalg`, `p2-ufunc`, `p2-fft`, `p2-random`, `p2-io`, `p2-setops`, `p2-misc`).
+      - Strengthened `NdArrayLite` internals by extracting repeated normalization/shape/comparison helpers.
+    - Targeted Rust clarity cleanups:
+      - Extracted `astype` conversion branches into dedicated converter helpers in `crates/core/src/ndarray.rs`.
+      - Unified cfg-split linalg entry points (`solve`, `det`) in `crates/core/src/linalg.rs`.
+    - Explicitly skipped item:
+      - Planned generic reduction-dispatch extraction was intentionally not applied; explicit dispatch in `reduce.rs` was kept due to readability/complexity/perf tradeoffs.

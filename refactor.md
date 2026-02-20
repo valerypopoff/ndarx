@@ -1,276 +1,685 @@
 # ndarx Refactor Plan
 
-Comprehensive refactoring plan targeting maintainability, code quality, reliability, and code reduction — with zero regressions in functionality or performance.
+Architectural refactoring to make the codebase modular, locally improvable, and resilient to silent performance regressions. Every phase targets a specific structural problem; local improvements to individual operations become safe and easy after this refactor.
 
-**Baseline snapshot (2026-02-20):** 453/467 implemented, 140W/47L cross-library head-to-head, 1563 test definitions, full gold+crossval green.
+**Baseline snapshot (pre-refactor-2):** Previous refactor complete (Phases 1-10), all tests green, multiply workaround in place (threshold 0). Head-to-head: 164W/70L, 453/467 implemented, 2619 tests.
+
+---
+
+## Historical Context (from changes.md)
+
+Key lessons from prior improvement rounds that inform this plan:
+
+1. **Brand-check fast path is critical** (change #26 step 1a): Adding `__ndarx_NdArrayLite__` brand checks to skip `getContiguousF64View()` overhead drove a **+382.8%** ufunc 1K improvement. Any Phase 3 refactoring must preserve this fast path — the brand check is ~100x cheaper than the generic view check.
+
+2. **JS-lite fast paths have a ceiling** (changes #18, #19): Small-size JS paths for creation and ufuncs underperformed targets. `multiply` 1K reached only 66K ops/s vs >=250K target. `zeros` 1K: 128K vs >=300K. The FFI + NdArray construction cost floor is real — JS-lite helps most when it *avoids* crossing FFI entirely, not when it must promote afterward.
+
+3. **Reduction dispatch was intentionally kept explicit** (change #27, refactor.md Phase 4 SKIPPED): The previous refactor evaluated and rejected generic reduction dispatch due to "readability/complexity/perf tradeoffs." Phase 5 of this plan takes a different approach (macro code-gen, not higher-order dispatch) but must be evaluated against this prior decision.
+
+4. **Pool LRU is explicitly marked as future work** (change #22): "Full long-horizon pool architecture (LRU + finalization-driven return) remains future work." Phase 4 addresses this directly.
+
+5. **Open regressions from prior work** that are not addressed in this structural refactor but should be tracked:
+   - transpose view: -18.7% (change #26 Phase 5)
+   - FFT 1024: -11.1%, rfft 256: -21.3% (change #26 Phase 4)
+   - concat 2x100K: -18.0% (change #26)
+   - linalg 512x512: -13.9% (change #26)
+   - sort 1K: mixed results across iterations (52K → 38K → 66K)
 
 ---
 
 ## Guiding Principles
 
-1. **No regressions.** Every phase gates on `npm run test:ci` + `npm run test:gold` + `npm run test:crossval` green, and compatibility-matrix re-generation showing no W→L flips.
-2. **Measure before and after.** Run `npm run bench` on affected sections before each phase; confirm no statistically significant slowdowns (>5% on any metric).
-3. **One concern per commit.** Each sub-step is a single, reviewable commit. Revert is trivial.
-4. **Delete, don't deprecate.** When code is consolidated, remove the old copies entirely — no compatibility shims.
+1. **No regressions.** Every phase gates on `npm run test:ci` + `npm run test:gold` + `npm run test:crossval` green.
+2. **Measure before and after.** `npm run bench` on affected code paths. No >5% slowdowns on any metric.
+3. **One concern per commit.** Each sub-step is a single, reviewable commit.
+4. **Decouple representation from execution.** Whether an array is NdArrayLite or native should never implicitly determine which kernel runs.
+5. **Centralize policy, distribute mechanism.** Threshold decisions live in one place; individual kernels are self-contained and independently tunable.
 
 ---
 
-## Phase 1: Centralize Duplicate Rust Helpers (~-250 LOC)
+## Problem Summary
+
+The codebase has 6 structural issues that create friction for local performance work:
+
+| # | Problem | Impact |
+|---|---------|--------|
+| 1 | JS-side dispatch thresholds scattered across 4 files | Tuning one op risks breaking another; no single source of truth |
+| 2 | Representation choice (lite vs native) entangled with execution choice (JS loop vs Rust kernel) | Constructor returns NdArrayLite → silently changes which kernel runs downstream |
+| 3 | Four redundant lite→native promotion helpers doing the same thing | Inconsistent promotion semantics; hard to add caching/batching |
+| 4 | Unbounded pooled output caches grow forever | Memory leak in long-running programs with varied array shapes |
+| 5 | Typed reduction functions duplicated across 4 dtypes (~300 LOC) | Bug fixes/optimizations must be applied 4 times |
+| 6 | codec.rs panics on malformed input instead of returning Result | Thread crash on corrupted data at library boundary |
+
+Additionally, several "quick wins" are documented below that become trivial once the structural work is done.
+
+---
+
+## Phase 1: Centralize JS-Side Dispatch Policy (~+60 LOC new file, ~-30 LOC net)
 
 ### Problem
-Four identical `vec_*_into_bytes` functions are duplicated across `ndarray.rs`, `ufunc.rs`, and `pool.rs`. Three copies of `decode_element`/`encode_element` exist in `ufunc.rs`, `blas.rs`, and `reduce.rs` with identical logic but module-specific error helpers. `try_as_f64` is duplicated in `reduce.rs` and `blas.rs`. This means dtype additions or bug fixes require editing 4-6 locations.
 
-### Inventory of duplicates
+Six threshold constants are scattered across 4 files, each controlling different aspects of the lite-vs-native decision:
 
-| Function | Location 1 | Location 2 | Location 3 | Identical? |
-|---|---|---|---|---|
-| `vec_f64_into_bytes` | pool.rs:383 (pub) | — | — | Only one copy (already shared) |
-| `vec_f32_into_bytes` | ndarray.rs:39 | ufunc.rs:187 | — | Yes, byte-identical |
-| `vec_i32_into_bytes` | ndarray.rs:49 | ufunc.rs:198 | — | Yes, byte-identical |
-| `vec_i64_into_bytes` | ufunc.rs:176 | — | — | Only one copy (private) |
-| `decode_element` | ufunc.rs:1637 | blas.rs:213 | reduce.rs:1462 | Same semantics, different error helper names |
-| `encode_element` | ufunc.rs:1703 | blas.rs:277 | reduce.rs:1531 | Yes, functionally identical (all use wrapping) |
-| `try_as_f64` | reduce.rs:20 | blas.rs:191 | — | Yes, byte-identical |
+| Constant | File | Value | Purpose |
+|----------|------|-------|---------|
+| `JS_UFUNC_THRESHOLD_CHEAP` | ufunc.ts:53 | 131,072 | Binary ufunc JS-lite cutoff |
+| `JS_UFUNC_THRESHOLD_TRANSCENDENTAL` | ufunc.ts:54, p2-core.ts:629 | 131,072 | Unary transcendental JS-lite cutoff |
+| `JS_CREATION_THRESHOLD_ELEMENTS` | api.ts:311 | 65,536 | arrayFromFlat lite creation cutoff |
+| `JS_CREATION_THRESHOLD_BYTES` | loader.ts:915 | 524,288 | zeros/ones/arange lite creation cutoff |
+| `JS_CONCAT_THRESHOLD_ELEMENTS` | api.ts:67 | 65,536 | Concatenation JS fast-path cutoff |
+| `JS_CONCAT_MAX_ARRAYS` | api.ts:68 | 4 | Max arrays for JS concat fast path |
 
-**NOT duplicated (stays in place):**
-- `encode_f64_as_dtype` (ndarray.rs:11) — uses **truncating casts** (`val as i32`), different from `encode_element`'s wrapping semantics
-- `try_byte_region` (ndarray.rs:59) — only one copy
-- `ndarray.rs:decode_element_as_f64` — instance method with `Result<f64>` return, different API
+The `JS_UFUNC_THRESHOLD_TRANSCENDENTAL` constant is duplicated verbatim in two files. The creation thresholds use different units (elements vs bytes). Tuning requires editing multiple files with no guarantee of consistency.
 
 ### Step-by-step
 
-**Step 1a: Create `crates/core/src/codec.rs` (~100 LOC)**
+**Step 1a: Create `js/dispatch-policy.ts` (~60 LOC)**
 
-1. Create file `crates/core/src/codec.rs`
-2. Move/write these functions into it:
-   - `pub fn decode_element(bytes: &[u8], dtype: DType) -> f64` — unify the three copies; replace module-specific error helpers (`ufunc_expect_prefix`, `blas_expect_prefix`, `expect_prefix`/`expect_byte`) with a single generic `codec_expect` helper that takes an `&str` prefix for error messages
-   - `pub fn encode_element(val: f64, dtype: DType, out: &mut Vec<u8>)` — copy from any of the three (they're functionally identical)
-   - `pub fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]>` — copy from reduce.rs:20 or blas.rs:191
-3. Add `pub mod codec;` to `crates/core/src/lib.rs` (after the `concat` entry, line ~7)
+Create a single file that owns all JS-side dispatch thresholds:
 
-**Step 1b: Update `ufunc.rs` imports**
+```typescript
+// js/dispatch-policy.ts
+// Centralized dispatch policy for lite-vs-native and JS-vs-Rust decisions.
+// All thresholds in one file so tuning is a single-file concern.
 
-1. Delete `decode_element` function (lines ~1627-1700) and its `ufunc_expect_prefix` helper
-2. Delete `encode_element` function (lines ~1703-1750)
-3. Add `use crate::codec::{decode_element, encode_element};` to the top of `ufunc.rs`
-4. Verify all call sites compile: `decode_element(...)` and `encode_element(...)` calls stay unchanged
+// --- Binary ufunc thresholds ---
+export const LITE_BINARY_UFUNC_MAX_ELEMENTS = 131_072;
 
-**Step 1c: Update `blas.rs` imports**
+// --- Unary ufunc thresholds ---
+export const LITE_UNARY_CHEAP_MAX_ELEMENTS = 131_072;
+export const LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS = 131_072;
 
-1. Delete `decode_element` function (lines ~205-275) and its `blas_expect_prefix` helper
-2. Delete `encode_element` function (lines ~277-325)
-3. Delete `try_as_f64` function (line ~191)
-4. Add `use crate::codec::{decode_element, encode_element, try_as_f64};` to the top of `blas.rs`
+// --- Creation thresholds ---
+export const LITE_CREATION_MAX_ELEMENTS = 65_536;
 
-**Step 1d: Update `reduce.rs` imports**
+// --- Concatenation thresholds ---
+export const LITE_CONCAT_MAX_ELEMENTS = 65_536;
+export const LITE_CONCAT_MAX_ARRAYS = 4;
+```
 
-1. Delete `decode_element` function (lines ~1455-1530) and its `expect_prefix`/`expect_byte` helpers
-2. Delete `encode_element` function (lines ~1531-1575)
-3. Delete `try_as_f64` function (line ~20)
-4. Add `use crate::codec::{decode_element, encode_element, try_as_f64};` to the top of `reduce.rs`
+Also export a `shouldCreateLite(totalElements, dtype)` helper:
+```typescript
+export function shouldCreateLite(totalElements: number, dtype?: string | null): boolean {
+  return (dtype == null || dtype === 'float64') && totalElements <= LITE_CREATION_MAX_ELEMENTS;
+}
+```
 
-**Step 1e: Consolidate `vec_*_into_bytes` into `pool.rs`**
+**Step 1b: Update ufunc.ts** — Replace local constants with imports from `dispatch-policy.ts`. Delete lines 53-54.
 
-1. In `pool.rs`, add these functions (move from ndarray.rs/ufunc.rs):
-   - `pub fn vec_f32_into_bytes(v: Vec<f32>) -> Vec<u8>` — copy from ndarray.rs:39 (identical to ufunc.rs:187)
-   - `pub fn vec_i32_into_bytes(v: Vec<i32>) -> Vec<u8>` — copy from ndarray.rs:49 (identical to ufunc.rs:198)
-   - `pub fn vec_i64_into_bytes(v: Vec<i64>) -> Vec<u8>` — move from ufunc.rs:176
-2. In `ndarray.rs`: delete `vec_f32_into_bytes` (line 39) and `vec_i32_into_bytes` (line 49); add `use crate::pool::{vec_f32_into_bytes, vec_i32_into_bytes};`
-3. In `ufunc.rs`: delete `vec_f32_into_bytes` (line 187), `vec_i32_into_bytes` (line 198), `vec_i64_into_bytes` (line 176); add `use crate::pool::{vec_f32_into_bytes, vec_i32_into_bytes, vec_i64_into_bytes};`
+**Step 1c: Update api.ts** — Replace `JS_CONCAT_THRESHOLD_ELEMENTS`, `JS_CONCAT_MAX_ARRAYS`, `JS_CREATION_THRESHOLD_ELEMENTS` with imports. Delete lines 67-68, 311.
 
-**Estimated impact:** ~-250 lines of genuinely duplicated Rust code. Zero behavioral change.
+**Step 1d: Update loader.ts** — Replace `JS_CREATION_THRESHOLD_BYTES` and `shouldUseF64CreationFastPath` with `shouldCreateLite` import. Unify the two creation threshold variants (elements vs bytes) into one elements-based threshold. Delete lines 915, 928-936.
+
+**Step 1e: Update p2-core.ts** — Replace duplicated `JS_UFUNC_THRESHOLD_TRANSCENDENTAL` with import. Delete line 629.
+
+### Per-op threshold overrides
+
+The `makeBinaryUfunc` factory already accepts a per-op threshold override (multiply passes `0`). This pattern stays. The centralized constants are *defaults*; individual ops override when benchmarks justify it.
 
 ### Validation
-- `cargo test -p ndarx-core`
-- `cargo clippy --workspace -- -D warnings`
-- `npm run test:ci`
+- `npm run test:ci && npm run test:gold && npm run test:crossval`
+- `npm run bench` — confirm no threshold behavior changed
 
 ---
 
-## Phase 2: Centralize Parallel Thresholds (~-20 LOC, +maintainability)
+## Phase 2: Unify Lite-to-Native Promotion (~-40 LOC)
 
 ### Problem
-Nine threshold constants are scattered across four files with no shared documentation. Tuning parallelism requires editing multiple files and understanding the implicit relationships between thresholds.
 
-### Inventory of all constants
+Four nearly identical "ensure native" functions exist across 3 files:
 
-| Constant (actual name in code) | File | Line | Value | Purpose |
-|---|---|---|---|---|
-| `PARALLEL_UFUNC_MIN_ELEMS_CHEAP` | ufunc.rs | 25 | 32_768 | Threshold for cheap ufuncs (add/sub/mul/div) |
-| `PARALLEL_UFUNC_MIN_ELEMS_HEAVY` | ufunc.rs | 27 | 500_000 | Threshold for heavy ufuncs (sin/cos/sqrt) |
-| `PARALLEL_UFUNC_CHUNK_ELEMS` | ufunc.rs | 29 | 65_536 | Rayon chunk size for ufunc parallelism |
-| `PARALLEL_REDUCE_ALL_MIN_ELEMS` | reduce.rs | 833 | 100_000 | Threshold for sum/mean/prod/nansum reductions |
-| `PARALLEL_REDUCE_CHUNK_ELEMS` | reduce.rs | 835 | 65_536 | Rayon chunk size for reduction parallelism |
-| `PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS` | reduce.rs | 837 | 500_000 | Threshold for argmin/argmax reductions |
-| `PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS` | reduce.rs | 839 | 200_000 | Threshold for min/max reductions |
-| `PARALLEL_DGEMM_MIN_FLOPS` | blas.rs | 30 | 256_000 | FLOP threshold for parallel GEMM |
-| `PARALLEL_LINALG_CONVERT_MIN_ELEMS` | linalg.rs | 13 | 64 * 1024 | Threshold for parallel matrix conversion |
+| Function | File | Line | Behavior |
+|----------|------|------|----------|
+| `ensureNativeApi(a)` | api.ts:70 | Calls `isNdArrayLite` → `toNative()` |
+| `ensureNativeAllApi(arrays)` | api.ts:75 | Same, batched for arrays |
+| `ensureNativeUfunc(a)` | ufunc.ts:98 | Calls `isNdArrayLite` → `toNative()` |
+| `ensureNativeOut(out)` | ufunc.ts:192 | Calls `isNdArrayLite` → `toNative()` |
+| `ensureNativeLoader(a)` | loader.ts:985 | Calls `isNdArrayLite` → `toNative()` |
+
+All do exactly the same thing. If we change promotion semantics (e.g., add batch promotion, zero-copy for aligned buffers), we'd need to update 5 call sites across 3 files.
 
 ### Step-by-step
 
-**Step 2a: Create `crates/core/src/tuning.rs` (~35 LOC)**
+**Step 2a: Add `promote()` and `promoteAll()` to `ndarray-lite.ts`**
 
-1. Create file `crates/core/src/tuning.rs`
-2. Write all 9 constants with their **actual names** from the code:
-   ```rust
-   //! Parallel dispatch thresholds.
-   //!
-   //! All values tuned for ~0.5-2µs FFI + rayon spawn overhead on x64.
-   //! Centralised here so tuning is a single-file concern.
+```typescript
+/** Promote a value to native NdArray if it's NdArrayLite, otherwise pass through. */
+export function promote<T>(a: T): T {
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as T;
+  return a;
+}
 
-   // --- Ufunc thresholds ---
-   pub const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 32_768;
-   pub const PARALLEL_UFUNC_MIN_ELEMS_HEAVY: usize = 500_000;
-   pub const PARALLEL_UFUNC_CHUNK_ELEMS: usize = 65_536;
+/** Promote all NdArrayLite elements in an array to native. */
+export function promoteAll<T>(arrays: T[]): T[] {
+  let needsCopy = false;
+  for (let i = 0; i < arrays.length; i++) {
+    if (isNdArrayLite(arrays[i])) { needsCopy = true; break; }
+  }
+  if (!needsCopy) return arrays;
+  return arrays.map(promote);
+}
+```
 
-   // --- Reduction thresholds ---
-   pub const PARALLEL_REDUCE_ALL_MIN_ELEMS: usize = 100_000;
-   pub const PARALLEL_REDUCE_CHUNK_ELEMS: usize = 65_536;
-   pub const PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS: usize = 500_000;
-   pub const PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS: usize = 200_000;
+**Step 2b: Replace all 5 helpers** across api.ts, ufunc.ts, and loader.ts with `promote()` / `promoteAll()` imports from ndarray-lite.ts. Delete the local helper functions.
 
-   // --- BLAS thresholds ---
-   pub const PARALLEL_DGEMM_MIN_FLOPS: usize = 256_000;
+### Why `ndarray-lite.ts`?
 
-   // --- Linalg thresholds ---
-   pub const PARALLEL_LINALG_CONVERT_MIN_ELEMS: usize = 64 * 1024;
-   ```
-3. Add `pub mod tuning;` to `crates/core/src/lib.rs` (after `ufunc` entry, line ~20)
-
-**Step 2b: Update `ufunc.rs`**
-
-1. Delete lines 24-29 (the 3 constant definitions)
-2. Add: `use crate::tuning::{PARALLEL_UFUNC_MIN_ELEMS_CHEAP, PARALLEL_UFUNC_MIN_ELEMS_HEAVY, PARALLEL_UFUNC_CHUNK_ELEMS};`
-3. All usage sites reference the same names — zero code changes needed
-
-**Step 2c: Update `reduce.rs`**
-
-1. Delete lines 833-839 (the 4 constant definitions)
-2. Add: `use crate::tuning::{PARALLEL_REDUCE_ALL_MIN_ELEMS, PARALLEL_REDUCE_CHUNK_ELEMS, PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS, PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS};`
-
-**Step 2d: Update `blas.rs`**
-
-1. Delete line 30 (the constant definition)
-2. Add: `use crate::tuning::PARALLEL_DGEMM_MIN_FLOPS;`
-
-**Step 2e: Update `linalg.rs`**
-
-1. Delete lines 12-13 (the constant definition with its `#[cfg]`)
-2. Add: `#[cfg(feature = "parallel")] use crate::tuning::PARALLEL_LINALG_CONVERT_MIN_ELEMS;`
-
-**Note:** All constants in the source files are gated with `#[cfg(feature = "parallel")]`. In `tuning.rs`, either gate the entire module with `#![cfg(feature = "parallel")]` or gate each constant individually. The module-level gate is cleaner.
+Promotion is fundamentally an NdArrayLite concern (it's the lite object that knows how to become native). Co-locating `promote()` with `toNative()` keeps the promotion contract in one place. If we later add zero-copy promotion for aligned buffers, or batch promotion, there's one function to change.
 
 ### Validation
-- `cargo test -p ndarx-core` — thresholds are unchanged, behavior is identical.
+- `npm run test:ci`
+- `npm run bench` — promotion is unchanged; this is a pure code-motion refactor
+
+---
+
+## Phase 3: Decouple Representation from Execution in Ufuncs (~+20 LOC, ~-5 LOC)
+
+### Problem
+
+Currently, the ufunc dispatch logic in `makeBinaryUfunc` conflates two decisions:
+
+1. **"Is the input NdArrayLite?"** (representation check)
+2. **"Should I run the JS loop or the Rust kernel?"** (execution check)
+
+The `tryFastBinaryLite` function (ufunc.ts:82-96) checks `__ndarx_NdArrayLite__` brand AND contiguity AND size in one pass. If any check fails, the entire input falls through to native — even if the data is already in JS heap and a JS loop would be faster.
+
+This coupling caused the multiply regression: multiply's JS loop was slow, so we set threshold to 0, which forces *all* multiplies through native — including 8-element arrays where FFI overhead dominates.
+
+### Historical constraint
+
+The brand check (`__ndarx_NdArrayLite__`) was introduced in change #26 step 1a and is the primary driver of the +382.8% ufunc 1K improvement. It is ~100x cheaper than `getContiguousF64View()` (single property read vs dtype/view/length checks). **The brand check must be preserved as the primary fast path.** This phase adds a secondary fallback, not a replacement.
+
+### Goal
+
+Add a two-tier dispatch:
+1. **Tier 1 (fast):** Brand check — same as today, near-zero overhead for NdArrayLite inputs.
+2. **Tier 2 (fallback):** `getContiguousF64View` — catches native contiguous float64 arrays that could still benefit from JS loops at small sizes, without the FFI round-trip.
+
+### Step-by-step
+
+**Step 3a: Add `tryJSBinaryLoopGeneric` as a secondary fallback**
+
+Keep `tryFastBinaryLite` unchanged. Add a new function that fires only when the brand check fails:
+
+```typescript
+function tryJSBinaryLoopGeneric(
+  a: INdArray, b: INdArray,
+  fn: (ad: Float64Array, bd: Float64Array, out: Float64Array, n: number) => void,
+): NativeArray | null {
+  // Slower path: uses getContiguousF64View (dtype + view + length checks).
+  // Only reached when brand check fails (input is native, not NdArrayLite).
+  const av = getContiguousF64View(a);
+  const bv = getContiguousF64View(b);
+  if (!av || !bv || av.length !== bv.length) return null;
+  const n = av.length;
+  const out = new Float64Array(n);
+  fn(av, bv, out, n);
+  return fastLiteFromF64(out, a.shape);
+}
+```
+
+**Step 3b: Update `makeBinaryUfunc` dispatch order to two-tier**
+
+```typescript
+if (!opts?.out) {
+  if (jsFastThreshold > 0 && a.size <= jsFastThreshold) {
+    // Tier 1: brand check (near-zero cost, handles NdArrayLite).
+    const fast = tryFastBinaryLite(a, b, loopFn);
+    if (fast) return trackArenaResult(fast);
+    // Tier 2: generic view check (handles native contiguous float64).
+    const gen = tryJSBinaryLoopGeneric(a, b, loopFn);
+    if (gen) return trackArenaResult(gen);
+  }
+  // Native path: Rust parallel for medium/large arrays.
+  return trackArenaResult(op(promote(a), promote(b)));
+}
+```
+
+This preserves all existing fast-path behavior. The only new code path is for native contiguous float64 arrays at small sizes — today these always cross FFI twice (promote + Rust kernel), but the JS loop may be cheaper for very small arrays.
+
+**Step 3c: Benchmark the generic fallback**
+
+The Tier 2 path is only useful if small native float64 arrays appear in practice (e.g., from slicing a larger native array). Benchmark at sizes 8, 64, 512:
+- If `getContiguousF64View` overhead dominates at these sizes, gate Tier 2 behind a lower threshold (e.g., 1024) or remove it.
+- The brand-check Tier 1 remains the primary path regardless.
+
+**Step 3d: Revisit multiply threshold**
+
+History (change #19): multiply 1K JS-lite path reached 66K ops/s vs target >=250K. The JS `x * y` loop itself is fast but result construction + `_fastCreate` overhead dominated. With Phase 7's lite output pooling (if implemented), re-benchmark:
+- If pooled multiply loop at 1K is competitive, raise threshold from 0 to crossover point.
+- If still behind, keep at 0. **Document benchmark numbers in dispatch-policy.ts as a comment.**
+
+### Validation
+- `npm run bench -- --filter elementwise` before and after
+- Specifically verify: no regression on ufunc 1K (must stay near 178K+ ops/s baseline from change #26)
+- `npm run test:ci`
+
+---
+
+## Phase 4: Bound and Unify Pooled Output Caches (~+40 LOC, ~-20 LOC)
+
+### Problem
+
+Three separate unbounded caches exist:
+
+| Cache | File | Key format | Eviction |
+|-------|------|------------|----------|
+| `pooledOutputs` | ufunc.ts:56 | `op\|dtype\|shape` | Never |
+| `cumsumPoolCache` | api.ts:595 | element count | Never |
+| `cumprodPoolCache` | api.ts:596 | element count | Never |
+
+In long-running programs with varying array shapes (e.g., batch processing with dynamic batch sizes), these Maps grow without bound. Each entry holds a native NdArray allocation that is never freed.
+
+### Step-by-step
+
+**Step 4a: Create `js/pool-cache.ts` (~40 LOC)**
+
+Implement a simple bounded LRU cache:
+
+```typescript
+export class BoundedPoolCache<K, V> {
+  private map = new Map<K, V>();
+  constructor(private maxSize: number) {}
+
+  get(key: K): V | undefined { return this.map.get(key); }
+
+  set(key: K, value: V): void {
+    if (this.map.size >= this.maxSize && !this.map.has(key)) {
+      // Evict oldest entry (Map iteration order = insertion order)
+      const first = this.map.keys().next().value;
+      if (first !== undefined) this.map.delete(first);
+    }
+    this.map.set(key, value);
+  }
+}
+```
+
+Default max size: 32 entries. This bounds memory to ~32 allocations per cache (typically < 10 MB total even for large arrays).
+
+**Step 4b: Replace `pooledOutputs` Map in ufunc.ts** with `new BoundedPoolCache<string, NativeArray>(32)`.
+
+**Step 4c: Replace `cumsumPoolCache` and `cumprodPoolCache`** in api.ts with `BoundedPoolCache` instances.
+
+### Validation
+- `npm run test:ci`
+- `npm run bench -- --filter ufunc` — pooled paths should be unaffected (cache hit rate stays high for fixed-shape workloads)
+
+---
+
+## Phase 5: Macro-ify Typed Reduction Dispatch in Rust (~-200 LOC)
+
+### Problem
+
+`reduce.rs` contains four nearly identical functions:
+
+| Function | Lines | Handles |
+|----------|-------|---------|
+| `reduce_typed_slice_f64` | 575-646 (72 LOC) | Float64 |
+| `reduce_typed_slice_f32` | 648-755 (108 LOC) | Float32 |
+| `reduce_typed_slice_i32` | 757-822 (66 LOC) | Int32 |
+| `reduce_typed_slice_i64` | 824-889 (66 LOC) | Int64 |
+
+Total: ~312 lines of nearly identical match-on-ReduceOp logic. The only differences:
+- Accumulator type (f64 vs f32 vs i64 vs i128)
+- NaN handling (present for f64/f32, absent for integers)
+- Type casts (e.g., `v as i64` vs `v as i128`)
+
+A bug fix or new reduction op requires editing all 4 functions identically.
+
+### Prior decision context
+
+The first refactor (refactor.md Phase 4) evaluated and **rejected** generic reduction dispatch extraction. The reason was "heavier monomorphization/compile-time complexity, reduced readability for fast-path invariants, awkward closure signatures." That decision was correct — a higher-order function or trait-based approach would have obscured the SIMD specializations.
+
+**This proposal is different:** it uses a `macro_rules!` code-generation macro, not higher-order dispatch. The macro stamps out the same explicit match arms that exist today, with per-type customization via macro parameters. The expanded code is identical to what's there now — no trait indirection, no closures, no dynamic dispatch. The benefit is purely maintenance: when adding a new ReduceOp or fixing NaN semantics, you edit one macro body instead of four copy-pasted functions.
+
+**Risk mitigation:** If the macro proves harder to read/debug than the copy-paste, this phase can be reverted. The macro is entirely internal to `reduce.rs` and has zero API surface.
+
+### Step-by-step
+
+**Step 5a: Create `reduce_typed_slice!` macro**
+
+```rust
+macro_rules! reduce_typed_slice {
+    ($op:expr, $slice:expr, float => $acc_ty:ty) => { ... };
+    ($op:expr, $slice:expr, int => $acc_ty:ty, $wide_ty:ty) => { ... };
+}
+```
+
+Two arms:
+- `float` arm: Includes NaN-propagating/NaN-ignoring logic. Used for f64, f32.
+- `int` arm: No NaN handling, wider accumulator for Sum/Mean. Used for i32, i64.
+
+**Step 5b: Replace the 4 functions** with macro invocations:
+
+```rust
+fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
+    reduce_typed_slice!(op, slice, float => f64)
+}
+fn reduce_typed_slice_f32(op: ReduceOp, slice: &[f32]) -> NdarxResult<f64> {
+    reduce_typed_slice!(op, slice, float => f32)
+}
+fn reduce_typed_slice_i32(op: ReduceOp, slice: &[i32]) -> NdarxResult<f64> {
+    reduce_typed_slice!(op, slice, int => i32, i64)
+}
+fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
+    reduce_typed_slice!(op, slice, int => i64, i128)
+}
+```
+
+**Step 5c: Preserve SIMD specializations via callback parameters**
+
+The macro MUST still call `sum_f64()` (AVX2-optimized) for `ReduceOp::Sum` on f64, not a generic accumulator loop. Pass specialized functions as macro arguments:
+
+```rust
+// f64 invocation passes SIMD-optimized implementations:
+reduce_typed_slice!(op, slice, float => f64,
+    sum_fn = sum_f64,
+    nansum_fn = nansum_f64_unrolled,
+    min_fn = min_f64_nan_propagating,
+    max_fn = max_f64_nan_propagating
+)
+
+// f32 invocation uses generic scalar loops:
+reduce_typed_slice!(op, slice, float => f32,
+    sum_fn = generic_sum,
+    nansum_fn = generic_nansum,
+    min_fn = generic_min_nan,
+    max_fn = generic_max_nan
+)
+```
+
+This keeps the SIMD specialization explicit and visible at the call site — no trait indirection.
+
+### Validation
+- `cargo test -p ndarx-core -- reduction`
 - `cargo clippy --workspace -- -D warnings`
-
----
-## Phase 3: Consolidate TypeScript Fast-Path Helpers (~-40 LOC) **DONE**
-
-### Implementation
-The fast-path helpers in `js/api.ts` were consolidated into a single parameterized path:
-- `getF64View(a, mode)` now routes to mode-specific checks (`'read-1d'`, `'flat'`, `'write'`) and removes duplicated guard logic.
-- Existing behavior for `NdArrayLite` and native `NdArray` inputs is preserved.
-- `js/ufunc.ts` keeps its own `getContiguousF64View` helper because its call-site constraints differ (binary ufunc hot path).
-
-### Validation
-- `npm run test:ci`
-- `npm run bench` on affected API paths
+- `npm run bench -- --filter reduction` — SIMD paths must still fire; no regression on f64
+- Manually verify macro expansion (via `cargo expand`) produces equivalent code to current functions
 
 ---
 
-## Phase 4: Extract Reduction Dispatch Pattern (~-40 LOC, +consistency) **SKIPPED**
+## Phase 6: Make `codec.rs` Non-Panicking (~+20 LOC, ~-5 LOC)
 
-### Analysis
-`crates/core/src/reduce.rs` already has explicit fast-path dispatch boundaries (`reduce_all_contiguous`, `reduce_axis_contiguous`, `reduce_axis0_2d_f64`, `reduce_axis2d_strided_f64`).
+### Problem
 
-Generalizing this via higher-order dispatch introduced more cost than value:
-1. Heavier monomorphization / compile-time complexity.
-2. Reduced readability for fast-path invariants (SIMD/unrolling/NaN semantics).
-3. Awkward closure signatures around slice/stride handling.
+`codec_expect` (codec.rs:6) and `codec_expect_chunk` (codec.rs:13) call `panic!()` on malformed input. This is used in hot paths throughout ufunc.rs, blas.rs, and reduce.rs. If a buffer is corrupted or truncated (possible at FFI boundaries, especially with Wasm tier), the entire Node.js process crashes.
 
-Result: keep explicit dispatch in `reduce.rs`.
+### Step-by-step
 
----
+**Step 6a: Add `decode_element_safe` returning `NdarxResult<f64>`**
 
-## Phase 5: Factor Binary Ufunc Boilerplate (~-80 LOC in ufunc.ts) **DONE**
+```rust
+pub fn decode_element_safe(bytes: &[u8], dtype: DType) -> NdarxResult<f64> {
+    let need = dtype.itemsize();
+    if bytes.len() < need {
+        return Err(NdarxError::InvalidArgument(
+            format!("decode: {} requires {} bytes, got {}", dtype_label(dtype), need, bytes.len())
+        ));
+    }
+    Ok(decode_element(bytes, dtype))
+}
+```
 
-### Implementation
-`add`, `subtract`, `multiply`, and `divide` now use a shared `makeBinaryUfunc` factory in `js/ufunc.ts`.
-The factory centralizes:
-- `opts.out` behavior
-- pooled output reuse
-- JS lite fast path
-- native fallback / `*Into` dispatch
+Keep the existing `decode_element` (panicking) as `#[inline]` for hot paths where the caller has already validated the buffer length. The safe variant is for FFI boundaries and user-facing code.
 
-Native functions are still passed as typed references, preserving static safety.
+**Step 6b: Use `decode_element_safe` at FFI boundaries**
 
-### Validation
-- `npm run test:ci`
-- `npm run bench -- --filter ufunc`
+Update `src/lib.rs` functions that decode user-provided data (e.g., `getItem`, `setItem`, `tolist_flat_js`) to use the safe variant. Internal hot paths (ufunc loops, reduction loops) keep the fast panicking variant — their callers guarantee buffer validity via length checks at entry.
 
----
+**Step 6c: Add `try_from_ne_bytes` helpers for chunk conversion**
 
-## Phase 6: Deduplicate Cumsum/Cumprod (~-30 LOC in api.ts) **DONE**
+Replace manual `to_2`/`to_4`/`to_8` with `TryFrom`:
 
-### Implementation
-`cumsum` and `cumprod` now share a private `cumulativeOp` helper in `js/api.ts`, with operation-specific parameters for:
-- initial accumulator
-- accumulation function
-- pool cache
-- native method selection
-
-### Validation
-- `npm run test:ci`
-- `npm run bench` on cumulative operations
-
----
-
-## Phase 7: Extract `astype` Converters in Rust (~-40 LOC, +clarity) **DONE**
-
-### Implementation
-`crates/core/src/ndarray.rs` now keeps `astype` dispatch concise and moves per-conversion logic into dedicated helpers (e.g. `convert_i32_to_f64`, `convert_f32_to_f64`, `convert_f64_to_i32`, etc.).
-
-This reduced inline match complexity while preserving conversion semantics and existing fast paths.
+```rust
+fn to_4_safe(chunk: &[u8]) -> NdarxResult<[u8; 4]> {
+    chunk.try_into().map_err(|_| NdarxError::InvalidArgument("insufficient bytes".into()))
+}
+```
 
 ### Validation
 - `cargo test -p ndarx-core`
-- `cargo clippy --workspace -- -D warnings`
+- Add unit tests for truncated/empty buffers → should return `Err`, not panic
 
 ---
 
-## Phase 8: Clean Up `cfg` Duplication in Linalg (~-40 LOC) **DONE**
+## Phase 7: Optimize `toNative()` Promotion Path (~+15 LOC)
 
-### Implementation
-`solve` and `det` in `crates/core/src/linalg.rs` were unified into single public entry points, with backend-specific helper seams selected via `#[cfg]`.
+### Problem
 
-The duplicated faer/nalgebra outer validation and output-shaping logic was removed.
+`NdArrayLite.toNative()` (ndarray-lite.ts:1336-1348) always copies data into a contiguous buffer, even when the backing Float64Array is already contiguous at offset 0. The current code handles this case but still calls `nativeFromFloat64Array`, which crosses FFI and may copy again on the Rust side.
+
+More importantly, the JS-lite output path in `tryFastBinaryLite` (ufunc.ts:93) allocates a *new* `Float64Array(n)` every call. For small-array hot loops (e.g., physics simulations updating 3-element vectors), this creates GC pressure.
+
+### Step-by-step
+
+**Step 7a: Avoid double-copy in `toNative()` for native-backed views**
+
+In `toNative()`, when the backing buffer is already contiguous and offset is 0, pass the Float64Array directly to `nativeFromFloat64Array` which can use external backing (zero-copy on native tier). Verify this works by checking that `nativeFromFloat64Array` uses `Float64Array::with_external_data` in src/lib.rs.
+
+**Step 7b: Add lite output pooling to `tryJSBinaryLoop`**
+
+For the JS binary loop path, maintain a small thread-local pool of Float64Arrays keyed by size:
+
+```typescript
+const liteOutputPool = new Map<number, Float64Array>();
+const LITE_OUTPUT_POOL_MAX = 16;
+
+function takeLiteOutput(n: number): Float64Array {
+  const cached = liteOutputPool.get(n);
+  if (cached) { liteOutputPool.delete(n); return cached; }
+  return new Float64Array(n);
+}
+```
+
+This avoids repeated allocation in tight loops where the same sizes appear. Combined with `_fastCreate`, the lite path becomes allocation-free for repeated same-shape operations.
+
+**Step 7c: Cache F-contiguity in NdArrayLite**
+
+Add `_fContig` field alongside `_cContig` (both default to `-1`). The `isFContiguous` getter currently recomputes every call.
+
+### Validation
+- `npm run bench -- --filter elementwise` at sizes 8, 64, 1K
+- Memory benchmark: `node --expose-gc benchmarks/memory-check.mjs`
+
+---
+
+## Phase 8: Strengthen Pool Alignment in Rust (~+10 LOC)
+
+### Problem
+
+`pool.rs` uses `debug_assert!` for alignment checks (lines 269-272). In release builds, if a buffer is returned from the pool with wrong alignment, subsequent `unsafe { sub.align_to::<f64>() }` calls in codec.rs and elsewhere can produce incorrect results silently.
+
+### Step-by-step
+
+**Step 8a: Promote alignment checks to runtime assertions**
+
+Replace `debug_assert!` with a runtime check in `take_f64_buffer`:
+
+```rust
+let ptr = buf.as_ptr() as usize;
+if ptr % std::mem::align_of::<f64>() != 0 {
+    // Alignment violated — allocate fresh buffer instead of using pooled one.
+    // This should never happen with Vec<u8> from std, but guards against
+    // custom allocators or corrupted pool state.
+    return vec![0.0f64; count];
+}
+```
+
+This is not a panic — it gracefully falls back to a fresh allocation. The cost is one integer modulo per pool take, which is negligible vs the allocation it replaces.
+
+**Step 8b: Add alignment invariant to `push_into_global_pool`**
+
+When returning a buffer to the pool, verify alignment before accepting it. Reject misaligned buffers (drop them instead of pooling).
 
 ### Validation
 - `cargo test -p ndarx-core`
-- `npm run bench -- --filter linalg`
+- `npm run bench` — pool operations unchanged
 
 ---
 
-## Phase 9: Split `p2.ts` into Domain Modules (~same LOC, +navigability) **DONE**
+## Phase 9: Add NdArrayLite Fast Paths for NaN-Aware Reductions (~+60 LOC)
 
-### Implementation
-`js/p2.ts` is now a thin barrel over `js/p2-core.ts`, with domain-focused exports in `js/p2-*.ts` modules (`p2-array`, `p2-indexing`, `p2-stats`, `p2-linalg`, `p2-ufunc`, `p2-fft`, `p2-random`, `p2-io`, `p2-setops`, `p2-misc`).
+### Problem
+
+`nansumAxis`, `nanmeanAxis`, `nanminAxis`, `nanmaxAxis` on NdArrayLite (ndarray-lite.ts:1115-1153) always delegate to native via `toNative()`. For small arrays (e.g., 100 elements), the FFI round-trip (~16µs) dominates the actual computation (~0.1µs).
+
+Meanwhile, the non-NaN variants (`sumAxis`, `meanAxis`, `minAxis`, `maxAxis`) have JS implementations in NdArrayLite. The NaN-aware versions are structurally identical except they skip NaN values.
+
+### Step-by-step
+
+**Step 9a: Add `nansumAll()`, `nanmeanAll()`, `nanminAll()`, `nanmaxAll()` to NdArrayLite**
+
+These follow the existing pattern of `sumAll()`/`meanAll()`/etc but skip NaN values:
+
+```typescript
+nansumAll(): number {
+  const src = this.toF64TypedArray();
+  let acc = 0;
+  for (let i = 0; i < src.length; i++) {
+    const v = src[i];
+    if (v === v) acc += v; // NaN !== NaN
+  }
+  return acc;
+}
+```
+
+**Step 9b: Add single-axis NaN-aware reductions** (`nansumAxis`, `nanmeanAxis`, etc.) following the existing `reduceAxisSingle` pattern.
+
+**Step 9c: Wire into the NdArrayLite dispatch** so these methods are called before falling through to `toNative()`.
 
 ### Validation
-- `npm run test:ci`
+- `npm run test:ci` (crossval already tests nan-aware reductions)
+- `npm run bench` at sizes 8, 100, 1K
 
 ---
 
-## Phase 10: Strengthen NdArrayLite Internals (~same LOC, +reliability) **DONE**
+## Phase 10: Document Per-Op Tuning Protocol
 
-### Implementation
-`js/ndarray-lite.ts` now centralizes repeated hot-path logic into private helpers:
-- `normalizeTakeIndex` for axis-index normalization
-- `reduceOutShape` for `keepdims` output-shape construction
-- `shouldReplaceBest` for min/max + argmin/argmax comparisons
+### Problem
 
-These changes reduced duplicated edge-case logic while preserving behavior.
+When someone wants to improve a specific operation (e.g., make `power` faster for 1K arrays), there's no documented procedure for:
+1. Which files to touch
+2. How to benchmark before/after
+3. How to set the JS-lite threshold
+4. How to verify no regressions in other ops
+
+### Step-by-step
+
+**Step 10a: Add `TUNING.md` at project root**
+
+Content:
+- Per-op tuning checklist (benchmark → modify → benchmark → test)
+- How to add a new fast path (JS-lite, SIMD, or parallel)
+- Threshold decision tree: "If JS loop at size N takes X µs and FFI + Rust takes Y µs, set threshold to the crossover point"
+- How to add a per-op threshold override in `dispatch-policy.ts`
+- How to validate with `npm run bench -- --filter <op>` + `npm run test:crossval`
+
+**Step 10b: Add benchmark regression check to CI**
+
+Add a script that runs `npm run bench` and compares against a stored baseline. Warn (don't fail) if any metric degrades >10%. Store baselines as JSON in `benchmarks/baselines/`.
+
+### Validation
+- Documentation review only (no code changes affect behavior)
+
+---
+
+## Quick Wins (Enabled by Structural Phases Above)
+
+These become trivial to implement once the structural refactoring is done. Each is independent and can be done in any order.
+
+### QW-1: Eliminate redundant `Array.from(shape)` calls
+
+**Problem:** `Array.from(shape)` appears ~15 times in hot paths (constructors, `_fastCreate`, API functions). When `shape` is already a plain `number[]`, this creates an unnecessary copy.
+
+**Fix:** Add a `toShapeArray` utility that returns the input unchanged if it's already a mutable `number[]`, and only copies for frozen/typed arrays.
+
+**Estimated impact:** ~0.1µs saved per array creation. Adds up in tight loops.
+
+### QW-2: Re-evaluate multiply threshold (conditional on Phase 7)
+
+**Problem:** Multiply's threshold is 0 (always native) due to a regression. Prior attempt (change #19) showed multiply 1K JS-lite at 66K ops/s vs >=250K target — the JS `x * y` loop itself is fast but `Float64Array` allocation + `_fastCreate` construction dominated.
+
+**Fix:** Only attempt after Phase 7 (lite output pooling) lands. Benchmark multiply at 8, 64, 512, 1K, 4K with pooled output reuse. If pooled path is competitive, raise threshold to crossover. If still behind, keep at 0 and close this item — the ceiling is well-understood.
+
+### QW-3: Add `varAxis`/`stdAxis` JS fast path in NdArrayLite
+
+**Problem:** `varAxis` and `stdAxis` always delegate to native. For single-axis reductions on small arrays, a JS implementation (using existing `meanAll` + loop) would avoid FFI.
+
+**Fix:** ~30 LOC per method in ndarray-lite.ts.
+
+### QW-4: Relax 4-array concat limit (low confidence)
+
+**Problem:** `JS_CONCAT_MAX_ARRAYS = 4` forces native even for 5 tiny arrays.
+
+**Historical note:** Change #21 showed the JS concat fast path "remained slower than expected; guard overhead and construction cost dominated." The 2x1K case later improved to 213K ops/s (change #26) via other improvements, but the concat JS path itself has a low ceiling.
+
+**Fix:** After Phase 1, try `LITE_CONCAT_MAX_ARRAYS = 8` in dispatch-policy.ts. Benchmark at 5-8 arrays with 100 elements each. If no improvement, revert — the limit may be correct.
+
+### QW-5: Add SIMD paths for `sqrt`, `abs` in Rust unary ops
+
+**Problem:** `apply_unary_op_f64_slice` in ufunc.rs uses SIMD for sin/cos/exp/log/tan but scalar loops for sqrt/abs.
+
+**Fix:** Add `f64x4` paths for Sqrt (`_mm256_sqrt_pd`) and Abs (bitmask AND). These are single-instruction operations that should be ~4x faster with SIMD.
+
+### QW-6: Pool `to_f64_vec()` allocations in `src/lib.rs`
+
+**Problem:** FFT kernels and some linalg functions call `self.inner.to_f64_vec()` which always allocates. For repeated FFT calls on same-size arrays, this creates GC pressure.
+
+**Fix:** Use `pool::take_f64_buffer` for these allocations and return them to the pool after use.
+
+---
+
+## Execution Order and Dependencies
+
+```
+Phase 1  (JS dispatch policy)     ─── independent, do first
+Phase 2  (unified promotion)      ─── independent
+Phase 3  (decouple repr/exec)     ─── after Phase 1 (uses centralized thresholds)
+Phase 4  (bounded pool caches)    ─── independent
+Phase 5  (macro reductions)       ─── independent (Rust only)
+Phase 6  (non-panicking codec)    ─── independent (Rust only)
+Phase 7  (toNative optimization)  ─── after Phase 2 (uses unified promote())
+Phase 8  (pool alignment)         ─── independent (Rust only)
+Phase 9  (NaN-aware lite paths)   ─── independent
+Phase 10 (tuning docs)            ─── after Phase 1 (references dispatch-policy.ts)
+
+Quick wins: after Phases 1+3+7 are complete
+```
+
+Recommended order: **1 → 2 → 3 → 7** (critical path for performance), then **5 → 6 → 8** (Rust quality), then **4 → 9 → 10** (polish).
+
+```
+     Phase 1 (thresholds)
+         │
+    ┌────┴────┐
+    │         │
+Phase 2    Phase 3 (needs Phase 1)
+    │         │
+    └────┬────┘
+         │
+      Phase 7 (needs Phase 2)
+         │
+      Quick Wins
+```
+
+Phases 4, 5, 6, 8, 9, 10 can proceed in parallel with any of the above.
+
+---
+
+## Open Regressions (Not Addressed by This Refactor)
+
+These regressions from prior improvement rounds (documented in changes.md #26) are performance issues in specific kernels, not structural problems. They should be tracked separately and addressed with targeted per-op fixes after the structural refactor is complete.
+
+| Metric | Regression | Source | Root Cause |
+|--------|-----------|--------|------------|
+| transpose view | -18.7% (4,408K → 3,583K) | change #26 Phase 5 | View metadata path overhead from `_fastCreate`/strides changes |
+| FFT 1024 | -11.1% (20,770 → 18,469) | change #26 Phase 4 | fft.js backend crossover / pack-unpack overhead |
+| rfft 256 | -21.3% (54,875 → 43,197) | change #26 Phase 4 | Same FFT backend issue |
+| concat 2x100K | -18.0% (2,525 → 2,070) | change #26 | Likely promotion overhead for large arrays |
+| linalg 512x512 | -13.9% (230 → 198) | change #26 | Unknown; may be backend routing change |
+| sort 1K | Unstable (52K → 38K → 66K) | changes #24-25 | Dispatch guard flapping between JS/native |
+
+These are good candidates for the per-op tuning protocol documented in Phase 10.
 
 ---
 
@@ -279,52 +688,26 @@ These changes reduced duplicated edge-case logic while preserving behavior.
 Every phase must pass this checklist before merging:
 
 | Check | Command | Criterion |
-|---|---|---|
+|-------|---------|-----------|
 | Rust unit tests | `cargo test -p ndarx-core` | All pass |
 | Rust lint | `cargo clippy --workspace -- -D warnings` | Zero warnings |
 | Rust format | `cargo fmt --all -- --check` | Clean |
-| JS spec tests | `npm run test:ci` | All pass (2619+) |
+| JS spec tests | `npm run test:ci` | All pass |
 | Gold fixtures | `npm run test:gold` | All pass |
 | Cross-validation | `npm run test:crossval` | All pass |
 | Benchmark guard | `npm run bench` (affected sections) | No metric drops >5% |
-| Compat matrix | `node scripts/generate-compat-matrix.mjs --fst` | W/L counts stable or improved |
-
----
-
-## Execution Order and Dependencies
-
-```
-Phase 1  (Rust helpers)       ─── independent
-Phase 2  (thresholds)         ─── independent
-Phase 3  (TS fast-paths)      ─── independent
-Phase 4  (reduction dispatch) ─── after Phase 3 (uses `ensureNativeApi`/`getF64View` in `api.ts`)
-Phase 5  (binary ufunc)       ─── independent (ufunc.ts helper stays in place)
-Phase 6  (cumsum/cumprod)     ─── after Phase 3 (uses `getF64View` in `api.ts`)
-Phase 7  (astype converters)  ─── independent (ndarray.rs only)
-Phase 8  (linalg cfg)         ─── independent (linalg.rs only)
-Phase 9  (p2.ts split)        ─── independent (file reorganization only)
-Phase 10 (NdArrayLite)        ─── independent
-```
-
-Phases 1, 2, 3, 5, 7, 8, 9, and 10 have no dependencies and can be executed in parallel.
 
 ---
 
 ## Expected Outcomes
 
 | Metric | Before | After |
-|---|---|---|
-| Duplicate `vec_*_into_bytes` functions | 4 copies across 3 files | All in pool.rs |
-| Duplicate `decode/encode_element` | 3 copies across 3 files | 1 in codec.rs |
-| Parallel threshold constants | 9 across 4 files | 9 in tuning.rs |
-| TS fast-path helpers in api.ts | 3 similar + 2 ensure fns | 1 parameterized + 2 ensure fns in `api.ts` |
-| Reduction boilerplate in api.ts | ~75 LOC (11 fns × ~5 lines) | ~30 LOC (11 × ~1 line + 15 dispatcher) |
-| Binary ufunc boilerplate in ufunc.ts | ~112 LOC (4 × 28 lines) | ~30 LOC (factory + 4 × 1 line) |
-| Cumsum/cumprod duplication | ~70 LOC (2 × 35 lines) | ~40 LOC (shared fn + 2 × 3 lines) |
-| astype() match body | ~70 LOC inline | ~8 LOC match + 6 standalone converters |
-| p2.ts file size | 7,723 LOC | ~15 LOC barrel + 9 domain files + 1 helpers file |
-| Linalg cfg-duplicated functions | 4 definitions (2 solve + 2 det) | 2 (1 each) + trait impls |
-| Net lines removed | — | ~400-500 |
-| Test count | 1563 definitions | 1563 definitions (unchanged) |
-| Cross-library W/L | 140W/47L | 140W/47L (unchanged) |
-| Functionality | 453/467 implemented | 453/467 implemented (unchanged) |
+|--------|--------|-------|
+| JS threshold constants | 6 across 4 files | 6 in dispatch-policy.ts |
+| Promotion helpers | 5 across 3 files | 1 in ndarray-lite.ts |
+| Typed reduction duplication | ~312 LOC across 4 functions | ~80 LOC (macro + 4 invocations) |
+| Pooled cache eviction | Never (unbounded) | LRU, max 32 entries per cache |
+| codec.rs panic surface | All decode paths | Only hot inner loops (pre-validated) |
+| Multiply threshold | 0 (forced workaround) | Benchmark-driven (may stay 0 if construction cost dominates) |
+| Files to touch for per-op tuning | 2-4 | 1 (dispatch-policy.ts) + the op file |
+| NaN-aware lite fast paths | 0 | 4 (nansum/nanmean/nanmin/nanmax) |
