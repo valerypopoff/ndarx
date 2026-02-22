@@ -570,322 +570,213 @@ fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> 
     }
 }
 
+macro_rules! reduce_typed_slice_float {
+    ($op:expr, $slice:expr, $sum:expr, $nansum:expr, $min:expr, $max:expr) => {{
+        let slice = $slice;
+        debug_assert!(!slice.is_empty());
+        match $op {
+            ReduceOp::Sum => Ok($sum),
+            ReduceOp::Prod => {
+                let mut acc = 1.0f64;
+                for &v in slice {
+                    acc *= v as f64;
+                }
+                Ok(acc)
+            }
+            ReduceOp::Mean => Ok($sum / slice.len() as f64),
+            ReduceOp::Min => Ok($min),
+            ReduceOp::Max => Ok($max),
+            ReduceOp::ArgMin => {
+                let mut best_val = slice[0];
+                let mut best_idx: usize = 0;
+                for (i, &v) in slice.iter().enumerate().skip(1) {
+                    if v < best_val || (v.is_nan() && !best_val.is_nan()) {
+                        best_val = v;
+                        best_idx = i;
+                    }
+                }
+                Ok(best_idx as f64)
+            }
+            ReduceOp::ArgMax => {
+                let mut best_val = slice[0];
+                let mut best_idx: usize = 0;
+                for (i, &v) in slice.iter().enumerate().skip(1) {
+                    if v > best_val || (v.is_nan() && !best_val.is_nan()) {
+                        best_val = v;
+                        best_idx = i;
+                    }
+                }
+                Ok(best_idx as f64)
+            }
+            ReduceOp::NanSum => Ok($nansum + 0.0),
+            ReduceOp::NanMean => {
+                let mut acc = 0.0f64;
+                let mut count = 0usize;
+                for &v in slice {
+                    if !v.is_nan() {
+                        acc += v as f64;
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    Ok(f64::NAN)
+                } else {
+                    Ok(acc / count as f64)
+                }
+            }
+            ReduceOp::NanMin => {
+                let first = slice[0];
+                let out = slice[1..].iter().copied().fold(first, |acc, v| {
+                    if acc.is_nan() || (!v.is_nan() && v < acc) {
+                        v
+                    } else {
+                        acc
+                    }
+                });
+                Ok(out as f64)
+            }
+            ReduceOp::NanMax => {
+                let first = slice[0];
+                let out = slice[1..].iter().copied().fold(first, |acc, v| {
+                    if acc.is_nan() || (!v.is_nan() && v > acc) {
+                        v
+                    } else {
+                        acc
+                    }
+                });
+                Ok(out as f64)
+            }
+        }
+    }};
+}
+
+macro_rules! reduce_typed_slice_int {
+    ($op:expr, $slice:expr, $acc_ty:ty) => {{
+        let slice = $slice;
+        debug_assert!(!slice.is_empty());
+        match $op {
+            ReduceOp::Sum | ReduceOp::NanSum => {
+                let mut acc: $acc_ty = 0;
+                for &v in slice {
+                    acc += v as $acc_ty;
+                }
+                Ok(acc as f64)
+            }
+            ReduceOp::Prod => {
+                let mut acc = 1.0f64;
+                for &v in slice {
+                    acc *= v as f64;
+                }
+                Ok(acc)
+            }
+            ReduceOp::Mean | ReduceOp::NanMean => {
+                let mut acc: $acc_ty = 0;
+                for &v in slice {
+                    acc += v as $acc_ty;
+                }
+                Ok(acc as f64 / slice.len() as f64)
+            }
+            ReduceOp::Min | ReduceOp::NanMin => {
+                let mut best = slice[0];
+                for &v in &slice[1..] {
+                    if v < best {
+                        best = v;
+                    }
+                }
+                Ok(best as f64)
+            }
+            ReduceOp::Max | ReduceOp::NanMax => {
+                let mut best = slice[0];
+                for &v in &slice[1..] {
+                    if v > best {
+                        best = v;
+                    }
+                }
+                Ok(best as f64)
+            }
+            ReduceOp::ArgMin => {
+                let mut best = slice[0];
+                let mut idx = 0usize;
+                for (i, &v) in slice.iter().enumerate().skip(1) {
+                    if v < best {
+                        best = v;
+                        idx = i;
+                    }
+                }
+                Ok(idx as f64)
+            }
+            ReduceOp::ArgMax => {
+                let mut best = slice[0];
+                let mut idx = 0usize;
+                for (i, &v) in slice.iter().enumerate().skip(1) {
+                    if v > best {
+                        best = v;
+                        idx = i;
+                    }
+                }
+                Ok(idx as f64)
+            }
+        }
+    }};
+}
+
 /// Fast-path reduction over a contiguous `&[f64]` slice.
 /// Handles all reduction ops with correct NaN semantics.
 fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
-    debug_assert!(!slice.is_empty());
-    match op {
-        ReduceOp::Sum => Ok(sum_f64(slice)),
-        ReduceOp::Prod => Ok(slice.iter().copied().product()),
-        ReduceOp::Mean => Ok(sum_f64(slice) / slice.len() as f64),
-        ReduceOp::Min => Ok(min_f64_nan_propagating(slice)),
-        ReduceOp::Max => Ok(max_f64_nan_propagating(slice)),
-        ReduceOp::ArgMin => {
-            let mut best_val = slice[0];
-            let mut best_idx: usize = 0;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v < best_val || (v.is_nan() && !best_val.is_nan()) {
-                    best_val = v;
-                    best_idx = i;
-                }
-            }
-            Ok(best_idx as f64)
-        }
-        ReduceOp::ArgMax => {
-            let mut best_val = slice[0];
-            let mut best_idx: usize = 0;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v > best_val || (v.is_nan() && !best_val.is_nan()) {
-                    best_val = v;
-                    best_idx = i;
-                }
-            }
-            Ok(best_idx as f64)
-        }
-        ReduceOp::NanSum => {
-            // IEEE 754: -0.0 + 0.0 = +0.0, ensures NumPy-compatible +0 for all-NaN
-            let r = nansum_f64_unrolled(slice);
-            Ok(r + 0.0)
-        }
-        ReduceOp::NanMean => {
-            let mut acc = 0.0f64;
-            let mut count = 0usize;
-            for &v in slice {
-                if !v.is_nan() {
-                    acc += v;
-                    count += 1;
-                }
-            }
-            if count == 0 {
-                Ok(f64::NAN)
-            } else {
-                Ok(acc / count as f64)
-            }
-        }
-        ReduceOp::NanMin => {
-            let first = slice[0];
-            Ok(slice[1..].iter().copied().fold(first, |acc, v| {
-                if acc.is_nan() || (!v.is_nan() && v < acc) {
-                    v
-                } else {
-                    acc
-                }
-            }))
-        }
-        ReduceOp::NanMax => {
-            let first = slice[0];
-            Ok(slice[1..].iter().copied().fold(first, |acc, v| {
-                if acc.is_nan() || (!v.is_nan() && v > acc) {
-                    v
-                } else {
-                    acc
-                }
-            }))
-        }
-    }
+    reduce_typed_slice_float!(
+        op,
+        slice,
+        sum_f64(slice),
+        nansum_f64_unrolled(slice),
+        min_f64_nan_propagating(slice),
+        max_f64_nan_propagating(slice)
+    )
 }
 
 fn reduce_typed_slice_f32(op: ReduceOp, slice: &[f32]) -> NdarxResult<f64> {
-    debug_assert!(!slice.is_empty());
-    match op {
-        ReduceOp::Sum => {
-            let mut acc = 0.0f32;
-            for &v in slice {
+    let sum = || {
+        let mut acc = 0.0f32;
+        for &v in slice {
+            acc += v;
+        }
+        acc as f64
+    };
+    let nansum = || {
+        let mut acc = 0.0f32;
+        for &v in slice {
+            if !v.is_nan() {
                 acc += v;
             }
-            Ok(acc as f64)
         }
-        ReduceOp::Prod => {
-            let mut acc = 1.0f32;
-            for &v in slice {
-                acc *= v;
-            }
-            Ok(acc as f64)
-        }
-        ReduceOp::Mean => {
-            let mut acc = 0.0f32;
-            for &v in slice {
-                acc += v;
-            }
-            Ok((acc / slice.len() as f32) as f64)
-        }
-        ReduceOp::Min => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v < best || v.is_nan() {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::Max => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v > best || v.is_nan() {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::ArgMin => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v < best || (v.is_nan() && !best.is_nan()) {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-        ReduceOp::ArgMax => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v > best || (v.is_nan() && !best.is_nan()) {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-        ReduceOp::NanSum => {
-            let mut acc = 0.0f32;
-            for &v in slice {
-                if !v.is_nan() {
-                    acc += v;
-                }
-            }
-            Ok(acc as f64 + 0.0)
-        }
-        ReduceOp::NanMean => {
-            let mut acc = 0.0f32;
-            let mut count = 0usize;
-            for &v in slice {
-                if !v.is_nan() {
-                    acc += v;
-                    count += 1;
-                }
-            }
-            if count == 0 {
-                Ok(f64::NAN)
-            } else {
-                Ok((acc / count as f32) as f64)
+        acc as f64
+    };
+    let min = || {
+        let mut best = slice[0];
+        for &v in &slice[1..] {
+            if v < best || v.is_nan() {
+                best = v;
             }
         }
-        ReduceOp::NanMin => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if best.is_nan() || (!v.is_nan() && v < best) {
-                    best = v;
-                }
+        best as f64
+    };
+    let max = || {
+        let mut best = slice[0];
+        for &v in &slice[1..] {
+            if v > best || v.is_nan() {
+                best = v;
             }
-            Ok(best as f64)
         }
-        ReduceOp::NanMax => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if best.is_nan() || (!v.is_nan() && v > best) {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-    }
+        best as f64
+    };
+    reduce_typed_slice_float!(op, slice, sum(), nansum(), min(), max())
 }
 
 fn reduce_typed_slice_i32(op: ReduceOp, slice: &[i32]) -> NdarxResult<f64> {
-    debug_assert!(!slice.is_empty());
-    match op {
-        ReduceOp::Sum | ReduceOp::NanSum => {
-            let mut acc: i64 = 0;
-            for &v in slice {
-                acc += v as i64;
-            }
-            Ok(acc as f64)
-        }
-        ReduceOp::Prod => {
-            let mut acc = 1.0f64;
-            for &v in slice {
-                acc *= v as f64;
-            }
-            Ok(acc)
-        }
-        ReduceOp::Mean | ReduceOp::NanMean => {
-            let mut acc: i64 = 0;
-            for &v in slice {
-                acc += v as i64;
-            }
-            Ok(acc as f64 / slice.len() as f64)
-        }
-        ReduceOp::Min | ReduceOp::NanMin => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v < best {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::Max | ReduceOp::NanMax => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v > best {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::ArgMin => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v < best {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-        ReduceOp::ArgMax => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v > best {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-    }
+    reduce_typed_slice_int!(op, slice, i64)
 }
 
 fn reduce_typed_slice_i64(op: ReduceOp, slice: &[i64]) -> NdarxResult<f64> {
-    debug_assert!(!slice.is_empty());
-    match op {
-        ReduceOp::Sum | ReduceOp::NanSum => {
-            let mut acc: i128 = 0;
-            for &v in slice {
-                acc += v as i128;
-            }
-            Ok(acc as f64)
-        }
-        ReduceOp::Prod => {
-            let mut acc = 1.0f64;
-            for &v in slice {
-                acc *= v as f64;
-            }
-            Ok(acc)
-        }
-        ReduceOp::Mean | ReduceOp::NanMean => {
-            let mut acc: i128 = 0;
-            for &v in slice {
-                acc += v as i128;
-            }
-            Ok(acc as f64 / slice.len() as f64)
-        }
-        ReduceOp::Min | ReduceOp::NanMin => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v < best {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::Max | ReduceOp::NanMax => {
-            let mut best = slice[0];
-            for &v in &slice[1..] {
-                if v > best {
-                    best = v;
-                }
-            }
-            Ok(best as f64)
-        }
-        ReduceOp::ArgMin => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v < best {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-        ReduceOp::ArgMax => {
-            let mut best = slice[0];
-            let mut idx = 0usize;
-            for (i, &v) in slice.iter().enumerate().skip(1) {
-                if v > best {
-                    best = v;
-                    idx = i;
-                }
-            }
-            Ok(idx as f64)
-        }
-    }
+    reduce_typed_slice_int!(op, slice, i128)
 }
 
 // ---------------------------------------------------------------------------

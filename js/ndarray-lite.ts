@@ -15,6 +15,8 @@ import type { INdArray, ReduceOptions } from './ndarray.js';
 
 /** Sentinel key for NdArrayLite type checking. */
 const LITE_BRAND = '__ndarx_NdArrayLite__' as const;
+/** Internal flag for lite arrays backed by recyclable output pools. */
+export const LITE_POOLED_OUTPUT_FLAG = '__ndarx_pooled_output__' as const;
 
 /** Compute C-contiguous strides for a given shape. */
 function cStrides(shape: readonly number[]): number[] {
@@ -318,6 +320,8 @@ export class NdArrayLite implements INdArray {
 
   /** @internal Cached contiguity flag (-1 = unknown, 0 = false, 1 = true). */
   private _cContig: number;
+  /** @internal Cached Fortran contiguity flag (-1 = unknown, 0 = false, 1 = true). */
+  private _fContig: number;
   /** @internal Cached promoted native array to avoid repeated promotion/copies. */
   private _nativeCache: INdArray | null;
 
@@ -337,7 +341,9 @@ export class NdArrayLite implements INdArray {
     this.isView = isView ?? false;
     // If no custom strides/offset, we know it's C-contiguous
     this._cContig = (!strides && !offset) ? 1 : -1;
+    this._fContig = this.ndim <= 1 ? 1 : -1;
     this._nativeCache = null;
+    (this as any)[LITE_POOLED_OUTPUT_FLAG] = false;
   }
 
   /**
@@ -358,7 +364,9 @@ export class NdArrayLite implements INdArray {
     (lite as any).size = shapeSize(shape);
     (lite as any).isView = false;
     (lite as any)._cContig = 1;
+    (lite as any)._fContig = shape.length <= 1 ? 1 : -1;
     (lite as any)._nativeCache = null;
+    (lite as any)[LITE_POOLED_OUTPUT_FLAG] = false;
     return lite;
   }
 
@@ -382,7 +390,10 @@ export class NdArrayLite implements INdArray {
 
   /** Whether data is Fortran-contiguous. */
   get isFContiguous(): boolean {
-    return checkFContiguous(this.shape, this.strides);
+    if (this._fContig !== -1) return this._fContig === 1;
+    const result = checkFContiguous(this.shape, this.strides);
+    this._fContig = result ? 1 : 0;
+    return result;
   }
 
   /** Transpose view (reversed axes). */
@@ -1002,6 +1013,58 @@ export class NdArrayLite implements INdArray {
     return NdArrayLite._fastCreate(out, this.reduceOutShape(shape, ax, keepdims));
   }
 
+  private reduceAxisSingleNan(
+    axis: number,
+    keepdims: boolean,
+    op: 'nansum' | 'nanmean' | 'nanmin' | 'nanmax',
+  ): NdArrayLite {
+    const ax = normalizeAxis(axis, this.ndim);
+    const shape = Array.from(this.shape);
+    const axLen = shape[ax];
+    if (axLen <= 0) {
+      throw new Error(`cannot reduce axis ${axis} with length ${axLen}`);
+    }
+    const src = this.toF64TypedArray();
+    const inner = shapeSize(shape.slice(ax + 1));
+    const outer = shapeSize(shape.slice(0, ax));
+    const out = new Float64Array(outer * inner);
+
+    for (let o = 0; o < outer; o++) {
+      for (let i = 0; i < inner; i++) {
+        const base = o * axLen * inner + i;
+        if (op === 'nansum' || op === 'nanmean') {
+          let acc = 0;
+          let count = 0;
+          for (let k = 0; k < axLen; k++) {
+            const v = src[base + k * inner];
+            if (v === v) {
+              acc += v;
+              count++;
+            }
+          }
+          out[o * inner + i] = op === 'nanmean' ? (count === 0 ? NaN : acc / count) : acc + 0.0;
+          continue;
+        }
+
+        let best = op === 'nanmin' ? Infinity : -Infinity;
+        for (let k = 0; k < axLen; k++) {
+          const v = src[base + k * inner];
+          if (v !== v) continue;
+          if (op === 'nanmin') {
+            if (v < best) best = v;
+          } else if (v > best) {
+            best = v;
+          }
+        }
+        out[o * inner + i] = (op === 'nanmin' && best === Infinity) || (op === 'nanmax' && best === -Infinity)
+          ? NaN
+          : best;
+      }
+    }
+
+    return NdArrayLite._fastCreate(out, this.reduceOutShape(shape, ax, keepdims));
+  }
+
   sumAll(): number {
     const src = this.toF64TypedArray();
     let acc = 0;
@@ -1113,6 +1176,7 @@ export class NdArrayLite implements INdArray {
   }
 
   nansumAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingleNan(axis, keepdims ?? false, 'nansum');
     return this.toNative().nansumAxis(axis, keepdims);
   }
 
@@ -1127,6 +1191,7 @@ export class NdArrayLite implements INdArray {
   }
 
   nanmeanAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingleNan(axis, keepdims ?? false, 'nanmean');
     return this.toNative().nanmeanAxis(axis, keepdims);
   }
 
@@ -1138,6 +1203,7 @@ export class NdArrayLite implements INdArray {
   }
 
   nanminAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingleNan(axis, keepdims ?? false, 'nanmin');
     return this.toNative().nanminAxis(axis, keepdims);
   }
 
@@ -1149,6 +1215,7 @@ export class NdArrayLite implements INdArray {
   }
 
   nanmaxAxis(axis: number | number[], keepdims?: boolean): INdArray {
+    if (!Array.isArray(axis)) return this.reduceAxisSingleNan(axis, keepdims ?? false, 'nanmax');
     return this.toNative().nanmaxAxis(axis, keepdims);
   }
 
@@ -1160,6 +1227,7 @@ export class NdArrayLite implements INdArray {
     if (size === 0) return;
     if (this.isCContiguous) {
       for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], scalar);
+      this._nativeCache = null;
       return;
     }
     const idx = new Array<number>(ndim).fill(0);
@@ -1172,6 +1240,7 @@ export class NdArrayLite implements INdArray {
         idx[d] = 0;
       }
     }
+    this._nativeCache = null;
   }
 
   /** @internal Apply an elementwise binary operation in-place from another array. */
@@ -1188,6 +1257,7 @@ export class NdArrayLite implements INdArray {
     }
     if (this.isCContiguous) {
       for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], otherData[i]);
+      this._nativeCache = null;
       return;
     }
     const idx = new Array<number>(ndim).fill(0);
@@ -1200,6 +1270,7 @@ export class NdArrayLite implements INdArray {
         idx[d] = 0;
       }
     }
+    this._nativeCache = null;
   }
 
   addInPlace(other: INdArray): void {
@@ -1338,8 +1409,9 @@ export class NdArrayLite implements INdArray {
       throw new Error('NdArrayLite: native promotion function not set (loader not initialized)');
     }
     if (this._nativeCache) return this._nativeCache;
+    const mustCopyForSafety = (this as any)[LITE_POOLED_OUTPUT_FLAG] === true;
     const contiguous = this.isCContiguous
-      ? (this.offset === 0 && this.data.length === this.size
+      ? ((this.offset === 0 && this.data.length === this.size && !mustCopyForSafety)
         ? this.data
         : this.data.slice(this.offset, this.offset + this.size))
       : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
@@ -1351,4 +1423,23 @@ export class NdArrayLite implements INdArray {
 /** Fast type guard for NdArrayLite instances. */
 export function isNdArrayLite(value: unknown): value is NdArrayLite {
   return value != null && typeof value === 'object' && (value as Record<string, unknown>)[LITE_BRAND] === true;
+}
+
+/** Promote a value to native NdArray if it is NdArrayLite, otherwise pass through. */
+export function promote<T>(a: T): T {
+  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as T;
+  return a;
+}
+
+/** Promote all NdArrayLite elements in an array to native. */
+export function promoteAll<T>(arrays: T[]): T[] {
+  let needsCopy = false;
+  for (let i = 0; i < arrays.length; i++) {
+    if (isNdArrayLite(arrays[i])) {
+      needsCopy = true;
+      break;
+    }
+  }
+  if (!needsCopy) return arrays;
+  return arrays.map((v) => promote(v));
 }

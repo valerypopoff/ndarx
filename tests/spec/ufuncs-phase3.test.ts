@@ -32,7 +32,9 @@ import {
   imag,
   conj,
   conjugate,
+  add,
 } from '../../js/index.js';
+import { isNdArrayLite } from '../../js/ndarray-lite.js';
 
 function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];
@@ -154,5 +156,18 @@ describe('Phase 3 — Ufunc long tail', () => {
     expect(items(c1.real)).toEqual([1, -2]);
     expect(items(c1.imag)).toEqual([-3, 4]);
     expect(items(c2.imag)).toEqual([-3, 4]);
+  });
+
+  it('pooled lite ufunc outputs do not alias native after promotion', () => {
+    const a = array([1, 2, 3], [3]);
+    const b = array([10, 20, 30], [3]);
+    const out = add(a, b);
+    expect(isNdArrayLite(out)).toBe(true);
+
+    const liteOut = out as unknown as { toNative(): InstanceType<typeof NdArray>; setItemScalar(idx: number[], v: number): void };
+    const native = liteOut.toNative();
+    liteOut.setItemScalar([0], 999);
+
+    expect(native.item([0])).toBe(11);
   });
 });

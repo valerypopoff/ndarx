@@ -27,6 +27,7 @@ import {
   empty, fromFloat64Array, fromInt32Array, linspace,
   sumAllScalar, meanAllScalar, minAllScalar, maxAllScalar,
   cumsum, cumprod,
+  concatenate,
   add, addScalar, subtract, subtractScalar, multiply, multiplyScalar,
   fma,
   divide, divideScalar, power, powerScalar,
@@ -229,6 +230,22 @@ describe('Creation helpers (_like)', () => {
     const a = array([1, 2], [2], 'float32');
     const o = onesLike(a, 'int32');
     expect(o.dtype).toBe('int32');
+  });
+});
+
+describe('concatenate', () => {
+  it('concatenates 2-D lite arrays along axis 0', () => {
+    const a = array([[1, 2], [3, 4]]);
+    const b = array([[5, 6]]);
+    const out = concatenate([a, b], { axis: 0 });
+    expect(out.shape).toEqual([3, 2]);
+    expect(tolist(out)).toEqual([[1, 2], [3, 4], [5, 6]]);
+  });
+
+  it('throws on mismatched non-concat dimensions for lite inputs', () => {
+    const a = array([[1, 2], [3, 4]]);
+    const b = array([[5, 6, 7]]);
+    expect(() => concatenate([a, b], { axis: 0 })).toThrow();
   });
 });
 
@@ -1514,5 +1531,25 @@ describe('Phase 6 — Return type contracts (cross-tier safety)', () => {
     expect(a.shape).toEqual([3]);
     expect(a.dtype).toBe('int32');
     expect(items(a)).toEqual([10, 20, 30]);
+  });
+});
+
+describe('Refactor regressions', () => {
+  it('binary ufunc throws for incompatible shapes even when sizes match', () => {
+    const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
+    const b = array([10, 20, 30, 40, 50, 60], [6]);
+    expect(() => add(a, b)).toThrow(/broadcast together/i);
+  });
+
+  it('NdArrayLite invalidates native cache after in-place mutation', () => {
+    const base = array([1, 2, 3, 4, 5], [5]);
+    const view = base.getItem('1:4') as unknown as {
+      toNative: () => InstanceType<typeof NdArray>;
+      addScalarInPlace: (scalar: number) => void;
+    };
+
+    expect(items(view.toNative())).toEqual([2, 3, 4]);
+    view.addScalarInPlace(10);
+    expect(items(view.toNative())).toEqual([12, 13, 14]);
   });
 });

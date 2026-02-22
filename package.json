@@ -47,6 +47,7 @@
     "bench": "vitest bench benchmarks/",
     "bench:regression": "node benchmarks/regression.mjs",
     "bench:regression:save": "node benchmarks/regression.mjs --save",
+    "bench:regression:warn": "node scripts/bench-regression-warn.mjs",
     "bench:phase0": "node benchmarks/phase0-gate.mjs",
     "bench:phase0:save": "node benchmarks/phase0-gate.mjs --save",
     "bench:phase0:native": "node benchmarks/phase0-gate.mjs --samples 5 --baseline benchmarks/baseline.phase0.ci.native.linux-x64-node20.json",

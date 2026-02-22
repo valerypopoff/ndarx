@@ -1,4 +1,5 @@
 use crate::dtype::DType;
+use crate::error::{NdarxError, NdarxResult};
 
 /// Unified decode element error handler
 #[inline]
@@ -16,19 +17,46 @@ fn codec_expect_chunk<'a>(chunk: Option<&'a [u8]>, prefix: &str) -> &'a [u8] {
 
 #[inline]
 fn to_2(chunk: &[u8]) -> [u8; 2] {
-    [chunk[0], chunk[1]]
+    <[u8; 2]>::try_from(chunk).unwrap_or([chunk[0], chunk[1]])
 }
 
 #[inline]
 fn to_4(chunk: &[u8]) -> [u8; 4] {
-    [chunk[0], chunk[1], chunk[2], chunk[3]]
+    <[u8; 4]>::try_from(chunk).unwrap_or([chunk[0], chunk[1], chunk[2], chunk[3]])
 }
 
 #[inline]
 fn to_8(chunk: &[u8]) -> [u8; 8] {
-    [
+    <[u8; 8]>::try_from(chunk).unwrap_or([
         chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-    ]
+    ])
+}
+
+#[inline]
+fn to_2_safe(chunk: &[u8], prefix: &str) -> NdarxResult<[u8; 2]> {
+    <[u8; 2]>::try_from(chunk).map_err(|_| {
+        NdarxError::ValueError(format!(
+            "{prefix} decode invariant violated: insufficient bytes"
+        ))
+    })
+}
+
+#[inline]
+fn to_4_safe(chunk: &[u8], prefix: &str) -> NdarxResult<[u8; 4]> {
+    <[u8; 4]>::try_from(chunk).map_err(|_| {
+        NdarxError::ValueError(format!(
+            "{prefix} decode invariant violated: insufficient bytes"
+        ))
+    })
+}
+
+#[inline]
+fn to_8_safe(chunk: &[u8], prefix: &str) -> NdarxResult<[u8; 8]> {
+    <[u8; 8]>::try_from(chunk).map_err(|_| {
+        NdarxError::ValueError(format!(
+            "{prefix} decode invariant violated: insufficient bytes"
+        ))
+    })
 }
 
 #[inline]
@@ -63,6 +91,43 @@ pub fn decode_element_checked(bytes: &[u8], dtype: DType, prefix: &str) -> f64 {
         );
     }
     decode_element(bytes, dtype)
+}
+
+/// Decode a single element and return an error instead of panicking on malformed input.
+pub fn decode_element_safe(bytes: &[u8], dtype: DType) -> NdarxResult<f64> {
+    let prefix = "codec";
+    let need = dtype.itemsize();
+    if bytes.len() < need {
+        return Err(NdarxError::ValueError(format!(
+            "{prefix} decode invariant violated: {} requires {} bytes, got {}",
+            dtype_label(dtype),
+            need,
+            bytes.len()
+        )));
+    }
+    let out = match dtype {
+        DType::Bool => {
+            if bytes.first().copied().unwrap_or(0) != 0 {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        DType::Int8 => bytes.first().copied().unwrap_or(0) as i8 as f64,
+        DType::Uint8 => bytes.first().copied().unwrap_or(0) as f64,
+        DType::Int16 => i16::from_ne_bytes(to_2_safe(&bytes[0..2], prefix)?) as f64,
+        DType::Uint16 => u16::from_ne_bytes(to_2_safe(&bytes[0..2], prefix)?) as f64,
+        DType::Int32 => i32::from_ne_bytes(to_4_safe(&bytes[0..4], prefix)?) as f64,
+        DType::Uint32 => u32::from_ne_bytes(to_4_safe(&bytes[0..4], prefix)?) as f64,
+        DType::Float16 => half::f16::from_ne_bytes(to_2_safe(&bytes[0..2], prefix)?).to_f64(),
+        DType::Float32 => f32::from_ne_bytes(to_4_safe(&bytes[0..4], prefix)?) as f64,
+        DType::Float64 => f64::from_ne_bytes(to_8_safe(&bytes[0..8], prefix)?),
+        DType::Int64 => i64::from_ne_bytes(to_8_safe(&bytes[0..8], prefix)?) as f64,
+        DType::Uint64 => u64::from_ne_bytes(to_8_safe(&bytes[0..8], prefix)?) as f64,
+        DType::Complex64 => f32::from_ne_bytes(to_4_safe(&bytes[0..4], prefix)?) as f64,
+        DType::Complex128 => f64::from_ne_bytes(to_8_safe(&bytes[0..8], prefix)?),
+    };
+    Ok(out)
 }
 
 /// Decode a single element from raw bytes into f64.
@@ -196,5 +261,22 @@ pub fn try_as_f64(buf: &[u8], offset: usize, count: usize) -> Option<&[f64]> {
         Some(body)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_element_safe_short_buffer_returns_err() {
+        let err = decode_element_safe(&[1, 2, 3], DType::Float64).unwrap_err();
+        assert!(err.to_string().contains("float64 requires 8 bytes, got 3"));
+    }
+
+    #[test]
+    fn decode_element_safe_empty_buffer_returns_err() {
+        let err = decode_element_safe(&[], DType::Uint8).unwrap_err();
+        assert!(err.to_string().contains("uint8 requires 1 bytes, got 0"));
     }
 }

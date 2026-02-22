@@ -8,7 +8,18 @@
 import type { INdArray } from './ndarray.js';
 import type { DTypeLike } from './dtypes.js';
 import { currentArena, activeArenaDepth } from './arena.js';
-import { NdArrayLite, isNdArrayLite } from './ndarray-lite.js';
+import {
+  NdArrayLite,
+  isNdArrayLite,
+  promote,
+  LITE_POOLED_OUTPUT_FLAG,
+} from './ndarray-lite.js';
+import {
+  LITE_BINARY_UFUNC_MAX_ELEMENTS,
+  LITE_UNARY_CHEAP_MAX_ELEMENTS,
+  LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS,
+} from './dispatch-policy.js';
+import { BoundedPoolCache } from './pool-cache.js';
 import {
   __rawAdd as nativeAdd,
   __rawSubtract as nativeSubtract,
@@ -20,6 +31,7 @@ import {
   __rawExp as nativeExp,
   __rawLog as nativeLog,
   __rawZeros as nativeZeros,
+  __rawKernelFma as nativeKernelFma,
   __rawAddInto as nativeAddInto,
   __rawSubtractInto as nativeSubtractInto,
   __rawMultiplyInto as nativeMultiplyInto,
@@ -50,10 +62,9 @@ type BinaryIntoNative = (a: NativeArray, b: NativeArray, out: NativeArray) => vo
 type UnaryNative = (a: NativeArray) => NativeArray;
 type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
 
-const JS_UFUNC_THRESHOLD_CHEAP = 131072;
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 131072;
-
-const pooledOutputs = new Map<string, NativeArray>();
+const pooledOutputs = new BoundedPoolCache<string, NativeArray>(32);
+// Generic native-array JS loop fallback is only worthwhile for very small arrays.
+const GENERIC_BINARY_JS_MAX_ELEMENTS = 4_096;
 
 function trackArenaResult(result: NativeArray): NativeArray {
   if (activeArenaDepth !== 0) {
@@ -75,7 +86,18 @@ function getContiguousF64View(a: INdArray): Float64Array | null {
 }
 
 function fastLiteFromF64(view: Float64Array, shape: readonly number[]): NativeArray {
-  return NdArrayLite._fastCreate(view, Array.from(shape)) as unknown as NativeArray;
+  const out = NdArrayLite._fastCreate(view, Array.from(shape)) as unknown as NativeArray;
+  // Preserve non-aliasing guarantees on toNative() for computed JS outputs.
+  (out as Record<string, unknown>)[LITE_POOLED_OUTPUT_FLAG] = true;
+  return out;
+}
+
+function sameShape(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 // Brand-check fast path for binary ops on two NdArrayLite (avoids getContiguousF64View overhead)
@@ -85,7 +107,7 @@ function tryFastBinaryLite(
 ): NativeArray | null {
   if (!(a as any).__ndarx_NdArrayLite__ || !(b as any).__ndarx_NdArrayLite__) return null;
   const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite;
-  if (al.size !== bl.size || !al.isCContiguous || !bl.isCContiguous) return null;
+  if (!sameShape(al.shape, bl.shape) || !al.isCContiguous || !bl.isCContiguous) return null;
   const n = al.size;
   const ad = al.toF64View();
   const bd = bl.toF64View();
@@ -95,9 +117,19 @@ function tryFastBinaryLite(
   return fastLiteFromF64(out, al.shape);
 }
 
-function ensureNativeUfunc(a: INdArray): NativeArray {
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as NativeArray;
-  return a as NativeArray;
+function tryJSBinaryLoopGeneric(
+  a: INdArray,
+  b: INdArray,
+  fn: (ad: Float64Array, bd: Float64Array, out: Float64Array, n: number) => void,
+): NativeArray | null {
+  if (!sameShape(a.shape, b.shape)) return null;
+  const av = getContiguousF64View(a);
+  const bv = getContiguousF64View(b);
+  if (!av || !bv || av.length !== bv.length) return null;
+  const n = av.length;
+  const out = new Float64Array(n);
+  fn(av, bv, out, n);
+  return fastLiteFromF64(out, a.shape);
 }
 
 function toShapeArray(shape: unknown): number[] | null {
@@ -138,12 +170,32 @@ function pooledKey(op: BinaryOpName, a: NativeArray, b: NativeArray): string | n
 }
 
 function unaryPooledKey(op: UnaryOpName, a: NativeArray): string | null {
-  const dtype = (a as { dtype?: unknown }).dtype;
+  const inputDType = (a as { dtype?: unknown }).dtype;
   const shape = toShapeArray((a as { shape?: unknown }).shape);
-  if (!shape || typeof dtype !== 'string') {
+  if (!shape || typeof inputDType !== 'string') {
     return null;
   }
-  return `u:${op}|${dtype}|${shape.join('x')}`;
+  const outDType = unaryPooledOutputDType(op, inputDType);
+  if (!outDType) return null;
+  return `u:${op}|in:${inputDType}|out:${outDType}|${shape.join('x')}`;
+}
+
+function unaryPooledOutputDType(op: UnaryOpName, inputDType: string): string | null {
+  switch (op) {
+    case 'negative':
+      return inputDType === 'bool' ? 'int8' : inputDType;
+    case 'abs':
+      return inputDType;
+    case 'sqrt':
+    case 'exp':
+    case 'log':
+      if (inputDType.startsWith('float') || inputDType.startsWith('complex')) {
+        return inputDType;
+      }
+      return 'float64';
+    default:
+      return null;
+  }
 }
 
 function getOrCreatePooledOut(op: BinaryOpName, a: NativeArray, b: NativeArray): NativeArray | null {
@@ -165,9 +217,12 @@ function getOrCreateUnaryPooledOut(op: UnaryOpName, a: NativeArray): NativeArray
   const cached = pooledOutputs.get(key);
   if (cached) return cached;
 
+  const inputDType = (a as { dtype?: unknown }).dtype;
+  if (typeof inputDType !== 'string') return null;
+  const outDType = unaryPooledOutputDType(op, inputDType);
+  if (!outDType) return null;
   const shape = (a as { shape: number[] }).shape;
-  const dtype = (a as { dtype: string }).dtype;
-  const out = nativeZeros(shape, dtype) as NativeArray;
+  const out = nativeZeros(shape, outDType) as NativeArray;
   pooledOutputs.set(key, out);
   return out;
 }
@@ -178,6 +233,7 @@ function tryBinaryIntoLite(
   fn: (x: number, y: number) => number,
 ): boolean {
   if (!isNdArrayLite(out)) return false;
+  if (!sameShape(a.shape, b.shape) || !sameShape(a.shape, out.shape)) return false;
   const av = getContiguousF64View(a);
   const bv = getContiguousF64View(b);
   const lite = out as unknown as NdArrayLite;
@@ -186,12 +242,6 @@ function tryBinaryIntoLite(
   const off = lite.offset;
   for (let i = 0; i < av.length; i++) dst[off + i] = fn(av[i], bv[i]);
   return true;
-}
-
-/** Ensure an out parameter is native NdArray (promote NdArrayLite if needed). */
-function ensureNativeOut(out: INdArray): NativeArray {
-  if (isNdArrayLite(out)) return (out as unknown as NdArrayLite).toNative() as unknown as NativeArray;
-  return out as NativeArray;
 }
 
 function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
@@ -208,14 +258,14 @@ function makeBinaryUfunc(
   op: BinaryNative,
   opInto: BinaryIntoNative | undefined,
   jsFastFn: (x: number, y: number) => number,
-  jsFastThreshold = JS_UFUNC_THRESHOLD_CHEAP,
+  jsFastThreshold = LITE_BINARY_UFUNC_MAX_ELEMENTS,
 ): (a: INdArray, b: INdArray, opts?: UfuncOptions) => INdArray {
   return function binaryUfunc(a: INdArray, b: INdArray, opts?: UfuncOptions): INdArray {
     if (opts?.pooled && !opts.out) {
       const pooled = getOrCreatePooledOut(opName, a as NativeArray, b as NativeArray);
       if (pooled) {
-        const na = ensureNativeUfunc(a);
-        const nb = ensureNativeUfunc(b);
+        const na = promote(a) as NativeArray;
+        const nb = promote(b) as NativeArray;
         if (typeof opInto === 'function') opInto(na, nb, pooled);
         else assignComputedIntoOut(pooled, op(na, nb));
         return trackArenaResult(pooled);
@@ -229,17 +279,23 @@ function makeBinaryUfunc(
           for (let i = 0; i < n; i++) out[i] = jsFastFn(ad[i], bd[i]);
         });
         if (fast) return trackArenaResult(fast);
+        if (a.size <= GENERIC_BINARY_JS_MAX_ELEMENTS) {
+          const generic = tryJSBinaryLoopGeneric(a, b, (ad, bd, out, n) => {
+            for (let i = 0; i < n; i++) out[i] = jsFastFn(ad[i], bd[i]);
+          });
+          if (generic) return trackArenaResult(generic);
+        }
       }
       // Native path: Rust parallel for medium/large arrays.
-      return trackArenaResult(op(ensureNativeUfunc(a), ensureNativeUfunc(b)) as NativeArray);
+      return trackArenaResult(op(promote(a) as NativeArray, promote(b) as NativeArray) as NativeArray);
     }
 
     if (tryBinaryIntoLite(a, b, opts.out, jsFastFn)) return opts.out;
-    const nOut = ensureNativeOut(opts.out);
+    const nOut = promote(opts.out) as NativeArray;
     if (typeof opInto === 'function') {
-      opInto(ensureNativeUfunc(a), ensureNativeUfunc(b), nOut);
+      opInto(promote(a) as NativeArray, promote(b) as NativeArray, nOut);
     } else {
-      assignComputedIntoOut(nOut, op(ensureNativeUfunc(a), ensureNativeUfunc(b)));
+      assignComputedIntoOut(nOut, op(promote(a) as NativeArray, promote(b) as NativeArray));
     }
     return opts.out;
   };
@@ -282,13 +338,13 @@ export const divide = makeBinaryUfunc(
 /** Fused multiply-add: `a * b + c` computed in one native pass when available. */
 export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
   // JS fast path: all three inputs are NdArrayLite, contiguous, same size
-  if (a.size <= JS_UFUNC_THRESHOLD_CHEAP
+  if (a.size <= LITE_UNARY_CHEAP_MAX_ELEMENTS
     && (a as any).__ndarx_NdArrayLite__
     && (b as any).__ndarx_NdArrayLite__
     && (c as any).__ndarx_NdArrayLite__) {
     const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite, cl = c as unknown as NdArrayLite;
     if (al.isCContiguous && bl.isCContiguous && cl.isCContiguous
-      && al.size === bl.size && al.size === cl.size) {
+      && sameShape(al.shape, bl.shape) && sameShape(al.shape, cl.shape)) {
       const av = al.toF64View();
       const bv = bl.toF64View();
       const cv = cl.toF64View();
@@ -300,9 +356,17 @@ export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
       }
     }
   }
-  // For native arrays, add(multiply(a,b),c) is faster than kernelFma because
-  // kernelFma copies all 3 inputs via collect_kernel_input_f64, while separate
-  // add+multiply operate on internal buffers without copying.
+  // Native fused path: one kernel call, one output allocation.
+  if (typeof nativeKernelFma === 'function') {
+    return trackArenaResult(
+      nativeKernelFma(
+        promote(a) as NativeArray,
+        promote(b) as NativeArray,
+        promote(c) as NativeArray,
+      ) as NativeArray,
+    );
+  }
+  // Fallback when kernelFma is unavailable (e.g. some Wasm tiers).
   return add(multiply(a, b), c);
 }
 
@@ -313,15 +377,15 @@ function unaryWithOptions(
   a: INdArray,
   opts?: UfuncOptions,
   jsFastFn?: (x: number) => number,
-  jsFastThreshold = JS_UFUNC_THRESHOLD_CHEAP,
+  jsFastThreshold = LITE_UNARY_CHEAP_MAX_ELEMENTS,
 ): INdArray {
   if (opts?.pooled && !opts.out) {
-    const pooled = getOrCreateUnaryPooledOut(opName, a as NativeArray);
-    if (pooled) {
-      const na = ensureNativeUfunc(a);
-      if (typeof opInto === 'function') opInto(na, pooled);
-      else assignComputedIntoOut(pooled, op(na));
-      return trackArenaResult(pooled);
+      const pooled = getOrCreateUnaryPooledOut(opName, a as NativeArray);
+      if (pooled) {
+        const na = promote(a) as NativeArray;
+        if (typeof opInto === 'function') opInto(na, pooled);
+        else assignComputedIntoOut(pooled, op(na));
+        return trackArenaResult(pooled);
     }
   }
 
@@ -339,7 +403,7 @@ function unaryWithOptions(
         }
       }
     }
-    return trackArenaResult(op(ensureNativeUfunc(a)) as NativeArray);
+    return trackArenaResult(op(promote(a) as NativeArray) as NativeArray);
   }
 
   // Fast path: opts.out is NdArrayLite with contiguous float64 data — use JS loop.
@@ -358,11 +422,11 @@ function unaryWithOptions(
     }
   }
 
-  const nOut = ensureNativeOut(opts.out);
+  const nOut = promote(opts.out) as NativeArray;
   if (typeof opInto === 'function') {
-    opInto(ensureNativeUfunc(a), nOut);
+    opInto(promote(a) as NativeArray, nOut);
   } else {
-    assignComputedIntoOut(nOut, op(ensureNativeUfunc(a)));
+    assignComputedIntoOut(nOut, op(promote(a) as NativeArray));
   }
   return opts.out;
 }
@@ -400,7 +464,7 @@ export function sqrt(a: INdArray, opts?: UfuncOptions): INdArray {
     a,
     opts,
     (x) => Math.sqrt(x),
-    JS_UFUNC_THRESHOLD_TRANSCENDENTAL,
+    LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS,
   );
 }
 
@@ -413,7 +477,7 @@ export function exp(a: INdArray, opts?: UfuncOptions): INdArray {
     a,
     opts,
     (x) => Math.exp(x),
-    JS_UFUNC_THRESHOLD_TRANSCENDENTAL,
+    LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS,
   );
 }
 
@@ -426,6 +490,6 @@ export function log(a: INdArray, opts?: UfuncOptions): INdArray {
     a,
     opts,
     (x) => Math.log(x),
-    JS_UFUNC_THRESHOLD_TRANSCENDENTAL,
+    LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS,
   );
 }

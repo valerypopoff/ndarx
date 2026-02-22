@@ -71,6 +71,15 @@ None of the competitors handle all of these correctly.
 - **`Arc<Vec<u8>>` shared buffers.** Views share the same underlying buffer via reference counting, enabling zero-copy transpose, reshape, and slicing operations.
 - **NumPy 2.1+ semantics only.** Legacy NumPy quirks abandoned in 2.0+ are not replicated.
 
+### Dispatch & Promotion Internals
+
+- **Centralized JS dispatch policy:** lite/native and JS/Rust threshold defaults are defined in `js/dispatch-policy.ts`.
+- **Unified promotion contract:** JS wrappers use `promote()` / `promoteAll()` from `js/ndarray-lite.ts` instead of per-file helpers.
+- **Two-tier binary ufunc fast path:** ufuncs try NdArrayLite brand-check first, then contiguous float64 generic view fallback, then native kernel.
+- **Bounded pooled output caches:** pooled ufunc/cumulative outputs now use bounded LRU caches to avoid unbounded growth.
+- **NdArrayLite NaN axis reductions:** single-axis `nansum/nanmean/nanmin/nanmax` run in JS for NdArrayLite before native fallback.
+- **Codec safety boundary:** core codec includes `decode_element_safe` for non-panicking decode on malformed input.
+
 ---
 
 ## Data Types
@@ -849,6 +858,8 @@ multiply(a, b, { out });
 divide(a, b, { out });
 ```
 
+Both binary and unary ufunc wrappers also accept `{ pooled: true }` to reuse internal output buffers for repeated same-shape calls.
+
 ```typescript
 import { addInto, zeros, array } from 'ndarx';
 
@@ -857,6 +868,8 @@ const b = array([4, 5, 6], [3]);
 const out = zeros([3]);
 addInto(a, b, out);  // out is now [5, 7, 9], no allocation
 ```
+
+When pooling is enabled, the pooled output dtype always matches the computed result dtype (for example: `negative(bool) -> int8`, `sqrt(int32) -> float64`).
 
 Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. If `out` aliases either input, ndarx snapshots the aliased input first so overlapping writes are still correct.
 

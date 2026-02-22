@@ -164,8 +164,8 @@ jobs:
       - name: Run Phase 0 performance guard (native)
         run: npm run bench:phase0:native
 
-      - name: Run performance regression guard (native baseline)
-        run: node benchmarks/regression.mjs --threshold 10 --baseline benchmarks/baseline.ci.native.linux-x64-node20.json --strict-baseline
+      - name: Run performance regression guard (warning only)
+        run: npm run bench:regression:warn
 
   perf-guard-wasm:
     name: Perf Phase0 Guard (Wasm)

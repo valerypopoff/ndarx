@@ -10,7 +10,8 @@ import type { INdArray } from './ndarray.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { linalg as baseLinalg } from './api.js';
-import { NdArrayLite, isNdArrayLite } from './ndarray-lite.js';
+import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
+import { LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS } from './dispatch-policy.js';
 import {
   NdArray,
   array as nativeArray,
@@ -125,18 +126,12 @@ function isNdArrayLike(value: unknown): value is NdArrayLike {
 
 /** Promote NdArrayLite to native NdArray for passing to native binding functions. */
 function ensureNative(a: NdArrayLike): NdArrayLike {
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as NdArrayLike;
-  return a;
+  return promote(a);
 }
 
 /** Promote an array of NdArrayLike to native NdArray for passing to native binding functions. */
 function ensureNativeAll(arrays: NdArrayLike[]): NdArrayLike[] {
-  let needsCopy = false;
-  for (let i = 0; i < arrays.length; i++) {
-    if (isNdArrayLite(arrays[i])) { needsCopy = true; break; }
-  }
-  if (!needsCopy) return arrays;
-  return arrays.map(ensureNative);
+  return promoteAll(arrays);
 }
 
 function asNumberArray(v: number[] | Float64Array): number[] {
@@ -625,8 +620,6 @@ function makeF64Array(
   const typed = data instanceof Float64Array ? data : new Float64Array(data);
   return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
 }
-
-const JS_UFUNC_THRESHOLD_TRANSCENDENTAL = 131072;
 
 function tryFastUnaryF64(
   a: NdArrayLike,
@@ -2943,51 +2936,51 @@ function isComplexArrayLike(value: unknown): value is ComplexArray {
 }
 
 export function square(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => x * x)
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => x * x)
     ?? nativeUnary(kernelSquare, a, (x) => x * x, a.dtype);
 }
 export function log2(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.log2(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.log2(x))
     ?? nativeUnary(kernelLog2, a, (x) => Math.log2(x));
 }
 export function log10(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.log10(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.log10(x))
     ?? nativeUnary(kernelLog10, a, (x) => Math.log10(x));
 }
 export function log1p(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.log1p(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.log1p(x))
     ?? nativeUnary(kernelLog1p, a, (x) => Math.log1p(x));
 }
 export function expm1(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.expm1(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.expm1(x))
     ?? nativeUnary(kernelExpm1, a, (x) => Math.expm1(x));
 }
 export function positive(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => x, a.dtype); }
 export function reciprocal(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => 1 / x)
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => 1 / x)
     ?? nativeUnary(kernelReciprocal, a, (x) => 1 / x);
 }
 export function exp2(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.pow(2, x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.pow(2, x))
     ?? nativeUnary(kernelExp2, a, (x) => Math.pow(2, x));
 }
 export function arcsinh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.asinh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.asinh(x))
     ?? nativeUnary(kernelAsinh, a, (x) => Math.asinh(x));
 }
 export function arccosh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.acosh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.acosh(x))
     ?? nativeUnary(kernelAcosh, a, (x) => Math.acosh(x));
 }
 export function arctanh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.atanh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.atanh(x))
     ?? nativeUnary(kernelAtanh, a, (x) => Math.atanh(x));
 }
 export function asinh(a: NdArrayLike): NdArrayLike { return arcsinh(a); }
 export function acosh(a: NdArrayLike): NdArrayLike { return arccosh(a); }
 export function atanh(a: NdArrayLike): NdArrayLike { return arctanh(a); }
 export function trunc(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.trunc(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.trunc(x))
     ?? nativeUnary(kernelTrunc, a, (x) => Math.trunc(x));
 }
 export function fix(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (x < 0 ? Math.ceil(x) : Math.floor(x)), 'float64'); }
@@ -3088,41 +3081,41 @@ export function divmod(a: NdArrayLike, b: NdArrayLike): [NdArrayLike, NdArrayLik
 
 export function sin(a: NdArrayLike): NdArrayLike {
   return (
-    tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.sin(x))
+    tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.sin(x))
     ?? nativeUnary(kernelSin, a, (x) => Math.sin(x))
   );
 }
 export function cos(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.cos(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.cos(x))
     ?? nativeUnary(kernelCos, a, (x) => Math.cos(x));
 }
 export function tan(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.tan(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.tan(x))
     ?? nativeUnary(kernelTan, a, (x) => Math.tan(x));
 }
 export function arcsin(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.asin(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.asin(x))
     ?? nativeUnary(kernelAsin, a, (x) => Math.asin(x));
 }
 export function arccos(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.acos(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.acos(x))
     ?? nativeUnary(kernelAcos, a, (x) => Math.acos(x));
 }
 export function arctan(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.atan(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.atan(x))
     ?? nativeUnary(kernelAtan, a, (x) => Math.atan(x));
 }
 export function arctan2(y: NdArrayLike, x: NdArrayLike): NdArrayLike { return binaryMap(y, x, (a0, b0) => Math.atan2(a0, b0), 'float64'); }
 export function sinh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.sinh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.sinh(x))
     ?? nativeUnary(kernelSinh, a, (x) => Math.sinh(x));
 }
 export function cosh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.cosh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.cosh(x))
     ?? nativeUnary(kernelCosh, a, (x) => Math.cosh(x));
 }
 export function tanh(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.tanh(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.tanh(x))
     ?? nativeUnary(kernelTanh, a, (x) => Math.tanh(x));
 }
 
@@ -3130,7 +3123,7 @@ export function isfinite(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) =
 export function isnan(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (Number.isNaN(x) ? 1 : 0), 'bool'); }
 export function isinf(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (!Number.isFinite(x) && !Number.isNaN(x) ? 1 : 0), 'bool'); }
 export function sign(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.sign(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.sign(x))
     ?? nativeUnary(kernelSign, a, (x) => Math.sign(x));
 }
 export function signbit(a: NdArrayLike): NdArrayLike { return unaryMap(a, (x) => (Object.is(x, -0) || x < 0 ? 1 : 0), 'bool'); }
@@ -3149,15 +3142,15 @@ export function fmod(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
 }
 
 export function floor(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.floor(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.floor(x))
     ?? nativeUnary(kernelFloor, a, (x) => Math.floor(x));
 }
 export function ceil(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.ceil(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.ceil(x))
     ?? nativeUnary(kernelCeil, a, (x) => Math.ceil(x));
 }
 export function round(a: NdArrayLike): NdArrayLike {
-  return tryFastUnaryF64(a, JS_UFUNC_THRESHOLD_TRANSCENDENTAL, (x) => Math.round(x))
+  return tryFastUnaryF64(a, LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS, (x) => Math.round(x))
     ?? nativeUnary(kernelRound, a, (x) => Math.round(x));
 }
 

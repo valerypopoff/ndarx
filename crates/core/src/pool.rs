@@ -6,6 +6,7 @@
 // avoiding repeated malloc/free cycles and reducing GC pressure.
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 
 /// Size classes used for pooled buffers (bytes).
 const SIZE_CLASSES: [usize; 9] = [
@@ -76,6 +77,10 @@ fn bucket_index_for_size(size: usize) -> usize {
 fn push_into_global_pool(mut buf: Vec<u8>, global_pool: &mut [Vec<Vec<u8>>]) {
     let cap = buf.capacity();
     if cap < MIN_POOL_BYTES {
+        return;
+    }
+    if !(buf.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+        // Reject misaligned buffers instead of pooling them.
         return;
     }
     buf.clear();
@@ -200,6 +205,9 @@ pub fn return_buffer(buf: Vec<u8>) {
         let mut stack = stack.borrow_mut();
         if let Some(current) = stack.last_mut() {
             if let Some(mut taken) = maybe_buf.take() {
+                if !(taken.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+                    return false;
+                }
                 taken.clear();
                 let bucket_idx = bucket_index_for_size(cap);
                 if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
@@ -224,6 +232,9 @@ pub fn return_buffer(buf: Vec<u8>) {
     }
 
     let Some(mut buf) = maybe_buf else { return };
+    if !(buf.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+        return;
+    }
     buf.clear();
     let bucket_idx = bucket_index_for_size(cap);
     if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
@@ -266,10 +277,10 @@ pub fn alloc_uninit_byte_buffer_as_f64(count: usize) -> (*mut f64, Vec<u8>) {
         buf.set_len(nbytes);
     }
     let ptr = buf.as_mut_ptr() as *mut f64;
-    debug_assert!(
-        (ptr as usize).is_multiple_of(std::mem::align_of::<f64>()),
-        "pool buffer alignment mismatch for f64"
-    );
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<f64>()) {
+        drop(buf);
+        return fallback_aligned_uninit_byte_buffer_as::<f64>(count);
+    }
     (ptr, buf)
 }
 
@@ -287,10 +298,10 @@ pub fn alloc_uninit_byte_buffer_as_f32(count: usize) -> (*mut f32, Vec<u8>) {
         buf.set_len(nbytes);
     }
     let ptr = buf.as_mut_ptr() as *mut f32;
-    debug_assert!(
-        (ptr as usize).is_multiple_of(std::mem::align_of::<f32>()),
-        "pool buffer alignment mismatch for f32"
-    );
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<f32>()) {
+        drop(buf);
+        return fallback_aligned_uninit_byte_buffer_as::<f32>(count);
+    }
     (ptr, buf)
 }
 
@@ -308,10 +319,10 @@ pub fn alloc_uninit_byte_buffer_as_i32(count: usize) -> (*mut i32, Vec<u8>) {
         buf.set_len(nbytes);
     }
     let ptr = buf.as_mut_ptr() as *mut i32;
-    debug_assert!(
-        (ptr as usize).is_multiple_of(std::mem::align_of::<i32>()),
-        "pool buffer alignment mismatch for i32"
-    );
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<i32>()) {
+        drop(buf);
+        return fallback_aligned_uninit_byte_buffer_as::<i32>(count);
+    }
     (ptr, buf)
 }
 
@@ -329,10 +340,10 @@ pub fn alloc_uninit_byte_buffer_as_i64(count: usize) -> (*mut i64, Vec<u8>) {
         buf.set_len(nbytes);
     }
     let ptr = buf.as_mut_ptr() as *mut i64;
-    debug_assert!(
-        (ptr as usize).is_multiple_of(std::mem::align_of::<i64>()),
-        "pool buffer alignment mismatch for i64"
-    );
+    if !(ptr as usize).is_multiple_of(std::mem::align_of::<i64>()) {
+        drop(buf);
+        return fallback_aligned_uninit_byte_buffer_as::<i64>(count);
+    }
     (ptr, buf)
 }
 
@@ -368,6 +379,23 @@ fn reinterpret_pool_buffer_uninit<T>(nbytes: usize, count: usize) -> Vec<T> {
         v.set_len(count);
     }
     v
+}
+
+#[inline]
+fn fallback_aligned_uninit_byte_buffer_as<T>(count: usize) -> (*mut T, Vec<u8>) {
+    let mut typed = Vec::<T>::with_capacity(count);
+    // SAFETY: caller guarantees full overwrite before read.
+    unsafe {
+        typed.set_len(count);
+    }
+    let ptr = typed.as_mut_ptr();
+    let mut typed = ManuallyDrop::new(typed);
+    let byte_ptr = typed.as_mut_ptr() as *mut u8;
+    let len = typed.len() * std::mem::size_of::<T>();
+    let cap = typed.capacity() * std::mem::size_of::<T>();
+    // SAFETY: this Vec<u8> now owns the exact same allocation that came from Vec<T>.
+    let bytes = unsafe { Vec::from_raw_parts(byte_ptr, len, cap) };
+    (ptr, bytes)
 }
 
 /// Take a `Vec<f64>` of `count` elements WITHOUT zeroing.

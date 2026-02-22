@@ -12,7 +12,8 @@
 
 import { join } from 'path';
 import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
-import { __setNativePromoter, NdArrayLite, isNdArrayLite } from './ndarray-lite.js';
+import { __setNativePromoter, NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
+import { shouldCreateLite } from './dispatch-policy.js';
 import {
   parseForceWasm,
   wasmLoadCandidates,
@@ -188,20 +189,18 @@ const promoteNdArrayLiteArgs = (args: IArguments): unknown[] | IArguments => {
   const promoted = new Array<unknown>(args.length);
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (isNdArrayLite(a)) {
-      promoted[i] = (a as NdArrayLite).toNative();
-    } else if (Array.isArray(a)) {
+    if (Array.isArray(a)) {
       let hasLite = false;
       for (let j = 0; j < a.length; j++) {
         if (isNdArrayLite(a[j])) { hasLite = true; break; }
       }
       if (hasLite) {
-        promoted[i] = a.map((x: unknown) => isNdArrayLite(x) ? (x as NdArrayLite).toNative() : x);
+        promoted[i] = a.map((x: unknown) => promote(x));
       } else {
         promoted[i] = a;
       }
     } else {
-      promoted[i] = a;
+      promoted[i] = promote(a);
     }
   }
   return promoted;
@@ -693,13 +692,13 @@ export const wasmTierFlavor: WasmTierFlavor | null = bindingWasmFlavor;
 // never hit "Failed to recover NdArray type from napi value".
 // ---------------------------------------------------------------------------
 function _promoteArg(a: unknown): unknown {
-  if (isNdArrayLite(a)) return (a as NdArrayLite).toNative();
+  if (isNdArrayLite(a)) return promote(a);
   if (Array.isArray(a)) {
     let hasLite = false;
     for (let i = 0; i < a.length; i++) {
       if (isNdArrayLite(a[i])) { hasLite = true; break; }
     }
-    if (hasLite) return a.map((x: unknown) => isNdArrayLite(x) ? (x as NdArrayLite).toNative() : x);
+    if (hasLite) return a.map((x: unknown) => promote(x));
   }
   return a;
 }
@@ -863,25 +862,25 @@ function _tryBinaryIntoLite(
 export const addInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x + y)) return;
   if (typeof _rawAddInto === 'function') {
-    _rawAddInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+    _rawAddInto(promote(a), promote(b), promote(out));
   }
 };
 export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x - y)) return;
   if (typeof _rawSubtractInto === 'function') {
-    _rawSubtractInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+    _rawSubtractInto(promote(a), promote(b), promote(out));
   }
 };
 export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x * y)) return;
   if (typeof _rawMultiplyInto === 'function') {
-    _rawMultiplyInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+    _rawMultiplyInto(promote(a), promote(b), promote(out));
   }
 };
 export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x / y)) return;
   if (typeof _rawDivideInto === 'function') {
-    _rawDivideInto(ensureNativeLoader(a), ensureNativeLoader(b), ensureNativeLoader(out));
+    _rawDivideInto(promote(a), promote(b), promote(out));
   }
 };
 
@@ -898,7 +897,7 @@ export const arange = (
 
   if (dt === null || dt === 'float64') {
     const count = arangeElementCount(actualStart, actualStop, actualStep);
-    if (count !== null && count * 8 <= JS_CREATION_THRESHOLD_BYTES) {
+    if (count !== null && shouldCreateLite(count, dt)) {
       const out = new Float64Array(count);
       let v = actualStart;
       for (let i = 0; i < count; i++) {
@@ -912,8 +911,6 @@ export const arange = (
   return arangeBinding(start, stop ?? null, step ?? null, dt);
 };
 
-const JS_CREATION_THRESHOLD_BYTES = 524288;
-
 const shapeElementCount = (shape: readonly number[]): number | null => {
   let total = 1;
   for (let i = 0; i < shape.length; i++) {
@@ -925,14 +922,13 @@ const shapeElementCount = (shape: readonly number[]): number | null => {
   return total;
 };
 
-const shouldUseF64CreationFastPath = (
+const getLiteCreationElementCount = (
   shape: readonly number[],
   dtype?: string | null,
 ): number | null => {
-  if (dtype != null && dtype !== 'float64') return null;
   const total = shapeElementCount(shape);
   if (total === null) return null;
-  return total * 8 <= JS_CREATION_THRESHOLD_BYTES ? total : null;
+  return shouldCreateLite(total, dtype) ? total : null;
 };
 
 const arangeElementCount = (
@@ -951,7 +947,7 @@ const arangeElementCount = (
 };
 
 export const zeros = (shape: readonly number[], dtype?: string | null): any => {
-  const n = shouldUseF64CreationFastPath(shape, dtype);
+  const n = getLiteCreationElementCount(shape, dtype);
   if (n !== null) {
     return NdArrayLite._fastCreate(new Float64Array(n), Array.from(shape));
   }
@@ -959,7 +955,7 @@ export const zeros = (shape: readonly number[], dtype?: string | null): any => {
 };
 
 export const ones = (shape: readonly number[], dtype?: string | null): any => {
-  const n = shouldUseF64CreationFastPath(shape, dtype);
+  const n = getLiteCreationElementCount(shape, dtype);
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(1);
@@ -973,7 +969,7 @@ export const full = (
   fillValue: number,
   dtype?: string | null,
 ): any => {
-  const n = shouldUseF64CreationFastPath(shape, dtype);
+  const n = getLiteCreationElementCount(shape, dtype);
   if (n !== null) {
     const out = new Float64Array(n);
     out.fill(fillValue);
@@ -982,34 +978,29 @@ export const full = (
   return fullBinding(Array.from(shape), fillValue, dtype ?? null);
 };
 
-const ensureNativeLoader = (a: unknown): unknown => {
-  if (isNdArrayLite(a)) return (a as NdArrayLite).toNative();
-  return a;
-};
-
 export const add = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(addBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
+  trackIfArenaActive(addBinding(promote(a), promote(b)));
 
 export const subtract = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(subtractBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
+  trackIfArenaActive(subtractBinding(promote(a), promote(b)));
 
 export const multiply = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(multiplyBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
+  trackIfArenaActive(multiplyBinding(promote(a), promote(b)));
 
 export const divide = (a: unknown, b: unknown): any =>
-  trackIfArenaActive(divideBinding(ensureNativeLoader(a), ensureNativeLoader(b)));
+  trackIfArenaActive(divideBinding(promote(a), promote(b)));
 
 export const sumAllScalar = (a: any): number =>
-  typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(ensureNativeLoader(a)) : a.sumAll();
+  typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(promote(a)) : a.sumAll();
 
 export const meanAllScalar = (a: any): number =>
-  typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(ensureNativeLoader(a)) : a.meanAll();
+  typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(promote(a)) : a.meanAll();
 
 export const minAllScalar = (a: any): number =>
-  typeof minAllScalarBinding === 'function' ? minAllScalarBinding(ensureNativeLoader(a)) : a.minAll();
+  typeof minAllScalarBinding === 'function' ? minAllScalarBinding(promote(a)) : a.minAll();
 
 export const maxAllScalar = (a: any): number =>
-  typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(ensureNativeLoader(a)) : a.maxAll();
+  typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(promote(a)) : a.maxAll();
 
 // Internal raw exports for hot paths that handle arena tracking separately.
 // These bypass the auto-promotion wrapper — callers must promote NdArrayLite themselves.
@@ -1041,7 +1032,7 @@ export const __rawMaxAllScalar = _rawMaxAllScalar;
 
 export const exp = (a: UnaryFallbackInput): any => {
   try {
-    return expBinding(ensureNativeLoader(a));
+    return expBinding(promote(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'exp');
@@ -1052,7 +1043,7 @@ export const exp = (a: UnaryFallbackInput): any => {
 
 export const log = (a: UnaryFallbackInput): any => {
   try {
-    return logBinding(ensureNativeLoader(a));
+    return logBinding(promote(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'log');

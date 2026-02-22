@@ -270,3 +270,24 @@ Compact historical record of completed improvements and observed outcomes.
       - Unified cfg-split linalg entry points (`solve`, `det`) in `crates/core/src/linalg.rs`.
     - Explicitly skipped item:
       - Planned generic reduction-dispatch extraction was intentionally not applied; explicit dispatch in `reduce.rs` was kept due to readability/complexity/perf tradeoffs.
+
+28. **`refactor.md` implementation verification + hardening pass** ✅
+    - Performed a full checklist audit against the 10-phase `refactor.md` plan across `js/`, `crates/core/`, CI scripts, and tests.
+    - Confirmed phase artifacts are in place:
+      - centralized dispatch policy (`js/dispatch-policy.ts`);
+      - unified promotion (`promote` / `promoteAll`);
+      - two-tier binary ufunc dispatch (brand-check + generic contiguous fallback);
+      - bounded pool caches (`js/pool-cache.ts`);
+      - reduction macro consolidation in Rust;
+      - codec safe decode path (`decode_element_safe`);
+      - pool alignment/runtime safeguards;
+      - NdArrayLite NaN-aware reduction fast paths;
+      - tuning protocol docs (`TUNING.md`) and perf-regression warning script.
+    - Found and fixed a correctness bug missed by prior refactor tests:
+      - unary `pooled: true` outputs in `js/ufunc.ts` incorrectly allocated by input dtype, causing dtype-mismatch failures for promotion cases (e.g., `negative(bool)`, `sqrt(int32)`).
+      - fixed by computing pooled unary output dtype from the actual unary result dtype.
+      - added regression tests in `tests/spec/ufuncs.test.ts` for pooled unary promotion cases.
+    - Validation:
+      - full JS suite green (`npm run test:ci`, 2706 tests),
+      - Rust quality gates green (`cargo clippy --workspace -- -D warnings`, `cargo fmt --all -- --check`),
+      - targeted non-watch benchmark run completed (`npx vitest bench --run benchmarks/elementwise.bench.ts`).

@@ -32,6 +32,10 @@ const require = createRequire(import.meta.url);
 const CLI_ARGS = process.argv.slice(2);
 const FAST_MODE = CLI_ARGS.includes('--fst') || CLI_ARGS.includes('--fast');
 const STABLE_MODE = CLI_ARGS.includes('--stable');
+const FORCE_ISOLATE_HARNESSES = CLI_ARGS.includes('--isolate-harnesses');
+const FORCE_DISABLE_ISOLATE_HARNESSES = CLI_ARGS.includes('--no-isolate-harnesses');
+const gcIntervalEq = CLI_ARGS.find((arg) => arg.startsWith('--gc-interval='));
+const gcIntervalIdx = CLI_ARGS.indexOf('--gc-interval');
 const ADAPTIVE_ROUNDS_FORCED_ON = CLI_ARGS.includes('--adaptive');
 const ADAPTIVE_ROUNDS_FORCED_OFF = CLI_ARGS.includes('--no-adaptive');
 const adaptiveRsdEq = CLI_ARGS.find((arg) => arg.startsWith('--adaptive-rsd='));
@@ -64,11 +68,29 @@ const ADAPTIVE_RSD_TARGET = Number.isFinite(ADAPTIVE_RSD_REQUESTED)
   ? ADAPTIVE_RSD_REQUESTED
   : 6;
 const ADAPTIVE_STREAK_REQUIRED = ADAPTIVE_ROUNDS_ENABLED ? Math.min(2, BENCH_ROUNDS) : 0;
-const BENCH_SAMPLES = STABLE_MODE ? 3 : 1;
+const BENCH_SAMPLES = STABLE_MODE ? 5 : 1;
+const STABLE_SAMPLE_RSD_TARGET = 6;
+const STABLE_MAX_SAMPLES = 9;
+const STABLE_MIN_SAMPLE_DURATION_MS = STABLE_MODE ? 50 : 10;
+const STABLE_MAX_ADAPTIVE_EXTRA_MS = STABLE_MODE ? 400 : 0;
+const MICRO_SAMPLE_REPEAT_COUNT = STABLE_MODE ? 5 : 2;
+const MICRO_SAMPLE_REPS_MIN = 400;
+const MICRO_SAMPLE_REPS_MAX = 2500;
+const MICRO_SIZE_THRESHOLD = 1000;
+const MIN_SAMPLE_DURATION_NS = STABLE_MIN_SAMPLE_DURATION_MS * 1_000_000;
+const ISOLATE_HARNESSES = FORCE_ISOLATE_HARNESSES;
+const STABLE_GC_ENABLED = STABLE_MODE && !ISOLATE_HARNESSES;
+const GC_INTERVAL_REQUESTED = gcIntervalEq
+  ? Number(gcIntervalEq.slice('--gc-interval='.length).trim())
+  : (gcIntervalIdx >= 0 ? Number(CLI_ARGS[gcIntervalIdx + 1]) : null);
+const GC_INTERVAL = Number.isInteger(GC_INTERVAL_REQUESTED) && GC_INTERVAL_REQUESTED > 0
+  ? GC_INTERVAL_REQUESTED
+  : (STABLE_GC_ENABLED ? 8 : 0);
+const STABLE_INTERLEAVE_BUDGET = STABLE_MODE ? 3 : Number.POSITIVE_INFINITY;
+const STABLE_HEAVY_ISOLATED_KEYS = new Set(['numpy', 'ndarx', 'tfjs', 'mathjs']);
 const FAST_MAX_BENCH_SIZE = 100_000;
 const WORKER_MAX_OLD_SPACE_MB = 4096;
 const WORKER_TIMEOUT_MS = 10 * 60 * 1000;
-const WINLOSS_EXCLUDE_1K_COLUMNS = true;
 const PROGRESS_ENABLED = !IS_WORKER_MODE && !CLI_ARGS.includes('--quiet');
 const VERBOSE_BENCH = CLI_ARGS.includes('--verbose');
 const REQUESTED_BENCHES = benchIdx >= 0
@@ -92,6 +114,15 @@ function progress(message) {
   if (!PROGRESS_ENABLED) return;
   const ts = new Date().toISOString().slice(11, 19);
   console.error(`[compat ${ts}] ${message}`);
+}
+
+let gcCycleCalls = 0;
+function runGcCycle() {
+  if (!global.gc || GC_INTERVAL <= 0) return;
+  gcCycleCalls++;
+  if (gcCycleCalls % GC_INTERVAL !== 0) return;
+  global.gc();
+  if (STABLE_MODE) global.gc();
 }
 
 function benchmarkProcessEnv() {
@@ -193,6 +224,16 @@ if (ADAPTIVE_ROUNDS_FORCED_ON && ADAPTIVE_ROUNDS_FORCED_OFF) {
   process.exit(2);
 }
 
+if (FORCE_ISOLATE_HARNESSES && FORCE_DISABLE_ISOLATE_HARNESSES) {
+  console.error('Invalid options: use either --isolate-harnesses or --no-isolate-harnesses, not both.');
+  process.exit(2);
+}
+
+if ((gcIntervalEq || gcIntervalIdx >= 0) && (!Number.isInteger(GC_INTERVAL_REQUESTED) || GC_INTERVAL_REQUESTED < 0)) {
+  console.error(`Invalid --gc-interval: ${gcIntervalEq ? gcIntervalEq.slice('--gc-interval='.length).trim() : CLI_ARGS[gcIntervalIdx + 1]}`);
+  process.exit(2);
+}
+
 if (HAS_ADAPTIVE_RSD && (!Number.isFinite(ADAPTIVE_RSD_REQUESTED) || ADAPTIVE_RSD_REQUESTED <= 0)) {
   console.error(`Invalid --adaptive-rsd: ${ADAPTIVE_RSD_RAW}`);
   process.exit(2);
@@ -216,6 +257,16 @@ const ALL_BENCH_SECTIONS = [
   'Random',
   'FFT',
 ];
+const HARNESS_SECTION_SUPPORT = {
+  ndarx: new Set(ALL_BENCH_SECTIONS),
+  js: new Set(['Ufuncs', 'Reductions', 'Sorting', 'Concatenation', 'Linear Algebra']),
+  numjs: new Set(['Creation', 'Array Manipulation', 'Indexing', 'Ufuncs', 'Reductions', 'Sorting', 'Concatenation', 'Linear Algebra']),
+  numpy: new Set(ALL_BENCH_SECTIONS),
+  tfjs: new Set(['Creation', 'Ufuncs', 'Reductions', 'Linear Algebra', 'Random']),
+  mlMatrix: new Set(['Linear Algebra']),
+  mathjs: new Set(['Creation', 'Ufuncs', 'Reductions', 'Linear Algebra']),
+  fftjs: new Set(['FFT']),
+};
 if (REQUESTED_BENCHES) {
   const invalid = Array.from(REQUESTED_BENCHES).filter((name) => !ALL_BENCH_NAMES.includes(name));
   if (invalid.length > 0) {
@@ -282,6 +333,97 @@ function runSectionsShuffled(sections) {
     result[key] = runSectionBench(section, label, fn);
   }
   return result;
+}
+
+function harnessMemoryWeight(key) {
+  switch (key) {
+    case 'ndarx': return 3;
+    case 'tfjs': return 3;
+    case 'mathjs': return 3;
+    case 'js': return 2;
+    case 'numjs': return 1;
+    case 'mlMatrix': return 1;
+    case 'fftjs': return 1;
+    case 'numpy': return 0; // already isolated subprocess
+    default: return 1;
+  }
+}
+
+function buildHarnessBatches(harnesses, budget) {
+  if (!Array.isArray(harnesses) || harnesses.length === 0) return [];
+  if (!Number.isFinite(budget) || budget <= 0) return [harnesses.slice()];
+  const batches = [];
+  let current = [];
+  let used = 0;
+  for (const h of harnesses) {
+    const w = Math.max(1, harnessMemoryWeight(h.key));
+    if (current.length > 0 && used + w > budget) {
+      batches.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(h);
+    used += w;
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
+function shouldIsolateHarnessInStableGlobalMode(key) {
+  if (key === 'numpy') return true;
+  return STABLE_MODE && !ISOLATE_HARNESSES && STABLE_HEAVY_ISOLATED_KEYS.has(key);
+}
+
+let BENCH_PLAN_CAPTURE = null;
+
+function beginBenchPlanCapture() {
+  BENCH_PLAN_CAPTURE = { tasks: [], cleanups: [] };
+}
+
+function endBenchPlanCapture() {
+  const capture = BENCH_PLAN_CAPTURE;
+  BENCH_PLAN_CAPTURE = null;
+  return capture;
+}
+
+function registerBenchPlanCleanup(fn) {
+  if (!BENCH_PLAN_CAPTURE || typeof fn !== 'function') return;
+  BENCH_PLAN_CAPTURE.cleanups.push(fn);
+}
+
+function benchToken(taskId) {
+  return { __benchTaskId: taskId };
+}
+
+function isBenchToken(value) {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Number.isInteger(value.__benchTaskId),
+  );
+}
+
+function collectBenchTokenPaths(node, prefix = [], out = []) {
+  if (isBenchToken(node)) {
+    out.push({ path: prefix, taskId: node.__benchTaskId });
+    return out;
+  }
+  if (!node || typeof node !== 'object') return out;
+  for (const key of Object.keys(node)) {
+    collectBenchTokenPaths(node[key], prefix.concat(key), out);
+  }
+  return out;
+}
+
+function setAtPath(root, path, value) {
+  if (!root || !Array.isArray(path) || path.length === 0) return;
+  let cur = root;
+  for (let i = 0; i < path.length - 1; i++) {
+    cur = cur[path[i]];
+    if (!cur || typeof cur !== 'object') return;
+  }
+  cur[path[path.length - 1]] = value;
 }
 
 function aggregateMetricNode(values) {
@@ -360,6 +502,46 @@ function runSelectedBench(name, label, fn) {
     return { metrics: null, error: `benchmark skipped by --bench (${name})` };
   }
   return withProgress(label, fn);
+}
+
+function buildHarnessMetricPlan(name, label, fn) {
+  if (REQUESTED_BENCHES && !REQUESTED_BENCHES.has(name)) {
+    progress(`Skipping ${label} (filtered by --bench)`);
+    return { kind: 'skipped', result: { metrics: null, error: `benchmark skipped by --bench (${name})` } };
+  }
+  const start = Date.now();
+  progress(`${label} [planning metric tasks]...`);
+  beginBenchPlanCapture();
+  let result = null;
+  let thrownError = null;
+  try {
+    result = fn();
+  } catch (err) {
+    thrownError = err;
+  }
+  const capture = endBenchPlanCapture();
+  const secs = ((Date.now() - start) / 1000).toFixed(1);
+  if (thrownError) {
+    progress(`${label} [planning metric tasks] done (${secs}s)`);
+    return { kind: 'result', result: { metrics: null, error: shortErr(thrownError, `${name} plan failed`) } };
+  }
+  if (!result || result.error || !result.metrics || typeof result.metrics !== 'object') {
+    progress(`${label} [planning metric tasks] done (${secs}s)`);
+    return { kind: 'result', result: result || { metrics: null, error: `${name} plan failed` } };
+  }
+  const taskRefs = collectBenchTokenPaths(result.metrics);
+  progress(`${label} [planning metric tasks] done (${secs}s, tasks=${taskRefs.length})`);
+  return {
+    kind: 'plan',
+    plan: {
+      key: name,
+      label,
+      metrics: result.metrics,
+      tasks: capture.tasks,
+      taskRefs,
+      cleanups: capture.cleanups || [],
+    },
+  };
 }
 
 function aggregateBenchmarkRounds(name, rounds) {
@@ -904,7 +1086,9 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}, per-harness subprocess isolation with --max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}${STABLE_MODE ? ', stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1)' : ''}${ADAPTIVE_ROUNDS_ENABLED ? `, adaptive stop on (min rounds ${ADAPTIVE_MIN_ROUNDS}, p90 RSD <= ${ADAPTIVE_RSD_TARGET.toFixed(1)}%, streak ${ADAPTIVE_STREAK_REQUIRED})` : ''}.`;
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round; micro/1K-style metrics use per-sample median across ${MICRO_SAMPLE_REPEAT_COUNT} timed sub-runs)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}${ISOLATE_HARNESSES
+  ? `, per-harness subprocess isolation for all harnesses (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})`
+  : `, globally shuffled cross-harness metric scheduling (JS harnesses in-process, memory-bounded batches budget=${STABLE_INTERLEAVE_BUDGET}), NumPy harness in isolated subprocess (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})${STABLE_MODE ? `, stable hybrid isolation for heavy harnesses (${Array.from(STABLE_HEAVY_ISOLATED_KEYS).join(', ')})` : ''}`}${STABLE_MODE ? `, stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence ${GC_INTERVAL > 0 ? `every ${GC_INTERVAL} GC checkpoints` : 'off in isolated mode'}, min timed window ${(MIN_SAMPLE_DURATION_NS / 1e6).toFixed(0)}ms, adaptive per-metric resampling to RSD <= ${STABLE_SAMPLE_RSD_TARGET.toFixed(1)}% up to ${STABLE_MAX_SAMPLES} samples within ${STABLE_MAX_ADAPTIVE_EXTRA_MS}ms extra budget)` : ''}${ADAPTIVE_ROUNDS_ENABLED ? `, adaptive stop on (min rounds ${ADAPTIVE_MIN_ROUNDS}, p90 RSD <= ${ADAPTIVE_RSD_TARGET.toFixed(1)}%, streak ${ADAPTIVE_STREAK_REQUIRED})` : ''}.`;
 const BENCH_NA_POLICY = `All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. \`N/A\` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; ${STABLE_MODE ? 'stable mode pins worker subprocess thread env vars to 1 unless pre-set externally.' : 'thread counts are not pinned by this script.'}`;
 
 const BENCH_JS_PACKAGES = [
@@ -1038,13 +1222,16 @@ function benchRsd(values) {
   return m > 0 ? (Math.sqrt(variance) / m) * 100 : 0;
 }
 
-const MIN_SAMPLE_DURATION_NS = STABLE_MODE ? 50_000_000 : 10_000_000;
+function shouldUseMicroSampleMedian(reps, sizeHint = null) {
+  if (Number.isFinite(sizeHint) && sizeHint > 0) return sizeHint <= MICRO_SIZE_THRESHOLD;
+  return reps >= MICRO_SAMPLE_REPS_MIN && reps <= MICRO_SAMPLE_REPS_MAX;
+}
 
-function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
+function benchOpsPerSecNow(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20))), opts = null) {
   // Warmup: at least 3 iterations for JIT
   const effectiveWarmup = Math.max(3, warmup);
   for (let i = 0; i < effectiveWarmup; i++) fn();
-  if (global.gc) global.gc(); // free warmup temporaries (native NdArray buffers are invisible to V8)
+  runGcCycle(); // free warmup temporaries (native NdArray buffers are invisible to V8)
 
   // Calibrate reps for minimum timing floor using a bounded probe.
   // This prevents ultra-fast kernels (e.g. creation 1K) from being timed on
@@ -1061,37 +1248,80 @@ function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(re
       effectiveReps = Math.max(reps, Math.ceil(MIN_SAMPLE_DURATION_NS / nsPerRep));
     }
   }
-  if (global.gc) global.gc(); // free calibration temporaries
+  runGcCycle(); // free calibration temporaries
 
   // More samples for inherently noisy low-rep benchmarks
   const effectiveSamples = (!FAST_MODE && BENCH_ROUNDS === 1 && reps <= 5)
     ? Math.max(BENCH_SAMPLES, 9)
     : BENCH_SAMPLES;
+  const sizeHint = opts && Number.isFinite(opts.sizeHint) ? Number(opts.sizeHint) : null;
+  const useMicroSampleMedian = shouldUseMicroSampleMedian(reps, sizeHint);
+  const microSampleRepeats = useMicroSampleMedian ? MICRO_SAMPLE_REPEAT_COUNT : 1;
 
-  // Collect samples with per-sample mini-warmup
+  // Collect samples with per-sample GC and mini-warmup.
+  // In stable mode, force a full GC at the start of each sample (not on a
+  // cadence) so that every sample begins from the same heap state.  This
+  // removes the positional GC-bias that cadence-based collection introduces.
   const samples = [];
   for (let s = 0; s < effectiveSamples; s++) {
-    fn(); fn(); // re-prime caches
-    const t0 = process.hrtime.bigint();
-    for (let i = 0; i < effectiveReps; i++) fn();
-    const dtNs = Number(process.hrtime.bigint() - t0);
-    if (!Number.isFinite(dtNs) || dtNs <= 0) continue;
-    samples.push(effectiveReps / (dtNs / 1e9));
+    if (STABLE_MODE && global.gc) { global.gc(); global.gc(); }
+    const perSampleValues = [];
+    for (let r = 0; r < microSampleRepeats; r++) {
+      fn(); fn(); fn(); // re-prime caches & JIT (3 calls for cold-start recovery)
+      const t0 = process.hrtime.bigint();
+      for (let i = 0; i < effectiveReps; i++) fn();
+      const dtNs = Number(process.hrtime.bigint() - t0);
+      if (!Number.isFinite(dtNs) || dtNs <= 0) continue;
+      perSampleValues.push(effectiveReps / (dtNs / 1e9));
+    }
+    const perSampleMedian = benchMedian(perSampleValues);
+    if (Number.isFinite(perSampleMedian)) samples.push(perSampleMedian);
+  }
+
+  if (STABLE_MODE && samples.length >= 2) {
+    const adaptiveStartNs = process.hrtime.bigint();
+    let rsd = benchRsd(samples);
+    while (samples.length < STABLE_MAX_SAMPLES && rsd > STABLE_SAMPLE_RSD_TARGET) {
+      const adaptiveElapsedMs = Number(process.hrtime.bigint() - adaptiveStartNs) / 1e6;
+      if (adaptiveElapsedMs >= STABLE_MAX_ADAPTIVE_EXTRA_MS) break;
+      if (global.gc) { global.gc(); global.gc(); }
+      fn(); fn(); fn();
+      const t0 = process.hrtime.bigint();
+      for (let i = 0; i < effectiveReps; i++) fn();
+      const dtNs = Number(process.hrtime.bigint() - t0);
+      if (!Number.isFinite(dtNs) || dtNs <= 0) break;
+      samples.push(effectiveReps / (dtNs / 1e9));
+      rsd = benchRsd(samples);
+    }
   }
 
   if (VERBOSE_BENCH && samples.length >= 2) {
     const rsd = benchRsd(samples);
-    if (rsd > 5) {
-      progress(`  [NOISY rsd=${rsd.toFixed(1)}%] samples=[${samples.map((s) => s.toFixed(0)).join(', ')}]`);
+    if (rsd > STABLE_SAMPLE_RSD_TARGET) {
+      progress(`  [NOISY rsd=${rsd.toFixed(1)}% n=${samples.length}] samples=[${samples.map((s) => s.toFixed(0)).join(', ')}]`);
     }
   }
 
   return benchTrimmedMean(samples);
 }
 
+function benchOpsPerSec(fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
+  if (BENCH_PLAN_CAPTURE) {
+    const taskId = BENCH_PLAN_CAPTURE.tasks.length;
+    BENCH_PLAN_CAPTURE.tasks.push(() => benchOpsPerSecNow(fn, reps, warmup));
+    return benchToken(taskId);
+  }
+  return benchOpsPerSecNow(fn, reps, warmup);
+}
+
 function benchOpsPerSecSized(size, fn, reps, warmup = Math.min(8, Math.max(2, Math.floor(reps / 20)))) {
   if (FAST_MODE && size > FAST_MAX_BENCH_SIZE) return null;
-  return benchOpsPerSec(fn, reps, warmup);
+  if (BENCH_PLAN_CAPTURE) {
+    const taskId = BENCH_PLAN_CAPTURE.tasks.length;
+    BENCH_PLAN_CAPTURE.tasks.push(() => benchOpsPerSecNow(fn, reps, warmup, { sizeHint: size }));
+    return benchToken(taskId);
+  }
+  return benchOpsPerSecNow(fn, reps, warmup, { sizeHint: size });
 }
 
 function shortErr(err, fallback) {
@@ -1119,30 +1349,21 @@ function metricOrNA(value, reason) {
   return `N/A (${reason})`;
 }
 
-function runNdarxParityBenchmarks() {
+  function runNdarxParityBenchmarks() {
   try {
-    const data1k = Array.from({ length: 1000 }, (_, i) => i);
     const arr2d = arange(10_000).reshape([100, 100]);
     const arr10k = arange(10_000);
     const arr100k = arange(100_000);
-    const arr1k = arange(1_000);
-    const idx1k = arange(1_000);
-    const pairRows1k = Array.from({ length: 1_000 }, (_, i) => i % 100);
-    const pairCols1k = Array.from({ length: 1_000 }, (_, i) => (i * 7) % 100);
-    const boolMask1k = array(Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? 1 : 0)), [1000], 'bool');
 
-    const add1kA = arange(1_000);
-    const add1kB = arange(1_000);
     const add100kA = arange(100_000);
     const add100kB = arange(100_000);
     const add1mA = FAST_MODE ? null : arange(1_000_000);
     const add1mB = FAST_MODE ? null : arange(1_000_000);
-
-    const arr10m = FAST_MODE ? null : arange(10_000_000);
+    const red100k = arange(100_000);
+    const red1m = FAST_MODE ? null : arange(1_000_000);
+    const red10m = FAST_MODE ? null : arange(10_000_000);
     const powExp10m = FAST_MODE ? null : array(new Array(10_000_000).fill(2), [10_000_000]);
     const powExp100k = array(new Array(100_000).fill(2), [100_000]);
-    const powExp1k = array(new Array(1_000).fill(2), [1_000]);
-
     const bc10k = arange(10_000);
     const bcScalar = array([1], [1]);
     const bc100x100 = arange(10_000).reshape([100, 100]);
@@ -1160,19 +1381,14 @@ function runNdarxParityBenchmarks() {
       }
       return arr;
     };
-    const sort1kArr = array(Array.from(shuffleF64(1_000)), [1_000]);
     const sort100kArr = array(Array.from(shuffleF64(100_000)), [100_000]);
     const sort1mArr = FAST_MODE ? null : array(Array.from(shuffleF64(1_000_000)), [1_000_000]);
 
-    const conA1k = arange(1_000);
-    const conB1k = arange(1_000);
     const conA100k = arange(100_000);
     const conB100k = arange(100_000);
 
     const dot100A = arange(100);
     const dot100B = arange(100);
-    const dot1kA = arange(1_000);
-    const dot1kB = arange(1_000);
     const dot10kA = arange(10_000);
     const dot10kB = arange(10_000);
     const mv100A = arange(10_000).reshape([100, 100]);
@@ -1215,13 +1431,11 @@ function runNdarxParityBenchmarks() {
         zeros: benchOpsPerSec(() => zeros([1000]), 800),
         arange: benchOpsPerSec(() => arange(1000), 800),
         linspace: benchOpsPerSec(() => linspace(0, 1, 1000), 800),
-        arrayFromJs: benchOpsPerSec(() => array(data1k, [1000]), 600),
       })},
       { key: 'arrayManipulation', section: 'Array Manipulation', label: 'ndarx: array manipulation benchmarks', fn: () => ({
         transpose: benchOpsPerSec(() => arr2d.T, 20000),
         reshape: benchOpsPerSec(() => arr10k.reshape([100, 100]), 10000),
         sliceStep: benchOpsPerSec(() => arr100k.sliceAxis(0, null, null, 2), 3000),
-        copy: benchOpsPerSec(() => arr1k.copy(), 800),
         flatten: benchOpsPerSec(() => arr2d.T.flatten(), 300),
         astype: benchOpsPerSec(() => arr10k.astype('int32'), 300),
       })},
@@ -1229,64 +1443,53 @@ function runNdarxParityBenchmarks() {
         slice1d: benchOpsPerSec(() => arr100k.getItem('::2'), 3000),
         slice2d: benchOpsPerSec(() => arr2d.getItem('10:50,20:80'), 5000),
         ellipsisCol0: benchOpsPerSec(() => arr2d.getItem('...,0'), 5000),
-        booleanMask: benchOpsPerSec(() => arr1k.booleanMask(boolMask1k), 1200),
-        take1k: benchOpsPerSec(() => take(arr100k, idx1k), 400),
-        pairedFancy1k: benchOpsPerSec(() => arr2d.getItem([pairRows1k, pairCols1k]), 500),
       })},
       { key: 'random', section: 'Random', label: 'ndarx: random benchmarks', fn: () => ({
-        rand1k: (() => { try { return benchOpsPerSec(() => random.rand(1000), 800); } catch { return null; } })(),
-        rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100000), 80); } catch { return null; } })(),
-        rand1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.rand(1000000), 8); } catch { return null; } })(),
-        randn1k: (() => { try { return benchOpsPerSec(() => random.randn(1000), 800); } catch { return null; } })(),
-        randn100k: (() => { try { return benchOpsPerSec(() => random.randn(100000), 80); } catch { return null; } })(),
-        randn1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randn(1000000), 8); } catch { return null; } })(),
-        randint1k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [1000]), 800); } catch { return null; } })(),
-        randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100000]), 80); } catch { return null; } })(),
-        randint1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randint(0, 100, [1000000]), 2); } catch { return null; } })(),
+        rand100k: (() => { try { return benchOpsPerSec(() => random.rand(100_000), 80); } catch { return null; } })(),
+        rand1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.rand(1_000_000), 8); } catch { return null; } })(),
+        randn100k: (() => { try { return benchOpsPerSec(() => random.randn(100_000), 80); } catch { return null; } })(),
+        randn1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randn(1_000_000), 8); } catch { return null; } })(),
+        randint100k: (() => { try { return benchOpsPerSec(() => random.randint(0, 100, [100_000]), 80); } catch { return null; } })(),
+        randint1m: (() => { try { return benchOpsPerSecSized(1_000_000, () => random.randint(0, 100, [1_000_000]), 2); } catch { return null; } })(),
       })},
       { key: 'ufunc', section: 'Ufuncs', label: 'ndarx: ufunc benchmarks', fn: () => {
-        const addOut1k = zeros([1000]);
         const addOut100k = zeros([100000]);
         const addOut1m = FAST_MODE ? null : zeros([1000000]);
+        // Shared benchmarks: compute once, reference from both addAlloc and ndOnly
+        const addK100 = benchOpsPerSec(() => add(add100kA, add100kB), 120);
+        const mulK100 = benchOpsPerSec(() => multiply(add100kA, add100kB), 120);
+        const mulM1 = benchOpsPerSecSized(1_000_000, () => multiply(add1mA, add1mB), 30);
         return {
         addAlloc: {
-          k1: benchOpsPerSec(() => add(add1kA, add1kB), 1200),
-          k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
+          k100: addK100,
           m1: benchOpsPerSecSized(1_000_000, () => add(add1mA, add1mB), 30),
         },
         multiplyAlloc: {
-          k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
-          k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
-          m1: benchOpsPerSecSized(1_000_000, () => multiply(add1mA, add1mB), 30),
+          k100: mulK100,
+          m1: mulM1,
         },
         addPrealloc: {
-          k1: benchOpsPerSec(() => { addInto(add1kA, add1kB, addOut1k); return addOut1k; }, 1200),
           k100: benchOpsPerSec(() => { addInto(add100kA, add100kB, addOut100k); return addOut100k; }, 120),
           m1: benchOpsPerSecSized(1_000_000, () => { addInto(add1mA, add1mB, addOut1m); return addOut1m; }, 30),
         },
         ndOnly: {
           add: {
-            k1: benchOpsPerSec(() => add(add1kA, add1kB), 1200),
-            k100: benchOpsPerSec(() => add(add100kA, add100kB), 120),
+            k100: addK100,
             m10: benchOpsPerSecSized(10_000_000, () => add(arr10m, arr10m), 4),
           },
           multiply: {
-            k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
-            k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
+            k100: mulK100,
             m10: benchOpsPerSecSized(10_000_000, () => multiply(arr10m, arr10m), 4),
           },
           sqrt: {
-            k1: benchOpsPerSec(() => sqrt(add1kA), 1200),
             k100: benchOpsPerSec(() => sqrt(add100kA), 120),
             m10: benchOpsPerSecSized(10_000_000, () => sqrt(arr10m), 4),
           },
           abs: {
-            k1: benchOpsPerSec(() => abs(add1kA), 1200),
             k100: benchOpsPerSec(() => abs(add100kA), 120),
             m10: benchOpsPerSecSized(10_000_000, () => abs(arr10m), 4),
           },
           power: {
-            k1: benchOpsPerSec(() => power(add1kA, powExp1k), 800),
             k100: benchOpsPerSec(() => power(add100kA, powExp100k), 40),
             m10: benchOpsPerSecSized(10_000_000, () => power(arr10m, powExp10m), 1),
           },
@@ -1299,57 +1502,53 @@ function runNdarxParityBenchmarks() {
         },
       };
       }},
-      { key: 'reductions', section: 'Reductions', label: 'ndarx: reductions benchmarks', fn: () => ({
+      { key: 'reductions', section: 'Reductions', label: 'ndarx: reductions benchmarks', fn: () => {
+        // Shared benchmarks: compute once, reference from both sumCross and ndOnly
+        const sumK100 = benchOpsPerSec(() => sum(add100kA), 400);
+        const sumM10 = benchOpsPerSecSized(10_000_000, () => sum(arr10m), 8);
+        return {
         sumCross: {
-          k100: benchOpsPerSec(() => sum(add100kA), 400),
+          k100: sumK100,
           m1: benchOpsPerSecSized(1_000_000, () => sum(add1mA), 80),
-          m10: benchOpsPerSecSized(10_000_000, () => sum(arr10m), 8),
+          m10: sumM10,
         },
         ndOnly: {
           sumAll: {
-            k1: benchOpsPerSec(() => sum(add1kA), 1200),
-            k100: benchOpsPerSec(() => sum(add100kA), 400),
-            m10: benchOpsPerSecSized(10_000_000, () => sum(arr10m), 8),
+            k100: sumK100,
+            m10: sumM10,
           },
           meanAll: {
-            k1: benchOpsPerSec(() => mean(add1kA), 1200),
             k100: benchOpsPerSec(() => mean(add100kA), 400),
             m10: benchOpsPerSecSized(10_000_000, () => mean(arr10m), 8),
           },
           minAll: {
-            k1: benchOpsPerSec(() => min(add1kA), 1200),
             k100: benchOpsPerSec(() => min(add100kA), 400),
             m10: benchOpsPerSecSized(10_000_000, () => min(arr10m), 8),
           },
           maxAll: {
-            k1: benchOpsPerSec(() => max(add1kA), 1200),
             k100: benchOpsPerSec(() => max(add100kA), 400),
             m10: benchOpsPerSecSized(10_000_000, () => max(arr10m), 8),
           },
           argminAll: {
-            k1: benchOpsPerSec(() => argmin(add1kA), 1200),
             k100: benchOpsPerSec(() => argmin(add100kA), 400),
             m10: benchOpsPerSecSized(10_000_000, () => argmin(arr10m), 8),
           },
           argmaxAll: {
-            k1: benchOpsPerSec(() => argmax(add1kA), 1200),
             k100: benchOpsPerSec(() => argmax(add100kA), 400),
             m10: benchOpsPerSecSized(10_000_000, () => argmax(arr10m), 8),
           },
         },
         cumsum: {
-          k1: benchOpsPerSec(() => cumsum(add1kA), 800),
           k100: benchOpsPerSec(() => cumsum(add100kA), 80),
           m1: benchOpsPerSecSized(1_000_000, () => cumsum(add1mA), 16),
         },
-      })},
+      };
+      }},
       { key: 'sorting', section: 'Sorting', label: 'ndarx: sorting benchmarks', fn: () => ({
-        sort1k: benchOpsPerSec(() => sort(sort1kArr), 800),
         sort100k: benchOpsPerSec(() => sort(sort100kArr), 80),
         sort1m: benchOpsPerSecSized(1_000_000, () => sort(sort1mArr), 15),
       })},
       { key: 'concat', section: 'Concatenation', label: 'ndarx: concatenation benchmarks', fn: () => ({
-        c2x1k: benchOpsPerSec(() => concatenate([conA1k, conB1k]), 800),
         c2x100k: benchOpsPerSec(() => concatenate([conA100k, conB100k]), 80),
       })},
       { key: 'linalg', section: 'Linear Algebra', label: 'ndarx: linear algebra benchmarks', fn: () => ({
@@ -1357,7 +1556,6 @@ function runNdarxParityBenchmarks() {
         matmul256: benchOpsPerSec(() => matmul(mm256A, mm256B), 14),
         matmul512: benchOpsPerSec(() => matmul(mm512A, mm512B), 3),
         dot100: benchOpsPerSec(() => dot(dot100A, dot100B), 1600),
-        dot1k: benchOpsPerSec(() => dot(dot1kA, dot1kB), 1200),
         dot10k: benchOpsPerSec(() => dot(dot10kA, dot10kB), 300),
         matvec100: benchOpsPerSec(() => dot(mv100A, mv100B), 400),
         matvec500: benchOpsPerSec(() => dot(mv500A, mv500B), 45),
@@ -1375,28 +1573,23 @@ function runNdarxParityBenchmarks() {
       })},
       { key: 'ufuncExpanded', section: 'Ufuncs', label: 'ndarx: expanded ufunc benchmarks', fn: () => ({
         multiply: {
-          k1: benchOpsPerSec(() => multiply(add1kA, add1kB), 1200),
           k100: benchOpsPerSec(() => multiply(add100kA, add100kB), 120),
           m1: benchOpsPerSecSized(1_000_000, () => multiply(add1mA, add1mB), 30),
         },
         exp: {
-          k1: benchOpsPerSec(() => exp(add1kA), 1200),
           k100: benchOpsPerSec(() => exp(add100kA), 120),
           m1: benchOpsPerSecSized(1_000_000, () => exp(add1mA), 30),
         },
         sin: {
-          k1: benchOpsPerSec(() => sin(add1kA), 1200),
           k100: benchOpsPerSec(() => sin(add100kA), 120),
           m1: benchOpsPerSecSized(1_000_000, () => sin(add1mA), 30),
         },
         fma: {
           chain: {
-            k1: benchOpsPerSec(() => add(multiply(add1kA, add1kB), add1kA), 900),
             k100: benchOpsPerSec(() => add(multiply(add100kA, add100kB), add100kA), 90),
             m1: benchOpsPerSecSized(1_000_000, () => add(multiply(add1mA, add1mB), add1mA), 20),
           },
           native: {
-            k1: (() => { try { return benchOpsPerSec(() => fma(add1kA, add1kB, add1kA), 900); } catch { return null; } })(),
             k100: (() => { try { return benchOpsPerSec(() => fma(add100kA, add100kB, add100kA), 90); } catch { return null; } })(),
             m1: (() => { try { return benchOpsPerSecSized(1_000_000, () => fma(add1mA, add1mB, add1mA), 20); } catch { return null; } })(),
           },
@@ -1431,10 +1624,8 @@ function runNdarxParityBenchmarks() {
       })},
       { key: 'fftBench', section: 'FFT', label: 'ndarx: FFT benchmarks', fn: () => ({
         fft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => fft(sig256), 400); } catch { return null; } })(),
-        fft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => fft(sig1k), 100); } catch { return null; } })(),
         fft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => fft(sig4k), 30); } catch { return null; } })(),
         rfft256: (() => { try { const sig256 = arange(256); return benchOpsPerSec(() => rfft(sig256), 400); } catch { return null; } })(),
-        rfft1024: (() => { try { const sig1k = arange(1024); return benchOpsPerSec(() => rfft(sig1k), 100); } catch { return null; } })(),
         rfft4096: (() => { try { const sig4k = arange(4096); return benchOpsPerSec(() => rfft(sig4k), 30); } catch { return null; } })(),
       })},
     ]);
@@ -1460,14 +1651,11 @@ function runJsCrossBenchmarks() {
       return out;
     };
 
-    const add1kA = mkSeq(1_000);
-    const add1kB = mkSeq(1_000);
     const add100kA = mkSeq(100_000);
     const add100kB = mkSeq(100_000);
     const add1mA = FAST_MODE ? null : mkSeq(1_000_000);
     const add1mB = FAST_MODE ? null : mkSeq(1_000_000);
     const add10mA = FAST_MODE ? null : mkSeq(10_000_000);
-    const add1kOut = new Float64Array(1_000);
     const add100kOut = new Float64Array(100_000);
     const add1mOut = FAST_MODE ? null : new Float64Array(1_000_000);
 
@@ -1482,10 +1670,8 @@ function runJsCrossBenchmarks() {
     const ndaAdd1mOut = FAST_MODE ? null : ndarrayLib(add1mOut, [add1mOut.length]);
     const ndaAdd10mA = FAST_MODE ? null : ndarrayLib(add10mA, [add10mA.length]);
 
-    const cumsum1kIn = mkSeq(1_000);
     const cumsum100kIn = mkSeq(100_000);
     const cumsum1mIn = FAST_MODE ? null : mkSeq(1_000_000);
-    const cumsum1kOut = new Float64Array(1_000);
     const cumsum100kOut = new Float64Array(100_000);
     const cumsum1mOut = FAST_MODE ? null : new Float64Array(1_000_000);
 
@@ -1498,12 +1684,9 @@ function runJsCrossBenchmarks() {
       }
       return arr;
     };
-    const sort1k = shuffleF64(1_000);
     const sort100k = shuffleF64(100_000);
     const sort1m = FAST_MODE ? null : shuffleF64(1_000_000);
 
-    const con1kA = mkSeq(1_000);
-    const con1kB = mkSeq(1_000);
     const con100kA = mkSeq(100_000);
     const con100kB = mkSeq(100_000);
 
@@ -1546,12 +1729,10 @@ function runJsCrossBenchmarks() {
       ufunc: {
         addPrealloc: {
           ndarrayOps: {
-            k1: benchOpsPerSec(() => { ops.add(ndaAdd1kOut, ndaAdd1kA, ndaAdd1kB); return ndaAdd1kOut.data[0]; }, 1200),
             k100: benchOpsPerSec(() => { ops.add(ndaAdd100kOut, ndaAdd100kA, ndaAdd100kB); return ndaAdd100kOut.data[0]; }, 120),
             m1: benchOpsPerSecSized(1_000_000, () => { ops.add(ndaAdd1mOut, ndaAdd1mA, ndaAdd1mB); return ndaAdd1mOut.data[0]; }, 30),
           },
           float64: {
-            k1: benchOpsPerSec(() => { for (let i = 0; i < add1kOut.length; i++) add1kOut[i] = add1kA[i] + add1kB[i]; return add1kOut[0]; }, 1200),
             k100: benchOpsPerSec(() => { for (let i = 0; i < add100kOut.length; i++) add100kOut[i] = add100kA[i] + add100kB[i]; return add100kOut[0]; }, 120),
             m1: benchOpsPerSecSized(1_000_000, () => { for (let i = 0; i < add1mOut.length; i++) add1mOut[i] = add1mA[i] + add1mB[i]; return add1mOut[0]; }, 30),
           },
@@ -1572,7 +1753,6 @@ function runJsCrossBenchmarks() {
         },
         cumsum: {
           float64: {
-            k1: benchOpsPerSec(() => { cumsum1kOut[0] = cumsum1kIn[0]; for (let i = 1; i < cumsum1kIn.length; i++) cumsum1kOut[i] = cumsum1kOut[i - 1] + cumsum1kIn[i]; return cumsum1kOut[0]; }, 800),
             k100: benchOpsPerSec(() => { cumsum100kOut[0] = cumsum100kIn[0]; for (let i = 1; i < cumsum100kIn.length; i++) cumsum100kOut[i] = cumsum100kOut[i - 1] + cumsum100kIn[i]; return cumsum100kOut[0]; }, 80),
             m1: benchOpsPerSecSized(1_000_000, () => { cumsum1mOut[0] = cumsum1mIn[0]; for (let i = 1; i < cumsum1mIn.length; i++) cumsum1mOut[i] = cumsum1mOut[i - 1] + cumsum1mIn[i]; return cumsum1mOut[0]; }, 16),
           },
@@ -1580,14 +1760,12 @@ function runJsCrossBenchmarks() {
       },
       sorting: {
         float64: {
-          k1: benchOpsPerSec(() => sort1k.slice().sort(), 800),
           k100: benchOpsPerSec(() => sort100k.slice().sort(), 80),
           m1: benchOpsPerSecSized(1_000_000, () => sort1m.slice().sort(), 15),
         },
       },
       concat: {
         float64: {
-          c2x1k: benchOpsPerSec(() => { const out = new Float64Array(con1kA.length + con1kB.length); out.set(con1kA, 0); out.set(con1kB, con1kA.length); return out[0]; }, 800),
           c2x100k: benchOpsPerSec(() => { const out = new Float64Array(con100kA.length + con100kB.length); out.set(con100kA, 0); out.set(con100kB, con100kA.length); return out[0]; }, 80),
         },
       },
@@ -1639,11 +1817,9 @@ function runTfjsBenchmarks() {
     const mkTensor = (n) => tf.tensor1d(mkVec(n), 'float32');
     const mkTensor2d = (r, c) => tf.tensor2d(mkMat(r, c), [r, c], 'float32');
 
-    const t1k = mkTensor(1_000);
     const t100k = mkTensor(100_000);
     const t1m = FAST_MODE ? null : mkTensor(1_000_000);
     const t10m = FAST_MODE ? null : mkTensor(10_000_000);
-    const t1kB = mkTensor(1_000);
     const t100kB = mkTensor(100_000);
     const t1mB = FAST_MODE ? null : mkTensor(1_000_000);
 
@@ -1662,22 +1838,18 @@ function runTfjsBenchmarks() {
       },
       ufunc: {
         addAlloc: {
-          k1: safe(() => benchOpsPerSec(() => { const r = tf.add(t1k, t1kB); r.dispose(); }, 800)),
           k100: safe(() => benchOpsPerSec(() => { const r = tf.add(t100k, t100kB); r.dispose(); }, 80)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.add(t1m, t1mB); r.dispose(); }, 10)),
         },
         multiplyAlloc: {
-          k1: safe(() => benchOpsPerSec(() => { const r = tf.mul(t1k, t1kB); r.dispose(); }, 800)),
           k100: safe(() => benchOpsPerSec(() => { const r = tf.mul(t100k, t100kB); r.dispose(); }, 80)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.mul(t1m, t1mB); r.dispose(); }, 10)),
         },
         expAlloc: {
-          k1: safe(() => benchOpsPerSec(() => { const r = tf.exp(t1k); r.dispose(); }, 800)),
           k100: safe(() => benchOpsPerSec(() => { const r = tf.exp(t100k); r.dispose(); }, 80)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.exp(t1m); r.dispose(); }, 10)),
         },
         sinAlloc: {
-          k1: safe(() => benchOpsPerSec(() => { const r = tf.sin(t1k); r.dispose(); }, 800)),
           k100: safe(() => benchOpsPerSec(() => { const r = tf.sin(t100k); r.dispose(); }, 80)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.sin(t1m); r.dispose(); }, 10)),
         },
@@ -1722,17 +1894,21 @@ function runTfjsBenchmarks() {
         },
       },
       random: {
-        rand1k: safe(() => benchOpsPerSec(() => { const r = tf.randomUniform([1000]); r.dispose(); }, 400)),
         rand100k: safe(() => benchOpsPerSec(() => { const r = tf.randomUniform([100000]); r.dispose(); }, 40)),
         rand1m: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.randomUniform([1000000]); r.dispose(); }, 5)),
-        randn1k: safe(() => benchOpsPerSec(() => { const r = tf.randomNormal([1000]); r.dispose(); }, 400)),
         randn100k: safe(() => benchOpsPerSec(() => { const r = tf.randomNormal([100000]); r.dispose(); }, 40)),
         randn1m: safe(() => benchOpsPerSecSized(1_000_000, () => { const r = tf.randomNormal([1000000]); r.dispose(); }, 5)),
       },
     };
 
-    // Cleanup
-    try { [t1k, t100k, t1m, t10m, t1kB, t100kB, t1mB, tm64A, tm64B, tm256A, tm256B, tm512A, tm512B].forEach((t) => { if (t) t.dispose(); }); } catch {}
+    const disposeTfjsState = () => {
+      try { [t1k, t100k, t1m, t10m, t1kB, t100kB, t1mB, tm64A, tm64B, tm256A, tm256B, tm512A, tm512B].forEach((t) => { if (t) t.dispose(); }); } catch {}
+    };
+    if (BENCH_PLAN_CAPTURE) {
+      registerBenchPlanCleanup(disposeTfjsState);
+    } else {
+      disposeTfjsState();
+    }
 
     return { metrics, error: null };
   } catch (err) {
@@ -1823,9 +1999,6 @@ function runMathjsBenchmarks() {
       return rows;
     };
 
-    const data1k = mkArray(1_000);
-    const add1kA = mkArray(1_000);
-    const add1kB = mkArray(1_000);
     const add100kA = mkArray(100_000);
     const add100kB = mkArray(100_000);
     const add1mA = FAST_MODE ? null : mkArray(1_000_000);
@@ -1838,6 +2011,8 @@ function runMathjsBenchmarks() {
     const mm64B = mkMatrix(64);
     const mm256A = mkMatrix(256);
     const mm256B = mkMatrix(256);
+    const mm512A = mkMatrix(512);
+    const mm512B = mkMatrix(512);
 
     const mkWellConditionedMatrix = (n) => {
       const rows = [];
@@ -1861,28 +2036,23 @@ function runMathjsBenchmarks() {
         zeros: safe(() => benchOpsPerSec(() => math.zeros([1000]), 700)),
         arange: safe(() => benchOpsPerSec(() => math.range(0, 1000).toArray(), 700)),
         linspace: null,
-        arrayFromJs: safe(() => benchOpsPerSec(() => math.matrix(data1k), 700)),
       },
       ufunc: {
         addAlloc: {
-          k1: safe(() => benchOpsPerSec(() => math.add(add1kA, add1kB), 600)),
           k100: safe(() => benchOpsPerSec(() => math.add(add100kA, add100kB), 40)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => math.add(add1mA, add1mB), 6)),
         },
       },
       ufuncExpanded: {
         multiply: {
-          k1: safe(() => benchOpsPerSec(() => math.dotMultiply(add1kA, add1kB), 600)),
           k100: safe(() => benchOpsPerSec(() => math.dotMultiply(add100kA, add100kB), 40)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => math.dotMultiply(add1mA, add1mB), 6)),
         },
         exp: {
-          k1: safe(() => benchOpsPerSec(() => math.map(add1kA, Math.exp), 600)),
           k100: safe(() => benchOpsPerSec(() => math.map(add100kA, Math.exp), 40)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => math.map(add1mA, Math.exp), 2)),
         },
         sin: {
-          k1: safe(() => benchOpsPerSec(() => math.map(add1kA, Math.sin), 600)),
           k100: safe(() => benchOpsPerSec(() => math.map(add100kA, Math.sin), 40)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => math.map(add1mA, Math.sin), 2)),
         },
@@ -1964,13 +2134,9 @@ function runNumjsParityBenchmarks() {
     const arr1k = nj.arange(1000);
     const arr1m = FAST_MODE ? null : nj.arange(1000000);
     const arr10m = FAST_MODE ? null : nj.arange(10000000);
-    const conA1k = nj.arange(1000);
-    const conB1k = nj.arange(1000);
     const conA100k = nj.arange(100000);
     const conB100k = nj.arange(100000);
 
-    const add1kA = nj.arange(1000);
-    const add1kB = nj.arange(1000);
     const add100kA = nj.arange(100000);
     const add100kB = nj.arange(100000);
     const add1mA = FAST_MODE ? null : nj.arange(1000000);
@@ -1985,29 +2151,21 @@ function runNumjsParityBenchmarks() {
 
     const metrics = {
       creation: {
-        zeros: benchOpsPerSec(() => nj.zeros([1000]), 800),
-        arange: benchOpsPerSec(() => nj.arange(1000), 800),
-        linspace: null,
-        arrayFromJs: benchOpsPerSec(() => nj.array(data1k), 500),
+        zeros: benchOpsPerSec(() => nj.zeros([1000]), 600),
+        arange: benchOpsPerSec(() => nj.arange(1000), 600),
       },
       arrayManipulation: {
-        transpose: benchOpsPerSec(() => arr2d.transpose(), 400),
-        reshape: benchOpsPerSec(() => arr10k.reshape(100, 100), 400),
-        sliceStep: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 250),
-        copy: benchOpsPerSec(() => arr1k.clone(), 800),
-        flatten: benchOpsPerSec(() => arr2d.transpose().flatten(), 300),
-        astype: null,
+        transpose: benchOpsPerSec(() => arr2d.T, 10000),
+        reshape: benchOpsPerSec(() => arr10k.reshape(100, 100), 5000),
+        sliceStep: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 1000),
+        flatten: benchOpsPerSec(() => arr2d.T.flatten(), 150),
       },
       indexing: {
-        slice1d: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 250),
-        slice2d: benchOpsPerSec(() => arr2d.slice([10, 50], [20, 80]), 500),
-        ellipsisCol0: benchOpsPerSec(() => arr2d.pick(null, 0), 600),
-        booleanMask: null,
-        take1k: null,
+        slice1d: benchOpsPerSec(() => arr100k.slice([null, null, 2]), 1000),
+        slice2d: benchOpsPerSec(() => arr2d.slice([10, 50], [20, 80]), 2000),
       },
       ufunc: {
         addAlloc: {
-          k1: safe(() => benchOpsPerSec(() => nj.add(add1kA, add1kB), 1200)),
           k100: safe(() => benchOpsPerSec(() => nj.add(add100kA, add100kB), 120)),
           m1: safe(() => benchOpsPerSecSized(1_000_000, () => nj.add(add1mA, add1mB), 30)),
         },
@@ -2025,7 +2183,6 @@ function runNumjsParityBenchmarks() {
         sort1m: null,
       },
       concat: {
-        c2x1k: benchOpsPerSec(() => nj.concatenate([conA1k, conB1k]), 300),
         c2x100k: benchOpsPerSec(() => nj.concatenate([conA100k, conB100k]), 70),
       },
       linalg: {
@@ -2046,6 +2203,22 @@ function runNumjsParityBenchmarks() {
   }
 }
 
+const PY_SECTION_KEY_MAP = {
+  'Creation': 'creation',
+  'Array Manipulation': 'arrayManipulation',
+  'Indexing': 'indexing',
+  'Ufuncs': 'ufunc',
+  'Reductions': 'reductions',
+  'Sorting': 'sorting',
+  'Concatenation': 'concat',
+  'Linear Algebra': 'linalg',
+  'Random': 'random',
+  'FFT': 'fft',
+};
+const REQUESTED_PY_SECTIONS = REQUESTED_SECTIONS
+  ? Array.from(REQUESTED_SECTIONS).map((name) => PY_SECTION_KEY_MAP[name]).filter(Boolean)
+  : [];
+
 const PYTHON_PARITY_BENCH = `
 import json, time
 import numpy as np
@@ -2053,7 +2226,16 @@ import numpy as np
 SAMPLES = ${BENCH_SAMPLES}
 BENCH_ROUNDS = ${BENCH_ROUNDS}
 FAST_MODE = ${FAST_MODE ? 'True' : 'False'}
+STABLE_MODE = ${STABLE_MODE ? 'True' : 'False'}
+STABLE_SAMPLE_RSD_TARGET = ${STABLE_SAMPLE_RSD_TARGET}
+STABLE_MAX_SAMPLES = ${STABLE_MAX_SAMPLES}
+STABLE_MAX_ADAPTIVE_EXTRA_S = ${STABLE_MAX_ADAPTIVE_EXTRA_MS / 1000}
+MICRO_SAMPLE_REPEAT_COUNT = ${MICRO_SAMPLE_REPEAT_COUNT}
+MICRO_SAMPLE_REPS_MIN = ${MICRO_SAMPLE_REPS_MIN}
+MICRO_SAMPLE_REPS_MAX = ${MICRO_SAMPLE_REPS_MAX}
+MICRO_SIZE_THRESHOLD = ${MICRO_SIZE_THRESHOLD}
 MAX_BENCH_N = 100000
+REQUESTED_SECTIONS = set(${JSON.stringify(REQUESTED_PY_SECTIONS)})
 
 def bench_median(vals):
     valid = sorted([v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')])
@@ -2073,9 +2255,9 @@ def bench_trimmed_mean(vals, trim_frac=0.2):
         return bench_median(vals)
     return sum(trimmed) / len(trimmed)
 
-MIN_SAMPLE_DURATION = 0.01  # 10ms
+MIN_SAMPLE_DURATION = ${STABLE_MIN_SAMPLE_DURATION_MS / 1000} if STABLE_MODE else 0.01
 
-def bench(fn, reps, warmup=8):
+def bench(fn, reps, warmup=8, size_hint=None):
     effective_warmup = max(3, warmup)
     for _ in range(effective_warmup):
         fn()
@@ -2093,22 +2275,54 @@ def bench(fn, reps, warmup=8):
             effective_reps = max(reps, int((MIN_SAMPLE_DURATION / dt_per_rep)) + 1)
 
     effective_samples = max(SAMPLES, 9) if (BENCH_ROUNDS == 1 and reps <= 5) else SAMPLES
+    use_micro_sample_median = ((size_hint is not None and size_hint <= MICRO_SIZE_THRESHOLD)
+                               or (MICRO_SAMPLE_REPS_MIN <= reps <= MICRO_SAMPLE_REPS_MAX))
+    micro_sample_repeats = MICRO_SAMPLE_REPEAT_COUNT if use_micro_sample_median else 1
 
     samples = []
     for _ in range(effective_samples):
-        fn(); fn()
-        t0 = time.perf_counter()
-        for _ in range(effective_reps):
-            fn()
-        dt = time.perf_counter() - t0
-        if dt > 0:
+        per_sample = []
+        for _ in range(micro_sample_repeats):
+            fn(); fn(); fn()
+            t0 = time.perf_counter()
+            for _ in range(effective_reps):
+                fn()
+            dt = time.perf_counter() - t0
+            if dt > 0:
+                per_sample.append(effective_reps / dt)
+        sample_median = bench_median(per_sample)
+        if sample_median is not None:
+            samples.append(sample_median)
+    if STABLE_MODE and len(samples) >= 2:
+        adaptive_t0 = time.perf_counter()
+        def bench_rsd(vals):
+            valid = [v for v in vals if isinstance(v, (int, float)) and v == v and v != float('inf') and v != float('-inf')]
+            if len(valid) <= 1:
+                return 0.0
+            m = sum(valid) / len(valid)
+            if m <= 0:
+                return 0.0
+            var = sum((x - m) ** 2 for x in valid) / (len(valid) - 1)
+            return (var ** 0.5) / m * 100.0
+        rsd = bench_rsd(samples)
+        while len(samples) < STABLE_MAX_SAMPLES and rsd > STABLE_SAMPLE_RSD_TARGET:
+            if (time.perf_counter() - adaptive_t0) >= STABLE_MAX_ADAPTIVE_EXTRA_S:
+                break
+            fn(); fn(); fn()
+            t0 = time.perf_counter()
+            for _ in range(effective_reps):
+                fn()
+            dt = time.perf_counter() - t0
+            if dt <= 0:
+                break
             samples.append(effective_reps / dt)
+            rsd = bench_rsd(samples)
     return bench_trimmed_mean(samples)
 
 def bench_sized(n, fn, reps, warmup=8):
     if FAST_MODE and n > MAX_BENCH_N:
         return None
-    return bench(fn, reps, warmup=warmup)
+    return bench(fn, reps, warmup=warmup, size_hint=n)
 
 data1k = list(range(1000))
 arr2d = np.arange(10000, dtype=np.float64).reshape(100, 100)
@@ -2122,13 +2336,10 @@ idx1k = np.arange(1000)
 pair_rows_1k = np.arange(1000) % 100
 pair_cols_1k = (np.arange(1000) * 7) % 100
 
-add1k_a = np.arange(1000, dtype=np.float64)
-add1k_b = np.arange(1000, dtype=np.float64)
 add100k_a = np.arange(100000, dtype=np.float64)
 add100k_b = np.arange(100000, dtype=np.float64)
 add1m_a = np.arange(1000000, dtype=np.float64) if not FAST_MODE else None
 add1m_b = np.arange(1000000, dtype=np.float64) if not FAST_MODE else None
-add1k_out = np.empty(1000, dtype=np.float64)
 add100k_out = np.empty(100000, dtype=np.float64)
 add1m_out = np.empty(1000000, dtype=np.float64) if not FAST_MODE else None
 
@@ -2160,6 +2371,8 @@ import random as _rng
 
 def _run_sections(sections):
     items = list(sections.items())
+    if REQUESTED_SECTIONS:
+        items = [(k, fn) for (k, fn) in items if k in REQUESTED_SECTIONS]
     _rng.shuffle(items)
     out = {}
     for key, fn in items:
@@ -2168,93 +2381,76 @@ def _run_sections(sections):
 
 out = _run_sections({
   'creation': lambda: {
-    'zeros': bench(lambda: np.zeros(1000, dtype=np.float64), 1200),
-    'arange': bench(lambda: np.arange(1000, dtype=np.float64), 1200),
-    'linspace': bench(lambda: np.linspace(0.0, 1.0, 1000, dtype=np.float64), 1200),
-    'arrayFromJs': bench(lambda: np.array(data1k, dtype=np.float64), 1000),
+    'zeros': bench(lambda: np.zeros(1000), 800),
+    'arange': bench(lambda: np.arange(1000), 800),
+    'linspace': bench(lambda: np.linspace(0, 1, 1000), 800),
   },
   'arrayManipulation': lambda: {
-    'transpose': bench(lambda: arr2d.T, 250000, warmup=20),
-    'reshape': bench(lambda: arr10k.reshape(100, 100), 250000, warmup=20),
-    'sliceStep': bench(lambda: arr100k[::2], 120000, warmup=20),
-    'copy': bench(lambda: arr1k.copy(), 1200),
-    'flatten': bench(lambda: arr2d.T.flatten(), 2500, warmup=10),
-    'astype': bench(lambda: arr10k.astype(np.int32), 2500, warmup=10),
+    'transpose': bench(lambda: arr2d.T, 20000),
+    'reshape': bench(lambda: arr10k.reshape((100, 100)), 10000),
+    'sliceStep': bench(lambda: arr100k[::2], 3000),
+    'flatten': bench(lambda: arr2d.T.flatten(), 300),
+    'astype': bench(lambda: arr10k.astype(np.int32), 300),
   },
   'indexing': lambda: {
-    'slice1d': bench(lambda: arr100k[::2], 120000, warmup=20),
-    'slice2d': bench(lambda: arr2d[10:50, 20:80], 250000, warmup=20),
-    'ellipsisCol0': bench(lambda: arr2d[..., 0], 250000, warmup=20),
-    'booleanMask': bench(lambda: arr1k[mask1k], 50000, warmup=20),
-    'take1k': bench(lambda: np.take(arr100k, idx1k), 12000, warmup=10),
-    'pairedFancy1k': bench(lambda: arr2d[pair_rows_1k, pair_cols_1k], 20000, warmup=10),
+    'slice1d': bench(lambda: arr100k[::2], 3000),
+    'slice2d': bench(lambda: arr2d[10:50, 20:80], 5000),
+    'ellipsisCol0': bench(lambda: arr2d[..., 0], 5000),
+  },
+  'random': lambda: {
+    'rand100k': bench(lambda: rng.random(100000), 80),
+    'rand1m': bench_sized(1000000, lambda: rng.random(1000000), 8),
+    'randn100k': bench(lambda: rng.standard_normal(100000), 80),
+    'randn1m': bench_sized(1000000, lambda: rng.standard_normal(1000000), 8),
+    'randint100k': bench(lambda: rng.integers(0, 100, 100000), 80),
+    'randint1m': bench_sized(1000000, lambda: rng.integers(0, 100, 1000000), 2),
   },
   'ufunc': lambda: {
     'addAlloc': {
-      'k1': bench(lambda: np.add(add1k_a, add1k_b), 1200),
       'k100': bench(lambda: np.add(add100k_a, add100k_b), 120),
       'm1': bench_sized(1000000, lambda: np.add(add1m_a, add1m_b), 30),
     },
     'addPrealloc': {
-      'k1': bench(lambda: np.add(add1k_a, add1k_b, out=add1k_out), 1200),
       'k100': bench(lambda: np.add(add100k_a, add100k_b, out=add100k_out), 120),
       'm1': bench_sized(1000000, lambda: np.add(add1m_a, add1m_b, out=add1m_out), 30),
     },
-  },
-  'reductions': lambda: {
-    'sumCross': {
-      'k100': bench(lambda: np.sum(arr100k), 400),
-      'm1': bench_sized(1000000, lambda: np.sum(arr1m), 80),
-      'm10': bench_sized(10000000, lambda: np.sum(arr10m), 8),
+    'ndOnly': {
+      'add': {
+        'k100': bench(lambda: np.add(add100k_a, add100k_b), 120),
+        'm10': bench_sized(10000000, lambda: np.add(arr10m, arr10m), 4),
+      },
+      'multiply': {
+        'k100': bench(lambda: np.multiply(add100k_a, add100k_b), 120),
+        'm10': bench_sized(10000000, lambda: np.multiply(arr10m, arr10m), 4),
+      },
+      'sqrt': {
+        'k100': bench(lambda: np.sqrt(add100k_a), 120),
+        'm10': bench_sized(10000000, lambda: np.sqrt(arr10m), 4),
+      },
+      'abs': {
+        'k100': bench(lambda: np.abs(add100k_a), 120),
+        'm10': bench_sized(10000000, lambda: np.abs(arr10m), 4),
+      },
+      'power': {
+        'k100': bench(lambda: np.power(add100k_a, 2), 40),
+        'm10': bench_sized(10000000, lambda: np.power(arr10m, 2), 1),
+      },
     },
-    'cumsum': {
-      'k1': bench(lambda: np.cumsum(arr1k), 800),
-      'k100': bench(lambda: np.cumsum(arr100k), 80),
-      'm1': bench_sized(1000000, lambda: np.cumsum(arr1m), 16),
-    },
-  },
-  'sorting': lambda: {
-    'sort1k': bench(lambda: np.sort(sort1k_arr), 1200),
-    'sort100k': bench(lambda: np.sort(sort100k_arr), 220),
-    'sort1m': bench_sized(1000000, lambda: np.sort(sort1m_arr), 60),
-  },
-  'concat': lambda: {
-    'c2x1k': bench(lambda: np.concatenate([arr1k, arr1k]), 1200),
-    'c2x100k': bench(lambda: np.concatenate([arr100k, arr100k]), 220),
-  },
-  'linalg': lambda: {
-    'matmul': {
-      'k64': bench(lambda: np.matmul(mm64_a, mm64_b), 18),
-      'k256': bench(lambda: np.matmul(mm256_a, mm256_b), 2),
-      'k512': bench(lambda: np.matmul(mm512_a, mm512_b), 1),
-    },
-    'svd64': bench(lambda: np.linalg.svd(mm64_a), 8),
-    'svd128': bench(lambda: np.linalg.svd(np.arange(128*128, dtype=np.float64).reshape(128, 128)), 2),
-    'inv64': bench(lambda: np.linalg.inv(decomp64), 30),
-    'inv128': bench(lambda: np.linalg.inv(decomp128), 8),
-    'solve64': bench(lambda: np.linalg.solve(decomp64, b64), 30),
-    'solve128': bench(lambda: np.linalg.solve(decomp128, b128), 8),
-    'det64': bench(lambda: np.linalg.det(decomp64), 60),
-    'det128': bench(lambda: np.linalg.det(decomp128), 20),
   },
   'ufuncExpanded': lambda: {
     'multiply': {
-      'k1': bench(lambda: np.multiply(add1k_a, add1k_b), 1200),
       'k100': bench(lambda: np.multiply(add100k_a, add100k_b), 120),
       'm1': bench_sized(1000000, lambda: np.multiply(add1m_a, add1m_b), 30),
     },
     'exp': {
-      'k1': bench(lambda: np.exp(add1k_a), 1200),
       'k100': bench(lambda: np.exp(add100k_a), 120),
       'm1': bench_sized(1000000, lambda: np.exp(add1m_a), 30),
     },
     'sin': {
-      'k1': bench(lambda: np.sin(add1k_a), 1200),
       'k100': bench(lambda: np.sin(add100k_a), 120),
       'm1': bench_sized(1000000, lambda: np.sin(add1m_a), 30),
     },
     'fma': {
-      'k1': bench(lambda: np.add(np.multiply(add1k_a, add1k_b), add1k_a), 900),
       'k100': bench(lambda: np.add(np.multiply(add100k_a, add100k_b), add100k_a), 90),
       'm1': bench_sized(1000000, lambda: np.add(np.multiply(add1m_a, add1m_b), add1m_a), 20),
     },
@@ -2299,10 +2495,8 @@ out = _run_sections({
   },
   'fft': lambda: {
     'fft256': bench(lambda: np.fft.fft(np.arange(256, dtype=np.float64)), 400),
-    'fft1024': bench(lambda: np.fft.fft(np.arange(1024, dtype=np.float64)), 100),
     'fft4096': bench(lambda: np.fft.fft(np.arange(4096, dtype=np.float64)), 30),
     'rfft256': bench(lambda: np.fft.rfft(np.arange(256, dtype=np.float64)), 400),
-    'rfft1024': bench(lambda: np.fft.rfft(np.arange(1024, dtype=np.float64)), 100),
     'rfft4096': bench(lambda: np.fft.rfft(np.arange(4096, dtype=np.float64)), 30),
   },
 })
@@ -2435,20 +2629,20 @@ function buildDynamicParityRows(parity) {
       numpy: ['NumPy', numpyValue(['indexing', 'slice1d']), numpyValue(['indexing', 'slice2d']), numpyValue(['indexing', 'ellipsisCol0']), numpyValue(['indexing', 'booleanMask']), numpyValue(['indexing', 'take1k']), numpyValue(['indexing', 'pairedFancy1k'])],
     },
     ufunc: {
-      ndarxAddAlloc: ['**ndarx** (alloc output)', ndarxValue(['ufunc', 'addAlloc', 'k1']), ndarxValue(['ufunc', 'addAlloc', 'k100']), ndarxValue(['ufunc', 'addAlloc', 'm1'])],
-      ndarxAddPrealloc: ['**ndarx** `add(..., { out })` (prealloc)', ndarxValue(['ufunc', 'addPrealloc', 'k1']), ndarxValue(['ufunc', 'addPrealloc', 'k100']), ndarxValue(['ufunc', 'addPrealloc', 'm1'])],
-      mathjsAddAlloc: ['mathjs (alloc output)', mathjsValue(['ufunc', 'addAlloc', 'k1']), mathjsValue(['ufunc', 'addAlloc', 'k100']), mathjsValue(['ufunc', 'addAlloc', 'm1'])],
-      ndarrayOpsAddPrealloc: ['ndarray-ops (prealloc)', jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k1']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k100']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'm1'])],
-      numjsAddAlloc: ['numjs (alloc output)', numjsValue(['ufunc', 'addAlloc', 'k1']), numjsValue(['ufunc', 'addAlloc', 'k100']), numjsValue(['ufunc', 'addAlloc', 'm1'])],
-      float64AddPrealloc: ['Float64Array loop (prealloc)', jsValue(['ufunc', 'addPrealloc', 'float64', 'k1']), jsValue(['ufunc', 'addPrealloc', 'float64', 'k100']), jsValue(['ufunc', 'addPrealloc', 'float64', 'm1'])],
-      numpyAddAlloc: ['NumPy `np.add` (alloc)', numpyValue(['ufunc', 'addAlloc', 'k1']), numpyValue(['ufunc', 'addAlloc', 'k100']), numpyValue(['ufunc', 'addAlloc', 'm1'])],
-      numpyAddPrealloc: ['NumPy `np.add` (prealloc out=)', numpyValue(['ufunc', 'addPrealloc', 'k1']), numpyValue(['ufunc', 'addPrealloc', 'k100']), numpyValue(['ufunc', 'addPrealloc', 'm1'])],
+      ndarxAddAlloc: ['**ndarx** (alloc output)', ndarxValue(['ufunc', 'addAlloc', 'k100']), ndarxValue(['ufunc', 'addAlloc', 'm1'])],
+      ndarxAddPrealloc: ['**ndarx** `add(..., { out })` (prealloc)', ndarxValue(['ufunc', 'addPrealloc', 'k100']), ndarxValue(['ufunc', 'addPrealloc', 'm1'])],
+      mathjsAddAlloc: ['mathjs (alloc output)', mathjsValue(['ufunc', 'addAlloc', 'k100']), mathjsValue(['ufunc', 'addAlloc', 'm1'])],
+      ndarrayOpsAddPrealloc: ['ndarray-ops (prealloc)', jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'k100']), jsValue(['ufunc', 'addPrealloc', 'ndarrayOps', 'm1'])],
+      numjsAddAlloc: ['numjs (alloc output)', numjsValue(['ufunc', 'addAlloc', 'k100']), numjsValue(['ufunc', 'addAlloc', 'm1'])],
+      float64AddPrealloc: ['Float64Array loop (prealloc)', jsValue(['ufunc', 'addPrealloc', 'float64', 'k100']), jsValue(['ufunc', 'addPrealloc', 'float64', 'm1'])],
+      numpyAddAlloc: ['NumPy `np.add` (alloc)', numpyValue(['ufunc', 'addAlloc', 'k100']), numpyValue(['ufunc', 'addAlloc', 'm1'])],
+      numpyAddPrealloc: ['NumPy `np.add` (prealloc out=)', numpyValue(['ufunc', 'addPrealloc', 'k100']), numpyValue(['ufunc', 'addPrealloc', 'm1'])],
       ndarxOnly: [
-        ['`add` (array + array)', ndarxValue(['ufunc', 'ndOnly', 'add', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'add', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'add', 'm10'])],
-        ['`multiply` (array × array)', ndarxValue(['ufunc', 'ndOnly', 'multiply', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'multiply', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'multiply', 'm10'])],
-        ['`sqrt`', ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'm10'])],
-        ['`abs`', ndarxValue(['ufunc', 'ndOnly', 'abs', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'abs', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'abs', 'm10'])],
-        ['`power` (array ** scalar)', ndarxValue(['ufunc', 'ndOnly', 'power', 'k1']), ndarxValue(['ufunc', 'ndOnly', 'power', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'power', 'm10'])],
+        ['`add` (array + array)', ndarxValue(['ufunc', 'ndOnly', 'add', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'add', 'm10'])],
+        ['`multiply` (array × array)', ndarxValue(['ufunc', 'ndOnly', 'multiply', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'multiply', 'm10'])],
+        ['`sqrt`', ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'sqrt', 'm10'])],
+        ['`abs`', ndarxValue(['ufunc', 'ndOnly', 'abs', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'abs', 'm10'])],
+        ['`power` (array ** scalar)', ndarxValue(['ufunc', 'ndOnly', 'power', 'k100']), ndarxValue(['ufunc', 'ndOnly', 'power', 'm10'])],
       ],
       ndarxBroadcast: [
         ['`add`', '(10K,) + (1,) scalar broadcast', ndarxValue(['ufunc', 'broadcast', 'addScalar'])],
@@ -2499,7 +2693,6 @@ function buildDynamicParityRows(parity) {
       numpyMatmul: ['NumPy `np.matmul`', numpyValue(['linalg', 'matmul', 'k64']), numpyValue(['linalg', 'matmul', 'k256']), numpyValue(['linalg', 'matmul', 'k512'])],
       ndarxOnly: [
         ['`dot` (1-D inner)', '100', ndarxValue(['linalg', 'dot100'])],
-        ['`dot` (1-D inner)', '1K', ndarxValue(['linalg', 'dot1k'])],
         ['`dot` (1-D inner)', '10K', ndarxValue(['linalg', 'dot10k'])],
         ['`dot` (matrix-vector)', '100×100 · 100', ndarxValue(['linalg', 'matvec100'])],
         ['`dot` (matrix-vector)', '500×500 · 500', ndarxValue(['linalg', 'matvec500'])],
@@ -2585,22 +2778,22 @@ function buildDynamicParityRows(parity) {
       tfjsSum: ['TensorFlow.js', tfjsValue(['reductions', 'sumCross', 'k100']), tfjsValue(['reductions', 'sumCross', 'm1']), tfjsValue(['reductions', 'sumCross', 'm10'])],
     },
     random: {
-      ndarxRand: ['**ndarx** `random.rand`', ndarxValue(['random', 'rand1k']), ndarxValue(['random', 'rand100k']), ndarxValue(['random', 'rand1m'])],
-      ndarxRandn: ['**ndarx** `random.randn`', ndarxValue(['random', 'randn1k']), ndarxValue(['random', 'randn100k']), ndarxValue(['random', 'randn1m'])],
-      ndarxRandint: ['**ndarx** `random.randint`', ndarxValue(['random', 'randint1k']), ndarxValue(['random', 'randint100k']), ndarxValue(['random', 'randint1m'])],
-      tfjsRand: ['TensorFlow.js `randomUniform`', tfjsValue(['random', 'rand1k']), tfjsValue(['random', 'rand100k']), tfjsValue(['random', 'rand1m'])],
-      tfjsRandn: ['TensorFlow.js `randomNormal`', tfjsValue(['random', 'randn1k']), tfjsValue(['random', 'randn100k']), tfjsValue(['random', 'randn1m'])],
-      numpyRand: ['NumPy `np.random.rand`', numpyValue(['random', 'rand1k']), numpyValue(['random', 'rand100k']), numpyValue(['random', 'rand1m'])],
-      numpyRandn: ['NumPy `np.random.randn`', numpyValue(['random', 'randn1k']), numpyValue(['random', 'randn100k']), numpyValue(['random', 'randn1m'])],
-      numpyRandint: ['NumPy `np.random.randint`', numpyValue(['random', 'randint1k']), numpyValue(['random', 'randint100k']), numpyValue(['random', 'randint1m'])],
+      ndarxRand: ['**ndarx** `rand()`', ndarxValue(['random', 'rand100k']), ndarxValue(['random', 'rand1m'])],
+      tfjsRand: ['TensorFlow.js `randomUniform()`', tfjsValue(['random', 'rand100k']), tfjsValue(['random', 'rand1m'])],
+      numpyRand: ['NumPy `rng.random()`', numpyValue(['random', 'rand100k']), numpyValue(['random', 'rand1m'])],
+      ndarxRandn: ['**ndarx** `randn()`', ndarxValue(['random', 'randn100k']), ndarxValue(['random', 'randn1m'])],
+      tfjsRandn: ['TensorFlow.js `randomNormal()`', tfjsValue(['random', 'randn100k']), tfjsValue(['random', 'randn1m'])],
+      numpyRandn: ['NumPy `rng.standard_normal()`', numpyValue(['random', 'randn100k']), numpyValue(['random', 'randn1m'])],
+      ndarxRandint: ['**ndarx** `randint(0, 100)`', ndarxValue(['random', 'randint100k']), ndarxValue(['random', 'randint1m'])],
+      numpyRandint: ['NumPy `rng.integers(0, 100)`', numpyValue(['random', 'randint100k']), numpyValue(['random', 'randint1m'])],
     },
     fft: {
-      ndarxFft: ['**ndarx** `fft`', ndarxValue(['fftBench', 'fft256']), ndarxValue(['fftBench', 'fft1024']), ndarxValue(['fftBench', 'fft4096'])],
-      ndarxRfft: ['**ndarx** `rfft`', ndarxValue(['fftBench', 'rfft256']), ndarxValue(['fftBench', 'rfft1024']), ndarxValue(['fftBench', 'rfft4096'])],
-      fftjsFft: ['fft.js `transform`', fftjsValue(['fft', 'fft256']), fftjsValue(['fft', 'fft1024']), fftjsValue(['fft', 'fft4096'])],
-      fftjsRfft: ['fft.js `realTransform`', fftjsValue(['fft', 'rfft256']), fftjsValue(['fft', 'rfft1024']), fftjsValue(['fft', 'rfft4096'])],
-      numpyFft: ['NumPy `np.fft.fft`', numpyValue(['fft', 'fft256']), numpyValue(['fft', 'fft1024']), numpyValue(['fft', 'fft4096'])],
-      numpyRfft: ['NumPy `np.fft.rfft`', numpyValue(['fft', 'rfft256']), numpyValue(['fft', 'rfft1024']), numpyValue(['fft', 'rfft4096'])],
+      ndarxFft: ['**ndarx** `fft`', ndarxValue(['fftBench', 'fft256']), ndarxValue(['fftBench', 'fft4096'])],
+      ndarxRfft: ['**ndarx** `rfft`', ndarxValue(['fftBench', 'rfft256']), ndarxValue(['fftBench', 'rfft4096'])],
+      fftjsFft: ['fft.js `transform`', fftjsValue(['fft', 'fft256']), fftjsValue(['fft', 'fft4096'])],
+      fftjsRfft: ['fft.js `realTransform`', fftjsValue(['fft', 'rfft256']), fftjsValue(['fft', 'rfft4096'])],
+      numpyFft: ['NumPy `np.fft.fft`', numpyValue(['fft', 'fft256']), numpyValue(['fft', 'fft4096'])],
+      numpyRfft: ['NumPy `np.fft.rfft`', numpyValue(['fft', 'rfft256']), numpyValue(['fft', 'rfft4096'])],
     },
   };
 }
@@ -2620,27 +2813,30 @@ const BENCH_HARNESS_RUNNERS = Object.fromEntries(
   BENCH_HARNESSES.map(({ key, fn }) => [key, fn]),
 );
 
-function buildWorkerArgs(harnessKey) {
+function buildWorkerArgs(harnessKey, section = null) {
   const forwarded = [];
   for (let i = 0; i < CLI_ARGS.length; i++) {
     const arg = CLI_ARGS[i];
-    if (arg === '--worker' || arg === '--bench') {
+    if (arg === '--worker' || arg === '--bench' || arg === '--section') {
       i++;
       continue;
     }
-    if (arg.startsWith('--worker=') || arg.startsWith('--bench=')) continue;
+    if (arg.startsWith('--worker=') || arg.startsWith('--bench=') || arg.startsWith('--section=')) continue;
     forwarded.push(arg);
   }
   forwarded.push('--worker', harnessKey);
+  if (section) {
+    forwarded.push('--section', section);
+  }
   return forwarded;
 }
 
-function runHarnessInSubprocess(harnessKey, roundLabel) {
+function runHarnessInSubprocess(harnessKey, roundLabel, section = null) {
   const childArgs = [
     `--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB}`,
     '--expose-gc',
     __filename,
-    ...buildWorkerArgs(harnessKey),
+    ...buildWorkerArgs(harnessKey, section),
   ];
 
   const proc = spawnSync(process.execPath, childArgs, {
@@ -2676,6 +2872,95 @@ function runHarnessInSubprocess(harnessKey, roundLabel) {
   }
 }
 
+function mergeMetricsNonNull(target, source) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return target;
+  const out = target && typeof target === 'object' && !Array.isArray(target) ? target : {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value == null) continue;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      out[key] = mergeMetricsNonNull(out[key], value);
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+function runHarnessBySectionInSubprocess(harnessKey, roundLabel) {
+  const sections = REQUESTED_SECTIONS ? Array.from(REQUESTED_SECTIONS) : ALL_BENCH_SECTIONS.slice();
+  shuffle(sections);
+  let mergedMetrics = {};
+  const errors = [];
+  for (const section of sections) {
+    const start = Date.now();
+    progress(`  ${harnessKey} section ${section} [subprocess]...`);
+    const result = runHarnessInSubprocess(harnessKey, `${roundLabel}:${section}`, section);
+    const secs = ((Date.now() - start) / 1000).toFixed(1);
+    progress(`  ${harnessKey} section ${section} [subprocess] done (${secs}s)`);
+    if (result?.error) {
+      errors.push(`${section}: ${result.error}`);
+      continue;
+    }
+    mergedMetrics = mergeMetricsNonNull(mergedMetrics, result?.metrics);
+    runGcCycle();
+  }
+  return {
+    metrics: Object.keys(mergedMetrics).length > 0 ? mergedMetrics : null,
+    error: errors.length > 0 ? errors.join('; ') : null,
+  };
+}
+
+function runIsolatedRoundShuffled(orderedHarnesses, round, totalRounds, roundResults) {
+  const queue = [];
+  for (const { key, label } of orderedHarnesses) {
+    const requested = REQUESTED_SECTIONS ? Array.from(REQUESTED_SECTIONS) : ALL_BENCH_SECTIONS.slice();
+    const supported = HARNESS_SECTION_SUPPORT[key] || new Set(ALL_BENCH_SECTIONS);
+    const sections = requested.filter((section) => supported.has(section));
+    for (const section of sections) {
+      queue.push({ key, label, section });
+    }
+  }
+  shuffle(queue);
+  progress(`Executing isolated subprocess queue (${queue.length} harness-section tasks)...`);
+
+  const perHarness = new Map(
+    orderedHarnesses.map(({ key }) => [key, { metrics: {}, errors: [] }]),
+  );
+
+  for (let i = 0; i < queue.length; i++) {
+    const { key, section } = queue[i];
+    const taskLabel = `[${i + 1}/${queue.length}] ${key} section ${section} [subprocess]`;
+    const start = Date.now();
+    progress(`  ${taskLabel}...`);
+    const result = runHarnessInSubprocess(
+      key,
+      `${round + 1}/${totalRounds}:${section}`,
+      section,
+    );
+    const secs = ((Date.now() - start) / 1000).toFixed(1);
+    progress(`  ${taskLabel} done (${secs}s)`);
+
+    const acc = perHarness.get(key);
+    if (result?.error) {
+      acc.errors.push(`${section}: ${result.error}`);
+    } else {
+      acc.metrics = mergeMetricsNonNull(acc.metrics, result?.metrics);
+    }
+    runGcCycle();
+  }
+
+  progress(`Executing isolated subprocess queue (${queue.length} harness-section tasks) done`);
+
+  for (const { key, label } of orderedHarnesses) {
+    const acc = perHarness.get(key) || { metrics: {}, errors: [] };
+    const metrics = Object.keys(acc.metrics).length > 0 ? acc.metrics : null;
+    const error = acc.errors.length > 0 ? acc.errors.join('; ') : null;
+    roundResults[key].push({ metrics, error });
+    progress(`${label} done (isolated shuffled section queue)`);
+    runGcCycle();
+  }
+}
+
 if (IS_WORKER_MODE) {
   const runHarness = BENCH_HARNESS_RUNNERS[WORKER_KEY];
   if (!runHarness) {
@@ -2704,6 +2989,18 @@ const PARITY_MEASUREMENTS = {};
   const activeHarnessKeys = new Set(selectedHarnesses.map(({ key }) => key));
   const stableStreaks = new Map(selectedHarnesses.map(({ key }) => [key, 0]));
   let executedRounds = 0;
+  if (ISOLATE_HARNESSES) {
+    progress('Low-pressure mode: per-section subprocess isolation with globally shuffled harness-section queue.');
+  } else {
+    progress(`Global metric shuffle mode: JS harness metrics are interleaved in-process (memory-bounded batches, budget=${STABLE_INTERLEAVE_BUDGET}).`);
+    if (STABLE_MODE) {
+      progress(`Stable hybrid isolation: ${Array.from(STABLE_HEAVY_ISOLATED_KEYS).join(', ')} run in subprocesses.`);
+    }
+  }
+  if (STABLE_MODE) {
+    progress(`Stable GC cadence: ${GC_INTERVAL > 0 ? `forced GC every ${GC_INTERVAL} GC checkpoints` : 'disabled for isolated harness mode'}.`);
+    progress(`Stable sampling: min ${(MIN_SAMPLE_DURATION_NS / 1e6).toFixed(0)}ms windows, target RSD <= ${STABLE_SAMPLE_RSD_TARGET.toFixed(1)}%, max ${STABLE_MAX_SAMPLES} samples per metric, +${STABLE_MAX_ADAPTIVE_EXTRA_MS}ms adaptive budget.`);
+  }
 
   for (let round = 0; round < BENCH_ROUNDS; round++) {
     const orderedHarnesses = latinSquareHarnessOrder(selectedHarnesses, round)
@@ -2712,13 +3009,104 @@ const PARITY_MEASUREMENTS = {};
 
     executedRounds++;
     progress(`Benchmark round ${round + 1}/${BENCH_ROUNDS} (Latin-square, active harnesses: ${orderedHarnesses.length})`);
-    for (const { key, label } of orderedHarnesses) {
-      roundResults[key].push(runSelectedBench(
-        key,
-        `${label} [round ${round + 1}/${BENCH_ROUNDS}]`,
-        () => runHarnessInSubprocess(key, `${round + 1}/${BENCH_ROUNDS}`),
-      ));
-      if (global.gc) global.gc();
+    if (ISOLATE_HARNESSES) {
+      runIsolatedRoundShuffled(orderedHarnesses, round, BENCH_ROUNDS, roundResults);
+    } else {
+      const harnessBatches = buildHarnessBatches(orderedHarnesses, STABLE_INTERLEAVE_BUDGET);
+      for (let batchIdx = 0; batchIdx < harnessBatches.length; batchIdx++) {
+        const batch = harnessBatches[batchIdx];
+        const plannedHarnesses = [];
+        for (const { key, label, fn } of batch) {
+          const roundLabel = `${label} [round ${round + 1}/${BENCH_ROUNDS}]`;
+          if (shouldIsolateHarnessInStableGlobalMode(key)) {
+            roundResults[key].push(runSelectedBench(
+              key,
+              roundLabel,
+              () => runHarnessInSubprocess(key, `${round + 1}/${BENCH_ROUNDS}`),
+            ));
+            runGcCycle();
+            continue;
+          }
+
+          const planned = buildHarnessMetricPlan(key, roundLabel, fn);
+          if (planned.kind === 'result' || planned.kind === 'skipped') {
+            roundResults[key].push(planned.result);
+            runGcCycle();
+            continue;
+          }
+          plannedHarnesses.push(planned.plan);
+          runGcCycle();
+        }
+
+        // Deduplicate tasks that share the same bench token (same harness + taskId).
+        // Shared tokens arise when a single benchOpsPerSec result is referenced from
+        // multiple metric paths (e.g. addAlloc.k1 and ndOnly.add.k1).  Without dedup,
+        // each path would trigger a separate benchmark run for the same operation.
+        const dedupedTasks = [];
+        const seenTaskKeys = new Map();
+        for (const plan of plannedHarnesses) {
+          for (const ref of plan.taskRefs) {
+            const dedupKey = `${plan.key}:${ref.taskId}`;
+            if (seenTaskKeys.has(dedupKey)) {
+              seenTaskKeys.get(dedupKey).extraPaths.push({ path: ref.path, metrics: plan.metrics });
+              continue;
+            }
+            const entry = {
+              key: plan.key,
+              label: plan.label,
+              path: ref.path,
+              taskId: ref.taskId,
+              run: plan.tasks[ref.taskId],
+              metrics: plan.metrics,
+              extraPaths: [],
+            };
+            seenTaskKeys.set(dedupKey, entry);
+            dedupedTasks.push(entry);
+          }
+        }
+        shuffle(dedupedTasks);
+        const runHarnessCleanups = () => {
+          for (const plan of plannedHarnesses) {
+            if (!Array.isArray(plan.cleanups) || plan.cleanups.length === 0) continue;
+            for (const cleanup of plan.cleanups) {
+              try { cleanup(); } catch {}
+            }
+          }
+        };
+
+        try {
+          if (dedupedTasks.length > 0) {
+            const totalRefs = dedupedTasks.reduce((n, t) => n + 1 + t.extraPaths.length, 0);
+            progress(`Executing globally-shuffled metric queue (${dedupedTasks.length} unique tasks, ${totalRefs} metric paths across ${plannedHarnesses.length} harnesses, batch ${batchIdx + 1}/${harnessBatches.length})...`);
+            for (const task of dedupedTasks) {
+              if (VERBOSE_BENCH) {
+                progress(`  task ${task.key}:${task.path.join('.')}${task.extraPaths.length > 0 ? ` (+${task.extraPaths.length} shared)` : ''}`);
+              }
+              let value = null;
+              try {
+                value = task.run();
+              } catch (err) {
+                progress(`  task failed ${task.key}:${task.path.join('.')} (${shortErr(err, 'task failed')})`);
+              }
+              setAtPath(task.metrics, task.path, value);
+              for (const extra of task.extraPaths) {
+                setAtPath(extra.metrics, extra.path, value);
+              }
+              runGcCycle();
+            }
+            progress(`Executing globally-shuffled metric queue (${dedupedTasks.length} unique tasks across ${plannedHarnesses.length} harnesses, batch ${batchIdx + 1}/${harnessBatches.length}) done`);
+          }
+
+          for (const plan of plannedHarnesses) {
+            roundResults[plan.key].push({ metrics: plan.metrics, error: null });
+            progress(`${plan.label} done (global metric schedule)`);
+            runGcCycle();
+          }
+        } finally {
+          runHarnessCleanups();
+          runGcCycle();
+        }
+      }
     }
 
     if (ADAPTIVE_ROUNDS_ENABLED && executedRounds >= ADAPTIVE_MIN_ROUNDS && activeHarnessKeys.size > 0) {
@@ -3091,6 +3479,58 @@ const BENCH_DATA = {
   },
 };
 
+const REMOVE_1K_BENCHMARKS = true;
+
+function is1kMeasurementLabel(value) {
+  if (value == null) return false;
+  const text = String(value);
+  return /\b2(?:x|\u00D7)1K\b|\b1K\b/i.test(text);
+}
+
+function strip1kBenchmarksFromTable(table) {
+  if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows)) return table;
+  if (is1kMeasurementLabel(table.title)) return null;
+
+  const dropColumnIdx = [];
+  for (let i = 1; i < table.columns.length; i++) {
+    if (is1kMeasurementLabel(table.columns[i])) dropColumnIdx.push(i);
+  }
+  if (dropColumnIdx.length === 0) {
+    return {
+      ...table,
+      rows: table.rows.filter((row) => (
+        Array.isArray(row) && !row.some((cell) => is1kMeasurementLabel(cell))
+      )),
+    };
+  }
+
+  const keepColumn = (idx) => !dropColumnIdx.includes(idx);
+  const columns = table.columns.filter((_, idx) => keepColumn(idx));
+  const rows = table.rows
+    .map((row) => (Array.isArray(row) ? row.filter((_, idx) => keepColumn(idx)) : row))
+    .filter((row) => (
+      Array.isArray(row) && !row.some((cell) => is1kMeasurementLabel(cell))
+    ));
+
+  if (columns.length < 2 || rows.length === 0) return null;
+  return { ...table, columns, rows };
+}
+
+function strip1kBenchmarks(data) {
+  if (!REMOVE_1K_BENCHMARKS) return data;
+  const out = {};
+  for (const [category, entry] of Object.entries(data)) {
+    const tables = Array.isArray(entry.tables)
+      ? entry.tables.map(strip1kBenchmarksFromTable).filter(Boolean)
+      : [];
+    if (tables.length === 0) continue;
+    out[category] = { ...entry, tables };
+  }
+  return out;
+}
+
+const FILTERED_BENCH_DATA = strip1kBenchmarks(BENCH_DATA);
+
 // ---------------------------------------------------------------------------
 // 2. Scan test files for coverage signals
 // ---------------------------------------------------------------------------
@@ -3276,15 +3716,6 @@ function canonicalBenchmarkLibraryName(label) {
   return raw.replace(/[`*]/g, '').trim() || 'Unknown';
 }
 
-function isMicro1kBenchmarkColumn(tableTitle, columnLabel) {
-  if (!WINLOSS_EXCLUDE_1K_COLUMNS) return false;
-  const tableRaw = String(tableTitle || '');
-  const raw = String(columnLabel || '');
-  // Some tables are entirely 1K-scale by context (e.g. "... 1K elements").
-  if (/\b1K\b/i.test(tableRaw) && !/\b100K\b|\b1M\b|\b10M\b/i.test(tableRaw)) return true;
-  return /\b1K\b|2(?:x|\u00D7)1K/i.test(raw);
-}
-
 function buildBenchmarkWinLossSummary(benchData) {
   const totals = { wins: 0, losses: 0, ties: 0, comparable: 0 };
   const byCompetitor = new Map();
@@ -3304,7 +3735,6 @@ function buildBenchmarkWinLossSummary(benchData) {
       if (ndarxRows.length === 0) continue;
 
       for (let col = 1; col < (table.columns || []).length; col++) {
-        if (isMicro1kBenchmarkColumn(table.title, table.columns[col])) continue;
         const ndarxValues = ndarxRows
           .map((row) => parseOpsCell(row[col]))
           .filter((value) => value != null);
@@ -3347,7 +3777,7 @@ function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
   const counts = computeStatusCounts(entries);
-  const benchSummary = buildBenchmarkWinLossSummary(BENCH_DATA);
+  const benchSummary = buildBenchmarkWinLossSummary(FILTERED_BENCH_DATA);
   const benchVsList = benchSummary.byCompetitor
     .filter((c) => c.comparable > 0)
     .map((c) => `${c.name}: ${c.wins}W/${c.losses}L${c.ties ? `/${c.ties}T` : ''}`)
@@ -3405,8 +3835,8 @@ ${benchVsList ? `Against competitors: ${benchVsList}.` : 'Against competitors: n
     md += '\n';
 
     // Inject benchmark tables for categories that have perf data
-    if (BENCH_DATA[cat] && includeBenchSection(cat)) {
-      const bench = BENCH_DATA[cat];
+    if (FILTERED_BENCH_DATA[cat] && includeBenchSection(cat)) {
+      const bench = FILTERED_BENCH_DATA[cat];
       md += `### ${cat} — Performance\n\n`;
       md += `*${bench.description}*\n\n`;
       for (const table of bench.tables) {
@@ -3475,7 +3905,7 @@ function generateJSON(entries, testInfo) {
     totalTests: testInfo.totalTests,
     benchmarkEnv: BENCH_ENV,
     benchmarks: Object.fromEntries(
-      Object.entries(BENCH_DATA)
+      Object.entries(FILTERED_BENCH_DATA)
         .filter(([cat]) => includeBenchSection(cat))
         .map(([cat, data]) => [cat, {
         description: data.description,

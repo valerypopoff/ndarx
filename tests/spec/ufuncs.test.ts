@@ -304,6 +304,13 @@ describe('Unary ufuncs', () => {
       expect(c1.bufferPtr()).toBe(c2.bufferPtr());
       expect(items(c2)).toEqual([-1, 2, -3]);
     });
+
+    it('uses promoted int8 pooled output for bool input', () => {
+      const a = array([1, 0, 1], [3], 'bool');
+      const c = negativeWithOptsAny(a, { pooled: true });
+      expect(c.dtype).toBe('int8');
+      expect(items(c)).toEqual([-1, 0, -1]);
+    });
   });
 
   describe('abs', () => {
@@ -342,6 +349,13 @@ describe('Unary ufuncs', () => {
       const c2 = sqrtWithOptsAny(a, { pooled: true });
       expect(c1.bufferPtr()).toBe(c2.bufferPtr());
       expect(items(c2)).toEqual([1, 2, 3]);
+    });
+
+    it('uses promoted float64 pooled output for int32 input', () => {
+      const a = array([1, 4, 9], [3], 'int32');
+      const c = sqrtWithOptsAny(a, { pooled: true });
+      expect(c.dtype).toBe('float64');
+      expect(items(c)).toEqual([1, 2, 3]);
     });
   });
 
