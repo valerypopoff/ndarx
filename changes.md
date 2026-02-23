@@ -291,3 +291,42 @@ Compact historical record of completed improvements and observed outcomes.
       - full JS suite green (`npm run test:ci`, 2706 tests),
       - Rust quality gates green (`cargo clippy --workspace -- -D warnings`, `cargo fmt --all -- --check`),
       - targeted non-watch benchmark run completed (`npx vitest bench --run benchmarks/elementwise.bench.ts`).
+
+29. **`refactor.md` post-implementation A/B (2026-02-22 -> 2026-02-23 compatibility matrix)** — mostly successful, with targeted follow-ups ⚠️
+    - Scope verified in regenerated matrix comparison (`docs/compatibility-matrix-prev.md` -> `docs/compatibility-matrix.md`):
+      - Compatibility coverage unchanged (`453/467` implemented; intentional omissions unchanged).
+      - Cross-library head-to-head improved: `138W/49L -> 141W/46L`.
+    - **What was implemented (refactor work that drove this A/B):**
+      - **Phase 1 (ufunc kernel dispatch/parallel threshold):**
+        - Parallel f64 binary ufunc chunk path switched from per-element scalar dispatch to op-specialized kernels (`add/sub/mul/div`) with per-chunk dispatch.
+        - Cheap-op parallel threshold raised (`PARALLEL_UFUNC_MIN_ELEMS_CHEAP: 32,768 -> 500,000`) to avoid premature rayon overhead on 100K-class workloads.
+      - **Phase 2 (output construction overhead):**
+        - Added `NdArray::from_contiguous_output(...)` and migrated contiguous ufunc output call sites to it, removing repeated shape/stride/flags construction boilerplate and redundant clones.
+      - **Phase 3 (pool allocator fast path):**
+        - Added arena-depth fast check to skip extra arena stack borrows in non-arena hot paths.
+        - Pooled bucket initialization pre-sized; return/take pool paths tightened; cold fallback explicitly annotated.
+      - **Phase 4 (FFI dispatch overhead):**
+        - Added unified binary ufunc native entrypoint (`binaryUfunc` / legacy alias support) and JS loader/ufunc wiring to prefer single dispatch function when present.
+        - Bench scripts normalized to non-watch execution (`vitest bench --run ...`).
+    - **Primary objective results (elementwise ufunc gap closure):**
+      - `add` alloc (100K): `3,475 -> 5,300` (**+52.5%**)
+      - `add(..., { out })` prealloc (100K): `8,318 -> 24,991` (**+200.4%**, near NumPy parity)
+      - `multiply` alloc (100K): `3,351 -> 5,329` (**+59.0%**)
+      - `add` alloc (1M): `415 -> 462` (+11.3%)
+      - `add(..., { out })` prealloc (1M): `650 -> 730` (+12.3%)
+      - `multiply` alloc (1M): `405 -> 449` (+10.9%)
+      - NumPy gap reduction at 100K:
+        - `add` alloc: ~`7.05x` behind -> ~`4.67x` behind
+        - `add` prealloc: ~`3.07x` behind -> ~`1.02x` behind
+        - `multiply` alloc: ~`7.42x` behind -> ~`4.62x` behind
+    - **Secondary effects outside target area (sanity check):**
+      - Mostly stable to slightly positive in many sections; no broad systemic degradation pattern.
+      - Examples of small wins: concat 2x100K `2,786 -> 2,831`, FFT `fft` 256 `80,502 -> 83,490`.
+    - **Notable regressions to track in next iteration:**
+      - `fma(a,b,c)` 1M: `89 -> 82` (-7.9%)
+      - `sum` 1M*: `2,289 -> 2,159` (-5.7%)
+      - `reshape` (10K -> 100x100): `3,367,231 -> 3,178,895` (-5.6%)
+      - Additional minor drift (roughly -1% to -4%) in some indexing/reduction/broadcast rows.
+    - **Planning implication:**
+      - The refactor achieved its stated priority (large ufunc throughput gains, especially prealloc path).
+      - Next optimization tranche should prioritize the three explicit regressions above before broader new feature/perf work.

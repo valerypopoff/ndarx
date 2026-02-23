@@ -31,6 +31,7 @@ import {
   __rawExp as nativeExp,
   __rawLog as nativeLog,
   __rawZeros as nativeZeros,
+  __rawBinaryUfuncDispatch as nativeBinaryUfuncDispatch,
   __rawKernelFma as nativeKernelFma,
   __rawAddInto as nativeAddInto,
   __rawSubtractInto as nativeSubtractInto,
@@ -57,6 +58,17 @@ type NativeArray = INdArray & object;
 type MaybeArena = ReturnType<typeof currentArena>;
 type BinaryOpName = 'add' | 'subtract' | 'multiply' | 'divide';
 type UnaryOpName = 'negative' | 'abs' | 'sqrt' | 'exp' | 'log';
+
+// Op codes matching BinaryOp enum in src/lib.rs binaryUfunc exports.
+const BINARY_OP_ADD = 0 as const;
+const BINARY_OP_SUBTRACT = 1 as const;
+const BINARY_OP_MULTIPLY = 2 as const;
+const BINARY_OP_DIVIDE = 3 as const;
+type BinaryOpCode =
+  | typeof BINARY_OP_ADD
+  | typeof BINARY_OP_SUBTRACT
+  | typeof BINARY_OP_MULTIPLY
+  | typeof BINARY_OP_DIVIDE;
 type BinaryNative = (a: NativeArray, b: NativeArray) => NativeArray;
 type BinaryIntoNative = (a: NativeArray, b: NativeArray, out: NativeArray) => void;
 type UnaryNative = (a: NativeArray) => NativeArray;
@@ -255,6 +267,7 @@ function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
 
 function makeBinaryUfunc(
   opName: BinaryOpName,
+  opCode: BinaryOpCode,
   op: BinaryNative,
   opInto: BinaryIntoNative | undefined,
   jsFastFn: (x: number, y: number) => number,
@@ -287,7 +300,15 @@ function makeBinaryUfunc(
         }
       }
       // Native path: Rust parallel for medium/large arrays.
-      return trackArenaResult(op(promote(a) as NativeArray, promote(b) as NativeArray) as NativeArray);
+      const na = promote(a) as NativeArray;
+      const nb = promote(b) as NativeArray;
+      // Use unified dispatch when available (avoids per-op napi function lookup overhead).
+      if (nativeBinaryUfuncDispatch) {
+        return trackArenaResult(
+          nativeBinaryUfuncDispatch(opCode, na, nb) as NativeArray,
+        );
+      }
+      return trackArenaResult(op(na, nb) as NativeArray);
     }
 
     if (tryBinaryIntoLite(a, b, opts.out, jsFastFn)) return opts.out;
@@ -304,6 +325,7 @@ function makeBinaryUfunc(
 /** Elementwise addition. Supports `opts.out` for in-place output. */
 export const add = makeBinaryUfunc(
   'add',
+  BINARY_OP_ADD,
   nativeAdd as BinaryNative,
   nativeAddInto as BinaryIntoNative | undefined,
   (x, y) => x + y,
@@ -312,6 +334,7 @@ export const add = makeBinaryUfunc(
 /** Elementwise subtraction. Supports `opts.out` for in-place output. */
 export const subtract = makeBinaryUfunc(
   'subtract',
+  BINARY_OP_SUBTRACT,
   nativeSubtract as BinaryNative,
   nativeSubtractInto as BinaryIntoNative | undefined,
   (x, y) => x - y,
@@ -320,6 +343,7 @@ export const subtract = makeBinaryUfunc(
 /** Elementwise multiplication. Supports `opts.out` for in-place output. */
 export const multiply = makeBinaryUfunc(
   'multiply',
+  BINARY_OP_MULTIPLY,
   nativeMultiply as BinaryNative,
   nativeMultiplyInto as BinaryIntoNative | undefined,
   (x, y) => x * y,
@@ -330,6 +354,7 @@ export const multiply = makeBinaryUfunc(
 /** Elementwise division. Supports `opts.out` for in-place output. */
 export const divide = makeBinaryUfunc(
   'divide',
+  BINARY_OP_DIVIDE,
   nativeDivide as BinaryNative,
   nativeDivideInto as BinaryIntoNative | undefined,
   (x, y) => x / y,

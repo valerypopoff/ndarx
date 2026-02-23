@@ -4,7 +4,7 @@
 //! Centralised here so tuning is a single-file concern.
 
 // --- Ufunc thresholds ---
-pub const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 32_768;
+pub const PARALLEL_UFUNC_MIN_ELEMS_CHEAP: usize = 500_000;
 pub const PARALLEL_UFUNC_MIN_ELEMS_HEAVY: usize = 500_000;
 pub const PARALLEL_UFUNC_CHUNK_ELEMS: usize = 65_536;
 

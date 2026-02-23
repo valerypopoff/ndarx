@@ -5,7 +5,7 @@
 // This pool reclaims buffers on NdArray drop and reuses them for new allocations,
 // avoiding repeated malloc/free cycles and reducing GC pressure.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
 
 /// Size classes used for pooled buffers (bytes).
@@ -33,8 +33,17 @@ const MIN_POOL_BYTES: usize = 4096;
 type Buckets = Vec<Vec<Vec<u8>>>;
 
 #[inline]
-fn new_buckets() -> Buckets {
-    (0..NUM_BUCKETS).map(|_| Vec::new()).collect()
+fn new_global_buckets() -> Buckets {
+    (0..NUM_BUCKETS)
+        .map(|_| Vec::with_capacity(MAX_PER_BUCKET))
+        .collect()
+}
+
+#[inline]
+fn new_arena_buckets() -> Buckets {
+    (0..NUM_BUCKETS)
+        .map(|_| Vec::with_capacity(MAX_PER_BUCKET))
+        .collect()
 }
 
 #[inline]
@@ -53,8 +62,49 @@ fn normalized_alloc_capacity(min_capacity: usize) -> usize {
 }
 
 thread_local! {
-    static BUFFER_POOL: RefCell<Buckets> = RefCell::new(new_buckets());
+    static BUFFER_POOL: RefCell<Buckets> = RefCell::new(new_global_buckets());
     static ARENA_POOL_STACK: RefCell<Vec<Buckets>> = const { RefCell::new(Vec::new()) };
+    static ARENA_DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+#[inline]
+fn update_arena_depth_from_len(len: usize) {
+    let depth = u32::try_from(len).unwrap_or(u32::MAX);
+    ARENA_DEPTH.with(|d| d.set(depth));
+}
+
+#[inline]
+fn sync_arena_depth_empty() {
+    ARENA_DEPTH.with(|d| d.set(0));
+}
+
+#[inline]
+fn try_take_from_arena(start_bucket: usize, min_capacity: usize) -> Option<Vec<u8>> {
+    ARENA_POOL_STACK.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        let Some(current) = stack.last_mut() else {
+            // Defensive self-heal if depth bookkeeping is stale.
+            sync_arena_depth_empty();
+            return None;
+        };
+        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
+            let bucket = &mut current[bucket_idx];
+            if let Some(mut buf) = bucket.pop() {
+                buf.clear();
+                return Some(buf);
+            }
+        }
+        let large_bucket = &mut current[SIZE_CLASSES.len()];
+        if let Some(buf_idx) = large_bucket
+            .iter()
+            .position(|b| b.capacity() >= min_capacity)
+        {
+            let mut buf = large_bucket.swap_remove(buf_idx);
+            buf.clear();
+            return Some(buf);
+        }
+        None
+    })
 }
 
 #[inline]
@@ -74,33 +124,37 @@ fn bucket_index_for_size(size: usize) -> usize {
 }
 
 #[inline]
-fn push_into_global_pool(mut buf: Vec<u8>, global_pool: &mut [Vec<Vec<u8>>]) {
+fn try_push_into_pool(mut buf: Vec<u8>, pool: &mut [Vec<Vec<u8>>]) -> Option<Vec<u8>> {
     let cap = buf.capacity();
     if cap < MIN_POOL_BYTES {
-        return;
+        return Some(buf);
     }
     if !(buf.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
         // Reject misaligned buffers instead of pooling them.
-        return;
+        return Some(buf);
     }
-    buf.clear();
     let bucket_idx = bucket_index_for_size(cap);
     if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
         if cap < class_cap {
-            return;
+            return Some(buf);
         }
     }
-    let bucket = &mut global_pool[bucket_idx];
+    buf.clear();
+    let bucket = &mut pool[bucket_idx];
     if bucket.len() < MAX_PER_BUCKET {
         bucket.push(buf);
+        return None;
     }
+    Some(buf)
 }
 
 /// Enter a native arena scope for pooled buffers.
 #[inline]
 pub fn arena_enter() {
     ARENA_POOL_STACK.with(|stack| {
-        stack.borrow_mut().push(new_buckets());
+        let mut stack = stack.borrow_mut();
+        stack.push(new_arena_buckets());
+        update_arena_depth_from_len(stack.len());
     });
 }
 
@@ -110,8 +164,10 @@ pub fn arena_exit() {
     ARENA_POOL_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
         let Some(mut finished) = stack.pop() else {
+            ARENA_DEPTH.with(|d| d.set(0));
             return;
         };
+        update_arena_depth_from_len(stack.len());
 
         if let Some(parent) = stack.last_mut() {
             for bucket_idx in 0..NUM_BUCKETS {
@@ -124,7 +180,7 @@ pub fn arena_exit() {
             let mut pool = pool.borrow_mut();
             for bucket_idx in 0..NUM_BUCKETS {
                 for buf in finished[bucket_idx].drain(..) {
-                    push_into_global_pool(buf, &mut pool);
+                    let _ = try_push_into_pool(buf, &mut pool);
                 }
             }
         });
@@ -142,28 +198,12 @@ pub fn take_buffer(min_capacity: usize) -> Vec<u8> {
 
     let start_bucket = bucket_index_for_size(min_capacity);
 
-    if let Some(buf) = ARENA_POOL_STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        let current = stack.last_mut()?;
-        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
-            let bucket = &mut current[bucket_idx];
-            if let Some(mut buf) = bucket.pop() {
-                buf.clear();
-                return Some(buf);
-            }
+    // Fast path: skip arena borrow when no arena is active (common case).
+    // Cell<u32> read is essentially free compared to RefCell::borrow_mut.
+    if ARENA_DEPTH.with(|d| d.get()) > 0 {
+        if let Some(buf) = try_take_from_arena(start_bucket, min_capacity) {
+            return buf;
         }
-        let large_bucket = &mut current[SIZE_CLASSES.len()];
-        if let Some(buf_idx) = large_bucket
-            .iter()
-            .position(|b| b.capacity() >= min_capacity)
-        {
-            let mut buf = large_bucket.swap_remove(buf_idx);
-            buf.clear();
-            return Some(buf);
-        }
-        None
-    }) {
-        return buf;
     }
 
     BUFFER_POOL.with(|pool| {
@@ -199,56 +239,36 @@ pub fn return_buffer(buf: Vec<u8>) {
     if cap < MIN_POOL_BYTES {
         return;
     }
-
-    let mut maybe_buf = Some(buf);
-    let returned_to_arena = ARENA_POOL_STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        if let Some(current) = stack.last_mut() {
-            if let Some(mut taken) = maybe_buf.take() {
-                if !(taken.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
-                    return false;
-                }
-                taken.clear();
-                let bucket_idx = bucket_index_for_size(cap);
-                if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
-                    if cap < class_cap {
-                        return false;
-                    }
-                }
-                let bucket = &mut current[bucket_idx];
-                if bucket.len() < MAX_PER_BUCKET {
-                    bucket.push(taken);
-                    return true;
-                }
-            }
-            false
-        } else {
-            false
-        }
-    });
-
-    if returned_to_arena {
-        return;
-    }
-
-    let Some(mut buf) = maybe_buf else { return };
     if !(buf.as_ptr() as usize).is_multiple_of(std::mem::align_of::<f64>()) {
         return;
     }
-    buf.clear();
-    let bucket_idx = bucket_index_for_size(cap);
-    if let Some(class_cap) = class_capacity_for_bucket(bucket_idx) {
-        if cap < class_cap {
-            return;
+
+    // Fast path: skip arena borrow when no arena is active (common case).
+    if ARENA_DEPTH.with(|d| d.get()) > 0 {
+        let mut maybe_buf = Some(buf);
+        ARENA_POOL_STACK.with(|stack| {
+            let mut stack = stack.borrow_mut();
+            let Some(current) = stack.last_mut() else {
+                // Defensive self-heal if depth bookkeeping is stale.
+                sync_arena_depth_empty();
+                return;
+            };
+            if let Some(taken) = maybe_buf.take() {
+                maybe_buf = try_push_into_pool(taken, current);
+            }
+        });
+        // If arena consumed the buf (maybe_buf is None), we're done.
+        // If arena stack was empty (maybe_buf is still Some), fall through to global pool.
+        if let Some(buf) = maybe_buf {
+            BUFFER_POOL.with(|pool| {
+                let _ = try_push_into_pool(buf, &mut pool.borrow_mut());
+            });
         }
+        return;
     }
 
     BUFFER_POOL.with(|pool| {
-        let mut pool = pool.borrow_mut();
-        let bucket = &mut pool[bucket_idx];
-        if bucket.len() < MAX_PER_BUCKET {
-            bucket.push(buf);
-        }
+        let _ = try_push_into_pool(buf, &mut pool.borrow_mut());
     });
 }
 
@@ -381,7 +401,8 @@ fn reinterpret_pool_buffer_uninit<T>(nbytes: usize, count: usize) -> Vec<T> {
     v
 }
 
-#[inline]
+#[cold]
+#[inline(never)]
 fn fallback_aligned_uninit_byte_buffer_as<T>(count: usize) -> (*mut T, Vec<u8>) {
     let mut typed = Vec::<T>::with_capacity(count);
     // SAFETY: caller guarantees full overwrite before read.

@@ -15,12 +15,10 @@ use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strid
 use crate::codec::{decode_element, encode_element, try_as_f64};
 use crate::dtype::{promote, DType};
 use crate::error::{format_shape, NdarxError, NdarxResult};
-use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::pool;
 use crate::pool::{vec_f32_into_bytes, vec_f64_into_bytes, vec_i32_into_bytes, vec_i64_into_bytes};
 use std::cell::RefCell;
-use std::sync::Arc;
 
 #[cfg(feature = "parallel")]
 use crate::tuning::{
@@ -746,18 +744,33 @@ fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
     let result = unsafe { std::slice::from_raw_parts_mut(ptr, len) };
 
     #[cfg(feature = "parallel")]
-    if len >= PARALLEL_UFUNC_MIN_ELEMS_CHEAP {
+    {
+        let parallel_min = if matches!(op, BinaryOp::Power) {
+            PARALLEL_UFUNC_MIN_ELEMS_HEAVY
+        } else {
+            PARALLEL_UFUNC_MIN_ELEMS_CHEAP
+        };
+        if len >= parallel_min {
         use rayon::prelude::*;
         result
             .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
             .zip(a.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
             .zip(b.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
             .for_each(|((dst, lhs), rhs)| {
-                for i in 0..dst.len() {
-                    dst[i] = apply_binary_op_f64_fast(op, lhs[i], rhs[i]);
+                match op {
+                    BinaryOp::Add => binary_f64_add_into(lhs, rhs, dst),
+                    BinaryOp::Subtract => binary_f64_subtract_into(lhs, rhs, dst),
+                    BinaryOp::Multiply => binary_f64_multiply_into(lhs, rhs, dst),
+                    BinaryOp::Divide => binary_f64_divide_into(lhs, rhs, dst),
+                    BinaryOp::Power => {
+                        for i in 0..dst.len() {
+                            dst[i] = lhs[i].powf(rhs[i]);
+                        }
+                    }
                 }
             });
-        return buf;
+            return buf;
+        }
     }
 
     match op {
@@ -940,16 +953,10 @@ fn try_binary_contiguous(
         _ => return None,
     };
 
-    let out_shape = a.shape().to_vec();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        a.shape().to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1085,16 +1092,10 @@ fn try_binary_broadcast_column(
         _ => return None,
     };
 
-    let out_shape = br.shape.clone();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        br.shape.clone(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1238,15 +1239,10 @@ fn try_binary_strided_2d(
         _ => return None,
     };
 
-    let out_shape = shape.to_vec();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1345,16 +1341,10 @@ fn try_binary_scalar_contiguous(
         _ => return None,
     };
 
-    let out_shape = a.shape().to_vec();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        a.shape().to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1387,16 +1377,10 @@ fn try_binary_scalar_left_contiguous(
         _ => return None,
     };
 
-    let out_shape = b.shape().to_vec();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        b.shape().to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1515,16 +1499,10 @@ fn try_binary_broadcast_row(
         _ => return None,
     };
 
-    let out_shape = br.shape.clone();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        br.shape.clone(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -1791,15 +1769,10 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
         }
     }
 
-    let strides = NdArray::c_strides(out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
         out_shape.to_vec(),
-        strides,
-        0,
         result_dtype,
-        ArrayFlags::new_c_owned(out_shape),
     ))
 }
 
@@ -1858,16 +1831,10 @@ pub fn binary_ufunc_scalar(
         }
     }
 
-    let out_shape = shape.to_vec();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -1997,16 +1964,10 @@ pub fn binary_ufunc_scalar_left(
             _ => None,
         };
         if let Some(out_buffer) = fast_result {
-            let out_shape = shape.to_vec();
-            let itemsize = result_dtype.itemsize();
-            let strides = NdArray::c_strides(&out_shape, itemsize);
-            return Ok(NdArray::from_raw_parts_unchecked(
-                Arc::new(out_buffer),
-                out_shape.clone(),
-                strides,
-                0,
+            return Ok(NdArray::from_contiguous_output(
+                out_buffer,
+                shape.to_vec(),
                 result_dtype,
-                ArrayFlags::new_c_owned(&out_shape),
             ));
         }
     }
@@ -2041,16 +2002,10 @@ pub fn binary_ufunc_scalar_left(
         }
     }
 
-    let out_shape = shape.to_vec();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -2154,17 +2109,12 @@ fn try_unary_strided_2d(
         }
     }
 
-    let out_shape = shape.to_vec();
-    let out_strides = NdArray::c_strides(&out_shape, itemsize);
     let out_buffer = vec_f64_into_bytes(out);
 
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        out_strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -2250,16 +2200,10 @@ fn try_unary_contiguous(
         _ => return None,
     };
 
-    let out_shape = a.shape().to_vec();
-    let itemsize = result_dtype.itemsize();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-    Some(Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Some(Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        a.shape().to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     )))
 }
 
@@ -2302,16 +2246,10 @@ pub fn unary_ufunc(op: UnaryOp, a: &NdArray) -> NdarxResult<NdArray> {
         }
     }
 
-    let out_shape = shape.to_vec();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -2591,16 +2529,10 @@ pub fn compare_ufunc(op: CompareOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdA
         }
     }
 
-    let result_dtype = DType::Bool;
-    let strides = NdArray::c_strides(out_shape, 1);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
         out_shape.to_vec(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(out_shape),
+        DType::Bool,
     ))
 }
 
@@ -2689,15 +2621,10 @@ pub fn where_ternary(condition: &NdArray, x: &NdArray, y: &NdArray) -> NdarxResu
         }
     }
 
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        out_shape,
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -2762,16 +2689,10 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
         }
     }
 
-    let out_shape = shape.to_vec();
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
+    Ok(NdArray::from_contiguous_output(
+        out_buffer,
+        shape.to_vec(),
         result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
     ))
 }
 
@@ -3051,40 +2972,52 @@ pub fn binary_ufunc_into(
                                 bytemuck::try_cast_slice_mut::<u8, f64>(&mut out_buf[o_off..end])
                             {
                                 #[cfg(feature = "parallel")]
-                                if size >= PARALLEL_UFUNC_MIN_ELEMS_CHEAP {
+                                {
+                                    let parallel_min = if matches!(op, BinaryOp::Power) {
+                                        PARALLEL_UFUNC_MIN_ELEMS_HEAVY
+                                    } else {
+                                        PARALLEL_UFUNC_MIN_ELEMS_CHEAP
+                                    };
+                                    if size >= parallel_min {
                                     use rayon::prelude::*;
                                     out_s
                                         .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
                                         .zip(a_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
                                         .zip(b_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
                                         .for_each(|((dst, lhs), rhs)| {
-                                            for i in 0..dst.len() {
-                                                dst[i] =
-                                                    apply_binary_op_f64_fast(op, lhs[i], rhs[i]);
+                                            match op {
+                                                BinaryOp::Add => binary_f64_add_into(lhs, rhs, dst),
+                                                BinaryOp::Subtract => {
+                                                    binary_f64_subtract_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Multiply => {
+                                                    binary_f64_multiply_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Divide => {
+                                                    binary_f64_divide_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Power => {
+                                                    for i in 0..dst.len() {
+                                                        dst[i] = lhs[i].powf(rhs[i]);
+                                                    }
+                                                }
                                             }
                                         });
-                                    return Ok(());
+                                        return Ok(());
+                                    }
                                 }
                                 match op {
                                     BinaryOp::Add => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] + b_s[i];
-                                        }
+                                        binary_f64_add_into(a_s, b_s, out_s);
                                     }
                                     BinaryOp::Subtract => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] - b_s[i];
-                                        }
+                                        binary_f64_subtract_into(a_s, b_s, out_s);
                                     }
                                     BinaryOp::Multiply => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] * b_s[i];
-                                        }
+                                        binary_f64_multiply_into(a_s, b_s, out_s);
                                     }
                                     BinaryOp::Divide => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] / b_s[i];
-                                        }
+                                        binary_f64_divide_into(a_s, b_s, out_s);
                                     }
                                     BinaryOp::Power => {
                                         for i in 0..size {

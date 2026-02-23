@@ -725,6 +725,34 @@ impl NdArray {
         }
     }
 
+    /// Fast constructor for ufunc/creation outputs that are known to be
+    /// C-contiguous, solely owned, and freshly allocated from the pool.
+    ///
+    /// Avoids redundant shape cloning and computes strides inline for common
+    /// 1-D case while preserving the same shared-buffer representation used
+    /// by other constructors.
+    #[inline]
+    pub fn from_contiguous_output(buffer: Vec<u8>, shape: Vec<usize>, dtype: DType) -> Self {
+        let itemsize = dtype.itemsize();
+        let ndim = shape.len();
+        let strides = if ndim == 0 {
+            vec![]
+        } else if ndim == 1 {
+            vec![itemsize as isize]
+        } else {
+            Self::c_strides(&shape, itemsize)
+        };
+        let flags = ArrayFlags::new_c_owned(&shape);
+        Self {
+            buffer: Arc::new(BufferStorage::Owned(Arc::new(buffer))),
+            shape,
+            strides,
+            offset: 0,
+            dtype,
+            flags,
+        }
+    }
+
     /// Create an array view over externally-owned bytes.
     ///
     /// The `owner` is retained to keep external memory alive for the lifetime

@@ -1368,6 +1368,30 @@ pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Unified binary ufunc dispatch — reduces FFI overhead by using a single
+/// entry point with a u8 op discriminant instead of per-op napi functions.
+#[napi(js_name = "binaryUfunc")]
+pub fn binary_ufunc_dispatch(op: u8, a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    let binary_op = match op {
+        0 => BinaryOp::Add,
+        1 => BinaryOp::Subtract,
+        2 => BinaryOp::Multiply,
+        3 => BinaryOp::Divide,
+        4 => BinaryOp::Power,
+        _ => return Err(Error::from_reason(format!("Unknown binary op: {op}"))),
+    };
+    binary_ufunc(binary_op, &a.inner, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Backward-compatible alias for older JS bindings that reference
+/// `binaryUfuncDispatch`.
+#[napi(js_name = "binaryUfuncDispatch")]
+pub fn binary_ufunc_dispatch_legacy(op: u8, a: &NdArray, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_dispatch(op, a, b)
+}
+
 // -- Binary ufuncs with `out` parameter (P0-A) --
 
 /// Elementwise addition writing into a pre-allocated output array.

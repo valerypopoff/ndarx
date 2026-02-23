@@ -286,6 +286,10 @@ const _rawSqrtInto = binding.sqrtInto;
 const _rawExpInto = binding.expInto;
 const _rawLogInto = binding.logInto;
 const _rawKernelFma = binding.kernelFma;
+const _rawBinaryUfuncDispatchCandidate = binding.binaryUfunc ?? binding.binaryUfuncDispatch ?? null;
+const _rawBinaryUfuncDispatch = typeof _rawBinaryUfuncDispatchCandidate === 'function'
+  ? _rawBinaryUfuncDispatchCandidate
+  : null;
 const _rawSumAllScalar = binding.sumAllScalar;
 const _rawMeanAllScalar = binding.meanAllScalar;
 const _rawMinAllScalar = binding.minAllScalar;
@@ -1025,6 +1029,7 @@ export const __rawSqrtInto = _rawSqrtInto;
 export const __rawExpInto = _rawExpInto;
 export const __rawLogInto = _rawLogInto;
 export const __rawKernelFma = _rawKernelFma;
+export const __rawBinaryUfuncDispatch = _rawBinaryUfuncDispatch;
 export const __rawSumAllScalar = _rawSumAllScalar;
 export const __rawMeanAllScalar = _rawMeanAllScalar;
 export const __rawMinAllScalar = _rawMinAllScalar;
