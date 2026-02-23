@@ -21,6 +21,10 @@ import {
 } from './dispatch-policy.js';
 import { BoundedPoolCache } from './pool-cache.js';
 import {
+  add as loaderAdd,
+  subtract as loaderSubtract,
+  multiply as loaderMultiply,
+  divide as loaderDivide,
   __rawAdd as nativeAdd,
   __rawSubtract as nativeSubtract,
   __rawMultiply as nativeMultiply,
@@ -73,10 +77,12 @@ type BinaryNative = (a: NativeArray, b: NativeArray) => NativeArray;
 type BinaryIntoNative = (a: NativeArray, b: NativeArray, out: NativeArray) => void;
 type UnaryNative = (a: NativeArray) => NativeArray;
 type UnaryIntoNative = (a: NativeArray, out: NativeArray) => void;
+type BinaryFallbackNative = (a: INdArray, b: INdArray) => INdArray;
 
 const pooledOutputs = new BoundedPoolCache<string, NativeArray>(32);
 // Generic native-array JS loop fallback is only worthwhile for very small arrays.
 const GENERIC_BINARY_JS_MAX_ELEMENTS = 4_096;
+let rootIndexOps: Record<string, unknown> | null = null;
 
 function trackArenaResult(result: NativeArray): NativeArray {
   if (activeArenaDepth !== 0) {
@@ -112,6 +118,126 @@ function sameShape(a: readonly number[], b: readonly number[]): boolean {
   return true;
 }
 
+function canUseFusedFmaNoOpts(a: INdArray, b: INdArray, c: INdArray): boolean {
+  return a.dtype === 'float64'
+    && b.dtype === 'float64'
+    && c.dtype === 'float64'
+    && sameShape(a.shape, b.shape)
+    && sameShape(a.shape, c.shape);
+}
+
+function broadcast3Shapes(
+  aShape: readonly number[],
+  bShape: readonly number[],
+  cShape: readonly number[],
+): number[] | null {
+  const maxNdim = Math.max(aShape.length, bShape.length, cShape.length);
+  const out = new Array<number>(maxNdim);
+  for (let i = 0; i < maxNdim; i++) {
+    const ai = aShape[aShape.length - 1 - i] ?? 1;
+    const bi = bShape[bShape.length - 1 - i] ?? 1;
+    const ci = cShape[cShape.length - 1 - i] ?? 1;
+    const dim = Math.max(ai, bi, ci);
+    if ((ai !== 1 && ai !== dim) || (bi !== 1 && bi !== dim) || (ci !== 1 && ci !== dim)) {
+      return null;
+    }
+    out[maxNdim - 1 - i] = dim;
+  }
+  return out;
+}
+
+function fmaPooledKeyFromComputed(out: INdArray): string | null {
+  const dtype = out.dtype;
+  const shape = toShapeArray(out.shape);
+  if (!shape || typeof dtype !== 'string') return null;
+  return `fma|${dtype}|${shape.join('x')}`;
+}
+
+function outMayShareMemory(out: INdArray, input: INdArray): boolean {
+  const probe = (out as { mayShareMemory?: unknown }).mayShareMemory;
+  if (typeof probe !== 'function') return true;
+  try {
+    return Boolean((probe as (other: INdArray) => boolean).call(out, input));
+  } catch {
+    return true;
+  }
+}
+
+function fmaMayOverlapInputs(out: INdArray, a: INdArray, b: INdArray, c: INdArray): boolean {
+  return outMayShareMemory(out, a) || outMayShareMemory(out, b) || outMayShareMemory(out, c);
+}
+
+function ensureNativeArray(a: INdArray): NativeArray {
+  const maybeToNative = (a as { toNative?: unknown }).toNative;
+  if (typeof maybeToNative === 'function') {
+    try {
+      return (maybeToNative as () => unknown).call(a) as NativeArray;
+    } catch {
+      // Fall back to same-module lite promotion below.
+    }
+  }
+  if (isNdArrayLite(a)) {
+    return (a as unknown as NdArrayLite).toNative() as NativeArray;
+  }
+  return a as NativeArray;
+}
+
+function isClassMismatchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const msg = error.message ?? '';
+  return /expected instance of NdArray/i.test(msg)
+    || /Failed to recover `NdArray` type from napi value/i.test(msg);
+}
+
+function getRootIndexOps(): Record<string, unknown> | null {
+  if (rootIndexOps) return rootIndexOps;
+  try {
+    // Reuse package-root module instance for cross-loader compatibility.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
+    rootIndexOps = require('../index.js') as Record<string, unknown>;
+    return rootIndexOps;
+  } catch {
+    return null;
+  }
+}
+
+function makeContiguousStrides(shape: readonly number[]): number[] {
+  const ndim = shape.length;
+  const strides = new Array<number>(ndim);
+  let acc = 1;
+  for (let i = ndim - 1; i >= 0; i--) {
+    strides[i] = acc;
+    acc *= shape[i];
+  }
+  return strides;
+}
+
+function scalarWriteOut(out: INdArray, values: readonly number[]): void {
+  if (out.size !== values.length) {
+    throw new Error(`assignment size mismatch: out has ${out.size}, got ${values.length}`);
+  }
+  const setItemScalar = (out as { setItemScalar?: unknown }).setItemScalar;
+  if (typeof setItemScalar !== 'function') {
+    throw new Error('opts.out must expose setItemScalar for fallback assignment');
+  }
+  const shape = Array.from(out.shape);
+  if (shape.length === 0) {
+    (setItemScalar as (indices: number[], value: number) => void).call(out, [], values[0] ?? NaN);
+    return;
+  }
+  const strides = makeContiguousStrides(shape);
+  const idx = new Array<number>(shape.length);
+  for (let flat = 0; flat < values.length; flat++) {
+    let rem = flat;
+    for (let d = 0; d < shape.length; d++) {
+      const s = strides[d];
+      idx[d] = Math.floor(rem / s);
+      rem -= idx[d] * s;
+    }
+    (setItemScalar as (indices: number[], value: number) => void).call(out, idx, values[flat]);
+  }
+}
+
 // Brand-check fast path for binary ops on two NdArrayLite (avoids getContiguousF64View overhead)
 function tryFastBinaryLite(
   a: INdArray, b: INdArray,
@@ -142,6 +268,21 @@ function tryJSBinaryLoopGeneric(
   const out = new Float64Array(n);
   fn(av, bv, out, n);
   return fastLiteFromF64(out, a.shape);
+}
+
+function tryJSBinaryFallback(
+  a: INdArray,
+  b: INdArray,
+  jsFastFn: (x: number, y: number) => number,
+): NativeArray | null {
+  const fast = tryFastBinaryLite(a, b, (ad, bd, out, n) => {
+    for (let i = 0; i < n; i++) out[i] = jsFastFn(ad[i], bd[i]);
+  });
+  if (fast) return fast;
+  const generic = tryJSBinaryLoopGeneric(a, b, (ad, bd, out, n) => {
+    for (let i = 0; i < n; i++) out[i] = jsFastFn(ad[i], bd[i]);
+  });
+  return generic;
 }
 
 function toShapeArray(shape: unknown): number[] | null {
@@ -262,13 +403,19 @@ function assignComputedIntoOut(out: NativeArray, computed: NativeArray): void {
     throw new Error('opts.out must be an NdArray-compatible object');
   }
   // Use full-slice assignment so this works even when a tier lacks native *Into exports.
-  (setter as (indexStr: string, source: NativeArray) => void).call(out, '...', computed);
+  try {
+    (setter as (indexStr: string, source: NativeArray) => void).call(out, '...', computed);
+  } catch (error) {
+    if (!isClassMismatchError(error)) throw error;
+    scalarWriteOut(out, Array.from(computed.toF64Array()));
+  }
 }
 
 function makeBinaryUfunc(
   opName: BinaryOpName,
   opCode: BinaryOpCode,
   op: BinaryNative,
+  opFallback: BinaryFallbackNative,
   opInto: BinaryIntoNative | undefined,
   jsFastFn: (x: number, y: number) => number,
   jsFastThreshold = LITE_BINARY_UFUNC_MAX_ELEMENTS,
@@ -277,10 +424,18 @@ function makeBinaryUfunc(
     if (opts?.pooled && !opts.out) {
       const pooled = getOrCreatePooledOut(opName, a as NativeArray, b as NativeArray);
       if (pooled) {
-        const na = promote(a) as NativeArray;
-        const nb = promote(b) as NativeArray;
+        const na = ensureNativeArray(a);
+        const nb = ensureNativeArray(b);
         if (typeof opInto === 'function') opInto(na, nb, pooled);
-        else assignComputedIntoOut(pooled, op(na, nb));
+        else {
+          try {
+            assignComputedIntoOut(pooled, op(na, nb));
+          } catch {
+            const jsRecovered = tryJSBinaryFallback(a, b, jsFastFn);
+            if (jsRecovered) assignComputedIntoOut(pooled, ensureNativeArray(jsRecovered));
+            else assignComputedIntoOut(pooled, opFallback(na, nb) as NativeArray);
+          }
+        }
         return trackArenaResult(pooled);
       }
     }
@@ -300,23 +455,62 @@ function makeBinaryUfunc(
         }
       }
       // Native path: Rust parallel for medium/large arrays.
-      const na = promote(a) as NativeArray;
-      const nb = promote(b) as NativeArray;
+      const na = ensureNativeArray(a);
+      const nb = ensureNativeArray(b);
       // Use unified dispatch when available (avoids per-op napi function lookup overhead).
       if (nativeBinaryUfuncDispatch) {
-        return trackArenaResult(
-          nativeBinaryUfuncDispatch(opCode, na, nb) as NativeArray,
-        );
+        try {
+          return trackArenaResult(
+            nativeBinaryUfuncDispatch(opCode, na, nb) as NativeArray,
+          );
+        } catch (error) {
+          if (isClassMismatchError(error)) {
+            const root = getRootIndexOps();
+            const fn = root?.[opName];
+            if (typeof fn === 'function') return trackArenaResult((fn as BinaryFallbackNative)(a, b) as NativeArray);
+          }
+          const jsRecovered = tryJSBinaryFallback(a, b, jsFastFn);
+          if (jsRecovered) return trackArenaResult(jsRecovered);
+          return trackArenaResult(opFallback(na, nb) as NativeArray);
+        }
       }
-      return trackArenaResult(op(na, nb) as NativeArray);
+      try {
+        return trackArenaResult(op(na, nb) as NativeArray);
+      } catch (error) {
+        if (isClassMismatchError(error)) {
+          const root = getRootIndexOps();
+          const fn = root?.[opName];
+          if (typeof fn === 'function') return trackArenaResult((fn as BinaryFallbackNative)(a, b) as NativeArray);
+        }
+        const jsRecovered = tryJSBinaryFallback(a, b, jsFastFn);
+        if (jsRecovered) return trackArenaResult(jsRecovered);
+        return trackArenaResult(opFallback(na, nb) as NativeArray);
+      }
     }
 
     if (tryBinaryIntoLite(a, b, opts.out, jsFastFn)) return opts.out;
-    const nOut = promote(opts.out) as NativeArray;
+    const nOut = ensureNativeArray(opts.out);
     if (typeof opInto === 'function') {
-      opInto(promote(a) as NativeArray, promote(b) as NativeArray, nOut);
+      opInto(ensureNativeArray(a), ensureNativeArray(b), nOut);
     } else {
-      assignComputedIntoOut(nOut, op(promote(a) as NativeArray, promote(b) as NativeArray));
+      try {
+        assignComputedIntoOut(nOut, op(ensureNativeArray(a), ensureNativeArray(b)));
+      } catch (error) {
+        if (isClassMismatchError(error)) {
+          const root = getRootIndexOps();
+          const fn = root?.[opName];
+          if (typeof fn === 'function') {
+            assignComputedIntoOut(nOut, (fn as BinaryFallbackNative)(a, b) as NativeArray);
+            return opts.out;
+          }
+        }
+        const jsRecovered = tryJSBinaryFallback(a, b, jsFastFn);
+        if (jsRecovered) assignComputedIntoOut(nOut, ensureNativeArray(jsRecovered));
+        else assignComputedIntoOut(
+          nOut,
+          opFallback(ensureNativeArray(a), ensureNativeArray(b)) as NativeArray,
+        );
+      }
     }
     return opts.out;
   };
@@ -327,6 +521,7 @@ export const add = makeBinaryUfunc(
   'add',
   BINARY_OP_ADD,
   nativeAdd as BinaryNative,
+  loaderAdd as BinaryFallbackNative,
   nativeAddInto as BinaryIntoNative | undefined,
   (x, y) => x + y,
 );
@@ -336,6 +531,7 @@ export const subtract = makeBinaryUfunc(
   'subtract',
   BINARY_OP_SUBTRACT,
   nativeSubtract as BinaryNative,
+  loaderSubtract as BinaryFallbackNative,
   nativeSubtractInto as BinaryIntoNative | undefined,
   (x, y) => x - y,
 );
@@ -345,6 +541,7 @@ export const multiply = makeBinaryUfunc(
   'multiply',
   BINARY_OP_MULTIPLY,
   nativeMultiply as BinaryNative,
+  loaderMultiply as BinaryFallbackNative,
   nativeMultiplyInto as BinaryIntoNative | undefined,
   (x, y) => x * y,
   // 1K-lite multiply regressed heavily; native path is consistently faster.
@@ -356,12 +553,90 @@ export const divide = makeBinaryUfunc(
   'divide',
   BINARY_OP_DIVIDE,
   nativeDivide as BinaryNative,
+  loaderDivide as BinaryFallbackNative,
   nativeDivideInto as BinaryIntoNative | undefined,
   (x, y) => x / y,
 );
 
-/** Fused multiply-add: `a * b + c` computed in one native pass when available. */
-export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
+/** Fused multiply-add: `a * b + c` computed in one native pass when eligible. */
+export function fma(a: INdArray, b: INdArray, c: INdArray, opts?: UfuncOptions): INdArray {
+  if (opts?.pooled && !opts.out) {
+    const probe = add(multiply(a, b), c);
+    const key = fmaPooledKeyFromComputed(probe);
+    if (!key) return trackArenaResult(probe as NativeArray);
+    const cached = pooledOutputs.get(key);
+    if (!cached) {
+      pooledOutputs.set(key, probe as NativeArray);
+      return trackArenaResult(probe as NativeArray);
+    }
+    // Keep pooled identity stable while preserving dtype/broadcast semantics.
+    try {
+      assignComputedIntoOut(cached, add(multiply(a, b), c) as NativeArray);
+    } catch (error) {
+      if (!isClassMismatchError(error)) throw error;
+      const root = getRootIndexOps();
+      const mul = root?.multiply;
+      const addFn = root?.add;
+      if (typeof mul === 'function' && typeof addFn === 'function') {
+        assignComputedIntoOut(cached, (addFn as BinaryFallbackNative)((mul as BinaryFallbackNative)(a, b), c) as NativeArray);
+      } else {
+        throw error;
+      }
+    }
+    return trackArenaResult(cached);
+  }
+
+  if (opts?.out) {
+    const outShape = broadcast3Shapes(a.shape, b.shape, c.shape);
+    if (!outShape) {
+      throw new Error(
+        `operands could not be broadcast together with shapes [${a.shape}] [${b.shape}] [${c.shape}]`,
+      );
+    }
+    if (!sameShape(opts.out.shape, outShape)) {
+      throw new Error(
+        `fma out shape mismatch: expected [${outShape}], got [${opts.out.shape}]`,
+      );
+    }
+    if (fmaMayOverlapInputs(opts.out, a, b, c)) {
+      try {
+        assignComputedIntoOut(opts.out as NativeArray, add(multiply(a, b), c) as NativeArray);
+      } catch (error) {
+        if (!isClassMismatchError(error)) throw error;
+        const root = getRootIndexOps();
+        const mul = root?.multiply;
+        const addFn = root?.add;
+        if (typeof mul === 'function' && typeof addFn === 'function') {
+          assignComputedIntoOut(
+            opts.out as NativeArray,
+            (addFn as BinaryFallbackNative)((mul as BinaryFallbackNative)(a, b), c) as NativeArray,
+          );
+        } else {
+          throw error;
+        }
+      }
+      return opts.out;
+    }
+    try {
+      const tmp = multiply(a, b);
+      add(tmp, c, { out: opts.out });
+    } catch (error) {
+      if (!isClassMismatchError(error)) throw error;
+      const root = getRootIndexOps();
+      const mul = root?.multiply;
+      const addFn = root?.add;
+      if (typeof mul === 'function' && typeof addFn === 'function') {
+        assignComputedIntoOut(
+          opts.out as NativeArray,
+          (addFn as BinaryFallbackNative)((mul as BinaryFallbackNative)(a, b), c) as NativeArray,
+        );
+      } else {
+        throw error;
+      }
+    }
+    return opts.out;
+  }
+
   // JS fast path: all three inputs are NdArrayLite, contiguous, same size
   if (a.size <= LITE_UNARY_CHEAP_MAX_ELEMENTS
     && (a as any).__ndarx_NdArrayLite__
@@ -381,18 +656,33 @@ export function fma(a: INdArray, b: INdArray, c: INdArray): INdArray {
       }
     }
   }
-  // Native fused path: one kernel call, one output allocation.
-  if (typeof nativeKernelFma === 'function') {
-    return trackArenaResult(
-      nativeKernelFma(
-        promote(a) as NativeArray,
-        promote(b) as NativeArray,
-        promote(c) as NativeArray,
-      ) as NativeArray,
-    );
+  // Native fused path is only semantics-safe for equal-shape float64 no-opts inputs.
+  if (typeof nativeKernelFma === 'function' && canUseFusedFmaNoOpts(a, b, c)) {
+    try {
+      return trackArenaResult(
+        nativeKernelFma(
+          ensureNativeArray(a),
+          ensureNativeArray(b),
+          ensureNativeArray(c),
+        ) as NativeArray,
+      );
+    } catch (error) {
+      if (!isClassMismatchError(error)) throw error;
+    }
   }
-  // Fallback when kernelFma is unavailable (e.g. some Wasm tiers).
-  return add(multiply(a, b), c);
+  // Fallback keeps NumPy-style broadcast + dtype behavior parity.
+  try {
+    return add(multiply(a, b), c);
+  } catch (error) {
+    if (!isClassMismatchError(error)) throw error;
+    const root = getRootIndexOps();
+    const mul = root?.multiply;
+    const addFn = root?.add;
+    if (typeof mul === 'function' && typeof addFn === 'function') {
+      return (addFn as BinaryFallbackNative)((mul as BinaryFallbackNative)(a, b), c);
+    }
+    throw error;
+  }
 }
 
 function unaryWithOptions(
@@ -405,11 +695,19 @@ function unaryWithOptions(
   jsFastThreshold = LITE_UNARY_CHEAP_MAX_ELEMENTS,
 ): INdArray {
   if (opts?.pooled && !opts.out) {
-      const pooled = getOrCreateUnaryPooledOut(opName, a as NativeArray);
-      if (pooled) {
-        const na = promote(a) as NativeArray;
-        if (typeof opInto === 'function') opInto(na, pooled);
-        else assignComputedIntoOut(pooled, op(na));
+    const pooled = getOrCreateUnaryPooledOut(opName, a as NativeArray);
+    if (pooled) {
+        const na = ensureNativeArray(a);
+        try {
+          if (typeof opInto === 'function') opInto(na, pooled);
+          else assignComputedIntoOut(pooled, op(na));
+        } catch (error) {
+          if (!isClassMismatchError(error)) throw error;
+          const root = getRootIndexOps();
+          const fn = root?.[opName];
+          if (typeof fn !== 'function') throw error;
+          assignComputedIntoOut(pooled, (fn as UnaryNative)(a as unknown as NativeArray));
+        }
         return trackArenaResult(pooled);
     }
   }
@@ -428,7 +726,15 @@ function unaryWithOptions(
         }
       }
     }
-    return trackArenaResult(op(promote(a) as NativeArray) as NativeArray);
+    try {
+      return trackArenaResult(op(ensureNativeArray(a)) as NativeArray);
+    } catch (error) {
+      if (!isClassMismatchError(error)) throw error;
+      const root = getRootIndexOps();
+      const fn = root?.[opName];
+      if (typeof fn === 'function') return trackArenaResult((fn as UnaryNative)(a as unknown as NativeArray));
+      throw error;
+    }
   }
 
   // Fast path: opts.out is NdArrayLite with contiguous float64 data — use JS loop.
@@ -447,11 +753,19 @@ function unaryWithOptions(
     }
   }
 
-  const nOut = promote(opts.out) as NativeArray;
-  if (typeof opInto === 'function') {
-    opInto(promote(a) as NativeArray, nOut);
-  } else {
-    assignComputedIntoOut(nOut, op(promote(a) as NativeArray));
+  const nOut = opts.out as NativeArray;
+  try {
+    if (typeof opInto === 'function') {
+      opInto(ensureNativeArray(a), ensureNativeArray(nOut));
+    } else {
+      assignComputedIntoOut(nOut, op(ensureNativeArray(a)));
+    }
+  } catch (error) {
+    if (!isClassMismatchError(error)) throw error;
+    const root = getRootIndexOps();
+    const fn = root?.[opName];
+    if (typeof fn !== 'function') throw error;
+    assignComputedIntoOut(nOut, (fn as UnaryNative)(a as unknown as NativeArray));
   }
   return opts.out;
 }

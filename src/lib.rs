@@ -2527,6 +2527,22 @@ fn collect_kernel_input_f64(a: &CoreNdArray) -> Result<Vec<f64>> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+fn try_kernel_input_f64_slice(a: &CoreNdArray) -> Option<&[f64]> {
+    if a.dtype() != DType::Float64 || !a.is_c_contiguous() {
+        return None;
+    }
+    if a.offset() % std::mem::size_of::<f64>() != 0 {
+        return None;
+    }
+    let f64_slice = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[..]).ok()?;
+    let start = a.offset() / std::mem::size_of::<f64>();
+    let end = start.checked_add(a.size())?;
+    if end > f64_slice.len() {
+        return None;
+    }
+    Some(&f64_slice[start..end])
+}
+
 fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
     if q.is_nan() || !(0.0..=1.0).contains(&q) {
         return Err(Error::from_reason(format!(
@@ -2822,9 +2838,29 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
         )));
     }
 
-    let av = collect_kernel_input_f64(&a.inner)?;
-    let bv = collect_kernel_input_f64(&b.inner)?;
-    let cv = collect_kernel_input_f64(&c.inner)?;
+    let av_direct = try_kernel_input_f64_slice(&a.inner);
+    let bv_direct = try_kernel_input_f64_slice(&b.inner);
+    let cv_direct = try_kernel_input_f64_slice(&c.inner);
+
+    let av_fallback = if av_direct.is_none() {
+        Some(collect_kernel_input_f64(&a.inner)?)
+    } else {
+        None
+    };
+    let bv_fallback = if bv_direct.is_none() {
+        Some(collect_kernel_input_f64(&b.inner)?)
+    } else {
+        None
+    };
+    let cv_fallback = if cv_direct.is_none() {
+        Some(collect_kernel_input_f64(&c.inner)?)
+    } else {
+        None
+    };
+
+    let av = av_direct.unwrap_or_else(|| av_fallback.as_deref().unwrap_or(&[]));
+    let bv = bv_direct.unwrap_or_else(|| bv_fallback.as_deref().unwrap_or(&[]));
+    let cv = cv_direct.unwrap_or_else(|| cv_fallback.as_deref().unwrap_or(&[]));
     if av.len() != bv.len() || av.len() != cv.len() {
         return Err(Error::from_reason(format!(
             "kernelFma requires equal element counts, got a={}, b={}, c={}",
@@ -2834,7 +2870,7 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
         )));
     }
 
-    let out = fma_f64_contiguous(&av, &bv, &cv);
+    let out = fma_f64_contiguous(av, bv, cv);
 
     let out_arr = CoreNdArray::from_f64_vec_owned(out, a.inner.shape(), DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;

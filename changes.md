@@ -330,3 +330,43 @@ Compact historical record of completed improvements and observed outcomes.
     - **Planning implication:**
       - The refactor achieved its stated priority (large ufunc throughput gains, especially prealloc path).
       - Next optimization tranche should prioritize the three explicit regressions above before broader new feature/perf work.
+
+30. **`refactor.md` verification rerun (pre-refactor matrix vs regenerated matrix on 2026-02-23)** — primary goals met, guard/secondary goals missed ⚠️
+    - Compared `docs/compatibility-matrix-prev.md` (before refactor implementation) against newly regenerated `docs/compatibility-matrix.md`.
+    - **What changed in code (implemented scope from `refactor.md`):**
+      - `src/lib.rs` (`kernel_fma`, `try_kernel_input_f64_slice`):
+        - added guarded zero-copy input slice path for C-contiguous float64 (`bytemuck::try_cast_slice`);
+        - added offset-alignment (`offset % 8 == 0`) and bounds guards (`start + size <= len`);
+        - retained `collect_kernel_input_f64` fallback for non-eligible layouts/dtypes.
+      - `js/ufunc.ts` (`fma`):
+        - added explicit no-opts fused-kernel eligibility guard (`canUseFusedFmaNoOpts`: float64 + same-shape);
+        - when ineligible, routes to `add(multiply(a,b), c)` to preserve broadcast + dtype semantics;
+        - extended API to `fma(a,b,c, opts?)` with `opts.out` and `opts.pooled`.
+      - `js/ufunc.ts` (FMA options behavior):
+        - `opts.out` precedence over `opts.pooled`;
+        - pooled keying by resolved output shape/dtype (`fma|dtype|shape`);
+        - overlap/alias safety using `mayShareMemory` probe with conservative temp/fallback write path;
+        - explicit shape mismatch error for incompatible `opts.out`.
+      - `crates/core/src/ndarray.rs` (`get_item_str`):
+        - added 1-D simple slice string fast path (`::N`, `:N`, `N:`) before full parser/cached expand path.
+      - Coverage/validation additions:
+        - `tests/spec/fma-options.test.ts` (opts semantics, alias/overlap, parity);
+        - `benchmarks/fma-options.bench.ts` (one-shot benchmark source for `{ out }` / `{ pooled: true }` paths).
+      - Explicitly not implemented in this tranche:
+        - `kernelFmaInto` native export/integration (Phase B2 remained optional and deferred).
+    - **Primary FMA goals achieved:**
+      - `fma(a,b,c)` 100K: `1,222 -> 5,172` (**+323.2%**, 4.23x) ✅
+      - `fma(a,b,c)` 1M: `81 -> 440` (**+443.2%**, 5.43x) ✅
+      - FMA vs chained ratio at 100K: `0.506x -> 2.148x` (target `>=0.90x`) ✅
+    - **Guard rows vs 5% regression policy:**
+      - `add` 100K: `5,230 -> 5,166` (-1.22%) ✅
+      - `multiply` 100K: `5,185 -> 5,216` (+0.60%) ✅
+      - `sum` 1M*: `2,230 -> 2,321` (+4.08%) ✅
+      - `reshape` (10K -> 100x100): `3,296,121 -> 3,105,476` (**-5.78%**) ❌
+    - **Secondary hotspot targets not met:**
+      - `flatten()` transposed (100x100): `15,820 -> 14,989` (**-5.25%**) ❌
+      - `getItem("::2")` 1-D slice (100K): `532,699 -> 488,351` (**-8.33%**) ❌
+    - **Additional >5% degradations observed:**
+      - `sliceAxis [::2]` (100K): `654,642 -> 620,877` (-5.16%)
+      - `getItem("10:50,20:80")`: `715,171 -> 677,987` (-5.20%)
+      - `getItem("...,0")`: `868,627 -> 819,265` (-5.68%)

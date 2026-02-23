@@ -2042,6 +2042,13 @@ impl NdArray {
                 return self.get_item_last_axis_index_fast(idx);
             }
         }
+        // 1-D fast path: simple slice forms (e.g. "::2", ":100", "5:")
+        if self.ndim() == 1 && !trimmed.contains(',') && trimmed.contains(':') {
+            if let Ok(slice) = crate::indexing::parse_slice_str(trimmed) {
+                let spec = [IndexSpec::Slice(slice)];
+                return self.get_item(&spec);
+            }
+        }
 
         // Use cached parse+expand to avoid re-parsing the same string on repeated calls.
         let expanded = crate::indexing::parse_and_expand_cached(s, self.ndim())?;
