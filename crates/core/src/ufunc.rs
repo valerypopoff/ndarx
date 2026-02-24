@@ -25,6 +25,14 @@ use crate::tuning::{
     PARALLEL_UFUNC_CHUNK_ELEMS, PARALLEL_UFUNC_MIN_ELEMS_CHEAP, PARALLEL_UFUNC_MIN_ELEMS_HEAVY,
 };
 
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline(always)]
+fn avx2_available() -> bool {
+    use std::sync::OnceLock;
+    static AVX2_AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVX2_AVAILABLE.get_or_init(|| std::is_x86_feature_detected!("avx2"))
+}
+
 thread_local! {
     static ENCODE_SCRATCH_POOL: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
@@ -137,7 +145,7 @@ fn binary_f64_scalar_left_into(op: BinaryOp, scalar: f64, rhs: &[f64], dst: &mut
 fn binary_f64_subtract_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") {
+        if avx2_available() {
             // SAFETY: guarded by runtime AVX2 feature detection.
             unsafe {
                 binary_f64_subtract_into_avx2(lhs, rhs, dst);
@@ -154,7 +162,7 @@ fn binary_f64_subtract_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
 fn binary_f64_divide_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") {
+        if avx2_available() {
             // SAFETY: guarded by runtime AVX2 feature detection.
             unsafe {
                 binary_f64_divide_into_avx2(lhs, rhs, dst);
@@ -431,7 +439,7 @@ fn apply_binary_op_f64_fast(op: BinaryOp, a: f64, b: f64) -> f64 {
 fn binary_f64_add_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") {
+        if avx2_available() {
             // SAFETY: guarded by runtime AVX2 feature detection.
             unsafe {
                 binary_f64_add_into_avx2(lhs, rhs, dst);
@@ -448,7 +456,7 @@ fn binary_f64_add_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
 fn binary_f64_multiply_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        if std::is_x86_feature_detected!("avx2") {
+        if avx2_available() {
             // SAFETY: guarded by runtime AVX2 feature detection.
             unsafe {
                 binary_f64_multiply_into_avx2(lhs, rhs, dst);
@@ -750,7 +758,7 @@ fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
         } else {
             PARALLEL_UFUNC_MIN_ELEMS_CHEAP
         };
-        if len >= parallel_min {
+        if len >= parallel_min && rayon::current_num_threads() > 1 {
         use rayon::prelude::*;
         result
             .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
@@ -3187,7 +3195,7 @@ pub fn fma_f64_contiguous(a: &[f64], b: &[f64], c: &[f64]) -> Vec<f64> {
     let mut out = pool::take_f64_buffer_uninit(len);
 
     #[cfg(feature = "parallel")]
-    if len >= PARALLEL_UFUNC_MIN_ELEMS_CHEAP {
+    if len >= PARALLEL_UFUNC_MIN_ELEMS_CHEAP && rayon::current_num_threads() > 1 {
         use rayon::prelude::*;
         out.par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
             .zip(a.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))

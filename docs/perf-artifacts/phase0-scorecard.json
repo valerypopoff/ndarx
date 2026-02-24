@@ -1,0 +1,106 @@
+{
+  "phase": 0,
+  "timestamp": "2026-02-24T16:27:06.668Z",
+  "tier": "native",
+  "forceWasm": false,
+  "thresholdPct": 100,
+  "winMarginPct": 15,
+  "samples": 1,
+  "baselinePath": "D:\\Programming\\ndarx\\benchmarks\\baseline.phase0.json",
+  "baselineComparable": false,
+  "rows": [
+    {
+      "name": "array_from_js_1K",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 40147.69874506239,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "copy_1K",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 273150.5156712859,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "add_alloc_1M",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 391.91486752418695,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "add_prealloc_100K",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 17831.340240402602,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "sum_1M",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 2881.369709085305,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "reshape_10K",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 2288641.1341649937,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "indexing_ellipsis_0",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 429818.28074901196,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "fft_1024",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 50377.5264507421,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "cumsum_1M",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 268.6653473255859,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "sort_1M",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 370.70469108410106,
+      "deltaPct": null,
+      "hasBaseline": false
+    },
+    {
+      "name": "concatenate_2x100K",
+      "baselineOpsPerSec": null,
+      "candidateOpsPerSec": 2201.859080995718,
+      "deltaPct": null,
+      "hasBaseline": false
+    }
+  ],
+  "guard": {
+    "protectedRows": [
+      "add_prealloc_100K",
+      "sum_1M",
+      "reshape_10K",
+      "indexing_ellipsis_0",
+      "fft_1024",
+      "add_alloc_1M",
+      "cumsum_1M",
+      "sort_1M",
+      "concatenate_2x100K"
+    ],
+    "maxAllowedRegressionPct": 5,
+    "failures": 0,
+    "pass": true
+  }
+}

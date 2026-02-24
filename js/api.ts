@@ -679,21 +679,29 @@ export function median(a: NdArrayLike): number {
   return a.medianAll();
 }
 
+type AxisArg = number | null | { axis?: number | null } | undefined;
+
+function resolveAxisArg(axisOrOpts: AxisArg): number | null {
+  if (axisOrOpts === undefined || axisOrOpts === null) return null;
+  if (typeof axisOrOpts === 'number') return axisOrOpts;
+  return axisOrOpts.axis ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Sorting and searching free functions (P2-B)
 // ---------------------------------------------------------------------------
 
 /** Sort an array along an axis (or flattened). Returns a new sorted array. */
-export function sort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
-  const axis = opts?.axis ?? null;
+export function sort(a: NdArrayLike, axisOrOpts?: AxisArg): NdArrayLike {
+  const axis = resolveAxisArg(axisOrOpts);
   // Always delegate to Rust pdqsort — it outperforms JS TimSort at all sizes,
   // especially for shuffled data at small sizes (1K+).
   return nativeSort(promote(a), axis ?? null);
 }
 
 /** Return the indices that would sort an array. */
-export function argsort(a: NdArrayLike, opts?: { axis?: number | null }): NdArrayLike {
-  return nativeArgsort(promote(a), opts?.axis ?? null);
+export function argsort(a: NdArrayLike, axisOrOpts?: AxisArg): NdArrayLike {
+  return nativeArgsort(promote(a), resolveAxisArg(axisOrOpts));
 }
 
 /** Binary search in a sorted 1-D array. */

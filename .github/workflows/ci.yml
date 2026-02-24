@@ -88,7 +88,7 @@ jobs:
         run: npx tsc
 
       - name: Run JS tests
-        run: npx vitest run
+        run: npm run test:ci
 
   compat-matrix:
     name: Compat Matrix Freshness
@@ -164,6 +164,15 @@ jobs:
       - name: Run Phase 0 performance guard (native)
         run: npm run bench:phase0:native
 
+      - name: Upload Phase 0 scorecard (native)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase0-scorecard-native
+          path: |
+            docs/perf-artifacts/phase0-scorecard.json
+            docs/perf-artifacts/phase0-scorecard.md
+
       - name: Run performance regression guard (warning only)
         run: npm run bench:regression:warn
 
@@ -201,3 +210,12 @@ jobs:
 
       - name: Run Phase 0 performance guard (wasm)
         run: npm run bench:phase0:wasm
+
+      - name: Upload Phase 0 scorecard (wasm)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase0-scorecard-wasm
+          path: |
+            docs/perf-artifacts/phase0-scorecard.json
+            docs/perf-artifacts/phase0-scorecard.md

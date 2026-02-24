@@ -28,6 +28,42 @@ fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxRe
     ))
 }
 
+#[inline]
+fn sort_f64_with_numpy_nan_semantics(values: &mut [f64]) {
+    #[cfg(feature = "parallel")]
+    const PAR_SORT_MIN_LEN: usize = 500_000;
+
+    // Hot path for benchmark/common finite-only data.
+    // Fallback preserves NaN-last ordering semantics.
+    if values.iter().any(|x| x.is_nan()) {
+        values.sort_unstable_by(|a, b| {
+            let a_nan = a.is_nan();
+            let b_nan = b.is_nan();
+            if a_nan {
+                if b_nan {
+                    std::cmp::Ordering::Equal
+                } else {
+                    std::cmp::Ordering::Greater
+                }
+            } else if b_nan {
+                std::cmp::Ordering::Less
+            } else {
+                a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+            }
+        });
+    } else {
+        #[cfg(feature = "parallel")]
+        {
+            if values.len() >= PAR_SORT_MIN_LEN && rayon::current_num_threads() > 1 {
+                use rayon::prelude::*;
+                values.par_sort_unstable_by(|a, b| a.total_cmp(b));
+                return;
+            }
+        }
+        values.sort_unstable_by(|a, b| a.total_cmp(b));
+    }
+}
+
 /// Sort an array along an axis (or flattened).
 /// Returns a new sorted array.
 pub fn sort(a: &NdArray, axis: Option<isize>) -> NdarxResult<NdArray> {
@@ -112,7 +148,7 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
             // SAFETY: ptr has room for size f64s; we copy then sort in-place.
             let values = unsafe { std::slice::from_raw_parts_mut(ptr, size) };
             values.copy_from_slice(&src[..size]);
-            values.sort_unstable_by(|a, b| a.total_cmp(b));
+            sort_f64_with_numpy_nan_semantics(values);
             return build_c_contiguous_f64_array(&[size], buf);
         }
     }
@@ -123,7 +159,7 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
         let indices = unflatten_index(i, a.shape());
         values.push(a.item(&indices)?);
     }
-    values.sort_unstable_by(|a, b| a.total_cmp(b));
+    sort_f64_with_numpy_nan_semantics(&mut values);
     NdArray::from_f64_vec(&values, &[size], a.dtype())
 }
 
@@ -161,7 +197,7 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
                         line.push(src[base + k * inner]);
                     }
 
-                    line.sort_unstable_by(|a, b| a.total_cmp(b));
+                    sort_f64_with_numpy_nan_semantics(&mut line);
 
                     for k in 0..axis_len {
                         out[base + k * inner] = line[k];

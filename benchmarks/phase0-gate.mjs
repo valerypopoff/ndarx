@@ -2,7 +2,7 @@
 
 import { dirname, join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { performance } from 'perf_hooks';
 import nj from 'numjs';
 import ndarray from 'ndarray';
@@ -11,6 +11,9 @@ import ops from 'ndarray-ops';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
 const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.phase0.json');
+const PERF_ARTIFACTS_DIR = join(__dirname, '..', 'docs', 'perf-artifacts');
+const PHASE_SCORECARD_JSON = join(PERF_ARTIFACTS_DIR, 'phase0-scorecard.json');
+const PHASE_SCORECARD_MD = join(PERF_ARTIFACTS_DIR, 'phase0-scorecard.md');
 
 const args = process.argv.slice(2);
 const forceWasm = args.includes('--force-wasm');
@@ -32,6 +35,113 @@ const samples = samplesIdx >= 0
 if (!Number.isFinite(threshold) || threshold < 0) {
   console.error(`Invalid threshold: ${args[thresholdIdx + 1]}`);
   process.exit(2);
+}
+
+function writePhaseScorecard({
+  tierValue,
+  forceWasmValue,
+  thresholdValue,
+  winMarginValue,
+  sampleCount,
+  baselineFile,
+  resultsMap,
+  baselineObj,
+}) {
+  const requiredRows = [
+    'array_from_js_1K',
+    'copy_1K',
+    'add_alloc_1M',
+    'add_prealloc_100K',
+    'sum_1M',
+    'reshape_10K',
+    'indexing_ellipsis_0',
+    'fft_1024',
+    'cumsum_1M',
+    'sort_1M',
+    'concatenate_2x100K',
+  ];
+
+  const protectedRows = [
+    'add_prealloc_100K',
+    'sum_1M',
+    'reshape_10K',
+    'indexing_ellipsis_0',
+    'fft_1024',
+    'add_alloc_1M',
+    'cumsum_1M',
+    'sort_1M',
+    'concatenate_2x100K',
+  ];
+
+  const baselineComparable = baselineObj ? baselineIsComparable(baselineObj) : false;
+
+  const rows = requiredRows.map((name) => {
+    const candidate = resultsMap[name]?.ndarx?.opsPerSec ?? null;
+    const baseline = baselineComparable
+      ? (baselineObj?.results?.[name]?.ndarx?.opsPerSec ?? null)
+      : null;
+    const deltaPct = pctChange(candidate, baseline);
+    return {
+      name,
+      baselineOpsPerSec: baseline,
+      candidateOpsPerSec: candidate,
+      deltaPct,
+      hasBaseline: Number.isFinite(baseline),
+    };
+  });
+
+  const guardRows = rows
+    .filter((row) => protectedRows.includes(row.name))
+    .map((row) => ({
+      ...row,
+      regressedOver5Pct: typeof row.deltaPct === 'number' ? row.deltaPct < -5 : false,
+    }));
+
+  const guardFailures = guardRows.filter((row) => row.regressedOver5Pct).length;
+
+  const artifact = {
+    phase: 0,
+    timestamp: new Date().toISOString(),
+    tier: tierValue,
+    forceWasm: forceWasmValue,
+    thresholdPct: thresholdValue,
+    winMarginPct: winMarginValue * 100,
+    samples: sampleCount,
+    baselinePath: baselineFile,
+    baselineComparable,
+    rows,
+    guard: {
+      protectedRows,
+      maxAllowedRegressionPct: 5,
+      failures: guardFailures,
+      pass: baselineComparable ? guardFailures === 0 : true,
+    },
+  };
+
+  mkdirSync(PERF_ARTIFACTS_DIR, { recursive: true });
+  writeFileSync(PHASE_SCORECARD_JSON, `${JSON.stringify(artifact, null, 2)}\n`);
+
+  const lines = [
+    '# Phase 0 Scorecard',
+    '',
+    `- Tier: ${tierValue}`,
+    `- force-wasm: ${forceWasmValue ? 'on' : 'off'}`,
+    `- Samples: ${sampleCount}`,
+    `- Baseline: ${baselineFile}`,
+    `- Guard pass: ${artifact.guard.pass ? 'YES' : 'NO'} (${artifact.guard.failures} failures)` ,
+    '',
+    '| Row | Baseline ops/s | Candidate ops/s | Delta |',
+    '| --- | ---: | ---: | ---: |',
+    ...rows.map((row) => {
+      const b = Number.isFinite(row.baselineOpsPerSec) ? row.baselineOpsPerSec.toFixed(1) : 'n/a';
+      const c = Number.isFinite(row.candidateOpsPerSec) ? row.candidateOpsPerSec.toFixed(1) : 'n/a';
+      const d = typeof row.deltaPct === 'number' ? `${row.deltaPct >= 0 ? '+' : ''}${row.deltaPct.toFixed(1)}%` : 'n/a';
+      return `| ${row.name} | ${b} | ${c} | ${d} |`;
+    }),
+    '',
+  ];
+  writeFileSync(PHASE_SCORECARD_MD, `${lines.join('\n')}\n`);
+  return artifact;
 }
 if (!Number.isFinite(winMargin) || winMargin < 0) {
   console.error(`Invalid --win-margin: ${args[winMarginIdx + 1]}`);
@@ -56,6 +166,8 @@ const {
   array,
   arange,
   add,
+  sum,
+  fft,
   cumsum,
   sort,
   concatenate,
@@ -145,6 +257,13 @@ const ndData1k = data1k;
 const ndCopy1k = arange(1000);
 const ndAddA1m = arange(1_000_000);
 const ndAddB1m = arange(1_000_000);
+const ndAddA100k = arange(100_000);
+const ndAddB100k = arange(100_000);
+const ndAddOut100k = arange(100_000);
+const ndSum1m = arange(1_000_000);
+const ndReshape10k = arange(10_000);
+const ndIndexingBase = arange(100_000).reshape([1000, 100]);
+const ndFft1024 = arange(1024);
 const ndCum1m = arange(1_000_000);
 const ndSort1m = arange(1_000_000);
 const ndConA100k = arange(100_000);
@@ -215,6 +334,51 @@ const benchmarks = [
         return ndaAddOut1m.data[0];
       },
       numjs: () => nj.add(njAddA1m, njAddB1m),
+    },
+  },
+  {
+    name: 'add_prealloc_100K',
+    run: {
+      ndarx: () => add(ndAddA100k, ndAddB100k, { out: ndAddOut100k }),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+  {
+    name: 'sum_1M',
+    run: {
+      ndarx: () => sum(ndSum1m),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+  {
+    name: 'reshape_10K',
+    run: {
+      ndarx: () => ndReshape10k.reshape([100, 100]),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+  {
+    name: 'indexing_ellipsis_0',
+    run: {
+      ndarx: () => ndIndexingBase.getItem('...,0'),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
+    },
+  },
+  {
+    name: 'fft_1024',
+    run: {
+      ndarx: () => fft(ndFft1024),
+      plain_js: null,
+      ndarray_ops: null,
+      numjs: null,
     },
   },
   {
@@ -307,8 +471,10 @@ if (saveMode) {
 }
 
 let regressions = 0;
+let loadedBaseline = null;
 if (existsSync(baselinePath)) {
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
+  loadedBaseline = baseline;
   if (!baselineIsComparable(baseline)) {
     console.log('\nSkipping baseline compare: metadata mismatch.');
     if (strictBaseline) process.exit(2);
@@ -328,6 +494,17 @@ if (existsSync(baselinePath)) {
   console.log(`\nNo baseline found at ${baselinePath}. Use --save to create one.`);
 }
 
+const phaseScorecard = writePhaseScorecard({
+  tierValue: tier,
+  forceWasmValue: forceWasm,
+  thresholdValue: threshold,
+  winMarginValue: winMargin,
+  sampleCount: samples,
+  baselineFile: baselinePath,
+  resultsMap: results,
+  baselineObj: loadedBaseline,
+});
+
 console.log('');
 console.log(`Fastest gate failures: ${fastestFailures}`);
 console.log(`Regression failures: ${regressions}`);
@@ -338,6 +515,11 @@ if (enforceFastest && fastestFailures > 0) {
 }
 if (regressions > 0) {
   console.log(`\nRegression gate failed (${regressions} cases over ${threshold}%).`);
+  process.exit(1);
+}
+
+if (phaseScorecard?.guard?.failures > 0) {
+  console.log(`\nProtected-row guard failed (${phaseScorecard.guard.failures} rows regressed more than 5%).`);
   process.exit(1);
 }
 
