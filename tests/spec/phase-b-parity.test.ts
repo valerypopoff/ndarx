@@ -12,12 +12,22 @@ import {
   random,
   fft,
   ifft,
+  rfft,
   save,
   load,
 } from '../../js/index.js';
 
 function items(a: InstanceType<typeof NdArray>): number[] {
   return Array.from(a.toF64Array());
+}
+
+function hasFftJsRuntime(): boolean {
+  try {
+    const localRequire = new Function('return require')() as (id: string) => unknown;
+    return !!localRequire('fft.js');
+  } catch {
+    return false;
+  }
 }
 
 describe('Phase B parity gaps', () => {
@@ -124,6 +134,163 @@ describe('Phase B parity gaps', () => {
     expect((out.imag as InstanceType<typeof NdArray>).shape).toEqual([]);
     expect(items(out.real as InstanceType<typeof NdArray>)).toEqual([2]);
     expect(items(out.imag as InstanceType<typeof NdArray>)).toEqual([3]);
+  });
+
+  it('1-D power-of-2 fft/ifft/rfft fast path does not alias outputs across calls', () => {
+    const n = 256;
+    const src = array(Array.from({ length: n }, (_, i) => Math.sin(i * 0.13)), [n]);
+    const src2 = array(Array.from({ length: n }, (_, i) => Math.cos(i * 0.07)), [n]);
+    const fftJsAvailable = hasFftJsRuntime();
+
+    const f1 = fft(src);
+    const f1Baseline = [
+      (f1.real as InstanceType<typeof NdArray>).item([0]),
+      (f1.imag as InstanceType<typeof NdArray>).item([1]),
+    ];
+    const f2 = fft(src);
+    const fftAliased = Object.is(f1.real, f2.real) || Object.is(f1.imag, f2.imag);
+    if (fftJsAvailable) {
+      expect(fftAliased).toBe(false);
+    }
+    expect(items(f1.real as InstanceType<typeof NdArray>)[0]).toBeCloseTo(items(f2.real as InstanceType<typeof NdArray>)[0], 12);
+
+    // A subsequent FFT call on different input must not mutate prior visible outputs.
+    fft(src2);
+    expect((f1.real as InstanceType<typeof NdArray>).item([0])).toBeCloseTo(f1Baseline[0], 12);
+    expect((f1.imag as InstanceType<typeof NdArray>).item([1])).toBeCloseTo(f1Baseline[1], 12);
+
+    const i1 = ifft(f1);
+    const i2 = ifft(f1);
+    const ifftAliased = Object.is(i1.real, i2.real) || Object.is(i1.imag, i2.imag);
+    if (fftJsAvailable) {
+      expect(ifftAliased).toBe(false);
+    }
+    expect(items(i1.real as InstanceType<typeof NdArray>)[0]).toBeCloseTo(items(i2.real as InstanceType<typeof NdArray>)[0], 12);
+
+    const r1 = rfft(src);
+    const r2 = rfft(src);
+    const rfftAliased = Object.is(r1.real, r2.real) || Object.is(r1.imag, r2.imag);
+    if (fftJsAvailable) {
+      expect(rfftAliased).toBe(false);
+    }
+    expect(items(r1.real as InstanceType<typeof NdArray>)[0]).toBeCloseTo(items(r2.real as InstanceType<typeof NdArray>)[0], 12);
+  });
+
+  it('4096-point fft/ifft roundtrip stays numerically stable', () => {
+    const n = 4096;
+    const srcVals = Array.from({ length: n }, (_, i) => Math.sin(i * 0.005) + Math.cos(i * 0.011));
+    const src = array(srcVals, [n]);
+    const out = fft(src);
+    const back = ifft(out);
+    const vals = items(back.real as InstanceType<typeof NdArray>);
+    expect(vals.length).toBe(n);
+    expect(vals[0]).toBeCloseTo(srcVals[0], 8);
+    expect(vals[1024]).toBeCloseTo(srcVals[1024], 8);
+    expect(vals[2048]).toBeCloseTo(srcVals[2048], 8);
+    expect(vals[4095]).toBeCloseTo(srcVals[4095], 8);
+  });
+
+  it('rfft falls back to complex path when fft.js realTransform throws at probe time', () => {
+    if (!hasFftJsRuntime()) return;
+
+    const localRequire = new Function('return require')() as (id: string) => unknown;
+    const FFT = localRequire('fft.js') as { prototype: { realTransform: (...args: unknown[]) => unknown } };
+    const original = FFT.prototype.realTransform;
+
+    try {
+      FFT.prototype.realTransform = () => {
+        throw new Error('forced realTransform probe failure');
+      };
+
+      // Use an uncommon size so this test exercises fresh cache initialization.
+      const n = 32768;
+      const src = array(Array.from({ length: n }, (_, i) => Math.sin(i * 0.0013)), [n]);
+      const out = rfft(src);
+      const outR = out.real as InstanceType<typeof NdArray>;
+      const outI = out.imag as InstanceType<typeof NdArray>;
+      const full = fft(src);
+      const fullR = full.real as InstanceType<typeof NdArray>;
+      const fullI = full.imag as InstanceType<typeof NdArray>;
+
+      expect(outR.shape).toEqual([Math.floor(n / 2) + 1]);
+      expect(outI.shape).toEqual([Math.floor(n / 2) + 1]);
+      expect(Number.isFinite(outR.item([0]))).toBe(true);
+      expect(Number.isFinite(outI.item([0]))).toBe(true);
+      for (const k of [0, 1, 7, 1024, Math.floor(n / 4), Math.floor(n / 2)]) {
+        expect(outR.item([k])).toBeCloseTo(fullR.item([k]), 8);
+        expect(outI.item([k])).toBeCloseTo(fullI.item([k]), 8);
+      }
+    } finally {
+      FFT.prototype.realTransform = original;
+    }
+  });
+
+  it('rfft fallback path remains correct when realTransform probe marks it unprofitable', () => {
+    if (!hasFftJsRuntime()) return;
+    const mode = (typeof process !== 'undefined' ? process.env.NDARX_FFT_TARGETS_MODE : undefined)?.toLowerCase();
+    if (mode === 'baseline') return;
+
+    const localRequire = new Function('return require')() as (id: string) => unknown;
+    const FFT = localRequire('fft.js') as {
+      prototype: { realTransform: (...args: unknown[]) => unknown };
+    };
+    const original = FFT.prototype.realTransform;
+
+    try {
+      FFT.prototype.realTransform = function realTransformWithSlowdown(this: unknown, ...args: unknown[]) {
+        // Make realTransform measurably slower during cache warm-up so useRealTransform flips off.
+        for (let i = 0; i < 5000; i++) {
+          Math.sqrt(i);
+        }
+        return original.apply(this, args);
+      };
+
+      // Use an uncommon size to force fresh fft.js cache setup with the patched probe behavior.
+      const n = 8192;
+      const src = array(Array.from({ length: n }, (_, i) => Math.sin(i * 0.0009) + Math.cos(i * 0.0017)), [n]);
+      const out = rfft(src);
+      const outR = out.real as InstanceType<typeof NdArray>;
+      const outI = out.imag as InstanceType<typeof NdArray>;
+      const full = fft(src);
+      const fullR = full.real as InstanceType<typeof NdArray>;
+      const fullI = full.imag as InstanceType<typeof NdArray>;
+
+      for (const k of [0, 1, 7, 127, 1024, Math.floor(n / 2)]) {
+        expect(outR.item([k])).toBeCloseTo(fullR.item([k]), 8);
+        expect(outI.item([k])).toBeCloseTo(fullI.item([k]), 8);
+      }
+    } finally {
+      FFT.prototype.realTransform = original;
+    }
+  });
+
+  it('ifft falls back to transform path when fft.js inverseTransform probe fails', () => {
+    if (!hasFftJsRuntime()) return;
+
+    const localRequire = new Function('return require')() as (id: string) => unknown;
+    const FFT = localRequire('fft.js') as { prototype: { inverseTransform: (...args: unknown[]) => unknown } };
+    const original = FFT.prototype.inverseTransform;
+
+    try {
+      FFT.prototype.inverseTransform = () => {
+        throw new Error('forced inverseTransform probe failure');
+      };
+
+      // Use an uncommon size to force fresh fft.js cache setup in this test.
+      const n = 16384;
+      const srcVals = Array.from({ length: n }, (_, i) => Math.sin(i * 0.0017) + Math.cos(i * 0.0023));
+      const src = array(srcVals, [n]);
+      const spectrum = fft(src);
+      const back = ifft(spectrum);
+      const out = back.real as InstanceType<typeof NdArray>;
+
+      expect(out.shape).toEqual([n]);
+      for (const idx of [0, 1, 127, 1024, 8191, 16383]) {
+        expect(out.item([idx])).toBeCloseTo(srcVals[idx], 8);
+      }
+    } finally {
+      FFT.prototype.inverseTransform = original;
+    }
   });
 
   it('ifft preserves complex scalar values', () => {

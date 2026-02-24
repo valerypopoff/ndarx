@@ -1,0 +1,98 @@
+{
+  "timestamp": "2026-02-24T11:05:51.199Z",
+  "node": "v18.20.8",
+  "platform": "win32",
+  "arch": "x64",
+  "tier": "native",
+  "threshold": 10,
+  "samples": 3,
+  "results": {
+    "add_1M": {
+      "ndarx": {
+        "opsPerSec": 650.5305604464174,
+        "meanMs": 1.5372067982690376,
+        "rsdPct": 2.837985593937841
+      },
+      "plain_js": {
+        "opsPerSec": 623.2426355449469,
+        "meanMs": 1.6045115384726951
+      },
+      "ndarray_ops": {
+        "opsPerSec": 288.9409159584893,
+        "meanMs": 3.460915172511134
+      },
+      "numjs": {
+        "opsPerSec": 130.26741729067436,
+        "meanMs": 7.6765166670084
+      }
+    },
+    "sumAll_10M": {
+      "ndarx": {
+        "opsPerSec": 273.97595656990177,
+        "meanMs": 3.649955319144443,
+        "rsdPct": 0.4919732500069937
+      },
+      "plain_js": {
+        "opsPerSec": 87.93607008771981,
+        "meanMs": 11.371897777583865
+      },
+      "ndarray_ops": {
+        "opsPerSec": 57.80984030891168,
+        "meanMs": 17.298093104156955
+      },
+      "numjs": {
+        "opsPerSec": 64.33632692415439,
+        "meanMs": 15.543318181326896
+      }
+    },
+    "matmul_256x256": {
+      "ndarx": {
+        "opsPerSec": 754.6579801738245,
+        "meanMs": 1.3251035916557383,
+        "rsdPct": 6.866871523691416
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": null
+    },
+    "shape_access_cached": {
+      "ndarx": {
+        "opsPerSec": 15883962.687535133,
+        "meanMs": 0.00006295658203634195,
+        "rsdPct": 8.717626273886198
+      },
+      "plain_js": {
+        "opsPerSec": 13943981.689251633,
+        "meanMs": 0.00007171552733541129
+      },
+      "ndarray_ops": {
+        "opsPerSec": 17697919.22196623,
+        "meanMs": 0.00005650381762161193
+      },
+      "numjs": null
+    },
+    "arange_1M": {
+      "ndarx": {
+        "opsPerSec": 648.2252762651158,
+        "meanMs": 1.5426735683028394,
+        "rsdPct": 42.92721880823103
+      },
+      "plain_js": null,
+      "ndarray_ops": null,
+      "numjs": null
+    },
+    "index_take_1K_100K": {
+      "ndarx": {
+        "opsPerSec": 5004.066250250604,
+        "meanMs": 0.1998374821576193,
+        "rsdPct": 61.62226953047081
+      },
+      "plain_js": {
+        "opsPerSec": 747270.057087233,
+        "meanMs": 0.0013382042951083537
+      },
+      "ndarray_ops": null,
+      "numjs": null
+    }
+  }
+}

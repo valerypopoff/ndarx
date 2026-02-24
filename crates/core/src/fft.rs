@@ -94,19 +94,30 @@ fn rfft_inverse_plan(n: usize) -> Arc<dyn ComplexToReal<f64>> {
 
 /// Compute 1-D forward FFT on interleaved (real, imag) pairs.
 /// Input: real[n], imag[n]. Output: (real[n], imag[n]).
-pub fn fft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
+pub fn fft_1d_into(
+    real_in: &[f64],
+    imag_in: &[f64],
+    out_real: &mut [f64],
+    out_imag: &mut [f64],
+) -> NdarxResult<()> {
     let n = real_in.len();
     if n != imag_in.len() {
         return Err(NdarxError::ValueError(
-            "fft_1d: real and imag length mismatch".to_string(),
+            "fft_1d_into: real and imag length mismatch".to_string(),
         ));
     }
+    if out_real.len() != n || out_imag.len() != n {
+        return Err(NdarxError::ValueError(format!(
+            "fft_1d_into: output length mismatch, expected {n}, got {}/{}",
+            out_real.len(),
+            out_imag.len()
+        )));
+    }
     if n == 0 {
-        return Ok((vec![], vec![]));
+        return Ok(());
     }
 
     let fft = fft_forward_plan(n);
-
     FFT_BUFS.with(|bufs| {
         let mut b = bufs.borrow_mut();
         let FftBufs { work_buf, scratch } = &mut *b;
@@ -119,31 +130,57 @@ pub fn fft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f6
         scratch.resize(scratch_len, Complex::new(0.0, 0.0));
         fft.process_with_scratch(work_buf, scratch);
 
-        let mut out_real = vec![0.0f64; n];
-        let mut out_imag = vec![0.0f64; n];
         for i in 0..n {
             out_real[i] = work_buf[i].re;
             out_imag[i] = work_buf[i].im;
         }
-        Ok((out_real, out_imag))
+        Ok(())
     })
 }
 
-/// Compute 1-D inverse FFT.
-/// Input: real[n], imag[n]. Output: (real[n], imag[n]) scaled by 1/n.
-pub fn ifft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
+pub fn fft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
     let n = real_in.len();
     if n != imag_in.len() {
         return Err(NdarxError::ValueError(
-            "ifft_1d: real and imag length mismatch".to_string(),
+            "fft_1d: real and imag length mismatch".to_string(),
         ));
     }
     if n == 0 {
         return Ok((vec![], vec![]));
     }
 
-    let fft = fft_inverse_plan(n);
+    let mut out_real = vec![0.0f64; n];
+    let mut out_imag = vec![0.0f64; n];
+    fft_1d_into(real_in, imag_in, &mut out_real, &mut out_imag)?;
+    Ok((out_real, out_imag))
+}
 
+/// Compute 1-D inverse FFT.
+/// Input: real[n], imag[n]. Output: (real[n], imag[n]) scaled by 1/n.
+pub fn ifft_1d_into(
+    real_in: &[f64],
+    imag_in: &[f64],
+    out_real: &mut [f64],
+    out_imag: &mut [f64],
+) -> NdarxResult<()> {
+    let n = real_in.len();
+    if n != imag_in.len() {
+        return Err(NdarxError::ValueError(
+            "ifft_1d_into: real and imag length mismatch".to_string(),
+        ));
+    }
+    if out_real.len() != n || out_imag.len() != n {
+        return Err(NdarxError::ValueError(format!(
+            "ifft_1d_into: output length mismatch, expected {n}, got {}/{}",
+            out_real.len(),
+            out_imag.len()
+        )));
+    }
+    if n == 0 {
+        return Ok(());
+    }
+
+    let fft = fft_inverse_plan(n);
     FFT_BUFS.with(|bufs| {
         let mut b = bufs.borrow_mut();
         let FftBufs { work_buf, scratch } = &mut *b;
@@ -157,26 +194,54 @@ pub fn ifft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f
         fft.process_with_scratch(work_buf, scratch);
 
         let scale = 1.0 / n as f64;
-        let mut out_real = vec![0.0f64; n];
-        let mut out_imag = vec![0.0f64; n];
         for i in 0..n {
             out_real[i] = work_buf[i].re * scale;
             out_imag[i] = work_buf[i].im * scale;
         }
-        Ok((out_real, out_imag))
+        Ok(())
     })
 }
 
-/// Real-input FFT: compute FFT of real data, returning n/2+1 complex coefficients.
-/// Uses `realfft` with cached plans/scratch for reduced work vs complex FFT path.
-pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
+pub fn ifft_1d(real_in: &[f64], imag_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
     let n = real_in.len();
+    if n != imag_in.len() {
+        return Err(NdarxError::ValueError(
+            "ifft_1d: real and imag length mismatch".to_string(),
+        ));
+    }
     if n == 0 {
         return Ok((vec![], vec![]));
     }
 
-    let plan = rfft_forward_plan(n);
+    let mut out_real = vec![0.0f64; n];
+    let mut out_imag = vec![0.0f64; n];
+    ifft_1d_into(real_in, imag_in, &mut out_real, &mut out_imag)?;
+    Ok((out_real, out_imag))
+}
+
+/// Real-input FFT: compute FFT of real data, returning n/2+1 complex coefficients.
+/// Uses `realfft` with cached plans/scratch for reduced work vs complex FFT path.
+pub fn rfft_1d_into(real_in: &[f64], out_real: &mut [f64], out_imag: &mut [f64]) -> NdarxResult<()> {
+    let n = real_in.len();
+    if n == 0 {
+        if out_real.is_empty() && out_imag.is_empty() {
+            return Ok(());
+        }
+        return Err(NdarxError::ValueError(
+            "rfft_1d_into: output must be empty when input is empty".to_string(),
+        ));
+    }
+
     let spec_len = n / 2 + 1;
+    if out_real.len() != spec_len || out_imag.len() != spec_len {
+        return Err(NdarxError::ValueError(format!(
+            "rfft_1d_into: output length mismatch, expected {spec_len}, got {}/{}",
+            out_real.len(),
+            out_imag.len()
+        )));
+    }
+
+    let plan = rfft_forward_plan(n);
     let required_scratch = plan.get_scratch_len();
 
     RFFT_BUFS.with(|bufs| {
@@ -199,31 +264,105 @@ pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
         )
         .map_err(|e| NdarxError::InternalError(format!("rfft_1d failed: {e}")))?;
 
-        let mut out_real = vec![0.0f64; spec_len];
-        let mut out_imag = vec![0.0f64; spec_len];
         for i in 0..spec_len {
             out_real[i] = complex_work[i].re;
             out_imag[i] = complex_work[i].im;
         }
-        Ok((out_real, out_imag))
+        Ok(())
     })
 }
 
-/// Inverse real FFT: from n/2+1 complex coefficients, reconstruct n real values.
-pub fn irfft_1d(real_in: &[f64], imag_in: &[f64], n: usize) -> NdarxResult<Vec<f64>> {
-    if real_in.len() != imag_in.len() {
-        return Err(NdarxError::ValueError(
-            "irfft_1d: real and imag length mismatch".to_string(),
-        ));
+/// Real-input forward FFT returning full complex spectrum (length n).
+/// Uses realfft and reconstructs the redundant upper half via Hermitian symmetry.
+pub fn fft_real_1d_into(real_in: &[f64], out_real: &mut [f64], out_imag: &mut [f64]) -> NdarxResult<()> {
+    let n = real_in.len();
+    if out_real.len() != n || out_imag.len() != n {
+        return Err(NdarxError::ValueError(format!(
+            "fft_real_1d_into: output length mismatch, expected {n}, got {}/{}",
+            out_real.len(),
+            out_imag.len()
+        )));
     }
     if n == 0 {
-        return Ok(vec![]);
+        return Ok(());
+    }
+
+    let spec_len = n / 2 + 1;
+    let plan = rfft_forward_plan(n);
+    let required_scratch = plan.get_scratch_len();
+
+    RFFT_BUFS.with(|bufs| {
+        let mut b = bufs.borrow_mut();
+        let RfftBufs {
+            real_work,
+            complex_work,
+            forward_scratch,
+            ..
+        } = &mut *b;
+        real_work.resize(n, 0.0);
+        real_work[..n].copy_from_slice(real_in);
+        complex_work.resize(spec_len, Complex::new(0.0, 0.0));
+        forward_scratch.resize(required_scratch, Complex::new(0.0, 0.0));
+
+        plan.process_with_scratch(
+            &mut real_work[..n],
+            &mut complex_work[..spec_len],
+            forward_scratch,
+        )
+        .map_err(|e| NdarxError::InternalError(format!("fft_real_1d_into failed: {e}")))?;
+
+        for k in 0..spec_len {
+            out_real[k] = complex_work[k].re;
+            out_imag[k] = complex_work[k].im;
+        }
+        out_imag[0] = 0.0;
+        if (n & 1) == 0 {
+            out_imag[n / 2] = 0.0;
+        }
+
+        for k in (n / 2 + 1)..n {
+            let mirror = n - k;
+            out_real[k] = out_real[mirror];
+            out_imag[k] = -out_imag[mirror];
+        }
+        Ok(())
+    })
+}
+
+pub fn rfft_1d(real_in: &[f64]) -> NdarxResult<(Vec<f64>, Vec<f64>)> {
+    let n = real_in.len();
+    if n == 0 {
+        return Ok((vec![], vec![]));
+    }
+    let spec_len = n / 2 + 1;
+
+    let mut out_real = vec![0.0f64; spec_len];
+    let mut out_imag = vec![0.0f64; spec_len];
+    rfft_1d_into(real_in, &mut out_real, &mut out_imag)?;
+    Ok((out_real, out_imag))
+}
+
+/// Inverse real FFT: from n/2+1 complex coefficients, reconstruct n real values.
+pub fn irfft_1d_into(real_in: &[f64], imag_in: &[f64], out: &mut [f64]) -> NdarxResult<()> {
+    if real_in.len() != imag_in.len() {
+        return Err(NdarxError::ValueError(
+            "irfft_1d_into: real and imag length mismatch".to_string(),
+        ));
+    }
+    let n = out.len();
+    if n == 0 {
+        if real_in.is_empty() {
+            return Ok(());
+        }
+        return Err(NdarxError::ValueError(
+            "irfft_1d_into: expected empty frequency bins for n=0".to_string(),
+        ));
     }
 
     let expected = n / 2 + 1;
     if real_in.len() != expected {
         return Err(NdarxError::ValueError(format!(
-            "irfft_1d: expected {expected} frequency bins for n={n}, got {}",
+            "irfft_1d_into: expected {expected} frequency bins for n={n}, got {}",
             real_in.len()
         )));
     }
@@ -254,12 +393,34 @@ pub fn irfft_1d(real_in: &[f64], imag_in: &[f64], n: usize) -> NdarxResult<Vec<f
         .map_err(|e| NdarxError::InternalError(format!("irfft_1d failed: {e}")))?;
 
         let scale = 1.0 / n as f64;
-        let mut out = vec![0.0f64; n];
         for i in 0..n {
             out[i] = real_out_work[i] * scale;
         }
-        Ok(out)
+        Ok(())
     })
+}
+
+pub fn irfft_1d(real_in: &[f64], imag_in: &[f64], n: usize) -> NdarxResult<Vec<f64>> {
+    if real_in.len() != imag_in.len() {
+        return Err(NdarxError::ValueError(
+            "irfft_1d: real and imag length mismatch".to_string(),
+        ));
+    }
+    if n == 0 {
+        return Ok(vec![]);
+    }
+
+    let expected = n / 2 + 1;
+    if real_in.len() != expected {
+        return Err(NdarxError::ValueError(format!(
+            "irfft_1d: expected {expected} frequency bins for n={n}, got {}",
+            real_in.len()
+        )));
+    }
+
+    let mut out = vec![0.0f64; n];
+    irfft_1d_into(real_in, imag_in, &mut out)?;
+    Ok(out)
 }
 
 #[cfg(test)]

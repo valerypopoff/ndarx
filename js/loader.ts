@@ -286,6 +286,9 @@ const _rawSqrtInto = binding.sqrtInto;
 const _rawExpInto = binding.expInto;
 const _rawLogInto = binding.logInto;
 const _rawKernelFma = binding.kernelFma;
+const _rawKernelFftInto = binding.kernelFftInto;
+const _rawKernelFftRealInto = binding.kernelFftRealInto;
+const _rawKernelRfftInto = binding.kernelRfftInto;
 const _rawBinaryUfuncDispatchCandidate = binding.binaryUfunc ?? binding.binaryUfuncDispatch ?? null;
 const _rawBinaryUfuncDispatch = typeof _rawBinaryUfuncDispatchCandidate === 'function'
   ? _rawBinaryUfuncDispatchCandidate
@@ -318,7 +321,7 @@ const ARENA_RESULT_FUNCTIONS = [
   'kernelRandomRand', 'kernelRandomRandn', 'kernelRandomRandint',
   'kernelRandomExponential', 'kernelRandomStandardT', 'kernelRandomMultivariateNormal',
   // FFT kernels
-  'kernelFft', 'kernelIfft', 'kernelRfft', 'kernelIrfft',
+  'kernelFft', 'kernelFftRealInto', 'kernelIfft', 'kernelRfft', 'kernelIrfft',
   // Trig / transcendental / rounding kernels
   'kernelSin', 'kernelCos', 'kernelTan',
   'kernelAsin', 'kernelAcos', 'kernelAtan',
@@ -821,8 +824,12 @@ export const {
   kernelRandomMultivariateNormal,
   // FFT kernels
   kernelFft,
+  kernelFftInto,
+  kernelFftRealInto,
   kernelIfft,
+  kernelIfftInto,
   kernelRfft,
+  kernelRfftInto,
   kernelIrfft,
   // Trig / transcendental / rounding kernels
   kernelSin, kernelCos, kernelTan,
@@ -1029,6 +1036,9 @@ export const __rawSqrtInto = _rawSqrtInto;
 export const __rawExpInto = _rawExpInto;
 export const __rawLogInto = _rawLogInto;
 export const __rawKernelFma = _rawKernelFma;
+export const __rawKernelFftInto = _rawKernelFftInto;
+export const __rawKernelFftRealInto = _rawKernelFftRealInto;
+export const __rawKernelRfftInto = _rawKernelRfftInto;
 export const __rawBinaryUfuncDispatch = _rawBinaryUfuncDispatch;
 export const __rawSumAllScalar = _rawSumAllScalar;
 export const __rawMeanAllScalar = _rawMeanAllScalar;

@@ -1,0 +1,120 @@
+{
+  "phase": "phase2",
+  "pass": false,
+  "rsd_max_pct": 8,
+  "regress_tolerance_pct": 2,
+  "file": "D:\\Programming\\ndarx\\docs\\perf-artifacts\\fft-targets.iter10.into.candidate.json",
+  "baseline": "D:\\Programming\\ndarx\\docs\\perf-artifacts\\fft-targets.iter10.baseline.json",
+  "prev": "D:\\Programming\\ndarx\\docs\\perf-artifacts\\fft-targets.phase1.json",
+  "failures": [
+    "fft-256: below threshold (145043.3 < 220000.0)",
+    "fft-256: rsd too high (11.20% > 8.00%)",
+    "fft-1024: below threshold (51796.9 < 55000.0)",
+    "rfft-256: below threshold (167176.2 < 240000.0)",
+    "rfft-256: rsd too high (11.92% > 8.00%)"
+  ],
+  "rows": [
+    {
+      "id": "fft-256",
+      "candidate_ops": 145043.3275319418,
+      "baseline_ops": 70781.17347051365,
+      "prev_ops": 75633.72235648902,
+      "threshold": 220000,
+      "final_target": 280000,
+      "rsd_pct": 11.20495366537454,
+      "baseline_delta_pct": 104.91794699103798,
+      "prev_delta_pct": 91.77071154623366,
+      "checks": {
+        "threshold": false,
+        "baseline_guard": true,
+        "rsd": false,
+        "no_regress_vs_prev": true
+      }
+    },
+    {
+      "id": "fft-1024",
+      "candidate_ops": 51796.94857274978,
+      "baseline_ops": 16992.37035953569,
+      "prev_ops": 18419.43707721813,
+      "threshold": 55000,
+      "final_target": 70000,
+      "rsd_pct": 1.8608439207692198,
+      "baseline_delta_pct": 204.82473884923675,
+      "prev_delta_pct": 181.20809748748644,
+      "checks": {
+        "threshold": false,
+        "baseline_guard": true,
+        "rsd": true,
+        "no_regress_vs_prev": true
+      }
+    },
+    {
+      "id": "fft-4096",
+      "candidate_ops": 14652.313006081818,
+      "baseline_ops": 3991.608656383373,
+      "prev_ops": 4030.6304295745695,
+      "threshold": 12000,
+      "final_target": 15000,
+      "rsd_pct": 5.788296082004438,
+      "baseline_delta_pct": 267.07789433841083,
+      "prev_delta_pct": 263.524100313716,
+      "checks": {
+        "threshold": true,
+        "baseline_guard": true,
+        "rsd": true,
+        "no_regress_vs_prev": true
+      }
+    },
+    {
+      "id": "rfft-256",
+      "candidate_ops": 167176.17224257055,
+      "baseline_ops": 66606.20043109974,
+      "prev_ops": 73179.82501736209,
+      "threshold": 240000,
+      "final_target": 320000,
+      "rsd_pct": 11.92333497968631,
+      "baseline_delta_pct": 150.99190639992236,
+      "prev_delta_pct": 128.44571191979156,
+      "checks": {
+        "threshold": false,
+        "baseline_guard": true,
+        "rsd": false,
+        "no_regress_vs_prev": true
+      }
+    },
+    {
+      "id": "rfft-1024",
+      "candidate_ops": 90707.73849337512,
+      "baseline_ops": 19650.56912785119,
+      "prev_ops": 20822.60194104961,
+      "threshold": 65000,
+      "final_target": 95000,
+      "rsd_pct": 1.433948647040466,
+      "baseline_delta_pct": 361.60362024738004,
+      "prev_delta_pct": 335.62153639672755,
+      "checks": {
+        "threshold": true,
+        "baseline_guard": true,
+        "rsd": true,
+        "no_regress_vs_prev": true
+      }
+    },
+    {
+      "id": "rfft-4096",
+      "candidate_ops": 23523.252457216528,
+      "baseline_ops": 4704.280821993794,
+      "prev_ops": 4992.987388235817,
+      "threshold": 14000,
+      "final_target": 20000,
+      "rsd_pct": 3.721600872533864,
+      "baseline_delta_pct": 400.03929075064815,
+      "prev_delta_pct": 371.12581362894355,
+      "checks": {
+        "threshold": true,
+        "baseline_guard": true,
+        "rsd": true,
+        "no_regress_vs_prev": true
+      }
+    }
+  ]
+}

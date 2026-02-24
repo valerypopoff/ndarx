@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "mode": "candidate",
+  "timestamp": "2026-02-24T13:14:34.704Z",
+  "benchmark": {
+    "warmup_ms": 150,
+    "measure_ms": 400,
+    "samples": 3
+  },
+  "metadata": {
+    "node": "v18.20.8",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu_model": "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz",
+    "tier": "native",
+    "wasm_tier_flavor": null,
+    "ndarx_force_wasm": null
+  },
+  "results": [
+    {
+      "id": "fft-256",
+      "transform": "fft",
+      "size": 256,
+      "ops_per_sec": 78024.9540269952,
+      "median_ops_per_sec": 78024.9540269952,
+      "p90_ops_per_sec": 78948.20405654839,
+      "rsd_pct": 1.2003872267011442,
+      "samples": [
+        {
+          "iterations": 31744,
+          "elapsedMs": 406.84419998526573,
+          "opsPerSec": 78024.9540269952
+        },
+        {
+          "iterations": 31744,
+          "elapsedMs": 410.5523000061512,
+          "opsPerSec": 77320.23422965695
+        },
+        {
+          "iterations": 31744,
+          "elapsedMs": 400.9142999947071,
+          "opsPerSec": 79179.01656393669
+        }
+      ]
+    },
+    {
+      "id": "fft-1024",
+      "transform": "fft",
+      "size": 1024,
+      "ops_per_sec": 27047.88561190553,
+      "median_ops_per_sec": 27047.88561190553,
+      "p90_ops_per_sec": 27295.355374693816,
+      "rsd_pct": 2.35521481421048,
+      "samples": [
+        {
+          "iterations": 11264,
+          "elapsedMs": 430.90099999308586,
+          "opsPerSec": 26140.575213751512
+        },
+        {
+          "iterations": 11264,
+          "elapsedMs": 416.44659999012947,
+          "opsPerSec": 27047.88561190553
+        },
+        {
+          "iterations": 11264,
+          "elapsedMs": 411.73769998550415,
+          "opsPerSec": 27357.222815390884
+        }
+      ]
+    },
+    {
+      "id": "fft-4096",
+      "transform": "fft",
+      "size": 4096,
+      "ops_per_sec": 6770.110666526391,
+      "median_ops_per_sec": 6770.110666526391,
+      "p90_ops_per_sec": 6892.691288429117,
+      "rsd_pct": 1.5929504824870104,
+      "samples": [
+        {
+          "iterations": 3072,
+          "elapsedMs": 457.5517999827862,
+          "opsPerSec": 6713.993913072954
+        },
+        {
+          "iterations": 3072,
+          "elapsedMs": 453.7592000067234,
+          "opsPerSec": 6770.110666526391
+        },
+        {
+          "iterations": 3072,
+          "elapsedMs": 443.71670001745224,
+          "opsPerSec": 6923.336443904798
+        }
+      ]
+    },
+    {
+      "id": "rfft-256",
+      "transform": "rfft",
+      "size": 256,
+      "ops_per_sec": 107159.38188941959,
+      "median_ops_per_sec": 107159.38188941959,
+      "p90_ops_per_sec": 108797.49448881016,
+      "rsd_pct": 3.6511674597978403,
+      "samples": [
+        {
+          "iterations": 45056,
+          "elapsedMs": 412.5742000043392,
+          "opsPerSec": 109207.0226386578
+        },
+        {
+          "iterations": 43008,
+          "elapsedMs": 401.34610000252724,
+          "opsPerSec": 107159.38188941959
+        },
+        {
+          "iterations": 40960,
+          "elapsedMs": 402.68689998984337,
+          "opsPerSec": 101716.74320926034
+        }
+      ]
+    },
+    {
+      "id": "rfft-1024",
+      "transform": "rfft",
+      "size": 1024,
+      "ops_per_sec": 44772.11692062673,
+      "median_ops_per_sec": 44772.11692062673,
+      "p90_ops_per_sec": 45724.0357884741,
+      "rsd_pct": 1.6011169256197055,
+      "samples": [
+        {
+          "iterations": 18432,
+          "elapsedMs": 412.7480999827385,
+          "opsPerSec": 44656.77734378631
+        },
+        {
+          "iterations": 18432,
+          "elapsedMs": 411.68479999899864,
+          "opsPerSec": 44772.11692062673
+        },
+        {
+          "iterations": 18432,
+          "elapsedMs": 401.02680000662804,
+          "opsPerSec": 45962.01550543595
+        }
+      ]
+    },
+    {
+      "id": "rfft-4096",
+      "transform": "rfft",
+      "size": 4096,
+      "ops_per_sec": 13410.103849716052,
+      "median_ops_per_sec": 13410.103849716052,
+      "p90_ops_per_sec": 13519.5143703896,
+      "rsd_pct": 0.7998674794518437,
+      "samples": [
+        {
+          "iterations": 6144,
+          "elapsedMs": 453.53659999370575,
+          "opsPerSec": 13546.867000557986
+        },
+        {
+          "iterations": 6144,
+          "elapsedMs": 460.74309998750687,
+          "opsPerSec": 13334.979949057502
+        },
+        {
+          "iterations": 6144,
+          "elapsedMs": 458.16200000047684,
+          "opsPerSec": 13410.103849716052
+        }
+      ]
+    }
+  ]
+}

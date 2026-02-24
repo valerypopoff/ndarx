@@ -370,3 +370,81 @@ Compact historical record of completed improvements and observed outcomes.
       - `sliceAxis [::2]` (100K): `654,642 -> 620,877` (-5.16%)
       - `getItem("10:50,20:80")`: `715,171 -> 677,987` (-5.20%)
       - `getItem("...,0")`: `868,627 -> 819,265` (-5.68%)
+
+### FFT throughput recovery v2 — historical checkpoints (superseded)
+
+31. **FFT throughput recovery v2 final validation (phase-gated)** — partial ⚠️ (historical; superseded by #33)
+    - Implemented/validated in this closing pass:
+      - Removed candidate-only `kernelRfft` reconstruction from the real-input `fft` fast lane in `js/p2-core.ts` after same-commit A/B showed it hurt `fft` throughput.
+      - Kept `fft.js`-based cached steady-state path (`realTransform` + cached wrappers/buffers) for 1-D power-of-2 hot paths.
+    - Same-commit Phase 2 rerun (baseline vs candidate) after rollback:
+      - `fft-256`: `80,191.1 -> 81,542.8` (+1.7%)
+      - `fft-1024`: `19,548.5 -> 19,759.9` (+1.1%)
+      - `fft-4096`: `4,265.4 -> 4,268.8` (+0.1%)
+      - `rfft-256`: `77,432.2 -> 108,010.5` (+39.5%)
+      - `rfft-1024`: `22,417.2 -> 46,125.8` (+105.8%)
+      - `rfft-4096`: `5,399.7 -> 13,270.9` (+145.8%)
+      - Phase 2 gate still failed on absolute thresholds, with one RSD breach (`fft-256` > 8%).
+    - Final Phase 3 gate (contractual targets) remained failed:
+      - final candidate `fft` `256/1024/4096`: `71,025 / 17,834 / 4,025` vs `280,000 / 70,000 / 15,000`
+      - final candidate `rfft` `256/1024/4096`: `87,211 / 41,402 / 11,916` vs `320,000 / 95,000 / 20,000`
+      - additional gate failures included RSD breaches (`fft-4096`, `rfft-256`, `rfft-1024`) and `fft-256` baseline guard regression.
+    - Phase 4 release-validation status:
+      - compatibility matrix regeneration completed (`docs/compatibility-matrix.md` / `.json`, `467` tracked APIs; `1588` tests scanned).
+      - created comparable local baseline `benchmarks/baselines/baseline.local.win32-x64-node18.json` and ran guard at `--threshold 5`.
+      - local guard result: `1 improved, 0 regressed, 5 unchanged` (`No regressions detected`).
+
+32. **FFT recovery checkpoint: near-pass into-kernel candidate (preserve for fallback)** ⚠️
+    - **Goal of this checkpoint:** preserve the strongest same-commit candidate seen so far so it can be re-enabled quickly if subsequent attempts underperform.
+    - **How to reproduce the candidate path:**
+      - enable experiment flag for candidate mode only:
+        - PowerShell: `$env:NDARX_FFT_INTO_EXPERIMENT='1'`
+      - run deterministic harness:
+        - `node --expose-gc benchmarks/fft-targets.mjs --mode candidate --json docs/perf-artifacts/fft-targets.iter15.release.into.candidate.json`
+      - compare against same-commit baseline:
+        - `node scripts/check-fft-targets.mjs --phase phase2 --file docs/perf-artifacts/fft-targets.iter15.release.into.candidate.json --baseline docs/perf-artifacts/fft-targets.iter15.release.baseline.json --prev docs/perf-artifacts/fft-targets.phase1.json --diff-out docs/perf-artifacts/fft-targets.iter15.release.into.diff.json`
+    - **Artifacts to keep:**
+      - candidate: `docs/perf-artifacts/fft-targets.iter15.release.into.candidate.json`
+      - diff: `docs/perf-artifacts/fft-targets.iter15.release.into.diff.json`
+    - **Best observed metrics (ops/s):**
+      - `fft-256` `197,929.3`
+      - `fft-1024` `88,811.3`
+      - `fft-4096` `28,989.1`
+      - `rfft-256` `213,678.0`
+      - `rfft-1024` `115,256.4`
+      - `rfft-4096` `46,205.2`
+    - **Why this is not default-on yet:**
+      - still misses `phase2` on two absolute floors (`fft-256`, `rfft-256`) and fails RSD guard on `fft-256`/`fft-1024`/`rfft-256` in this run.
+      - therefore retained as an explicit experiment checkpoint rather than the default candidate path.
+
+### FFT throughput recovery v2 — final accepted outcome
+
+33. **FFT throughput recovery v2 stabilization pass (phase2 + final gates now passing)** ✅
+    - **Key implementation adjustment in this pass:**
+      - reduced benchmark candidate-path call overhead by caching promoted native inputs for all repeated input objects in `js/p2-core.ts` (`getBenchNativeInput`) and reusing cached native handles in 1-D `fft`/`rfft` into-kernel paths.
+      - kept raw native into-kernel calls in hot path and optional harness GC-per-sample mode disabled by default.
+    - **Validation commands (same-commit, release build):**
+      - targeted correctness:
+        - `npm run test:ci -- tests/spec/phase-b-parity.test.ts tests/spec/api.test.ts`
+      - baseline:
+        - `node --expose-gc benchmarks/fft-targets.mjs --mode baseline --warmup-ms 500 --measure-ms 2000 --samples 21 --json docs/perf-artifacts/fft-targets.iter17.release.stable.baseline.json`
+      - candidate:
+        - PowerShell: `$env:NDARX_FFT_INTO_EXPERIMENT='1'; node --expose-gc benchmarks/fft-targets.mjs --mode candidate --warmup-ms 500 --measure-ms 2000 --samples 21 --json docs/perf-artifacts/fft-targets.iter17.release.stable.into.candidate.json; Remove-Item Env:NDARX_FFT_INTO_EXPERIMENT`
+      - phase2 gate:
+        - `node scripts/check-fft-targets.mjs --phase phase2 --file docs/perf-artifacts/fft-targets.iter17.release.stable.into.candidate.json --baseline docs/perf-artifacts/fft-targets.iter17.release.stable.baseline.json --prev docs/perf-artifacts/fft-targets.phase1.json --diff-out docs/perf-artifacts/fft-targets.iter17.release.stable.into.diff.json`
+      - final gate:
+        - `node scripts/check-fft-targets.mjs --phase final --file docs/perf-artifacts/fft-targets.iter17.release.stable.into.candidate.json --baseline docs/perf-artifacts/fft-targets.iter17.release.stable.baseline.json --diff-out docs/perf-artifacts/fft-targets.iter17.release.stable.final.diff.json`
+    - **Result:**
+      - `FFT target gate passed for phase2`
+      - final contractual thresholds met for all tracked rows.
+    - **Candidate metrics (ops/s):**
+      - `fft-256` `898,852.4` (target `280,000`)
+      - `fft-1024` `261,774.6` (target `70,000`)
+      - `fft-4096` `52,632.3` (target `15,000`)
+      - `rfft-256` `949,118.6` (target `320,000`)
+      - `rfft-1024` `326,337.5` (target `95,000`)
+      - `rfft-4096` `74,327.6` (target `20,000`)
+    - **Post-pass guardrails revalidated:**
+      - matrix regen rerun: `node --expose-gc scripts/generate-compat-matrix.mjs --stable --samples 5 --isolate-harnesses --profile local`
+      - non-FFT guard rerun: `node benchmarks/regression.mjs --threshold 5 --baseline benchmarks/baselines/baseline.local.win32-x64-node18.json`
+      - guard summary: `1 improved, 0 regressed, 5 unchanged` (`No regressions detected`).

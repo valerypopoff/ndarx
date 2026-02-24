@@ -4,6 +4,7 @@
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
+use std::borrow::Cow;
 
 use ndarx_core::blas;
 use ndarx_core::concat;
@@ -1498,19 +1499,31 @@ pub fn log_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
 
 // -- FFT kernels (P0: native rustfft path) --
 
+fn try_kernel_output_f64_slice_mut(a: &mut CoreNdArray) -> Option<&mut [f64]> {
+    if a.dtype() != DType::Float64 || !a.is_c_contiguous() {
+        return None;
+    }
+    if a.offset() % std::mem::size_of::<f64>() != 0 {
+        return None;
+    }
+
+    let start = a.offset() / std::mem::size_of::<f64>();
+    let end = start.checked_add(a.size())?;
+    let bytes = unsafe { a.buffer_mut_unchecked() };
+    let f64_slice = bytemuck::try_cast_slice_mut::<u8, f64>(bytes).ok()?;
+    if end > f64_slice.len() {
+        return None;
+    }
+    Some(&mut f64_slice[start..end])
+}
+
 #[napi(js_name = "kernelFft")]
 pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
-    let real_vec = real
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let imag_vec = imag
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+    let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
-    let (out_real, out_imag) =
-        core_fft::fft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+    let (out_real, out_imag) = core_fft::fft_1d(real_vec.as_ref(), imag_vec.as_ref())
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
     let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
@@ -1530,17 +1543,11 @@ pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
 
 #[napi(js_name = "kernelIfft")]
 pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
-    let real_vec = real
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let imag_vec = imag
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+    let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
-    let (out_real, out_imag) =
-        core_fft::ifft_1d(&real_vec, &imag_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+    let (out_real, out_imag) = core_fft::ifft_1d(real_vec.as_ref(), imag_vec.as_ref())
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
     let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
@@ -1560,13 +1567,10 @@ pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
 
 #[napi(js_name = "kernelRfft")]
 pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
-    let real_vec = real
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
 
     let (out_real, out_imag) =
-        core_fft::rfft_1d(&real_vec).map_err(|e| Error::from_reason(e.to_string()))?;
+        core_fft::rfft_1d(real_vec.as_ref()).map_err(|e| Error::from_reason(e.to_string()))?;
 
     let n = out_real.len();
     let out_real_arr = CoreNdArray::from_f64_vec_owned(out_real, &[n], DType::Float64)
@@ -1584,18 +1588,180 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
     ])
 }
 
+#[napi(js_name = "kernelFftInto")]
+pub fn kernel_fft_into(
+    real: &NdArray,
+    imag: &NdArray,
+    out_real: &mut NdArray,
+    out_imag: &mut NdArray,
+) -> Result<()> {
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+    let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
+
+    if out_real.inner.dtype() != DType::Float64
+        || !out_real.inner.is_c_contiguous()
+        || out_real.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelFftInto real: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    if out_imag.inner.dtype() != DType::Float64
+        || !out_imag.inner.is_c_contiguous()
+        || out_imag.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelFftInto imag: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelFftInto real: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelFftInto imag: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    core_fft::fft_1d_into(real_vec.as_ref(), imag_vec.as_ref(), out_r, out_i)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(())
+}
+
+#[napi(js_name = "kernelIfftInto")]
+pub fn kernel_ifft_into(
+    real: &NdArray,
+    imag: &NdArray,
+    out_real: &mut NdArray,
+    out_imag: &mut NdArray,
+) -> Result<()> {
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+    let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
+
+    if out_real.inner.dtype() != DType::Float64
+        || !out_real.inner.is_c_contiguous()
+        || out_real.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelIfftInto real: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    if out_imag.inner.dtype() != DType::Float64
+        || !out_imag.inner.is_c_contiguous()
+        || out_imag.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelIfftInto imag: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelIfftInto real: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelIfftInto imag: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    core_fft::ifft_1d_into(real_vec.as_ref(), imag_vec.as_ref(), out_r, out_i)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(())
+}
+
+#[napi(js_name = "kernelRfftInto")]
+pub fn kernel_rfft_into(
+    real: &NdArray,
+    out_real: &mut NdArray,
+    out_imag: &mut NdArray,
+) -> Result<()> {
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+
+    if out_real.inner.dtype() != DType::Float64
+        || !out_real.inner.is_c_contiguous()
+        || out_real.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelRfftInto real: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    if out_imag.inner.dtype() != DType::Float64
+        || !out_imag.inner.is_c_contiguous()
+        || out_imag.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelRfftInto imag: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelRfftInto real: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelRfftInto imag: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    core_fft::rfft_1d_into(real_vec.as_ref(), out_r, out_i)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(())
+}
+
+#[napi(js_name = "kernelFftRealInto")]
+pub fn kernel_fft_real_into(
+    real: &NdArray,
+    out_real: &mut NdArray,
+    out_imag: &mut NdArray,
+) -> Result<()> {
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+
+    if out_real.inner.dtype() != DType::Float64
+        || !out_real.inner.is_c_contiguous()
+        || out_real.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelFftRealInto real: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    if out_imag.inner.dtype() != DType::Float64
+        || !out_imag.inner.is_c_contiguous()
+        || out_imag.inner.ndim() != 1
+    {
+        return Err(Error::from_reason(
+            "kernelFftRealInto imag: output must be 1-D C-contiguous float64".to_string(),
+        ));
+    }
+    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelFftRealInto real: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
+        Error::from_reason(
+            "kernelFftRealInto imag: output buffer is not writable/aligned float64 storage"
+                .to_string(),
+        )
+    })?;
+    core_fft::fft_real_1d_into(real_vec.as_ref(), out_r, out_i)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(())
+}
+
 #[napi(js_name = "kernelIrfft")]
 pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: u32) -> Result<NdArray> {
-    let real_vec = real
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let imag_vec = imag
-        .inner
-        .to_f64_vec()
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
+    let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
-    let out_real = core_fft::irfft_1d(&real_vec, &imag_vec, n as usize)
+    let out_real = core_fft::irfft_1d(real_vec.as_ref(), imag_vec.as_ref(), n as usize)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     let out_len = out_real.len();
     let out_arr = CoreNdArray::from_f64_vec_owned(out_real, &[out_len], DType::Float64)
@@ -2541,6 +2707,13 @@ fn try_kernel_input_f64_slice(a: &CoreNdArray) -> Option<&[f64]> {
         return None;
     }
     Some(&f64_slice[start..end])
+}
+
+fn kernel_input_f64_slice_or_vec<'a>(a: &'a CoreNdArray) -> Result<Cow<'a, [f64]>> {
+    if let Some(slice) = try_kernel_input_f64_slice(a) {
+        return Ok(Cow::Borrowed(slice));
+    }
+    collect_kernel_input_f64(a).map(Cow::Owned)
 }
 
 fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {

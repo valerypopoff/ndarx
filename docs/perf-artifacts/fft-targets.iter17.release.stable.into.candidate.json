@@ -1,0 +1,731 @@
+{
+  "schema_version": 1,
+  "mode": "candidate",
+  "timestamp": "2026-02-24T14:30:13.712Z",
+  "benchmark": {
+    "warmup_ms": 500,
+    "measure_ms": 2000,
+    "samples": 21,
+    "focus_256_stability": false,
+    "gc_per_sample": false
+  },
+  "metadata": {
+    "node": "v18.20.8",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu_model": "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz",
+    "tier": "native",
+    "wasm_tier_flavor": null,
+    "ndarx_force_wasm": null
+  },
+  "results": [
+    {
+      "id": "fft-256",
+      "transform": "fft",
+      "size": 256,
+      "ops_per_sec": 898852.4240041951,
+      "median_ops_per_sec": 898852.4240041951,
+      "p90_ops_per_sec": 922587.8345495829,
+      "rsd_pct": 4.118192534645025,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 1528832,
+          "elapsedMs": 2001.8024999797344,
+          "opsPerSec": 763727.6904267415
+        },
+        {
+          "iterations": 1710080,
+          "elapsedMs": 2000.7712000012398,
+          "opsPerSec": 854710.4236601068
+        },
+        {
+          "iterations": 1720320,
+          "elapsedMs": 2000.4640000164509,
+          "opsPerSec": 859960.4891594414
+        },
+        {
+          "iterations": 1779712,
+          "elapsedMs": 2000.542600005865,
+          "opsPerSec": 889614.6475435125
+        },
+        {
+          "iterations": 1817600,
+          "elapsedMs": 2000.1391000151634,
+          "opsPerSec": 908736.7973488545
+        },
+        {
+          "iterations": 1795072,
+          "elapsedMs": 2000.0078999996185,
+          "opsPerSec": 897532.454746975
+        },
+        {
+          "iterations": 1799168,
+          "elapsedMs": 2001.6278000175953,
+          "opsPerSec": 898852.4240041951
+        },
+        {
+          "iterations": 1827840,
+          "elapsedMs": 2000.32310000062,
+          "opsPerSec": 913772.3800717162
+        },
+        {
+          "iterations": 1862656,
+          "elapsedMs": 2000.7761000096798,
+          "opsPerSec": 930966.7383526765
+        },
+        {
+          "iterations": 1852416,
+          "elapsedMs": 2000.708200007677,
+          "opsPerSec": 925880.1458368052
+        },
+        {
+          "iterations": 1802240,
+          "elapsedMs": 2000.76550000906,
+          "opsPerSec": 900775.2282772964
+        },
+        {
+          "iterations": 1766400,
+          "elapsedMs": 2001.6858000159264,
+          "opsPerSec": 882456.1776808056
+        },
+        {
+          "iterations": 1734656,
+          "elapsedMs": 2000.1319999992847,
+          "opsPerSec": 867270.7601301415
+        },
+        {
+          "iterations": 1699840,
+          "elapsedMs": 2001.0338999927044,
+          "opsPerSec": 849480.8608720709
+        },
+        {
+          "iterations": 1809408,
+          "elapsedMs": 2000.5669000148773,
+          "opsPerSec": 904447.6343113265
+        },
+        {
+          "iterations": 1803264,
+          "elapsedMs": 2000.7360000014305,
+          "opsPerSec": 901300.3214810502
+        },
+        {
+          "iterations": 1819648,
+          "elapsedMs": 2000.2792000174522,
+          "opsPerSec": 909697.0062899838
+        },
+        {
+          "iterations": 1826816,
+          "elapsedMs": 2000.0675999820232,
+          "opsPerSec": 913377.127861288
+        },
+        {
+          "iterations": 1797120,
+          "elapsedMs": 2001.59090000391,
+          "opsPerSec": 897845.8085498336
+        },
+        {
+          "iterations": 1845248,
+          "elapsedMs": 2000.078400015831,
+          "opsPerSec": 922587.8345495829
+        },
+        {
+          "iterations": 1775616,
+          "elapsedMs": 2001.4981999993324,
+          "opsPerSec": 887143.4408487563
+        }
+      ]
+    },
+    {
+      "id": "fft-1024",
+      "transform": "fft",
+      "size": 1024,
+      "ops_per_sec": 261774.6229165673,
+      "median_ops_per_sec": 261774.6229165673,
+      "p90_ops_per_sec": 265110.4727775561,
+      "rsd_pct": 1.4953469682933591,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 512000,
+          "elapsedMs": 2001.2509000003338,
+          "opsPerSec": 255839.98488141326
+        },
+        {
+          "iterations": 514048,
+          "elapsedMs": 2001.1931000053883,
+          "opsPerSec": 256870.76374519576
+        },
+        {
+          "iterations": 526336,
+          "elapsedMs": 2000.948500007391,
+          "opsPerSec": 263043.25173689175
+        },
+        {
+          "iterations": 512000,
+          "elapsedMs": 2001.677799999714,
+          "opsPerSec": 255785.42160984807
+        },
+        {
+          "iterations": 525312,
+          "elapsedMs": 2002.3154999911785,
+          "opsPerSec": 262352.2616702085
+        },
+        {
+          "iterations": 524288,
+          "elapsedMs": 2002.7794000208378,
+          "opsPerSec": 261780.20404770746
+        },
+        {
+          "iterations": 526336,
+          "elapsedMs": 2001.3134000003338,
+          "opsPerSec": 262995.29099236144
+        },
+        {
+          "iterations": 528384,
+          "elapsedMs": 2002.998400002718,
+          "opsPerSec": 263796.51626246085
+        },
+        {
+          "iterations": 533504,
+          "elapsedMs": 2000.6538999974728,
+          "opsPerSec": 266664.81393941946
+        },
+        {
+          "iterations": 510976,
+          "elapsedMs": 2000.771399974823,
+          "opsPerSec": 255389.4962745019
+        },
+        {
+          "iterations": 514048,
+          "elapsedMs": 2001.487800002098,
+          "opsPerSec": 256832.941974196
+        },
+        {
+          "iterations": 512000,
+          "elapsedMs": 2000.8544999957085,
+          "opsPerSec": 255890.67071148762
+        },
+        {
+          "iterations": 522240,
+          "elapsedMs": 2002.3659999966621,
+          "opsPerSec": 260811.46004320416
+        },
+        {
+          "iterations": 528384,
+          "elapsedMs": 2001.6681999862194,
+          "opsPerSec": 263971.82110583445
+        },
+        {
+          "iterations": 527360,
+          "elapsedMs": 2000.0442999899387,
+          "opsPerSec": 263674.1596186909
+        },
+        {
+          "iterations": 516096,
+          "elapsedMs": 2000.281199991703,
+          "opsPerSec": 258011.72355273884
+        },
+        {
+          "iterations": 524288,
+          "elapsedMs": 2002.8221000134945,
+          "opsPerSec": 261774.6229165673
+        },
+        {
+          "iterations": 530432,
+          "elapsedMs": 2000.7960999906063,
+          "opsPerSec": 265110.4727775561
+        },
+        {
+          "iterations": 530432,
+          "elapsedMs": 2000.7483000159264,
+          "opsPerSec": 265116.8065447201
+        },
+        {
+          "iterations": 509952,
+          "elapsedMs": 2004.1296999752522,
+          "opsPerSec": 254450.59768651554
+        },
+        {
+          "iterations": 515072,
+          "elapsedMs": 2001.2935999929905,
+          "opsPerSec": 257369.5333867075
+        }
+      ]
+    },
+    {
+      "id": "fft-4096",
+      "transform": "fft",
+      "size": 4096,
+      "ops_per_sec": 52632.29595502379,
+      "median_ops_per_sec": 52632.29595502379,
+      "p90_ops_per_sec": 53810.87577148186,
+      "rsd_pct": 2.6478279482549385,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 105472,
+          "elapsedMs": 2015.831300020218,
+          "opsPerSec": 52321.83863746047
+        },
+        {
+          "iterations": 106496,
+          "elapsedMs": 2015.390399992466,
+          "opsPerSec": 52841.375050907314
+        },
+        {
+          "iterations": 108544,
+          "elapsedMs": 2010.0309000015259,
+          "opsPerSec": 54001.15988262549
+        },
+        {
+          "iterations": 108544,
+          "elapsedMs": 2017.1387000083923,
+          "opsPerSec": 53810.87577148186
+        },
+        {
+          "iterations": 107520,
+          "elapsedMs": 2017.53900000453,
+          "opsPerSec": 53292.65010478538
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2018.237500011921,
+          "opsPerSec": 52259.45905740876
+        },
+        {
+          "iterations": 108544,
+          "elapsedMs": 2015.6209999918938,
+          "opsPerSec": 53851.39368980405
+        },
+        {
+          "iterations": 107520,
+          "elapsedMs": 2005.6365000009537,
+          "opsPerSec": 53608.91667056762
+        },
+        {
+          "iterations": 104448,
+          "elapsedMs": 2015.7172999978065,
+          "opsPerSec": 51816.78998345336
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2007.533000022173,
+          "opsPerSec": 52538.11518855983
+        },
+        {
+          "iterations": 96256,
+          "elapsedMs": 2005.6921000182629,
+          "opsPerSec": 47991.41403564562
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2003.9407000243664,
+          "opsPerSec": 52632.29595502379
+        },
+        {
+          "iterations": 107520,
+          "elapsedMs": 2013.5398000180721,
+          "opsPerSec": 53398.49751121631
+        },
+        {
+          "iterations": 101376,
+          "elapsedMs": 2014.662299990654,
+          "opsPerSec": 50319.10310748868
+        },
+        {
+          "iterations": 107520,
+          "elapsedMs": 2014.9987000226974,
+          "opsPerSec": 53359.83591393328
+        },
+        {
+          "iterations": 106496,
+          "elapsedMs": 2004.8813000023365,
+          "opsPerSec": 53118.356682700316
+        },
+        {
+          "iterations": 106496,
+          "elapsedMs": 2017.8362999856472,
+          "opsPerSec": 52777.32390915829
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2013.6974999904633,
+          "opsPerSec": 52377.28109634118
+        },
+        {
+          "iterations": 102400,
+          "elapsedMs": 2017.8808000087738,
+          "opsPerSec": 50746.307710324
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2016.9494999945164,
+          "opsPerSec": 52292.8313278477
+        },
+        {
+          "iterations": 105472,
+          "elapsedMs": 2017.7750000059605,
+          "opsPerSec": 52271.43759819031
+        }
+      ]
+    },
+    {
+      "id": "rfft-256",
+      "transform": "rfft",
+      "size": 256,
+      "ops_per_sec": 949118.5876750038,
+      "median_ops_per_sec": 949118.5876750038,
+      "p90_ops_per_sec": 972853.0079513589,
+      "rsd_pct": 1.9292071217096733,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 1863680,
+          "elapsedMs": 2000.219999998808,
+          "opsPerSec": 931737.5088745792
+        },
+        {
+          "iterations": 1952768,
+          "elapsedMs": 2000.3927999734879,
+          "opsPerSec": 976192.2758499634
+        },
+        {
+          "iterations": 1908736,
+          "elapsedMs": 2000.27840000391,
+          "opsPerSec": 954235.170462406
+        },
+        {
+          "iterations": 1931264,
+          "elapsedMs": 2001.161100000143,
+          "opsPerSec": 965071.7276084679
+        },
+        {
+          "iterations": 1934336,
+          "elapsedMs": 2000.4898000061512,
+          "opsPerSec": 966931.1985465022
+        },
+        {
+          "iterations": 1963008,
+          "elapsedMs": 2000.6990000009537,
+          "opsPerSec": 981161.0842006041
+        },
+        {
+          "iterations": 1883136,
+          "elapsedMs": 2000.7570999860764,
+          "opsPerSec": 941211.7043158837
+        },
+        {
+          "iterations": 1868800,
+          "elapsedMs": 2001.1270999908447,
+          "opsPerSec": 933873.7154719207
+        },
+        {
+          "iterations": 1821696,
+          "elapsedMs": 2000.3806999921799,
+          "opsPerSec": 910674.6530833463
+        },
+        {
+          "iterations": 1881088,
+          "elapsedMs": 2001.065400004387,
+          "opsPerSec": 940043.2389645416
+        },
+        {
+          "iterations": 1898496,
+          "elapsedMs": 2000.2727000117302,
+          "opsPerSec": 949118.5876750038
+        },
+        {
+          "iterations": 1946624,
+          "elapsedMs": 2000.943599998951,
+          "opsPerSec": 972853.0079513589
+        },
+        {
+          "iterations": 1905664,
+          "elapsedMs": 2000.9939999878407,
+          "opsPerSec": 952358.6777429517
+        },
+        {
+          "iterations": 1924096,
+          "elapsedMs": 2000.7998000085354,
+          "opsPerSec": 961663.4307899231
+        },
+        {
+          "iterations": 1887232,
+          "elapsedMs": 2000.762199997902,
+          "opsPerSec": 943256.5249393352
+        },
+        {
+          "iterations": 1915904,
+          "elapsedMs": 2000.5319000184536,
+          "opsPerSec": 957697.3003941237
+        },
+        {
+          "iterations": 1847296,
+          "elapsedMs": 2000.3108000159264,
+          "opsPerSec": 923504.4873953048
+        },
+        {
+          "iterations": 1904640,
+          "elapsedMs": 2000.9122000038624,
+          "opsPerSec": 951885.8448643191
+        },
+        {
+          "iterations": 1868800,
+          "elapsedMs": 2000.6698000133038,
+          "opsPerSec": 934087.1741991473
+        },
+        {
+          "iterations": 1860608,
+          "elapsedMs": 2001.5435000061989,
+          "opsPerSec": 929586.5915450938
+        },
+        {
+          "iterations": 1881088,
+          "elapsedMs": 2000.8058000206947,
+          "opsPerSec": 940165.2074281989
+        }
+      ]
+    },
+    {
+      "id": "rfft-1024",
+      "transform": "rfft",
+      "size": 1024,
+      "ops_per_sec": 326337.4783028787,
+      "median_ops_per_sec": 326337.4783028787,
+      "p90_ops_per_sec": 332698.2941301201,
+      "rsd_pct": 2.2264557159259133,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 664576,
+          "elapsedMs": 2002.9409999847412,
+          "opsPerSec": 331800.08797316684
+        },
+        {
+          "iterations": 665600,
+          "elapsedMs": 2000.4531000256538,
+          "opsPerSec": 332724.62123279186
+        },
+        {
+          "iterations": 658432,
+          "elapsedMs": 2003.3416000008583,
+          "opsPerSec": 328666.8634044828
+        },
+        {
+          "iterations": 664576,
+          "elapsedMs": 2001.3149000108242,
+          "opsPerSec": 332069.68078656966
+        },
+        {
+          "iterations": 633856,
+          "elapsedMs": 2001.411100000143,
+          "opsPerSec": 316704.5491053561
+        },
+        {
+          "iterations": 641024,
+          "elapsedMs": 2002.6416999995708,
+          "opsPerSec": 320089.21016681986
+        },
+        {
+          "iterations": 640000,
+          "elapsedMs": 2001.2161000072956,
+          "opsPerSec": 319805.54223887506
+        },
+        {
+          "iterations": 653312,
+          "elapsedMs": 2002.4756999909878,
+          "opsPerSec": 326252.1487791039
+        },
+        {
+          "iterations": 642048,
+          "elapsedMs": 2000.9054999947548,
+          "opsPerSec": 320878.7221593839
+        },
+        {
+          "iterations": 663552,
+          "elapsedMs": 2002.3647999763489,
+          "opsPerSec": 331384.1713597031
+        },
+        {
+          "iterations": 658432,
+          "elapsedMs": 2000.6544000208378,
+          "opsPerSec": 329108.3157556558
+        },
+        {
+          "iterations": 653312,
+          "elapsedMs": 2001.9521000087261,
+          "opsPerSec": 326337.4783028787
+        },
+        {
+          "iterations": 665600,
+          "elapsedMs": 2000.6114000082016,
+          "opsPerSec": 332698.2941301201
+        },
+        {
+          "iterations": 660480,
+          "elapsedMs": 2002.4713000059128,
+          "opsPerSec": 329832.4425413986
+        },
+        {
+          "iterations": 629760,
+          "elapsedMs": 2000.2847000062466,
+          "opsPerSec": 314835.18321068666
+        },
+        {
+          "iterations": 619520,
+          "elapsedMs": 2002.4352000057697,
+          "opsPerSec": 309383.29489923816
+        },
+        {
+          "iterations": 662528,
+          "elapsedMs": 2000.511000007391,
+          "opsPerSec": 331179.3836662494
+        },
+        {
+          "iterations": 636928,
+          "elapsedMs": 2002.9625000059605,
+          "opsPerSec": 317992.9729079325
+        },
+        {
+          "iterations": 643072,
+          "elapsedMs": 2000.275600016117,
+          "opsPerSec": 321491.69844136405
+        },
+        {
+          "iterations": 632832,
+          "elapsedMs": 2000.7958000004292,
+          "opsPerSec": 316290.14814998326
+        },
+        {
+          "iterations": 667648,
+          "elapsedMs": 2001.2309999763966,
+          "opsPerSec": 333618.65772011055
+        }
+      ]
+    },
+    {
+      "id": "rfft-4096",
+      "transform": "rfft",
+      "size": 4096,
+      "ops_per_sec": 74327.63380657186,
+      "median_ops_per_sec": 74327.63380657186,
+      "p90_ops_per_sec": 75585.46039196188,
+      "rsd_pct": 4.0101857698762995,
+      "measure_ms": 2000,
+      "samples_count": 21,
+      "samples": [
+        {
+          "iterations": 137216,
+          "elapsedMs": 2003.2958999872208,
+          "opsPerSec": 68495.1234617289
+        },
+        {
+          "iterations": 149504,
+          "elapsedMs": 2011.4188000261784,
+          "opsPerSec": 74327.63380657186
+        },
+        {
+          "iterations": 131072,
+          "elapsedMs": 2006.4703000187874,
+          "opsPerSec": 65324.66490970374
+        },
+        {
+          "iterations": 151552,
+          "elapsedMs": 2003.5458000004292,
+          "opsPerSec": 75641.89448525086
+        },
+        {
+          "iterations": 149504,
+          "elapsedMs": 2005.3318999707699,
+          "opsPerSec": 74553.24477817323
+        },
+        {
+          "iterations": 148480,
+          "elapsedMs": 2003.4162999987602,
+          "opsPerSec": 74113.40319038629
+        },
+        {
+          "iterations": 148480,
+          "elapsedMs": 2012.509700000286,
+          "opsPerSec": 73778.52638423501
+        },
+        {
+          "iterations": 148480,
+          "elapsedMs": 2001.4442999958992,
+          "opsPerSec": 74186.42627241949
+        },
+        {
+          "iterations": 150528,
+          "elapsedMs": 2006.7631999850273,
+          "opsPerSec": 75010.34501784919
+        },
+        {
+          "iterations": 141312,
+          "elapsedMs": 2000.6732000112534,
+          "opsPerSec": 70632.22519260275
+        },
+        {
+          "iterations": 151552,
+          "elapsedMs": 2011.3618000149727,
+          "opsPerSec": 75347.95579734676
+        },
+        {
+          "iterations": 149504,
+          "elapsedMs": 2005.951299995184,
+          "opsPerSec": 74530.2241387211
+        },
+        {
+          "iterations": 150528,
+          "elapsedMs": 2008.6367000043392,
+          "opsPerSec": 74940.38120466226
+        },
+        {
+          "iterations": 144384,
+          "elapsedMs": 2003.4949000179768,
+          "opsPerSec": 72066.06814856603
+        },
+        {
+          "iterations": 141312,
+          "elapsedMs": 2013.2317000031471,
+          "opsPerSec": 70191.6227525024
+        },
+        {
+          "iterations": 146432,
+          "elapsedMs": 2007.2177000045776,
+          "opsPerSec": 72952.72455980537
+        },
+        {
+          "iterations": 137216,
+          "elapsedMs": 2011.8242999911308,
+          "opsPerSec": 68204.76320949345
+        },
+        {
+          "iterations": 150528,
+          "elapsedMs": 2007.8653999865055,
+          "opsPerSec": 74969.16875056051
+        },
+        {
+          "iterations": 151552,
+          "elapsedMs": 2005.0417000055313,
+          "opsPerSec": 75585.46039196188
+        },
+        {
+          "iterations": 149504,
+          "elapsedMs": 2001.2883000075817,
+          "opsPerSec": 74703.87949573963
+        },
+        {
+          "iterations": 153600,
+          "elapsedMs": 2007.138799995184,
+          "opsPerSec": 76526.84507935803
+        }
+      ]
+    }
+  ]
+}

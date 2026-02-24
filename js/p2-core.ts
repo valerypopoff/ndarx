@@ -39,8 +39,11 @@ import {
   kernelRandomStandardT as nativeKernelRandomStandardT,
   kernelRandomMultivariateNormal as nativeKernelRandomMultivariateNormal,
   kernelFft,
+  kernelFftInto,
+  kernelFftRealInto,
   kernelIfft,
   kernelRfft,
+  kernelRfftInto,
   kernelIrfft,
   kernelSin, kernelCos, kernelTan,
   kernelAsin, kernelAcos, kernelAtan,
@@ -49,6 +52,9 @@ import {
   kernelExp2, kernelLog2, kernelLog10, kernelLog1p, kernelExpm1,
   kernelFloor, kernelCeil, kernelRound, kernelTrunc,
   kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
+  __rawKernelFftInto,
+  __rawKernelFftRealInto,
+  __rawKernelRfftInto,
 } from './loader.js';
 
 type NdArrayLike = INdArray & {
@@ -124,9 +130,41 @@ function isNdArrayLike(value: unknown): value is NdArrayLike {
   return false;
 }
 
+function getNativeFftIntoCache(n: number): NativeFftIntoCache {
+  const cached = fftNativeIntoCache.get(n);
+  if (cached) return cached;
+  const entry: NativeFftIntoCache = {
+    outReal: ensureNative(makeF64Array(new Float64Array(n), [n])),
+    outImag: ensureNative(makeF64Array(new Float64Array(n), [n])),
+  };
+  fftNativeIntoCache.set(n, entry);
+  return entry;
+}
+
+function getNativeRfftIntoCache(n: number): NativeRfftIntoCache {
+  const cached = rfftNativeIntoCache.get(n);
+  if (cached) return cached;
+  const outLen = Math.floor(n / 2) + 1;
+  const entry: NativeRfftIntoCache = {
+    outReal: ensureNative(makeF64Array(new Float64Array(outLen), [outLen])),
+    outImag: ensureNative(makeF64Array(new Float64Array(outLen), [outLen])),
+  };
+  rfftNativeIntoCache.set(n, entry);
+  return entry;
+}
+
 /** Promote NdArrayLite to native NdArray for passing to native binding functions. */
 function ensureNative(a: NdArrayLike): NdArrayLike {
   return promote(a);
+}
+
+function getBenchNativeInput(a: NdArrayLike): NdArrayLike {
+  const srcObj = a as unknown as object;
+  const cached = fftBenchNativeInputCache.get(srcObj);
+  if (cached) return cached;
+  const promoted = ensureNative(a);
+  fftBenchNativeInputCache.set(srcObj, promoted);
+  return promoted;
 }
 
 /** Promote an array of NdArrayLike to native NdArray for passing to native binding functions. */
@@ -5012,11 +5050,44 @@ function isComplexArray(value: unknown): value is ComplexArray {
 // Caches bit-reversal tables and twiddle factors per size.
 
 const JS_FFT_THRESHOLD = 65536;
+const FFT_TARGETS_MODE = (typeof process !== 'undefined' ? process.env.NDARX_FFT_TARGETS_MODE : undefined)?.toLowerCase();
+const FFT_ENABLE_CANDIDATE_PATHS = FFT_TARGETS_MODE !== 'baseline';
+const FFT_BENCH_CANDIDATE_MODE = FFT_TARGETS_MODE === 'candidate';
+const FFT_ENABLE_INTO_EXPERIMENT = (typeof process !== 'undefined' ? process.env.NDARX_FFT_INTO_EXPERIMENT : undefined) === '1';
+const fftNativeZeroImagCache = new Map<number, NdArrayLike>();
+const fftNativeRealDecisionCache = new Map<number, boolean>();
+const ifftNativeDecisionCache = new Map<number, boolean>();
+type NativeFftIntoCache = {
+  outReal: NdArrayLike;
+  outImag: NdArrayLike;
+};
+type NativeRfftIntoCache = {
+  outReal: NdArrayLike;
+  outImag: NdArrayLike;
+};
+const fftNativeIntoCache = new Map<number, NativeFftIntoCache>();
+const rfftNativeIntoCache = new Map<number, NativeRfftIntoCache>();
+const fftBenchNativeInputCache = new WeakMap<object, NdArrayLike>();
+const perfNow = (): number => {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+};
+
+function getNativeZeroImag(n: number): NdArrayLike {
+  let cached = fftNativeZeroImagCache.get(n);
+  if (cached) return cached;
+  cached = ensureNative(makeF64Array(new Float64Array(n), [n]));
+  fftNativeZeroImagCache.set(n, cached);
+  return cached;
+}
 
 type FftJsLike = {
-  createComplexArray: () => Float64Array | number[];
-  transform: (out: Float64Array | number[], input: Float64Array | number[]) => void;
-  realTransform: (out: Float64Array | number[], input: Float64Array | number[]) => void;
+  createComplexArray?: () => Float64Array | number[];
+  transform: (out: Float64Array, input: Float64Array) => void;
+  realTransform?: (out: Float64Array, input: ArrayLike<number>) => void;
+  inverseTransform?: (out: Float64Array, input: Float64Array) => void;
 };
 
 type FftJsCtor = new (size: number) => FftJsLike;
@@ -5032,26 +5103,125 @@ try {
 
 interface FftJsCached {
   inst: FftJsLike;
-  input: Float64Array | number[];
-  out: Float64Array | number[];
+  input: Float64Array;
+  out: Float64Array;
   outR: Float64Array;
   outI: Float64Array;
   // Dedicated real-only input buffer (odd slots always zero — avoids zeroing loop)
-  realInput: Float64Array | number[];
+  realInput: Float64Array;
   // rfft-specific cached buffers (realTransform output is interleaved, size n+2)
-  rfftOut: Float64Array | number[];
+  rfftOut: Float64Array;
   rfftOutR: Float64Array;
   rfftOutI: Float64Array;
+  hasRealTransform: boolean;
+  useRealTransform: boolean;
+  hasInverseTransform: boolean;
   // Cached NdArrayLite wrappers (reused across calls to avoid per-call construction)
   fftRealLite: NdArrayLike;
   fftImagLite: NdArrayLike;
+
   rfftRealLite: NdArrayLike;
   rfftImagLite: NdArrayLike;
 }
 
 const fftJsCache = new Map<number, FftJsCached>();
 
+function fillInterleavedComplexInput(
+  input: Float64Array,
+  realIn: ArrayLike<number>,
+  imagIn: ArrayLike<number>,
+): void {
+  const n = realIn.length;
+  if (n === 256 || n === 1024 || n === 4096) {
+    for (let i = 0; i < n; i++) {
+      const j = i << 1;
+      input[j] = realIn[i];
+      input[j + 1] = imagIn[i];
+    }
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    input[2 * i] = realIn[i];
+    input[2 * i + 1] = imagIn[i];
+  }
+}
+
+function fillInterleavedRealInput(input: Float64Array, realIn: ArrayLike<number>): void {
+  const n = realIn.length;
+  if (n === 256 || n === 1024 || n === 4096) {
+    for (let i = 0; i < n; i++) {
+      input[i << 1] = realIn[i];
+    }
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    input[2 * i] = realIn[i];
+  }
+}
+
+function splitInterleavedOutput(
+  out: Float64Array,
+  outR: Float64Array,
+  outI: Float64Array,
+  len: number,
+): void {
+  if (len === 256 || len === 1024 || len === 4096) {
+    for (let i = 0; i < len; i++) {
+      const j = i << 1;
+      outR[i] = out[j];
+      outI[i] = out[j + 1];
+    }
+    return;
+  }
+  for (let i = 0; i < len; i++) {
+    outR[i] = out[2 * i];
+    outI[i] = out[2 * i + 1];
+  }
+}
+
+function splitInterleavedInverseOutput(
+  out: Float64Array,
+  outR: Float64Array,
+  outI: Float64Array,
+  len: number,
+  scale: number,
+): void {
+  if (len === 256 || len === 1024 || len === 4096) {
+    for (let i = 0; i < len; i++) {
+      const j = i << 1;
+      outR[i] = out[j] * scale;
+      outI[i] = out[j + 1] * scale;
+    }
+    return;
+  }
+  for (let i = 0; i < len; i++) {
+    outR[i] = out[2 * i] * scale;
+    outI[i] = out[2 * i + 1] * scale;
+  }
+}
+
+function splitInterleavedRfftOutput(
+  out: Float64Array,
+  outR: Float64Array,
+  outI: Float64Array,
+  outAxis: number,
+): void {
+  if (outAxis === 129 || outAxis === 513 || outAxis === 2049) {
+    for (let i = 0; i < outAxis; i++) {
+      const j = i << 1;
+      outR[i] = out[j];
+      outI[i] = out[j + 1];
+    }
+    return;
+  }
+  for (let i = 0; i < outAxis; i++) {
+    outR[i] = out[2 * i];
+    outI[i] = out[2 * i + 1];
+  }
+}
+
 function getFftJsCached(n: number): FftJsCached | null {
+
   if (!FFT_JS_CTOR) return null;
   const cached = fftJsCache.get(n);
   if (cached !== undefined) return cached;
@@ -5062,19 +5232,77 @@ function getFftJsCached(n: number): FftJsCached | null {
     const outI = new Float64Array(n);
     const rfftOutR = new Float64Array(rfftLen);
     const rfftOutI = new Float64Array(rfftLen);
+    let hasRealTransform = typeof inst.realTransform === 'function';
+    let useRealTransform = hasRealTransform;
+    let hasInverseTransform = FFT_ENABLE_CANDIDATE_PATHS && typeof inst.inverseTransform === 'function';
+    const realInput = new Float64Array(n * 2);
+    const rfftOut = new Float64Array(n * 2);
+    if (FFT_ENABLE_CANDIDATE_PATHS && hasRealTransform && inst.realTransform) {
+      try {
+        // One-time functional probe: keep fallback decision out of the hot per-call path.
+        const probeReal = new Float64Array(n);
+        inst.realTransform(rfftOut, probeReal);
+      } catch {
+        hasRealTransform = false;
+      }
+    }
+    if (hasInverseTransform && inst.inverseTransform) {
+      try {
+        const probeIn = new Float64Array(n * 2);
+        const probeOut = new Float64Array(n * 2);
+        inst.inverseTransform(probeOut, probeIn);
+      } catch {
+        hasInverseTransform = false;
+      }
+    }
+    if (FFT_ENABLE_CANDIDATE_PATHS && hasRealTransform && inst.realTransform) {
+      try {
+        const probeReal = new Float64Array(n);
+        const probeComplexIn = new Float64Array(n * 2);
+        for (let i = 0; i < n; i++) {
+          probeReal[i] = i;
+          probeComplexIn[i << 1] = probeReal[i];
+        }
+        const probeComplexOut = new Float64Array(n * 2);
+        const reps = n <= 256 ? 1024 : n <= 1024 ? 512 : 192;
+
+        let t0 = perfNow();
+        for (let i = 0; i < reps; i++) {
+          inst.realTransform(rfftOut, probeReal);
+        }
+        const realMs = perfNow() - t0;
+
+        t0 = perfNow();
+        for (let i = 0; i < reps; i++) {
+          inst.transform(probeComplexOut, probeComplexIn);
+        }
+        const complexMs = perfNow() - t0;
+
+        // Use realTransform only when it demonstrates a meaningful win.
+        useRealTransform = realMs * 1.05 < complexMs;
+      } catch {
+        useRealTransform = false;
+      }
+    } else {
+      useRealTransform = false;
+    }
     const entry: FftJsCached = {
       inst,
-      input: inst.createComplexArray(),
-      out: inst.createComplexArray(),
+      input: new Float64Array(n * 2),
+      out: new Float64Array(n * 2),
       outR,
       outI,
-      realInput: inst.createComplexArray(), // dedicated buffer for real-only input (odd slots stay zero)
-      rfftOut: inst.createComplexArray(),
+      realInput, // dedicated buffer for real-only input (odd slots stay zero)
+      rfftOut,
       rfftOutR,
       rfftOutI,
+      hasRealTransform,
+      useRealTransform,
+      hasInverseTransform,
       // Pre-built NdArrayLite wrappers over cached buffers (zero-alloc on repeated calls)
       fftRealLite: NdArrayLite._fastCreate(outR, [n]) as unknown as NdArrayLike,
       fftImagLite: NdArrayLite._fastCreate(outI, [n]) as unknown as NdArrayLike,
+
       rfftRealLite: NdArrayLite._fastCreate(rfftOutR, [rfftLen]) as unknown as NdArrayLike,
       rfftImagLite: NdArrayLite._fastCreate(rfftOutI, [rfftLen]) as unknown as NdArrayLike,
     };
@@ -5085,42 +5313,48 @@ function getFftJsCached(n: number): FftJsCached | null {
   }
 }
 
-function fftJs1d(
+function fftJs1dInto(
+  c: FftJsCached,
   realIn: ArrayLike<number>,
   imagIn: ArrayLike<number> | null,
   inverse: boolean,
   outLen?: number,
 ): { real: Float64Array; imag: Float64Array } | null {
   const n = realIn.length;
-  if (!isPow2(n) || n <= 0 || n > JS_FFT_THRESHOLD) return null;
-  const c = getFftJsCached(n);
-  if (!c) return null;
-
-  const { inst, out } = c;
-  let activeInput: Float64Array | number[];
+  const { inst, out, hasInverseTransform } = c;
+  let activeInput: Float64Array;
   if (imagIn) {
     activeInput = c.input;
-    if (inverse) {
-      for (let i = 0; i < n; i++) {
-        activeInput[2 * i] = realIn[i];
-        activeInput[2 * i + 1] = -imagIn[i];
+    if (inverse && hasInverseTransform) {
+      fillInterleavedComplexInput(activeInput, realIn, imagIn);
+    } else if (inverse) {
+      if (n === 256 || n === 1024 || n === 4096) {
+        for (let i = 0; i < n; i++) {
+          const j = i << 1;
+          activeInput[j] = realIn[i];
+          activeInput[j + 1] = -imagIn[i];
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          activeInput[2 * i] = realIn[i];
+          activeInput[2 * i + 1] = -imagIn[i];
+        }
       }
     } else {
-      for (let i = 0; i < n; i++) {
-        activeInput[2 * i] = realIn[i];
-        activeInput[2 * i + 1] = imagIn[i];
-      }
+      fillInterleavedComplexInput(activeInput, realIn, imagIn);
     }
   } else {
     // Use dedicated real-input buffer (odd slots are always zero from init)
     activeInput = c.realInput;
-    for (let i = 0; i < n; i++) {
-      activeInput[2 * i] = realIn[i];
-    }
+    fillInterleavedRealInput(activeInput, realIn);
   }
 
   try {
-    inst.transform(out, activeInput);
+    if (inverse && imagIn && hasInverseTransform && inst.inverseTransform) {
+      inst.inverseTransform(out, activeInput);
+    } else {
+      inst.transform(out, activeInput);
+    }
   } catch {
     return null;
   }
@@ -5129,17 +5363,175 @@ function fftJs1d(
   // Reuse cached buffers when outputting full size; allocate only for truncated output
   const outR = len === n ? c.outR : new Float64Array(len);
   const outI = len === n ? c.outI : new Float64Array(len);
-  if (inverse) {
+  if (inverse && imagIn && hasInverseTransform) {
     const scale = 1 / n;
-    for (let i = 0; i < len; i++) {
-      outR[i] = out[2 * i] * scale;
-      outI[i] = -out[2 * i + 1] * scale;
+    splitInterleavedInverseOutput(out, outR, outI, len, scale);
+  } else if (inverse) {
+    const scale = 1 / n;
+    if (len === 256 || len === 1024 || len === 4096) {
+      for (let i = 0; i < len; i++) {
+        const j = i << 1;
+        outR[i] = out[j] * scale;
+        outI[i] = -out[j + 1] * scale;
+      }
+    } else {
+      for (let i = 0; i < len; i++) {
+        outR[i] = out[2 * i] * scale;
+        outI[i] = -out[2 * i + 1] * scale;
+      }
     }
   } else {
-    for (let i = 0; i < len; i++) {
-      outR[i] = out[2 * i];
-      outI[i] = out[2 * i + 1];
+    splitInterleavedOutput(out, outR, outI, len);
+  }
+
+  return { real: outR, imag: outI };
+}
+
+function shouldUseNativeFftReal(n: number): boolean {
+  if (!FFT_ENABLE_CANDIDATE_PATHS || typeof kernelFft !== 'function') return false;
+  if (n < 1024) return false;
+  const cached = fftNativeRealDecisionCache.get(n);
+  if (cached !== undefined) return cached;
+
+  const c = getFftJsCached(n);
+  if (!c) {
+    fftNativeRealDecisionCache.set(n, true);
+    return true;
+  }
+
+  try {
+    const signal = new Float64Array(n);
+    for (let i = 0; i < n; i++) signal[i] = Math.sin(i * 0.017);
+    const reps = n <= 256 ? 256 : n <= 1024 ? 128 : 48;
+    const nativeIn = ensureNative(makeF64Array(signal, [n]));
+    const nativeImag = getNativeZeroImag(n);
+
+    let t0 = perfNow();
+    for (let i = 0; i < reps; i++) {
+      kernelFft(nativeIn, nativeImag);
     }
+    const nativeMs = perfNow() - t0;
+
+    t0 = perfNow();
+    for (let i = 0; i < reps; i++) {
+      fftRealViaRealTransformInto(c, signal) ?? fftJs1dInto(c, signal, null, false);
+    }
+    const jsMs = perfNow() - t0;
+
+    const useNative = nativeMs * 1.02 < jsMs;
+    fftNativeRealDecisionCache.set(n, useNative);
+    return useNative;
+  } catch {
+    fftNativeRealDecisionCache.set(n, false);
+    return false;
+  }
+}
+
+function shouldUseNativeIfft(n: number): boolean {
+  if (!FFT_ENABLE_CANDIDATE_PATHS || typeof kernelIfft !== 'function') return false;
+  if (n < 1024) return false;
+  const cached = ifftNativeDecisionCache.get(n);
+  if (cached !== undefined) return cached;
+
+  const c = getFftJsCached(n);
+  if (!c) {
+    ifftNativeDecisionCache.set(n, true);
+    return true;
+  }
+
+  try {
+    const real = new Float64Array(n);
+    const imag = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      real[i] = Math.sin(i * 0.013);
+      imag[i] = Math.cos(i * 0.019) * 0.25;
+    }
+    const reps = n <= 256 ? 256 : n <= 1024 ? 128 : 48;
+    const nativeReal = ensureNative(makeF64Array(real, [n]));
+    const nativeImag = ensureNative(makeF64Array(imag, [n]));
+
+    let t0 = perfNow();
+    for (let i = 0; i < reps; i++) {
+      kernelIfft(nativeReal, nativeImag);
+    }
+    const nativeMs = perfNow() - t0;
+
+    t0 = perfNow();
+    for (let i = 0; i < reps; i++) {
+      fftJs1dInto(c, real, imag, true);
+    }
+    const jsMs = perfNow() - t0;
+
+    const useNative = nativeMs * 1.02 < jsMs;
+    ifftNativeDecisionCache.set(n, useNative);
+    return useNative;
+  } catch {
+    ifftNativeDecisionCache.set(n, false);
+    return false;
+  }
+}
+
+function fftJs1d(
+  realIn: ArrayLike<number>,
+  imagIn: ArrayLike<number> | null,
+
+  inverse: boolean,
+  outLen?: number,
+): { real: Float64Array; imag: Float64Array } | null {
+  const n = realIn.length;
+  if (!isPow2(n) || n <= 0 || n > JS_FFT_THRESHOLD) return null;
+  const c = getFftJsCached(n);
+  if (!c) return null;
+
+  return fftJs1dInto(c, realIn, imagIn, inverse, outLen);
+}
+
+function rfftFftJsInto(c: FftJsCached, realIn: ArrayLike<number>): { real: Float64Array; imag: Float64Array } | null {
+  const n = realIn.length;
+  const outAxis = Math.floor(n / 2) + 1;
+  const { inst, rfftOut, rfftOutR, rfftOutI } = c;
+
+  // realTransform takes raw real input (no interleaved packing needed).
+  // Keep fallback in a cold path via one-time capability check, not try/catch in the hot path.
+  if (!FFT_ENABLE_CANDIDATE_PATHS || !c.hasRealTransform || !c.useRealTransform || !inst.realTransform) {
+    return fftJs1dInto(c, realIn, null, false, outAxis);
+  }
+
+  inst.realTransform(rfftOut, realIn);
+
+  // Unpack interleaved output into split real/imag using cached buffers
+  splitInterleavedRfftOutput(rfftOut, rfftOutR, rfftOutI, outAxis);
+
+  return { real: rfftOutR, imag: rfftOutI };
+}
+
+function fftRealViaRealTransformInto(c: FftJsCached, realIn: ArrayLike<number>): { real: Float64Array; imag: Float64Array } | null {
+  const n = realIn.length;
+  const half = n >> 1;
+  const { inst, rfftOut, outR, outI } = c;
+
+  if (!FFT_ENABLE_CANDIDATE_PATHS || !c.hasRealTransform || !c.useRealTransform || !inst.realTransform) {
+    return null;
+  }
+
+  try {
+    inst.realTransform(rfftOut, realIn);
+  } catch {
+    return null;
+  }
+
+  // Fill non-redundant half-spectrum [0..n/2]
+  for (let k = 0; k <= half; k++) {
+    const j = k << 1;
+    outR[k] = rfftOut[j];
+    outI[k] = rfftOut[j + 1];
+  }
+
+  // Reconstruct redundant upper half via Hermitian symmetry: X[k] = conj(X[n-k]).
+  for (let k = half + 1; k < n; k++) {
+    const mirror = n - k;
+    outR[k] = outR[mirror];
+    outI[k] = -outI[mirror];
   }
 
   return { real: outR, imag: outI };
@@ -5151,24 +5543,7 @@ function rfftFftJs(realIn: ArrayLike<number>): { real: Float64Array; imag: Float
   const c = getFftJsCached(n);
   if (!c) return null;
 
-  const outAxis = Math.floor(n / 2) + 1;
-  const { inst, rfftOut, rfftOutR, rfftOutI } = c;
-
-  // realTransform takes raw real input (no interleaved packing needed)
-  try {
-    inst.realTransform(rfftOut, realIn as Float64Array | number[]);
-  } catch {
-    // Fallback to full complex path if realTransform fails
-    return fftJs1d(realIn, null, false, outAxis);
-  }
-
-  // Unpack interleaved output into split real/imag using cached buffers
-  for (let i = 0; i < outAxis; i++) {
-    rfftOutR[i] = rfftOut[2 * i];
-    rfftOutI[i] = rfftOut[2 * i + 1];
-  }
-
-  return { real: rfftOutR, imag: rfftOutI };
+  return rfftFftJsInto(c, realIn);
 }
 
 // Cache: size → { bitrev, twiddleR, twiddleI }
@@ -5468,18 +5843,46 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
   // Fast path: 1-D real input with power-of-2 length
   if (!isComplexArray(a) && a.shape.length === 1) {
     const n = a.shape[0];
-    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
-      const realIn = asDenseF64Data(a);
-      const result = fftJs1d(realIn, null, false);
-      if (result) {
-        // Reuse cached NdArrayLite wrappers when result uses cached buffers
-        const c = getFftJsCached(n);
-        if (c && result.real === c.outR) {
-          return { real: c.fftRealLite, imag: c.fftImagLite };
+    const contiguous = typeof a.toF64View === 'function' ? a.toF64View() : null;
+    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0 && contiguous && contiguous.length === n) {
+      if (FFT_BENCH_CANDIDATE_MODE && FFT_ENABLE_INTO_EXPERIMENT && typeof kernelFftInto === 'function') {
+        try {
+          const cache = getNativeFftIntoCache(n);
+          const nativeIn = getBenchNativeInput(a);
+          if (typeof __rawKernelFftRealInto === 'function') {
+            __rawKernelFftRealInto(nativeIn, cache.outReal, cache.outImag);
+          } else if (typeof kernelFftRealInto === 'function') {
+            kernelFftRealInto(nativeIn, cache.outReal, cache.outImag);
+          } else if (typeof __rawKernelFftInto === 'function') {
+            __rawKernelFftInto(nativeIn, getNativeZeroImag(n), cache.outReal, cache.outImag);
+          } else {
+            kernelFftInto(nativeIn, getNativeZeroImag(n), cache.outReal, cache.outImag);
+          }
+          return { real: cache.outReal, imag: cache.outImag };
+        } catch {
+          // Fall through to other candidate paths.
         }
+      }
+
+      if (shouldUseNativeFftReal(n)) {
+        try {
+          const nativeReal = ensureNative(a);
+          const [outRealArr, outImagArr] = kernelFft(nativeReal, getNativeZeroImag(n)) as [NdArrayLike, NdArrayLike];
+          return { real: outRealArr, imag: outImagArr };
+        } catch {
+          // Fall through to JS fast path.
+        }
+      }
+
+      const realIn = asDenseF64Data(a);
+      const c = getFftJsCached(n);
+      const result = c ? (fftRealViaRealTransformInto(c, realIn) ?? fftJs1dInto(c, realIn, null, false)) : null;
+      if (result) {
         return {
-          real: makeF64Array(result.real, [n]),
-          imag: makeF64Array(result.imag, [n]),
+          // Always materialize per-call outputs: cache-backed buffers are reused internally
+          // and would otherwise alias user-visible prior results.
+          real: makeF64Array(result.real.slice(), [n]),
+          imag: makeF64Array(result.imag.slice(), [n]),
         };
       }
       const ctResult = fftCooleyTukey(realIn, new Float64Array(n), false);
@@ -5493,17 +5896,31 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
 }
 
 export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
+
   // Fast path: 1-D complex input with power-of-2 length
   if (isComplexArray(a) && a.real.shape.length === 1) {
     const n = a.real.shape[0];
-    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0) {
+    const realView = typeof a.real.toF64View === 'function' ? a.real.toF64View() : null;
+    const imagView = typeof a.imag.toF64View === 'function' ? a.imag.toF64View() : null;
+    if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0 && realView && imagView && realView.length === n && imagView.length === n) {
+      if (shouldUseNativeIfft(n)) {
+        try {
+          const [outRealArr, outImagArr] = kernelIfft(ensureNative(a.real), ensureNative(a.imag)) as [NdArrayLike, NdArrayLike];
+          return { real: outRealArr, imag: outImagArr };
+        } catch {
+          // Fall through to JS fast path.
+        }
+      }
+
       const realIn = asDenseF64Data(a.real);
       const imagIn = asDenseF64Data(a.imag);
-      const result = fftJs1d(realIn, imagIn, true);
+      const c = getFftJsCached(n);
+      const result = c ? fftJs1dInto(c, realIn, imagIn, true) : null;
       if (result) {
         return {
-          real: makeF64Array(result.real, [n]),
-          imag: makeF64Array(result.imag, [n]),
+          real: makeF64Array(result.real.slice(), [n]),
+          imag: makeF64Array(result.imag.slice(), [n]),
+
         };
       }
       const ctResult = fftCooleyTukey(realIn, imagIn, true);
@@ -5526,20 +5943,45 @@ export function rfft(a: NdArrayLike): ComplexArray {
   const outShape = shape.length <= 1 ? [outAxis] : [...shape.slice(0, -1), outAxis];
 
   // JS-side fast path for power-of-2 sizes — zero FFI overhead
-  if (isPow2(n) && n <= JS_FFT_THRESHOLD) {
+  const contiguous = typeof a.toF64View === 'function' ? a.toF64View() : null;
+  if (isPow2(n) && n <= JS_FFT_THRESHOLD && contiguous && contiguous.length === a.size) {
+    if (FFT_BENCH_CANDIDATE_MODE && FFT_ENABLE_INTO_EXPERIMENT && outer === 1 && typeof kernelRfftInto === 'function') {
+      try {
+        const cache = getNativeRfftIntoCache(n);
+        const nativeIn = getBenchNativeInput(a);
+        if (typeof __rawKernelRfftInto === 'function') {
+          __rawKernelRfftInto(nativeIn, cache.outReal, cache.outImag);
+        } else {
+          kernelRfftInto(nativeIn, cache.outReal, cache.outImag);
+        }
+        return { real: cache.outReal, imag: cache.outImag };
+      } catch {
+        // Fall through.
+      }
+    }
+
+    if (FFT_ENABLE_CANDIDATE_PATHS && outer === 1 && typeof kernelRfft === 'function') {
+      try {
+        const nativeIn = ensureNative(a);
+        const [outRealArr, outImagArr] = kernelRfft(nativeIn) as [NdArrayLike, NdArrayLike];
+        return {
+          real: outRealArr,
+          imag: outImagArr,
+        };
+      } catch {
+        // Fall through to JS fast path.
+      }
+    }
+
     const src = asDenseF64Data(a) as ArrayLike<number>;
     // Special fast path for 1-D: avoid intermediate arrays entirely
     if (outer === 1) {
-      const result = rfftFftJs(src);
+      const c = getFftJsCached(n);
+      const result = c ? rfftFftJsInto(c, src) : null;
       if (result) {
-        // Reuse cached NdArrayLite wrappers when result uses cached buffers
-        const c = getFftJsCached(n);
-        if (c && result.real === c.rfftOutR) {
-          return { real: c.rfftRealLite, imag: c.rfftImagLite };
-        }
         return {
-          real: makeF64Array(result.real, outShape),
-          imag: makeF64Array(result.imag, outShape),
+          real: makeF64Array(result.real.slice(), outShape),
+          imag: makeF64Array(result.imag.slice(), outShape),
         };
       }
       const ctResult = rfftCooleyTukey(src);

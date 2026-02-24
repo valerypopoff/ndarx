@@ -165,12 +165,14 @@ function runFftJsBenchmarks() {
     let FFT;
     try { FFT = require('fft.js'); } catch { return { metrics: null, error: 'fft.js not installed' }; }
 
+    // FFT parity baselines should benchmark fft.js on typed arrays (same data path ndarx targets).
+
     const safe = (fn) => { try { return fn(); } catch { return null; } };
 
     const benchFft = (n, reps) => safe(() => {
       const fftInst = new FFT(n);
-      const input = fftInst.createComplexArray();
-      const out = fftInst.createComplexArray();
+      const input = new Float64Array(n * 2);
+      const out = new Float64Array(n * 2);
       for (let i = 0; i < input.length; i++) input[i] = i;
 
       // Warmup
@@ -179,8 +181,9 @@ function runFftJsBenchmarks() {
 
     const benchRfft = (n, reps) => safe(() => {
       const fftInst = new FFT(n);
-      const input = new Array(n).fill(0).map((_, i) => i);
-      const out = fftInst.createComplexArray();
+      const input = new Float64Array(n);
+      for (let i = 0; i < n; i++) input[i] = i;
+      const out = new Float64Array(n * 2);
 
       return benchOpsPerSec(() => fftInst.realTransform(out, input), reps);
     });
