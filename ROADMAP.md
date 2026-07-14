@@ -1,165 +1,576 @@
-# ndarx Recovery Roadmap
+# ndarx Alpha-to-Beta Roadmap
 
 Last reviewed: 2026-07-14
 
-This is the current execution view of the recovery program. [PRODUCT.md](PRODUCT.md) owns the product and support contract. [plan.md](plan.md) contains the detailed audit, rationale, and full recovery plan. [docs/development.md](docs/development.md) and [docs/releasing.md](docs/releasing.md) own the reproducible build and distribution procedures. [changes.md](changes.md) is historical and should not be used as the current roadmap.
+This is the canonical execution plan after the pre-alpha recovery. [`PRODUCT.md`](PRODUCT.md) owns the product and support contract. [`plan.md`](plan.md) preserves the original recovery audit. The focused documents under [`docs/`](docs/) own implementation, testing, compatibility, performance, and release procedures.
 
-## Current focus
+## Recommendation
 
-| Phase | Status | Outcome |
+Do not label the next release beta. Ship a deliberately narrow `0.1.0-alpha.1`, use it to validate installation and semantics with real consumers, then earn `0.1.0-beta.1` through API stability, full target-dtype evidence, repeated releases, and a measured soak period.
+
+The shortest credible path is:
+
+1. prove the current recovery baseline in hosted CI and detector workflows;
+2. turn the supported API into an enforceable package boundary;
+3. close known numeric, type, backend, and allocation gaps inside that boundary;
+4. rehearse and harden publication of the exact retained artifacts;
+5. give a release candidate to canary users;
+6. publish an alpha and operate it through several feedback releases; and
+7. freeze the contract and complete the stronger beta evidence.
+
+Alpha should be smaller than the prototype. Beta should be more stable, not merely larger.
+
+## Current implementation checkpoint
+
+The source tree now contains the local alpha-candidate implementation. It is
+still **not an alpha release or an alpha-ready retained artifact**: hosted
+detector evidence, protected release authority, independent canaries,
+publication, and time-based soak gates cannot be manufactured in a source
+checkout.
+
+All package and Cargo manifests intentionally remain at `0.0.1`, and the
+release-channel guard rejects that version. Synchronizing
+`0.1.0-alpha.1` is the first M6 release-candidate change, performed only after
+this implementation is clean, reviewed, and fixed to an exact SHA; the
+`contractVersion` in the public manifest names the intended contract, not the
+currently publishable package version.
+
+| Area | Implemented in this checkout | Evidence still required outside this checkout |
 |---|---|---|
-| 0. Product truth reset | Complete | Narrow `v0.1` contract, Node-only Wasm decision, NumPy 2.2.6 reference, honest README, and current roadmap |
-| 1. Sound storage and scalar semantics | Implemented locally; detector CI pending | Byte-only pooling, guarded shared storage, checked arithmetic, explicit dtype deferrals, focused safety tests, and bounded fuzzing |
-| 2. Reproducible engineering baseline | Implemented locally; hosted CI pending | Pinned Rust/dependency resolution, clean builds, Node/platform matrix, feature checks, and isolated legacy benchmark dependencies |
-| 3. Deterministic package assembly | Implemented locally; tagged CI pending | One seven-target contract, minimal root tarball, explicit Node Wasm fallback, packed-consumer smokes, and one publish path |
-| 4. Evidence-backed compatibility | Initial Tier-1 contract complete | 53 machine-validated records with direct evidence; the 467-name generated artifact remains an analogue inventory only |
-| 5. Architecture and public type consolidation | Public-identity tranche complete | Public results use the active backend at every size and native/Wasm facade suites agree; long-tail modularization and type/error cleanup remain |
-| 6. Conformance, memory, and documentation | Active | Canonical docs, hostile-shape/aliasing/view tests, link checks, executable examples, safety CI, and packed-consumer checks are in place; broader matrices remain |
-| 7. Honest performance and alpha | Governance ready; evidence pending | Fail-closed comparison tooling and report-only observations exist, but there is no protected baseline, alpha artifact, or canary use yet |
+| Product and API | `ndarx` is a machine-checked alpha surface, `ndarx/experimental` owns the prototype long tail, and the generated reference is driven by the public-contract and Tier-1 manifests. | Review the final candidate contract against real canary use before freezing it. |
+| Numeric semantics | Integer add/subtract/multiply/power paths use exact modular typed kernels across contiguous, strided, broadcast, scalar, `out=`, and in-place paths. Integer reductions use checked exact accumulation and reject unsafe JavaScript scalar results. The supported alpha facade deliberately restricts broader arithmetic to recorded dtype roles. | Run the same immutable candidate under the hosted native/Wasm and detector matrices. BigInt-backed 64-bit integer arithmetic remains outside alpha. |
+| Compatibility | The Tier-1 manifest has 57 records: 50 `parity-tested`, three `supported subset`, and four `intentional analogue`; no stable-root operation is presence-only. Process-isolated native/Wasm snapshots and all three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
+| Types and errors | Supported declarations are separately generated and checked for `any`, invalid overloads have negative compile tests, and supported calls normalize failures to documented `NdarxError` codes. | Verify declarations and error codes again from the exact retained archives and public registry installs. |
+| Safety and memory | Miri/ASan/fuzz workflows, three bounded targets with reviewed seed corpora, checked metadata arithmetic, the temporary 1 GiB per-array limit, and a repeat-workload RSS/allocation-failure check are wired into release prerequisites. | Hosted pinned Miri, full scalar ASan, pull-request fuzz smokes, the longer scheduled campaigns, and review of any detector artifacts must be green on one immutable SHA. |
+| Distribution | One seven-target contract owns platform manifests, Node `>=22 <23 || >=24 <25`, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
+| Release authority | Quality and safety workflows are hard prerequisites. The release path binds publication to retained manifest bytes, permits one reviewed `alpha.1` token bootstrap, requires OIDC afterwards, publishes root last, and rehearses containment without moving `latest`. | Configure and approve the protected GitHub environment, recheck npm name ownership, perform the real bootstrap, configure all trusted publishers, and revoke the bootstrap credential. |
+| Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
+| Performance and users | Functional regression tooling and a bounded alpha memory check exist without making unsupported performance claims. | Establish a controlled protected baseline during alpha operation; complete the seven-day alpha validation and later M7 adoption/30-day beta gates. |
 
-The implementation is substantially healthier, but publication remains blocked
-until hosted detector/platform workflows pass, Tier-1 evidence covers the
-promised dtype/argument matrix, reviewed performance baselines exist, and real
-canary users complete the workflow.
+The recovery baseline included four known wrong-result classes: `uint32`
+multiplication through floating traversal, layout-dependent integer overflow,
+saturating integer power, and unsafe-number weak-integer classification. They
+now have deterministic regressions and one layout-independent rule. Keeping
+those examples here records why M2 remains a release gate: any future recurrence
+is a severity-1 failure, not an experimental-surface allowance.
 
-## Phase 0 - Product truth reset
+### Milestone status
 
-Delivered:
+| Milestone | Checkout status | What remains |
+|---|---|---|
+| M0 | Automation implemented; local format, lint, unit, audit, and contract checks are available. | One immutable hosted SHA and captured CI/safety evidence. |
+| M1 | Implemented locally. | Final candidate review and retained-package confirmation. |
+| M2 | Implemented locally for the alpha contract and the explicitly retained integer semantics. | Hosted cross-backend confirmation on the immutable candidate. |
+| M3 | Harnesses and CI policy implemented locally. | Hosted detectors, long fuzz campaigns, and artifact review. |
+| M4 | Release, registry, supply-chain, containment, and post-publication machinery implemented locally. | Protected environment, npm/GitHub authority, and exact hosted artifact run. |
+| M5 | Documentation, generated reference, examples, diagnostics, issue forms, limitations, and checklist implemented locally. | Empty-project canary confirmation and final link/sample evidence from retained archives. |
+| M6 | Not started as a release operation. | Version synchronization, exact archives, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
+| M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
+| M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
-- the product is dense CPU numerical arrays for Node.js, not a complete NumPy implementation;
-- the initial Tier-1 dtype and operation families are defined in `PRODUCT.md`;
-- Wasm is a Node.js fallback, not a browser target;
-- NumPy 2.2.6 is the pinned reference for the existing fixture oracle;
-- broad prototype exports and the generated matrix are no longer presented as parity guarantees;
-- new API breadth and speculative tuning are frozen; and
-- unfinished safety, reproducibility, packaging, compatibility, architecture, conformance, and performance work is represented here rather than in the removed historical tuning/refactor plans.
+## Release stages
 
-## Phase 1 - Sound storage and scalar semantics
+| Stage | Meaning | Required evidence |
+|---|---|---|
+| Current pre-alpha | Source-checkout development; broad changes are allowed. | Local correctness and recovery evidence. |
+| Alpha-ready candidate | The exact candidate archives are safe to give to invited testers. | All pre-publication alpha gates below, including two retained-artifact canaries. |
+| `0.1.0-alpha.1` | Public, narrow preview on npm tag `next`; API changes remain expected. | Verified publication, root-only registry installs, and clear known limitations. |
+| Alpha-validated | The release process and contract have survived real use. | At least a seven-day public soak with no open severity-0 or severity-1 issue. |
+| `0.1.0-beta.1` | Feature-frozen `v0.1` contract; only corrective breaking changes remain acceptable. | Multiple alphas, full beta matrix, external adoption, support operations, protected performance/memory evidence, and a 30-day stability window. |
+| `0.1.0-rc.1` | Exact stable candidate. | No planned contract changes; upgrade, release, and rollback rehearsals pass. |
+| `0.1.0` | First supported release on npm tag `latest`. | Separate stable-release approval after the release candidate succeeds. |
 
-Delivered in this recovery pass:
+Severity vocabulary used by the gates:
 
-- cross-type `Vec::from_raw_parts` ownership transfers were replaced by a byte-only pool and typed-copy boundary;
-- native views share `Arc<SharedBuffer>` storage guarded by `Mutex<Vec<u8>>`, with snapshot-before-write semantics for aliasing operations;
-- JavaScript TypedArray inputs and outputs use explicit copy boundaries rather than persistent raw aliases;
-- shape products, strides, offsets, capacities, and byte sizes use checked helpers and a temporary 1 GiB logical-array limit;
-- random and FFT staging allocations reject hostile sizes before JS or Rust allocation, and raw/indexed views derive trusted contiguity flags;
-- public hostile-shape, storage/view, Miri-compatible, sanitizer, and bounded fuzz targets exist; and
-- complex and 64-bit integer behavior is explicitly outside Tier-1 rather than silently advertised as complete.
+- **Severity 0:** memory unsafety, data corruption, compromised release authority, malicious package contents, or a broadly unusable release.
+- **Severity 1:** a wrong Tier-1 result, crash, invalid declarations, failed install on a supported target, or backend-specific contract break.
+- **Severity 2:** bounded performance regression, confusing diagnostics, or a documented feature limitation with a viable workaround.
+- **Severity 3:** polish, discoverability, or unsupported-surface requests.
 
-Remaining proof: run the pinned Miri, AddressSanitizer, and fuzz jobs in hosted
-CI, review their artifacts, and continue replacing trusted infallible scratch
-allocations where workload evidence shows memory pressure.
+## Product decisions to lock before implementation
 
-Exit: storage is sound by construction and the invariant is documented beside focused tests.
+### 1. Supported and experimental entry points
 
-## Phase 2 - Reproducible engineering baseline
+The root `ndarx` entry point should contain only the alpha contract, product diagnostics, and the types needed to use it. Move the broad prototype to `ndarx/experimental` and do not import that module from the root as a side effect.
 
-Delivered in this recovery pass:
+In particular:
 
-- Rust 1.95.0 and Cargo resolution are pinned, and release-affecting Rust commands use `--locked`;
-- generated TypeScript output is cleaned before compilation and tracked build debris/local configuration was removed;
-- format, production Clippy, core tests, workspace/default/scalar/faer checks, native facade tests, and forced-Wasm facade tests pass locally;
-- CI declares Node 22/24 on Linux, Node 24 on Windows/macOS, and a fresh full Wasm-facade job;
-- compatibility generation builds its required artifacts and validates evidence, drift, links, and the executable example; and
-- the root npm tree audits clean while unmaintained comparison-only packages are isolated under `benchmarks/` with their risk documented.
+- false `__dlpack__` feature detection, Array API placeholders, `memmap`, introspection stubs, private JSON/gzip “npz” analogues, and raw binding helpers must not appear on the supported root;
+- address-derived helpers such as `bufferPtr()` must be removed from the supported interface or replaced with a non-address identity token; `sharesMemory()` is the public aliasing query;
+- `NdArray` prototypes must not be patched with non-protocol experimental methods when the root is imported;
+- every root runtime export and public method must map to an explicit support or diagnostic record; and
+- every experimental export must be clearly typed and documented as unstable, without NumPy parity language.
 
-Remaining proof: let the full hosted matrix run from a clean checkout and
-review RustSec output and platform-specific failures before calling the exit
-criterion complete.
+### 2. Staged dtype contract
 
-Exit: every required command passes from a clean clone without relying on ignored local artifacts.
+The final `v0.1` target remains the nine real dtypes in [`PRODUCT.md`](PRODUCT.md). The first alpha should promise less:
 
-## Phase 3 - Deterministic package assembly
+- `float64` for the full alpha arithmetic, reduction, joining, and linear-algebra workflow;
+- `bool` for masks, predicates, and comparison results;
+- exact, explicitly scoped integer index and shape results; and
+- any additional real dtype only after its complete declared operation/layout/error matrix passes.
 
-The current package contract and release procedure are documented in [`docs/releasing.md`](docs/releasing.md). Publication stays blocked by the release gates below even though deterministic assembly can now be exercised independently.
+`float16`, `int64`, `uint64`, `complex64`, and `complex128` remain experimental. The TypeScript surface must distinguish alpha dtypes from experimental labels. If integer arithmetic is not completed for alpha, supported operations must reject those combinations rather than silently route them through lossy `f64` traversal.
 
-Deliverables:
+Beta must either complete the promised `bool`, 8/16/32-bit signed/unsigned integer, `float32`, and `float64` matrix or deliberately revise the final `v0.1` contract before the beta freeze.
 
-- generate loader names, optional dependencies, and platform manifests from one convention;
-- place each native binary only in its matching platform package;
-- explicitly ship and test the Node.js Wasm fallback, or remove the fallback promise;
-- define a minimal root-package file contract and include license and package metadata;
-- make build, assemble, verify, and publish separate explicit steps;
-- enforce matching npm, Cargo, platform-package, and git-tag versions; and
-- install the packed tarballs into empty Node 22 and 24 consumers.
+### 3. Golden workflow and exact operation list
 
-Exit: CI publishes the same artifacts it tested, with every runtime file present exactly once.
+The documented preprocessing workflow is the product spine. Promote its real behavior—nested construction, axis mean and standard deviation, broadcasting arithmetic, and nested conversion—into the manifest. Add the intended TypedArray and Buffer exchange paths because they are part of the product statement.
 
-All assembly steps and consumer smokes above are implemented. The remaining
-gate is a real tagged workflow across all seven native targets plus Node
-22/24, followed by inspection of the exact artifacts before publication.
+No alpha-root operation may remain `exists`. Promote it with exact evidence, narrow it to a documented subset, or move it to `ndarx/experimental`.
 
-## Phase 4 - Evidence-backed compatibility
+### 4. Backend and platform support
 
-Delivered in this recovery pass:
+Native remains primary and Node-targeted Wasm remains fallback. Both must share public identity, dtype, shape, values, mutability, aliasing, and error codes for every contracted case.
 
-- `docs/tier1-compatibility.json` defines 53 scoped records: 43 `parity-tested`, four `supported subset`, two `intentional analogue`, and four `exists`;
-- records map arguments, dtypes, layouts, errors, backends, deviations, direct tests, and NumPy fixture identifiers where parity is claimed;
-- schema validation and negative tests reject parity claims without suitable direct evidence;
-- CI validates the manifest and the generated-inventory drift; and
-- misleading memory-mapping, DLPack, datetime, file-format, Array API, introspection, and related rows were downgraded in the broad inventory.
+Support only the Node majors and OS/ABI floors that are actually tested. The
+checkout now declares `>=22 <23 || >=24 <25`, so odd-numbered and future Node
+majors are not implied. Node 22 and 24 are the current LTS targets; re-evaluate
+the matrix at beta freeze against the [official Node release schedule](https://nodejs.org/en/about/previous-releases).
 
-Remaining work: expand direct evidence across every promised Tier-1 dtype and
-argument/layout combination. The broad 467-name document is deliberately not a
-completion metric.
+### 5. Scope exclusions
 
-Exit: every compatibility claim can be traced to behavioral evidence.
+Do not make complete NumPy coverage, complex arithmetic, BigInt-backed 64-bit integers, genuine DLPack, Array API conformance, browser support, GPU support, Windows arm64, OpenBLAS/MKL, or bit-for-bit cross-backend floating reductions alpha blockers.
 
-## Phase 5 - Architecture and public type consolidation
+For beta, choose one real ecosystem interchange based on canary demand. Prefer genuine `.npy`/`.npz` if Python exchange dominates, or Arrow if Node data pipelines dominate; do not ship both as shallow name analogues.
 
-Delivered in this recovery pass:
+## Critical path
 
-- public array-producing calls return the selected native or Wasm `NdArray` regardless of size, dtype, or former Lite threshold;
-- `NdArrayLite` is quarantined to internal/legacy deep imports and cannot leak from public factories or fast paths;
-- metadata is frozen and cached, value exports are detached snapshots, and bounds behavior has a public contract;
-- public test imports exercise the TypeScript facade in native and forced-Wasm modes;
-- Wasm view adapters delegate transpose/swap/move/broadcast semantics to the Rust core, and safe facade fallbacks cover currently missing Wasm kernels; and
-- important array factory and helper seams now use `INdArray` instead of `any`.
+```mermaid
+flowchart LR
+  M0["M0 Hosted baseline proof"] --> M1["M1 Enforceable alpha contract"]
+  M1 --> M2["M2 Numeric and type correctness"]
+  M2 --> M3["M3 Conformance and safety proof"]
+  M1 --> M4["M4 Release authority and artifacts"]
+  M3 --> M5["M5 Docs and diagnostics"]
+  M4 --> M6["M6 Retained-artifact canaries"]
+  M5 --> M6
+  M6 --> A1["0.1.0-alpha.1"]
+  A1 --> M7["M7 Alpha operation and feedback"]
+  M7 --> M8["M8 Beta hardening and freeze"]
+  M8 --> B1["0.1.0-beta.1"]
+```
 
-Remaining work: split the long-tail `p2-core.ts` surface, complete raw adapter
-method parity, centralize the remaining promotion rules, replace residual
-boundary `any` types, and define a stable error taxonomy.
+Architecture cleanup and performance work run alongside the critical path only when they reduce contract risk. Large mechanical rewrites must not delay semantic evidence.
 
-Exit: backend thresholds cannot change observable array identity or supported behavior.
+## M0 - Prove the recovery baseline in hosted systems
 
-## Phase 6 - Conformance, memory, and documentation
+Priority: P0
 
-Delivered so far:
+Dependency: none
 
-- focused tests cover empty/scalar arrays, metadata/bounds, shared and negative-stride views, overlap and `out=`, NaN cases, hostile arithmetic, and selected broadcasting/layout cases;
-- the full public suite runs through both native and forced-Wasm facades;
-- bounded fuzzing and clean tarball consumers exercise memory-risk and distribution boundaries;
-- focused getting-started, architecture, development, testing, compatibility, benchmarking, storage, and release documents now own current behavior; and
-- CI checks local links, runs the preprocessing example through both backends, validates generated inventory freshness, and enforces compatibility evidence.
+Work:
 
-Remaining work: systematic dtype-by-layout-by-axis matrices, broader randomized
-NumPy differential tests, long-running bounded-memory loops, stale version/count
-checks, and a generated API reference.
+- put the exact recovery candidate SHA through main CI on Linux, macOS, and Windows;
+- run the pinned Miri, AddressSanitizer, and bounded fuzz workflow on that SHA;
+- confirm the current `0.0.1` version is intentionally rejected by publication policy; M4 will add and run an explicitly non-publishable rehearsal mode for the full artifact matrix;
+- capture workflow links, toolchain versions, audit results, and any accepted warning in one baseline issue; and
+- treat detector, cross-platform, or clean-checkout failures as product failures, not infrastructure noise, until diagnosed.
 
-Exit: a contributor can identify the owning implementation and a new user can complete the Tier-1 workflow from current documentation.
+Exit:
 
-## Phase 7 - Honest performance and alpha release
+- every main CI and safety job is green on one immutable SHA;
+- npm audits have no high-severity finding;
+- RustSec has no vulnerability or unsoundness advisory, with only explicitly reviewed informational warnings; and
+- the version/channel guard still rejects publication of the current `0.0.1` checkout.
 
-Governance groundwork is in place: invalid Phase-0 CI gates and fabricated/incomparable baselines are quarantined, regression scripts fail closed, legacy competitor dependencies are isolated, and the scheduled workflow is explicitly report-only. There is still no protected baseline, so Phase 7 is not complete.
+## M1 - Make the alpha contract mechanically enforceable
 
-Deliverables:
+Priority: P0
 
-- rebuild native and Wasm baselines for comparable environments;
-- fail when protected baselines are absent or incomparable;
-- record compiler, CPU, target features, Node version, backend, and measurement policy;
-- benchmark workload families rather than exact benchmark literals;
-- optimize non-contiguous materialization, casting, allocating ufuncs, sorting, matmul, and temporary memory only after correctness gates hold; and
-- release `0.1.0-alpha.1` to at least two canary users.
+Dependency: product decisions above; can overlap M0
 
-Exit: installation, Tier-1 behavior, memory use, and performance are reproducible in real Node.js preprocessing work.
+Work:
 
-## Release gates
+1. Split `ndarx` and `ndarx/experimental` at the package `exports` boundary.
+2. Extend the Tier-1 manifest into a versioned public-contract manifest that records:
+   - every supported root value and method;
+   - support category and related compatibility record;
+   - dtype roles, arguments, layouts, outputs, errors, and backends;
+   - stability level and known deviations; and
+   - the exact golden-workflow step that consumes it, when applicable.
+3. Add CI snapshots for CommonJS, ESM, and generated declarations. A root export not in the contract must fail CI.
+4. Reconcile current mismatches:
+   - nested `array(data, dtype?)` versus the legacy flat-array manifest record;
+   - `std` and `variance` in the golden workflow;
+   - TypedArray/Buffer import and export;
+   - `copy`, `stack`, `vstack`, and `hstack` presence-only records; and
+   - diagnostics such as `tier`, `wasmTierFlavor`, and `show_runtime`.
+5. Remove false protocols and eager prototype patching from the supported import graph.
+6. Define a stable `SupportedDType` separately from experimental dtype labels and make supported signatures use it; expand the union only when evidence promotes a dtype.
+7. Replace `any` at Tier-1 loader boundaries with an explicit binding interface.
+8. Fix reduction overloads so options without an axis do not claim an array result, and add negative compile tests for invalid calls.
 
-No npm release may be called alpha-ready while any of these are true:
+Exit:
 
-- known Rust storage or aliasing soundness issues remain;
-- required checks fail on the pinned toolchain;
-- packed artifacts have not passed clean-consumer tests;
-- broad inventory counts are used as a parity percentage;
-- native, Wasm, and small-array paths differ observably inside Tier-1; or
-- the user and developer documentation describes an aspirational state as current behavior.
+- every root export is supported or an explicit diagnostic;
+- no root record is `exists`, `stub`, or knowingly misleading;
+- importing the root does not load the experimental long tail or advertise false protocols;
+- supported declarations contain no explicit or inferred `any` at the public boundary;
+- CommonJS and ESM export snapshots agree; and
+- the exact golden workflow is composed entirely of contracted operations.
+
+## M2 - Establish one numeric and error contract
+
+Priority: P0
+
+Dependency: M1 contract decisions
+
+Work:
+
+- replace integer generic traversal through `f64` with typed kernels or explicit rejection for every unsupported combination;
+- make contiguous, transposed, negative-stride, broadcast, scalar, and `out=` paths use the same arithmetic and overflow rules;
+- choose one weak-scalar rule; the recommended rule accepts only `Number.isSafeInteger` as an integer scalar and otherwise rejects or promotes deliberately;
+- define exact integer reduction accumulators, output dtypes, and JS scalar extraction; reject results that cannot be represented under the alpha contract;
+- centralize promotion and casting rules so Rust core, native adapter, Wasm adapter, and TypeScript do not each infer them;
+- keep Tier-1 semantics in the Rust core; adapters validate and translate rather than reimplement;
+- define backend-independent error classes and stable error codes while allowing messages to remain descriptive; and
+- add deterministic regressions for all discovered wrong-result cases before broader randomized tests.
+
+Exit:
+
+- integer min/max/overflow examples are exact and layout-independent or explicitly rejected;
+- no contracted reduction silently loses integer precision or produces an experimental output dtype;
+- unsafe JavaScript integer boundaries, NaN, infinity, and fractional scalars have explicit tests;
+- every contracted operation has one identified semantic owner; and
+- native and Wasm return the same dtype, shape, values, mutability, alias behavior, and error code.
+
+## M3 - Build manifest-driven conformance, safety, and memory evidence
+
+Priority: P0
+
+Dependencies: M1 and M2
+
+Work:
+
+### Conformance
+
+- generate cases from the contract rather than hand-selecting only convenient fixtures;
+- cover scalar, empty, 1-D, 2-D, and representative higher-rank shapes;
+- cover C-contiguous, transposed/F-like, negative-stride, and zero-stride broadcast layouts where supported;
+- cover positive and negative axes, tuples, `keepdims`, NaN/infinity, overflow boundaries, aliasing, and documented errors;
+- compare against pinned NumPy fixtures only for cases classified `parity-tested`;
+- run serialized cases in separate native and forced-Wasm processes; and
+- test scalar, SIMD, and relaxed-SIMD Wasm selection at least at the compact Tier-1 workflow level.
+
+### Safety
+
+- extend Miri cases to raw-parts validation, byte access, overlap, view lifetime, and generic scalar traversal;
+- run the full `ndarx-core --no-default-features` suite under ASan rather than only the focused storage target; any technically impossible case needs a named exclusion and equivalent focused coverage;
+- add bounded fuzz targets for metadata/index/view construction, ufunc/reduction sequences, facade coercion, and only the Buffer/stream parsers included in the alpha contract; fuzz the selected Arrow or `.npy`/`.npz` interchange in M8;
+- check in small reviewed seed corpora and turn every failure into a deterministic regression; and
+- keep short pull-request fuzz smokes while running longer scheduled campaigns.
+
+### Memory
+
+- audit Tier-1 caller-size-derived `Vec` capacity, clone, resize, snapshot, and temporary workspace allocations;
+- use fallible reservation and aggregate-operation preflight instead of relying only on the 1 GiB per-array cap;
+- add repeat-workload tests that record peak RSS, post-GC steady state, and allocation-failure behavior; and
+- lower the temporary product limit if a credible recoverable failure model requires it.
+
+Exit:
+
+- every promised contract cell maps to a specific generated or reviewed case;
+- native/Wasm differential results are identical within the documented floating tolerance;
+- pinned hosted Miri and ASan jobs pass;
+- every fuzz target has a reviewed corpus and one longer clean campaign;
+- no unresolved crash, timeout, OOM, leak, or sanitizer finding remains; and
+- no Tier-1 allocation derived from caller-controlled size uses an unaudited infallible path.
+
+## M4 - Harden release authority and exact-artifact distribution
+
+Priority: P0
+
+Dependencies: M0 for proof; M1 for the package contract
+
+Work:
+
+### Release gate
+
+- make ordinary format, lint, Rust, JS, compatibility, docs, audit, and safety results a hard prerequisite of publication;
+- add an explicitly non-publishable manual rehearsal mode that accepts the synchronized pre-alpha version, builds the full matrix, and can never reach npm or GitHub release jobs; this removes the need to weaken the real alpha channel guard;
+- use a protected GitHub environment with explicit approval for npm publication;
+- make alpha/beta GitHub releases explicitly prereleases and never `latest`;
+- update and SHA-pin required release actions after reviewing their current runtime and behavior; and
+- require a versioned changelog section and known-limitations section before tag approval.
+
+### Runtime matrix
+
+- retain the exact Node 22/24 engine contract and keep untested majors outside it unless matching evidence is deliberately added;
+- retain the explicit glibc, musl, macOS, and Windows floors in the package contract instead of promising an unbounded OS family;
+- test the oldest supported runtime where native ABI compatibility matters;
+- add retained native Node 22 coverage and full Tier-1 Wasm coverage on Node 22;
+- run a compact golden workflow, not only `zeros()`, on every declared native target; and
+- rehearse root-only installation through a temporary registry so optional dependency selection is exercised as users will experience it.
+
+### Registry and authority
+
+- re-check all eight package names immediately before the release decision;
+- implement one explicit `0.1.0-alpha.1` bootstrap session because npm requires a package to exist before a trusted publisher can be configured: require all eight names to be absent when the session first starts, bind approval to the retained manifest, and permit an interrupted session to publish only missing archives after every existing package matches that exact version and integrity; use a granular time-limited credential and require reapproval if it expires before completion;
+- after the first publication, configure npm trusted publishing for every package with a pinned compatible npm CLI, remove the bootstrap secret from the workflow, and revoke the credential;
+- decide repository visibility before relying on provenance: npm trusted publishing can remove the token, but public provenance attestations require the conditions in the [official npm provenance guide](https://docs.npmjs.com/generating-provenance-statements/);
+- follow the [official trusted-publishing setup](https://docs.npmjs.com/trusted-publishers/) and verify the real workflow identity; the ordinary publisher must reject long-lived-token mode after bootstrap.
+
+### Supply chain and recovery
+
+- generate a dependency-license report, fail on unknown or disallowed licenses, and include the reviewed notices/SBOM in the root plus every independently published native archive;
+- add negative tests for archive links, duplicate and unsafe paths, PAX size/sparse overrides, hidden trailing data, wrong identities, checksum changes, partial registry state, and publish-before-validation;
+- document and rehearse how to remove or retarget `next`, deprecate a broken version, forward-fix all eight packages, and mark a GitHub prerelease withdrawn; and
+- add post-publication checks for package versions, dist-tags, integrity/provenance, root-only installation, and runtime diagnostics.
+
+Exit:
+
+- an arbitrary tag or unapproved job cannot publish;
+- one immutable candidate passes the exact retained-archive matrix on every declared runtime class;
+- a temporary-registry root install selects the correct native optional package and falls back cleanly when optionals are omitted;
+- a bootstrap session can start only for `0.1.0-alpha.1` while all eight packages are absent; a resume can only complete the same approved manifest after integrity-matching every existing package; and the ordinary post-bootstrap path accepts only short-lived OIDC authority;
+- all required licenses are accounted for; and
+- a simulated broken prerelease can be contained without moving `latest`.
+
+## M5 - Make documentation and diagnostics sufficient for alpha users
+
+Priority: P1, but alpha-blocking before M6
+
+Dependencies: M1 contract and M4 support matrix
+
+Work:
+
+- prepare a dual-path alpha install guide: retained archive or temporary-registry installation for invited pre-publication canaries, plus a clearly labelled `npm install ndarx@next` path that becomes active only after M6 publishes;
+- generate an API reference from the supported declaration/contract graph instead of hand-maintaining the 409-name prototype surface;
+- provide three executable, retained-package examples: preprocessing, TypedArray/Buffer interchange, and a small matrix workflow;
+- document exact dtype roles, deviations, copy/view behavior, mutation, errors, native/Wasm selection, platform floors, and the 1 GiB limit;
+- keep the large historical manual subordinate to focused canonical documents and stop adding phase-history material to it;
+- extend `show_runtime()` to report ndarx version, backend, Wasm flavor, platform package target, build identity, and a sanitized native-fallback reason;
+- add issue forms that request the diagnostic report, Node/OS details, reproduction, and native-versus-Wasm behavior; and
+- publish a concise alpha limitations page and release checklist.
+
+Exit:
+
+- an invited user can install the exact retained candidate from an empty directory or temporary registry and finish every supported example without reading repository internals;
+- every user-facing link and code sample is checked in CI;
+- the generated reference contains exactly the supported root surface; and
+- one diagnostic report is sufficient to identify version, target, backend, and fallback path.
+
+## M6 - Produce and validate `0.1.0-alpha.1`
+
+Priority: P0 release gate
+
+Dependencies: M0-M5
+
+Work:
+
+1. Create a release-candidate change that synchronizes `0.1.0-alpha.1` in every version owner.
+2. Build the eight archives once and retain them with their manifest and hashes.
+3. Give those exact archives to at least two independent canary users on different environments before public publication.
+4. Have each canary install into an empty project and complete the documented preprocessing workflow; at least one must exercise natural native loading and one the Wasm fallback.
+5. Resolve every severity-0/1 issue and repeat on new retained archives after any code change.
+6. Tag only the immutable, approved candidate SHA.
+7. Publish platform packages first and root last with npm tag `next`, using the protected bootstrap session because the packages do not yet exist; if interrupted, resume only the same integrity-checked manifest and missing archives.
+8. Configure and list the trusted GitHub publisher for all eight packages, remove the bootstrap secret, and revoke the credential.
+9. Activate and verify the public `npm install ndarx@next` documentation path.
+10. Run automated post-publication root-only installs and verify versions, dist-tags, integrity, diagnostics, CommonJS, ESM, and declarations.
+
+Alpha-ready exit before publication:
+
+- every M0-M5 exit is satisfied;
+- both retained-artifact canaries complete the workflow;
+- no open severity-0/1 issue remains; and
+- known severity-2/3 limitations are explicit in the release notes.
+
+Alpha-validated exit after publication:
+
+- all eight exact versions are visible and `next` points to the root alpha;
+- registry installs work across the declared matrix;
+- trusted-publisher records exist for all eight packages and the bootstrap credential and workflow secret no longer exist;
+- provenance or its documented repository-visibility limitation is truthful; and
+- seven days pass without an unresolved severity-0/1 issue.
+
+## M7 - Operate the alpha instead of immediately expanding it
+
+Priority: P1
+
+Dependency: public alpha
+
+Work:
+
+- make `0.1.0-alpha.2` the first OIDC-only publication, then ship focused `alpha.N` corrections through that same tokenless path; do not batch unrelated feature breadth;
+- triage reports by contract cell, backend, platform, and severity;
+- track installation success, fallback reasons, memory/throughput observations, API confusion, and requested interoperability;
+- keep compatibility and export snapshots versioned so accidental contract growth is visible;
+- establish a reproducible native performance snapshot and repeat-workload memory baseline on a controlled host;
+- run at least one withdrawal/forward-fix drill on a non-current test prerelease;
+- use canary evidence to select the one beta interoperability investment;
+- keep weekly npm, Cargo, and GitHub Actions update PRs operating, perform the
+  documented monthly manual pin/RustSec review, and repeat the Node LTS/EOL plus
+  deployment-floor review quarterly and at beta freeze; and
+- collect the real deployment targets of canary applications, including libc,
+  macOS, Windows, container/serverless, and cloud-distribution versions; before
+  beta, either keep the narrow alpha floors deliberately or rebuild and test
+  against older ABI baselines. Hosted-runner availability is not market
+  evidence and must not silently define the beta support matrix.
+
+Exit to beta hardening:
+
+- at least three alpha releases have used the real release pipeline successfully;
+- at least two of those releases, including `alpha.2`, were published exclusively through the configured trusted publisher;
+- at least five external applications have exercised three OS families and both supported Node majors;
+- no unresolved severity-0/1 issue has remained through a 30-day window;
+- the supported export list and error taxonomy have stopped changing structurally; and
+- user evidence, not namespace similarity, determines the remaining beta scope.
+
+## M8 - Earn `0.1.0-beta.1`
+
+Priority: P1
+
+Dependency: M7 exit
+
+Work:
+
+### Contract freeze
+
+- freeze the supported root API, dtype rules, error codes, file/interchange formats, and platform policy;
+- publish SemVer and deprecation rules; after beta, breaking changes require a correctness/security justification and migration note;
+- change and test the release policy so `0.1.0-beta.N` is accepted on `next` while stable versions remain separately gated;
+- add upgrade tests from the earliest supported alpha data/configuration surface to beta; and
+- decide whether each final `v0.1` dtype is supported, delayed, or removed from the contract.
+
+### Full beta evidence
+
+- complete the promised nine-real-dtype promotion, casting, arithmetic, reduction, indexing, and round-trip matrix;
+- finish the selected real interchange path with malformed-input, size-limit, security, and round-trip tests;
+- enforce reviewed native performance and bounded-memory baselines on a stable host; missing or incomparable evidence must fail closed;
+- attach third-party notices, build metadata, an SBOM, and available attestations to every release;
+- automate registry health checks and repeat the rollback/withdrawal drill; and
+- publish realistic security-support versions and acknowledgement/triage targets.
+
+Beta exit:
+
+- the beta contract is feature-frozen and fully represented by machine-readable evidence;
+- exact-package Tier-1 conformance passes on every supported architecture/libc/runtime class;
+- every final `v0.1` dtype has exact scalar, promotion, overflow, reduction, and interop semantics;
+- trusted publishing is active for all eight packages and long-lived write tokens are disabled;
+- controlled performance and memory gates are enforced;
+- five or more external applications and the 30-day clean window satisfy the M7 exit;
+- no severity-0/1 issue is open; and
+- release, post-publish verification, withdrawal, and forward-fix procedures have all been exercised.
+
+## Architecture cleanup policy
+
+The current large files (`js/stable-api.ts`, `js/p2-core.ts`, `src/lib.rs`, and
+several core modules) are maintainability risks, but line count is not itself a
+release gate. The alpha facade is especially drift-prone because it currently
+repeats contract dtypes, layouts, ranks, options, and evidence scopes in runtime
+guards.
+
+Refactor only along proven ownership seams:
+
+- supported semantics live in focused Rust core modules;
+- native and Wasm adapters share a generated capability/type contract and only translate;
+- the supported facade normalizes public arguments, types, and errors;
+- once alpha behavior is characterized, split the facade along array,
+  construction, ufunc, reduction/statistics, joining/linalg, and interop seams;
+  derive capability tables, runtime checks, type tests, and reference rows from
+  one contract owner instead of hand-copying scope constants;
+- experimental modules do not execute or patch prototypes on a root import; and
+- dead Lite dispatch and duplicate promotion logic are removed once contract tests prove they are unnecessary.
+
+Require behavior-preserving characterization tests before moving code. Split the long tail incrementally after the root/experimental boundary exists; do not combine a giant file move with numeric-semantic changes.
+
+Architecture exit for beta:
+
+- every supported operation has one semantic owner;
+- no supported adapter binding is typed `any`;
+- native/Wasm capability drift fails generation or CI;
+- no experimental module is in the root import graph; and
+- new Tier-1 cases can be added without editing unrelated monolithic registries.
+
+## Performance policy by stage
+
+Alpha requires evidence against catastrophic regression, not a marketing claim:
+
+- record a reviewed native and Wasm snapshot for representative creation, elementwise, reduction, indexing, matrix, and golden-workflow families;
+- record environment, compiler, target features, backend, warmup, sample policy, variability, peak RSS, and steady-state memory;
+- fail functional release checks when a required snapshot is absent, but keep noisy hosted-runner comparisons report-only; and
+- do not block alpha on beating NumPy or another JavaScript library.
+
+Beta requires a controlled protected gate:
+
+- use a stable dedicated host or equivalent controlled runner;
+- accept baselines only in separate reviewed changes;
+- fail on missing, incomparable, unstable, or regressed workload-family results;
+- protect a repeat-workload memory budget as well as latency/throughput; and
+- rerun correctness, safety, and memory checks after each accepted optimization.
+
+All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:elementwise`, or `vitest bench --run ...`.
+
+## First implementation tranche
+
+Open these issues in order; later issues may start once their dependency is stable.
+
+| Order | Issue | Size | Done when |
+|---:|---|---|---|
+| 1 | Hosted recovery candidate evidence | S | Main CI and safety workflows are green on one SHA, and `0.0.1` remains non-publishable. |
+| 2 | Alpha contract decision record | S | Root exports, dtype roles, integer rules, errors, Node/OS floors, and non-goals are approved. |
+| 3 | Root versus experimental entry-point split | L | Root import contains only the supported contract and no experimental side effects. |
+| 4 | Public declaration hardening | M | No Tier-1 `any`; reduction overloads and dtype types match runtime behavior; negative type tests pass. |
+| 5 | Golden workflow manifest reconciliation | M | Nested construction, `std`, broadcasting arithmetic, conversion, and interop are exact records. |
+| 6 | Typed integer traversal and weak scalars | L | Known layout/overflow cases are exact or deliberately rejected on native and Wasm. |
+| 7 | Reduction exactness and stable errors | L | No silent integer precision loss; stable cross-backend error codes exist. |
+| 8 | Manifest-driven conformance generator | L | Every promised dtype/layout/axis/error cell has direct evidence. |
+| 9 | Expanded safety and allocation proof | L | Detector matrix, fuzz corpora, long campaign, and Tier-1 fallible-allocation audit pass. |
+| 10 | Protected release and registry rehearsal | L | Exact artifacts install through a temporary registry; OIDC, prerelease, license, and rollback gates pass. |
+| 11 | Generated alpha reference and diagnostics | M | New users can install, run all examples, and produce one complete runtime report. |
+| 12 | Retained-artifact canaries and alpha release | M plus soak | Two candidate users succeed, publication verifies, and the seven-day alpha window is clean. |
+
+Size guide: S is roughly one to three focused days, M is several days to a week, and L is one to three weeks depending on discovered semantic gaps. For one experienced maintainer, a credible alpha is approximately six to ten focused weeks plus the seven-day public soak. Beta is likely another eight to twelve focused weeks plus the required 30-day external-use window. These are planning ranges, not release promises.
+
+## Risk register
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| Broad root surface survives alpha | Users depend on unsupported names and beta cannot freeze cleanly. | Enforce root allowlist and experimental subpath before publication. |
+| Integer fixes expand into BigInt/complex work | Alpha stalls in dtype-system redesign. | Keep alpha role-based and reject unsupported exactness cases; defer 64-bit/complex semantics. |
+| Refactoring large files changes behavior | New regressions hide inside cleanup. | Characterize first, move one ownership seam at a time, and keep semantic changes separate. |
+| Native/Wasm facade parity hides adapter drift | A fallback works in tests but raw behavior diverges. | Generated capability contract plus process-isolated differential cases. |
+| Package names are claimed | Intended unscoped release family becomes unavailable. | Re-check early and immediately before bootstrap; make naming/ownership a release decision. |
+| Private repository blocks public provenance | Release either fails or makes a false supply-chain claim. | Decide visibility early and test the exact official trusted-publishing/provenance path. |
+| Hosted runner changes invalidate ABI/perf evidence | A green build does not establish supported floors or comparable speed. | Define oldest OS/ABI floors and use controlled performance hosts. |
+| First public users find missing workflow operations | Alpha does not validate the intended product. | Make the exact golden workflow the manifest spine and candidate acceptance test. |
+| Performance work consumes correctness time | Fast paths preserve or introduce semantic bugs. | Freeze speculative tuning until contract and detector gates are green. |
+| Sole-maintainer operations are too ambitious | Security or release promises become unrealistic. | Publish modest response targets, automate evidence collection, and keep beta scope narrow. |
+
+## Go/no-go summary
+
+### Alpha go
+
+- hosted CI, Miri, ASan, fuzz, audits, and all retained-artifact jobs are green on one SHA;
+- root and experimental APIs are separated and snapshot-enforced;
+- the golden workflow and every alpha contract cell have direct native/Wasm evidence;
+- known integer/layout/weak-scalar wrong results are fixed or explicitly rejected;
+- supported TypeScript declarations contain no `any` and match runtime results;
+- Node, OS, ABI, npm authority, license, provenance, prerelease, and withdrawal policies are explicit and rehearsed;
+- two retained-artifact canaries succeed; and
+- there is no open severity-0/1 issue.
+
+### Beta go
+
+- all alpha-go evidence remains green on exact published packages;
+- at least three alpha releases, five external applications, three OS families, both Node majors, and a 30-day clean window provide operational evidence;
+- the API/error/platform contract is frozen with SemVer and deprecation rules;
+- the final nine-real-dtype contract is complete or deliberately narrowed before freeze;
+- controlled performance and memory baselines are protected;
+- trusted publishing, notices/SBOM, post-publish health, and withdrawal operations are established; and
+- there is no open severity-0/1 issue.
+
+## Release blockers that remain absolute
+
+No prerelease may ship while any of these is true:
+
+- known memory unsafety, silent data corruption, or wrong Tier-1 arithmetic remains;
+- supported behavior depends on layout, backend, dispatch size, or Wasm flavor without documentation and evidence;
+- the root advertises a false standard protocol or unsupported stable-looking API;
+- packed artifacts or declarations fail from an empty consumer;
+- the publishing job is not bound to the validated candidate and approved release authority;
+- compatibility percentages are inferred from the broad 467-name analogue inventory; or
+- current documentation describes an aspirational behavior as already supported.

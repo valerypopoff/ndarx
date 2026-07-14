@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 
-// This is a source-checkout example. `npm run build:debug` (or a Wasm build
-// plus `npm run build:ts`) creates the compiled facade imported here.
+// Package self-resolution points to the built facade in a checkout and to the
+// installed package when this file is copied into a clean consumer.
 const require = createRequire(import.meta.url);
 const {
   array,
@@ -12,7 +12,7 @@ const {
   tier,
   tolist,
   wasmTierFlavor,
-} = require('../dist/index.js');
+} = require('ndarx');
 
 // Rows are observations; columns are latency (ms), payload (KiB), and error rate.
 const samples = array([

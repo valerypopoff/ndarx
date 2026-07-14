@@ -139,7 +139,7 @@ import {
   linalg,
   einsum,
   random,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];

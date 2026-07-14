@@ -22,10 +22,11 @@ The root `ndarx` tarball contains only:
 
 - `package.json`, `README.md`, and `LICENSE`;
 - the generated native loader `index.js`;
-- compiled CommonJS runtime and declarations under `dist/`; and
+- compiled CommonJS runtime and declarations for both `ndarx` and
+  `ndarx/experimental` under `dist/`; and
 - the Node.js Wasm fallback under `wasm-dist/`.
 
-It must not contain native `.node` files, `js/*.ts`, tests, benchmarks, or stale compiler output. Each platform package contains exactly its one native binary, manifest, and license. Platform packages are optional dependencies of the same exact version as the root package.
+It must not contain native `.node` files, `js/*.ts`, tests, benchmarks, or stale compiler output. Each independently downloadable platform package contains exactly its one native binary, manifest, project license, the reviewed third-party notice bundle, and the release SPDX SBOM. The full legal bundle is deliberately duplicated because the compiled native archive contains statically linked Rust dependencies and must remain compliant when fetched without the root package. Platform packages are optional dependencies of the same exact version as the root package.
 
 The scalar Wasm module is mandatory. SIMD and relaxed-SIMD pairs may also ship; the runtime probes relaxed-SIMD, SIMD, then scalar. Wasm is a Node.js fallback, not a browser artifact. The scalar build clears every generated flavor before building through a temporary directory; optional flavor builds replace only their own completed file set. A failed or scalar-only build therefore cannot retain stale SIMD artifacts for packaging.
 
@@ -39,7 +40,7 @@ Release CI uses:
 - the supported Node.js consumer matrix of 22 and 24; and
 - `wasm-pack` `0.13.1` for release Wasm artifacts.
 
-Linux build toolchains and target-runtime containers in the release workflow retain readable tags but are pinned by immutable registry digest. The Linux native-build containers invoke pinned Cargo directly and rename the resulting `cdylib`; they do not run the images' bundled Node/npm, so an older embedded Node binary cannot silently become release tooling below the supported floor. Host-side native builds and every other JavaScript-based release stage use Node 24. Release actions are likewise pinned to reviewed commit SHAs, except the explicit `dtolnay/rust-toolchain@1.95.0` toolchain selector. Refresh a digest or action SHA only as an explicit dependency update: inspect the candidate, review its architecture/toolchain or action changes, replace every matching reference, and rerun the complete release workflow. A moving tag alone is not a reproducible release input.
+Linux build toolchains and target-runtime containers in the release workflow retain readable tags but are pinned by immutable registry digest. The Linux native-build containers invoke pinned Cargo directly and rename the resulting `cdylib`; they do not run the images' bundled Node/npm, so an older embedded Node binary cannot silently become release tooling below the supported floor. Host-side native builds and every other JavaScript-based release stage use Node 24. Every release action, including the Rust toolchain selector, is pinned to a reviewed commit SHA. Refresh a digest or action SHA only as an explicit dependency update: inspect the candidate, review its architecture/toolchain or action changes, replace every matching reference, and rerun the complete release workflow. A moving tag alone is not a reproducible release input.
 
 Before creating a tag, update the version in all of these files:
 
@@ -58,6 +59,8 @@ node scripts/check-release-tag.mjs v<version>
 ```
 
 The check rejects any disagreement among root npm, Cargo, and platform-package versions. The release workflow also requires the git tag to be exactly `v<package version>`.
+
+Tag validation also fails unless `CHANGELOG.md` has a dated `## [<version>] - YYYY-MM-DD` section with a `### Known limitations` subsection linking to [`alpha-limitations.md`](alpha-limitations.md). The limitations page must retain its dtype and runtime sections. `Unreleased` notes alone are never tag approval.
 
 ## Local package verification
 
@@ -85,9 +88,26 @@ npm run release:pack -- release-packages
 npm run test:package:wasm -- --release-directory release-packages
 ```
 
-Assembly rejects missing, duplicate, empty, and unexpected native files. It copies each file only into its matching `npm/<target>/` directory and never copies native binaries into the root package. Full verification inspects the dry-run file list for the root and all seven platform packages.
+Assembly rejects missing, duplicate, empty, and unexpected native files. It generates the reviewed supply-chain metadata, copies each binary only into its matching `npm/<target>/` directory, and copies the same notice/SBOM pair into every platform package; it never copies native binaries into the root package. `release:pack` regenerates that metadata and refreshes the platform copies immediately before archive creation so stale legal material cannot survive an assembly rerun. Full verification inspects the dry-run file list for the root and all seven platform packages.
 
-`release:pack` is the only release archive-creation step. It safely recreates only the canonical ignored `release-packages/` directory, rejecting links or redirection before cleanup. It runs one real `npm pack` for each platform package and then the root and inspects the file inventory reported for each created archive. It rejects a missing or extra platform entry, a root native binary, leaked TypeScript source, and missing root runtime files. It writes `release-packages/manifest.json`, which records the name, version, filename, and SHA-256 digest of the root archive and all seven platform archives. Every later consumer requires the staging directory to contain exactly that manifest and those eight declared regular files; extra archives, directories, and links are rejected. Keep that directory intact: subsequent smokes and publication consume it and never repack the source directories.
+`release:pack` is the only release archive-creation step. It safely recreates only the canonical ignored `release-packages/` directory, rejecting links or redirection before cleanup. It runs one real `npm pack` for each platform package and then the root and inspects the file inventory reported for each created archive. It rejects a missing or extra platform entry, a root native binary, leaked TypeScript source, and missing root runtime files. It writes `release-packages/manifest.json`, which records the name, version, filename, and SHA-256 digest of the root archive and all seven platform archives. Every later consumer requires the staging directory to contain exactly that manifest and those eight declared regular files; extra archives, directories, and links are rejected. Archive validation compares each archived `package.json` with its checkout manifest exactly, rejects `preinstall`, `install`, and `postinstall` hooks, rejects a regular-file path that is also used as a descendant's parent directory, and treats local tar extensions as one-entry state: stacked, interrupted, or dangling PAX/GNU headers fail closed. Keep that directory intact: subsequent smokes and publication consume it and never repack the source directories.
+
+The pack also generates a deterministic SPDX 2.3 inventory and
+`THIRD_PARTY_NOTICES.md`. Unknown license expressions, missing reviewed license
+choices, and missing license/NOTICE text fail closed. The notice bundle records
+the selected branch of every `OR` expression, preserves conjunctive licenses,
+includes package license/NOTICE/copyright files, and deduplicates identical
+texts by SHA-256. When an MIT package archive omits its license file, the
+generator emits the standard MIT terms with package-metadata author/contributor
+attribution. The Cargo inventory traverses only resolved non-development edges
+from workspace members, so test-only crates are not described as shipped code.
+In the SBOM, `licenseDeclared` preserves the upstream expression and
+`licenseConcluded` records the reviewed branch (plus every conjunctive
+obligation); package-specific conclusions remain explicit where packages with
+the same expression bundle different choices. Review both files in
+`dist/release-metadata/`, in the retained
+root archive, and in each retained native archive; the release manifest binds
+all copies through the eight archive hashes.
 
 On a host with a matching root-local native artifact, also verify the exact root-plus-platform tarball installation path:
 
@@ -99,22 +119,34 @@ This validates every checksum in the retained manifest, reopens every `.tgz`, ch
 
 Without `--release-directory`, the Wasm and native smoke commands still create temporary local tarballs for fast development checks. That mode is not release evidence. The release workflow and final local release review must always pass `--release-directory release-packages` so the exact retained bytes are exercised.
 
+## Temporary-registry and containment rehearsal
+
+With all eight retained archives present and Docker running, execute:
+
+```bash
+npm run registry:rehearse -- --release-directory release-packages
+```
+
+The command validates every retained archive, starts digest-pinned Verdaccio 6.8.0 on a random loopback port, and creates one ephemeral publisher identity. Package reads remain public, but publish and metadata mutation require that identity. The rehearsal verifies this boundary with an anonymous dist-tag mutation that must be rejected, then uses a separate tokenless npm configuration for every metadata read and consumer install.
+
+Before publishing the retained candidate, the command seeds lightweight synthetic baseline versions for all eight package names under `latest`. It then publishes the retained platform archives first and root last under `next`, installs `ndarx@next` anonymously on the real host, runs the compact alpha workflow and diagnostics, and performs metadata-only root installs with explicit npm `os`, `cpu`, and `libc` overrides for all seven retained selector tuples. Every install must contain the requested root version and exactly one matching platform version.
+
+The same ephemeral registry rehearses recovery without altering retained archives. It removes the retained root's `next` tag first, removes all platform `next` tags, deprecates all eight retained versions, publishes synthetic forward-fix versions platform-first and root-last under a holding tag, then retargets `next` to the forward fix and removes the holding tag. Every state read is anonymous, and every step asserts that `latest` still points to the original baseline. Registry requests, child commands, log collection, and cleanup are bounded; Docker removal is checked before the temporary directory is deleted. Release CI runs this drill separately on Node 22 and 24 with a 30-minute job limit. This proves command shape and ordering without mutating npm; it does not replace a protected-environment review or a real post-publication check.
+
 ## CI release sequence
 
 `.github/workflows/release.yml` has one distribution path:
 
 1. validate synchronized versions and, for tag runs, the exact git tag;
-2. build seven native artifacts with Rust 1.95.0 and locked dependencies;
-3. build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
-4. download those build artifacts into one assembly job, verify the source layouts, create the eight release archives once, write their checksum manifest, and upload the entire retained staging directory as one CI artifact;
-5. run the full native JS suite on the four direct GitHub runners (Linux x64 glibc, Windows x64
-   MSVC, macOS x64, and macOS arm64), then install the retained root-plus-platform archives for
-   packed native runtime smokes on all seven declared targets, additionally covering Linux x64
-   musl and Linux arm64 glibc/musl;
-6. install the retained root archive on Node 22 and 24, then verify its CommonJS and ESM surface, declarations, raw missing-platform diagnostic, and natural and forced public Wasm fallback;
-7. require every build, assembly, and runtime result to be `success` so an unavailable or skipped runtime cannot reach publication;
-8. download the already-tested staging artifact into the publish job, re-read its manifest, and re-hash all eight archives; and
-9. pass those exact `.tgz` paths to npm in platform-contract order, with the root archive last, then attach the same manifest and eight archives to the GitHub release.
+2. call the complete main-CI and safety workflows as hard prerequisites;
+3. build seven native artifacts with Rust 1.95.0 and locked dependencies and build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
+4. download those build artifacts into one assembly job, verify the source layouts, generate the license allowlist report, SPDX SBOM, and notices, create the eight release archives once, write their checksum manifest, and upload the entire retained staging directory as one CI artifact;
+5. run the full native JS suite and retained native workflow on Node 22 and 24 across Linux x64 glibc, Windows x64 MSVC, macOS x64, and macOS arm64;
+6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for both Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;
+7. install the retained root archive on Node 22 and 24, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor;
+8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
+9. require every prerequisite result to be `success`, then download the already-tested staging artifact into the protected publish job, re-read its manifest, and re-hash all eight archives;
+10. publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, then attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`.
 
 The macOS matrix deliberately uses `macos-15-intel` for
 `x86_64-apple-darwin` and `macos-15` for `aarch64-apple-darwin`. Do not restore
@@ -126,26 +158,139 @@ Manual workflow dispatch performs builds, assembly, and tests but does not publi
 dispatch selects a tag ref. Both npm publication and GitHub release creation require a `push`
 event for a `v*` tag whose version matches every manifest.
 
-Workflow permissions default to `contents: read`; only the npm publish job receives `id-token: write`, and only the GitHub-release job receives `contents: write`. Validation and publication scripts use Node built-ins and retained archives, so those two jobs do not install the repository dependency tree.
+Every direct-host native job calls `scripts/assert-runtime-environment.mjs` with the package target before exercising an archive. Linux container jobs also name a structured floor from `scripts/package-contract.mjs`; the assertion reads `/etc/os-release` (falling back to `/usr/lib/os-release`), glibc from Node's runtime report, and musl from `ldd --version`. Target, distro ID, and libc family match exactly. Version claims use dot-segment prefixes, so `12.1` satisfies Debian `12`, while `120` and Debian `13` do not; the same boundary rule applies to glibc `2.36` and musl `1.2.6`. An empty or target-inconsistent matrix floor fails before package installation. The assertion is repeated in post-publication host and Linux jobs so labels cannot drift between retained-archive and registry evidence.
 
-The publish command requires the retained staging-directory argument, `NODE_AUTH_TOKEN`, and
-`NDARX_RELEASE_CONFIRMED=1`. It refuses to pack directories, validates the manifest and SHA-256
-digests, and reopens every archive to validate its internal package identity and inventory before
-its first registry request. Publish jobs share one global concurrency group. After entering that
-group, the npm preflight checks every root/platform dist-tag and refuses to move `next` or `latest`
-to an older SemVer, so out-of-order tag workflows and resumed partial releases cannot move a
-shared tag backward. It then compares the registry's SHA-512 integrity for every already-present
-package version with the retained archive bytes. An exact match is safely reused so a partial
-platform publication can resume, and the orchestrator explicitly restores the intended shared
-dist-tag for every reused archive; a mismatch or unreadable registry response aborts before any new
-package is published. npm publication is not transactional, so the root archive is deliberately
-last: a platform failure cannot leave a newly published root version pointing at missing binaries.
+The release, reusable main-CI, and reusable safety workflows use distinct concurrency prefixes. Do not collapse them to the same `${{ github.workflow }}-${{ github.ref }}` value: reusable workflows inherit caller context, and a called workflow with `cancel-in-progress` could otherwise cancel its own release run.
+
+Workflow permissions default to read-only repository access. The reusable main-CI quality job alone receives `checks: write`; the npm publish job alone receives `id-token: write`, and the GitHub-release job alone receives `contents: write`. Validation and publication scripts use Node built-ins and retained archives, so those two jobs do not install the repository dependency tree.
+
+The publish command requires the retained staging directory,
+`NDARX_RELEASE_CONFIRMED=1`, an explicit authority mode, and the exact approved
+manifest SHA-256. It requires npm 11.15.0 or newer, refuses to repack, validates
+the manifest and every archive before its first registry request, and shares a
+global publication concurrency group. Registry preflight checks every
+root/platform dist-tag, rejects a SemVer downgrade, and compares the registry's
+SHA-512 integrity with the retained bytes. An exact archive is reused; a
+mismatch or unreadable response aborts. npm publication is not transactional,
+so platform archives publish first and the root archive last.
+
+npm's [`npm trust` requirements](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+require a package to exist before its trusted publisher can be configured.
+The implementation therefore permits exactly one token-authenticated bootstrap
+session: `0.1.0-alpha.1`. All eight package names must be absent when that
+session first starts, and approval is bound to the retained manifest. Because
+npm publication is non-transactional, an interrupted bootstrap may resume only
+that same version and manifest: every already-present package must match the
+approved archive integrity; an existing package name without that candidate
+version is rejected, and the publisher may send only genuinely missing names.
+The bootstrap must use a granular time-limited credential in a protected
+environment, publish the already validated platform archives first and root
+last. If the credential expires before completion, resume requires a fresh
+approval.
+
+Trusted-publisher configuration is a separate, interactive maintainer action;
+the bootstrap granular access token is not authority for it. Use npm 11.15.0 or
+newer while logged into an npm account with account-level 2FA. Granular access
+tokens that bypass 2FA and legacy basic authentication are not supported by
+`npm trust`. Configure the exact workflow identity and publish permission for
+all eight packages:
+
+```bash
+packages=(
+  ndarx
+  ndarx-darwin-arm64
+  ndarx-darwin-x64
+  ndarx-linux-arm64-gnu
+  ndarx-linux-arm64-musl
+  ndarx-linux-x64-gnu
+  ndarx-linux-x64-musl
+  ndarx-win32-x64-msvc
+)
+
+for package in "${packages[@]}"; do
+  npm trust github "$package" \
+    --file release.yml \
+    --repo valerypopoff/ndarx \
+    --environment npm-publication \
+    --allow-publish \
+    --yes
+  sleep 2
+done
+
+for package in "${packages[@]}"; do
+  npm trust list "$package" --json
+done
+```
+
+The first trust request opens the browser/2FA flow. npm can grant a five-minute
+2FA skip window for the remaining bulk commands; do not assume that window is
+active, and keep the two-second spacing to avoid rate limits. Review every
+`npm trust list` result for GitHub repository `valerypopoff/ndarx`, workflow
+`release.yml`, environment `npm-publication`, and publish permission. Only
+after all eight records are verified may the bootstrap repository secret be
+removed and the credential revoked.
+
+`0.1.0-alpha.2` and every later release must use only OIDC. After `alpha.1`,
+the ordinary publisher rejects bootstrap-session state plus every supported
+credential-bearing environment form: `NODE_AUTH_TOKEN`, `NPM_TOKEN`,
+`NPM_AUTH_TOKEN`, Yarn auth/token/password/identity variables, and any
+`npm_config_*` key whose name contains `auth`, `token`, or `password`. The same
+shared classifier strips those forms from post-publication consumer installs;
+tests keep authority detection and consumer sanitization in lockstep. OIDC mode
+also replaces the inherited home, npm user/global configuration, cache, registry,
+and working directory with a temporary isolated environment before invoking npm.
+Each npm command has a five-minute timeout and the protected publish job has a
+30-minute timeout. OIDC mode requires every package name to exist
+already so trusted-publisher setup cannot be bypassed by silently bootstrapping
+another name.
+
+`NDARX_PROVENANCE_MODE` must be `public` or `private` and must describe the
+repository truthfully. The public bootstrap path explicitly requests npm
+provenance. Eligible OIDC trusted publication supplies provenance through npm;
+private mode makes no public-attestation claim. See the official npm documentation for
+[trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
+[provenance](https://docs.npmjs.com/generating-provenance-statements/). The
+protected-environment and real trusted-publisher configuration remain external
+release gates tracked in [`ROADMAP.md`](../ROADMAP.md) M4.
 
 Every root and platform manifest has a generated `prepublishOnly` guard that rejects ordinary direct `npm publish` with an exact-archive instruction. The supported orchestrator bypasses that lifecycle guard only after validation by publishing each `.tgz` path with `--ignore-scripts`. Because any caller can explicitly disable npm lifecycle scripts, the guard prevents accidents rather than replacing protected release-workflow access and narrowly held npm credentials. Do not remove or manually bypass it.
+
+## Post-publication verification
+
+Run this read-only verifier against the same retained directory after npm publication:
+
+```bash
+npm run release:verify-published -- \
+  --release-directory release-packages \
+  --provenance public
+```
+
+Use `--provenance private` only when repository visibility truthfully prevents public provenance. Public mode requires the registry provenance declaration, SLSA predicate, and npm publish attestation for every package; private mode records the unavailable-attestation limitation instead of pretending it exists.
+
+The verifier first revalidates the retained archives. It then checks all eight exact versions, the shared `next` tag, proves that `latest` does not point at the prerelease candidate, compares registry SHA-512/SHA-1 metadata and downloaded tarball bytes, verifies all seven exact optional dependencies, and checks available attestations. The temporary-registry rehearsal separately snapshots a seeded `latest` value and proves it remains byte-for-byte unchanged through publish and containment. The verifier removes auth-related environment and npm configuration before installing only `ndarx@next` in a new project, runs `npm audit signatures`, the CommonJS alpha workflow, an ESM named-import smoke, a strict TypeScript consumer, and `showRuntime()`/`show_runtime()` assertions. `--force-wasm` omits optional dependencies and verifies the public Wasm fallback.
+
+Release CI retains JSON reports for Node 22 and 24 on every declared native OS/architecture/libc class plus forced Wasm. A GitHub release cannot be created unless those public registry checks pass. Registry propagation gaps retry for about two minutes; integrity, identity, tag-downgrade, and cross-origin failures fail immediately.
+
+## Withdrawal and forward-fix procedure
+
+npm package versions are immutable and a published release is not treated as transactional. Do not overwrite archives and do not normally unpublish. For a confirmed broken prerelease:
+
+1. name one incident owner and record the candidate version, retained manifest digest, affected contract cell, severity, and public diagnostic report;
+2. stop discovery by removing or retargeting the root `next` tag first, then do the same for all seven platform packages;
+3. deprecate every exact package version with one concise message pointing to the issue and intended forward fix;
+4. edit the GitHub prerelease title and notes to begin with `WITHDRAWN`, retain its archives and checksums for auditability, and link the incident;
+5. create a new `alpha.N` version for all eight packages, rebuild and revalidate new immutable archives, repeat canaries when severity is 0/1, and publish through the normal authority path; and
+6. point `next` at the forward fix only after its full post-publication matrix passes. Never move `latest` during alpha containment.
+
+Before executing against npm, print and peer-review the exact eight package names from `scripts/package-contract.mjs` and confirm the currently resolved tags with read-only `npm view <name> dist-tags --json`. The equivalent mutation shapes are `npm dist-tag rm <name> next` (or `npm dist-tag add <name>@<known-good> next`) and `npm deprecate <name>@<broken-version> "<message>"`. The protected `npm-publication` environment, not an ordinary development shell, owns real registry mutations. The temporary-registry rehearsal above exercises this order safely on every candidate.
 
 ## Prerelease and stable-release gate
 
 The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the intended first publication is `0.1.0-alpha.1` with npm tag `next`. The repository stays at its current version until all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) are satisfied and a release change deliberately synchronizes every version owner. In particular, the current stable-form `0.0.1` version is rejected before release builds and is not publishable through the normal workflow. `release:check-channel` and `release:publish` share the same strict policy implementation.
+
+`0.1.0-beta.N` is intentionally rejected by the current policy. Enabling beta
+is a reviewed product and release-policy change after the alpha operation gates
+in `ROADMAP.md` M7 pass; it is not an alternate tag that can bypass them.
 
 `release:publish` rejects every version without a SemVer prerelease suffix unless `NDARX_STABLE_RELEASE_CONFIRMED` exactly equals that package version. The release workflow does not set that variable. Enabling it for a future stable release requires a reviewed workflow change after the product posture and release gates explicitly permit stable publication; do not configure it as a persistent repository secret. Prereleases use npm tag `next`; a version-specific stable approval uses `latest`.
 

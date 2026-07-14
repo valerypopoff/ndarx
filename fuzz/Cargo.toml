@@ -18,6 +18,20 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "raw_parts_metadata"
+path = "fuzz_targets/raw_parts_metadata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tier1_numeric_layouts"
+path = "fuzz_targets/tier1_numeric_layouts.rs"
+test = false
+doc = false
+bench = false
+
 # Keep fuzzing dependency resolution isolated from the release workspace.
 [workspace]
 members = ["."]

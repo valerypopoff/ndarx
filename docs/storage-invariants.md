@@ -95,6 +95,28 @@ most 32 requested lengths, and FFT work buffers above 16 MiB are released after 
 native linear-algebra dependencies may still allocate internal workspace. Memory-intensive algorithms must therefore remain explicit
 about temporary storage even when every individual shape is valid.
 
+## Exact integer computation invariant
+
+Integer-result ufuncs must never decode operands through `f64`. IEEE-754 cannot
+retain every integer bit once an intermediate exceeds 2^53; in particular,
+converting a uint32 multiplication result to `f64` before modular reduction can
+erase the low bits. All integer layouts therefore use the exact modular kernel
+in `crates/core/src/ufunc.rs`. Optimized contiguous, strided, scalar, broadcast,
+`out=`, or in-place paths may replace that kernel only when their complete
+integer-width and layout matrix proves identical results and pre-mutation error
+behavior.
+
+Integer reductions use exact checked accumulators. Full, axis, and keepdims
+ndarray results are written directly to their declared typed storage. Scalar
+extraction of an integer result to a JavaScript number is allowed only inside
+the safe-integer interval; accumulator overflow, target-integer overflow, or an
+unsafe integer scalar is a recoverable `NDARX_E_INTEGER_REDUCTION_RANGE`
+error. An explicitly floating output and the inherently floating mean/nanmean
+operations use normal `f64` conversion after exact accumulation, so an
+intermediate integer total above the JavaScript safe range is not by itself an
+error. This is intentionally different from treating `int64` storage as a
+JavaScript-number promise.
+
 ## Pool lifecycle
 
 - `take_buffer` returns a length-zero `Vec<u8>` with sufficient capacity for trusted, already
@@ -171,15 +193,22 @@ A Rust `Mutex` is not reentrant. Code must not acquire two guards when the opera
 same allocation, and it must not hold a guard while calling a helper that can lock that array
 again. The correctness-first rules are:
 
-- multi-input operations snapshot each input before evaluation;
-- every in-place, assignment, and `out=` operation snapshots all inputs before acquiring the
-  destination write guard;
+- snapshot-based multi-input paths copy each input before evaluation;
+- exact-integer read-only ufunc paths reuse one read guard for shared storage and
+  acquire distinct read guards in ascending storage-ID order;
+- exact-integer reductions hold one scoped read guard and visit each logical
+  element once;
+- exact-integer in-place and `out=` paths compute a complete private result,
+  then copy it to the destination with storage-ID-ordered guards; other
+  mutation paths snapshot every input before acquiring the destination write
+  guard;
 - output pairs such as FFT real/imaginary destinations reject overlapping storage; and
 - guard lifetimes end before dispatching into another array operation.
 
-These snapshots give overlapping assignment deterministic read-before-write behavior and avoid
-cross-thread lock-order cycles. A future optimization may deduplicate or order locks, but it must
-preserve these semantics and the same-object/base-view regression coverage first.
+Both strategies preserve deterministic read-before-write behavior and avoid
+cross-thread lock-order cycles. A future optimization may change the snapshot
+or guard strategy only if it preserves atomic failure behavior and the
+same-object/base-view/opposite-order regression coverage first.
 
 Focused coverage includes base/view mutation, assignment in both overlap directions, same-array
 binary and in-place calls, unary and binary aliased outputs, opposite operand order from two

@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
+import { assertReleaseDocumentation } from './release-policy.mjs';
 
 const rootPackage = JSON.parse(
   await readFile(join(process.cwd(), 'package.json'), 'utf8'),
@@ -32,5 +33,11 @@ if (contractCheck.error) throw contractCheck.error;
 if (contractCheck.status !== 0) {
   throw new Error('npm, Cargo, and platform package versions are not synchronized');
 }
+
+assertReleaseDocumentation({
+  version: rootPackage.version,
+  changelog: await readFile(join(process.cwd(), 'CHANGELOG.md'), 'utf8'),
+  limitations: await readFile(join(process.cwd(), 'docs', 'alpha-limitations.md'), 'utf8'),
+});
 
 console.log(`Release tag ${tag} matches npm and Cargo version ${rootPackage.version}.`);

@@ -25,7 +25,7 @@ import {
   add,
   multiplyScalar,
   where_,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;

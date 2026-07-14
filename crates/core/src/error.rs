@@ -44,11 +44,43 @@ pub enum NdarxError {
     #[error("{0}")]
     TypeError(String),
 
+    #[error(
+        "[NDARX_E_INTEGER_NEGATIVE_POWER] integers to negative integer powers are not allowed"
+    )]
+    IntegerNegativePower,
+
+    #[error("[NDARX_E_INTEGER_REDUCTION_RANGE] {operation} cannot be represented exactly under the JavaScript number contract")]
+    IntegerReductionRange { operation: &'static str },
+
     #[error("array is not writeable")]
     ReadOnlyError,
 
     #[error("{0}")]
     InternalError(String),
+}
+
+impl NdarxError {
+    /// Stable machine-readable identifier for cross-backend error matching.
+    ///
+    /// Existing general-purpose variants retain broad codes; new public
+    /// numeric contracts should prefer a dedicated variant when callers need
+    /// to distinguish a failure without parsing its descriptive message.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::BroadcastError(..) | Self::BroadcastErrorWithDtype { .. } => "NDARX_E_BROADCAST",
+            Self::ReshapeError { .. } => "NDARX_E_RESHAPE",
+            Self::IndexError { .. } => "NDARX_E_INDEX",
+            Self::AxisError { .. } => "NDARX_E_AXIS",
+            Self::CastError { .. } => "NDARX_E_CAST",
+            Self::DTypeError(..) => "NDARX_E_DTYPE",
+            Self::ValueError(..) => "NDARX_E_VALUE",
+            Self::TypeError(..) => "NDARX_E_TYPE",
+            Self::IntegerNegativePower => "NDARX_E_INTEGER_NEGATIVE_POWER",
+            Self::IntegerReductionRange { .. } => "NDARX_E_INTEGER_REDUCTION_RANGE",
+            Self::ReadOnlyError => "NDARX_E_READ_ONLY",
+            Self::InternalError(..) => "NDARX_E_INTERNAL",
+        }
+    }
 }
 
 /// Format a shape slice into NumPy-style parenthesized string, e.g. "(3, 4)".

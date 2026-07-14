@@ -12,6 +12,8 @@
 
 import { join } from 'path';
 import type { INdArray } from './ndarray.js';
+import type { NativeFallbackReason } from './diagnostics.js';
+import { normalizeNdarxError } from './errors.js';
 import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
 import { __setNativePromoter, NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
 import {
@@ -33,15 +35,22 @@ import {
   type WasmTierFlavor,
 } from './loader-strategy.js';
 
+type RawBinding = Record<string, unknown> & {
+  NdArray?: new (...args: unknown[]) => object;
+  arenaEnter?: () => void;
+  arenaExit?: () => void;
+  array?: (data: number[], shape: number[], dtype?: string | null) => INdArray;
+};
+
 // Resolve project root: works from both js/ (vitest source) and dist/ (compiled)
 // __dirname is always available in Node.js CJS modules.
 const _projectRoot = join(__dirname, '..');
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let binding: any = null;
+let binding: RawBinding | null = null;
 let bindingTier: 'native' | 'wasm' | null = null;
 let bindingWasmFlavor: WasmTierFlavor | null = null;
 let loadError: Error | null = null;
+let nativeLoadError: Error | null = null;
 const forceWasm = parseForceWasm(process.env);
 
 // --- Tier 1: Native addon ---
@@ -49,10 +58,11 @@ if (!forceWasm) {
   try {
     // The napi-rs auto-generated index.js handles platform detection
     // and loads the correct .node binary.
-    binding = require(join(_projectRoot, 'index.js'));
+    binding = require(join(_projectRoot, 'index.js')) as RawBinding;
     bindingTier = 'native';
   } catch (e) {
     loadError = e instanceof Error ? e : new Error(String(e));
+    nativeLoadError = loadError;
   }
 }
 
@@ -63,7 +73,7 @@ if (!binding) {
     try {
       // wasm-pack output with --target nodejs produces CJS modules.
       // We probe relaxed-simd/simd/scalar artifacts in this order.
-      binding = require(candidate.modulePath);
+      binding = require(candidate.modulePath) as RawBinding;
       bindingTier = 'wasm';
       bindingWasmFlavor = candidate.flavor;
       loadError = null;
@@ -104,6 +114,12 @@ if (!binding) {
   throw new Error(msg);
 }
 
+type RawBinaryBinding = (a: INdArray, b: INdArray) => INdArray;
+type RawBinaryIntoBinding = (a: INdArray, b: INdArray, out: INdArray) => void;
+type RawUnaryBinding = (a: INdArray) => INdArray;
+type RawUnaryIntoBinding = (a: INdArray, out: INdArray) => void;
+type RawScalarReductionBinding = (a: INdArray) => number;
+
 __setNativeArenaHooks(
   typeof binding.arenaEnter === 'function' ? binding.arenaEnter.bind(binding) : null,
   typeof binding.arenaExit === 'function' ? binding.arenaExit.bind(binding) : null,
@@ -123,6 +139,147 @@ const NdArrayClass = binding.NdArray as
 const isNdArrayInstance = (value: unknown): value is object => {
   if (!NdArrayClass || value === null || value === undefined) return false;
   return value instanceof NdArrayClass;
+};
+
+// `instanceof` alone is not a brand check: a Proxy can spoof a backend
+// prototype. Record only arrays returned by trusted binding calls/methods and
+// use this unforgeable identity at the supported-facade boundary.
+const trustedNdArrays = new WeakSet<object>();
+
+const trustNdArrayResults = <T>(value: T): T => {
+  if (isNdArrayInstance(value)) {
+    trustedNdArrays.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      if (isNdArrayInstance(item)) trustedNdArrays.add(item);
+    }
+  }
+  return value;
+};
+
+export const isTrustedNdArray = (value: unknown): value is object =>
+  value !== null && typeof value === 'object' && trustedNdArrays.has(value);
+
+const STABLE_BACKEND_PROPERTIES = [
+  'T',
+  'dtype',
+  'isCContiguous',
+  'isFContiguous',
+  'isView',
+  'itemSize',
+  'nbytes',
+  'ndim',
+  'shape',
+  'size',
+  'strides',
+] as const;
+
+const STABLE_BACKEND_METHODS = [
+  'argmaxAll',
+  'argmaxAxis',
+  'argminAll',
+  'argminAxis',
+  'astype',
+  'booleanMask',
+  'broadcastTo',
+  'copy',
+  'flatten',
+  'getItem',
+  'item',
+  'maxAll',
+  'maxAxis',
+  'mayShareMemory',
+  'meanAll',
+  'meanAxis',
+  'minAll',
+  'minAxis',
+  'nanmaxAll',
+  'nanmaxAxis',
+  'nanmeanAll',
+  'nanmeanAxis',
+  'nanminAll',
+  'nanminAxis',
+  'nansumAll',
+  'nansumAxis',
+  'prodAll',
+  'prodAxis',
+  'reshape',
+  'sharesMemory',
+  'stdAll',
+  'stdAxis',
+  'sumAll',
+  'sumAxis',
+  'take',
+  'toF64Array',
+  'varAll',
+  'varAxis',
+] as const;
+
+export type StableBackendProperty = typeof STABLE_BACKEND_PROPERTIES[number];
+export type StableBackendMethod = typeof STABLE_BACKEND_METHODS[number];
+
+const findPrototypeDescriptor = (
+  name: string,
+): PropertyDescriptor | undefined => {
+  let prototype = NdArrayClass?.prototype as object | null | undefined;
+  while (prototype !== null
+      && prototype !== undefined
+      && prototype !== Object.prototype) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(prototype, name);
+    if (descriptor !== undefined) return descriptor;
+    prototype = Reflect.getPrototypeOf(prototype);
+  }
+  return undefined;
+};
+
+// Capture the backend's original accessors and methods before the experimental
+// entry point can install or callers can mutate compatibility descriptors.
+// The WeakSet receiver check is the unforgeable part of this boundary;
+// `instanceof` is deliberately insufficient here.
+const stableBackendGetters = new Map<StableBackendProperty, (this: object) => unknown>();
+for (const name of STABLE_BACKEND_PROPERTIES) {
+  const getter = findPrototypeDescriptor(name)?.get;
+  if (typeof getter === 'function') stableBackendGetters.set(name, getter);
+}
+
+const stableBackendMethods = new Map<StableBackendMethod, (this: object, ...args: unknown[]) => unknown>();
+for (const name of STABLE_BACKEND_METHODS) {
+  const method = findPrototypeDescriptor(name)?.value;
+  if (typeof method === 'function') {
+    stableBackendMethods.set(name, method as (this: object, ...args: unknown[]) => unknown);
+  }
+}
+
+const intrinsicApply = Reflect.apply;
+
+const requireTrustedBackendReceiver = (receiver: unknown): object => {
+  if (!isTrustedNdArray(receiver)) {
+    throw new TypeError('expected a trusted backend NdArray receiver');
+  }
+  return receiver;
+};
+
+/** @internal Read a captured backend property from an unforgeably branded receiver. */
+export const readStableBackendProperty = (
+  receiver: unknown,
+  name: StableBackendProperty,
+): unknown => {
+  const target = requireTrustedBackendReceiver(receiver);
+  const getter = stableBackendGetters.get(name);
+  if (getter === undefined) throw new Error(`backend NdArray property ${name} is unavailable`);
+  return trustNdArrayResults(intrinsicApply(getter, target, []));
+};
+
+/** @internal Invoke a captured backend method and brand only that verified result. */
+export const invokeStableBackendMethod = (
+  receiver: unknown,
+  name: StableBackendMethod,
+  args: readonly unknown[] = [],
+): unknown => {
+  const target = requireTrustedBackendReceiver(receiver);
+  const method = stableBackendMethods.get(name);
+  if (method === undefined) throw new Error(`backend NdArray method ${name} is unavailable`);
+  return trustNdArrayResults(intrinsicApply(method, target, args));
 };
 
 const trackArenaResultIn = <T>(value: T, arena: ReturnType<typeof currentArena>): T => {
@@ -179,54 +336,39 @@ const unaryFallbackCompute = (
 ): INdArray => {
   const src = asNumberArray(input.toF64Array());
   const out = src.map((x) => (op === 'exp' ? Math.exp(x) : Math.log(x)));
-  const result = (binding.array as (
+  const result = trustNdArrayResults((binding.array as (
     data: number[],
     shape: number[],
     dtype?: string | null,
-  ) => INdArray)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype)));
+  ) => INdArray)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype))));
   if (activeArenaDepth === 0) return result;
   return trackArenaResultIn(result, currentArena());
 };
 
 const promoteNdArrayLiteArgs = (args: IArguments): unknown[] | IArguments => {
-  let needsCopy = false;
-  for (let i = 0; i < args.length; i++) {
-    if (isNdArrayLite(args[i])) { needsCopy = true; break; }
-  }
-  if (!needsCopy) return args;
-  const promoted = new Array<unknown>(args.length);
+  let promoted: unknown[] | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
+    let next: unknown = a;
     if (Array.isArray(a)) {
-      let hasLite = false;
+      let nextArray: unknown[] | undefined;
       for (let j = 0; j < a.length; j++) {
-        if (isNdArrayLite(a[j])) { hasLite = true; break; }
+        const item = promote(a[j]);
+        if (item !== a[j]) {
+          nextArray ??= a.slice();
+          nextArray[j] = item;
+        }
       }
-      if (hasLite) {
-        promoted[i] = a.map((x: unknown) => promote(x));
-      } else {
-        promoted[i] = a;
-      }
+      if (nextArray !== undefined) next = nextArray;
     } else {
-      promoted[i] = promote(a);
+      next = promote(a);
+    }
+    if (next !== a) {
+      promoted ??= Array.from(args) as unknown[];
+      promoted[i] = next;
     }
   }
-  return promoted;
-};
-
-const wrapBindingFunction = (name: string): void => {
-  const fn = binding[name];
-  if (typeof fn !== 'function') return;
-  if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
-
-  const wrapped = function wrappedBinding(this: unknown): unknown {
-    const args = promoteNdArrayLiteArgs(arguments);
-    const result = (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]);
-    if (activeArenaDepth === 0) return result;
-    return trackArenaResultIn(result, currentArena());
-  };
-  Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
-  binding[name] = wrapped;
+  return promoted ?? args;
 };
 
 const wrapPrototypeMethod = (name: string): void => {
@@ -237,11 +379,17 @@ const wrapPrototypeMethod = (name: string): void => {
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
   const wrapped = function wrappedMethod(this: unknown): unknown {
-    preflightPrototypeVectorArguments(name, this, arguments);
-    const args = promoteNdArrayLiteArgs(arguments);
-    const result = (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]);
-    if (activeArenaDepth === 0) return result;
-    return trackArenaResultIn(result, currentArena());
+    try {
+      preflightPrototypeVectorArguments(name, this, arguments);
+      const args = promoteNdArrayLiteArgs(arguments);
+      const result = trustNdArrayResults(
+        (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]),
+      );
+      if (activeArenaDepth === 0) return result;
+      return trackArenaResultIn(result, currentArena());
+    } catch (error) {
+      throw normalizeNdarxError(error);
+    }
   };
   Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
   proto[name] = wrapped;
@@ -297,9 +445,13 @@ const wrapPrototypeGetter = (name: string): void => {
 
   const origGet = desc.get;
   const wrappedGet = function (this: unknown) {
-    const result = origGet.call(this);
-    if (activeArenaDepth === 0) return result;
-    return trackArenaResultIn(result, currentArena());
+    try {
+      const result = trustNdArrayResults(origGet.call(this));
+      if (activeArenaDepth === 0) return result;
+      return trackArenaResultIn(result, currentArena());
+    } catch (error) {
+      throw normalizeNdarxError(error);
+    }
   };
   Object.defineProperty(wrappedGet, '__ndarxArenaWrapped', { value: true });
   Object.defineProperty(proto, name, {
@@ -315,38 +467,50 @@ const wrapPrototypeGetter = (name: string): void => {
 // These are used by ufunc.ts and other hot paths that handle promotion
 // themselves (e.g. ensureNativeUfunc before calling these).
 // ---------------------------------------------------------------------------
-const _rawAddBinding = binding.add;
-const _rawSubtractBinding = binding.subtract;
-const _rawMultiplyBinding = binding.multiply;
-const _rawDivideBinding = binding.divide;
-const _rawZerosBinding = binding.zeros;
-const _rawFromFloat64Array = binding.fromFloat64Array;
-const _rawAddInto = binding.addInto;
-const _rawSubtractInto = binding.subtractInto;
-const _rawMultiplyInto = binding.multiplyInto;
-const _rawDivideInto = binding.divideInto;
-const _rawNegative = binding.negative;
-const _rawAbs = binding.abs;
-const _rawSqrt = binding.sqrt;
-const _rawExp = binding.exp;
-const _rawLog = binding.log;
-const _rawNegativeInto = binding.negativeInto;
-const _rawAbsInto = binding.absInto;
-const _rawSqrtInto = binding.sqrtInto;
-const _rawExpInto = binding.expInto;
-const _rawLogInto = binding.logInto;
-const _rawKernelFma = binding.kernelFma;
-const _rawKernelFftInto = binding.kernelFftInto;
-const _rawKernelFftRealInto = binding.kernelFftRealInto;
-const _rawKernelRfftInto = binding.kernelRfftInto;
-const _rawBinaryUfuncDispatchCandidate = binding.binaryUfunc ?? binding.binaryUfuncDispatch ?? null;
+const _rawAddBinding = binding.add as RawBinaryBinding | undefined;
+const _rawSubtractBinding = binding.subtract as RawBinaryBinding | undefined;
+const _rawMultiplyBinding = binding.multiply as RawBinaryBinding | undefined;
+const _rawDivideBinding = binding.divide as RawBinaryBinding | undefined;
+const _rawZerosBinding = binding.zeros as
+  (shape: number[], dtype?: string | null) => INdArray;
+const _rawFromFloat64Array = binding.fromFloat64Array as
+  (data: Float64Array, shape: number[]) => INdArray;
+const _rawAddInto = binding.addInto as RawBinaryIntoBinding | undefined;
+const _rawSubtractInto = binding.subtractInto as RawBinaryIntoBinding | undefined;
+const _rawMultiplyInto = binding.multiplyInto as RawBinaryIntoBinding | undefined;
+const _rawDivideInto = binding.divideInto as RawBinaryIntoBinding | undefined;
+const _rawNegative = binding.negative as RawUnaryBinding | undefined;
+const _rawAbs = binding.abs as RawUnaryBinding | undefined;
+const _rawSqrt = binding.sqrt as RawUnaryBinding | undefined;
+const _rawExp = binding.exp as RawUnaryBinding | undefined;
+const _rawLog = binding.log as RawUnaryBinding | undefined;
+const _rawNegativeInto = binding.negativeInto as RawUnaryIntoBinding | undefined;
+const _rawAbsInto = binding.absInto as RawUnaryIntoBinding | undefined;
+const _rawSqrtInto = binding.sqrtInto as RawUnaryIntoBinding | undefined;
+const _rawExpInto = binding.expInto as RawUnaryIntoBinding | undefined;
+const _rawLogInto = binding.logInto as RawUnaryIntoBinding | undefined;
+const _rawKernelFma = binding.kernelFma as
+  | ((a: INdArray, b: INdArray, c: INdArray) => INdArray)
+  | undefined;
+const _rawKernelFftInto = binding.kernelFftInto as
+  | ((real: INdArray, imag: INdArray, outReal: INdArray, outImag: INdArray) => void)
+  | undefined;
+const _rawKernelFftRealInto = binding.kernelFftRealInto as
+  | ((real: INdArray, outReal: INdArray, outImag: INdArray) => void)
+  | undefined;
+const _rawKernelRfftInto = binding.kernelRfftInto as
+  | ((real: INdArray, outReal: INdArray, outImag: INdArray) => void)
+  | undefined;
+const _rawBinaryUfuncDispatchCandidate = (
+  binding.binaryUfunc ?? binding.binaryUfuncDispatch ?? null
+) as ((op: number, a: INdArray, b: INdArray) => INdArray) | null;
 const _rawBinaryUfuncDispatch = typeof _rawBinaryUfuncDispatchCandidate === 'function'
   ? _rawBinaryUfuncDispatchCandidate
   : null;
-const _rawSumAllScalar = binding.sumAllScalar;
-const _rawMeanAllScalar = binding.meanAllScalar;
-const _rawMinAllScalar = binding.minAllScalar;
-const _rawMaxAllScalar = binding.maxAllScalar;
+const _rawSumAllScalar = binding.sumAllScalar as RawScalarReductionBinding | undefined;
+const _rawMeanAllScalar = binding.meanAllScalar as RawScalarReductionBinding | undefined;
+const _rawMinAllScalar = binding.minAllScalar as RawScalarReductionBinding | undefined;
+const _rawMaxAllScalar = binding.maxAllScalar as RawScalarReductionBinding | undefined;
 
 const ARENA_RESULT_FUNCTIONS = [
   // Creation
@@ -382,10 +546,6 @@ const ARENA_RESULT_FUNCTIONS = [
   'kernelSign', 'kernelSquare', 'kernelReciprocal', 'kernelCbrt',
 ];
 
-for (const name of ARENA_RESULT_FUNCTIONS) {
-  wrapBindingFunction(name);
-}
-
 const ARENA_RESULT_METHODS = [
   'reshape', 'copy', 'clip', 'astype',
   'transposeAxes', 'swapAxes', 'moveAxis', 'broadcastTo',
@@ -395,10 +555,6 @@ const ARENA_RESULT_METHODS = [
   'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis',
   'varAxis', 'stdAxis', 'cumsum', 'cumprod',
 ];
-for (const name of ARENA_RESULT_METHODS) {
-  wrapPrototypeMethod(name);
-}
-wrapPrototypeGetter('T');
 
 // Methods that accept NdArray arguments but aren't arena-tracked — still need arg promotion.
 const NDARRAY_ARG_METHODS = [
@@ -406,12 +562,6 @@ const NDARRAY_ARG_METHODS = [
   'setSliceArray', 'setBooleanMaskScalar', 'setItem',
   'addInPlace', 'subtractInPlace', 'multiplyInPlace', 'divideInPlace',
 ];
-for (const name of NDARRAY_ARG_METHODS) {
-  wrapPrototypeMethod(name);
-}
-for (const name of ['item', 'setItemScalar']) {
-  wrapPrototypeMethod(name);
-}
 
 // ---------------------------------------------------------------------------
 // P1-C: JS-side metadata caching
@@ -473,7 +623,8 @@ const tolistFromNdArrayLike = (
 
 const NdArrayProto = binding.NdArray?.prototype;
 
-if (NdArrayProto) {
+const installMetadataPrototypeExtensions = (): void => {
+  if (NdArrayProto) {
   type NdArrayMetadata = {
     shape: readonly number[];
     strides: readonly number[];
@@ -555,8 +706,9 @@ if (NdArrayProto) {
         return tolistFromNdArrayLike(this);
       },
     });
+    }
   }
-}
+};
 
 // ---------------------------------------------------------------------------
 // P2-F / P2-G: convenience fancy indexing + unified assignment
@@ -567,7 +719,8 @@ if (NdArrayProto) {
 //   - setItem(index, value)               -> scalar/array assignment wrapper
 // ---------------------------------------------------------------------------
 
-if (NdArrayProto) {
+const installIndexingPrototypeExtensions = (): void => {
+  if (NdArrayProto) {
   const proto = NdArrayProto as Record<string, unknown>;
   const origGetItem = proto.getItem as ((index: unknown) => unknown) | undefined;
 
@@ -751,13 +904,102 @@ if (NdArrayProto) {
         throw new Error('unsupported setItem index type');
       },
     });
+    }
   }
-}
+};
+
+let experimentalPrototypeExtensionsInstalled = false;
+
+/** Install broad prototype conveniences only for `ndarx/experimental`. */
+export const installExperimentalPrototypeExtensions = (): void => {
+  if (experimentalPrototypeExtensionsInstalled) return;
+  experimentalPrototypeExtensionsInstalled = true;
+
+  for (const name of ARENA_RESULT_METHODS) wrapPrototypeMethod(name);
+  wrapPrototypeGetter('T');
+  for (const name of NDARRAY_ARG_METHODS) wrapPrototypeMethod(name);
+  for (const name of ['item', 'setItemScalar']) wrapPrototypeMethod(name);
+
+  installMetadataPrototypeExtensions();
+  installIndexingPrototypeExtensions();
+
+  // Re-run the idempotent wrapper over conveniences installed above.
+  for (const name of [
+    'reshape', 'copy', 'astype', 'getItem', 'booleanMask', 'take', 'flatten',
+    'broadcastTo', 'sharesMemory', 'mayShareMemory', 'tolist',
+  ]) {
+    wrapPrototypeMethod(name);
+  }
+};
 
 /** Which binding tier is active: 'native' or 'wasm'. */
 export const tier: 'native' | 'wasm' = bindingTier!;
 /** Which wasm flavor was loaded when tier==='wasm' (null on native tier). */
 export const wasmTierFlavor: WasmTierFlavor | null = bindingWasmFlavor;
+
+export interface LoaderRuntimeMetadata {
+  readonly packageVersion: string;
+  readonly backend: 'native' | 'wasm';
+  readonly wasmFlavor: WasmTierFlavor | null;
+  readonly platformTarget: string;
+  readonly platformPackage: string | null;
+  readonly buildIdentity: string | null;
+  readonly nativeFallbackReason: NativeFallbackReason | null;
+}
+
+const detectPlatformTarget = (): string => {
+  if (process.platform === 'darwin') return `darwin-${process.arch}`;
+  if (process.platform === 'win32') return `win32-${process.arch}-msvc`;
+  if (process.platform === 'linux') {
+    let hasGlibc = false;
+    try {
+      const report = process.report?.getReport() as {
+        header?: { glibcVersionRuntime?: unknown };
+      } | undefined;
+      hasGlibc = Boolean(report?.header?.glibcVersionRuntime);
+    } catch {
+      // If Node cannot produce a report, use the conservative musl label. The
+      // selected backend remains authoritative and this value is diagnostic.
+    }
+    return `linux-${process.arch}-${hasGlibc ? 'gnu' : 'musl'}`;
+  }
+  return `${process.platform}-${process.arch}`;
+};
+
+const fallbackReason = (): NativeFallbackReason | null => {
+  if (bindingTier !== 'wasm') return null;
+  if (forceWasm) return 'forced-wasm';
+  const message = nativeLoadError?.message.toLowerCase() ?? '';
+  if (/cannot find module|expected ndarx-|no native ndarx package/.test(message)) {
+    return 'native-package-missing';
+  }
+  if (/invalid win32|wrong elf|exec format|module version|not a valid/.test(message)) {
+    return 'native-binary-incompatible';
+  }
+  return 'native-load-failed';
+};
+
+const platformTarget = detectPlatformTarget();
+const supportedPlatformTarget = /^(darwin-(arm64|x64)|linux-(arm64|x64)-(gnu|musl)|win32-x64-msvc)$/.test(
+  platformTarget,
+);
+const packageMetadata = require(join(_projectRoot, 'package.json')) as {
+  version?: unknown;
+};
+const rawBuildIdentity = binding.__ndarxBuildIdentity;
+
+/** Sanitized, immutable metadata for public runtime diagnostics. */
+export const loaderRuntimeMetadata: LoaderRuntimeMetadata = Object.freeze({
+  packageVersion: typeof packageMetadata.version === 'string' ? packageMetadata.version : 'unknown',
+  backend: bindingTier!,
+  wasmFlavor: bindingWasmFlavor,
+  platformTarget,
+  platformPackage: bindingTier === 'native' && supportedPlatformTarget
+    ? `ndarx-${platformTarget}`
+    : null,
+  buildIdentity: typeof rawBuildIdentity === 'string' ? rawBuildIdentity : null,
+  nativeFallbackReason: fallbackReason(),
+});
 
 // ---------------------------------------------------------------------------
 // Universal NdArrayLite → native promotion for raw binding exports.
@@ -777,8 +1019,10 @@ function _promoteArg(a: unknown): unknown {
     // which consumes the JavaScript wrappers in the supplied list. Pass copies
     // so concatenate/stack-style facade calls never invalidate caller inputs.
     if (bindingTier === 'wasm' && promoted.some(isNdArrayInstance)) {
-      return promoted.map((x: unknown) =>
-        isNdArrayInstance(x) ? (x as INdArray).copy() : x);
+      return promoted.map((x: unknown) => {
+        if (isTrustedNdArray(x)) return invokeStableBackendMethod(x, 'copy');
+        return isNdArrayInstance(x) ? (x as INdArray).copy() : x;
+      });
     }
     return promoted;
   }
@@ -786,12 +1030,19 @@ function _promoteArg(a: unknown): unknown {
 }
 
 const _wrappedBinding: Record<string, unknown> = {};
+const ARENA_RESULT_FUNCTION_SET = new Set(ARENA_RESULT_FUNCTIONS);
 for (const key of Object.keys(binding)) {
   const val = (binding as Record<string, unknown>)[key];
   if (typeof val === 'function' && key !== 'NdArray') {
     _wrappedBinding[key] = function (this: unknown, ...args: unknown[]) {
-      for (let i = 0; i < args.length; i++) args[i] = _promoteArg(args[i]);
-      return (val as Function).apply(this, args);
+      try {
+        for (let i = 0; i < args.length; i++) args[i] = _promoteArg(args[i]);
+        const result = trustNdArrayResults(intrinsicApply(val as Function, this, args));
+        if (!ARENA_RESULT_FUNCTION_SET.has(key) || activeArenaDepth === 0) return result;
+        return trackArenaResultIn(result, currentArena());
+      } catch (error) {
+        throw normalizeNdarxError(error);
+      }
     };
   } else {
     _wrappedBinding[key] = val;
@@ -887,7 +1138,6 @@ export const {
   multiplyScalar,
   divide: divideBinding,
   divideScalar,
-  power,
   powerScalar,
   // Binary ufuncs with `out` parameter (P0-A)
   addInto: _addIntoBinding,
@@ -907,15 +1157,7 @@ export const {
   expInto,
   logInto,
   // Comparison ufuncs
-  equal,
-  notEqual,
-  less,
-  lessEqual,
-  greater,
-  greaterEqual,
   // Linear algebra (basic)
-  dot,
-  matmul,
   linalgBackendConfig,
   // Sorting & searching (P2-B)
   sort,
@@ -982,6 +1224,31 @@ export const {
   maxAllScalar: maxAllScalarBinding,
 } = _wrappedBinding as any;
 
+interface SupportedKernelBindings {
+  power(a: INdArray, b: INdArray): INdArray;
+  equal(a: INdArray, b: INdArray): INdArray;
+  notEqual(a: INdArray, b: INdArray): INdArray;
+  less(a: INdArray, b: INdArray): INdArray;
+  lessEqual(a: INdArray, b: INdArray): INdArray;
+  greater(a: INdArray, b: INdArray): INdArray;
+  greaterEqual(a: INdArray, b: INdArray): INdArray;
+  dot(a: INdArray, b: INdArray): INdArray;
+  matmul(a: INdArray, b: INdArray): INdArray;
+}
+
+const supportedKernelBindings = _wrappedBinding as unknown as SupportedKernelBindings;
+
+/** Tier-1 kernels with an explicit backend-independent binding contract. */
+export const power = supportedKernelBindings.power;
+export const equal = supportedKernelBindings.equal;
+export const notEqual = supportedKernelBindings.notEqual;
+export const less = supportedKernelBindings.less;
+export const lessEqual = supportedKernelBindings.lessEqual;
+export const greater = supportedKernelBindings.greater;
+export const greaterEqual = supportedKernelBindings.greaterEqual;
+export const dot = supportedKernelBindings.dot;
+export const matmul = supportedKernelBindings.matmul;
+
 const trackIfArenaActive = <T>(value: T): T => {
   if (activeArenaDepth === 0) return value;
   return trackArenaResultIn(value, currentArena());
@@ -1021,7 +1288,7 @@ function _runBinaryIntoFallback(
 export const addInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x + y)) return;
   if (typeof _rawAddInto === 'function') {
-    _rawAddInto(promote(a), promote(b), promote(out));
+    _rawAddInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
   }
   _runBinaryIntoFallback(a, b, out, addBinding);
@@ -1029,7 +1296,7 @@ export const addInto = (a: unknown, b: unknown, out: unknown): void => {
 export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x - y)) return;
   if (typeof _rawSubtractInto === 'function') {
-    _rawSubtractInto(promote(a), promote(b), promote(out));
+    _rawSubtractInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
   }
   _runBinaryIntoFallback(a, b, out, subtractBinding);
@@ -1037,7 +1304,7 @@ export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
 export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x * y)) return;
   if (typeof _rawMultiplyInto === 'function') {
-    _rawMultiplyInto(promote(a), promote(b), promote(out));
+    _rawMultiplyInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
   }
   _runBinaryIntoFallback(a, b, out, multiplyBinding);
@@ -1045,7 +1312,7 @@ export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
 export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x / y)) return;
   if (typeof _rawDivideInto === 'function') {
-    _rawDivideInto(promote(a), promote(b), promote(out));
+    _rawDivideInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
   }
   _runBinaryIntoFallback(a, b, out, divideBinding);

@@ -4,7 +4,7 @@
  * Covers various broadcast shape combos for binary ufuncs.
  */
 import { bench, describe } from 'vitest';
-import { arange, ones, add, multiply } from '../js/index.js';
+import { arange, ones, add, multiply } from '../js/experimental.js';
 
 // (N,) + scalar-like (1,)
 const vec10k = arange(10000);

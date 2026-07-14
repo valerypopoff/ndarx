@@ -14,7 +14,7 @@ import {
 } from './environment.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
+const DIST_ENTRY = join(__dirname, '..', 'dist', 'experimental.js');
 const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.phase0.json');
 const PERF_ARTIFACTS_DIR = join(__dirname, '..', 'docs', 'perf-artifacts');
 const PHASE_SCORECARD_JSON = join(PERF_ARTIFACTS_DIR, 'phase0-scorecard.json');

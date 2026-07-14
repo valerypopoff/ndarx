@@ -4,22 +4,48 @@
  * Matches NumPy 2.x dtype system with NEP 50 promotion rules.
  */
 
-/** Supported dtype string identifiers. */
-export type DTypeLike =
+/**
+ * Dtype labels accepted by the supported alpha facade.
+ *
+ * Support remains operation-specific: membership in this union means the
+ * label has at least one contracted role, not that every operation accepts
+ * every dtype.
+ */
+export type SupportedDType =
   | 'bool'
+  | 'int32'
+  | 'uint8'
+  | 'uint32'
+  | 'float32'
+  | 'float64';
+
+/** Dtype labels retained only for the experimental compatibility surface. */
+export type ExperimentalDType =
   | 'int8'
   | 'int16'
-  | 'int32'
   | 'int64'
-  | 'uint8'
   | 'uint16'
-  | 'uint32'
   | 'uint64'
   | 'float16'
-  | 'float32'
-  | 'float64'
   | 'complex64'
   | 'complex128';
+
+/**
+ * Full implementation dtype inventory.
+ *
+ * This alias is intentionally exported only from `ndarx/experimental`. Stable
+ * APIs use `SupportedDType` or a narrower operation-specific subtype.
+ */
+export type DTypeLike = SupportedDType | ExperimentalDType;
+
+/** Dtypes with direct alpha construction evidence. */
+export type SupportedConstructionDType = 'bool' | 'int32' | 'float32' | 'float64';
+
+/** Dtypes with direct alpha range-construction evidence. */
+export type SupportedRangeDType = 'int32' | 'uint32' | 'float64';
+
+/** Dtypes covered by the narrow NumPy-style `frombuffer` contract. */
+export type SupportedFromBufferDType = 'uint8' | 'float64';
 
 /** Dtype metadata. */
 export interface DTypeInfo {
@@ -29,7 +55,7 @@ export interface DTypeInfo {
   readonly kind: 'bool' | 'int' | 'uint' | 'float' | 'complex';
 }
 
-/** Dtype registry — all supported dtypes with metadata. */
+/** Full implementation dtype registry, including experimental labels. */
 export const dtypes: Record<DTypeLike, DTypeInfo> = {
   bool:       { name: 'bool',       itemsize: 1,  char: '?', kind: 'bool' },
   int8:       { name: 'int8',       itemsize: 1,  char: 'b', kind: 'int' },
@@ -47,9 +73,34 @@ export const dtypes: Record<DTypeLike, DTypeInfo> = {
   complex128: { name: 'complex128', itemsize: 16, char: 'D', kind: 'complex' },
 };
 
+/** Stable dtype metadata, excluding implementation-only labels. */
+export type SupportedDTypeInfo = Omit<DTypeInfo, 'name'> & {
+  readonly name: SupportedDType;
+};
+
+const SUPPORTED_DTYPE_NAMES = [
+  'bool',
+  'int32',
+  'uint8',
+  'uint32',
+  'float32',
+  'float64',
+] as const satisfies readonly SupportedDType[];
+
+/** Metadata for dtype labels that have at least one supported alpha role. */
+export const supportedDtypes: Readonly<Record<SupportedDType, SupportedDTypeInfo>> =
+  Object.freeze(Object.fromEntries(
+    SUPPORTED_DTYPE_NAMES.map((name) => [name, Object.freeze({ ...dtypes[name] })]),
+  ) as Record<SupportedDType, SupportedDTypeInfo>);
+
 /** Check if a string is a valid dtype name. */
 export function isDType(s: string): s is DTypeLike {
-  return s in dtypes;
+  return Object.hasOwn(dtypes, s);
+}
+
+/** Check whether a string is part of the supported alpha dtype inventory. */
+export function isSupportedDType(s: string): s is SupportedDType {
+  return Object.hasOwn(supportedDtypes, s);
 }
 
 /**
@@ -60,5 +111,5 @@ export function isDType(s: string): s is DTypeLike {
  * safe integer range.
  */
 export function isIntegerLike(n: number): boolean {
-  return Number.isFinite(n) && Number.isInteger(n);
+  return Number.isSafeInteger(n);
 }

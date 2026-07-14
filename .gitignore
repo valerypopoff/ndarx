@@ -52,6 +52,11 @@ wasm-dist/*
 # napi-rs platform package binaries (populated by CI)
 npm/*/*.node
 
+# Generated platform-package release payloads (populated by assembly/packing)
+/npm/*/LICENSE
+/npm/*/THIRD_PARTY_NOTICES.md
+/npm/*/sbom.spdx.json
+
 # Cargo cache (CI Docker volume mounts)
 .cargo-cache/
 .cargo/

@@ -13,10 +13,16 @@ import { describe, it, expect } from 'vitest';
 import {
   array,
   add, subtract, multiply, divide, power,
-  addScalar, subtractScalar, multiplyScalar, divideScalar, powerScalar,
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   NdArray,
-} from '../../index.js';
+} from '../../js/experimental.js';
+import {
+  addScalar,
+  divideScalar,
+  multiplyScalar,
+  powerScalar,
+  subtractScalar,
+} from '../../js/experimental.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

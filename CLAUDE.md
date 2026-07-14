@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **ndarx** is a pre-alpha dense numerical array library for Node.js with familiar NumPy semantics. It is not currently a production-ready or complete NumPy replacement. Read these files before changing product behavior:
 
 - `PRODUCT.md` — `v0.1` users, supported scope, non-goals, and alpha gates.
-- `ROADMAP.md` — current execution status and phase exits.
+- `ROADMAP.md` — current alpha-to-beta execution plan, dependencies, and release gates.
 - `plan.md` — recovery audit and detailed rationale.
 - `docs/getting-started.md` — runnable pre-alpha source-checkout workflow.
 - `docs/architecture.md` — current semantic paths and owning implementation seams.
@@ -132,8 +132,11 @@ not repeatedly cross the FFI boundary.
 - `ndarray.ts` — instance method wrappers on top of the napi-rs NdArray class
 - `dtypes.ts` — `DType` string literals, `isDType()`, `isIntegerLike()`, dtype promotion tables
 
-Public test and benchmark code should import the facade from `js/index.js`
-(Vitest resolves the TypeScript source). `vitest.config.ts` also aliases legacy
+Supported-contract test and benchmark code should import the facade from
+`js/index.js` (Vitest resolves the TypeScript source). Suites or benchmarks that
+exercise long-tail exports, raw prototype methods, or broadcasting outside the
+recorded alpha cells must import `js/experimental.js` explicitly; do not widen
+the root to preserve an old benchmark. `vitest.config.ts` also aliases legacy
 exact `../../index.js` test imports to that facade in both native and forced-Wasm
 modes. Import the raw root loader only in loader/package contract tests. The
 standalone `memory-check.mjs` must use `pathToFileURL` when it intentionally
@@ -172,7 +175,7 @@ index.d.ts     Auto-generated type declarations (do not edit)
 
 ## Key Constraints
 
-- **Node.js ≥ 22** is the target runtime, with CI and packed-consumer coverage on Node 22 and 24. Browser and non-Node JavaScript runtimes are outside the `v0.1` contract.
+- **Node.js 22.x and 24.x** are the only current target runtime majors. Root and platform manifests enforce `>=22 <23 || >=24 <25`, deliberately excluding Node 23 and later untested majors; do not widen that range without matching CI, retained-package, and runtime-floor evidence. Browser and non-Node JavaScript runtimes are outside the `v0.1` contract.
 - A logical array or newly allocated result is temporarily capped at **1 GiB**. Use the checked helpers in `crates/core/src/shape.rs`; never reintroduce unchecked shape products, strides, byte sizes, or offsets.
 - The checked-in cross-validation oracle is pinned to **NumPy 2.2.6**. Do not regenerate fixtures under a different version without an explicit compatibility decision and matching documentation update.
 - The generated compatibility matrix is an API inventory, not a parity percentage. Only behavior with direct mapped evidence may be called NumPy-compatible.

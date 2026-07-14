@@ -31,6 +31,7 @@ const {
   arange,
   add,
   matmul,
+  sum,
 } = ndarx;
 
 if (tier !== tierArg) {
@@ -93,13 +94,13 @@ const cases = [
   {
     name: 'sum_all_1M',
     size: '1M',
-    run: () => sum1m.sumAll(),
+    run: () => sum(sum1m),
     minTimeMs: 700,
   },
   {
     name: 'sum_all_10M',
     size: '10M',
-    run: () => sum10m.sumAll(),
+    run: () => sum(sum10m),
     minTimeMs: 1100,
   },
   {

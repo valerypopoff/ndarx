@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { array, arrayFromFlat, tolist } from '../../js/index.js';
+import { array, arrayFromFlat, tolist } from '../../js/experimental.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

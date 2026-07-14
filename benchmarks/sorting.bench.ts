@@ -1,5 +1,5 @@
 import { bench, describe } from 'vitest';
-import { arange, array, sort } from '../js/index.js';
+import { arange, array, sort } from '../js/experimental.js';
 
 const n1k = arange(1_000).sliceAxis(0, null, null, -1);
 const n100k = arange(100_000).sliceAxis(0, null, null, -1);

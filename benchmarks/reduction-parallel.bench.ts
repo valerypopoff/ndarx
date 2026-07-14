@@ -9,7 +9,7 @@
  * Note: 100M float64 = 800 MB — allocation may take a moment on first run.
  */
 import { bench, describe } from 'vitest';
-import { ones, arange } from '../js/index.js';
+import { ones, arange } from '../js/experimental.js';
 
 // Pre-allocate once to avoid measuring allocation time
 const arr1M   = ones([1_000_000]);

@@ -1,0 +1,68 @@
+name: Alpha bug report
+description: Report an installation, correctness, backend, or API-contract defect
+title: "[bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing ndarx. Please remove secrets and personal paths from diagnostics before submitting.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Observed impact
+      options:
+        - Wrong result, crash, data corruption, or failed supported install
+        - Backend-specific behavior difference
+        - Performance or memory regression with a workaround
+        - Documentation or usability problem
+    validations:
+      required: true
+  - type: textarea
+    id: runtime
+    attributes:
+      label: Sanitized showRuntime() output
+      description: Paste JSON.stringify(showRuntime(), null, 2). It contains categories, not native loader paths or raw errors.
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Exact ndarx version
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node.js and operating system
+      placeholder: Node 22.x, Windows 11 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend behavior
+      options:
+        - Fails on both native and forced Wasm
+        - Fails only on native
+        - Fails only on forced Wasm
+        - Native backend could not load
+        - Not yet compared
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Include installation command, input values/dtypes/shapes, expected result, and actual result.
+      render: javascript
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Include logs or profiles only after removing tokens, usernames, and local paths.

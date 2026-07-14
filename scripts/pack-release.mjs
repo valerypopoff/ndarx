@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
+  copyFile,
   lstat,
   mkdir,
   readFile,
@@ -20,9 +21,11 @@ import {
 import process from 'node:process';
 import {
   PLATFORM_PACKAGES,
+  PLATFORM_LEGAL_FILES,
   nativeBinaryName,
   platformPackageName,
 } from './package-contract.mjs';
+import { generateSupplyChainArtifacts } from './generate-supply-chain.mjs';
 
 const root = process.cwd();
 const rootPackage = JSON.parse(
@@ -153,6 +156,10 @@ const validateRootFiles = (report) => {
     'index.js',
     'dist/index.js',
     'dist/index.d.ts',
+    'dist/experimental.js',
+    'dist/experimental.d.ts',
+    'dist/release-metadata/THIRD_PARTY_NOTICES.md',
+    'dist/release-metadata/sbom.spdx.json',
     'wasm-dist/ndarx_wasm.js',
     'wasm-dist/ndarx_wasm_bg.wasm',
     'wasm-dist/ndarx_wasm.d.ts',
@@ -205,6 +212,7 @@ const validatePlatformFiles = (report, target) => {
     'LICENSE',
     'package.json',
     nativeBinaryName(target),
+    ...PLATFORM_LEGAL_FILES,
   ]);
   for (const path of expected) {
     if (!files.has(path)) {
@@ -252,6 +260,15 @@ const packAndRecord = async ({ cwd, expectedName, target = null }) => {
 
 await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(stagingDirectory, { recursive: true });
+const supplyChain = await generateSupplyChainArtifacts({ root });
+for (const { target } of PLATFORM_PACKAGES) {
+  for (const file of PLATFORM_LEGAL_FILES) {
+    await copyFile(
+      join(supplyChain.outputDirectory, file),
+      join(root, 'npm', target, file),
+    );
+  }
+}
 
 const platforms = [];
 for (const { target } of PLATFORM_PACKAGES) {

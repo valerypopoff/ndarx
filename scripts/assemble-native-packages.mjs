@@ -10,9 +10,11 @@ import {
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
 import {
+  PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
   nativeBinaryName,
 } from './package-contract.mjs';
+import { generateSupplyChainArtifacts } from './generate-supply-chain.mjs';
 
 const root = process.cwd();
 const sourceRoot = resolve(root, process.argv[2] ?? 'artifacts');
@@ -58,6 +60,8 @@ if (missing.length > 0) {
   throw new Error(`Missing native artifacts:\n  - ${missing.join('\n  - ')}`);
 }
 
+const supplyChain = await generateSupplyChainArtifacts({ root });
+
 for (const { target } of PLATFORM_PACKAGES) {
   const packageDirectory = join(root, 'npm', target);
   await mkdir(packageDirectory, { recursive: true });
@@ -69,6 +73,12 @@ for (const { target } of PLATFORM_PACKAGES) {
   const binary = nativeBinaryName(target);
   await copyFile(found.get(binary), join(packageDirectory, binary));
   await copyFile(join(root, 'LICENSE'), join(packageDirectory, 'LICENSE'));
+  for (const file of PLATFORM_LEGAL_FILES) {
+    await copyFile(
+      join(supplyChain.outputDirectory, file),
+      join(packageDirectory, file),
+    );
+  }
 }
 
 console.log(`Assembled ${PLATFORM_PACKAGES.length} native platform packages.`);

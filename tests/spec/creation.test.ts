@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { zeros, ones, empty, fromFloat64Array, fromInt32Array, NdArray } from '../../index.js';
+import { zeros, ones, empty, fromFloat64Array, fromInt32Array, NdArray } from '../../js/experimental.js';
 
 describe('Array creation', () => {
   describe('zeros', () => {

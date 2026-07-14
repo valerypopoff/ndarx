@@ -23,7 +23,7 @@ import {
   equal,
   dot, matmul,
   NdArray,
-} from '../../index.js';
+} from '../../js/experimental.js';
 
 // ---------------------------------------------------------------------------
 // Indexing — out-of-bounds

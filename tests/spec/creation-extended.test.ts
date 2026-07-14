@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { array, arange, linspace, full, zeros } from '../../index.js';
+import { array, arange, linspace, full, zeros } from '../../js/experimental.js';
 
 describe('array', () => {
   it('should create a 1D float64 array from data', () => {

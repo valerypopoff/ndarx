@@ -4,19 +4,27 @@ This document explains the current checkout, including the seams that own behavi
 
 ## System shape
 
-The package entry point is a TypeScript facade over several implementations:
+The package has two intentionally different TypeScript entry points over the
+same implementation layers:
 
 ```text
 consumer
    |
-   v
-js/index.ts -- public exports
+   +-- ndarx ----------------> js/index.ts (exact supported inventory)
+   |                              |
+   |                              +--> js/stable-api.ts
+   |                                   +--> js/api.ts / js/ufunc.ts / js/interop.ts
+   |                                   +--> js/errors.ts / js/diagnostics.ts
+   |                                   +--> js/loader.ts
    |
-   +-- js/api.ts, js/ufunc.ts, js/loader.ts -- normalization and dispatch
-           |
-           +-- native binding ------> src/lib.rs ------+
-           +-- Node Wasm binding ---> crates/wasm/ ----+--> crates/core/
-           +-- experimental names --> js/p2*.ts and domain modules
+   +-- ndarx/experimental ---> js/experimental.ts
+                                  +--> supported inventory
+                                  +--> js/p2*.ts and domain modules
+                                  +--> broad prototype compatibility patch
+
+js/loader.ts
+   +-- native binding ------> src/lib.rs ------+
+   +-- Node Wasm binding ---> crates/wasm/ ----+--> crates/core/
 
 internal/deep-import tests only --> js/ndarray-lite.ts
 ```
@@ -31,7 +39,46 @@ There are five semantic implementation paths beneath the public facade. They sha
 | Quarantined small-array path (`js/ndarray-lite.ts`) | A `Float64Array`-backed implementation retained for direct internal regression tests and future optimization work | Public factories and operations do not return it; re-enabling dispatch requires the public identity, metadata, storage, bounds, and backend-parity contract tests to stay green |
 | Long-tail JavaScript path (`js/p2*.ts` and related modules) | Experimental analogues, fallbacks, I/O, domain helpers, and broad prototype API coverage | Export presence is not Tier-1 support or NumPy parity |
 
-`js/index.ts` is the public export inventory, not an implementation path by itself. `js/api.ts`, `js/ufunc.ts`, and `js/loader.ts` normalize calls and select among the paths above.
+`js/index.ts` is the supported export inventory, not an implementation path by
+itself. It deliberately has no dependency on `js/p2.ts` or
+`js/experimental.ts`. `js/stable-api.ts` is the runtime enforcement seam: it
+narrows signatures, validates each operation's recorded dtype, value, shape,
+layout, option, and arity role, and wraps every supported result in an exact
+facade proxy. Each proxy uses a fresh blank, null-prototype target and reports a
+shared null-rooted prototype containing only the 23 contracted members. Its
+getters and methods are shared, receiver-sensitive functions rather than
+per-instance closures. The facade neither inherits from nor mutates the raw
+native/Wasm prototype; facade-local weak maps retain the raw receiver and
+freeze/cache immutable shape and stride snapshots.
+
+Caller-controlled containers cross the supported boundary through detached
+snapshots. Nested array data, shapes, index lists, option objects, and join pairs
+are read once per accepted entry before validation and backend dispatch. This
+prevents changing accessors from making validation observe one value while the
+selected backend consumes another, and keeps native and Wasm coercion behavior
+out of the supported contract.
+
+The exported supported `NdArray` value is a non-constructible instance token.
+Its `Symbol.hasInstance` recognizes supported facade proxies, while factories
+remain the only construction route. A private symbol unwraps a supported proxy
+when it is intentionally passed to `ndarx/experimental`; experimental raw
+arrays can likewise be accepted only when `js/loader.ts` has recorded their
+identity in its private trusted-array `WeakSet`. Loader-owned stable calls use
+backend getters and methods captured before experimental or caller prototype
+mutation, require that trusted receiver identity, and brand only results of
+those verified invocations. `instanceof` alone is never treated as a raw-array
+brand. This handshake supports mixed-entry calls without making
+raw methods such as `bufferPtr()`, mutation helpers, file I/O, or DLPack-like
+analogues observable on a supported array. Importing `ndarx` leaves the raw
+binding exports and prototype descriptors unchanged. Importing
+`ndarx/experimental` explicitly installs the broad compatibility extensions.
+
+[`public-api-contract.json`](public-api-contract.json) is the exact machine-readable
+root inventory. `scripts/check-public-api.mjs` checks CommonJS, ESM, generated
+declarations, all 23 `SupportedNdArray` members and their method/property kind,
+forbidden protocol members, declaration `any` leaks, the stable source graph,
+and that the experimental entry is a strict superset. Type-level positive and
+negative cases live under `tests/types/`.
 
 ## Request flow
 
@@ -47,15 +94,32 @@ The owning release target list is `scripts/package-contract.mjs`. Loader generat
 
 ### Creating and operating on an array
 
-1. `js/api.ts` validates nested JavaScript input, infers a shape, and normalizes a requested dtype.
-2. `js/dispatch-policy.ts` currently disables every Lite result threshold. Scalar, empty, small, threshold-boundary, and dtype-specific factories all construct the active backend class.
-3. `js/ufunc.ts` owns public elementwise options such as `out` handling and promotes deep-imported Lite operands when a backend kernel is needed. JavaScript fallback computations also materialize their results through the active backend.
-4. Native calls cross `src/lib.rs`; forced-Wasm calls cross `crates/wasm/src/lib.rs`. Both delegate supported kernels to `crates/core/`.
-5. Some names exported through `js/p2.ts` stay in JavaScript or use a mixture of JavaScript orchestration and lower-level kernels.
+1. `js/stable-api.ts` snapshots caller-controlled containers once, validates the supported signature and operation-specific dtype role, and then delegates to the existing API, interop, or loader seam.
+2. `js/api.ts` validates nested JavaScript input, infers a shape, and normalizes a requested dtype.
+3. `js/dispatch-policy.ts` currently disables every Lite result threshold. Scalar, empty, small, threshold-boundary, and dtype-specific factories all construct the active backend class.
+4. `js/ufunc.ts` owns elementwise options such as `out` handling and promotes deep-imported Lite operands when a backend kernel is needed. JavaScript fallback computations also materialize their results through the active backend.
+5. Native calls cross `src/lib.rs`; forced-Wasm calls cross `crates/wasm/src/lib.rs`. Both delegate supported kernels to `crates/core/`.
+6. Calls from `ndarx/experimental` may instead reach `js/p2.ts`, stay in JavaScript, or use a mixture of JavaScript orchestration and lower-level kernels.
 
 The native and Wasm adapters both expose `transposeAxes`, `swapAxes`, `moveAxis`, and `broadcastTo` as thin core delegations. The core therefore owns their shared-storage behavior and the read-only flag on broadcast views; adapters only validate JavaScript arguments and translate errors.
 
-The correctness-first Phase 5 posture is that dispatch thresholds cannot change the class, metadata mutability, storage exposure, or bounds behavior a caller observes. The exported `NdArray` value is the constructor for the selected backend, and every supported public result is an instance of it. Native and Wasm still have separate constructors and incomplete method parity, so the backend-independent facade is not yet fully consolidated.
+The correctness-first posture is that dispatch thresholds cannot change the
+facade identity, metadata immutability, storage exposure, or bounds behavior a
+caller observes. Every supported public result is a proxy recognized by the
+non-constructible `NdArray` instance token. Native and Wasm retain separate raw
+constructors internally; the supported proxy, private unwrapping handshake,
+and `NdarxError` normalization keep backend selection from changing the public
+surface, result kind, or failure taxonomy.
+
+`js/diagnostics.ts` owns the supported `showRuntime()`/`show_runtime()` result.
+It exposes package, backend, Wasm flavor, target, and sanitized fallback
+categories without forwarding native loader paths or raw backend errors.
+`js/errors.ts` owns the backend-independent error taxonomy. Free functions and
+supported methods normalize native, Wasm, and JavaScript failures there while
+preserving genuine `Error` values as `cause`. Normalization reads thrown
+`message` and `code` properties defensively, so a hostile accessor or an
+unprintable thrown value cannot replace the public `NdarxError` with a secondary
+arbitrary exception.
 
 Vitest resolves exact public-suite imports of `../../index.js` to `js/index.ts` in both native and forced-Wasm modes. This prevents source tests from bypassing the facade through the generated development loader. `js/loader.ts` still uses that generated loader internally as the raw native adapter boundary. Tests that intentionally inspect a raw adapter must opt into that boundary explicitly rather than using the public-suite import path.
 
@@ -66,9 +130,11 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Concern | Owning seam | Required companions |
 |---|---|---|
 | Product scope, supported runtime, Tier-1 definition | `PRODUCT.md` | `ROADMAP.md`, README, compatibility manifest |
-| Public export name and TypeScript surface | `js/index.ts`, `js/ndarray.ts`, `js/typing.ts` | facade tests and generated declarations |
-| Constructor and reduction signatures | `js/api.ts` | core/adapter behavior and spec tests |
-| Elementwise dispatch, promotion, and `out` | `js/ufunc.ts` | `js/dtypes.ts`, Rust dtype rules, native/Wasm differential tests |
+| Supported export name and TypeScript surface | `docs/public-api-contract.json`, `js/index.ts`, `js/stable-api.ts`, `js/supported-array.ts` | `npm run api:check`, public type tests, generated API reference |
+| Supported dtype-role enforcement | `js/stable-api.ts` | matching `docs/tier1-compatibility.json` record, native/forced-Wasm facade tests |
+| Supported error and runtime diagnostics | `js/errors.ts`, `js/diagnostics.ts` | backend adapter messages, alpha facade tests |
+| Broad constructor and reduction implementation | `js/api.ts` | core/adapter behavior and experimental spec tests |
+| Elementwise dispatch, promotion, and `out` | `js/ufunc.ts` | stable facade allowlist, `js/dtypes.ts`, Rust dtype rules, native/Wasm differential tests |
 | Small-array quarantine and future selection thresholds | `js/dispatch-policy.ts` | `js/ndarray-lite.ts`, public identity/mutability/bounds tests, native/Wasm facade tests |
 | Native backend loading and fallback order | `js/loader.ts`, `js/loader-strategy.ts` | generated root loader and packed-consumer tests |
 | Native JavaScript conversion and exposed methods | `src/lib.rs` | Rust core contract and native API tests |
@@ -77,7 +143,7 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Dtype representation and scalar encoding | `crates/core/src/dtype.rs`, `crates/core/src/codec.rs` | `js/dtypes.ts`, promotion tests, compatibility evidence |
 | Broadcasting | `crates/core/src/broadcast.rs` | ufunc/indexing callers and native/Wasm tests |
 | Kernels and reductions | matching module under `crates/core/src/` | both adapters, facade dispatch, direct evidence |
-| Experimental long-tail behavior | matching `js/p2*.ts` or domain module | explicit experimental status; do not silently promote it to Tier-1 |
+| Experimental entry and long-tail behavior | `js/experimental.ts`, matching `js/p2*.ts` or domain module | experimental tests; do not silently promote it to Tier-1 |
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
@@ -95,7 +161,7 @@ Shape products, byte sizes, offsets, and stride calculations are security and co
 The target architecture is simple: the Rust core defines each Tier-1 operation once, adapters translate values and errors, and TypeScript supplies a backend-independent facade. The current architecture has exceptions:
 
 - `NdArrayLite` remains a directly testable internal implementation but is quarantined from public results; public conversions and view helpers promote deep-imported Lite inputs at the facade boundary;
-- `js/p2*.ts` contains broad JavaScript implementations and analogues;
+- `js/p2*.ts` contains broad JavaScript implementations and analogues reachable only through the experimental entry or deep imports;
 - native and Wasm adapters expose different-sized surfaces; and
 - the facade temporarily supplies correctness fallbacks for missing Wasm `*Into` kernels and Wasm `exp`/`log`, and copies Wasm list operands before owned-array conversion so concatenate/stack calls do not consume caller objects.
 

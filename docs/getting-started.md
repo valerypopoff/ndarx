@@ -4,12 +4,50 @@ ndarx is currently a pre-alpha, source-checkout project. It is not published as 
 
 ## Prerequisites
 
-- Node.js 22 or newer and npm.
+- Node.js 22.x or 24.x and npm.
 - rustup. The committed `rust-toolchain.toml` selects Rust 1.95.0, including the required formatter and linter components.
 - A native build toolchain for your platform. napi-rs documents the platform prerequisites when a compiler or linker is missing.
 - `wasm-pack` only if you want to build and exercise the Node.js Wasm fallback.
 
 Python is not required for ordinary development. It is used only when regenerating the checked-in NumPy 2.2.6 reference fixtures.
+
+## Alpha-candidate installation paths
+
+No public alpha is available yet. Invited canaries must receive the exact `release-packages/manifest.json` digest and retained archives produced by the protected rehearsal; a source build is not a substitute for candidate evidence.
+
+For a native canary, create an empty project and install the matching platform archive plus the root archive. `--omit=optional` prevents npm from looking for the other retained platform packages; the explicitly installed matching package remains available to the loader.
+
+```bash
+npm init -y
+npm install --ignore-scripts --omit=optional \
+  /path/to/ndarx-<platform>-<version>.tgz \
+  /path/to/ndarx-<version>.tgz
+```
+
+For a Wasm canary, install only the root archive with optional dependencies omitted:
+
+```bash
+npm init -y
+npm install --ignore-scripts --omit=optional /path/to/ndarx-<version>.tgz
+```
+
+The manifest maps exact filenames to package names, targets, versions, and SHA-256 digests. Choose only a target listed in [`runtime-support.md`](runtime-support.md), verify the digest before installing, and run `showRuntime()` afterward. The canary issue form requests that diagnostic report and manifest digest.
+
+When the maintainer provides an isolated temporary-registry URL containing the same retained bytes, exercise real optional-dependency selection by installing only the root name:
+
+```bash
+npm init -y
+npm install --ignore-scripts --registry <temporary-registry-url> ndarx@<version>
+```
+
+The following public path is intentionally **inactive until the M6 post-publication matrix passes**:
+
+```bash
+# Do not use before the first alpha is announced and verified.
+npm install ndarx@next
+```
+
+The checked-in `examples/preprocess.mjs`, `examples/interop.mjs`, and `examples/matrix.mjs` import the package name directly. Copy them into the empty consumer and run all three with Node; the retained native and Wasm package smokes do exactly that. The matrix example also shows the alpha layout boundary explicitly by copying a transposed view before converting it with `tolist`.
 
 ## Build the native development runtime
 
@@ -101,8 +139,8 @@ Use [`testing.md`](testing.md) for safety and fuzz checks, [`compatibility.md`](
 
 ## Current limitations
 
-- Public factories and array-producing operations return the selected native or Wasm `NdArray` class regardless of size. `NdArrayLite` is quarantined to internal/legacy deep imports; native/Wasm behavior outside the evidence-backed Tier-1 cases is still being aligned.
-- Tier-1 dtypes are `bool`, signed and unsigned 8/16/32-bit integers, `float32`, and `float64`. Other dtype labels are experimental or unsupported.
+- Public factories and array-producing operations return an exact supported proxy recognized by the non-constructible `NdArray` instance token. The native/Wasm receiver and its broad prototype remain private; `NdArrayLite` is quarantined to internal/legacy deep imports.
+- The alpha dtype inventory is role-based: `bool`, `int32`, `uint8`, `uint32`, `float32`, and `float64` each have at least one contracted role, but most arithmetic and reductions are currently float64-only. Signed/unsigned 8/16/32-bit coverage beyond those recorded roles is a `v0.1` target, not a current root-wide promise.
 - One logical array or newly allocated result is temporarily limited to 1 GiB. Shape-derived public allocations and JavaScript-number staging reject overflow and larger requests before reserving storage, but one operation may hold several bounded arrays at once.
 - The broad generated compatibility matrix is an inventory, not a percentage of NumPy implemented.
 - Package publication and production use remain blocked by the gates in [`ROADMAP.md`](../ROADMAP.md).

@@ -2,6 +2,46 @@
 
 This is the canonical guide for ndarx memory-safety checks and fuzzing. The ordinary build, lint, unit, JavaScript, compatibility, audit, and package checks are documented in [`development.md`](development.md). None of the checks below proves that the implementation is sound; each exercises a bounded set of code paths under a different detector.
 
+## Supported alpha contract gates
+
+The supported `ndarx` root and the broad `ndarx/experimental` surface are
+different test domains. `tests/spec/alpha-public-api.test.ts` snapshots the
+exact root exports and 23-member null-rooted array facade, checks immutable
+metadata, one-read snapshots of caller-owned data/shapes/options/indices/join
+pairs, trusted raw-array boundaries, dtype/value/layout/option guards,
+normalized hostile errors, and explicit rank-zero result deviations.
+`tests/crossval/alpha-crossval.test.ts` imports
+only `js/index.ts` and executes every NumPy fixture ID referenced by the 50
+`parity-tested` manifest records. The manifest validator requires that stable
+runner and rejects experimental imports as parity evidence.
+
+Run the focused contract through both backends after changing the supported
+facade, types, compatibility records, or fixtures:
+
+```bash
+npm run build:ts
+npm run api:check
+npm run typecheck:public
+node scripts/validate-tier1-compatibility.mjs
+npx vitest run tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
+node scripts/run-vitest.mjs --force-wasm tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
+node scripts/check-alpha-backend-parity.mjs
+```
+
+`api:check` includes fresh-process root-first and experimental-first probes. It
+snapshots the direct raw native or Wasm binding before loading the root, proving
+that a supported import does not alter raw exports or prototype descriptors;
+the broad prototype installer belongs to the experimental import. The backend
+parity snapshot covers only contracted root behavior and facade invariants.
+Integer overflow and long-tail regression snapshots live in experimental or
+core-focused suites instead.
+
+The remaining broad JavaScript suites, including
+`tests/crossval/crossval.test.ts` and
+`tests/spec/public-array-contract.test.ts`, intentionally import
+`js/experimental.ts`. Their thousands of cases protect implementation behavior
+but do not promote a root export, dtype cell, option, or NumPy claim.
+
 ## Focused storage and view contract
 
 `crates/core/tests/storage_safety.rs` is deliberately small and public-API-only. It covers shared writes through reshape, transpose, and negative-stride views; overlapping assignment snapshot semantics; read-only broadcast views; copy isolation; and a final view that outlives the original owner.
@@ -54,37 +94,80 @@ not replace the deterministic product-boundary tests.
 
 `tests/spec/p3-ecosystem.test.ts` covers interop ownership and preflight ordering: cross-realm and shared typed arrays, misaligned buffers rejected before a large copy, stream option/shape snapshots before the first pull, fixed-block coalescing of thousands of empty or one-byte yields, and Arrow allocation checks before table callbacks. Run it through native and forced-Wasm builds after changing typed-array, Buffer, stream, or Arrow adapters.
 
+## Numeric semantics regressions
+
+The focused Rust ufunc and reduction modules own the deterministic numeric
+counterexamples. They cover every 8/16/32/64-bit signed and unsigned wrapping
+width, uint32 low-bit preservation, integer power, transpose, negative stride,
+broadcasting, both scalar operand orders, non-contiguous `out=`, in-place
+mutation, exact full/axis/keepdims reduction storage, float-output reduction
+rounding beyond the JavaScript safe-integer range, and unsafe integer scalar
+extraction. Integer mean/nanmean cases prove that their inherently `float64`
+result is not rejected merely because the exact checked intermediate sum is
+outside that range. Allocation-failure and lock-order cases cover fallible
+reduction output creation, one-read traversal, shared-input guard reuse,
+ordered distinct-input reads, and aliased `out=`/in-place atomicity.
+
+Run the focused core checks after changing dtype promotion, codecs, ufuncs,
+reductions, or adapter scalar classification:
+
+```bash
+cargo test --locked -p ndarx-core ufunc::tests --lib
+cargo test --locked -p ndarx-core reduce::tests --lib
+npx vitest run tests/spec/dtypes.test.ts tests/spec/numeric-contract.test.ts
+```
+
+Then rebuild and run `tests/spec/numeric-contract.test.ts` separately through
+native and forced Wasm. A stale addon or Wasm package can otherwise make a
+backend comparison meaningless:
+
+```bash
+npm run build:rs:debug
+npx vitest run tests/spec/numeric-contract.test.ts
+npm run build:wasm
+node scripts/run-vitest.mjs --force-wasm tests/spec/numeric-contract.test.ts
+```
+
+These tests compare result dtype, shape, values, destination mutation, and the
+stable bracketed error identifier. New integer fast paths must extend this
+matrix rather than bypassing it.
+
 ## Miri
 
-The dedicated CI workflow pins `nightly-2026-07-01` because Miri is coupled to a nightly compiler. Install that exact toolchain, prepare Miri's sysroot, and interpret only the focused storage test target:
+The dedicated CI workflow pins `nightly-2026-07-01` because Miri is coupled to a nightly compiler. Install that exact toolchain, prepare Miri's sysroot, and interpret the focused storage and checked-metadata targets:
 
 ```bash
 rustup toolchain install nightly-2026-07-01 --profile minimal --component miri --component rust-src
 cargo +nightly-2026-07-01 miri setup
 cargo +nightly-2026-07-01 miri test --locked --target x86_64-unknown-linux-gnu -p ndarx-core --no-default-features --test storage_safety -- --test-threads=1
+cargo +nightly-2026-07-01 miri test --locked --target x86_64-unknown-linux-gnu -p ndarx-core --no-default-features --test checked_shape_arithmetic -- --test-threads=1
 ```
 
 Miri reports undefined behavior only in executions it interprets. A passing run is useful evidence for these cases, not a proof about every input, interleaving, SIMD path, FFI boundary, or dependency. The focused target also avoids platform FFI and optional native BLAS backends that Miri cannot interpret reliably. See the [Miri project documentation](https://github.com/rust-lang/miri#using-miri) for its execution model and limitations.
 
 ## Linux AddressSanitizer
 
-The Linux job rebuilds the standard library and the focused test target with AddressSanitizer on `x86_64-unknown-linux-gnu`:
+The Linux job rebuilds the standard library and runs the full scalar core suite with AddressSanitizer on `x86_64-unknown-linux-gnu`:
 
 ```bash
 rustup toolchain install nightly-2026-07-01 --profile minimal --component rust-src
 RUSTFLAGS="-Zsanitizer=address -Zub-checks=yes" \
 RUSTDOCFLAGS="-Zsanitizer=address -Zub-checks=yes" \
 ASAN_OPTIONS="detect_leaks=1:detect_stack_use_after_return=1:halt_on_error=1" \
-cargo +nightly-2026-07-01 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu -p ndarx-core --no-default-features --test storage_safety -- --test-threads=1
+cargo +nightly-2026-07-01 test --locked -Zbuild-std --target x86_64-unknown-linux-gnu -p ndarx-core --no-default-features -- --test-threads=1
 ```
 
 The command is Linux-specific and requires nightly Rust plus `rust-src`. Always retain the explicit `--target`: it prevents sanitizer flags from being applied to host build scripts and procedural macros. `-Zub-checks=yes` explicitly enables rustc's best-effort runtime precondition checks, which are useful but incomplete and are not LLVM UBSan.
 
 Rust's supported `-Zsanitizer` values do not include LLVM UndefinedBehaviorSanitizer (`undefined`), so the workflow does not pretend that linking an UBSan runtime instruments Rust code. Miri is the focused Rust undefined-behavior detector here. If rustc adds supported UBSan instrumentation later, add it as a separate pinned job after validating the official [Rust sanitizer support matrix](https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/sanitizer.html).
 
-## Bounded cargo-fuzz target
+## Bounded cargo-fuzz targets
 
-`fuzz/` is an independent Cargo workspace, not a member of the release workspace. Its lockfile pins fuzz-only dependencies without adding `libfuzzer-sys` to production resolution. The `bounded_ndarray_ops` target uses raw bytes as a compact operation stream through public `ndarx-core` APIs.
+`fuzz/` is an independent Cargo workspace, not a member of the release workspace. Its lockfile pins fuzz-only dependencies without adding `libfuzzer-sys` to production resolution. Three targets own separate failure domains:
+
+- `bounded_ndarray_ops` uses raw bytes as a compact sequence of valid public array and view operations;
+- `raw_parts_metadata` sends bounded hostile shape, stride, offset, dtype, flag, and buffer combinations through the safe raw-parts validator; and
+- `tier1_numeric_layouts` compares the same alpha-dtype arithmetic and reduction operation on a reverse-strided view and its contiguous materialization, accepting either identical results or the same recoverable error category.
 
 Each input is capped at:
 
@@ -96,31 +179,78 @@ Each input is capped at:
 
 Those bounds keep fuzzing focused on storage and shape semantics instead of out-of-memory behavior. They are harness limits, not product limits.
 
-Install the pinned tools and build the target on a supported cargo-fuzz host:
+Install the pinned tools and build all targets on a supported cargo-fuzz host:
 
 ```bash
 rustup toolchain install nightly-2026-07-01 --profile minimal
 cargo +nightly-2026-07-01 install cargo-fuzz --locked --version 0.13.2
 cargo +nightly-2026-07-01 fetch --locked --manifest-path fuzz/Cargo.toml
 cargo +nightly-2026-07-01 fuzz build bounded_ndarray_ops
+cargo +nightly-2026-07-01 fuzz build raw_parts_metadata
+cargo +nightly-2026-07-01 fuzz build tier1_numeric_layouts
 ```
 
-Run a finite local smoke campaign equivalent to CI:
+Run finite local smoke campaigns equivalent to a pull-request job:
 
 ```bash
 cargo +nightly-2026-07-01 fuzz run bounded_ndarray_ops -- -max_total_time=30 -timeout=10 -max_len=256 -rss_limit_mb=2048
+cargo +nightly-2026-07-01 fuzz run raw_parts_metadata -- -max_total_time=30 -timeout=10 -max_len=128 -rss_limit_mb=2048
+cargo +nightly-2026-07-01 fuzz run tier1_numeric_layouts -- -max_total_time=30 -timeout=10 -max_len=64 -rss_limit_mb=2048
 ```
 
-For a longer manual campaign, increase `-max_total_time` deliberately. Do not remove the target's allocation and operation bounds. Crashes are written below `fuzz/artifacts/`; evolving corpus files live below `fuzz/corpus/`. Both are local artifacts and ignored until a minimized regression input is intentionally reviewed and promoted to a deterministic test.
+For a longer manual campaign, increase `-max_total_time` deliberately. Do not remove the targets' allocation and operation bounds. Crashes are written below `fuzz/artifacts/`; evolving corpus files live below `fuzz/corpus/`. Both are local artifacts and ignored. Small, human-reviewed starting inputs live in `fuzz/seed-corpus/` and are copied into the local corpus by CI. A minimized failure must become a deterministic regression before its generated artifact is discarded.
 
-`cargo-fuzz` uses libFuzzer and sanitizer instrumentation. It needs nightly Rust and a supported compiler/host; the CI job is the canonical Linux environment. A 30-second smoke run checks that the harness builds and reaches operations, but it is not meaningful coverage evidence by itself.
+`cargo-fuzz` uses libFuzzer and sanitizer instrumentation. It needs nightly Rust and a supported compiler/host; the CI job is the canonical Linux environment. Pull requests and pushes use 30-second target smokes. The weekly scheduled workflow gives each target a 15-minute bounded campaign. A smoke run proves only that the harness builds and reaches operations; the scheduled campaign and promoted regressions are the stronger evidence.
+
+## Bounded alpha memory contract
+
+After a native build, run:
+
+```bash
+npm run memory:alpha
+```
+
+The command exposes explicit GC, warms the loader, JIT, Rust byte pool, and finalizer paths, then records baseline, observed peak, and post-GC RSS for a fixed supported float64 workflow. It also asks for an array just above the 1 GiB product limit, requires a recoverable `NDARX_E_VALUE`, and proves the process can continue allocating afterward. Main CI runs this check once on Linux with Node 24.
+
+The 256 MiB peak-growth and 96 MiB post-GC-growth limits are deliberately coarse catastrophe guards. RSS is allocator- and runner-sensitive, so this check is not a performance comparison and does not establish a general process-memory guarantee. Tightening the limits requires retained measurements from a controlled runner; a failure must be investigated rather than hidden by raising a threshold.
+
+The packed-Wasm smoke temporarily removes higher-priority flavor files inside its throwaway consumer and executes the compact alpha workflow once through each shipped relaxed-SIMD, SIMD, and scalar artifact. It restores each file before the next case. This checks actual loader selection and numerical execution, not merely that optional files were packed.
+
+The packed native smoke also requires the independently installed platform
+package to contain its full notice and SBOM files. Both packed smokes import
+`ndarx/experimental` at runtime in addition to compiling its declarations, so
+the optional broad entry point cannot disappear while the supported root still
+passes.
+
+Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on both Node 22 and 24. After a real publication, `npm run release:verify-published -- --release-directory release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
+
+`tests/spec/release-archives.test.ts` builds minimal real tar/gzip fixtures for
+the full root-plus-seven-platform set. Its negative cases cover traversal and
+link entries, duplicate tar paths, regular-file/directory namespace conflicts,
+duplicate archive filenames, checksum changes,
+unexpected staging entries, extended-path leakage across tar entries, non-zero
+data hidden after the required terminator blocks, PAX size/sparse overrides,
+stacked/interrupted/dangling local extension headers, unexpected empty archive
+directories, exact archived-manifest drift, install lifecycle hooks, and the rule that the
+publication process must reject an invalid retained manifest before invoking
+npm or making any registry query. The valid platform fixtures also require the
+project license, full third-party notices, and release SBOM beside each native
+binary so a platform archive remains self-contained when downloaded directly.
+
+`tests/spec/supply-chain.test.ts` proves that the SBOM walks resolved non-dev
+Cargo edges, omits dev-only crates, and applies reviewed package-specific
+license conclusions. `tests/spec/release-policy.test.ts` covers credential
+classification, the isolated OIDC npm environment, and the five-minute child
+command timeout. `tests/spec/runtime-support.test.ts` mutates a real release
+workflow matrix and proves that deleting one required tuple fails the exact
+matrix validator.
 
 ## CI ownership
 
-`.github/workflows/safety.yml` is independent from the main CI workflow and runs when the Rust core, its lock/toolchain inputs, the fuzz workspace, or the safety workflow changes. It has three non-interactive jobs:
+`.github/workflows/safety.yml` is independent from the main CI workflow and runs when the Rust core, its lock/toolchain inputs, the fuzz workspace, or the safety workflow changes. It also runs a weekly bounded campaign. Its non-interactive jobs are:
 
-1. Miri interprets the focused storage tests.
-2. Linux AddressSanitizer and rustc's best-effort UB checks run the same contract with an instrumented standard library.
-3. cargo-fuzz builds the bounded target and runs it for 30 seconds with a 2 GiB RSS limit.
+1. Miri interprets the focused storage and checked-shape/metadata contracts.
+2. Linux AddressSanitizer and rustc's best-effort UB checks run the full no-default-features core suite with an instrumented standard library.
+3. A fail-independent matrix builds all three fuzz targets and runs each with its reviewed seed corpus and a 2 GiB RSS limit.
 
 The workflow pins the nightly date, cargo-fuzz version, Linux runner generation, and checkout/upload action commits. When updating any pin, run the local commands above and record why the version moved.

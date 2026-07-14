@@ -90,7 +90,7 @@ import {
   ifft,
   save,
   load,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type NdArrayLike = any;

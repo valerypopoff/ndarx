@@ -11,7 +11,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readNpy, allClose, type FixtureMeta } from '../harness/npy-reader.js';
-import { zeros, ones, full, arange, linspace, array, fromFloat64Array } from '../../index.js';
+import { zeros, ones, full, arange, linspace, array, fromFloat64Array } from '../../js/experimental.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

@@ -6,7 +6,7 @@
  * an encode/decode round-trip. This benchmark quantifies that overhead.
  */
 import { bench, describe } from 'vitest';
-import { array, ones, add, addScalar, multiply } from '../js/index.js';
+import { array, ones, add, addScalar, multiply } from '../js/experimental.js';
 
 const sizes = [1_000, 100_000, 10_000_000] as const;
 const labels = ['1K', '100K', '10M'] as const;

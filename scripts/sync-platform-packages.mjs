@@ -6,7 +6,9 @@ import process from 'node:process';
 import {
   DIRECT_PUBLISH_GUARD,
   NATIVE_BINARY_NAME,
+  PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
+  assertNoInstallLifecycleScripts,
   nativeBinaryName,
   platformPackageName,
 } from './package-contract.mjs';
@@ -36,6 +38,7 @@ if (rootPackage.scripts?.prepublishOnly !== DIRECT_PUBLISH_GUARD) {
     'package.json prepublishOnly must refuse direct publication; use the guard from package-contract.mjs',
   );
 }
+assertNoInstallLifecycleScripts(rootPackage, 'package.json');
 
 for (const relativePath of [
   'Cargo.toml',
@@ -100,16 +103,13 @@ for (const { target, os, arch, libc } of PLATFORM_PACKAGES) {
     // non-Linux manifests while preserving it as a generated Linux field.
     libc: os === 'linux' ? [libc] : undefined,
     main: binary,
-    files: [binary, 'LICENSE'],
+    files: [binary, 'LICENSE', ...PLATFORM_LEGAL_FILES],
     license: rootPackage.license,
     engines: rootPackage.engines,
     repository: rootPackage.repository,
     homepage: rootPackage.homepage,
     bugs: rootPackage.bugs,
-    scripts: {
-      ...manifest.scripts,
-      prepublishOnly: DIRECT_PUBLISH_GUARD,
-    },
+    scripts: { prepublishOnly: DIRECT_PUBLISH_GUARD },
   });
 }
 

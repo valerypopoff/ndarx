@@ -2,7 +2,7 @@
  * Audit test: verifies every item claimed in improvements.md is actually exported and callable.
  */
 import { describe, it, expect } from 'vitest';
-import * as ndarx from '../../js/index.js';
+import * as ndarx from '../../js/experimental.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ns = ndarx as any;

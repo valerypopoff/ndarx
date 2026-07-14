@@ -1,0 +1,155 @@
+import {
+  NdarxError,
+  add,
+  argmax,
+  array,
+  frombuffer,
+  concatenate,
+  linspace,
+  mean,
+  min,
+  std,
+  sum,
+  take,
+  toBuffer,
+  toTypedArray,
+  tolist,
+  variance,
+  zeros,
+} from 'ndarx';
+import type {
+  INdArray,
+  FromBufferOptions,
+  NdarxErrorCode,
+  ReduceOptions,
+  StatsOptions,
+  SupportedDType,
+  SupportedTypedArray,
+} from 'ndarx';
+import { array as experimentalArray } from 'ndarx/experimental';
+import type { DTypeLike } from 'ndarx/experimental';
+
+const arrayValue = array([[1, 2], [3, 4]], 'float64');
+const supportedDtype: SupportedDType = arrayValue.dtype;
+const scalarSum: number = sum(arrayValue);
+const axisSum: INdArray = sum(arrayValue, { axis: 0, keepdims: true });
+const scalarStd: number = std(arrayValue, { ddof: 0 });
+const scalarArgmax: number = argmax(arrayValue);
+const axisStd: INdArray = std(arrayValue, { axis: 1, ddof: 0 });
+const typed: SupportedTypedArray = toTypedArray(arrayValue);
+const experimentalDtype: DTypeLike = 'complex128';
+const experimentalValue = experimentalArray([1], [1], 'int64');
+const code: NdarxErrorCode = new NdarxError('NDARX_E_VALUE', 'example').code;
+const castInteger = arrayValue.astype('int32');
+const castBack = castInteger.astype('float64');
+const bools = zeros([2], 'bool');
+const boolIntegers = bools.astype('int32');
+const widenedInteger: INdArray = zeros([2], 'int32');
+const samples = linspace(0, 1, 5);
+const gathered = take(arrayValue, [0], 0);
+const joined = concatenate([arrayValue, arrayValue], { axis: 0 });
+const reduceOptions: ReduceOptions = Math.random() > 0.5
+  ? {}
+  : { axis: 0, keepdims: true };
+const statsOptions: StatsOptions = Math.random() > 0.5 ? { ddof: 0 } : { axis: 0, ddof: 0 };
+const bufferOptions: FromBufferOptions = { dtype: 'uint8', count: -1, offset: 0 };
+const variableReduction: number | INdArray = sum(arrayValue, reduceOptions);
+const variableStatistic: number | INdArray = std(arrayValue, statsOptions);
+const variableBufferArray: INdArray = frombuffer(Buffer.alloc(1), bufferOptions);
+
+void supportedDtype;
+void scalarSum;
+void axisSum;
+void scalarStd;
+void scalarArgmax;
+void axisStd;
+void typed;
+void experimentalDtype;
+void experimentalValue;
+void code;
+void castBack;
+void boolIntegers;
+void samples;
+void gathered;
+void joined;
+void variableReduction;
+void variableStatistic;
+void variableBufferArray;
+
+// @ts-expect-error axis reductions return an array, not a scalar
+const invalidAxisResult: number = sum(arrayValue, { axis: 0 });
+// @ts-expect-error keepdims is supported only together with an axis
+sum(arrayValue, { keepdims: true });
+// @ts-expect-error stable construction does not advertise experimental dtypes
+array([1], [1], 'int64');
+// @ts-expect-error array() is the float64 construction role; use another contracted constructor for other dtypes
+array([1], [1], 'int32');
+// @ts-expect-error ufunc options are experimental-only
+add(arrayValue, arrayValue, { dtype: 'float32' });
+// @ts-expect-error uint8 has a frombuffer role, but is not an alpha astype target
+arrayValue.astype('uint8');
+// @ts-expect-error the supported frombuffer contract accepts Node.js Buffer, not arbitrary views
+frombuffer(new Uint8Array(8));
+// @ts-expect-error alpha statistics fix ddof at zero
+std(arrayValue, { ddof: 1 });
+// Explicit undefined is treated as an omitted optional key by both types and runtime.
+std(arrayValue, { keepdims: undefined });
+sum(arrayValue, { ddof: undefined });
+// @ts-expect-error a statistics-options variable may contain ddof, which reductions reject
+mean(arrayValue, statsOptions);
+// @ts-expect-error a reduction-options variable may contain keepdims, which statistics reject
+variance(arrayValue, reduceOptions);
+// @ts-expect-error alpha reductions accept one axis, not a multi-axis list
+sum(arrayValue, { axis: [0, 1] });
+// @ts-expect-error axis must be numeric
+sum(arrayValue, { axis: '0' });
+// @ts-expect-error non-sum/mean reductions do not expose keepdims
+min(arrayValue, { axis: 0, keepdims: true });
+// @ts-expect-error index reductions are scalar-only in the alpha contract
+argmax(arrayValue, { axis: 0 });
+// @ts-expect-error take requires an explicit axis in the alpha contract
+take(arrayValue, [0]);
+// @ts-expect-error concatenate supports exactly one pair
+concatenate([arrayValue]);
+// @ts-expect-error concatenate is axis-0 only
+concatenate([arrayValue, arrayValue], { axis: 1 });
+// @ts-expect-error linspace requires an explicit sample count
+linspace(0, 1);
+// @ts-expect-error linspace has exactly three positional arguments
+linspace(0, 1, 5, undefined);
+// @ts-expect-error supported array construction is at most rank 2
+array([[[1]]]);
+// @ts-expect-error float64 has only the recorded float64-to-int32 cast
+arrayValue.astype('uint32');
+// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+zeros([2], 'int32').copy();
+// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+zeros([2], 'int32').reshape([1, 2]);
+// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+zeros([2], 'int32').tolist();
+// @ts-expect-error reductions are float64-only in the alpha contract
+sum(zeros([2], 'int32'));
+// @ts-expect-error statistics are float64-only in the alpha contract
+std(zeros([2], 'float32'));
+// @ts-expect-error Buffer export is float64-only
+toBuffer(zeros([2], 'int32'));
+// @ts-expect-error toTypedArray supports int32 and float64, not float32
+toTypedArray(zeros([2], 'float32'));
+// @ts-expect-error free take is float64-only
+take(zeros([2], 'int32'), [0], 0);
+// @ts-expect-error joining is float64-only
+concatenate([zeros([2, 2], 'int32'), zeros([2, 2], 'int32')]);
+// @ts-expect-error free tolist is float64-only
+tolist(zeros([2], 'int32'));
+// @ts-expect-error non-float64 arrays do not expose the transpose capability
+zeros([2], 'int32').T;
+// @ts-expect-error widening an integer array must not restore float64-only capabilities
+widenedInteger.copy();
+// @ts-expect-error widening loses the exact source dtype needed to choose a safe cast target
+widenedInteger.astype('int32');
+// @ts-expect-error private non-DLPack analogue is experimental-only
+arrayValue.__dlpack__();
+// @ts-expect-error backend storage tokens are not part of the supported facade
+arrayValue.bufferPtr();
+
+void invalidAxisResult;

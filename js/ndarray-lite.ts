@@ -11,7 +11,8 @@
  */
 
 import type { DTypeLike } from './dtypes.js';
-import type { INdArray, ReduceOptions } from './ndarray.js';
+import type { INdArray } from './ndarray.js';
+import { unwrapSupportedArray } from './supported-facade-internal.js';
 
 /** Sentinel key for NdArrayLite type checking. */
 const LITE_BRAND = '__ndarx_NdArrayLite__' as const;
@@ -1513,19 +1514,15 @@ export function isNdArrayLite(value: unknown): value is NdArrayLite {
 
 /** Promote a value to native NdArray if it is NdArrayLite, otherwise pass through. */
 export function promote<T>(a: T): T {
-  if (isNdArrayLite(a)) return (a as unknown as NdArrayLite).toNative() as unknown as T;
-  return a;
+  const unwrapped = unwrapSupportedArray(a);
+  if (isNdArrayLite(unwrapped)) {
+    return (unwrapped as unknown as NdArrayLite).toNative() as unknown as T;
+  }
+  return unwrapped;
 }
 
 /** Promote all NdArrayLite elements in an array to native. */
 export function promoteAll<T>(arrays: T[]): T[] {
-  let needsCopy = false;
-  for (let i = 0; i < arrays.length; i++) {
-    if (isNdArrayLite(arrays[i])) {
-      needsCopy = true;
-      break;
-    }
-  }
-  if (!needsCopy) return arrays;
-  return arrays.map((v) => promote(v));
+  const promoted = arrays.map((value) => promote(value));
+  return promoted.some((value, index) => value !== arrays[index]) ? promoted : arrays;
 }

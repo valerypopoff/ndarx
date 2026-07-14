@@ -9,6 +9,9 @@ const __dirname = dirname(__filename);
 const ROOT = join(__dirname, '..');
 const DEFAULT_MANIFEST_PATH = join(ROOT, 'docs', 'tier1-compatibility.json');
 const PUBLIC_EXPORT_INVENTORY_PATH = 'js/index.ts';
+const PUBLIC_API_CONTRACT_PATH = 'docs/public-api-contract.json';
+const STABLE_PARITY_TEST_PATH = 'tests/crossval/alpha-crossval.test.ts';
+const STABLE_ENTRYPOINT_SPECIFIER = '../../js/index.js';
 
 export const ALLOWED_COMPATIBILITY_STATUSES = Object.freeze([
   'exists',
@@ -20,6 +23,11 @@ export const ALLOWED_COMPATIBILITY_STATUSES = Object.freeze([
 ]);
 
 const REQUIRED_PARITY_BACKENDS = Object.freeze(['native', 'wasm']);
+const ALPHA_SUPPORTED_STATUSES = new Set([
+  'supported subset',
+  'parity-tested',
+  'intentional analogue',
+]);
 const MIN_TIER1_OPERATIONS = 40;
 const MAX_TIER1_OPERATIONS = 60;
 
@@ -102,6 +110,28 @@ function readCachedJson(path, cache, errors, location) {
 }
 
 function readPublicExportInventory(root, errors, textCache) {
+  const contractPath = join(root, PUBLIC_API_CONTRACT_PATH);
+  if (existsSync(contractPath)) {
+    const contract = readCachedJson(
+      contractPath,
+      new Map(),
+      errors,
+      'exportInventory.contract',
+    );
+    if (isRecord(contract) && Array.isArray(contract.runtimeExports)) {
+      const names = contract.runtimeExports
+        .map((record) => isRecord(record) ? record.name : null)
+        .filter(isNonEmptyString);
+      if (names.length > 0) return new Set(names);
+    }
+    pushError(
+      errors,
+      'exportInventory.contract',
+      `${PUBLIC_API_CONTRACT_PATH} must contain runtimeExports with non-empty names.`,
+    );
+    return new Set();
+  }
+
   const inventoryPath = resolveRepoFile(
     root,
     PUBLIC_EXPORT_INVENTORY_PATH,
@@ -226,6 +256,48 @@ function validateTestEvidence(tests, location, root, errors, textCache) {
   return files;
 }
 
+function importedModuleSpecifiers(source) {
+  return [...source.matchAll(
+    /\b(?:from\s*|import\s*(?:\(\s*)?)['"]([^'"]+)['"]/g,
+  )].map((match) => match[1]);
+}
+
+function isStableRootEvidenceFile(absolute, textCache) {
+  const moduleSpecifiers = importedModuleSpecifiers(readCachedText(absolute, textCache));
+  return moduleSpecifiers.includes(STABLE_ENTRYPOINT_SPECIFIER)
+    && !moduleSpecifiers.some((specifier) => specifier.includes('experimental'));
+}
+
+function validateStableParityRunner(root, errors, textCache) {
+  const runner = resolveRepoFile(
+    root,
+    STABLE_PARITY_TEST_PATH,
+    'stableParityRunner',
+    errors,
+  );
+  if (!runner) return;
+
+  const source = readCachedText(runner, textCache);
+  const moduleSpecifiers = importedModuleSpecifiers(source);
+
+  if (!moduleSpecifiers.includes(STABLE_ENTRYPOINT_SPECIFIER)) {
+    pushError(
+      errors,
+      'stableParityRunner',
+      `must import the supported entry point ${JSON.stringify(STABLE_ENTRYPOINT_SPECIFIER)}.`,
+    );
+  }
+  const experimentalImports = moduleSpecifiers.filter((specifier) =>
+    specifier.includes('experimental'));
+  if (experimentalImports.length > 0) {
+    pushError(
+      errors,
+      'stableParityRunner',
+      `must not import an experimental entry point: ${experimentalImports.join(', ')}.`,
+    );
+  }
+}
+
 function validateNumpyFixtures({
   fixtureEvidence,
   location,
@@ -348,6 +420,7 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
 
   const publicExports = readPublicExportInventory(root, errors, textCache);
   const backendNames = validateBackendRunners(manifest, root, errors, textCache);
+  validateStableParityRunner(root, errors, textCache);
   const families = validateStringArray(manifest.families, 'families', errors);
   const familySet = new Set(families);
   const operations = Array.isArray(manifest.operations) ? manifest.operations : [];
@@ -433,6 +506,14 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
       continue;
     }
     const testFiles = validateTestEvidence(evidence.tests, `${location}.evidence.tests`, root, errors, textCache);
+    if (ALPHA_SUPPORTED_STATUSES.has(operation.status)
+        && !testFiles.some(({ absolute }) => isStableRootEvidenceFile(absolute, textCache))) {
+      pushError(
+        errors,
+        `${location}.evidence.tests`,
+        'alpha-supported operation must cite a test that imports the supported root without importing experimental.',
+      );
+    }
     const evidenceBackends = validateStringArray(
       evidence.backends,
       `${location}.evidence.backends`,
@@ -446,6 +527,15 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
     }
 
     if (operation.status === 'parity-tested') {
+      const citesStableRunner = testFiles.some(({ repoPath }) =>
+        repoPath.replaceAll('\\', '/') === STABLE_PARITY_TEST_PATH);
+      if (!citesStableRunner) {
+        pushError(
+          errors,
+          `${location}.evidence.tests`,
+          `parity-tested operation must cite ${STABLE_PARITY_TEST_PATH}.`,
+        );
+      }
       for (const backend of REQUIRED_PARITY_BACKENDS) {
         if (!evidenceBackends.includes(backend)) {
           pushError(errors, `${location}.evidence.backends`, `parity-tested operation is missing ${backend} backend evidence.`);

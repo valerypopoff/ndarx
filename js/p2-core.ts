@@ -59,7 +59,7 @@ import {
   kernelAsinh, kernelAcosh, kernelAtanh,
   kernelExp2, kernelLog2, kernelLog10, kernelLog1p, kernelExpm1,
   kernelFloor, kernelCeil, kernelRound, kernelTrunc,
-  kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
+  kernelSign, kernelSquare, kernelReciprocal,
   __rawKernelFftInto,
   __rawKernelFftRealInto,
   __rawKernelRfftInto,
@@ -1298,14 +1298,6 @@ function reduceNaNAlongAxes(
   }
 
   return makeArray(outData, outShape, 'float64');
-}
-
-function nanMean1d(values: readonly number[]): number {
-  const filtered = nanFiltered(values);
-  if (filtered.length === 0) return Number.NaN;
-  let acc = 0;
-  for (const v of filtered) acc += v;
-  return acc / filtered.length;
 }
 
 function nanVar1d(values: readonly number[], ddof: number): number {
@@ -3527,12 +3519,8 @@ export function vectorize(fn: (...args: number[]) => number): (...args: NdArrayL
     if (args.length === 0) throw new Error('vectorize requires at least one argument');
     // Broadcast all inputs together
     let result = args[0];
-    const broadcasted = [result];
     for (let i = 1; i < args.length; i++) {
-      const [ba, bb] = broadcastArrays(result, args[i]);
-      result = ba;
-      broadcasted.length = 0;
-      // Re-broadcast all with current shape
+      [result] = broadcastArrays(result, args[i]);
     }
     // Simple: broadcast all to same shape
     const targetShape = result.shape;

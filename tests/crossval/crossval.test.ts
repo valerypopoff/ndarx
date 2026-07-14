@@ -15,18 +15,23 @@ import { fileURLToPath } from 'node:url';
 
 import {
   zeros, ones, full, array, arange, linspace,
-  add, addScalar, subtract, subtractScalar,
-  multiply, multiplyScalar, divide, divideScalar,
-  power, powerScalar,
+  add, subtract,
+  multiply, divide,
+  power,
   negative, abs, sqrt, exp, log,
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   dot, matmul,
-  where_ , clipArray,
   sum, mean, min, max, prod, argmin, argmax,
   nansum, nanmean, nanmin, nanmax,
-  tolist, flatten, arrayNested,
+  variance, std,
+  concatenate, stack, vstack, hstack,
+  tolist,
+} from '../../js/experimental.js';
+import {
+  addScalar, subtractScalar, multiplyScalar, divideScalar, powerScalar,
+  where_, clipArray, flatten,
   pi, e, euler_gamma, inf, nan,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -484,6 +489,43 @@ function runChained(c: Case): { result: ReturnType<typeof zeros> } | { scalar: n
   }
 }
 
+function runAlphaWorkflow(c: Case):
+  | { result: ReturnType<typeof zeros> }
+  | { scalar: number } {
+  const nested = c.args.nested as number[][] | undefined;
+  const leftData = c.args.left as number[][] | undefined;
+  const rightData = c.args.right as number[][] | undefined;
+  const left = leftData ? array(leftData, 'float64') : undefined;
+  const right = rightData ? array(rightData, 'float64') : undefined;
+
+  switch (c.op) {
+    case 'arrayNested':
+      return { result: array(nested!, c.args.dtype as 'float64') };
+    case 'varianceAll':
+      return { scalar: variance(array(nested!, 'float64')) as number };
+    case 'varianceAxis':
+      return { result: variance(array(nested!, 'float64'), { axis: c.args.axis as number }) as ReturnType<typeof zeros> };
+    case 'stdAll':
+      return { scalar: std(array(nested!, 'float64')) as number };
+    case 'stdAxis':
+      return { result: std(array(nested!, 'float64'), { axis: c.args.axis as number }) as ReturnType<typeof zeros> };
+    case 'copyTransposed':
+      return { result: array(nested!, 'float64').T.copy() as ReturnType<typeof zeros> };
+    case 'concatenateAxis0':
+      return { result: concatenate([left!, right!], { axis: 0 }) as ReturnType<typeof zeros> };
+    case 'stackAxis0':
+      return { result: stack([left!, right!], { axis: 0 }) as ReturnType<typeof zeros> };
+    case 'stackAxis1':
+      return { result: stack([left!, right!], { axis: 1 }) as ReturnType<typeof zeros> };
+    case 'vstack':
+      return { result: vstack([left!, right!]) as ReturnType<typeof zeros> };
+    case 'hstack':
+      return { result: hstack([left!, right!]) as ReturnType<typeof zeros> };
+    default:
+      throw new Error(`Unknown alpha workflow operation: ${c.op}`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -558,6 +600,7 @@ function runCase(c: Case): { result: ReturnType<typeof zeros> } | { scalar: numb
     case 'astype': return runAstype(c);
     case 'tolist': return runTolist(c);
     case 'chained': return runChained(c);
+    case 'alpha_workflow': return runAlphaWorkflow(c);
     default:
       throw new Error(`Unknown group: ${c.group}`);
   }
@@ -631,6 +674,17 @@ const FEATURE_SWEEP_OP_TO_NUMPY: Record<string, string> = {
   astype: 'np.astype',
   tolist: 'ndarray.tolist() parity',
   chain: 'composed NumPy-equivalent operation chain',
+  arrayNested: 'np.array (nested input)',
+  varianceAxis: 'np.var (axis)',
+  varianceAll: 'np.var',
+  stdAxis: 'np.std (axis)',
+  stdAll: 'np.std',
+  copyTransposed: 'ndarray.copy (transposed input)',
+  concatenateAxis0: 'np.concatenate (axis 0)',
+  stackAxis0: 'np.stack (axis 0)',
+  stackAxis1: 'np.stack (axis 1)',
+  vstack: 'np.vstack',
+  hstack: 'np.hstack',
 };
 
 // ---------------------------------------------------------------------------

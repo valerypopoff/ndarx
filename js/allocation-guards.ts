@@ -94,10 +94,16 @@ export function snapshotNumberVector(
 }
 
 export function validateShapeVector(shape: readonly number[], context: string): number[] {
+  if (!Array.isArray(shape)) {
+    throw new TypeError(`${context}: expected a shape array`);
+  }
   const length = validateMetadataVectorLength(shape, context);
   const out = new Array<number>(length);
   for (let i = 0; i < out.length; i++) {
     const dimension = shape[i];
+    if (typeof dimension !== 'number') {
+      throw new TypeError(`${context}: expected a numeric shape dimension at axis ${i}`);
+    }
     if (!Number.isSafeInteger(dimension) || dimension < 0 || dimension > INT32_MAX) {
       throw new Error(
         `${context}: invalid shape dimension ${dimension} at axis ${i}; `

@@ -2,18 +2,20 @@ import { PassThrough, Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 
 import {
-  Arena,
   arange,
   array,
   arrayFromFlat,
+  zeros,
+} from '../../js/experimental.js';
+import {
+  Arena,
   chunked,
   fromBuffer,
   fromStream,
   fromTypedArray,
   inferShapeAndFlatten,
   toStream,
-  zeros,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 function captureErrorMessage(fn_: () => unknown): string {
   try {

@@ -1,21 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  frombuffer,
+  array,
+} from '../../js/index.js';
+import {
   pi,
   e,
   euler_gamma,
   inf,
   nan,
-  frombuffer,
-  array,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 import type {
   NDArray,
+} from '../../js/index.js';
+import type {
   NumpyDTypeLike,
   AxisLike,
   ShapeLike,
   NumpyArrayLike,
   NumpyFromBufferOptions,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 describe('NumPy compatibility partials', () => {
   it('exports NumPy-style constants with expected values', () => {

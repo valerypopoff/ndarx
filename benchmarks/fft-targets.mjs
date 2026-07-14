@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
-const distEntry = join(root, 'dist', 'index.js');
+const distEntry = join(root, 'dist', 'experimental.js');
 
 if (!existsSync(distEntry)) {
   console.error(`Missing ${distEntry}. Run npm run build:ts first.`);
@@ -240,4 +240,3 @@ if (outFile) {
   writeFileSync(abs, `${JSON.stringify(payload, null, 2)}\n`);
   console.log(`wrote ${abs}`);
 }
-

@@ -4,9 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   access,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -19,6 +21,7 @@ import {
   platformPackageName,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
+import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
 
 const root = process.cwd();
 const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
@@ -170,14 +173,7 @@ console.log('Packed ndarx raw-loader missing-platform error smoke passed.');
   const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
   await writeFile(
     cjsSmokePath,
-    `'use strict';
-const assert = require('node:assert/strict');
-const np = require('ndarx');
-assert.equal(np.tier, 'wasm');
-assert.ok(['relaxed-simd', 'simd', 'scalar'].includes(np.wasmTierFlavor));
-const value = np.zeros([2, 3]);
-assert.deepEqual(value.shape, [2, 3]);
-assert.deepEqual(Array.from(value.toF64Array()), [0, 0, 0, 0, 0, 0]);
+    `${alphaWorkflowSmokeSource({ expectedTier: 'wasm' })}
 const mode = process.env.NDARX_FORCE_WASM === '1' ? 'forced' : 'natural';
 console.log(\`Packed ndarx Wasm CommonJS smoke passed (\${mode} fallback).\`);
 `,
@@ -189,10 +185,61 @@ console.log(\`Packed ndarx Wasm CommonJS smoke passed (\${mode} fallback).\`);
     // entry point catches the raw-loader failure and reaches packaged Wasm.
     env: naturalFallbackEnvironment,
   });
-  run(process.execPath, [cjsSmokePath], {
-    cwd: consumerDirectory,
-    env: forcedFallbackEnvironment,
-  });
+
+  const installedWasmDirectory = join(
+    consumerDirectory,
+    'node_modules',
+    'ndarx',
+    'wasm-dist',
+  );
+  const suffixes = ['.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts'];
+  const flavorBaseNames = {
+    'relaxed-simd': 'ndarx_wasm_relaxed_simd',
+    simd: 'ndarx_wasm_simd',
+    scalar: 'ndarx_wasm',
+  };
+  const hasFlavor = (flavor) => existsSync(
+    join(installedWasmDirectory, `${flavorBaseNames[flavor]}.js`),
+  );
+  const disableFlavor = async (flavor) => {
+    const renamed = [];
+    for (const suffix of suffixes) {
+      const source = join(installedWasmDirectory, `${flavorBaseNames[flavor]}${suffix}`);
+      if (!existsSync(source)) continue;
+      const destination = `${source}.disabled`;
+      await rename(source, destination);
+      renamed.push([destination, source]);
+    }
+    return renamed;
+  };
+  const restore = async (renamed) => {
+    for (const [source, destination] of renamed.reverse()) await rename(source, destination);
+  };
+  const runFlavor = async (flavor, disabledFlavors) => {
+    if (!hasFlavor(flavor)) return;
+    const renamed = [];
+    try {
+      for (const disabled of disabledFlavors) renamed.push(...await disableFlavor(disabled));
+      const flavorSmoke = join(consumerDirectory, `smoke-${flavor}.cjs`);
+      await writeFile(
+        flavorSmoke,
+        `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedWasmFlavor: flavor })}
+console.log(${JSON.stringify('Packed ndarx compact workflow passed through the selected Wasm flavor.')} + ' ' + np.wasmTierFlavor);
+`,
+        'utf8',
+      );
+      run(process.execPath, [flavorSmoke], {
+        cwd: consumerDirectory,
+        env: forcedFallbackEnvironment,
+      });
+    } finally {
+      await restore(renamed);
+    }
+  };
+
+  await runFlavor('relaxed-simd', []);
+  await runFlavor('simd', ['relaxed-simd']);
+  await runFlavor('scalar', ['relaxed-simd', 'simd']);
 
   const esmSmokePath = join(consumerDirectory, 'smoke.mjs');
   await writeFile(
@@ -214,16 +261,29 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
     env: naturalFallbackEnvironment,
   });
 
+  for (const example of ['preprocess.mjs', 'interop.mjs', 'matrix.mjs']) {
+    const installedExample = join(consumerDirectory, example);
+    await copyFile(join(root, 'examples', example), installedExample);
+    run(process.execPath, [installedExample], {
+      cwd: consumerDirectory,
+      env: forcedFallbackEnvironment,
+    });
+  }
+  console.log('All retained-package Wasm examples passed.');
+
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
   await writeFile(
     typeSmokePath,
     `import { tier, zeros, type INdArray } from 'ndarx';
+import type { DTypeLike } from 'ndarx/experimental';
 
 const selectedTier: 'native' | 'wasm' = tier;
 const value: INdArray = zeros([2, 3]);
 const shape: readonly number[] = value.shape;
+const experimentalDtype: DTypeLike = 'int64';
 void selectedTier;
 void shape;
+void experimentalDtype;
 `,
     'utf8',
   );

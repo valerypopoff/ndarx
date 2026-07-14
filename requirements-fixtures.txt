@@ -1,0 +1,2 @@
+# Developer environment for regenerating the reviewed NumPy oracle snapshots.
+numpy==2.2.6

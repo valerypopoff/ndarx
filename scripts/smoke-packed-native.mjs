@@ -15,10 +15,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import {
+  PLATFORM_LEGAL_FILES,
   currentPlatformTarget,
   nativeBinaryName,
+  platformPackageName,
 } from './package-contract.mjs';
+import { generateSupplyChainArtifacts } from './generate-supply-chain.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
+import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
 
 const root = process.cwd();
 const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
@@ -34,6 +38,10 @@ const binary = nativeBinaryName(target);
 const sourceBinary = join(root, binary);
 const sourceManifest = join(root, 'npm', target, 'package.json');
 const typescriptCli = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+const rootPackage = JSON.parse(
+  await readFile(join(root, 'package.json'), 'utf8'),
+);
+const platformPackage = platformPackageName(rootPackage.name, target);
 
 const resolveNpmCli = () => {
   const executableDirectory = dirname(process.execPath);
@@ -121,6 +129,13 @@ try {
     await copyFile(sourceManifest, join(platformDirectory, 'package.json'));
     await copyFile(sourceBinary, join(platformDirectory, binary));
     await copyFile(join(root, 'LICENSE'), join(platformDirectory, 'LICENSE'));
+    const supplyChain = await generateSupplyChainArtifacts({ root });
+    for (const file of PLATFORM_LEGAL_FILES) {
+      await copyFile(
+        join(supplyChain.outputDirectory, file),
+        join(platformDirectory, file),
+      );
+    }
     platformTarball = pack(platformDirectory);
     rootTarball = pack(root);
   }
@@ -143,17 +158,19 @@ try {
     ],
     { cwd: consumerDirectory },
   );
+  for (const file of PLATFORM_LEGAL_FILES) {
+    await access(join(
+      consumerDirectory,
+      'node_modules',
+      platformPackage,
+      file,
+    ));
+  }
 
   const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
   await writeFile(
     cjsSmokePath,
-    `'use strict';
-const assert = require('node:assert/strict');
-const np = require('ndarx');
-assert.equal(np.tier, 'native');
-const value = np.zeros([2, 3]);
-assert.deepEqual(value.shape, [2, 3]);
-assert.deepEqual(Array.from(value.toF64Array()), [0, 0, 0, 0, 0, 0]);
+    `${alphaWorkflowSmokeSource({ expectedTier: 'native' })}
 console.log('Packed ndarx native CommonJS smoke passed.');
 `,
     'utf8',
@@ -182,16 +199,29 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     env: nativeEnvironment,
   });
 
+  for (const example of ['preprocess.mjs', 'interop.mjs', 'matrix.mjs']) {
+    const installedExample = join(consumerDirectory, example);
+    await copyFile(join(root, 'examples', example), installedExample);
+    run(process.execPath, [installedExample], {
+      cwd: consumerDirectory,
+      env: nativeEnvironment,
+    });
+  }
+  console.log('All retained-package native examples passed.');
+
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
   await writeFile(
     typeSmokePath,
     `import { tier, zeros, type INdArray } from 'ndarx';
+import type { DTypeLike } from 'ndarx/experimental';
 
 const selectedTier: 'native' | 'wasm' = tier;
 const value: INdArray = zeros([2, 3]);
 const shape: readonly number[] = value.shape;
+const experimentalDtype: DTypeLike = 'int64';
 void selectedTier;
 void shape;
+void experimentalDtype;
 `,
     'utf8',
   );

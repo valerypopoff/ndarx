@@ -5,7 +5,7 @@
  * Sizes: 1K, 100K, 10M elements
  */
 import { bench, describe } from 'vitest';
-import { zeros, ones, arange, add, multiply, power, powerScalar, sqrt, abs, negative, addScalar } from '../js/index.js';
+import { ones, arange, add, multiply, powerScalar, sqrt, abs, negative, addScalar } from '../js/experimental.js';
 
 // Pre-allocate arrays at each size tier
 const sizes = [1_000, 100_000, 10_000_000] as const;

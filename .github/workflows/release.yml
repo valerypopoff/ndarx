@@ -5,9 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Build and test the complete retained-artifact matrix without publishing
+        required: true
+        default: rehearsal
+        type: choice
+        options:
+          - rehearsal
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ndarx-release-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -22,6 +30,9 @@ jobs:
   validate:
     name: Validate release metadata
     runs-on: ubuntu-latest
+    outputs:
+      auth_mode: ${{ steps.release-metadata.outputs.auth_mode }}
+      package_version: ${{ steps.release-metadata.outputs.package_version }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -30,7 +41,35 @@ jobs:
           node-version: 24
 
       - name: Verify package and Cargo versions
-        run: npm run package:check-platforms
+        run: |
+          npm run package:check-platforms
+          npm run runtime:check
+
+      - name: Resolve immutable release mode
+        id: release-metadata
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { publishAuthorityForVersion } from './scripts/release-policy.mjs';
+
+          const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          const isTagRelease = process.env.EVENT_NAME === 'push';
+          if (!isTagRelease && process.env.DISPATCH_MODE !== 'rehearsal') {
+            throw new Error(`Manual release workflow accepts only rehearsal mode, got ${process.env.DISPATCH_MODE}`);
+          }
+          const authMode = isTagRelease
+            ? publishAuthorityForVersion(version)
+            : 'rehearsal';
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `package_version=${version}\nauth_mode=${authMode}\n`,
+          );
+          console.log(`Release workflow mode: ${authMode} for ${version}`);
+          NODE
 
       - name: Verify git tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -40,9 +79,22 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: npm run release:check-channel
 
+  quality:
+    name: Full quality contract
+    needs: validate
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/ci.yml
+
+  safety:
+    name: Detector and fuzz contract
+    needs: validate
+    uses: ./.github/workflows/safety.yml
+
   build-native:
     name: Build native - ${{ matrix.settings.target }}
-    needs: validate
+    needs: [validate, quality, safety]
     strategy:
       fail-fast: false
       matrix:
@@ -65,14 +117,14 @@ jobs:
             docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
             cross: true
           - target: x86_64-pc-windows-msvc
-            host: windows-latest
+            host: windows-2025
     runs-on: ${{ matrix.settings.host }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - name: Install pinned Rust
-        uses: dtolnay/rust-toolchain@1.95.0
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
         with:
           targets: ${{ matrix.settings.target }}
         if: ${{ !matrix.settings.docker }}
@@ -160,7 +212,7 @@ jobs:
 
   build-wasm:
     name: Build Node.js Wasm fallback
-    needs: validate
+    needs: [validate, quality, safety]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -171,7 +223,7 @@ jobs:
           cache: npm
 
       - name: Install pinned Rust
-        uses: dtolnay/rust-toolchain@1.95.0
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -204,6 +256,8 @@ jobs:
     name: Assemble retained release archives
     needs: [build-native, build-wasm]
     runs-on: ubuntu-latest
+    outputs:
+      manifest_sha256: ${{ steps.retained-manifest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -238,6 +292,18 @@ jobs:
       - name: Smoke exact retained Wasm archive
         run: npm run test:package:wasm -- --release-directory release-packages
 
+      - name: Record retained manifest identity for approval
+        id: retained-manifest
+        shell: bash
+        run: |
+          digest="$(sha256sum release-packages/manifest.json | cut -d' ' -f1)"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Retained release manifest"
+            echo
+            echo "\`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload retained release archives
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -246,18 +312,19 @@ jobs:
           if-no-files-found: error
 
   test-native:
-    name: Test native - ${{ matrix.settings.target }}
+    name: Test native - ${{ matrix.settings.target }} - Node ${{ matrix.node }}
     needs: assemble-packages
     strategy:
       fail-fast: false
       matrix:
+        node: [22, 24]
         settings:
           - target: x86_64-unknown-linux-gnu
             package_target: linux-x64-gnu
             host: ubuntu-latest
           - target: x86_64-pc-windows-msvc
             package_target: win32-x64-msvc
-            host: windows-latest
+            host: windows-2025
           - target: x86_64-apple-darwin
             package_target: darwin-x64
             host: macos-15-intel
@@ -270,7 +337,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
           cache: npm
 
       - run: npm ci
@@ -291,13 +358,7 @@ jobs:
           path: release-packages
 
       - name: Assert native runtime target
-        env:
-          NDARX_EXPECTED_TARGET: ${{ matrix.settings.package_target }}
-        run: >-
-          node -e "import('./scripts/package-contract.mjs').then(({ currentPlatformTarget }) => {
-          const actual = currentPlatformTarget();
-          if (actual !== process.env.NDARX_EXPECTED_TARGET) throw new Error(
-          'Expected ' + process.env.NDARX_EXPECTED_TARGET + ', but runner is ' + actual); });"
+        run: node scripts/assert-runtime-environment.mjs --target "${{ matrix.settings.package_target }}"
 
       - name: Generate loader and compile TypeScript
         run: |
@@ -312,24 +373,65 @@ jobs:
         run: npm run test:package:native -- --release-directory release-packages
 
   test-native-linux-runtime:
-    name: Test native runtime - ${{ matrix.settings.target }}
+    name: Test native runtime - ${{ matrix.settings.target }} - Node ${{ matrix.settings.node }}
     needs: assemble-packages
     strategy:
       fail-fast: false
       matrix:
         settings:
+          - target: x86_64-unknown-linux-gnu
+            package_target: linux-x64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: x86_64-unknown-linux-gnu
+            package_target: linux-x64-gnu
+            floor: glibc
+            node: 24
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/amd64
+            qemu: false
           - target: x86_64-unknown-linux-musl
             package_target: linux-x64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: x86_64-unknown-linux-musl
+            package_target: linux-x64-musl
+            floor: musl
+            node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
             runtime_platform: linux/amd64
             qemu: false
           - target: aarch64-unknown-linux-gnu
             package_target: linux-arm64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: aarch64-unknown-linux-gnu
+            package_target: linux-arm64-gnu
+            floor: glibc
+            node: 24
             image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
             runtime_platform: linux/arm64
             qemu: true
           - target: aarch64-unknown-linux-musl
             package_target: linux-arm64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: aarch64-unknown-linux-musl
+            package_target: linux-arm64-musl
+            floor: musl
+            node: 24
             image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
             runtime_platform: linux/arm64
             qemu: true
@@ -351,6 +453,7 @@ jobs:
       - name: Install and run packed native package in target runtime
         env:
           NDARX_EXPECTED_TARGET: ${{ matrix.settings.package_target }}
+          NDARX_RUNTIME_FLOOR: ${{ matrix.settings.floor }}
           NDARX_RUNTIME_IMAGE: ${{ matrix.settings.image }}
           NDARX_RUNTIME_PLATFORM: ${{ matrix.settings.runtime_platform }}
         run: |
@@ -360,18 +463,12 @@ jobs:
             --workdir /workspace \
             --env CI=true \
             --env EXPECTED_TARGET="$NDARX_EXPECTED_TARGET" \
+            --env EXPECTED_FLOOR="$NDARX_RUNTIME_FLOOR" \
             "$NDARX_RUNTIME_IMAGE" sh -s <<'NDARX_RUNTIME'
           set -eu
-          node <<'NODE'
-          const glibc = process.report?.getReport?.().header?.glibcVersionRuntime;
-          const actualTarget = `linux-${process.arch}-${glibc ? 'gnu' : 'musl'}`;
-          console.log(`Executing packed smoke on ${actualTarget}.`);
-          if (actualTarget !== process.env.EXPECTED_TARGET) {
-            throw new Error(
-              `Expected ${process.env.EXPECTED_TARGET}, but container is ${actualTarget}.`,
-            );
-          }
-          NODE
+          node scripts/assert-runtime-environment.mjs \
+            --target "$EXPECTED_TARGET" \
+            --floor "$EXPECTED_FLOOR"
           npm ci
           npm run test:package:native -- --release-directory release-packages
           NDARX_RUNTIME
@@ -400,28 +497,57 @@ jobs:
           path: release-packages
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: matrix.node == 24
         with:
           name: wasm-binding
           path: wasm-dist
 
       - name: Build package runtime for the full Wasm suite
-        if: matrix.node == 24
         run: |
           npm run package:loader
           npm run build:ts
           npm run package:verify
 
       - name: Run full Wasm suite
-        if: matrix.node == 24
         run: npm run test:ci:wasm:all
 
       - name: Install and run packed Wasm fallback
         run: npm run test:package:wasm -- --release-directory release-packages
 
+  test-temporary-registry:
+    name: Test temporary registry - Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    needs: assemble-packages
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install the rehearsal npm CLI
+        run: npm install --global npm@11.15.0
+
+      - run: npm ci
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Publish retained archives to isolated Verdaccio and install root only
+        run: npm run registry:rehearse -- --release-directory release-packages
+
   publish:
     name: Publish retained release archives
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm-publication
     concurrency:
       group: ndarx-npm-publication
       cancel-in-progress: false
@@ -429,21 +555,28 @@ jobs:
       contents: read
       id-token: write
     needs:
+      - validate
+      - quality
+      - safety
       - build-native
       - build-wasm
       - assemble-packages
       - test-native
       - test-native-linux-runtime
       - test-packed-wasm
+      - test-temporary-registry
     if: >-
       github.event_name == 'push' &&
       startsWith(github.ref, 'refs/tags/v') &&
       needs['build-native'].result == 'success' &&
       needs['build-wasm'].result == 'success' &&
       needs['assemble-packages'].result == 'success' &&
+      needs.quality.result == 'success' &&
+      needs.safety.result == 'success' &&
       needs['test-native'].result == 'success' &&
       needs['test-native-linux-runtime'].result == 'success' &&
-      needs['test-packed-wasm'].result == 'success'
+      needs['test-packed-wasm'].result == 'success' &&
+      needs['test-temporary-registry'].result == 'success'
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
@@ -451,6 +584,9 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+
+      - name: Install the trusted-publishing npm CLI
+        run: npm install --global npm@11.15.0
 
       - name: Download retained release archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -461,13 +597,217 @@ jobs:
       - name: Publish platform packages, then root package
         run: npm run release:publish -- release-packages
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ needs.validate.outputs.auth_mode == 'bootstrap' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}
           NDARX_RELEASE_CONFIRMED: '1'
+          NDARX_PUBLISH_AUTH_MODE: ${{ needs.validate.outputs.auth_mode }}
+          NDARX_BOOTSTRAP_SESSION: ${{ needs.validate.outputs.auth_mode == 'bootstrap' && vars.NDARX_BOOTSTRAP_SESSION || '' }}
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+          NDARX_APPROVED_MANIFEST_SHA256: ${{ needs['assemble-packages'].outputs.manifest_sha256 }}
+
+  verify-published:
+    name: Verify public install - ${{ matrix.settings.target }} - Node ${{ matrix.node }}
+    needs: [publish, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        settings:
+          - target: linux-x64-gnu
+            host: ubuntu-24.04
+          - target: win32-x64-msvc
+            host: windows-2025
+          - target: darwin-x64
+            host: macos-15-intel
+          - target: darwin-arm64
+            host: macos-15
+    runs-on: ${{ matrix.settings.host }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+          registry-url: https://registry.npmjs.org
+
+      - name: Assert post-publication runtime target
+        run: node scripts/assert-runtime-environment.mjs --target "${{ matrix.settings.target }}"
+
+      - name: Install the signature-verification npm CLI
+        run: npm install --global npm@11.15.0
+
+      - name: Install the pinned declaration compiler
+        run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Verify registry state and credential-free root-only install
+        run: >-
+          node scripts/verify-published-release.mjs
+          --release-directory release-packages
+          > post-publish-report.json
+        env:
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-host-${{ matrix.settings.target }}-node${{ matrix.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
+
+  verify-published-wasm:
+    name: Verify public forced-Wasm install - Node ${{ matrix.node }}
+    needs: [publish, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+          registry-url: https://registry.npmjs.org
+
+      - name: Install verification tools
+        run: |
+          npm install --global npm@11.15.0
+          npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Verify registry state and credential-free Wasm fallback
+        run: >-
+          node scripts/verify-published-release.mjs
+          --release-directory release-packages
+          --force-wasm
+          > post-publish-report.json
+        env:
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-wasm-node${{ matrix.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
+
+  verify-published-linux-runtime:
+    name: Verify public Linux install - ${{ matrix.settings.target }} - Node ${{ matrix.settings.node }}
+    needs: [publish, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - target: linux-x64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-gnu
+            floor: glibc
+            node: 24
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-musl
+            floor: musl
+            node: 24
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-arm64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-gnu
+            floor: glibc
+            node: 24
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-musl
+            floor: musl
+            node: 24
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/arm64
+            qemu: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Enable arm64 execution through QEMU
+        if: matrix.settings.qemu
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Verify registry state and root-only install in the declared libc runtime
+        env:
+          NDARX_EXPECTED_TARGET: ${{ matrix.settings.target }}
+          NDARX_RUNTIME_FLOOR: ${{ matrix.settings.floor }}
+          NDARX_RUNTIME_IMAGE: ${{ matrix.settings.image }}
+          NDARX_RUNTIME_PLATFORM: ${{ matrix.settings.runtime_platform }}
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+        run: |
+          docker run --rm --interactive \
+            --platform "$NDARX_RUNTIME_PLATFORM" \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env EXPECTED_TARGET="$NDARX_EXPECTED_TARGET" \
+            --env EXPECTED_FLOOR="$NDARX_RUNTIME_FLOOR" \
+            --env NDARX_PROVENANCE_MODE="$NDARX_PROVENANCE_MODE" \
+            "$NDARX_RUNTIME_IMAGE" sh -s > post-publish-report.json <<'NDARX_RUNTIME'
+          set -eu
+          node scripts/assert-runtime-environment.mjs \
+            --target "$EXPECTED_TARGET" \
+            --floor "$EXPECTED_FLOOR" >&2
+          npm install --global npm@11.15.0 >&2
+          npm ci --ignore-scripts >&2
+          node scripts/verify-published-release.mjs \
+            --release-directory release-packages \
+            --provenance "$NDARX_PROVENANCE_MODE"
+          NDARX_RUNTIME
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-runtime-${{ matrix.settings.target }}-node${{ matrix.settings.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
 
   github-release:
     name: Create GitHub release with retained archives
     runs-on: ubuntu-latest
-    needs: publish
+    needs: [publish, verify-published, verify-published-wasm, verify-published-linux-runtime]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -480,11 +820,33 @@ jobs:
           name: release-packages
           path: release-packages
 
+      - name: Extract signed-off supply-chain metadata
+        shell: bash
+        run: |
+          root_archive="$(node -e "const m=require('./release-packages/manifest.json'); process.stdout.write(m.root.file)")"
+          mkdir release-metadata
+          tar -xzf "release-packages/$root_archive" \
+            -C release-metadata \
+            --strip-components=3 \
+            package/dist/release-metadata/THIRD_PARTY_NOTICES.md \
+            package/dist/release-metadata/sbom.spdx.json
+          sha256sum \
+            release-packages/manifest.json \
+            release-packages/*.tgz \
+            release-metadata/THIRD_PARTY_NOTICES.md \
+            release-metadata/sbom.spdx.json \
+            > release-metadata/SHA256SUMS
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
+          prerelease: true
+          make_latest: false
           fail_on_unmatched_files: true
           files: |
             release-packages/manifest.json
             release-packages/*.tgz
+            release-metadata/THIRD_PARTY_NOTICES.md
+            release-metadata/sbom.spdx.json
+            release-metadata/SHA256SUMS

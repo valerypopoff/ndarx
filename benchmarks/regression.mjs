@@ -75,6 +75,7 @@ const {
   arange,
   add,
   matmul,
+  sum,
 } = ndarx;
 const environment = captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY });
 let comparisonBaseline = null;
@@ -235,7 +236,7 @@ const benchmarks = [
     name: 'sumAll_10M',
     family: 'reduction',
     run: {
-      ndarx: () => ndA10m.sumAll(),
+      ndarx: () => sum(ndA10m),
       plain_js: () => {
         let s = 0;
         for (let i = 0; i < n10m; i++) s += jsA10m[i];

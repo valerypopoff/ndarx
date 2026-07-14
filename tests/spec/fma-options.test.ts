@@ -6,7 +6,7 @@ import {
   arange,
   array,
   zeros,
-} from '../../index.js';
+} from '../../js/experimental.js';
 import { fma as fmaWithOpts } from '../../js/ufunc.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 

@@ -55,7 +55,7 @@ import {
   unravel_index,
   vander,
   zeros,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 import type { INdArray } from '../../js/ndarray.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 

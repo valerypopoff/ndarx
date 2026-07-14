@@ -1,6 +1,6 @@
 # Contributing to ndarx
 
-ndarx is in a pre-alpha recovery phase. Contributions are welcome when they make the narrow Node.js numerical-array product safer, more reproducible, or better evidenced. New API breadth and speculative performance work should wait unless they directly unblock the current [`ROADMAP.md`](ROADMAP.md) gates.
+ndarx is in a pre-alpha maturation phase. Contributions are welcome when they make the narrow Node.js numerical-array product safer, more reproducible, or better evidenced. The immediate work is the supported-root versus `ndarx/experimental` boundary, exact numeric/type semantics, manifest-driven conformance, and release proof. New API breadth and speculative performance work should wait unless they directly unblock the current [`ROADMAP.md`](ROADMAP.md) gates.
 
 ## Before changing code
 
@@ -25,11 +25,12 @@ cargo --version
 npm run build:debug
 ```
 
-Rust commands must use the committed Rust 1.95.0 toolchain and `Cargo.lock`. Node.js must be 22 or newer; Node 22 and 24 are the tested LTS targets.
+Rust commands must use the committed Rust 1.95.0 toolchain and `Cargo.lock`. Node.js 22.x and 24.x are the only current target majors; root and platform manifests enforce `>=22 <23 || >=24 <25`. Widening that range requires matching source, retained-package, and runtime-floor evidence.
 
 ## Make a focused change
 
 - Start from the owning seam in [`docs/architecture.md`](docs/architecture.md).
+- Keep stable-root changes inside the approved alpha contract; broad or provisional behavior belongs behind the explicit experimental entry point planned in the roadmap.
 - Keep Tier-1 compatibility claims narrower than the evidence.
 - Treat backend selection, array identity, dtype promotion, errors, view aliasing, and packaging as observable contracts.
 - Add regression coverage at the lowest useful layer and at the public boundary when behavior is user-visible.

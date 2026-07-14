@@ -34,22 +34,22 @@
       "numpy": "np.array",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create C-contiguous float64 arrays from flat values plus an explicit shape, including scalar, 1-D, and 2-D cases.",
+      "scope": "Create C-contiguous float64 arrays from flat values plus an explicit rank-0 through rank-3 shape, or from rectangular nested JavaScript input through rank 2.",
       "support": {
-        "arguments": ["numeric data", "explicit shape"],
+        "arguments": ["numeric data", "optional explicit shape", "optional float64 dtype"],
         "dtypes": ["float64"],
         "layouts": ["C-contiguous output"],
         "errors": ["Exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The evidence covers ndarx's explicit flat-data-plus-shape form, not every np.array input or option."],
+      "deviations": ["The evidence covers numeric rectangular input and ndarx's explicit flat-data-plus-shape form, not every np.array input or option."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["array_1d", "array_2d", "array_0d"],
-          "groups": ["creation"],
-          "ops": ["array"]
+          "ids": ["array_1d", "array_2d", "array_flat_3d", "array_0d", "alpha_nested_array_2d"],
+          "groups": ["creation", "alpha_workflow"],
+          "ops": ["array", "arrayNested"]
         },
         "backends": ["native", "wasm"]
       }
@@ -69,7 +69,7 @@
       },
       "deviations": [],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["zeros_0d", "zeros_2d", "zeros_3d", "zeros_bool", "zeros_i32", "zeros_f32"],
@@ -94,7 +94,7 @@
       },
       "deviations": [],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["ones_0d", "ones_2d", "ones_1d_bool", "ones_i32", "ones_f32"],
@@ -109,17 +109,17 @@
       "numpy": "np.full",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create scalar through 2-D arrays filled with a numeric or boolean value in the listed dtypes.",
+      "scope": "Create scalar through 2-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64.",
       "support": {
         "arguments": ["shape", "fill value", "dtype"],
         "dtypes": ["bool", "int32", "float32", "float64"],
         "layouts": ["C-contiguous output"],
-        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "errors": ["Rejects non-numeric, non-finite, or out-of-domain fill values before backend conversion."],
         "backends": ["native", "wasm"]
       },
-      "deviations": [],
+      "deviations": ["NaN, infinities, bool coercion beyond 0/1, and saturating integer conversion are available only from ndarx/experimental."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["full_0d", "full_2d_7", "full_i32", "full_1d_bool", "full_1d_float32"],
@@ -134,20 +134,20 @@
       "numpy": "np.arange",
       "family": "construction",
       "status": "parity-tested",
-      "scope": "Create 1-D float64 or int32 ranges with stop-only, start/stop, positive, fractional, or negative steps.",
+      "scope": "Create 1-D float64 ranges with stop-only, start/stop, positive, fractional, or negative steps; int32 and uint32 ranges require safe-integer parameters whose start and stop fit the requested dtype domain.",
       "support": {
         "arguments": ["start", "stop", "step", "dtype"],
-        "dtypes": ["int32", "float64"],
+        "dtypes": ["int32", "uint32", "float64"],
         "layouts": ["C-contiguous output"],
-        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "errors": ["Integer ranges reject fractional or unsafe parameters and start/stop values outside the requested dtype domain."],
         "backends": ["native", "wasm"]
       },
-      "deviations": [],
+      "deviations": ["The alpha integer guard is deliberately conservative: uint32 rejects negative start/stop values instead of wrapping them."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["arange_10", "arange_2_7", "arange_step_0.5", "arange_neg_step", "arange_i32"],
+          "ids": ["arange_10", "arange_2_7", "arange_step_0.5", "arange_neg_step", "arange_i32", "arange_u32"],
           "groups": ["creation"],
           "ops": ["arange"]
         },
@@ -169,7 +169,7 @@
       },
       "deviations": ["The parity record does not cover endpoint, retstep, axis, or non-float64 options."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["linspace_5", "linspace_100", "linspace_1", "linspace_neg"],
@@ -184,17 +184,17 @@
       "numpy": "np.frombuffer",
       "family": "construction",
       "status": "supported subset",
-      "scope": "Create a 1-D array from a Node.js Buffer with dtype, count, and byte-offset options.",
+      "scope": "Create a 1-D array from a Node.js Buffer with a supported dtype, count of -1 or a non-negative safe integer, and a non-negative safe-integer byte offset.",
       "support": {
         "arguments": ["Buffer", "dtype", "count", "offset"],
         "dtypes": ["uint8", "float64"],
         "layouts": ["C-contiguous output"],
-        "errors": ["Rejects offsets/counts that leave an indivisible or insufficient byte span; misaligned Buffer slices are copied into aligned storage."],
+          "errors": ["Rejects null, fractional, unsafe, or out-of-range count/offset values and spans that are indivisible or insufficient; misaligned Buffer slices are copied into aligned storage."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["ndarx copies Buffer data; NumPy frombuffer creates a view over the original buffer."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/p3-ecosystem.test.ts", "contains": ["frombuffer supports dtype/count/offset NumPy-style options", "frombuffer throws when requested count exceeds available elements"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "frombuffer covers uint8 plus safe count and offset options"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -203,7 +203,7 @@
       "numpy": "np.asarray / np.frombuffer analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Create a float64 array from a Float64Array and an explicit shape.",
+      "scope": "Copy a Float64Array into an independent C-contiguous float64 array with an explicit shape.",
       "support": {
         "arguments": ["Float64Array", "shape"],
         "dtypes": ["float64"],
@@ -211,9 +211,9 @@
         "errors": ["Rejects a data-length and shape-size mismatch."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract."],
+      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract; input storage is copied and never aliased."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["fromFloat64Array accepts TypedArray input"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "fromFloat64Array copies input and checks shape length"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -222,7 +222,7 @@
       "numpy": "np.asarray / np.frombuffer analogue",
       "family": "construction",
       "status": "intentional analogue",
-      "scope": "Create an int32 array from an Int32Array and an explicit shape.",
+      "scope": "Copy an Int32Array into an independent C-contiguous int32 array with an explicit shape.",
       "support": {
         "arguments": ["Int32Array", "shape"],
         "dtypes": ["int32"],
@@ -230,9 +230,47 @@
         "errors": ["Rejects a data-length and shape-size mismatch."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract."],
+      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract; input storage is copied and never aliased."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["fromInt32Array accepts TypedArray input"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "fromInt32Array copies input and checks shape length"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "toTypedArray",
+      "numpy": "np.asarray / buffer export analogue",
+      "family": "conversion",
+      "status": "intentional analogue",
+      "scope": "Copy a C-contiguous int32 or a C-contiguous/strided float64 ndarray into a dtype-matching JavaScript TypedArray.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["int32", "float64"],
+        "layouts": ["C-contiguous int32 input", "C-contiguous or strided float64 input", "owned contiguous TypedArray output"],
+        "errors": ["Rejects values outside the supported alpha ndarray contract before conversion."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The result is always an owned JavaScript copy; this helper does not expose native or Wasm storage."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toTypedArray preserves dtype, traversal order, and copy ownership"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "toBuffer",
+      "numpy": "ndarray.tobytes analogue",
+      "family": "conversion",
+      "status": "intentional analogue",
+      "scope": "Copy a float64 ndarray into a Node.js Buffer in native-endian C traversal order.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "strided input", "owned Buffer output"],
+        "errors": ["Rejects values outside the supported alpha ndarray contract before conversion."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The result is an owned native-endian Node.js Buffer rather than Python bytes, and it never aliases ndarray storage."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toBuffer copies strided float64 values in C traversal order"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -240,18 +278,24 @@
       "api": "NdArray.copy",
       "numpy": "ndarray.copy",
       "family": "shape-and-layout",
-      "status": "exists",
+      "status": "parity-tested",
       "scope": "Create an independent C-contiguous copy of an array or transpose view.",
       "support": {
         "arguments": ["no arguments"],
         "dtypes": ["float64"],
         "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
-        "errors": ["NumPy error parity is not claimed."],
+        "errors": ["Order-option and allocation-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["NumPy's order option is not part of this evidence record."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/view-semantics.test.ts", "contains": ["copy() does not share memory", "mutating copy does not affect original"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }, { "file": "tests/spec/view-semantics.test.ts", "contains": ["copy() does not share memory", "mutating copy does not affect original"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_copy_transposed"],
+          "groups": ["alpha_workflow"],
+          "ops": ["copyTransposed"]
+        },
         "backends": ["native", "wasm"]
       }
     },
@@ -270,10 +314,10 @@
       },
       "deviations": ["Order selection and arbitrary non-contiguous view parity are not covered."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["reshape_3x4", "reshape_infer", "reshape_0d_to_1d", "reshape_1d_to_0d"],
+          "ids": ["reshape_3x4", "reshape_infer", "reshape_flat", "reshape_0d_to_1d", "reshape_1d_to_0d"],
           "groups": ["reshape"],
           "ops": ["reshape"]
         },
@@ -295,7 +339,7 @@
       },
       "deviations": ["Arbitrary axes passed to np.transpose are outside this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["transpose_0d", "transpose_1d", "transpose_2d", "transpose_3d", "transpose_double"],
@@ -320,7 +364,7 @@
       },
       "deviations": ["Only C-order flattening is parity-tested."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["flatten_0d", "flatten_2d", "flatten_3d", "flatten_2d_transposed"],
@@ -345,7 +389,7 @@
       },
       "deviations": ["array-like coercion and the full dtype option matrix are not evidence-backed."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/p0-milestone-4-1.test.ts", "contains": ["asarray/asanyarray/ascontiguousarray/asfortranarray/require wrappers"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "ascontiguousarray preserves C input and materializes a transpose"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -354,17 +398,17 @@
       "numpy": "ndarray.astype",
       "family": "conversion",
       "status": "parity-tested",
-      "scope": "Convert the listed representative Tier-1 dtype pairs with fixture-matched values.",
+      "scope": "Convert the listed Tier-1 dtype pairs with fixture-matched values; float64 to int32 accepts safe-integer values within the int32 range.",
       "support": {
         "arguments": ["target dtype"],
         "dtypes": ["bool", "int32", "uint32", "float32", "float64"],
         "layouts": ["C-contiguous input and output"],
-        "errors": ["Invalid-dtype exception parity is outside this fixture-backed scope."],
+        "errors": ["Rejects unrecorded dtype pairs and rejects fractional, non-finite, unsafe, or out-of-int32-range float64 values before integer conversion."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Only the explicitly listed conversion pairs are claimed here; float-to-integer edge semantics need a separate contract."],
+      "deviations": ["Only the explicitly listed conversion pairs are claimed here; fractional, non-finite, unsafe, and out-of-range float-to-integer casts remain experimental."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["astype_bool_to_int32", "astype_int32_to_float64", "astype_uint32_to_float32", "astype_float64_to_int32"],
@@ -387,9 +431,9 @@
         "errors": ["Index-error message parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["ndarx uses JavaScript strings/spec objects rather than Python index syntax; this record does not claim all advanced indexing."],
+      "deviations": ["ndarx uses JavaScript strings/spec objects rather than Python index syntax; this record does not claim all advanced indexing.", "A scalar selection returns a rank-zero supported NdArray rather than a NumPy scalar."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["getitem_row", "getitem_scalar", "getitem_slice", "getitem_col_slice", "getitem_ellipsis", "getitem_neg_step"],
@@ -414,7 +458,7 @@
       },
       "deviations": ["NumPy mode and out options are not part of this parity record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["take_axis0", "take_axis1", "take_dup", "take_neg"],
@@ -439,7 +483,7 @@
       },
       "deviations": ["The method form differs from Python's bracket syntax."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["bmask_1d", "bmask_2d", "bmask_all_true", "bmask_all_false"],
@@ -464,7 +508,7 @@
       },
       "deviations": ["This record has direct ndarx behavior tests but no mapped NumPy fixture IDs yet."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/p2-completeness.test.ts", "contains": ["broadcastTo returns read-only view over shared storage", "broadcastTo and broadcastArrays follow NumPy broadcasting rules"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "broadcastTo exposes immutable zero-stride shared-view metadata"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -483,7 +527,7 @@
       },
       "deviations": ["where, casting, order, subok, signature, and extobj options are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4"],
@@ -508,7 +552,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d"],
@@ -533,7 +577,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d"],
@@ -558,7 +602,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero"],
@@ -583,7 +627,7 @@
       },
       "deviations": ["Complex-domain behavior and optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["pow_1d", "pow_zero_exp", "pow_one_exp"],
@@ -608,7 +652,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["negative_1d", "negative_2d", "negative_0d"],
@@ -633,7 +677,7 @@
       },
       "deviations": ["Complex absolute value and optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["abs_1d", "abs_2d", "abs_zero"],
@@ -658,7 +702,7 @@
       },
       "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["sqrt_1d", "sqrt_zero", "sqrt_neg", "sqrt_0d"],
@@ -683,7 +727,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["exp_1d", "exp_zero", "exp_0d"],
@@ -708,7 +752,7 @@
       },
       "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["log_1d", "log_zero", "log_one", "log_neg"],
@@ -733,7 +777,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["equal_1d", "equal_0d", "equal_nan", "equal_inf"],
@@ -758,7 +802,7 @@
       },
       "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["notEqual_1d", "notEqual_nan"],
@@ -783,7 +827,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["less_1d", "less_0d", "less_nan", "less_inf"],
@@ -808,7 +852,7 @@
       },
       "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["lessEqual_1d", "lessEqual_broadcast"],
@@ -833,7 +877,7 @@
       },
       "deviations": ["Optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["greater_1d", "greater_broadcast"],
@@ -858,7 +902,7 @@
       },
       "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["greaterEqual_1d"],
@@ -883,7 +927,7 @@
       },
       "deviations": ["dtype, initial, where, and broader multi-axis behavior are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["sum_all", "sum_axis0", "sum_axis0_keepdims", "sum_neg_axis"],
@@ -908,7 +952,7 @@
       },
       "deviations": ["dtype, out, where, and broader multi-axis behavior are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["mean_all", "mean_axis0", "mean_axis1_keepdims"],
@@ -933,7 +977,7 @@
       },
       "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["min_all", "min_axis0", "min_neg"],
@@ -958,7 +1002,7 @@
       },
       "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["max_all", "max_axis1", "max_neg"],
@@ -983,7 +1027,7 @@
       },
       "deviations": ["dtype, out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["prod_all", "prod_axis1", "empty_prod"],
@@ -998,22 +1042,22 @@
       "numpy": "np.argmin",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Return the first minimum index globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Return the first minimum index as a JavaScript number over all elements of a C-contiguous float64 array.",
       "support": {
-        "arguments": ["array", "single axis"],
+        "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "layouts": ["C-contiguous input", "JavaScript number output"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out and keepdims options are not part of this record."],
+      "deviations": ["Axis, out, and keepdims options are available only from ndarx/experimental."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["argmin_all", "argmin_axis1", "argmin_same"],
+          "ids": ["argmin_all", "argmin_same"],
           "groups": ["reductions"],
-          "ops": ["argminAll", "argminAxis"]
+          "ops": ["argminAll"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1023,22 +1067,22 @@
       "numpy": "np.argmax",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Return the first maximum index globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Return the first maximum index as a JavaScript number over all elements of a C-contiguous float64 array.",
       "support": {
-        "arguments": ["array", "single axis"],
+        "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "layouts": ["C-contiguous input", "JavaScript number output"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out and keepdims options are not part of this record."],
+      "deviations": ["Axis, out, and keepdims options are available only from ndarx/experimental."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["argmax_all", "argmax_axis0", "argmax_neg"],
+          "ids": ["argmax_all", "argmax_neg"],
           "groups": ["reductions"],
-          "ops": ["argmaxAll", "argmaxAxis"]
+          "ops": ["argmaxAll"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1058,7 +1102,7 @@
       },
       "deviations": ["dtype, out, keepdims, initial, where, and multi-axis options are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["nansum_all", "nansum_allnan", "nansum_axis0"],
@@ -1083,7 +1127,7 @@
       },
       "deviations": ["dtype, out, keepdims, where, and multi-axis options are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["nanmean_all", "nanmean_allnan", "nanmean_axis0"],
@@ -1108,7 +1152,7 @@
       },
       "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["nanmin_all", "nanmin_nonan", "nanmin_axis1"],
@@ -1133,7 +1177,7 @@
       },
       "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["nanmax_all", "nanmax_nonan", "nanmax_axis0"],
@@ -1144,10 +1188,60 @@
       }
     },
     {
+      "api": "variance",
+      "numpy": "np.var",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Population variance globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "optional single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["ddof, out, where, warning-state, and invalid-axis parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The alpha record fixes ddof at zero and does not claim NumPy's complete variance option surface."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_variance_all", "alpha_variance_axis0", "alpha_variance_axis1"],
+          "groups": ["alpha_workflow"],
+          "ops": ["varianceAll", "varianceAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "std",
+      "numpy": "np.std",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Population standard deviation globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "optional single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["ddof, out, where, warning-state, and invalid-axis parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The alpha record fixes ddof at zero and does not claim NumPy's complete standard-deviation option surface."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_std_all", "alpha_std_axis0", "alpha_std_axis1"],
+          "groups": ["alpha_workflow"],
+          "ops": ["stdAll", "stdAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
       "api": "concatenate",
       "numpy": "np.concatenate",
       "family": "joining",
-      "status": "supported subset",
+      "status": "parity-tested",
       "scope": "Concatenate two small 2-D float64 arrays along axis 0 through the selected native or Wasm backend.",
       "support": {
         "arguments": ["array list", "axis 0"],
@@ -1158,7 +1252,13 @@
       },
       "deviations": ["This narrow record covers axis 0 and float64; dtype promotion, other axes, and out need dedicated Tier-1 evidence."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["concatenates 2-D active-backend arrays along axis 0", "throws on mismatched non-concat dimensions for active-backend inputs"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }, { "file": "tests/spec/api.test.ts", "contains": ["concatenates 2-D active-backend arrays along axis 0", "throws on mismatched non-concat dimensions for active-backend inputs"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_concatenate_axis0"],
+          "groups": ["alpha_workflow"],
+          "ops": ["concatenateAxis0"]
+        },
         "backends": ["native", "wasm"]
       }
     },
@@ -1166,18 +1266,24 @@
       "api": "stack",
       "numpy": "np.stack",
       "family": "joining",
-      "status": "exists",
-      "scope": "A stack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "status": "parity-tested",
+      "scope": "Stack two same-shaped 2-D float64 arrays along axis 0 or 1.",
       "support": {
-        "arguments": ["array list", "optional axis"],
-        "dtypes": ["not yet evidence-scoped"],
-        "layouts": ["not yet evidence-scoped"],
-        "errors": ["Error behavior is not yet evidence-scoped."],
+        "arguments": ["array list", "axis 0 or 1"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects mismatched shapes and invalid axes; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Current evidence is export presence only."],
+      "deviations": ["The alpha record covers two arrays and axes 0 and 1, not the complete NumPy input/axis surface."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_stack_axis0", "alpha_stack_axis1"],
+          "groups": ["alpha_workflow"],
+          "ops": ["stackAxis0", "stackAxis1"]
+        },
         "backends": ["native", "wasm"]
       }
     },
@@ -1185,18 +1291,24 @@
       "api": "vstack",
       "numpy": "np.vstack",
       "family": "joining",
-      "status": "exists",
-      "scope": "A vstack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "status": "parity-tested",
+      "scope": "Vertically stack two same-width 2-D float64 arrays.",
       "support": {
         "arguments": ["array list"],
-        "dtypes": ["not yet evidence-scoped"],
-        "layouts": ["not yet evidence-scoped"],
-        "errors": ["Error behavior is not yet evidence-scoped."],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects incompatible non-leading dimensions; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Current evidence is export presence only."],
+      "deviations": ["The alpha record covers two 2-D arrays and does not claim NumPy's dimension-promotion matrix."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_vstack"],
+          "groups": ["alpha_workflow"],
+          "ops": ["vstack"]
+        },
         "backends": ["native", "wasm"]
       }
     },
@@ -1204,18 +1316,24 @@
       "api": "hstack",
       "numpy": "np.hstack",
       "family": "joining",
-      "status": "exists",
-      "scope": "An hstack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "status": "parity-tested",
+      "scope": "Horizontally stack two same-height 2-D float64 arrays.",
       "support": {
         "arguments": ["array list"],
-        "dtypes": ["not yet evidence-scoped"],
-        "layouts": ["not yet evidence-scoped"],
-        "errors": ["Error behavior is not yet evidence-scoped."],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects incompatible leading dimensions; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Current evidence is export presence only."],
+      "deviations": ["The alpha record covers two 2-D arrays and does not claim NumPy's one-dimensional special case."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["alpha_hstack"],
+          "groups": ["alpha_workflow"],
+          "ops": ["hstack"]
+        },
         "backends": ["native", "wasm"]
       }
     },
@@ -1232,9 +1350,9 @@
         "errors": ["Shape-error and out-option parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Higher-dimensional contraction semantics and integer overflow are not part of this record."],
+      "deviations": ["Higher-dimensional contraction semantics and integer overflow are not part of this record.", "A scalar dot product returns a rank-zero supported NdArray rather than a NumPy scalar."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["dot_1d_1d", "dot_2d_1d", "dot_1d_2d", "dot_2d_2d", "dot_0d"],
@@ -1257,9 +1375,9 @@
         "errors": ["Shape-error and out-option parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record."],
+      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record.", "A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_3d_batched"],
@@ -1284,7 +1402,7 @@
       },
       "deviations": ["JavaScript number and array values replace Python scalar and list objects."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["tolist_0d", "tolist_1d", "tolist_2d", "tolist_3d"],

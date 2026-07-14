@@ -874,44 +874,29 @@ impl NdArray {
     /// In-place scalar addition: `this += scalar`.
     #[napi(js_name = "addScalarInPlace")]
     pub fn add_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar, is_integer_like(scalar))
+        binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place scalar subtraction: `this -= scalar`.
     #[napi(js_name = "subtractScalarInPlace")]
     pub fn subtract_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(
-            BinaryOp::Subtract,
-            &self.inner,
-            scalar,
-            is_integer_like(scalar),
-        )
-        .map_err(|e| Error::from_reason(e.to_string()))
+        binary_ufunc_scalar_inplace(BinaryOp::Subtract, &self.inner, scalar)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place scalar multiplication: `this *= scalar`.
     #[napi(js_name = "multiplyScalarInPlace")]
     pub fn multiply_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(
-            BinaryOp::Multiply,
-            &self.inner,
-            scalar,
-            is_integer_like(scalar),
-        )
-        .map_err(|e| Error::from_reason(e.to_string()))
+        binary_ufunc_scalar_inplace(BinaryOp::Multiply, &self.inner, scalar)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place scalar division: `this /= scalar`.
     #[napi(js_name = "divideScalarInPlace")]
     pub fn divide_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(
-            BinaryOp::Divide,
-            &self.inner,
-            scalar,
-            is_integer_like(scalar),
-        )
-        .map_err(|e| Error::from_reason(e.to_string()))
+        binary_ufunc_scalar_inplace(BinaryOp::Divide, &self.inner, scalar)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     // -- Statistical methods (P2-C) -------------------------------------------
@@ -1222,11 +1207,6 @@ pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<N
 // Ufunc free functions — np.add, np.subtract, etc.
 // ---------------------------------------------------------------------------
 
-/// Helper: determine if a JS number is "integer-like" for weak scalar rule.
-fn is_integer_like(val: f64) -> bool {
-    val.is_finite() && val.fract() == 0.0
-}
-
 /// Elementwise addition of two arrays (with broadcasting).
 #[napi(js_name = "add")]
 pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
@@ -1238,7 +1218,7 @@ pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise addition: array + scalar.
 #[napi(js_name = "addScalar")]
 pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -1254,14 +1234,9 @@ pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise subtraction: array - scalar.
 #[napi(js_name = "subtractScalar")]
 pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(
-        BinaryOp::Subtract,
-        &a.inner,
-        scalar,
-        is_integer_like(scalar),
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(|e| Error::from_reason(e.to_string()))
+    binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication of two arrays.
@@ -1275,14 +1250,9 @@ pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise multiplication: array * scalar.
 #[napi(js_name = "multiplyScalar")]
 pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(
-        BinaryOp::Multiply,
-        &a.inner,
-        scalar,
-        is_integer_like(scalar),
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(|e| Error::from_reason(e.to_string()))
+    binary_ufunc_scalar(BinaryOp::Multiply, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division of two arrays.
@@ -1296,7 +1266,7 @@ pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise division: array / scalar.
 #[napi(js_name = "divideScalar")]
 pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -1312,7 +1282,7 @@ pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// Elementwise power: array ** scalar.
 #[napi(js_name = "powerScalar")]
 pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
-    binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

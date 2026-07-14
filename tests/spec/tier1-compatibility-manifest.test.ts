@@ -105,6 +105,37 @@ describe('Tier-1 compatibility manifest validator', () => {
     expect(errors.some((error) => error.includes('is required for parity-tested operations'))).toBe(true);
   });
 
+  it('requires parity-tested records to cite the stable-root fixture runner', () => {
+    const errors = errorsFor((manifest) => {
+      manifest.operations[0].evidence.tests = [{
+        file: 'tests/crossval/crossval.test.ts',
+        contains: ['Cross-validation vs NumPy'],
+      }];
+    });
+    expect(
+      errors.some((error) =>
+        error.includes(
+          'parity-tested operation must cite tests/crossval/alpha-crossval.test.ts',
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('requires every alpha-supported record to cite direct stable-root evidence', () => {
+    const errors = errorsFor((manifest) => {
+      const operation = manifest.operations.find(
+        (candidate: Manifest) => candidate.api === 'frombuffer',
+      );
+      operation.evidence.tests = [{
+        file: 'tests/spec/p3-ecosystem.test.ts',
+        contains: ['frombuffer supports dtype/count/offset NumPy-style options'],
+      }];
+    });
+    expect(
+      errors.some((error) => error.includes('alpha-supported operation must cite a test')),
+    ).toBe(true);
+  });
+
   it('rejects parity-tested records without native and Wasm evidence', () => {
     const errors = errorsFor((manifest) => {
       manifest.operations[0].evidence.backends = ['native'];

@@ -7,17 +7,17 @@
 //     -> allocate output (or validate `out`)
 //     -> dispatch to kernel via generic strided iteration
 //
-// Current implementation: auto-vectorization-friendly scalar loops in f64 space.
-// All elements are decoded to f64, operated on, then re-encoded to the result dtype.
-// This is correct for all dtypes. SIMD specialization deferred to later.
+// Floating-point operations use auto-vectorization-friendly typed fast paths
+// with an f64 generic fallback. Integer-result operations use exact modular
+// kernels for every layout; routing them through f64 loses low bits above 2^53.
 
 use crate::broadcast::{broadcast_binary, broadcast_shapes_multi, broadcast_strides};
 use crate::codec::{decode_element, encode_element, try_as_f64};
-use crate::dtype::{promote, DType};
+use crate::dtype::{is_safe_integer_scalar, promote, DType};
 use crate::error::{format_shape, NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
 use crate::pool;
-use crate::pool::{vec_f32_into_bytes, vec_f64_into_bytes, vec_i32_into_bytes, vec_i64_into_bytes};
+use crate::pool::{vec_f32_into_bytes, vec_f64_into_bytes, vec_i32_into_bytes};
 use crate::shape::{allocation_error, checked_byte_offset, checked_nbytes, checked_shape_size};
 
 #[cfg(feature = "parallel")]
@@ -182,15 +182,6 @@ fn binary_f64_divide_into(lhs: &[f64], rhs: &[f64], dst: &mut [f64]) {
 // ---------------------------------------------------------------------------
 
 #[inline]
-fn try_as_i64(buf: &[u8], offset: usize, count: usize) -> Option<&[i64]> {
-    let end = offset.checked_add(count.checked_mul(8)?)?;
-    if end > buf.len() {
-        return None;
-    }
-    bytemuck::try_cast_slice(&buf[offset..end]).ok()
-}
-
-#[inline]
 fn try_as_f32(buf: &[u8], offset: usize, count: usize) -> Option<&[f32]> {
     let end = offset.checked_add(count.checked_mul(4)?)?;
     if end > buf.len() {
@@ -215,16 +206,6 @@ fn try_full_as_f64(buf: &[u8]) -> Option<&[f64]> {
 
 #[inline]
 fn try_full_as_f32(buf: &[u8]) -> Option<&[f32]> {
-    bytemuck::try_cast_slice(buf).ok()
-}
-
-#[inline]
-fn try_full_as_i32(buf: &[u8]) -> Option<&[i32]> {
-    bytemuck::try_cast_slice(buf).ok()
-}
-
-#[inline]
-fn try_full_as_i64(buf: &[u8]) -> Option<&[i64]> {
     bytemuck::try_cast_slice(buf).ok()
 }
 
@@ -694,17 +675,6 @@ unsafe fn binary_f64_divide_scalar_left_avx2(scalar: f64, rhs: &[f64], dst: &mut
 }
 
 #[inline]
-fn apply_binary_op_i64_fast(op: BinaryOp, a: i64, b: i64) -> i64 {
-    match op {
-        BinaryOp::Add => a.wrapping_add(b),
-        BinaryOp::Subtract => a.wrapping_sub(b),
-        BinaryOp::Multiply => a.wrapping_mul(b),
-        BinaryOp::Power => (a as f64).powf(b as f64) as i64,
-        BinaryOp::Divide => ((a as f64) / (b as f64)) as i64,
-    }
-}
-
-#[inline]
 fn apply_binary_op_f32_fast(op: BinaryOp, a: f32, b: f32) -> f32 {
     match op {
         BinaryOp::Add => a + b,
@@ -712,17 +682,6 @@ fn apply_binary_op_f32_fast(op: BinaryOp, a: f32, b: f32) -> f32 {
         BinaryOp::Multiply => a * b,
         BinaryOp::Divide => a / b,
         BinaryOp::Power => a.powf(b),
-    }
-}
-
-#[inline]
-fn apply_binary_op_i32_fast(op: BinaryOp, a: i32, b: i32) -> i32 {
-    match op {
-        BinaryOp::Add => a.wrapping_add(b),
-        BinaryOp::Subtract => a.wrapping_sub(b),
-        BinaryOp::Multiply => a.wrapping_mul(b),
-        BinaryOp::Power => (a as f64).powf(b as f64) as i32,
-        BinaryOp::Divide => ((a as f64) / (b as f64)) as i32,
     }
 }
 
@@ -815,80 +774,6 @@ fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
     vec_f32_into_bytes(result)
 }
 
-/// Apply a binary op to two contiguous i32 slices, producing an i32 result buffer.
-/// Uses wrapping arithmetic for add/subtract/multiply (matching NumPy).
-/// Division produces f64 (handled separately by the caller for int÷int).
-fn binary_i32_contiguous(op: BinaryOp, a: &[i32], b: &[i32]) -> Vec<u8> {
-    let len = a.len();
-    let mut result = pool::take_i32_buffer_uninit(len);
-    match op {
-        BinaryOp::Add => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_add(b[i]);
-            }
-        }
-        BinaryOp::Subtract => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_sub(b[i]);
-            }
-        }
-        BinaryOp::Multiply => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_mul(b[i]);
-            }
-        }
-        BinaryOp::Power => {
-            // i32 power via f64 (matching the generic path)
-            for i in 0..len {
-                result[i] = (a[i] as f64).powf(b[i] as f64) as i32;
-            }
-        }
-        BinaryOp::Divide => {
-            // Should not be reached — division on integers produces f64,
-            // which changes the result dtype and is handled before this path.
-            for i in 0..len {
-                result[i] = ((a[i] as f64) / (b[i] as f64)) as i32;
-            }
-        }
-    }
-    vec_i32_into_bytes(result)
-}
-
-/// Apply a binary op to two contiguous i64 slices, producing an i64 result buffer.
-/// Uses wrapping arithmetic for add/subtract/multiply (matching NumPy).
-fn binary_i64_contiguous(op: BinaryOp, a: &[i64], b: &[i64]) -> Vec<u8> {
-    let len = a.len();
-    let mut result = pool::take_i64_buffer_uninit(len);
-    match op {
-        BinaryOp::Add => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_add(b[i]);
-            }
-        }
-        BinaryOp::Subtract => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_sub(b[i]);
-            }
-        }
-        BinaryOp::Multiply => {
-            for i in 0..len {
-                result[i] = a[i].wrapping_mul(b[i]);
-            }
-        }
-        BinaryOp::Power => {
-            for i in 0..len {
-                result[i] = (a[i] as f64).powf(b[i] as f64) as i64;
-            }
-        }
-        BinaryOp::Divide => {
-            for i in 0..len {
-                result[i] = ((a[i] as f64) / (b[i] as f64)) as i64;
-            }
-        }
-    }
-    vec_i64_into_bytes(result)
-}
-
 /// Try the contiguous fast path for binary ufuncs.
 /// Returns `Some(result_array)` if the fast path succeeded, `None` otherwise.
 fn try_binary_contiguous(
@@ -925,16 +810,6 @@ fn try_binary_contiguous(
             let a_slice = try_as_f32(&a_buf, a_off, size)?;
             let b_slice = try_as_f32(&b_buf, b_off, size)?;
             binary_f32_contiguous(op, a_slice, b_slice)
-        }
-        DType::Int32 => {
-            let a_slice = try_as_i32(&a_buf, a_off, size)?;
-            let b_slice = try_as_i32(&b_buf, b_off, size)?;
-            binary_i32_contiguous(op, a_slice, b_slice)
-        }
-        DType::Int64 => {
-            let a_slice = try_as_i64(&a_buf, a_off, size)?;
-            let b_slice = try_as_i64(&b_buf, b_off, size)?;
-            binary_i64_contiguous(op, a_slice, b_slice)
         }
         _ => return None,
     };
@@ -1032,48 +907,6 @@ fn try_binary_broadcast_column(
                 }
             }
             vec_f32_into_bytes(result)
-        }
-        DType::Int32 => {
-            let matrix_slice = try_as_i32(&matrix_buf, matrix_off, size)?;
-            let column_slice = try_as_i32(&column_buf, column_off, rows)?;
-            let mut result = pool::take_i32_buffer_uninit(size);
-            for r in 0..rows {
-                let col_val = column_slice[r];
-                let row_start = r * cols;
-                let m_row = &matrix_slice[row_start..row_start + cols];
-                let out_row = &mut result[row_start..row_start + cols];
-                if matrix_is_a {
-                    for i in 0..cols {
-                        out_row[i] = apply_binary_op_i32_fast(op, m_row[i], col_val);
-                    }
-                } else {
-                    for i in 0..cols {
-                        out_row[i] = apply_binary_op_i32_fast(op, col_val, m_row[i]);
-                    }
-                }
-            }
-            vec_i32_into_bytes(result)
-        }
-        DType::Int64 => {
-            let matrix_slice = try_as_i64(&matrix_buf, matrix_off, size)?;
-            let column_slice = try_as_i64(&column_buf, column_off, rows)?;
-            let mut result = vec![0i64; size];
-            for r in 0..rows {
-                let col_val = column_slice[r];
-                let row_start = r * cols;
-                let m_row = &matrix_slice[row_start..row_start + cols];
-                let out_row = &mut result[row_start..row_start + cols];
-                if matrix_is_a {
-                    for i in 0..cols {
-                        out_row[i] = apply_binary_op_i64_fast(op, m_row[i], col_val);
-                    }
-                } else {
-                    for i in 0..cols {
-                        out_row[i] = apply_binary_op_i64_fast(op, col_val, m_row[i]);
-                    }
-                }
-            }
-            vec_i64_into_bytes(result)
         }
         _ => return None,
     };
@@ -1176,54 +1009,6 @@ fn try_binary_strided_2d(
             }
             vec_f32_into_bytes(out)
         }
-        DType::Int32 => {
-            let a_slice = try_full_as_i32(&a_buffer)?;
-            let b_slice = try_full_as_i32(&b_buffer)?;
-            let mut out = pool::take_i32_buffer_uninit(size);
-            for r0 in (0..rows).step_by(STRIDED_TILE) {
-                let r_end = (r0 + STRIDED_TILE).min(rows);
-                for c0 in (0..cols).step_by(STRIDED_TILE) {
-                    let c_end = (c0 + STRIDED_TILE).min(cols);
-                    for r in r0..r_end {
-                        let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
-                        let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
-                        let out_row = r * cols;
-                        for c in c0..c_end {
-                            let ia = checked_stride_index(base_a, c, a_col_stride)?;
-                            let ib = checked_stride_index(base_b, c, b_col_stride)?;
-                            let va = *a_slice.get(ia)?;
-                            let vb = *b_slice.get(ib)?;
-                            out[out_row + c] = apply_binary_op_i32_fast(op, va, vb);
-                        }
-                    }
-                }
-            }
-            vec_i32_into_bytes(out)
-        }
-        DType::Int64 => {
-            let a_slice = try_full_as_i64(&a_buffer)?;
-            let b_slice = try_full_as_i64(&b_buffer)?;
-            let mut out = vec![0i64; size];
-            for r0 in (0..rows).step_by(STRIDED_TILE) {
-                let r_end = (r0 + STRIDED_TILE).min(rows);
-                for c0 in (0..cols).step_by(STRIDED_TILE) {
-                    let c_end = (c0 + STRIDED_TILE).min(cols);
-                    for r in r0..r_end {
-                        let base_a = checked_stride_offset(a_base, r, a_row_stride)?;
-                        let base_b = checked_stride_offset(b_base, r, b_row_stride)?;
-                        let out_row = r * cols;
-                        for c in c0..c_end {
-                            let ia = checked_stride_index(base_a, c, a_col_stride)?;
-                            let ib = checked_stride_index(base_b, c, b_col_stride)?;
-                            let va = *a_slice.get(ia)?;
-                            let vb = *b_slice.get(ib)?;
-                            out[out_row + c] = apply_binary_op_i64_fast(op, va, vb);
-                        }
-                    }
-                }
-            }
-            vec_i64_into_bytes(out)
-        }
         _ => return None,
     };
 
@@ -1260,72 +1045,6 @@ fn try_binary_scalar_contiguous(
             binary_f64_scalar_right_into(op, a_slice, scalar, &mut result);
             vec_f64_into_bytes(result)
         }
-        DType::Int32 => {
-            let a_slice = try_as_i32(&a_buf, a_off, size)?;
-            let s_i32 = scalar as i32;
-            let mut result = pool::take_i32_buffer_uninit(size);
-            match op {
-                BinaryOp::Add => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_add(s_i32);
-                    }
-                }
-                BinaryOp::Subtract => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_sub(s_i32);
-                    }
-                }
-                BinaryOp::Multiply => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_mul(s_i32);
-                    }
-                }
-                BinaryOp::Power => {
-                    for i in 0..size {
-                        result[i] = (a_slice[i] as f64).powf(scalar) as i32;
-                    }
-                }
-                BinaryOp::Divide => {
-                    for i in 0..size {
-                        result[i] = ((a_slice[i] as f64) / scalar) as i32;
-                    }
-                }
-            }
-            vec_i32_into_bytes(result)
-        }
-        DType::Int64 => {
-            let a_slice = try_as_i64(&a_buf, a_off, size)?;
-            let s_i64 = scalar as i64;
-            let mut result = pool::take_i64_buffer_uninit(size);
-            match op {
-                BinaryOp::Add => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_add(s_i64);
-                    }
-                }
-                BinaryOp::Subtract => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_sub(s_i64);
-                    }
-                }
-                BinaryOp::Multiply => {
-                    for i in 0..size {
-                        result[i] = a_slice[i].wrapping_mul(s_i64);
-                    }
-                }
-                BinaryOp::Power => {
-                    for i in 0..size {
-                        result[i] = (a_slice[i] as f64).powf(scalar) as i64;
-                    }
-                }
-                BinaryOp::Divide => {
-                    for i in 0..size {
-                        result[i] = ((a_slice[i] as f64) / scalar) as i64;
-                    }
-                }
-            }
-            vec_i64_into_bytes(result)
-        }
         _ => return None,
     };
 
@@ -1361,6 +1080,15 @@ fn try_binary_scalar_left_contiguous(
             let mut result = pool::take_f64_buffer_uninit(size);
             binary_f64_scalar_left_into(op, scalar, b_slice, &mut result);
             vec_f64_into_bytes(result)
+        }
+        DType::Float32 => {
+            let b_slice = try_as_f32(&b_buf, b_off, size)?;
+            let scalar = scalar as f32;
+            let mut result = pool::take_f32_buffer_uninit(size);
+            for (output, &value) in result.iter_mut().zip(b_slice) {
+                *output = apply_binary_op_f32_fast(op, scalar, value);
+            }
+            vec_f32_into_bytes(result)
         }
         _ => return None,
     };
@@ -1609,6 +1337,163 @@ fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
     decode_element(&buffer[byte_offset..byte_offset + itemsize], dtype)
 }
 
+#[derive(Clone, Copy, Debug)]
+enum ExactInteger {
+    Signed(i128),
+    Unsigned(u128),
+}
+
+impl ExactInteger {
+    #[inline]
+    fn wrapping_bits(self, mask: u128) -> u128 {
+        match self {
+            Self::Signed(value) => (value as u128) & mask,
+            Self::Unsigned(value) => value & mask,
+        }
+    }
+
+    fn nonnegative_exponent(self) -> NdarxResult<u64> {
+        match self {
+            Self::Signed(value) if value < 0 => Err(NdarxError::IntegerNegativePower),
+            Self::Signed(value) => u64::try_from(value)
+                .map_err(|_| NdarxError::InternalError("integer exponent exceeds u64".to_string())),
+            Self::Unsigned(value) => u64::try_from(value)
+                .map_err(|_| NdarxError::InternalError("integer exponent exceeds u64".to_string())),
+        }
+    }
+}
+
+#[inline]
+fn integer_width(dtype: DType) -> Option<u32> {
+    match dtype {
+        DType::Int8 | DType::Uint8 => Some(8),
+        DType::Int16 | DType::Uint16 => Some(16),
+        DType::Int32 | DType::Uint32 => Some(32),
+        DType::Int64 | DType::Uint64 => Some(64),
+        _ => None,
+    }
+}
+
+#[inline]
+fn integer_mask(dtype: DType) -> Option<u128> {
+    let bits = integer_width(dtype)?;
+    Some((1u128 << bits) - 1)
+}
+
+fn read_exact_integer(
+    buffer: &[u8],
+    byte_offset: usize,
+    dtype: DType,
+) -> NdarxResult<ExactInteger> {
+    let end = byte_offset.checked_add(dtype.itemsize()).ok_or_else(|| {
+        NdarxError::InternalError("integer ufunc byte offset overflow".to_string())
+    })?;
+    let bytes = buffer.get(byte_offset..end).ok_or_else(|| {
+        NdarxError::InternalError("integer ufunc byte range out of bounds".to_string())
+    })?;
+
+    let value = match dtype {
+        DType::Bool => ExactInteger::Unsigned(u128::from(bytes[0] != 0)),
+        DType::Int8 => ExactInteger::Signed(i128::from(bytes[0] as i8)),
+        DType::Uint8 => ExactInteger::Unsigned(u128::from(bytes[0])),
+        DType::Int16 => {
+            let mut raw = [0u8; 2];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Signed(i128::from(i16::from_ne_bytes(raw)))
+        }
+        DType::Uint16 => {
+            let mut raw = [0u8; 2];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Unsigned(u128::from(u16::from_ne_bytes(raw)))
+        }
+        DType::Int32 => {
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Signed(i128::from(i32::from_ne_bytes(raw)))
+        }
+        DType::Uint32 => {
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Unsigned(u128::from(u32::from_ne_bytes(raw)))
+        }
+        DType::Int64 => {
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Signed(i128::from(i64::from_ne_bytes(raw)))
+        }
+        DType::Uint64 => {
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(bytes);
+            ExactInteger::Unsigned(u128::from(u64::from_ne_bytes(raw)))
+        }
+        _ => {
+            return Err(NdarxError::InternalError(format!(
+                "non-integer dtype {dtype} reached the exact integer kernel"
+            )))
+        }
+    };
+    Ok(value)
+}
+
+#[inline]
+fn modular_power(mut base: u128, mut exponent: u64, mask: u128) -> u128 {
+    let mut result = 1u128;
+    while exponent != 0 {
+        if exponent & 1 == 1 {
+            // Inputs are masked to at most 64 bits, so one multiplication fits
+            // in u128 before the next modular reduction.
+            result = result.wrapping_mul(base) & mask;
+        }
+        exponent >>= 1;
+        if exponent != 0 {
+            base = base.wrapping_mul(base) & mask;
+        }
+    }
+    result & mask
+}
+
+fn apply_exact_integer_op(
+    op: BinaryOp,
+    lhs: ExactInteger,
+    rhs: ExactInteger,
+    result_dtype: DType,
+) -> NdarxResult<u128> {
+    let mask = integer_mask(result_dtype).ok_or_else(|| {
+        NdarxError::InternalError(format!(
+            "non-integer result dtype {result_dtype} reached the exact integer kernel"
+        ))
+    })?;
+    let lhs = lhs.wrapping_bits(mask);
+    let rhs_bits = rhs.wrapping_bits(mask);
+    let result = match op {
+        BinaryOp::Add => lhs.wrapping_add(rhs_bits) & mask,
+        BinaryOp::Subtract => lhs.wrapping_sub(rhs_bits) & mask,
+        BinaryOp::Multiply => lhs.wrapping_mul(rhs_bits) & mask,
+        BinaryOp::Power => modular_power(lhs, rhs.nonnegative_exponent()?, mask),
+        BinaryOp::Divide => {
+            return Err(NdarxError::InternalError(
+                "integer division reached an integer-result kernel".to_string(),
+            ))
+        }
+    };
+    Ok(result)
+}
+
+fn encode_integer_bits(bits: u128, dtype: DType, out: &mut Vec<u8>) -> NdarxResult<()> {
+    match dtype {
+        DType::Int8 | DType::Uint8 => out.push(bits as u8),
+        DType::Int16 | DType::Uint16 => out.extend_from_slice(&(bits as u16).to_ne_bytes()),
+        DType::Int32 | DType::Uint32 => out.extend_from_slice(&(bits as u32).to_ne_bytes()),
+        DType::Int64 | DType::Uint64 => out.extend_from_slice(&(bits as u64).to_ne_bytes()),
+        _ => {
+            return Err(NdarxError::InternalError(format!(
+                "non-integer result dtype {dtype} reached integer encoding"
+            )))
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // N-d index iteration (C-order)
 // ---------------------------------------------------------------------------
@@ -1642,6 +1527,144 @@ fn apply_binary_op(op: BinaryOp, a: f64, b: f64) -> f64 {
     }
 }
 
+fn fill_binary_integer_output(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+    br: &crate::broadcast::BroadcastResult,
+    result_dtype: DType,
+    a_buffer: &[u8],
+    b_buffer: &[u8],
+    out_buffer: &mut Vec<u8>,
+) -> NdarxResult<()> {
+    let out_size = checked_shape_size(&br.shape, "integer binary ufunc")?;
+    let a_offset = a.offset();
+    let b_offset = b.offset();
+    let a_dtype = a.dtype();
+    let b_dtype = b.dtype();
+
+    let mut encode_at = |off_a: usize, off_b: usize| -> NdarxResult<()> {
+        let lhs = read_exact_integer(a_buffer, off_a, a_dtype)?;
+        let rhs = read_exact_integer(b_buffer, off_b, b_dtype)?;
+        let bits = apply_exact_integer_op(op, lhs, rhs, result_dtype)?;
+        encode_integer_bits(bits, result_dtype, out_buffer)
+    };
+
+    if br.shape.is_empty() {
+        encode_at(a_offset, b_offset)?;
+    } else {
+        let (iter_shape, iter_strides_a, iter_strides_b) =
+            collapse_broadcast_dims(&br.shape, &br.strides_a, &br.strides_b);
+        let mut indices = vec![0usize; iter_shape.len()];
+        for _ in 0..out_size {
+            let off_a = strided_offset(&indices, &iter_strides_a, a_offset);
+            let off_b = strided_offset(&indices, &iter_strides_b, b_offset);
+            encode_at(off_a, off_b)?;
+            increment_indices(&mut indices, &iter_shape);
+        }
+    }
+
+    Ok(())
+}
+
+fn binary_integer_ufunc(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+    br: &crate::broadcast::BroadcastResult,
+    result_dtype: DType,
+    out_nbytes: usize,
+) -> NdarxResult<NdArray> {
+    let mut out_buffer = pool::try_take_buffer(out_nbytes)
+        .map_err(|error| allocation_error("integer binary ufunc", out_nbytes, error))?;
+
+    if a.shares_storage(b) {
+        let buffer = a.read_buffer();
+        fill_binary_integer_output(
+            op,
+            a,
+            b,
+            br,
+            result_dtype,
+            &buffer,
+            &buffer,
+            &mut out_buffer,
+        )?;
+    } else if a.storage_id() < b.storage_id() {
+        let a_buffer = a.read_buffer();
+        let b_buffer = b.read_buffer();
+        fill_binary_integer_output(
+            op,
+            a,
+            b,
+            br,
+            result_dtype,
+            &a_buffer,
+            &b_buffer,
+            &mut out_buffer,
+        )?;
+    } else {
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        fill_binary_integer_output(
+            op,
+            a,
+            b,
+            br,
+            result_dtype,
+            &a_buffer,
+            &b_buffer,
+            &mut out_buffer,
+        )?;
+    }
+
+    NdArray::try_from_contiguous_output(out_buffer, br.shape.clone(), result_dtype)
+}
+
+fn binary_integer_scalar_ufunc(
+    op: BinaryOp,
+    array: &NdArray,
+    scalar: f64,
+    result_dtype: DType,
+    scalar_left: bool,
+    out_nbytes: usize,
+) -> NdarxResult<NdArray> {
+    debug_assert!(is_safe_integer_scalar(scalar));
+    let scalar = ExactInteger::Signed(scalar as i128);
+    let shape = array.shape();
+    let size = array.size();
+    let mut out_buffer = pool::try_take_buffer(out_nbytes)
+        .map_err(|error| allocation_error("integer scalar ufunc", out_nbytes, error))?;
+    let buffer = array.read_buffer();
+    let offset = array.offset();
+    let dtype = array.dtype();
+    let strides = array.strides_bytes();
+
+    let mut encode_at = |array_offset: usize| -> NdarxResult<()> {
+        let array_value = read_exact_integer(&buffer, array_offset, dtype)?;
+        let (lhs, rhs) = if scalar_left {
+            (scalar, array_value)
+        } else {
+            (array_value, scalar)
+        };
+        let bits = apply_exact_integer_op(op, lhs, rhs, result_dtype)?;
+        encode_integer_bits(bits, result_dtype, &mut out_buffer)
+    };
+
+    if shape.is_empty() {
+        encode_at(offset)?;
+    } else {
+        let mut indices = vec![0usize; shape.len()];
+        for _ in 0..size {
+            let array_offset = strided_offset(&indices, strides, offset);
+            encode_at(array_offset)?;
+            increment_indices(&mut indices, shape);
+        }
+    }
+
+    NdArray::try_from_contiguous_output(out_buffer, shape.to_vec(), result_dtype)
+}
+
 /// Execute a binary ufunc on two arrays with broadcasting and dtype promotion.
 pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let promoted = promote(a.dtype(), b.dtype());
@@ -1669,6 +1692,13 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
         },
     )?;
     let out_nbytes = checked_nbytes(&br.shape, result_dtype.itemsize(), "binary ufunc")?;
+
+    // Integer arithmetic must never fall through the f64 traversal. Besides
+    // losing 64-bit inputs, f64 multiplication cannot retain low uint32 bits
+    // once the intermediate exceeds 2^53. One exact kernel owns every layout.
+    if result_dtype.is_integer() {
+        return binary_integer_ufunc(op, a, b, &br, result_dtype, out_nbytes);
+    }
 
     // --- Contiguous fast path (P0-C) ---
     // For same-dtype, same-shape, C-contiguous arrays, bypass the strided
@@ -1775,13 +1805,9 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
 }
 
 /// Execute a binary ufunc with a scalar (f64) as the second operand.
-pub fn binary_ufunc_scalar(
-    op: BinaryOp,
-    a: &NdArray,
-    scalar: f64,
-    scalar_is_integer_like: bool,
-) -> NdarxResult<NdArray> {
+pub fn binary_ufunc_scalar(op: BinaryOp, a: &NdArray, scalar: f64) -> NdarxResult<NdArray> {
     use crate::dtype::promote_scalar_number;
+    let scalar_is_integer_like = is_safe_integer_scalar(scalar);
     let promoted = promote_scalar_number(a.dtype(), scalar_is_integer_like);
     // True division always produces float output (matching NumPy's np.divide).
     let result_dtype =
@@ -1792,6 +1818,10 @@ pub fn binary_ufunc_scalar(
         };
     let shape = a.shape();
     let out_nbytes = checked_nbytes(shape, result_dtype.itemsize(), "binary scalar ufunc")?;
+
+    if result_dtype.is_integer() {
+        return binary_integer_scalar_ufunc(op, a, scalar, result_dtype, false, out_nbytes);
+    }
 
     // --- Contiguous fast path (P0-C) ---
     if let Some(result) = try_binary_scalar_contiguous(op, a, scalar, result_dtype) {
@@ -1838,13 +1868,9 @@ pub fn binary_ufunc_scalar(
 }
 
 /// Execute a binary ufunc with a scalar as the FIRST operand: scalar op array.
-pub fn binary_ufunc_scalar_left(
-    op: BinaryOp,
-    scalar: f64,
-    scalar_is_integer_like: bool,
-    b: &NdArray,
-) -> NdarxResult<NdArray> {
+pub fn binary_ufunc_scalar_left(op: BinaryOp, scalar: f64, b: &NdArray) -> NdarxResult<NdArray> {
     use crate::dtype::promote_scalar_number;
+    let scalar_is_integer_like = is_safe_integer_scalar(scalar);
     let promoted = promote_scalar_number(b.dtype(), scalar_is_integer_like);
     // True division always produces float output (matching NumPy's np.divide).
     let result_dtype =
@@ -1857,118 +1883,14 @@ pub fn binary_ufunc_scalar_left(
     let size = b.size();
     let out_nbytes = checked_nbytes(shape, result_dtype.itemsize(), "binary scalar-left ufunc")?;
 
+    if result_dtype.is_integer() {
+        return binary_integer_scalar_ufunc(op, b, scalar, result_dtype, true, out_nbytes);
+    }
+
     // --- Contiguous fast path (scalar-left) ---
-    if b.is_c_contiguous() && b.dtype() == result_dtype && size > 0 && !shape.is_empty() {
-        let b_buf = b.read_buffer();
-        let b_off = b.offset();
-        let fast_result: Option<Vec<u8>> = match result_dtype {
-            DType::Float64 => try_as_f64(&b_buf, b_off, size).map(|b_slice| {
-                let mut result = pool::take_f64_buffer_uninit(size);
-                match op {
-                    BinaryOp::Add => {
-                        for i in 0..size {
-                            result[i] = scalar + b_slice[i];
-                        }
-                    }
-                    BinaryOp::Subtract => {
-                        for i in 0..size {
-                            result[i] = scalar - b_slice[i];
-                        }
-                    }
-                    BinaryOp::Multiply => {
-                        for i in 0..size {
-                            result[i] = scalar * b_slice[i];
-                        }
-                    }
-                    BinaryOp::Divide => {
-                        for i in 0..size {
-                            result[i] = scalar / b_slice[i];
-                        }
-                    }
-                    BinaryOp::Power => {
-                        for i in 0..size {
-                            result[i] = scalar.powf(b_slice[i]);
-                        }
-                    }
-                }
-                vec_f64_into_bytes(result)
-            }),
-            DType::Float32 => {
-                let s = scalar as f32;
-                try_as_f32(&b_buf, b_off, size).map(|b_slice| {
-                    let mut result = pool::take_f32_buffer_uninit(size);
-                    match op {
-                        BinaryOp::Add => {
-                            for i in 0..size {
-                                result[i] = s + b_slice[i];
-                            }
-                        }
-                        BinaryOp::Subtract => {
-                            for i in 0..size {
-                                result[i] = s - b_slice[i];
-                            }
-                        }
-                        BinaryOp::Multiply => {
-                            for i in 0..size {
-                                result[i] = s * b_slice[i];
-                            }
-                        }
-                        BinaryOp::Divide => {
-                            for i in 0..size {
-                                result[i] = s / b_slice[i];
-                            }
-                        }
-                        BinaryOp::Power => {
-                            for i in 0..size {
-                                result[i] = s.powf(b_slice[i]);
-                            }
-                        }
-                    }
-                    vec_f32_into_bytes(result)
-                })
-            }
-            DType::Int32 => {
-                let s = scalar as i32;
-                try_as_i32(&b_buf, b_off, size).map(|b_slice| {
-                    let mut result = pool::take_i32_buffer_uninit(size);
-                    match op {
-                        BinaryOp::Add => {
-                            for i in 0..size {
-                                result[i] = s.wrapping_add(b_slice[i]);
-                            }
-                        }
-                        BinaryOp::Subtract => {
-                            for i in 0..size {
-                                result[i] = s.wrapping_sub(b_slice[i]);
-                            }
-                        }
-                        BinaryOp::Multiply => {
-                            for i in 0..size {
-                                result[i] = s.wrapping_mul(b_slice[i]);
-                            }
-                        }
-                        BinaryOp::Divide => {
-                            for i in 0..size {
-                                result[i] = ((s as f64) / (b_slice[i] as f64)) as i32;
-                            }
-                        }
-                        BinaryOp::Power => {
-                            for i in 0..size {
-                                result[i] = (s as f64).powf(b_slice[i] as f64) as i32;
-                            }
-                        }
-                    }
-                    vec_i32_into_bytes(result)
-                })
-            }
-            _ => None,
-        };
-        if let Some(out_buffer) = fast_result {
-            return Ok(NdArray::from_contiguous_output(
-                out_buffer,
-                shape.to_vec(),
-                result_dtype,
-            ));
+    if !shape.is_empty() {
+        if let Some(result) = try_binary_scalar_left_contiguous(op, scalar, b, result_dtype) {
+            return result;
         }
     }
 
@@ -2695,6 +2617,88 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
 // P0-A: In-place binary ufuncs (a += b pattern)
 // ---------------------------------------------------------------------------
 
+fn copy_array_bytes_locked(
+    src: &NdArray,
+    dst: &NdArray,
+    src_buffer: &[u8],
+    dst_buffer: &mut [u8],
+    context: &str,
+) -> NdarxResult<()> {
+    let shape = src.shape();
+    let size = src.size();
+    let itemsize = src.dtype().itemsize();
+    let src_offset = src.offset();
+    let src_strides = src.strides_bytes();
+    let dst_offset = dst.offset();
+    let dst_strides = dst.strides_bytes();
+
+    let mut copy_at = |source: usize, destination: usize| -> NdarxResult<()> {
+        let source_end = source.checked_add(itemsize).ok_or_else(|| {
+            NdarxError::InternalError(format!("{context}: source byte offset overflow"))
+        })?;
+        let destination_end = destination.checked_add(itemsize).ok_or_else(|| {
+            NdarxError::InternalError(format!("{context}: destination byte offset overflow"))
+        })?;
+        let source_bytes = src_buffer.get(source..source_end).ok_or_else(|| {
+            NdarxError::InternalError(format!("{context}: source byte range out of bounds"))
+        })?;
+        let destination_bytes = dst_buffer
+            .get_mut(destination..destination_end)
+            .ok_or_else(|| {
+                NdarxError::InternalError(format!(
+                    "{context}: destination byte range out of bounds"
+                ))
+            })?;
+        destination_bytes.copy_from_slice(source_bytes);
+        Ok(())
+    };
+
+    if shape.is_empty() {
+        copy_at(src_offset, dst_offset)?;
+    } else {
+        let mut indices = vec![0usize; shape.len()];
+        for _ in 0..size {
+            let source = strided_offset(&indices, src_strides, src_offset);
+            let destination = strided_offset(&indices, dst_strides, dst_offset);
+            copy_at(source, destination)?;
+            increment_indices(&mut indices, shape);
+        }
+    }
+    Ok(())
+}
+
+/// Copy a freshly computed result into a distinct destination allocation.
+///
+/// Exact integer `out=` and in-place paths calculate into a private array
+/// first so errors cannot expose a partial mutation. The distinct-storage
+/// invariant lets this final copy hold scoped guards instead of cloning the
+/// result's complete backing allocation.
+fn copy_fresh_array_bytes(src: &NdArray, dst: &NdArray, context: &str) -> NdarxResult<()> {
+    if src.shape() != dst.shape() || src.dtype() != dst.dtype() {
+        return Err(NdarxError::InternalError(format!(
+            "{context}: source and destination metadata differ"
+        )));
+    }
+    if !dst.is_writeable() {
+        return Err(NdarxError::ReadOnlyError);
+    }
+    if src.shares_storage(dst) {
+        return Err(NdarxError::InternalError(format!(
+            "{context}: fresh result unexpectedly shares destination storage"
+        )));
+    }
+
+    if src.storage_id() < dst.storage_id() {
+        let src_buffer = src.read_buffer();
+        let mut dst_buffer = dst.write_buffer();
+        copy_array_bytes_locked(src, dst, &src_buffer, &mut dst_buffer, context)
+    } else {
+        let mut dst_buffer = dst.write_buffer();
+        let src_buffer = src.read_buffer();
+        copy_array_bytes_locked(src, dst, &src_buffer, &mut dst_buffer, context)
+    }
+}
+
 /// Execute a binary ufunc in-place: `a = a op b`.
 ///
 /// Requirements:
@@ -2702,8 +2706,9 @@ pub fn clip(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> NdarxResult<
 /// - `b` must be broadcastable to `a`'s shape (but not the other way around).
 /// - `a` must be writeable.
 ///
-/// If `a` and `b` share memory, the operation is still correct because we
-/// snapshot `b`'s buffer before mutating `a`.
+/// If `a` and `b` share memory, the operation still reads the complete input
+/// before mutation: exact integers compute a fresh result, while other dtypes
+/// snapshot both inputs before locking `a`.
 pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<()> {
     let promoted = promote(a.dtype(), b.dtype());
     let result_dtype =
@@ -2751,6 +2756,11 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResu
             b.dtype(),
             result_dtype,
         )));
+    }
+
+    if result_dtype.is_integer() {
+        let result = binary_ufunc(op, a, b)?;
+        return copy_fresh_array_bytes(&result, a, "in-place integer ufunc");
     }
 
     let a_buf_copy = a.snapshot_buffer();
@@ -2801,13 +2811,9 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResu
 }
 
 /// Execute a binary ufunc with a scalar, in-place: `a = a op scalar`.
-pub fn binary_ufunc_scalar_inplace(
-    op: BinaryOp,
-    a: &NdArray,
-    scalar: f64,
-    scalar_is_integer_like: bool,
-) -> NdarxResult<()> {
+pub fn binary_ufunc_scalar_inplace(op: BinaryOp, a: &NdArray, scalar: f64) -> NdarxResult<()> {
     use crate::dtype::promote_scalar_number;
+    let scalar_is_integer_like = is_safe_integer_scalar(scalar);
     let promoted = promote_scalar_number(a.dtype(), scalar_is_integer_like);
     let result_dtype =
         if matches!(op, BinaryOp::Divide) && (promoted.is_integer() || promoted.is_bool()) {
@@ -2826,6 +2832,11 @@ pub fn binary_ufunc_scalar_inplace(
 
     if !a.is_writeable() {
         return Err(NdarxError::ReadOnlyError);
+    }
+
+    if result_dtype.is_integer() {
+        let result = binary_ufunc_scalar(op, a, scalar)?;
+        return copy_fresh_array_bytes(&result, a, "in-place integer scalar ufunc");
     }
 
     let a_offset = a.offset();
@@ -2918,6 +2929,11 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
             b.dtype(),
             result_dtype,
         )));
+    }
+
+    if result_dtype.is_integer() {
+        let result = binary_ufunc(op, a, b)?;
+        return copy_fresh_array_bytes(&result, out, "integer ufunc out");
     }
 
     // Snapshot before locking the destination. The inputs may be the output
@@ -3052,48 +3068,6 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
                         }
                     }
                 }
-                DType::Int32 => {
-                    if let (Some(a_s), Some(b_s)) = (
-                        try_as_i32(&a_snapshot, a_off, size),
-                        try_as_i32(&b_snapshot, b_off, size),
-                    ) {
-                        let end = o_off + size * 4;
-                        if end <= out_buf.len() {
-                            if let Ok(out_s) =
-                                bytemuck::try_cast_slice_mut::<u8, i32>(&mut out_buf[o_off..end])
-                            {
-                                match op {
-                                    BinaryOp::Add => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i].wrapping_add(b_s[i]);
-                                        }
-                                    }
-                                    BinaryOp::Subtract => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i].wrapping_sub(b_s[i]);
-                                        }
-                                    }
-                                    BinaryOp::Multiply => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i].wrapping_mul(b_s[i]);
-                                        }
-                                    }
-                                    BinaryOp::Divide => {
-                                        for i in 0..size {
-                                            out_s[i] = ((a_s[i] as f64) / (b_s[i] as f64)) as i32;
-                                        }
-                                    }
-                                    BinaryOp::Power => {
-                                        for i in 0..size {
-                                            out_s[i] = (a_s[i] as f64).powf(b_s[i] as f64) as i32;
-                                        }
-                                    }
-                                }
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
                 _ => {}
             }
         }
@@ -3174,7 +3148,7 @@ pub fn fma_f64_contiguous(a: &[f64], b: &[f64], c: &[f64]) -> Vec<f64> {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -3196,6 +3170,40 @@ mod tests {
             increment_indices(&mut indices, shape);
         }
         result
+    }
+
+    fn integer_array_from_bits(bits: u64, dtype: DType) -> NdArray {
+        let bytes = match dtype {
+            DType::Int8 | DType::Uint8 => vec![bits as u8],
+            DType::Int16 | DType::Uint16 => (bits as u16).to_ne_bytes().to_vec(),
+            DType::Int32 | DType::Uint32 => (bits as u32).to_ne_bytes().to_vec(),
+            DType::Int64 | DType::Uint64 => bits.to_ne_bytes().to_vec(),
+            _ => panic!("test helper requires an integer dtype"),
+        };
+        NdArray::try_from_contiguous_output(bytes, vec![1], dtype).unwrap()
+    }
+
+    fn integer_array_bits(a: &NdArray) -> u64 {
+        let buffer = a.read_buffer();
+        match a.dtype() {
+            DType::Int8 | DType::Uint8 => u64::from(buffer[0]),
+            DType::Int16 | DType::Uint16 => {
+                let mut raw = [0u8; 2];
+                raw.copy_from_slice(&buffer[..2]);
+                u64::from(u16::from_ne_bytes(raw))
+            }
+            DType::Int32 | DType::Uint32 => {
+                let mut raw = [0u8; 4];
+                raw.copy_from_slice(&buffer[..4]);
+                u64::from(u32::from_ne_bytes(raw))
+            }
+            DType::Int64 | DType::Uint64 => {
+                let mut raw = [0u8; 8];
+                raw.copy_from_slice(&buffer[..8]);
+                u64::from_ne_bytes(raw)
+            }
+            _ => panic!("test helper requires an integer dtype"),
+        }
     }
 
     #[test]
@@ -3264,14 +3272,14 @@ mod tests {
     #[test]
     fn test_binary_scalar() {
         let a = arr_1d(&[1.0, 2.0, 3.0]);
-        let c = binary_ufunc_scalar(BinaryOp::Add, &a, 10.0, true).unwrap();
+        let c = binary_ufunc_scalar(BinaryOp::Add, &a, 10.0).unwrap();
         assert_eq!(arr_items(&c), vec![11.0, 12.0, 13.0]);
     }
 
     #[test]
     fn test_binary_scalar_left() {
         let b = arr_1d(&[1.0, 2.0, 3.0]);
-        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, true, &b).unwrap();
+        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, &b).unwrap();
         assert_eq!(arr_items(&c), vec![9.0, 8.0, 7.0]);
     }
 
@@ -3557,7 +3565,7 @@ mod tests {
     #[test]
     fn test_scalar_add_0d() {
         let a = NdArray::from_f64_vec(&[5.0], &[], DType::Float64).unwrap();
-        let c = binary_ufunc_scalar(BinaryOp::Add, &a, 10.0, true).unwrap();
+        let c = binary_ufunc_scalar(BinaryOp::Add, &a, 10.0).unwrap();
         assert_eq!(c.shape(), &[] as &[usize]);
         assert_eq!(arr_items(&c), vec![15.0]);
     }
@@ -3565,7 +3573,7 @@ mod tests {
     #[test]
     fn test_scalar_left_0d() {
         let b = NdArray::from_f64_vec(&[3.0], &[], DType::Float64).unwrap();
-        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, true, &b).unwrap();
+        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, &b).unwrap();
         assert_eq!(arr_items(&c), vec![7.0]);
     }
 
@@ -3662,7 +3670,7 @@ mod tests {
     #[test]
     fn test_divide_scalar_int32_produces_float64() {
         let a = NdArray::from_f64_vec(&[10.0, 7.0], &[2], DType::Int32).unwrap();
-        let c = binary_ufunc_scalar(BinaryOp::Divide, &a, 3.0, true).unwrap();
+        let c = binary_ufunc_scalar(BinaryOp::Divide, &a, 3.0).unwrap();
         assert_eq!(c.dtype(), DType::Float64);
         let items = arr_items(&c);
         assert!((items[0] - 10.0 / 3.0).abs() < 1e-14);
@@ -3671,7 +3679,7 @@ mod tests {
     #[test]
     fn test_divide_scalar_left_int32_produces_float64() {
         let b = NdArray::from_f64_vec(&[3.0, 4.0], &[2], DType::Int32).unwrap();
-        let c = binary_ufunc_scalar_left(BinaryOp::Divide, 10.0, true, &b).unwrap();
+        let c = binary_ufunc_scalar_left(BinaryOp::Divide, 10.0, &b).unwrap();
         assert_eq!(c.dtype(), DType::Float64);
         let items = arr_items(&c);
         assert!((items[0] - 10.0 / 3.0).abs() < 1e-14);
@@ -3696,6 +3704,178 @@ mod tests {
         let c = binary_ufunc(BinaryOp::Multiply, &a, &b).unwrap();
         assert_eq!(c.dtype(), DType::Int32);
         assert_eq!(arr_items(&c), vec![8.0, 15.0]);
+    }
+
+    #[test]
+    fn test_uint32_multiply_retains_low_overflow_bits() {
+        let a = NdArray::from_f64_vec(&[4_294_967_295.0], &[1], DType::Uint32).unwrap();
+        let c = binary_ufunc(BinaryOp::Multiply, &a, &a).unwrap();
+        assert_eq!(c.dtype(), DType::Uint32);
+        assert_eq!(arr_items(&c), vec![1.0]);
+    }
+
+    #[test]
+    fn test_every_integer_width_uses_modular_binary_rules() {
+        let cases = [
+            (DType::Int8, 0x7f, 0x80, 0xff),
+            (DType::Uint8, 0xff, 0x00, 0xff),
+            (DType::Int16, 0x7fff, 0x8000, 0xffff),
+            (DType::Uint16, 0xffff, 0x0000, 0xffff),
+            (DType::Int32, 0x7fff_ffff, 0x8000_0000, 0xffff_ffff),
+            (DType::Uint32, 0xffff_ffff, 0x0000_0000, 0xffff_ffff),
+            (
+                DType::Int64,
+                0x7fff_ffff_ffff_ffff,
+                0x8000_0000_0000_0000,
+                u64::MAX,
+            ),
+            (DType::Uint64, u64::MAX, 0x0000_0000_0000_0000, u64::MAX),
+        ];
+
+        for (dtype, positive_max, wrapped_min, width_mask) in cases {
+            let one = integer_array_from_bits(1, dtype);
+            let two = integer_array_from_bits(2, dtype);
+            let zero = integer_array_from_bits(0, dtype);
+            let maximum = integer_array_from_bits(positive_max, dtype);
+            let all_ones = integer_array_from_bits(width_mask, dtype);
+
+            let addition = binary_ufunc(BinaryOp::Add, &maximum, &one).unwrap();
+            assert_eq!(
+                integer_array_bits(&addition),
+                wrapped_min,
+                "addition dtype {dtype}"
+            );
+
+            let subtraction = binary_ufunc(BinaryOp::Subtract, &zero, &one).unwrap();
+            assert_eq!(
+                integer_array_bits(&subtraction),
+                width_mask,
+                "subtraction dtype {dtype}"
+            );
+
+            let multiplication = binary_ufunc(BinaryOp::Multiply, &all_ones, &all_ones).unwrap();
+            assert_eq!(
+                integer_array_bits(&multiplication),
+                1,
+                "multiplication dtype {dtype}"
+            );
+
+            let power = binary_ufunc(BinaryOp::Power, &all_ones, &two).unwrap();
+            assert_eq!(integer_array_bits(&power), 1, "power dtype {dtype}");
+        }
+    }
+
+    #[test]
+    fn test_integer_broadcast_and_transpose_share_modular_semantics() {
+        let matrix = NdArray::from_f64_vec(
+            &[
+                4_294_967_295.0,
+                4_294_967_295.0,
+                4_294_967_295.0,
+                4_294_967_295.0,
+            ],
+            &[2, 2],
+            DType::Uint32,
+        )
+        .unwrap();
+        let row = NdArray::from_f64_vec(&[4_294_967_295.0, 4_294_967_295.0], &[2], DType::Uint32)
+            .unwrap();
+        let broadcast = binary_ufunc(BinaryOp::Multiply, &matrix, &row).unwrap();
+        assert_eq!(arr_items(&broadcast), vec![1.0, 1.0, 1.0, 1.0]);
+
+        let transposed = matrix.transpose();
+        let transposed_result = binary_ufunc(BinaryOp::Multiply, &transposed, &transposed).unwrap();
+        assert_eq!(arr_items(&transposed_result), vec![1.0, 1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn test_int32_power_wraps_identically_for_contiguous_and_reversed_views() {
+        let base = NdArray::from_f64_vec(&[1.0, 50_000.0], &[2], DType::Int32).unwrap();
+        let exponent = NdArray::from_f64_vec(&[2.0, 2.0], &[2], DType::Int32).unwrap();
+
+        let contiguous = binary_ufunc(BinaryOp::Power, &base, &exponent).unwrap();
+        assert_eq!(arr_items(&contiguous), vec![1.0, -1_794_967_296.0]);
+
+        let reversed_base = base.slice_axis(0, None, None, -1).unwrap();
+        let reversed_exponent = exponent.slice_axis(0, None, None, -1).unwrap();
+        let reversed = binary_ufunc(BinaryOp::Power, &reversed_base, &reversed_exponent).unwrap();
+        assert_eq!(arr_items(&reversed), vec![-1_794_967_296.0, 1.0]);
+    }
+
+    #[test]
+    fn test_integer_power_rejects_negative_exponents_before_mutation() {
+        let base = NdArray::from_f64_vec(&[2.0, 3.0], &[2], DType::Int32).unwrap();
+        let exponent = NdArray::from_f64_vec(&[2.0, -1.0], &[2], DType::Int32).unwrap();
+        let error = binary_ufunc(BinaryOp::Power, &base, &exponent).unwrap_err();
+        assert_eq!(error.code(), "NDARX_E_INTEGER_NEGATIVE_POWER");
+        assert_eq!(arr_items(&base), vec![2.0, 3.0]);
+    }
+
+    #[test]
+    fn test_integer_out_and_inplace_use_exact_modular_kernel() {
+        let a = NdArray::from_f64_vec(&[4_294_967_295.0], &[1], DType::Uint32).unwrap();
+        let b = NdArray::from_f64_vec(&[4_294_967_295.0], &[1], DType::Uint32).unwrap();
+        let out = NdArray::zeros(&[1], DType::Uint32);
+        binary_ufunc_into(BinaryOp::Multiply, &a, &b, &out).unwrap();
+        assert_eq!(arr_items(&out), vec![1.0]);
+
+        binary_ufunc_inplace(BinaryOp::Multiply, &a, &b).unwrap();
+        assert_eq!(arr_items(&a), vec![1.0]);
+    }
+
+    #[test]
+    fn test_integer_scalar_orders_and_inplace_use_exact_modular_kernel() {
+        let value = 4_294_967_295.0;
+        let a = NdArray::from_f64_vec(&[value], &[1], DType::Uint32).unwrap();
+        let right = binary_ufunc_scalar(BinaryOp::Multiply, &a, value).unwrap();
+        let left = binary_ufunc_scalar_left(BinaryOp::Multiply, value, &a).unwrap();
+        assert_eq!(arr_items(&right), vec![1.0]);
+        assert_eq!(arr_items(&left), vec![1.0]);
+
+        binary_ufunc_scalar_inplace(BinaryOp::Multiply, &a, value).unwrap();
+        assert_eq!(arr_items(&a), vec![1.0]);
+    }
+
+    #[test]
+    fn test_integer_noncontiguous_out_preserves_logical_order() {
+        let value = 4_294_967_295.0;
+        let a = NdArray::from_f64_vec(&[value, 2.0], &[2], DType::Uint32).unwrap();
+        let b = NdArray::from_f64_vec(&[value, 2.0], &[2], DType::Uint32).unwrap();
+        let owner = NdArray::zeros(&[2], DType::Uint32);
+        let reversed_out = owner.slice_axis(0, None, None, -1).unwrap();
+        binary_ufunc_into(BinaryOp::Multiply, &a, &b, &reversed_out).unwrap();
+        assert_eq!(arr_items(&reversed_out), vec![1.0, 4.0]);
+        assert_eq!(arr_items(&owner), vec![4.0, 1.0]);
+    }
+
+    #[test]
+    fn test_negative_integer_power_leaves_out_and_inplace_destinations_unchanged() {
+        let base = NdArray::from_f64_vec(&[2.0, 3.0], &[2], DType::Int32).unwrap();
+        let exponent = NdArray::from_f64_vec(&[2.0, -1.0], &[2], DType::Int32).unwrap();
+        let out = NdArray::from_f64_vec(&[7.0, 8.0], &[2], DType::Int32).unwrap();
+        let out_error = binary_ufunc_into(BinaryOp::Power, &base, &exponent, &out).unwrap_err();
+        assert_eq!(out_error.code(), "NDARX_E_INTEGER_NEGATIVE_POWER");
+        assert_eq!(arr_items(&out), vec![7.0, 8.0]);
+
+        let inplace_error = binary_ufunc_inplace(BinaryOp::Power, &base, &exponent).unwrap_err();
+        assert_eq!(inplace_error.code(), "NDARX_E_INTEGER_NEGATIVE_POWER");
+        assert_eq!(arr_items(&base), vec![2.0, 3.0]);
+    }
+
+    #[test]
+    fn test_non_integer_weak_scalars_promote_integer_arrays_to_float64() {
+        let a = NdArray::from_f64_vec(&[1.0], &[1], DType::Int32).unwrap();
+        for scalar in [1.5, f64::NAN, f64::INFINITY, 9_007_199_254_740_992.0] {
+            let result = binary_ufunc_scalar(BinaryOp::Add, &a, scalar).unwrap();
+            assert_eq!(result.dtype(), DType::Float64, "scalar {scalar}");
+        }
+    }
+
+    #[test]
+    fn test_unsafe_integral_scalar_promotes_instead_of_weak_integer_absorption() {
+        let a = NdArray::from_f64_vec(&[1.0], &[1], DType::Int32).unwrap();
+        let result = binary_ufunc_scalar(BinaryOp::Add, &a, 9_007_199_254_740_992.0).unwrap();
+        assert_eq!(result.dtype(), DType::Float64);
     }
 
     // -- power on sliced (non-contiguous) array --
@@ -3736,7 +3916,7 @@ mod tests {
     #[test]
     fn test_scalar_left_subtract_0d() {
         let b = NdArray::from_f64_vec(&[3.0], &[], DType::Float64).unwrap();
-        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, true, &b).unwrap();
+        let c = binary_ufunc_scalar_left(BinaryOp::Subtract, 10.0, &b).unwrap();
         assert_eq!(c.ndim(), 0);
         assert_eq!(arr_items(&c), vec![7.0]);
     }
@@ -3826,8 +4006,8 @@ mod tests {
         use std::sync::{mpsc, Arc};
         use std::time::Duration;
 
-        let a = Arc::new(arr_1d(&[1.0, 2.0, 3.0]));
-        let b = Arc::new(arr_1d(&[10.0, 20.0, 30.0]));
+        let a = Arc::new(NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap());
+        let b = Arc::new(NdArray::from_f64_vec(&[10.0, 20.0, 30.0], &[3], DType::Int32).unwrap());
         let (tx, rx) = mpsc::channel();
 
         for reverse in [false, true] {

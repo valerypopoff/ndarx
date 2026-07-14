@@ -1,8 +1,11 @@
 const RECOVERY_ALPHA_VERSION = /^0\.1\.0-alpha\.[1-9]\d*$/;
+const BOOTSTRAP_ALPHA_VERSION = '0.1.0-alpha.1';
 const STABLE_SEMVER_VERSION =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const SEMVER_VERSION =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+export const NPM_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
 const parseSemver = (version) => {
   const match = SEMVER_VERSION.exec(version);
@@ -77,4 +80,175 @@ export const npmTagForReleaseVersion = (
     `Refusing publication of ${version}. ` +
       'The recovery release channel accepts only 0.1.0-alpha.N versions starting at alpha.1.',
   );
+};
+
+export const publishAuthorityForVersion = (version) => {
+  if (version === BOOTSTRAP_ALPHA_VERSION) return 'bootstrap';
+  if (RECOVERY_ALPHA_VERSION.test(version)) return 'oidc';
+  if (STABLE_SEMVER_VERSION.test(version)) return 'oidc';
+  throw new Error(`No publication authority is defined for ${version}`);
+};
+
+/** Identify environment keys that can carry npm-compatible write authority. */
+export const isNpmWriteCredentialKey = (key) => {
+  const normalized = String(key).toLowerCase();
+  if (
+    normalized === 'node_auth_token'
+    || normalized === 'npm_token'
+    || normalized === 'npm_auth_token'
+  ) return true;
+  if (normalized.startsWith('yarn_')) {
+    return /(?:auth|token|password|ident)/.test(normalized);
+  }
+  if (!normalized.startsWith('npm_config_')) return false;
+  if (normalized === 'npm_config_always_auth') return false;
+  return /(?:auth.?token|(?:^|_)_?auth$|password$|(?:^|_)token$|(?:^|_)otp$)/.test(normalized);
+};
+
+/** Detect npm write credentials that must never accompany an OIDC release. */
+export const hasNpmWriteCredential = (environment = process.env) =>
+  Object.entries(environment).some(([key, value]) =>
+    typeof value === 'string'
+    && value.length > 0
+    && isNpmWriteCredentialKey(key));
+
+/** Copy an environment while removing every npm/Yarn write-credential shape. */
+export const withoutNpmWriteCredentials = (environment = process.env) =>
+  Object.fromEntries(
+    Object.entries(environment).filter(([key]) => !isNpmWriteCredentialKey(key)),
+  );
+
+/**
+ * Keep GitHub's OIDC request variables while isolating npm from inherited
+ * user, global, project, and home-directory configuration.
+ */
+export const isolatedOidcNpmEnvironment = (
+  environment,
+  {
+    homeDirectory,
+    userConfigPath,
+    globalConfigPath,
+    cacheDirectory,
+  },
+) => {
+  for (const [label, value] of Object.entries({
+    homeDirectory,
+    userConfigPath,
+    globalConfigPath,
+    cacheDirectory,
+  })) {
+    if (typeof value !== 'string' || value.length === 0) {
+      throw new Error(`OIDC npm isolation requires ${label}`);
+    }
+  }
+
+  const isolated = withoutNpmWriteCredentials(environment);
+  const shadowedKeys = new Set([
+    'home',
+    'userprofile',
+  ]);
+  for (const key of Object.keys(isolated)) {
+    const normalized = key.toLowerCase();
+    if (shadowedKeys.has(normalized) || normalized.startsWith('npm_config_')) {
+      delete isolated[key];
+    }
+  }
+  return {
+    ...isolated,
+    HOME: homeDirectory,
+    USERPROFILE: homeDirectory,
+    NPM_CONFIG_CACHE: cacheDirectory,
+    NPM_CONFIG_GLOBALCONFIG: globalConfigPath,
+    NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org/',
+    NPM_CONFIG_UPDATE_NOTIFIER: 'false',
+    NPM_CONFIG_USERCONFIG: userConfigPath,
+  };
+};
+
+export const assertPublishAuthority = ({
+  version,
+  mode,
+  hasToken,
+  bootstrapSession,
+}) => {
+  const expectedMode = publishAuthorityForVersion(version);
+  if (mode !== expectedMode) {
+    throw new Error(
+      `${version} requires ${expectedMode} publication authority, got ${mode ?? '(unset)'}`,
+    );
+  }
+
+  if (mode === 'bootstrap') {
+    if (!hasToken) {
+      throw new Error('The alpha.1 bootstrap session requires a granular time-limited npm credential');
+    }
+    if (bootstrapSession !== 'start' && bootstrapSession !== 'resume') {
+      throw new Error('NDARX_BOOTSTRAP_SESSION must be start or resume for alpha.1');
+    }
+    return;
+  }
+
+  if (hasToken) {
+    throw new Error('OIDC publication rejects long-lived npm credentials');
+  }
+  if (bootstrapSession) {
+    throw new Error('Bootstrap session state is forbidden after alpha.1');
+  }
+};
+
+export const assertBootstrapRegistryState = ({ session, packages }) => {
+  const present = packages.filter((entry) => entry.nameExists);
+  if (session === 'start') {
+    if (present.length > 0) {
+      throw new Error(
+        `A fresh alpha.1 bootstrap requires all package names to be absent; already present: ${present.map((entry) => entry.name).join(', ')}`,
+      );
+    }
+    return;
+  }
+  if (session !== 'resume') {
+    throw new Error(`Unknown bootstrap session ${session ?? '(unset)'}`);
+  }
+  if (present.length === 0) {
+    throw new Error('A bootstrap resume requires at least one previously published package');
+  }
+  const invalid = present.filter((entry) => entry.candidateState !== 'matching');
+  if (invalid.length > 0) {
+    throw new Error(
+      `Bootstrap resume found package names that do not contain the approved candidate archive: ${invalid.map((entry) => entry.name).join(', ')}`,
+    );
+  }
+};
+
+export const assertReleaseDocumentation = ({ version, changelog, limitations }) => {
+  const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const heading = new RegExp(
+    `^## \\[${escapedVersion}\\] - \\d{4}-\\d{2}-\\d{2}\\s*$`,
+    'm',
+  ).exec(changelog);
+  if (!heading) {
+    throw new Error(
+      `CHANGELOG.md must contain a dated "## [${version}] - YYYY-MM-DD" section`,
+    );
+  }
+  const sectionStart = heading.index + heading[0].length;
+  const nextSectionOffset = changelog.slice(sectionStart).search(/^## /m);
+  const section = nextSectionOffset === -1
+    ? changelog.slice(sectionStart)
+    : changelog.slice(sectionStart, sectionStart + nextSectionOffset);
+  if (!/^### Known limitations\s*$/m.test(section)) {
+    throw new Error(`${version} changelog section must contain "### Known limitations"`);
+  }
+  if (!/docs\/alpha-limitations\.md|alpha-limitations\.md/.test(section)) {
+    throw new Error(`${version} changelog limitations must link to docs/alpha-limitations.md`);
+  }
+  if (
+    typeof limitations !== 'string'
+    || limitations.length < 500
+    || !/^# Alpha limitations\s*$/m.test(limitations)
+    || !/^## Dtypes\s*$/m.test(limitations)
+    || !/^## Runtime and platform\s*$/m.test(limitations)
+  ) {
+    throw new Error('docs/alpha-limitations.md is missing required dtype/runtime release content');
+  }
 };

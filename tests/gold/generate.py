@@ -1,31 +1,36 @@
 """
 Gold test fixture generator for ndarx.
 
-Runs NumPy >=2.1 operations and serializes results to .npy + metadata JSON.
+Runs NumPy 2.2.6 operations and serializes results to .npy + metadata JSON.
 These fixtures are committed to the repo so JS tests don't need Python.
 
 Usage:
     python tests/gold/generate.py
 
 Requirements:
-    numpy >= 2.1
+    numpy == 2.2.6 (install requirements-fixtures.txt)
 """
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
+REQUIRED_NUMPY_VERSION = "2.2.6"
 
 
 def ensure_numpy_version():
-    """Ensure NumPy >= 2.1 for NEP 50 semantics."""
-    major, minor = map(int, np.__version__.split(".")[:2])
-    if major < 2 or (major == 2 and minor < 1):
-        print(f"ERROR: NumPy >= 2.1 required, got {np.__version__}", file=sys.stderr)
+    """Require the exact reviewed oracle version."""
+    if np.__version__ != REQUIRED_NUMPY_VERSION:
+        print(
+            f"ERROR: NumPy {REQUIRED_NUMPY_VERSION} required, got {np.__version__}",
+            file=sys.stderr,
+        )
         sys.exit(1)
     print(f"Using NumPy {np.__version__}")
 
@@ -152,22 +157,50 @@ def generate_reshape_fixtures():
 
 
 def main():
+    global FIXTURES_DIR
     ensure_numpy_version()
-    FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
 
-    print("Generating creation fixtures...")
-    generate_creation_fixtures()
+    target_dir = (Path(__file__).resolve().parent / "fixtures").resolve()
+    if target_dir.name != "fixtures" or target_dir.parent != Path(__file__).resolve().parent:
+        raise RuntimeError(f"Refusing to replace unexpected fixture path: {target_dir}")
+    staging_dir = Path(
+        tempfile.mkdtemp(prefix=".fixtures-generate-", dir=target_dir.parent)
+    ).resolve()
+    FIXTURES_DIR = staging_dir
 
-    print("Generating dtype promotion fixtures...")
-    generate_dtype_promotion_fixtures()
+    try:
+        print("Generating creation fixtures...")
+        generate_creation_fixtures()
 
-    print("Generating broadcast fixtures...")
-    generate_broadcast_fixtures()
+        print("Generating dtype promotion fixtures...")
+        generate_dtype_promotion_fixtures()
 
-    print("Generating reshape fixtures...")
-    generate_reshape_fixtures()
+        print("Generating broadcast fixtures...")
+        generate_broadcast_fixtures()
 
-    print(f"Done. Fixtures written to {FIXTURES_DIR}")
+        print("Generating reshape fixtures...")
+        generate_reshape_fixtures()
+
+        backup_dir = Path(
+            tempfile.mkdtemp(prefix=".fixtures-backup-", dir=target_dir.parent)
+        ).resolve()
+        backup_dir.rmdir()
+        had_existing = target_dir.exists()
+        if had_existing:
+            os.replace(target_dir, backup_dir)
+        try:
+            os.replace(staging_dir, target_dir)
+        except BaseException:
+            if had_existing and backup_dir.exists() and not target_dir.exists():
+                os.replace(backup_dir, target_dir)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir)
+        print(f"Done. Fixtures written to {target_dir}")
+    finally:
+        if staging_dir.exists():
+            shutil.rmtree(staging_dir)
+        FIXTURES_DIR = target_dir
 
 
 if __name__ == "__main__":

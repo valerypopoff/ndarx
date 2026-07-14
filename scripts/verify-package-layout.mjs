@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
+  PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
   nativeBinaryName,
   platformPackageName,
@@ -40,6 +41,7 @@ const rootPackage = JSON.parse(
 const report = packReport();
 
 const files = new Set(report.files.map(({ path }) => path.replaceAll('\\', '/')));
+const readme = await readFile(join(process.cwd(), 'README.md'), 'utf8');
 const required = [
   'LICENSE',
   'README.md',
@@ -47,6 +49,8 @@ const required = [
   'index.js',
   'dist/index.js',
   'dist/index.d.ts',
+  'dist/experimental.js',
+  'dist/experimental.d.ts',
   'wasm-dist/ndarx_wasm.js',
   'wasm-dist/ndarx_wasm_bg.wasm',
   'wasm-dist/ndarx_wasm.d.ts',
@@ -69,6 +73,22 @@ const allowedTopLevel = new Set([
 ]);
 
 const errors = [];
+
+// npm renders this README outside the repository checkout. Relative links are
+// valid only when their target is present in the packed archive; repository
+// documentation must use an absolute source link instead of becoming a broken
+// npm landing-page link.
+for (const match of readme.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+  const destination = match[1].trim().replace(/^<|>$/g, '');
+  if (/^(?:https?:|mailto:|#)/i.test(destination)) continue;
+  const packedPath = destination.split(/[?#]/, 1)[0].replace(/^\.\//, '');
+  if (packedPath && !files.has(packedPath)) {
+    errors.push(
+      `README link target is not packed; use an absolute repository link or include it: ${destination}`,
+    );
+  }
+}
+
 for (const path of required) {
   if (!files.has(path)) errors.push(`missing required file: ${path}`);
 }
@@ -141,7 +161,12 @@ if (verifyPlatforms) {
       platformReport.files.map(({ path }) => path.replaceAll('\\', '/')),
     );
     const binary = nativeBinaryName(target);
-    const expected = new Set(['LICENSE', 'package.json', binary]);
+    const expected = new Set([
+      'LICENSE',
+      'package.json',
+      binary,
+      ...PLATFORM_LEGAL_FILES,
+    ]);
     for (const path of expected) {
       if (!platformFiles.has(path)) {
         errors.push(`${target} package is missing ${path}`);

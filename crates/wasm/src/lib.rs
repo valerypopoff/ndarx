@@ -35,10 +35,6 @@ fn parse_dtype(dtype: Option<String>) -> Result<DType, JsError> {
     }
 }
 
-fn is_integer_like(val: f64) -> bool {
-    val.is_finite() && val.fract() == 0.0
-}
-
 fn parse_js_integer(value: f64, field: &str) -> Result<isize, JsError> {
     if !value.is_finite() {
         return Err(JsError::new(&format!(
@@ -926,7 +922,7 @@ pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 
 #[wasm_bindgen(js_name = "addScalar")]
 pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
-    binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
@@ -940,14 +936,9 @@ pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 
 #[wasm_bindgen(js_name = "subtractScalar")]
 pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
-    binary_ufunc_scalar(
-        BinaryOp::Subtract,
-        &a.inner,
-        scalar,
-        is_integer_like(scalar),
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(to_js_err)
+    binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "multiply")]
@@ -959,14 +950,9 @@ pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 
 #[wasm_bindgen(js_name = "multiplyScalar")]
 pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
-    binary_ufunc_scalar(
-        BinaryOp::Multiply,
-        &a.inner,
-        scalar,
-        is_integer_like(scalar),
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(to_js_err)
+    binary_ufunc_scalar(BinaryOp::Multiply, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "divide")]
@@ -978,7 +964,7 @@ pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 
 #[wasm_bindgen(js_name = "divideScalar")]
 pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
-    binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
@@ -992,7 +978,7 @@ pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
 
 #[wasm_bindgen(js_name = "powerScalar")]
 pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray, JsError> {
-    binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar, is_integer_like(scalar))
+    binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }

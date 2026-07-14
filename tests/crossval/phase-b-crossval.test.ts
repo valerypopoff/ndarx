@@ -14,7 +14,7 @@ import {
   ifft,
   fft2,
   rfft,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);

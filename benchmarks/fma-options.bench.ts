@@ -1,6 +1,5 @@
 import { bench, describe } from 'vitest';
-import { arange, ones } from '../js/index.js';
-import { fma } from '../js/ufunc.js';
+import { arange, fma, ones } from '../js/experimental.js';
 
 const n = 100_000;
 const a = arange(n);

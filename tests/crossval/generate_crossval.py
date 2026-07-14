@@ -7,27 +7,32 @@ Usage:
     python tests/crossval/generate_crossval.py
 
 Requirements:
-    numpy >= 2.1
+    numpy == 2.2.6 (install requirements-fixtures.txt)
 """
 
 import json
 import math
+import os
 import sys
+import tempfile
 import warnings
 from pathlib import Path
 
 import numpy as np
 
 OUTPUT_FILE = Path(__file__).parent / "fixtures.json"
+REQUIRED_NUMPY_VERSION = "2.2.6"
 
 # Suppress expected warnings (divide by zero, NaN in reductions, etc.)
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 
 def ensure_numpy_version():
-    major, minor = map(int, np.__version__.split(".")[:2])
-    if major < 2 or (major == 2 and minor < 1):
-        print(f"ERROR: NumPy >= 2.1 required, got {np.__version__}", file=sys.stderr)
+    if np.__version__ != REQUIRED_NUMPY_VERSION:
+        print(
+            f"ERROR: NumPy {REQUIRED_NUMPY_VERSION} required, got {np.__version__}",
+            file=sys.stderr,
+        )
         sys.exit(1)
     print(f"Using NumPy {np.__version__}")
 
@@ -127,6 +132,7 @@ def gen_creation():
     cases.append({"id": "arange_step_0.5", "op": "arange", "args": {"start": 0, "stop": 3, "step": 0.5}, "expected": arr_result(np.arange(0, 3, 0.5))})
     cases.append({"id": "arange_neg_step", "op": "arange", "args": {"start": 5, "stop": 0, "step": -1}, "expected": arr_result(np.arange(5, 0, -1, dtype=np.float64))})
     cases.append({"id": "arange_i32", "op": "arange", "args": {"start": 0, "stop": 5, "step": 1, "dtype": "int32"}, "expected": arr_result(np.arange(0, 5, 1, dtype=np.int32))})
+    cases.append({"id": "arange_u32", "op": "arange", "args": {"start": 0, "stop": 3, "step": 1, "dtype": "uint32"}, "expected": arr_result(np.arange(0, 3, 1, dtype=np.uint32))})
     cases.append({"id": "arange_single", "op": "arange", "args": {"stop": 1}, "expected": arr_result(np.arange(1, dtype=np.float64))})
     cases.append({"id": "arange_step_0.3", "op": "arange", "args": {"start": 0, "stop": 1, "step": 0.3}, "expected": arr_result(np.arange(0, 1, 0.3))})
     cases.append({"id": "arange_neg_range", "op": "arange", "args": {"start": -5, "stop": -1}, "expected": arr_result(np.arange(-5, -1, dtype=np.float64))})
@@ -143,6 +149,7 @@ def gen_creation():
     # array
     cases.append({"id": "array_1d", "op": "array", "args": {"data": [1.0, 2.0, 3.0], "shape": [3]}, "expected": arr_result(np.array([1.0, 2.0, 3.0]))})
     cases.append({"id": "array_2d", "op": "array", "args": {"data": [1, 2, 3, 4, 5, 6], "shape": [2, 3]}, "expected": arr_result(np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64))})
+    cases.append({"id": "array_flat_3d", "op": "array", "args": {"data": list(range(24)), "shape": [2, 3, 4]}, "expected": arr_result(np.arange(24, dtype=np.float64).reshape(2, 3, 4))})
     cases.append({"id": "array_0d", "op": "array", "args": {"data": [42], "shape": []}, "expected": arr_result(np.array(42, dtype=np.float64))})
     cases.append({"id": "array_single", "op": "array", "args": {"data": [7.5], "shape": [1]}, "expected": arr_result(np.array([7.5]))})
     cases.append({"id": "array_neg", "op": "array", "args": {"data": [-1, -2, -3], "shape": [3]}, "expected": arr_result(np.array([-1.0, -2.0, -3.0]))})
@@ -1273,6 +1280,97 @@ def gen_reduction_keepdims_3d():
     return cases
 
 
+def gen_alpha_workflow():
+    """Exact operations used by the supported alpha examples and join contract."""
+    cases = []
+
+    samples = np.array([
+        [120.0, 10.0, 0.20],
+        [135.0, 12.0, 0.25],
+        [150.0, 15.0, 0.30],
+        [165.0, 17.0, 0.35],
+    ], dtype=np.float64)
+    nested_args = {
+        "nested": samples.tolist(),
+        "dtype": "float64",
+    }
+    cases.append({
+        "id": "alpha_nested_array_2d",
+        "op": "arrayNested",
+        "args": nested_args,
+        "expected": arr_result(samples),
+    })
+    cases.append({
+        "id": "alpha_variance_all",
+        "op": "varianceAll",
+        "args": nested_args,
+        "expected": scalar_result(np.var(samples)),
+    })
+    cases.append({
+        "id": "alpha_std_all",
+        "op": "stdAll",
+        "args": nested_args,
+        "expected": scalar_result(np.std(samples)),
+    })
+    for axis in [0, 1]:
+        cases.append({
+            "id": f"alpha_variance_axis{axis}",
+            "op": "varianceAxis",
+            "args": {"nested": samples.tolist(), "axis": axis},
+            "expected": arr_result(np.var(samples, axis=axis)),
+        })
+        cases.append({
+            "id": f"alpha_std_axis{axis}",
+            "op": "stdAxis",
+            "args": {"nested": samples.tolist(), "axis": axis},
+            "expected": arr_result(np.std(samples, axis=axis)),
+        })
+
+    left = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float64)
+    right = np.array([[5.0, 6.0], [7.0, 8.0]], dtype=np.float64)
+    pair_args = {"left": left.tolist(), "right": right.tolist()}
+    cases.extend([
+        {
+            "id": "alpha_copy_transposed",
+            "op": "copyTransposed",
+            "args": {"nested": left.tolist()},
+            "expected": arr_result(left.T.copy()),
+        },
+        {
+            "id": "alpha_concatenate_axis0",
+            "op": "concatenateAxis0",
+            "args": pair_args,
+            "expected": arr_result(np.concatenate([left, right], axis=0)),
+        },
+        {
+            "id": "alpha_stack_axis0",
+            "op": "stackAxis0",
+            "args": pair_args,
+            "expected": arr_result(np.stack([left, right], axis=0)),
+        },
+        {
+            "id": "alpha_stack_axis1",
+            "op": "stackAxis1",
+            "args": pair_args,
+            "expected": arr_result(np.stack([left, right], axis=1)),
+        },
+        {
+            "id": "alpha_vstack",
+            "op": "vstack",
+            "args": pair_args,
+            "expected": arr_result(np.vstack([left, right])),
+        },
+        {
+            "id": "alpha_hstack",
+            "op": "hstack",
+            "args": pair_args,
+            "expected": arr_result(np.hstack([left, right])),
+        },
+    ])
+
+    return cases
+
+
 def main():
     ensure_numpy_version()
 
@@ -1309,6 +1407,7 @@ def main():
         ("special_values", gen_special_values),
         ("empty_arrays", gen_empty_arrays),
         ("reduction_keepdims_3d", gen_reduction_keepdims_3d),
+        ("alpha_workflow", gen_alpha_workflow),
     ]
 
     for group_name, gen_fn in generators:
@@ -1324,8 +1423,26 @@ def main():
         "cases": all_cases,
     }
 
-    with open(OUTPUT_FILE, "w") as f:
-        json.dump(output, f, indent=2)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=OUTPUT_FILE.parent,
+            prefix=f".{OUTPUT_FILE.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(output, temporary, indent=2)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        temporary_path.replace(OUTPUT_FILE)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
     print(f"\nTotal: {len(all_cases)} cross-validation cases")
     print(f"Written to {OUTPUT_FILE}")

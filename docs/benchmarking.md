@@ -20,6 +20,10 @@ Their Linux baseline files were missing measurement metadata or provenance and
 could either skip comparison or give false confidence. No replacement baseline
 has been invented from this Windows checkout.
 
+The weekly workflow grants only read access to repository contents and pins
+every third-party action to a reviewed commit. Updating an action is therefore
+a dependency review, not an implicit move when a tag changes.
+
 ## Dependency setup
 
 Install the supported build and test graph from the root lockfile:
@@ -72,6 +76,16 @@ npm run bench:comparisons
 
 `npm run bench:watch` is the explicit interactive exception. Do not use plain
 `vitest bench ...` in CI or scripted agent work.
+
+Benchmark imports must respect the product boundary they measure. Workloads
+that use long-tail operations such as sorting or extended constructors import
+`js/experimental` explicitly; supported-root workloads import `js/index`.
+Do not broaden the supported root merely to keep an old benchmark import
+working. Built standalone tools follow the same rule with `dist/index.js` and
+`dist/experimental.js`; the compatibility generator, FFT tools, legacy Phase-0
+gate, and controlled creation/view microbenchmark intentionally use the
+experimental entry point, while the regression and native/Wasm report workers
+exercise supported-root operations.
 
 Other report-only tools are:
 
@@ -156,6 +170,8 @@ missing baseline; that compares the candidate to itself.
 - Re-run correctness, storage-safety, and memory checks before accepting a
   performance optimization.
 
-Phase 7 remains incomplete until comparable native and Wasm baselines exist on
-controlled hosts and real Node.js preprocessing canaries validate installation,
-behavior, memory, and throughput.
+The roadmap keeps performance report-only until comparable native and Wasm
+baselines exist on controlled hosts and real Node.js preprocessing canaries
+validate installation, behavior, memory, and throughput. Its performance
+policy and M7-M8 gates define when those observations become protected release
+evidence.

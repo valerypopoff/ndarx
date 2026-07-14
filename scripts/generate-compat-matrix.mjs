@@ -1200,7 +1200,7 @@ const BENCH_PY_NUMPY_VERSION = INVENTORY_ONLY
   ? 'NumPy version probe skipped by --inventory-only'
   : resolvePythonNumpyVersion();
 
-const DIST_ENTRY = join(ROOT, 'dist', 'index.js');
+const DIST_ENTRY = join(ROOT, 'dist', 'experimental.js');
 if (!INVENTORY_ONLY && !existsSync(DIST_ENTRY)) {
   console.error(`Missing ${DIST_ENTRY}. Run npm run build:ts first.`);
   process.exit(2);

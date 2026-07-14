@@ -5,7 +5,7 @@
  * Sizes: 1K, 100K, 10M elements
  */
 import { bench, describe } from 'vitest';
-import { arange, array } from '../js/index.js';
+import { arange, array } from '../js/experimental.js';
 
 const sizes = [1_000, 100_000, 10_000_000] as const;
 const labels = ['1K', '100K', '10M'] as const;

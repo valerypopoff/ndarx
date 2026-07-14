@@ -1,7 +1,81 @@
 export const NATIVE_BINARY_NAME = 'ndarx';
 
+export const NODE_ENGINE_RANGE = '>=22 <23 || >=24 <25';
+export const SUPPORTED_NODE_MAJORS = Object.freeze([22, 24]);
+
+export const nodeVersionSatisfiesContract = (version) => {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(version));
+  return match !== null && SUPPORTED_NODE_MAJORS.includes(Number(match[1]));
+};
+
+// These are deliberately narrow alpha floors. Each value is tied to a retained
+// package job in release.yml rather than inferred from N-API compatibility.
+export const RUNTIME_FLOORS = Object.freeze({
+  darwin: Object.freeze({
+    minimum: 'macOS 15',
+    architectures: Object.freeze(['arm64', 'x64']),
+    runners: Object.freeze(['macos-15', 'macos-15-intel']),
+  }),
+  windows: Object.freeze({
+    minimum: 'Windows 11 24H2 or Windows Server 2025',
+    architectures: Object.freeze(['x64']),
+    runners: Object.freeze(['windows-2025']),
+  }),
+  glibc: Object.freeze({
+    minimum: 'glibc 2.36 (Debian 12)',
+    family: 'glibc',
+    versionPrefix: '2.36',
+    distro: Object.freeze({ id: 'debian', versionPrefix: '12' }),
+    architectures: Object.freeze(['arm64', 'x64']),
+    images: Object.freeze({
+      22: 'node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365',
+      24: 'node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989',
+    }),
+  }),
+  musl: Object.freeze({
+    minimum: 'musl 1.2.6 (Alpine 3.24)',
+    family: 'musl',
+    versionPrefix: '1.2.6',
+    distro: Object.freeze({ id: 'alpine', versionPrefix: '3.24' }),
+    architectures: Object.freeze(['arm64', 'x64']),
+    images: Object.freeze({
+      22: 'node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2',
+      24: 'node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd',
+    }),
+  }),
+});
+
 export const DIRECT_PUBLISH_GUARD =
   'node -e "console.error(\'Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.\'); process.exit(1)"';
+
+export const FORBIDDEN_INSTALL_LIFECYCLE_SCRIPTS = Object.freeze([
+  'preinstall',
+  'install',
+  'postinstall',
+]);
+
+export const assertNoInstallLifecycleScripts = (
+  packageManifest,
+  label = 'package manifest',
+) => {
+  const scripts = packageManifest?.scripts;
+  if (!scripts || typeof scripts !== 'object' || Array.isArray(scripts)) return;
+  const forbidden = FORBIDDEN_INSTALL_LIFECYCLE_SCRIPTS.filter((name) =>
+    Object.hasOwn(scripts, name));
+  if (forbidden.length > 0) {
+    throw new Error(
+      `${label} must not define install lifecycle scripts: ${forbidden.join(', ')}`,
+    );
+  }
+};
+
+// Platform packages contain statically linked Rust dependencies and are
+// independently downloadable artifacts. Keep their redistributed legal
+// material identical to the signed-off root release metadata.
+export const PLATFORM_LEGAL_FILES = Object.freeze([
+  'THIRD_PARTY_NOTICES.md',
+  'sbom.spdx.json',
+]);
 
 export const PLATFORM_PACKAGES = Object.freeze([
   { target: 'darwin-arm64', os: 'darwin', arch: 'arm64' },

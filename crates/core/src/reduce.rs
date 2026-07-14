@@ -2,12 +2,16 @@
 //
 // Supports: sum, mean, min, max, argmin, argmax, prod
 // Features: axis parameter (single, multi, or all), keepdims, empty array handling
-// Implementation: strided iteration in f64 space
+// Implementation: typed/exact integer accumulation and floating-point
+// traversal with contiguous and checked-stride fast paths
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
-use crate::shape::{checked_byte_offset, checked_nbytes, checked_shape_size};
+use crate::shape::{
+    allocation_error, checked_byte_offset, checked_nbytes, checked_shape_size,
+    try_vec_with_capacity,
+};
 
 // ---------------------------------------------------------------------------
 // Contiguous fast-path helpers (P0-B)
@@ -1018,20 +1022,25 @@ fn reduce_axis_contiguous(
 
             // Case 1: Reducing the last axis — rows are contiguous chunks
             if axis == ndim - 1 {
+                let mut results = match try_vec_with_capacity(out_size, "contiguous reduction") {
+                    Ok(results) => results,
+                    Err(error) => return Some(Err(error)),
+                };
+
                 #[cfg(feature = "parallel")]
                 if out_size > 1000 {
                     use rayon::prelude::*;
-                    let results: std::result::Result<Vec<f64>, _> = slice
-                        .par_chunks_exact(axis_len)
-                        .map(|chunk| reduce_typed_slice_f64(op, chunk))
-                        .collect();
-                    return match results {
-                        Ok(v) => Some(Ok(v)),
-                        Err(e) => Some(Err(e)),
-                    };
+                    results.resize(out_size, 0.0);
+                    let reduction: NdarxResult<()> = results
+                        .par_iter_mut()
+                        .zip(slice.par_chunks_exact(axis_len))
+                        .try_for_each(|(output, chunk)| {
+                            *output = reduce_typed_slice_f64(op, chunk)?;
+                            Ok(())
+                        });
+                    return Some(reduction.map(|()| results));
                 }
 
-                let mut results = Vec::with_capacity(out_size);
                 for chunk in slice.chunks_exact(axis_len) {
                     match reduce_typed_slice_f64(op, chunk) {
                         Ok(v) => results.push(v),
@@ -1054,20 +1063,25 @@ fn reduce_axis_contiguous(
 
             // Reducing the last axis — rows are contiguous f32 chunks
             if axis == ndim - 1 {
+                let mut results = match try_vec_with_capacity(out_size, "contiguous reduction") {
+                    Ok(results) => results,
+                    Err(error) => return Some(Err(error)),
+                };
+
                 #[cfg(feature = "parallel")]
                 if out_size > 1000 {
                     use rayon::prelude::*;
-                    let results: std::result::Result<Vec<f64>, _> = slice
-                        .par_chunks_exact(axis_len)
-                        .map(|chunk| reduce_typed_slice_f32(op, chunk))
-                        .collect();
-                    return match results {
-                        Ok(v) => Some(Ok(v)),
-                        Err(e) => Some(Err(e)),
-                    };
+                    results.resize(out_size, 0.0);
+                    let reduction: NdarxResult<()> = results
+                        .par_iter_mut()
+                        .zip(slice.par_chunks_exact(axis_len))
+                        .try_for_each(|(output, chunk)| {
+                            *output = reduce_typed_slice_f32(op, chunk)?;
+                            Ok(())
+                        });
+                    return Some(reduction.map(|()| results));
                 }
 
-                let mut results = Vec::with_capacity(out_size);
                 for chunk in slice.chunks_exact(axis_len) {
                     match reduce_typed_slice_f32(op, chunk) {
                         Ok(v) => results.push(v),
@@ -1100,7 +1114,11 @@ fn reduce_axis0_2d_f64(
         _ => return None, // ArgMin, ArgMax, NanMean need index tracking
     }
 
-    let mut acc = slice[..cols].to_vec();
+    let mut acc = match try_vec_with_capacity(cols, "axis-0 reduction") {
+        Ok(acc) => acc,
+        Err(error) => return Some(Err(error)),
+    };
+    acc.extend_from_slice(&slice[..cols]);
 
     match op {
         ReduceOp::Sum | ReduceOp::Mean => {
@@ -1372,7 +1390,10 @@ fn reduce_axis2d_strided_f64(
     let buffer = a.read_buffer();
     let slice = try_full_as_f64(&buffer)?;
 
-    let mut values = Vec::with_capacity(out_len);
+    let mut values = match try_vec_with_capacity(out_len, "strided reduction") {
+        Ok(values) => values,
+        Err(error) => return Some(Err(error)),
+    };
     if axis == 0 {
         for c in 0..cols {
             let line_base = checked_stride_offset(base, c, col_stride)?;
@@ -1422,6 +1443,7 @@ pub struct ReduceOptions {
 // ---------------------------------------------------------------------------
 
 use crate::codec::{decode_element, encode_element, try_as_f64};
+use std::cmp::Ordering;
 
 #[inline]
 #[allow(clippy::expect_used)]
@@ -1434,6 +1456,311 @@ fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
         .get(byte_offset..end)
         .expect("reduce decode invariant violated: element byte range out of bounds");
     decode_element(bytes, dtype)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ExactReductionInteger {
+    Signed(i128),
+    Unsigned(u128),
+}
+
+impl ExactReductionInteger {
+    fn checked_add(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Signed(a), Self::Signed(b)) => a.checked_add(b).map(Self::Signed),
+            (Self::Unsigned(a), Self::Unsigned(b)) => a.checked_add(b).map(Self::Unsigned),
+            _ => None,
+        }
+    }
+
+    fn checked_mul(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Signed(a), Self::Signed(b)) => a.checked_mul(b).map(Self::Signed),
+            (Self::Unsigned(a), Self::Unsigned(b)) => a.checked_mul(b).map(Self::Unsigned),
+            _ => None,
+        }
+    }
+
+    fn compare(self, other: Self) -> Ordering {
+        match (self, other) {
+            (Self::Signed(a), Self::Signed(b)) => a.cmp(&b),
+            (Self::Unsigned(a), Self::Unsigned(b)) => a.cmp(&b),
+            (Self::Signed(a), Self::Unsigned(_)) if a < 0 => Ordering::Less,
+            (Self::Signed(a), Self::Unsigned(b)) => (a as u128).cmp(&b),
+            (Self::Unsigned(_), Self::Signed(b)) if b < 0 => Ordering::Greater,
+            (Self::Unsigned(a), Self::Signed(b)) => a.cmp(&(b as u128)),
+        }
+    }
+
+    fn to_safe_f64(self, operation: &'static str) -> NdarxResult<f64> {
+        const MAX_SAFE: i128 = 9_007_199_254_740_991;
+        match self {
+            Self::Signed(value) if (-MAX_SAFE..=MAX_SAFE).contains(&value) => Ok(value as f64),
+            Self::Unsigned(value) if value <= MAX_SAFE as u128 => Ok(value as f64),
+            _ => Err(NdarxError::IntegerReductionRange { operation }),
+        }
+    }
+
+    fn to_f64(self) -> f64 {
+        match self {
+            Self::Signed(value) => value as f64,
+            Self::Unsigned(value) => value as f64,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ExactReductionValue {
+    Integer(ExactReductionInteger),
+    Float(f64),
+}
+
+#[inline]
+fn is_integer_reduction_input(dtype: DType) -> bool {
+    dtype.is_integer() || dtype.is_bool()
+}
+
+#[inline]
+fn reduction_operation_name(op: ReduceOp) -> &'static str {
+    match op {
+        ReduceOp::Sum => "integer sum",
+        ReduceOp::Mean => "integer mean",
+        ReduceOp::Min => "integer minimum",
+        ReduceOp::Max => "integer maximum",
+        ReduceOp::ArgMin => "integer argmin",
+        ReduceOp::ArgMax => "integer argmax",
+        ReduceOp::Prod => "integer product",
+        ReduceOp::NanSum => "integer nansum",
+        ReduceOp::NanMean => "integer nanmean",
+        ReduceOp::NanMin => "integer nanmin",
+        ReduceOp::NanMax => "integer nanmax",
+    }
+}
+
+fn read_exact_reduction_integer(
+    buffer: &[u8],
+    byte_offset: usize,
+    dtype: DType,
+) -> NdarxResult<ExactReductionInteger> {
+    let end = byte_offset.checked_add(dtype.itemsize()).ok_or_else(|| {
+        NdarxError::InternalError("integer reduction byte offset overflow".to_string())
+    })?;
+    let bytes = buffer.get(byte_offset..end).ok_or_else(|| {
+        NdarxError::InternalError("integer reduction byte range out of bounds".to_string())
+    })?;
+    let value = match dtype {
+        DType::Bool => ExactReductionInteger::Unsigned(u128::from(bytes[0] != 0)),
+        DType::Int8 => ExactReductionInteger::Signed(i128::from(bytes[0] as i8)),
+        DType::Uint8 => ExactReductionInteger::Unsigned(u128::from(bytes[0])),
+        DType::Int16 => {
+            let mut raw = [0u8; 2];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Signed(i128::from(i16::from_ne_bytes(raw)))
+        }
+        DType::Uint16 => {
+            let mut raw = [0u8; 2];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Unsigned(u128::from(u16::from_ne_bytes(raw)))
+        }
+        DType::Int32 => {
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Signed(i128::from(i32::from_ne_bytes(raw)))
+        }
+        DType::Uint32 => {
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Unsigned(u128::from(u32::from_ne_bytes(raw)))
+        }
+        DType::Int64 => {
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Signed(i128::from(i64::from_ne_bytes(raw)))
+        }
+        DType::Uint64 => {
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(bytes);
+            ExactReductionInteger::Unsigned(u128::from(u64::from_ne_bytes(raw)))
+        }
+        _ => {
+            return Err(NdarxError::InternalError(format!(
+                "non-integer dtype {dtype} reached integer reduction"
+            )))
+        }
+    };
+    Ok(value)
+}
+
+fn reduce_exact_integer_values<F>(
+    op: ReduceOp,
+    len: usize,
+    mut read: F,
+) -> NdarxResult<ExactReductionValue>
+where
+    F: FnMut(usize) -> NdarxResult<ExactReductionInteger>,
+{
+    debug_assert!(len > 0);
+    let operation = reduction_operation_name(op);
+    let first = read(0)?;
+    match op {
+        ReduceOp::Sum | ReduceOp::NanSum => {
+            let mut acc = first;
+            for index in 1..len {
+                acc = acc
+                    .checked_add(read(index)?)
+                    .ok_or(NdarxError::IntegerReductionRange { operation })?;
+            }
+            Ok(ExactReductionValue::Integer(acc))
+        }
+        ReduceOp::Prod => {
+            let mut acc = first;
+            for index in 1..len {
+                acc = acc
+                    .checked_mul(read(index)?)
+                    .ok_or(NdarxError::IntegerReductionRange { operation })?;
+            }
+            Ok(ExactReductionValue::Integer(acc))
+        }
+        ReduceOp::Mean | ReduceOp::NanMean => {
+            let mut acc = first;
+            for index in 1..len {
+                acc = acc
+                    .checked_add(read(index)?)
+                    .ok_or(NdarxError::IntegerReductionRange { operation })?;
+            }
+            Ok(ExactReductionValue::Float(acc.to_f64() / len as f64))
+        }
+        ReduceOp::Min | ReduceOp::NanMin => {
+            let mut best = first;
+            for index in 1..len {
+                let candidate = read(index)?;
+                if candidate.compare(best) == Ordering::Less {
+                    best = candidate;
+                }
+            }
+            Ok(ExactReductionValue::Integer(best))
+        }
+        ReduceOp::Max | ReduceOp::NanMax => {
+            let mut best = first;
+            for index in 1..len {
+                let candidate = read(index)?;
+                if candidate.compare(best) == Ordering::Greater {
+                    best = candidate;
+                }
+            }
+            Ok(ExactReductionValue::Integer(best))
+        }
+        ReduceOp::ArgMin | ReduceOp::ArgMax => {
+            let mut best = first;
+            let mut best_index = 0usize;
+            for index in 1..len {
+                let candidate = read(index)?;
+                let ordering = candidate.compare(best);
+                let preferred = if matches!(op, ReduceOp::ArgMin) {
+                    ordering == Ordering::Less
+                } else {
+                    ordering == Ordering::Greater
+                };
+                if preferred {
+                    best = candidate;
+                    best_index = index;
+                }
+            }
+            Ok(ExactReductionValue::Integer(
+                ExactReductionInteger::Unsigned(best_index as u128),
+            ))
+        }
+    }
+}
+
+fn exact_reduction_to_scalar(
+    value: ExactReductionValue,
+    operation: &'static str,
+) -> NdarxResult<f64> {
+    match value {
+        ExactReductionValue::Integer(value) => value.to_safe_f64(operation),
+        ExactReductionValue::Float(value) => Ok(value),
+    }
+}
+
+fn integer_dtype_bounds(dtype: DType) -> Option<(i128, u128)> {
+    match dtype {
+        DType::Bool => Some((0, 1)),
+        DType::Int8 => Some((i8::MIN as i128, i8::MAX as u128)),
+        DType::Int16 => Some((i16::MIN as i128, i16::MAX as u128)),
+        DType::Int32 => Some((i32::MIN as i128, i32::MAX as u128)),
+        DType::Int64 => Some((i64::MIN as i128, i64::MAX as u128)),
+        DType::Uint8 => Some((0, u8::MAX as u128)),
+        DType::Uint16 => Some((0, u16::MAX as u128)),
+        DType::Uint32 => Some((0, u32::MAX as u128)),
+        DType::Uint64 => Some((0, u64::MAX as u128)),
+        _ => None,
+    }
+}
+
+fn encode_exact_reduction_value(
+    value: ExactReductionValue,
+    dtype: DType,
+    operation: &'static str,
+    out: &mut Vec<u8>,
+) -> NdarxResult<()> {
+    let ExactReductionValue::Integer(integer) = value else {
+        if let ExactReductionValue::Float(value) = value {
+            encode_element(value, dtype, out);
+        }
+        return Ok(());
+    };
+
+    if let Some((minimum, maximum)) = integer_dtype_bounds(dtype) {
+        let in_range = match integer {
+            ExactReductionInteger::Signed(value) => {
+                value >= minimum && (value < 0 || (value as u128) <= maximum)
+            }
+            ExactReductionInteger::Unsigned(value) => value <= maximum,
+        };
+        if !in_range {
+            return Err(NdarxError::IntegerReductionRange { operation });
+        }
+        match dtype {
+            DType::Bool | DType::Int8 | DType::Uint8 => {
+                let byte = match integer {
+                    ExactReductionInteger::Signed(value) => value as u8,
+                    ExactReductionInteger::Unsigned(value) => value as u8,
+                };
+                out.push(byte);
+            }
+            DType::Int16 | DType::Uint16 => {
+                let value = match integer {
+                    ExactReductionInteger::Signed(value) => value as u16,
+                    ExactReductionInteger::Unsigned(value) => value as u16,
+                };
+                out.extend_from_slice(&value.to_ne_bytes());
+            }
+            DType::Int32 | DType::Uint32 => {
+                let value = match integer {
+                    ExactReductionInteger::Signed(value) => value as u32,
+                    ExactReductionInteger::Unsigned(value) => value as u32,
+                };
+                out.extend_from_slice(&value.to_ne_bytes());
+            }
+            DType::Int64 | DType::Uint64 => {
+                let value = match integer {
+                    ExactReductionInteger::Signed(value) => value as u64,
+                    ExactReductionInteger::Unsigned(value) => value as u64,
+                };
+                out.extend_from_slice(&value.to_ne_bytes());
+            }
+            _ => {
+                return Err(NdarxError::InternalError(format!(
+                    "non-integer dtype {dtype} reached exact integer encoding"
+                )))
+            }
+        }
+        return Ok(());
+    }
+
+    encode_element(integer.to_f64(), dtype, out);
+    Ok(())
 }
 
 #[inline]
@@ -1524,12 +1851,45 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
 // Full reduction (all axes)
 // ---------------------------------------------------------------------------
 
-/// Reduce ALL elements to a single scalar value.
-fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
+fn reduce_all_exact_integer(op: ReduceOp, a: &NdArray) -> NdarxResult<ExactReductionValue> {
     let size = a.size();
-    if size == 0 {
-        return reduction_identity(op);
+    debug_assert!(size > 0);
+    debug_assert!(is_integer_reduction_input(a.dtype()));
+
+    let buffer = a.read_buffer();
+    let offset = a.offset();
+    let dtype = a.dtype();
+    let shape = a.shape();
+    let strides = a.strides_bytes();
+    let mut indices = vec![0usize; shape.len()];
+    reduce_exact_integer_values(op, size, |flat_index| {
+        if flat_index > 0 && !shape.is_empty() {
+            increment_indices(&mut indices, shape);
+        }
+        let byte_offset = if shape.is_empty() {
+            offset
+        } else {
+            strided_offset(&indices, strides, offset)
+        };
+        read_exact_reduction_integer(&buffer, byte_offset, dtype)
+    })
+}
+
+fn reduce_all_value(op: ReduceOp, a: &NdArray) -> NdarxResult<ExactReductionValue> {
+    if a.size() == 0 {
+        return reduction_identity(op).map(ExactReductionValue::Float);
     }
+    if is_integer_reduction_input(a.dtype()) {
+        return reduce_all_exact_integer(op, a);
+    }
+    reduce_all_float(op, a).map(ExactReductionValue::Float)
+}
+
+/// Reduce all non-integer elements to a single scalar value.
+fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
+    let size = a.size();
+    debug_assert!(size > 0);
+    debug_assert!(!is_integer_reduction_input(a.dtype()));
 
     let offset = a.offset();
     let dtype = a.dtype();
@@ -1695,9 +2055,63 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     }
 }
 
+/// Reduce ALL elements to a JavaScript-compatible scalar value.
+fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
+    exact_reduction_to_scalar(reduce_all_value(op, a)?, reduction_operation_name(op))
+}
+
 // ---------------------------------------------------------------------------
 // Single-axis reduction
 // ---------------------------------------------------------------------------
+
+fn reduce_axis_exact_integer(
+    op: ReduceOp,
+    a: &NdArray,
+    axis: usize,
+    axis_len: usize,
+    out_shape: Vec<usize>,
+    out_size: usize,
+    result_dtype: DType,
+    out_nbytes: usize,
+) -> NdarxResult<NdArray> {
+    let mut out_buffer = Vec::new();
+    out_buffer
+        .try_reserve_exact(out_nbytes)
+        .map_err(|error| allocation_error("integer reduction", out_nbytes, error))?;
+    let buffer = a.read_buffer();
+    let offset = a.offset();
+    let dtype = a.dtype();
+    let strides = a.strides_bytes();
+    let ndim = a.ndim();
+    let mut out_indices = vec![0usize; out_shape.len()];
+    let operation = reduction_operation_name(op);
+
+    for _ in 0..out_size {
+        let mut in_indices = Vec::with_capacity(ndim);
+        let mut output_axis = 0usize;
+        for dimension in 0..ndim {
+            if dimension == axis {
+                in_indices.push(0);
+            } else {
+                in_indices.push(out_indices[output_axis]);
+                output_axis += 1;
+            }
+        }
+
+        let value = reduce_exact_integer_values(op, axis_len, |axis_index| {
+            in_indices[axis] = axis_index;
+            let byte_offset = strided_offset(&in_indices, strides, offset);
+            read_exact_reduction_integer(&buffer, byte_offset, dtype)
+        })?;
+        encode_exact_reduction_value(value, result_dtype, operation, &mut out_buffer)?;
+
+        if !out_indices.is_empty() {
+            increment_indices(&mut out_indices, &out_shape);
+        }
+    }
+
+    NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype)
+}
 
 /// Reduce along a single axis, producing an (ndim-1)-dimensional result.
 fn reduce_axis(
@@ -1732,7 +2146,7 @@ fn reduce_axis(
         let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
         let itemsize = result_dtype.itemsize();
         let out_nbytes = checked_nbytes(&out_shape, itemsize, "reduction output")?;
-        let mut buffer = Vec::with_capacity(out_nbytes);
+        let mut buffer = try_vec_with_capacity::<u8>(out_nbytes, "reduction output")?;
         for _ in 0..out_size {
             encode_element(identity, result_dtype, &mut buffer);
         }
@@ -1746,10 +2160,23 @@ fn reduce_axis(
         return NdArray::try_from_contiguous_output(Vec::new(), out_shape, result_dtype);
     }
 
+    if is_integer_reduction_input(a.dtype()) {
+        return reduce_axis_exact_integer(
+            op,
+            a,
+            axis,
+            axis_len,
+            out_shape,
+            out_size,
+            result_dtype,
+            out_nbytes,
+        );
+    }
+
     // --- Contiguous axis-reduction fast path (P1-B) ---
     if let Some(result) = reduce_axis_contiguous(op, a, axis, axis_len, out_size) {
         let values = result?;
-        let mut out_buffer = Vec::with_capacity(out_nbytes);
+        let mut out_buffer = try_vec_with_capacity::<u8>(out_nbytes, "reduction output")?;
         for &v in &values {
             encode_element(v, result_dtype, &mut out_buffer);
         }
@@ -1759,14 +2186,14 @@ fn reduce_axis(
     // --- Non-contiguous 2-D Float64 axis fast path (P1-C) ---
     if let Some(result) = reduce_axis2d_strided_f64(op, a, axis) {
         let values = result?;
-        let mut out_buffer = Vec::with_capacity(out_nbytes);
+        let mut out_buffer = try_vec_with_capacity::<u8>(out_nbytes, "reduction output")?;
         for &v in &values {
             encode_element(v, result_dtype, &mut out_buffer);
         }
         return NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype);
     }
 
-    let mut out_buffer = Vec::with_capacity(out_nbytes);
+    let mut out_buffer = try_vec_with_capacity::<u8>(out_nbytes, "reduction output")?;
 
     let buffer_guard = a.read_buffer();
     let buf: &[u8] = &buffer_guard;
@@ -1946,11 +2373,16 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
     match &opts.axis {
         None => {
             // Full reduction -> 0-d or keepdims
-            let val = reduce_all(op, a)?;
             let result_dtype = reduce_result_dtype(op, a.dtype(), opts.dtype);
             let itemsize = result_dtype.itemsize();
             let mut buffer = Vec::with_capacity(itemsize);
-            encode_element(val, result_dtype, &mut buffer);
+            let value = reduce_all_value(op, a)?;
+            encode_exact_reduction_value(
+                value,
+                result_dtype,
+                reduction_operation_name(op),
+                &mut buffer,
+            )?;
 
             if opts.keepdims {
                 // Keep all dims as size 1
@@ -2028,6 +2460,22 @@ mod tests {
 
     fn arr_1d(data: &[f64]) -> NdArray {
         NdArray::from_f64_vec(data, &[data.len()], DType::Float64).unwrap()
+    }
+
+    fn uint64_array(values: &[u64], shape: &[usize]) -> NdArray {
+        let mut bytes = Vec::with_capacity(values.len() * 8);
+        for value in values {
+            bytes.extend_from_slice(&value.to_ne_bytes());
+        }
+        NdArray::from_contiguous_output(bytes, shape.to_vec(), DType::Uint64)
+    }
+
+    fn uint64_item_bits(array: &NdArray, index: usize) -> u64 {
+        let buffer = array.read_buffer();
+        let start = index * 8;
+        let mut raw = [0u8; 8];
+        raw.copy_from_slice(&buffer[start..start + 8]);
+        u64::from_ne_bytes(raw)
     }
 
     #[test]
@@ -2389,6 +2837,197 @@ mod tests {
         assert_eq!(r.item(&[]).unwrap(), 6.0);
     }
 
+    #[test]
+    fn test_integer_scalar_sum_rejects_unsafe_javascript_number() {
+        let a = NdArray::from_f64_vec(&[9_007_199_254_740_991.0, 2.0], &[2], DType::Int64).unwrap();
+        let error = reduce_to_scalar(ReduceOp::Sum, &a).unwrap_err();
+        assert_eq!(error.code(), "NDARX_E_INTEGER_REDUCTION_RANGE");
+    }
+
+    #[test]
+    fn test_integer_mean_allows_exact_sum_above_javascript_safe_range() {
+        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+        let a = NdArray::from_f64_vec(&[MAX_SAFE_INTEGER, MAX_SAFE_INTEGER], &[1, 2], DType::Int64)
+            .unwrap();
+
+        for op in [ReduceOp::Mean, ReduceOp::NanMean] {
+            assert_eq!(reduce_to_scalar(op, &a).unwrap(), MAX_SAFE_INTEGER);
+
+            let axis_result = reduce_axis(op, &a, 1, None).unwrap();
+            assert_eq!(axis_result.dtype(), DType::Float64);
+            assert_eq!(axis_result.item(&[0]).unwrap(), MAX_SAFE_INTEGER);
+        }
+    }
+
+    #[test]
+    fn test_integer_axis_sum_preserves_exact_int64_storage() {
+        let a =
+            NdArray::from_f64_vec(&[9_007_199_254_740_991.0, 2.0], &[1, 2], DType::Int64).unwrap();
+        let result = reduce_axis(ReduceOp::Sum, &a, 1, None).unwrap();
+        assert_eq!(result.dtype(), DType::Int64);
+        let buffer = result.read_buffer();
+        let mut raw = [0u8; 8];
+        raw.copy_from_slice(&buffer[..8]);
+        assert_eq!(i64::from_ne_bytes(raw), 9_007_199_254_740_993);
+    }
+
+    #[test]
+    fn test_integer_full_array_reduction_preserves_exact_storage() {
+        let a = NdArray::from_f64_vec(&[9_007_199_254_740_991.0, 2.0], &[2], DType::Int64).unwrap();
+        let raw_value = |array: &NdArray| {
+            let buffer = array.read_buffer();
+            let mut raw = [0u8; 8];
+            raw.copy_from_slice(&buffer[array.offset()..array.offset() + 8]);
+            i64::from_ne_bytes(raw)
+        };
+
+        let full = reduce(
+            ReduceOp::Sum,
+            &a,
+            &ReduceOptions {
+                axis: None,
+                keepdims: false,
+                dtype: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(full.shape(), &[] as &[usize]);
+        assert_eq!(raw_value(&full), 9_007_199_254_740_993);
+
+        let axis = reduce(
+            ReduceOp::Sum,
+            &a,
+            &ReduceOptions {
+                axis: Some(vec![0]),
+                keepdims: false,
+                dtype: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(raw_value(&axis), raw_value(&full));
+
+        let keepdims = reduce(
+            ReduceOp::Sum,
+            &a,
+            &ReduceOptions {
+                axis: None,
+                keepdims: true,
+                dtype: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(keepdims.shape(), &[1]);
+        assert_eq!(raw_value(&keepdims), raw_value(&full));
+
+        let scalar_error = reduce_to_scalar(ReduceOp::Sum, &a).unwrap_err();
+        assert_eq!(scalar_error.code(), "NDARX_E_INTEGER_REDUCTION_RANGE");
+    }
+
+    #[test]
+    fn test_integer_sum_with_float_output_allows_normal_rounding() {
+        let a =
+            NdArray::from_f64_vec(&[9_007_199_254_740_991.0, 2.0], &[1, 2], DType::Int64).unwrap();
+        let expected = 9_007_199_254_740_992.0;
+
+        let full = reduce(
+            ReduceOp::Sum,
+            &a,
+            &ReduceOptions {
+                axis: None,
+                keepdims: false,
+                dtype: Some(DType::Float64),
+            },
+        )
+        .unwrap();
+        assert_eq!(full.dtype(), DType::Float64);
+        assert_eq!(full.item(&[]).unwrap(), expected);
+
+        let axis = reduce_axis(ReduceOp::Sum, &a, 1, Some(DType::Float64)).unwrap();
+        assert_eq!(axis.dtype(), DType::Float64);
+        assert_eq!(axis.item(&[0]).unwrap(), expected);
+    }
+
+    #[test]
+    fn test_exact_integer_sum_reads_each_input_once() {
+        let values = [
+            ExactReductionInteger::Signed(1),
+            ExactReductionInteger::Signed(2),
+            ExactReductionInteger::Signed(3),
+        ];
+
+        for op in [ReduceOp::Sum, ReduceOp::NanSum] {
+            let mut reads = 0usize;
+            let result = reduce_exact_integer_values(op, values.len(), |index| {
+                reads += 1;
+                Ok(values[index])
+            })
+            .unwrap();
+            assert_eq!(reads, values.len());
+            assert!(matches!(
+                result,
+                ExactReductionValue::Integer(ExactReductionInteger::Signed(6))
+            ));
+        }
+    }
+
+    #[test]
+    fn test_integer_axis_allocation_failure_is_recoverable() {
+        let a = NdArray::from_f64_vec(&[1.0], &[1], DType::Int32).unwrap();
+        let error =
+            reduce_axis_exact_integer(ReduceOp::Sum, &a, 0, 1, vec![], 1, DType::Int64, usize::MAX)
+                .unwrap_err();
+        assert_eq!(error.code(), "NDARX_E_VALUE");
+    }
+
+    #[test]
+    fn test_integer_axis_comparisons_preserve_uint64_bits_above_f64_precision() {
+        let smaller = 9_007_199_254_740_992u64;
+        let larger = smaller + 1;
+        let a = uint64_array(&[larger, smaller], &[1, 2]);
+
+        let minimum = reduce_axis(ReduceOp::Min, &a, 1, None).unwrap();
+        let maximum = reduce_axis(ReduceOp::Max, &a, 1, None).unwrap();
+        assert_eq!(uint64_item_bits(&minimum, 0), smaller);
+        assert_eq!(uint64_item_bits(&maximum, 0), larger);
+
+        let argmin = reduce_axis(ReduceOp::ArgMin, &a, 1, None).unwrap();
+        let argmax = reduce_axis(ReduceOp::ArgMax, &a, 1, None).unwrap();
+        assert_eq!(argmin.item(&[0]).unwrap(), 1.0);
+        assert_eq!(argmax.item(&[0]).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_integer_axis_accumulator_rejects_result_dtype_overflow() {
+        let a = uint64_array(&[u64::MAX, 1], &[1, 2]);
+        let error = reduce_axis(ReduceOp::Sum, &a, 1, None).unwrap_err();
+        assert_eq!(error.code(), "NDARX_E_INTEGER_REDUCTION_RANGE");
+        assert!(error
+            .to_string()
+            .starts_with("[NDARX_E_INTEGER_REDUCTION_RANGE] integer sum"));
+    }
+
+    #[test]
+    fn test_integer_product_rejects_unsafe_scalar_result() {
+        let a = NdArray::from_f64_vec(&[9_007_199_254_740_991.0, 2.0], &[2], DType::Int64).unwrap();
+        let error = reduce_to_scalar(ReduceOp::Prod, &a).unwrap_err();
+        assert_eq!(error.code(), "NDARX_E_INTEGER_REDUCTION_RANGE");
+    }
+
+    #[test]
+    fn test_integer_axis_sum_is_negative_stride_independent() {
+        let a = NdArray::from_f64_vec(
+            &[2_147_483_647.0, 1.0, -2_147_483_648.0],
+            &[1, 3],
+            DType::Int32,
+        )
+        .unwrap();
+        let reversed = a.slice_axis(1, None, None, -1).unwrap();
+        let direct = reduce_axis(ReduceOp::Sum, &a, 1, None).unwrap();
+        let reversed_result = reduce_axis(ReduceOp::Sum, &reversed, 1, None).unwrap();
+        assert_eq!(direct.item(&[0]).unwrap(), 0.0);
+        assert_eq!(reversed_result.item(&[0]).unwrap(), 0.0);
+    }
+
     // -- mean result dtype is always float --
 
     #[test]
@@ -2536,8 +3175,7 @@ mod tests {
     #[test]
     fn test_scalar_ufunc_empty() {
         let a = NdArray::zeros(&[0], DType::Float64);
-        let c =
-            crate::ufunc::binary_ufunc_scalar(crate::ufunc::BinaryOp::Add, &a, 5.0, true).unwrap();
+        let c = crate::ufunc::binary_ufunc_scalar(crate::ufunc::BinaryOp::Add, &a, 5.0).unwrap();
         assert_eq!(c.shape(), &[0]);
         assert_eq!(c.size(), 0);
     }

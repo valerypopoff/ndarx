@@ -173,6 +173,8 @@ function fmaMayOverlapInputs(out: INdArray, a: INdArray, b: INdArray, c: INdArra
 }
 
 function ensureNativeArray(a: INdArray): NativeArray {
+  const promoted = promote(a);
+  if (promoted !== a) return promoted as NativeArray;
   const maybeToNative = (a as { toNative?: unknown }).toNative;
   if (typeof maybeToNative === 'function') {
     try {

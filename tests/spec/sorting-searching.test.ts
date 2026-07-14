@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { array, arange, argsort, searchsorted, sort } from '../../index.js';
+import { array, arange, argsort, searchsorted, sort } from '../../js/experimental.js';
 
 describe('sorting/searching', () => {
   it('sort handles 1D 1K input', () => {

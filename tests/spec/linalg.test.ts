@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { array, zeros, dot, matmul, NdArray } from '../../index.js';
+import { array, zeros, dot, matmul, NdArray } from '../../js/experimental.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

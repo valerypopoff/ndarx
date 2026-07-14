@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import {
   DIRECT_PUBLISH_GUARD,
+  PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
+  assertNoInstallLifecycleScripts,
   nativeBinaryName,
   platformPackageName,
 } from './package-contract.mjs';
@@ -45,12 +48,16 @@ const parsePax = (data) => {
   while (offset < data.length) {
     const separator = data.indexOf(32, offset);
     if (separator === -1) throw new Error('Invalid PAX record length');
-    const length = Number.parseInt(
-      data.subarray(offset, separator).toString('ascii'),
-      10,
-    );
+    const lengthText = data.subarray(offset, separator).toString('ascii');
+    if (!/^[1-9]\d*$/.test(lengthText)) {
+      throw new Error('Invalid PAX record length');
+    }
+    const length = Number.parseInt(lengthText, 10);
     if (!Number.isSafeInteger(length) || length <= 0 || offset + length > data.length) {
       throw new Error('Invalid PAX record bounds');
+    }
+    if (data[offset + length - 1] !== 10) {
+      throw new Error('Invalid PAX record terminator');
     }
     const record = data
       .subarray(separator + 1, offset + length - 1)
@@ -61,6 +68,30 @@ const parsePax = (data) => {
     offset += length;
   }
   return values;
+};
+
+const SAFE_PAX_METADATA_KEYS = new Set([
+  'atime',
+  'charset',
+  'comment',
+  'ctime',
+  'gid',
+  'gname',
+  'hdrcharset',
+  'mtime',
+  'uid',
+  'uname',
+]);
+
+const validatedPaxPath = (pax, { global = false } = {}) => {
+  for (const key of pax.keys()) {
+    if (!global && key === 'path') continue;
+    if (SAFE_PAX_METADATA_KEYS.has(key)) continue;
+    throw new Error(
+      `${global ? 'Global' : 'Local'} PAX field ${JSON.stringify(key)} is not allowed`,
+    );
+  }
+  return global ? undefined : pax.get('path');
 };
 
 const normalizePackagePath = (path) => {
@@ -86,11 +117,32 @@ export const inspectNpmArchive = async (path) => {
   const files = new Set();
   let packageManifest;
   let offset = 0;
-  let pendingPath;
+  let pendingExtension;
+  let sawTerminator = false;
+  const seenPaths = new Set();
 
   while (offset + TAR_BLOCK_SIZE <= tar.length) {
     const header = tar.subarray(offset, offset + TAR_BLOCK_SIZE);
-    if (header.every((byte) => byte === 0)) break;
+    if (header.every((byte) => byte === 0)) {
+      if (pendingExtension !== undefined) {
+        throw new Error('Tar archive ends with a dangling local extended header');
+      }
+      const secondTerminator = tar.subarray(
+        offset + TAR_BLOCK_SIZE,
+        offset + TAR_BLOCK_SIZE * 2,
+      );
+      if (
+        secondTerminator.length !== TAR_BLOCK_SIZE ||
+        !secondTerminator.every((byte) => byte === 0)
+      ) {
+        throw new Error('Tar archive is missing its second zero terminator block');
+      }
+      if (!tar.subarray(offset).every((byte) => byte === 0)) {
+        throw new Error('Tar archive contains data after its zero terminator');
+      }
+      sawTerminator = true;
+      break;
+    }
     verifyHeaderChecksum(header);
 
     const size = readOctal(header, 124, 12, 'size');
@@ -103,25 +155,46 @@ export const inspectNpmArchive = async (path) => {
     const prefix = readString(header, 345, 155);
     const headerPath = prefix ? `${prefix}/${name}` : name;
 
-    if (type === 'x') {
-      pendingPath = parsePax(data).get('path') ?? pendingPath;
-    } else if (type === 'L') {
-      pendingPath = readString(data, 0, data.length);
-    } else if (type === '0') {
-      const packagePath = normalizePackagePath(pendingPath ?? headerPath);
-      pendingPath = undefined;
-      if (files.has(packagePath)) {
+    if (type === 'x' || type === 'L') {
+      if (pendingExtension !== undefined) {
+        throw new Error('Tar archive contains stacked local extended headers');
+      }
+      if (type === 'x') {
+        const pax = parsePax(data);
+        pendingExtension = {
+          path: validatedPaxPath(pax),
+        };
+      } else {
+        pendingExtension = {
+          path: readString(data, 0, data.length),
+        };
+      }
+    } else if (type === 'g') {
+      if (pendingExtension !== undefined) {
+        throw new Error('Tar archive local extended header must apply to the next entry');
+      }
+      const pax = parsePax(data);
+      validatedPaxPath(pax, { global: true });
+    } else if (type === '0' || type === '5') {
+      const effectivePath = pendingExtension?.path ?? headerPath;
+      pendingExtension = undefined;
+      const normalizedPath = type === '5' && effectivePath.endsWith('/')
+        ? effectivePath.slice(0, -1)
+        : effectivePath;
+      const packagePath = normalizePackagePath(normalizedPath);
+      if (seenPaths.has(packagePath)) {
         throw new Error(`Duplicate tar entry ${packagePath}`);
       }
-      files.add(packagePath);
-      if (packagePath === 'package.json') {
+      seenPaths.add(packagePath);
+      if (type === '0') files.add(packagePath);
+      if (type === '0' && packagePath === 'package.json') {
         try {
           packageManifest = JSON.parse(data.toString('utf8'));
         } catch (error) {
           throw new Error(`Invalid archived package.json: ${error.message}`);
         }
       }
-    } else if (type !== '5' && type !== 'g') {
+    } else {
       throw new Error(`Unsupported tar entry type ${JSON.stringify(type)}`);
     }
 
@@ -129,7 +202,29 @@ export const inspectNpmArchive = async (path) => {
       dataStart + Math.ceil(size / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
   }
 
+  if (!sawTerminator) {
+    throw new Error('Tar archive is missing its zero terminator blocks');
+  }
   if (!packageManifest) throw new Error('Archive is missing package/package.json');
+  const impliedDirectories = new Set();
+  for (const file of files) {
+    const segments = file.split('/');
+    for (let count = 1; count < segments.length; count += 1) {
+      impliedDirectories.add(segments.slice(0, count).join('/'));
+    }
+  }
+  for (const file of files) {
+    if (impliedDirectories.has(file)) {
+      throw new Error(
+        `Tar regular file is also used as a parent directory: ${file}`,
+      );
+    }
+  }
+  for (const directory of seenPaths) {
+    if (!files.has(directory) && !impliedDirectories.has(directory)) {
+      throw new Error(`Unexpected empty tar directory ${directory}`);
+    }
+  }
   return { files, packageManifest };
 };
 
@@ -137,6 +232,8 @@ export const assertRootArchiveContents = (
   { files, packageManifest },
   rootPackage,
 ) => {
+  assertNoInstallLifecycleScripts(rootPackage, 'Checkout root package manifest');
+  assertNoInstallLifecycleScripts(packageManifest, 'Archived root package manifest');
   const required = [
     'LICENSE',
     'README.md',
@@ -144,6 +241,10 @@ export const assertRootArchiveContents = (
     'index.js',
     'dist/index.js',
     'dist/index.d.ts',
+    'dist/experimental.js',
+    'dist/experimental.d.ts',
+    'dist/release-metadata/THIRD_PARTY_NOTICES.md',
+    'dist/release-metadata/sbom.spdx.json',
     'wasm-dist/ndarx_wasm.js',
     'wasm-dist/ndarx_wasm_bg.wasm',
     'wasm-dist/ndarx_wasm.d.ts',
@@ -202,17 +303,34 @@ export const assertRootArchiveContents = (
   ) {
     throw new Error('Archived root optionalDependencies do not match the package contract');
   }
+  if (!isDeepStrictEqual(packageManifest, rootPackage)) {
+    throw new Error('Archived root package manifest does not exactly match the checkout');
+  }
 };
 
 export const assertPlatformArchiveContents = (
   { files, packageManifest },
   rootPackage,
   target,
+  expectedPackageManifest,
 ) => {
+  assertNoInstallLifecycleScripts(
+    expectedPackageManifest,
+    `${target} checkout package manifest`,
+  );
+  assertNoInstallLifecycleScripts(
+    packageManifest,
+    `${target} archived package manifest`,
+  );
   const descriptor = PLATFORM_PACKAGES.find((entry) => entry.target === target);
   if (!descriptor) throw new Error(`Unknown platform target ${target}`);
   const binary = nativeBinaryName(target);
-  const expectedFiles = new Set(['LICENSE', 'package.json', binary]);
+  const expectedFiles = new Set([
+    'LICENSE',
+    'package.json',
+    binary,
+    ...PLATFORM_LEGAL_FILES,
+  ]);
   if (
     files.size !== expectedFiles.size ||
     [...expectedFiles].some((path) => !files.has(path))
@@ -237,11 +355,16 @@ export const assertPlatformArchiveContents = (
   if (
     packageManifest.main !== binary ||
     JSON.stringify(packageManifest.files) !==
-      JSON.stringify([binary, 'LICENSE'])
+      JSON.stringify([binary, 'LICENSE', ...PLATFORM_LEGAL_FILES])
   ) {
     throw new Error(`${target} archived binary metadata does not match the contract`);
   }
   if (packageManifest.scripts?.prepublishOnly !== DIRECT_PUBLISH_GUARD) {
     throw new Error(`${target} archive is missing the direct-publish guard`);
+  }
+  if (!isDeepStrictEqual(packageManifest, expectedPackageManifest)) {
+    throw new Error(
+      `${target} archived package manifest does not exactly match the checkout`,
+    );
   }
 };

@@ -13,12 +13,14 @@ import {
   zeros,
   arange,
   fromFloat64Array,
+} from '../../js/experimental.js';
+import {
   newaxis,
   ellipsis,
   toSpecObjects,
   parseIndexString,
   s,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

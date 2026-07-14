@@ -1,6 +1,6 @@
 ﻿# ndarx Developer Documentation
 
-**ndarx** is a pre-alpha dense numerical array library for Node.js with familiar NumPy semantics. It combines a Rust core, a napi-rs native adapter, a Node-targeted Wasm adapter, an internal JavaScript small-array path, and a broad experimental TypeScript compatibility layer.
+**ndarx** is an alpha-candidate dense numerical array library for Node.js with familiar NumPy semantics. It combines a Rust core, a napi-rs native adapter, a Node-targeted Wasm adapter, a narrow supported TypeScript facade, and a broad explicitly experimental compatibility layer.
 
 ## Current product contract and document authority
 
@@ -9,15 +9,25 @@ This manual accumulated implementation notes and historical phase material durin
 Use the documentation in this order:
 
 1. [`PRODUCT.md`](../PRODUCT.md) defines the `v0.1` user, runtime, dtype and API support contract, non-goals, compatibility language, and alpha gates.
-2. [`ROADMAP.md`](../ROADMAP.md) records current recovery status and phase exits.
-3. [`plan.md`](../plan.md) contains the recovery audit and detailed rationale.
-4. [`docs/compatibility.md`](compatibility.md) defines the evidence policy, and [`docs/tier1-compatibility.json`](tier1-compatibility.json) records the validated Tier-1 claims.
-5. This manual documents implementation surfaces and known behavior.
-6. Generated compatibility and performance reports are inventories and measurements, not product guarantees.
+2. [`ROADMAP.md`](../ROADMAP.md) records the current alpha-to-beta execution plan, dependencies, and release gates.
+3. [`runtime-support.md`](runtime-support.md) owns the exact Node, OS, architecture, glibc, and musl alpha matrix.
+4. [`plan.md`](../plan.md) contains the recovery audit and detailed rationale.
+5. [`docs/compatibility.md`](compatibility.md) defines the evidence policy, and [`docs/tier1-compatibility.json`](tier1-compatibility.json) records the validated Tier-1 claims.
+6. This manual documents implementation surfaces and known behavior.
+7. Generated compatibility and performance reports are inventories and measurements, not product guarantees.
 
 The checked-in NumPy oracle is pinned to **NumPy 2.2.6**. This identifies the version used to generate the cross-validation fixtures; it does not imply complete compatibility with that NumPy release.
 
 The broad prototype API is experimental. Tier-1 support is intentionally limited to the operation families and dtypes in `PRODUCT.md`, and an API is considered NumPy-compatible only when its supported behavior has direct mapped evidence.
+
+> **Legacy import rule:** unless a section is explicitly identified as part of
+> the generated alpha reference, its code samples describe the broad prototype
+> and must be read as imports from `ndarx/experimental`, even where an older
+> snippet still says `ndarx`. The supported root is documented by
+> [`api-reference.md`](api-reference.md), [`getting-started.md`](getting-started.md),
+> and the checked examples under [`examples/`](../examples/). This historical
+> manual is not an alternative root-export contract; prototype sections will be
+> split or archived during beta documentation cleanup.
 
 ---
 
@@ -72,9 +82,12 @@ Internal/legacy deep imports only: `js/ndarray-lite.ts`
 
 ### Key Design Decisions
 
-- **The public facade has one observable array identity per selected backend.** Rust does not yet own every experimental operation, but public array-producing calls rematerialize JavaScript fallbacks in the active native or Wasm class instead of exposing a size-dependent Lite class.
+- **The supported root has one exact facade identity across backends.** Each supported result is a proxy over a fresh blank target, with one shared null-rooted 23-member prototype of receiver-sensitive methods and getters. The non-constructible `NdArray` token recognizes only facade proxies. Native and Wasm classes remain private receivers, and the experimental entry exposes their broader behavior explicitly.
+- **Raw backend identity is capability-based.** The loader records genuine binding and verified method results in a private `WeakSet`, captures the backend getters and methods used by the supported facade before prototype mutation, and invokes them only on trusted receivers. A forged prototype or mutable `instanceof` result is not a supported array brand.
+- **Supported inputs have one-read dispatch semantics.** Nested data, shapes, indices, options, and join pairs are detached into plain snapshots before validation and backend use, so changing getters cannot produce native/Wasm coercion drift or validation/use mismatches.
+- **Public error normalization is fail-safe.** Native, Wasm, JavaScript, and validation failures become `NdarxError`; hostile `message` or `code` accessors and unprintable thrown values are handled without leaking a secondary exception.
 - **Byte-based strides internally.** The Rust core uses byte strides (matching NumPy's internal convention). The JS API exposes **element-based strides** (bytes ÷ itemsize) for ergonomics.
-- **Shared native views use lock-mediated storage.** Arrays share `Arc<SharedBuffer>` handles whose bytes are protected by a mutex. JavaScript typed-array inputs are copied and native storage is not exposed as a persistent JS view. Multi-input and mutating operations snapshot their inputs before destination locking; see [`storage-invariants.md`](storage-invariants.md).
+- **Shared native views use lock-mediated storage.** Arrays share `Arc<SharedBuffer>` handles whose bytes are protected by a mutex. JavaScript typed-array inputs are copied and native storage is not exposed as a persistent JS view. Most multi-input/mutating paths snapshot before destination locking; exact-integer kernels instead use storage-ID-ordered read guards and complete private results before an ordered destination copy. See [`storage-invariants.md`](storage-invariants.md).
 - **Wasm means Node.js fallback.** The current build uses `wasm-pack --target nodejs`; browser portability is not part of `v0.1`.
 - **NumPy 2.2.6 is the fixture oracle.** Compatibility is asserted only for directly evidenced behavior, not for an entire NumPy version or namespace.
 
@@ -83,7 +96,7 @@ Internal/legacy deep imports only: `js/ndarray-lite.ts`
 - **Centralized JS dispatch policy:** `js/dispatch-policy.ts` keeps every public Lite-result threshold disabled. Re-enabling one requires the native/Wasm identity, metadata, bounds, storage, and parity contracts to remain green.
 - **Legacy promotion boundary:** JS wrappers still accept a directly imported `NdArrayLite` through `promote()` / `promoteAll()`, but public conversions and view helpers promote before returning, and `out=` copy-back remains an explicit ownership boundary.
 - **Backend materialization:** public JS fallback computations construct their result through the selected backend; they do not return JS-owned array wrappers.
-- **Immutable public metadata:** the loader freezes and caches shape/stride snapshots, while value-export methods return detached storage copies.
+- **Immutable public metadata:** the supported facade freezes and caches shape/stride snapshots without modifying the shared raw backend prototype, while shared receiver-sensitive accessors read through loader-captured backend getters and value-export methods return detached storage copies.
 - **Codec safety boundary:** core codec includes `decode_element_safe` for non-panicking decode on malformed input.
 
 ---
@@ -100,7 +113,14 @@ The prototype recognizes 14 dtype labels and allocates the following storage wid
 | Float     | `float16`, `float32`, `float64`      | 2, 4, 8            |
 | Complex   | `complex64`, `complex128`            | 8, 16              |
 
-The `v0.1` Tier-1 contract is narrower:
+The supported alpha inventory is role-based rather than Cartesian: `bool`,
+`int32`, `uint8`, `uint32`, `float32`, and `float64` each have at least one
+recorded role, while the exact accepted dtype for every operation is listed in
+[`tier1-compatibility.json`](tier1-compatibility.json). In particular, the
+current compute-heavy arithmetic and reduction surface is primarily float64;
+membership in the inventory does not make a dtype valid for every operation.
+
+The broader `v0.1` target remains:
 
 - supported target: `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`;
 - experimental: `float16`, `int64`, and `uint64`, pending direct promotion and scalar round-trip evidence; and
@@ -887,7 +907,7 @@ addInto(a, b, out);  // out is now [5, 7, 9], no allocation
 
 When pooling is enabled, the pooled output dtype always matches the computed result dtype (for example: `negative(bool) -> int8`, `sqrt(int32) -> float64`).
 
-Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. Inputs are snapshotted before the destination is locked, so the same object and overlapping base/view combinations have deterministic read-before-write behavior. `NdArrayLite.toNative()` returns an independent native copy; when a Lite array is used as `out`, binary and unary wrappers explicitly copy the completed result back instead of relying on write-through native storage.
+Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. Non-integer inputs are snapshotted before the destination is locked; exact-integer paths compute a private result and then perform an ordered destination copy. Both give the same object and overlapping base/view combinations deterministic read-before-write behavior. `NdArrayLite.toNative()` returns an independent native copy; when a Lite array is used as `out`, binary and unary wrappers explicitly copy the completed result back instead of relying on write-through native storage.
 
 ### In-place ufunc methods
 
@@ -909,7 +929,7 @@ const a = array([1, 2, 3], [3], 'float64');
 a.addScalarInPlace(10);  // a is now [11, 12, 13] — no new array allocated
 ```
 
-Requirements: the array must be writeable, and the result dtype must match the array's dtype (no implicit upcasting). For array–array in-place ops, the operand must be broadcastable to the array's shape. Both operands are snapshotted before mutation, including same-object and overlapping-view calls.
+Requirements: the array must be writeable, and the result dtype must match the array's dtype (no implicit upcasting). For array–array in-place ops, the operand must be broadcastable to the array's shape. Non-integer operands are snapshotted before mutation; exact-integer operations compute a complete private result before the destination copy. Same-object and overlapping-view calls therefore retain read-before-write semantics.
 
 ### Unary ufuncs
 
@@ -1356,7 +1376,7 @@ NdArray {
 
 - **Owned arrays** (`owns_data = true`): Created by `zeros`, `ones`, `array`, `arange`, and related constructors.
 - **Views** (`owns_data = false`): Created by `transpose`, `reshape` when possible, and slicing. They share the same `SharedBuffer`, so completed mutations are visible through aliases. The final surviving handle returns the byte allocation to the pool, even when that handle is a view.
-- **Read/write access:** Core-only guards keep byte slices scoped to one operation. Multi-input, assignment, in-place, and `out=` paths snapshot inputs before taking a write guard, preventing same-storage recursive locks and cross-thread lock-order cycles.
+- **Read/write access:** Core-only guards keep byte slices scoped to one operation. Snapshot-based mutation paths finish input copies before taking a write guard. Exact-integer read-only kernels reuse one guard for shared storage or acquire distinct guards by storage ID; exact-integer in-place/`out=` kernels compute a private result and copy it under the same ordering. Both strategies prevent recursive locks, cross-thread lock-order cycles, and partial mutation on recoverable compute errors.
 - **Threading:** `NdArray` is `Send + Sync`; correctness does not rely on a single-threaded JavaScript runtime.
 
 ### ArrayFlags
@@ -1687,7 +1707,7 @@ tests/gold/fixtures/<name>/
 
 ### Cross-validation
 
-The `tests/crossval/` suite executes 693 checked-in case records grouped by category (creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more). Fixtures are generated by `tests/crossval/generate_crossval.py` with the pinned NumPy 2.2.6 environment and committed to `tests/crossval/fixtures.json`.
+The `tests/crossval/` suite executes the checked-in records in `tests/crossval/fixtures.json`, whose `total_cases` field owns the current count. Cases are grouped by category (creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more). Fixtures are generated by `tests/crossval/generate_crossval.py` with the exact NumPy 2.2.6 environment and committed for review.
 
 Numerical assertions use explicit dtype/context tolerance policy (`allclose`-style):
 - exact comparison for integer/bool dtypes,
@@ -1726,7 +1746,7 @@ npm run test:ci -- tests/spec/creation.test.ts
 ### Prerequisites
 
 - **Rust** (repository-pinned toolchain; see `rust-toolchain.toml`)
-- **Node.js** ≥ 22 (CI and packed-consumer coverage target Node 22 and 24)
+- **Node.js** 22.x or 24.x (the only current target majors)
 - **Python** + NumPy 2.2.6 (only when regenerating reference fixtures)
 
 ### Building
@@ -1803,7 +1823,7 @@ ndarx/
 ├── Cargo.toml             # Rust workspace config
 ├── package.json           # Node.js project config
 ├── PRODUCT.md             # Product contract and alpha gates
-├── ROADMAP.md             # Current recovery status
+├── ROADMAP.md             # Current alpha-to-beta execution plan
 ├── plan.md                # Recovery audit and detailed rationale
 └── vitest.config.ts       # Test runner config
 ```
@@ -1818,7 +1838,7 @@ npm run test:ci:wasm:all
 npm run test:rust
 ```
 
-The checked-in cross-validation fixture document currently contains 693 records generated with NumPy 2.2.6. Each record proves only its exercised case.
+The checked-in cross-validation fixture document records its current count in `total_cases` and its exact oracle in `numpy_version`. Each record proves only its exercised case; CI regenerates the document with NumPy 2.2.6 and rejects byte drift.
 
 ### Coverage
 
@@ -2358,7 +2378,7 @@ The following examples must not be counted as exact NumPy parity:
 
 ndarx maintains cross-validation and gold-fixture suites that compare selected outputs against NumPy:
 
-- `tests/crossval/fixtures.json` currently contains 693 case records generated with NumPy 2.2.6;
+- `tests/crossval/fixtures.json` owns the current case count and was generated with NumPy 2.2.6;
 - gold tests consume checked-in `.npy` fixtures; and
 - generators live in `tests/crossval/generate_crossval.py` and `tests/gold/generate.py`.
 
@@ -2379,9 +2399,9 @@ Performance snapshots are captured with environment metadata (date, platform, No
 node scripts/generate-perf-report.mjs [--baseline path/to/baseline.json]
 ```
 
-Generated historical reports belong in `docs/performance-reports.md`. Treat them as environment-specific records; `docs/benchmarking.md` and Phase 7 of `ROADMAP.md` define the work required before they become enforced release evidence.
+Generated historical reports belong in `docs/performance-reports.md`. Treat them as environment-specific records; `docs/benchmarking.md` and the performance policy in `ROADMAP.md` define the work required before they become enforced release evidence.
 
-### Planned release notes protocol
+### Release notes protocol
 
 An alpha release should include:
 
@@ -2389,7 +2409,11 @@ An alpha release should include:
 2. **Performance delta** — KPI changes vs previous baseline.
 3. **Tier-parity delta** — Any native/wasm behavior differences introduced or resolved.
 
-A release template will be added and exercised as part of the deterministic package/release work in `ROADMAP.md` Phase 3.
+Every candidate must add a dated, versioned `CHANGELOG.md` section with a
+`Known limitations` subsection linking to `docs/alpha-limitations.md`.
+`scripts/check-release-tag.mjs` enforces that shape before tag approval; the
+retained manifest, checksums, notices, SBOM, and post-publication reports provide
+the artifact-specific evidence alongside the human release notes.
 
 ---
 

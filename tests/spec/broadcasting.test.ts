@@ -16,7 +16,7 @@ import {
   add, subtract, multiply, divide,
   equal,
   NdArray,
-} from '../../index.js';
+} from '../../js/experimental.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

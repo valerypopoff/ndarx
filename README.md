@@ -2,25 +2,29 @@
 
 > Dense CPU numerical arrays for Node.js, with familiar NumPy semantics and no Python runtime.
 
-`ndarx` is a pre-alpha numerical array library built with TypeScript, Rust, napi-rs, and a Node-targeted WebAssembly fallback. The repository contains a broad experimental API and substantial native, Wasm, and NumPy-backed tests, but it is not yet a production-ready or published NumPy replacement.
+`ndarx` is implementing an alpha-candidate numerical array library with TypeScript, Rust, napi-rs, and a Node-targeted WebAssembly fallback. Its narrow root API is mechanically separated from a broad experimental entry point and backed by native, Wasm, and NumPy fixtures, but this working tree is not yet an immutable alpha candidate, a production-ready package, or a published NumPy replacement.
 
 ## Status
 
 **Source-checkout development only. Do not use ndarx in production yet.**
 
-The recovery work has established a sound byte-storage model, reproducible
-tooling, deterministic package assembly, and an evidence-backed Tier-1
-manifest. The remaining pre-alpha priorities are:
+The implementation now includes a contract-locked root API, explicit numeric
+error semantics, deterministic release archives, a temporary-registry install
+rehearsal, and an evidence-backed Tier-1 manifest. After the complete local
+verification passes and the change is fixed to an immutable candidate SHA, the
+remaining release gates require hosted and external evidence:
 
-1. complete native/Wasm adapter parity for Tier-1 operations;
-2. broaden overflow, aliasing, and differential conformance evidence;
-3. simplify the experimental long-tail JavaScript surface and its types;
-4. prove release artifacts in tagged CI on every target; and
-5. establish comparable performance baselines and canary-user evidence.
+1. run the exact candidate through hosted CI, Miri, sanitizers, fuzzing, and
+   the complete retained release-matrix rehearsal;
+2. validate the immutable retained archives with two independent canary users;
+3. configure and protect the one-time npm bootstrap authority and subsequent
+   OIDC trusted publishers; and
+4. publish and post-verify
+   `0.1.0-alpha.1`.
 
 The generated compatibility matrix is a useful inventory of API analogues. It is not a statement that ndarx implements a percentage of NumPy with semantic parity. An API becomes supported only after its documented argument, dtype, layout, error, and backend behavior has direct evidence.
 
-See [PRODUCT.md](PRODUCT.md) for the `v0.1` product contract, [ROADMAP.md](ROADMAP.md) for current execution status, and [plan.md](plan.md) for the recovery audit and detailed rationale.
+See [PRODUCT.md](https://github.com/valerypopoff/ndarx/blob/main/PRODUCT.md) for the `v0.1` product contract, [ROADMAP.md](https://github.com/valerypopoff/ndarx/blob/main/ROADMAP.md) for current execution status, and [plan.md](https://github.com/valerypopoff/ndarx/blob/main/plan.md) for the recovery audit and detailed rationale.
 
 ## Intended `v0.1` scope
 
@@ -28,7 +32,7 @@ The first dependable release is intentionally narrower than the API currently ex
 
 - **Primary user:** Node.js backend developers doing numerical or data preprocessing.
 - **Core operations:** construction, shapes and views, indexing, broadcasting, arithmetic, comparisons, reductions, common statistics, stacking, `dot`, and `matmul`.
-- **Tier-1 dtypes:** `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`.
+- **Final `v0.1` dtype target:** `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`. The first alpha is intentionally narrower and supports only the dtype roles backed by its manifest.
 - **NumPy reference:** checked-in cross-validation fixtures generated with NumPy 2.2.6.
 
 Complex arithmetic, exact `int64`/`uint64` JavaScript scalar round-tripping, structured/object/string/datetime dtypes, masked arrays, memory mapping, genuine DLPack, the Python Array API namespace, and browser support are not part of the initial support contract. Some similarly named prototype exports exist today; treat them as experimental unless the compatibility documentation links them to direct parity evidence.
@@ -59,25 +63,25 @@ console.log(wasmTierFlavor); // null, 'scalar', 'simd', or 'relaxed-simd'
 
 `NdArrayLite` remains in the source tree for internal experiments and deep
 legacy imports, but the public facade no longer returns it based on array size.
-Backend selection still must not change Tier-1 behavior; adapter parity beyond
-the evidence recorded in the Tier-1 manifest remains pre-alpha work.
+Backend selection must not change Tier-1 behavior; behavior beyond the exact
+evidence recorded in the Tier-1 manifest remains unsupported alpha-candidate work.
 
 ## Environment support
 
 | Environment | Current contract |
 |---|---|
-| Node.js 22+ | Target runtime; current Node 22 and 24 LTS releases are the declared CI matrix |
-| Windows, Linux, macOS native builds | Source builds are development targets; prebuilt npm packages are not released yet |
+| Node.js 22.x or 24.x | Only target runtime majors; package metadata marks Node 23, 25, and later majors unsupported (npm warns by default and rejects when `engine-strict` is enabled) |
+| Windows, Linux, macOS native builds | Seven explicit targets and narrow OS/libc floors; prebuilt npm packages are not released yet |
 | Node.js Wasm | Development fallback built from source with `wasm-pack` |
 | Browsers and non-Node JS runtimes | Unsupported |
 
-The platform package manifests under `npm/` describe the intended release matrix, not currently available prebuilt packages.
+The platform package manifests under `npm/` describe the intended release matrix, not currently available prebuilt packages. See [docs/runtime-support.md](https://github.com/valerypopoff/ndarx/blob/main/docs/runtime-support.md) for the exact Node, OS, architecture, glibc, and musl boundaries.
 
 ## Development checkout
 
 ### Prerequisites
 
-- Node.js 22 or newer and npm
+- Node.js 22.x or 24.x and npm
 - Rust toolchain
 - Python with NumPy 2.2.6 only when regenerating reference fixtures
 - `wasm-pack` only when building the Node.js Wasm fallback
@@ -105,6 +109,9 @@ Additional checks:
 npm run lint
 npm run lint:fmt
 npm run compat:drift
+npm run api:check
+npm run typecheck:public
+npm run runtime:check
 ```
 
 Run benchmarks in one-shot mode through the existing scripts:
@@ -115,7 +122,7 @@ npm run bench:elementwise
 ```
 
 Use `npm run bench:watch` only when watch mode is explicitly wanted.
-Cross-library comparisons use a separate legacy dependency lockfile; see [docs/benchmarking.md](docs/benchmarking.md) before installing or running them. No performance baseline is currently enforced in main CI.
+Cross-library comparisons use a separate legacy dependency lockfile; see [docs/benchmarking.md](https://github.com/valerypopoff/ndarx/blob/main/docs/benchmarking.md) before installing or running them. No performance baseline is currently enforced in main CI.
 
 One logical array or newly allocated result is temporarily limited to 1 GiB.
 Shape-derived public allocations and JavaScript-number staging reject overflow
@@ -135,7 +142,7 @@ npm/           Intended per-platform package manifests
 docs/          Developer manual, validation map, and generated reports
 ```
 
-Start with [docs/getting-started.md](docs/getting-started.md) for a runnable source-checkout workflow and [docs/architecture.md](docs/architecture.md) to find the owning implementation seam. Contributors should also read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/development.md](docs/development.md), and [docs/compatibility.md](docs/compatibility.md). [CLAUDE.md](CLAUDE.md) provides concise agent orientation. The long-form manual in [docs/documentation.md](docs/documentation.md) remains historical reference; when it conflicts with the focused canonical documents, `PRODUCT.md` and `ROADMAP.md` take precedence.
+Start with [docs/getting-started.md](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md) for a runnable source-checkout workflow and [docs/architecture.md](https://github.com/valerypopoff/ndarx/blob/main/docs/architecture.md) to find the owning implementation seam. Contributors should also read [CONTRIBUTING.md](https://github.com/valerypopoff/ndarx/blob/main/CONTRIBUTING.md), [docs/development.md](https://github.com/valerypopoff/ndarx/blob/main/docs/development.md), and [docs/compatibility.md](https://github.com/valerypopoff/ndarx/blob/main/docs/compatibility.md). [CLAUDE.md](https://github.com/valerypopoff/ndarx/blob/main/CLAUDE.md) provides concise agent orientation. The long-form manual in [docs/documentation.md](https://github.com/valerypopoff/ndarx/blob/main/docs/documentation.md) remains historical reference; when it conflicts with the focused canonical documents, `PRODUCT.md` and `ROADMAP.md` take precedence.
 
 ## License
 

@@ -10,7 +10,7 @@
  * simple contiguous memory scan.
  */
 import { bench, describe } from 'vitest';
-import { arange, add, sqrt } from '../js/index.js';
+import { arange, add, sqrt } from '../js/experimental.js';
 
 // ---------------------------------------------------------------------------
 // Setup: C-contiguous, F-contiguous (transpose), non-contiguous (sliced)

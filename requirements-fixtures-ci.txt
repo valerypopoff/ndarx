@@ -1,0 +1,3 @@
+# CI uses CPython 3.12 x86_64 on Linux and accepts only this exact PyPI wheel.
+numpy==2.2.6 \
+    --hash=sha256:fd83c01228a688733f1ded5201c678f0c53ecc1006ffbc404db9f7a899ac6249

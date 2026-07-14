@@ -241,6 +241,18 @@ pub fn promote_scalar_number(array_dtype: DType, number_is_exact_integer: bool) 
     }
 }
 
+/// Whether a JavaScript `number` can participate as a weak integer scalar.
+///
+/// JavaScript numbers are IEEE-754 doubles, so integral values outside the
+/// inclusive `Number.MIN_SAFE_INTEGER..=Number.MAX_SAFE_INTEGER` range do not
+/// carry an exact integer identity. Keep this rule in the core so native and
+/// Wasm adapters cannot classify the same scalar differently.
+#[inline]
+pub fn is_safe_integer_scalar(value: f64) -> bool {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+    value.is_finite() && value.fract() == 0.0 && value.abs() <= MAX_SAFE_INTEGER
+}
+
 /// Returns a numeric category for the dtype hierarchy: bool(0) < integer(1) < float(2) < complex(3).
 fn dtype_category(dt: DType) -> u8 {
     if dt == DType::Bool {
@@ -461,6 +473,19 @@ mod tests {
         assert_eq!(promote_scalar_number(DType::Uint8, true), DType::Uint8);
         // uint8 array + fractional number -> float64
         assert_eq!(promote_scalar_number(DType::Uint8, false), DType::Float64);
+    }
+
+    #[test]
+    fn test_safe_integer_scalar_boundaries() {
+        assert!(is_safe_integer_scalar(0.0));
+        assert!(is_safe_integer_scalar(-0.0));
+        assert!(is_safe_integer_scalar(9_007_199_254_740_991.0));
+        assert!(is_safe_integer_scalar(-9_007_199_254_740_991.0));
+        assert!(!is_safe_integer_scalar(9_007_199_254_740_992.0));
+        assert!(!is_safe_integer_scalar(-9_007_199_254_740_992.0));
+        assert!(!is_safe_integer_scalar(1.5));
+        assert!(!is_safe_integer_scalar(f64::NAN));
+        assert!(!is_safe_integer_scalar(f64::INFINITY));
     }
 
     #[test]

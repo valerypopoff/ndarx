@@ -56,6 +56,8 @@ describe('isIntegerLike', () => {
     expect(isIntegerLike(-0)).toBe(true);
     expect(isIntegerLike(Number.MAX_SAFE_INTEGER)).toBe(true);
     expect(isIntegerLike(Number.MIN_SAFE_INTEGER)).toBe(true);
+    expect(isIntegerLike(Number.MAX_SAFE_INTEGER + 1)).toBe(false);
+    expect(isIntegerLike(Number.MIN_SAFE_INTEGER - 1)).toBe(false);
   });
 });
 

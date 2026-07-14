@@ -5,9 +5,9 @@ This document is the canonical setup and verification guide for ndarx contributo
 ## Supported development toolchain
 
 - Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
-- Node.js `22.x` or `24.x`. Both are supported LTS lines and the package engine floor is Node 22. CI tests both majors on Linux and Node 24 on Windows and macOS; retained-package Wasm smokes also run on both majors.
+- Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
 - npm with the committed `package-lock.json`.
-- Python is optional. It is only needed to regenerate NumPy reference fixtures.
+- Python is optional. It is only needed to regenerate NumPy reference fixtures. Install the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Hosted freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator flushes a same-directory temporary file with fixed LF newlines and atomically replaces `fixtures.json` only after the complete document has been written and synced. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data, and a failed or interrupted generator preserves the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -56,7 +56,7 @@ The scalar Wasm build first removes every generated scalar/SIMD flavor and packa
 
 `dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes.
 
-The native build scripts regenerate `index.js` from the same seven-platform contract that owns optional dependency names and `npm/*/package.json` manifests. Linux release containers compile the `cdylib` with pinned Cargo directly, so their cross-toolchain images' bundled Node versions are not used; all JavaScript-based release stages run on Node 24. Do not run `napi prepublish`: in the pinned CLI it publishes platform packages as a side effect. Release assembly and publication are separate, explicit commands documented in [`releasing.md`](releasing.md).
+The native build scripts regenerate `index.js` from the same seven-platform contract that owns optional dependency names and `npm/*/package.json` manifests. Linux release containers compile the `cdylib` with pinned Cargo directly, so their cross-toolchain images' bundled Node versions are not used. Consumer and registry release evidence runs on Node 22 and 24; artifact assembly and the protected publisher use Node 24. Do not run `napi prepublish`: in the pinned CLI it publishes platform packages as a side effect. Release assembly and publication are separate, explicit commands documented in [`releasing.md`](releasing.md).
 
 ## Required local checks
 
@@ -70,12 +70,32 @@ cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 npm run build:ts
+npm run api:check
+npm run typecheck:public
+npm run runtime:check
 npm run test:ci
 npm run compat:drift
 npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
 cargo audit
 ```
+
+`api:check` compares CommonJS, ESM, generated declarations, every supported
+array method/property, forbidden members, and the supported source graph with
+`docs/public-api-contract.json`. Its fresh-process isolation probe snapshots the
+direct raw binding before loading the root in both import orders, so eager
+loader/prototype mutations cannot hide behind a post-loader baseline.
+`typecheck:public` runs positive and negative consumer-signature cases, while
+`runtime:check` parses and validates the exact declared Node/platform matrix
+rows and the owned runtime-assertion steps; missing, duplicate, extra, or
+comment-spoofed coverage fails. Run the API
+checks after `build:ts`; they inspect the generated package declarations and
+runtime modules.
+
+The 50 `parity-tested` compatibility records must cite
+`tests/crossval/alpha-crossval.test.ts`. That runner imports only the supported
+root and executes every selected fixture under native and forced-Wasm paths;
+the validator rejects broad `experimental` cross-validation as root evidence.
 
 The default Rust feature set includes `parallel`. CI also compiles the scalar core without default features and the optional pure-Rust `faer-backend`. The `openblas` and `mkl` features require provisioned native toolchains and are not part of the standard CI contract yet; do not present them as supported release backends until dedicated jobs and runtime tests exist.
 
@@ -100,6 +120,18 @@ npm run compat:drift
 
 Generated benchmark environment labels derive the ndarx version from the root lockfile; do not hard-code a release version in the generator.
 
+When compatibility evidence changes, regenerate both reviewed NumPy fixture
+families in the exact environment:
+
+```bash
+python -m pip install -r requirements-fixtures.txt
+npm run fixtures:generate
+git diff -- tests/crossval/fixtures.json tests/gold/fixtures
+```
+
+Review every byte change. Main CI repeats this with CPython 3.12.10 and the
+hash-locked Linux NumPy wheel, then requires a clean diff.
+
 The evidence-backed Tier-1 manifest is validated separately. To deliberately replace the historical benchmark tables, install the isolated competitors, build a release backend, and run the long `npm run compat:matrix:bench` command under the controlled procedure in [`benchmarking.md`](benchmarking.md). Main CI does not execute that long benchmark path or depend on ignored local artifacts.
 
 ## Dependency updates
@@ -115,13 +147,41 @@ cargo test --locked -p ndarx-core
 ```
 
 The reviewed lock currently has two informational `unmaintained` warnings and
-no RustSec vulnerability or unsoundness warning: `paste` is a compile-time
-transitive dependency in the nalgebra/faer graph, and `proc-macro-error2` is in
-the optional MKL build-tool graph. The recovery update moved `anyhow` and both
-locked `rand` lines to the patch releases that fix their 2026 soundness
-advisories. Re-check the two remaining warnings when upgrading those upstream
-dependency families; do not hide new vulnerability or unsoundness findings.
-The CI audit fails on RustSec vulnerabilities.
+no RustSec vulnerability or unsoundness warning: `paste` (`RUSTSEC-2024-0436`)
+is a compile-time transitive dependency in the nalgebra/faer graph, and
+`proc-macro-error2` (`RUSTSEC-2026-0173`) is in the optional MKL build-tool
+graph. The recovery update moved `anyhow` and both locked `rand` lines to the
+patch releases that fix their 2026 soundness advisories. CI ignores only those
+two reviewed IDs; new security advisories fail the ordinary check, while the
+weekly scheduled RustSec run opens a triage issue for each new advisory,
+including informational warnings. Re-check both IDs when upgrading those
+upstream dependency families. A strict local review is:
+
+```bash
+cargo audit --deny warnings \
+  --ignore RUSTSEC-2024-0436 \
+  --ignore RUSTSEC-2026-0173
+```
+
+## Dependency and toolchain refresh cadence
+
+Dependabot checks the root npm/Cargo locks, the isolated fuzz Cargo lock, the
+isolated comparison-benchmark npm lock, and SHA-pinned GitHub Actions every
+Monday using [`.github/dependabot.yml`](../.github/dependabot.yml), and
+[`dependency-audit.yml`](../.github/workflows/dependency-audit.yml) refreshes
+npm and RustSec evidence weekly even when no dependency PR is open. Treat
+those PRs as ordinary code changes: review upstream notes and regenerated lock
+diffs, then run the affected native, Wasm, package, safety, and documentation
+gates before merging. Security alerts are not deferred to the weekly batch.
+
+The maintainer owns a monthly manual review of pins that Dependabot cannot
+fully own: `rust-toolchain.toml`, the safety workflow's Miri nightly and
+`cargo-fuzz` version, npm used by release jobs, Verdaccio's image digest, Linux
+runtime image digests, Python/NumPy fixture pins, and action runtime
+deprecations. Before every release, repeat that review against the immutable
+candidate. Once per quarter and at beta freeze, review the Node LTS/EOL schedule
+and the real canary OS/libc deployment inventory; changing a runtime floor
+requires matching retained-artifact evidence and synchronized product docs.
 
 ## CI coverage
 
@@ -130,10 +190,11 @@ The main workflow enforces:
 - Rust formatting and warning-free Clippy on the pinned toolchain.
 - Rust core tests using the committed lockfile.
 - Default, scalar-only, and optional faer feature compilation.
-- Native JS tests on Linux with Node 22 and 24, and on Windows/macOS with Node 24.
+- Native JS tests on Linux, Windows, and macOS with both Node 22 and 24.
+- Exact supported-root CommonJS/ESM/declaration snapshots, public type cases, and runtime-matrix validation on every native JS row.
 - A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
 - A from-scratch native and TypeScript build before compatibility generation.
-- Full generated JSON and Markdown inventory freshness (apart from their timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, and Wasm evidence commands that do not actually force Wasm.
+- Byte-for-byte NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, and Wasm evidence commands that do not actually force Wasm.
 - Local documentation-link validation and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
 
@@ -155,7 +216,22 @@ npm run package:verify
 npm run test:package:wasm
 ```
 
-`package:verify` inspects the `npm pack --dry-run` file list. It rejects root native binaries, TypeScript sources, test and benchmark output, and missing scalar Wasm runtime files. `test:package:wasm` creates a temporary tarball, installs it without optional native packages into an empty temporary consumer, and verifies that a native-loader failure falls through to the packaged Node.js Wasm implementation. Both packed-consumer smokes compile public declarations with strict checking and without `skipLibCheck`; because those declarations expose `Buffer`, streams, and `NodeJS` types, `@types/node` is a shipped dependency rather than a development-only assumption.
+`package:verify` inspects the `npm pack --dry-run` file list. It rejects root
+native binaries, TypeScript sources, test and benchmark output, missing scalar
+Wasm runtime files, and README-relative links whose targets are absent from the
+archive. Repository-only documentation links should therefore be absolute
+GitHub links. `test:package:wasm` creates a temporary tarball, installs it
+without optional native packages into an empty temporary consumer, and verifies
+that a native-loader failure falls through to the packaged Node.js Wasm
+implementation. Both packed-consumer smokes compile public declarations with
+strict checking and without `skipLibCheck`; because those declarations expose
+`Buffer`, streams, and `NodeJS` types, `@types/node` is a shipped dependency
+rather than a development-only assumption.
+
+The native and Wasm consumer smokes also resolve the
+`ndarx/experimental` runtime and declaration subpath. That check establishes
+the package export map only; it does not promote any experimental member into
+the supported contract.
 
 When a current-platform native binary is present, `test:package:native` packs both the root and matching platform package, installs both tarballs into an empty temporary consumer, and verifies that a numerical operation executes through the native tier and that the installed declaration graph resolves without checkout-local type packages.
 
@@ -170,9 +246,10 @@ npm run package:verify:release
 npm run release:pack -- release-packages
 npm run test:package:wasm -- --release-directory release-packages
 npm run test:package:native -- --release-directory release-packages
+npm run registry:rehearse -- --release-directory release-packages
 ```
 
-`release:pack` inspects the file inventory from each real pack, writes SHA-256 digests for the root plus seven platform `.tgz` files to `release-packages/manifest.json`, and leaves that ignored directory intact. Exact-archive smokes revalidate all digests, reopen the tarballs to verify their internal manifests and file inventories, and install directly from those retained paths; they never delete or repack them. CI runs the native command on every declared architecture/libc runtime and publication repeats the same archive-content validation before sending only those `.tgz` paths to npm. A retry skips an already-published archive only when npm's SHA-512 integrity exactly matches the retained bytes; it fails closed on any mismatch.
+`release:pack` inspects the file inventory from each real pack, writes SHA-256 digests for the root plus seven platform `.tgz` files to `release-packages/manifest.json`, and leaves that ignored directory intact. Exact-archive smokes revalidate all digests, reopen the tarballs to verify their internal manifests and file inventories, and install directly from those retained paths; they never delete or repack them. The temporary-registry rehearsal requires Docker, publishes those retained bytes only under `next`, keeps mutation credentials separate from anonymous consumers, simulates every platform selector, and uses synthetic packages only for its baseline and forward-fix recovery states. CI runs the native command on every declared architecture/libc runtime, runs the registry rehearsal on Node 22 and 24, and publication repeats the same archive-content validation before sending only those `.tgz` paths to npm. A retry skips an already-published archive only when npm's SHA-512 integrity exactly matches the retained bytes; it fails closed on any mismatch.
 
 Ordinary direct `npm publish` is intentionally denied by `prepublishOnly` in the root and every generated platform manifest. This is an accidental-use guardrail—npm lifecycle scripts can be explicitly disabled—so actual authority remains restricted to the protected workflow and its npm credentials. The supported `release:publish -- release-packages` orchestrator disables lifecycle scripts only after validating the retained archives.
 

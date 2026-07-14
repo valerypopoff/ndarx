@@ -4,7 +4,7 @@
  * Covers: getItem (string-based), booleanMask, take
  */
 import { bench, describe } from 'vitest';
-import { arange, array, ones } from '../js/index.js';
+import { arange, array } from '../js/experimental.js';
 
 const arr1d = arange(100000);
 const arr2d = arange(10000).reshape([100, 100]);

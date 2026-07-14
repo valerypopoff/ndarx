@@ -45,7 +45,7 @@ import {
   default_rng,
   savez_compressed,
   loadz,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 function vals(a: InstanceType<typeof NdArray>): number[] {
   return Array.from(a.toF64Array());

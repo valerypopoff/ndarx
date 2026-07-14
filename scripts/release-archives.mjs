@@ -22,6 +22,7 @@ const validateArchiveEntry = async ({
   stagingDirectory,
   label,
   rootPackage,
+  expectedPackageManifest,
   target = null,
 }) => {
   if (!isRecord(entry)) throw new Error(`${label} archive entry is missing`);
@@ -56,8 +57,16 @@ const validateArchiveEntry = async ({
   let contents;
   try {
     contents = await inspectNpmArchive(path);
-    if (target) assertPlatformArchiveContents(contents, rootPackage, target);
-    else assertRootArchiveContents(contents, rootPackage);
+    if (target) {
+      assertPlatformArchiveContents(
+        contents,
+        rootPackage,
+        target,
+        expectedPackageManifest,
+      );
+    } else {
+      assertRootArchiveContents(contents, rootPackage);
+    }
   } catch (error) {
     throw new Error(`${label} archive content validation failed: ${error.message}`, {
       cause: error,
@@ -134,6 +143,9 @@ export const loadReleaseArchives = async (
   for (const { target } of PLATFORM_PACKAGES) {
     const entry = entriesByTarget.get(target);
     if (!entry) throw new Error(`Missing platform archive for ${target}`);
+    const expectedPackageManifest = JSON.parse(
+      await readFile(join(root, 'npm', target, 'package.json'), 'utf8'),
+    );
     const path = await validateArchiveEntry({
       entry,
       expectedName: platformPackageName(rootPackage.name, target),
@@ -141,6 +153,7 @@ export const loadReleaseArchives = async (
       stagingDirectory,
       label: target,
       rootPackage,
+      expectedPackageManifest,
       target,
     });
     platformTarballs.set(target, path);

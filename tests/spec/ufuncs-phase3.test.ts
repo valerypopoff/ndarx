@@ -33,7 +33,7 @@ import {
   conj,
   conjugate,
   add,
-} from '../../js/index.js';
+} from '../../js/experimental.js';
 
 function items(a: InstanceType<typeof NdArray>): number[] {
   return Array.from(a.toF64Array());

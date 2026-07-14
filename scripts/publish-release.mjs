@@ -2,14 +2,20 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { PLATFORM_PACKAGES } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 import {
+  assertBootstrapRegistryState,
   assertDistTagNotDowngraded,
+  assertPublishAuthority,
+  hasNpmWriteCredential,
+  isolatedOidcNpmEnvironment,
+  NPM_COMMAND_TIMEOUT_MS,
   npmTagForReleaseVersion,
 } from './release-policy.mjs';
 
@@ -22,8 +28,19 @@ const npmTag = npmTagForReleaseVersion(rootPackage.version);
 if (process.env.NDARX_RELEASE_CONFIRMED !== '1') {
   throw new Error('Refusing to publish without NDARX_RELEASE_CONFIRMED=1');
 }
-if (!process.env.NODE_AUTH_TOKEN) {
-  throw new Error('Refusing to publish without NODE_AUTH_TOKEN');
+
+const authorityMode = process.env.NDARX_PUBLISH_AUTH_MODE;
+const bootstrapSession = process.env.NDARX_BOOTSTRAP_SESSION || undefined;
+assertPublishAuthority({
+  version: rootPackage.version,
+  mode: authorityMode,
+  hasToken: hasNpmWriteCredential(process.env),
+  bootstrapSession,
+});
+
+const provenanceMode = process.env.NDARX_PROVENANCE_MODE;
+if (provenanceMode !== 'public' && provenanceMode !== 'private') {
+  throw new Error('NDARX_PROVENANCE_MODE must be public or private');
 }
 
 const releaseDirectory = process.argv[2];
@@ -36,6 +53,17 @@ if (!releaseDirectory) {
 // This re-reads the retained manifest and re-hashes every archive before any
 // registry request. Publication below receives only these validated paths.
 const archives = await loadReleaseArchives(releaseDirectory, { root });
+const retainedManifestPath = join(archives.stagingDirectory, 'manifest.json');
+const retainedManifestSha256 = createHash('sha256')
+  .update(await readFile(retainedManifestPath))
+  .digest('hex');
+const approvedManifestSha256 = process.env.NDARX_APPROVED_MANIFEST_SHA256;
+if (!approvedManifestSha256 || approvedManifestSha256 !== retainedManifestSha256) {
+  throw new Error(
+    `Retained manifest approval mismatch: expected ${approvedManifestSha256 ?? '(unset)'}, `
+      + `actual ${retainedManifestSha256}`,
+  );
+}
 
 const expectedTag = `v${rootPackage.version}`;
 if (process.env.GITHUB_REF_NAME !== expectedTag) {
@@ -81,6 +109,70 @@ const resolveNpmCli = () => {
 };
 
 const npmCli = resolveNpmCli();
+
+let npmEnvironment = process.env;
+let npmWorkingDirectory = root;
+let npmIsolationDirectory;
+if (authorityMode === 'oidc') {
+  npmIsolationDirectory = await mkdtemp(join(tmpdir(), 'ndarx-publish-npm-'));
+  const userConfigPath = join(npmIsolationDirectory, 'oidc-user.npmrc');
+  const globalConfigPath = join(npmIsolationDirectory, 'oidc-global.npmrc');
+  const cacheDirectory = join(npmIsolationDirectory, 'cache');
+  await Promise.all([
+    writeFile(userConfigPath, 'registry=https://registry.npmjs.org/\n', 'utf8'),
+    writeFile(globalConfigPath, '\n', 'utf8'),
+  ]);
+  npmEnvironment = isolatedOidcNpmEnvironment(process.env, {
+    homeDirectory: npmIsolationDirectory,
+    userConfigPath,
+    globalConfigPath,
+    cacheDirectory,
+  });
+  npmWorkingDirectory = npmIsolationDirectory;
+}
+
+// Top-level failures still run this synchronous exit cleanup. The successful
+// path also removes the directory asynchronously before reporting completion.
+process.once('exit', () => {
+  if (npmIsolationDirectory) {
+    rmSync(npmIsolationDirectory, { recursive: true, force: true });
+  }
+});
+
+const spawnNpm = (args, options = {}) => {
+  const result = spawnSync(process.execPath, [npmCli, ...args], {
+    cwd: npmWorkingDirectory,
+    env: npmEnvironment,
+    encoding: 'utf8',
+    stdio: options.capture ? 'pipe' : 'inherit',
+    timeout: NPM_COMMAND_TIMEOUT_MS,
+    killSignal: 'SIGTERM',
+  });
+  if (result.error) {
+    if (result.error.code === 'ETIMEDOUT') {
+      throw new Error(
+        `npm command timed out after ${NPM_COMMAND_TIMEOUT_MS}ms: ${args[0] ?? '(unknown)'}`,
+        { cause: result.error },
+      );
+    }
+    throw result.error;
+  }
+  return result;
+};
+
+const npmVersionResult = spawnNpm(['--version'], { capture: true });
+if (npmVersionResult.status !== 0) {
+  throw new Error('Could not determine the npm CLI version used for publication');
+}
+const npmVersion = npmVersionResult.stdout.trim();
+const npmVersionMatch = /^(\d+)\.(\d+)\.(\d+)/.exec(npmVersion);
+if (
+  !npmVersionMatch ||
+  Number(npmVersionMatch[1]) < 11 ||
+  (Number(npmVersionMatch[1]) === 11 && Number(npmVersionMatch[2]) < 15)
+) {
+  throw new Error(`Publication requires npm 11.15.0 or newer, got ${npmVersion}`);
+}
 const packages = [
   ...PLATFORM_PACKAGES.map(({ target }) => ({
     name: archives.manifest.platforms.find((entry) => entry.target === target)
@@ -96,29 +188,26 @@ for (const entry of packages) {
     .digest('base64')}`;
 }
 
-const spawnNpm = (args, options = {}) => {
-  const result = spawnSync(process.execPath, [npmCli, ...args], {
-    cwd: root,
-    env: process.env,
-    encoding: 'utf8',
-    stdio: options.capture ? 'pipe' : 'inherit',
-  });
-  if (result.error) throw result.error;
-  return result;
-};
-
 const npmOutput = (result) => `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
 const isNpmNotFound = (result) => /E404|404 Not Found/i.test(npmOutput(result));
 
 // Publication jobs are serialized in the workflow, and this second guard
 // handles out-of-order or resumed runs. Check every package because a previous
 // partial release may have advanced a platform tag without publishing root.
+const existingPackageNames = [];
 for (const { name } of packages) {
   const result = spawnNpm(['view', name, 'dist-tags', '--json'], {
     capture: true,
   });
   if (result.status !== 0) {
-    if (isNpmNotFound(result)) continue;
+    if (isNpmNotFound(result)) {
+      if (authorityMode === 'oidc') {
+        throw new Error(
+          `OIDC publication requires the trusted publisher to be configured on existing package ${name}`,
+        );
+      }
+      continue;
+    }
     process.stderr.write(npmOutput(result));
     throw new Error(`Could not read npm dist-tags for ${name}`);
   }
@@ -131,6 +220,7 @@ for (const { name } of packages) {
   if (distTags === null || typeof distTags !== 'object' || Array.isArray(distTags)) {
     throw new Error(`npm returned invalid dist-tags for ${name}`);
   }
+  existingPackageNames.push(name);
   const currentVersion = distTags[npmTag];
   if (currentVersion === undefined) continue;
   if (typeof currentVersion !== 'string') {
@@ -146,6 +236,7 @@ for (const { name } of packages) {
 
 const unpublishedPackages = [];
 const reusedPackages = [];
+const candidateStates = new Map();
 for (const entry of packages) {
   const { name, integrity } = entry;
   const spec = `${name}@${rootPackage.version}`;
@@ -165,6 +256,7 @@ for (const entry of packages) {
       );
     }
     console.log(`Registry already contains the exact retained archive for ${spec}; skipping it.`);
+    candidateStates.set(name, 'matching');
     reusedPackages.push(entry);
     continue;
   }
@@ -172,20 +264,38 @@ for (const entry of packages) {
     process.stderr.write(npmOutput(result));
     throw new Error(`Could not confirm that ${spec} is unpublished`);
   }
+  candidateStates.set(name, 'absent');
   unpublishedPackages.push(entry);
 }
 
+if (authorityMode === 'bootstrap') {
+  const existingNames = new Set(existingPackageNames);
+  assertBootstrapRegistryState({
+    session: bootstrapSession,
+    packages: packages.map(({ name }) => ({
+      name,
+      nameExists: existingNames.has(name),
+      candidateState: candidateStates.get(name),
+    })),
+  });
+}
+
 for (const { name, tarball } of unpublishedPackages) {
-  const result = spawnNpm([
+  const publishArguments = [
     'publish',
     tarball,
     '--ignore-scripts',
-    '--provenance',
     '--access',
     'public',
     '--tag',
     npmTag,
-  ]);
+  ];
+  // Trusted publishing supplies provenance automatically for eligible public
+  // repositories. The bootstrap token path must request it explicitly.
+  if (authorityMode === 'bootstrap' && provenanceMode === 'public') {
+    publishArguments.push('--provenance');
+  }
+  const result = spawnNpm(publishArguments);
   if (result.status !== 0) {
     throw new Error(`Publishing retained archive for ${name} failed`);
   }
@@ -200,6 +310,11 @@ for (const { name } of reusedPackages) {
   if (result.status !== 0) {
     throw new Error(`Restoring npm tag ${npmTag} for reused archive ${spec} failed`);
   }
+}
+
+if (npmIsolationDirectory) {
+  await rm(npmIsolationDirectory, { recursive: true, force: true });
+  npmIsolationDirectory = undefined;
 }
 
 console.log(

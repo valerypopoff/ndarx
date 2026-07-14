@@ -8,7 +8,8 @@
     "rootDir": "js" ,
     "baseUrl": ".",
     "paths": {
-      "ndarx": ["js/index.ts"]
+      "ndarx": ["js/index.ts"],
+      "ndarx/experimental": ["js/experimental.ts"]
     },
     "strict": true,
     "esModuleInterop": true,

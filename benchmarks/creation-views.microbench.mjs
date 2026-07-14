@@ -10,7 +10,7 @@
  *   node --expose-gc benchmarks/creation-views.microbench.mjs
  */
 
-import { zeros, arange, linspace, array, full } from '../index.js';
+import { zeros, arange, linspace, array, full } from '../dist/experimental.js';
 
 function forceGc() {
   if (typeof globalThis.gc === 'function') {

@@ -10,15 +10,22 @@
 import { describe, it, expect } from 'vitest';
 import {
   zeros, ones, array, arange, linspace, full,
-  add, addScalar, subtract, subtractScalar,
-  multiply, multiplyScalar, divide, divideScalar,
-  addInto,
-  power, powerScalar,
+  add, subtract,
+  multiply, divide,
+  power,
   negative, abs, sqrt, exp, log,
   equal, notEqual, less, lessEqual, greater, greaterEqual,
   NdArray,
-} from '../../index.js';
-import { Arena } from '../../js/index.js';
+} from '../../js/experimental.js';
+import {
+  addInto,
+  addScalar,
+  subtractScalar,
+  multiplyScalar,
+  divideScalar,
+  powerScalar,
+  Arena,
+} from '../../js/experimental.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 import {
   add as addWithOpts,

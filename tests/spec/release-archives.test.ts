@@ -1,0 +1,509 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  DIRECT_PUBLISH_GUARD,
+  PLATFORM_LEGAL_FILES,
+  PLATFORM_PACKAGES,
+  nativeBinaryName,
+  platformPackageName,
+} from '../../scripts/package-contract.mjs';
+import { inspectNpmArchive } from '../../scripts/npm-archive.mjs';
+import { loadReleaseArchives } from '../../scripts/release-archives.mjs';
+
+const temporaryDirectories: string[] = [];
+const TAR_BLOCK_SIZE = 512;
+const ROOT_REQUIRED_FILES = [
+  'LICENSE',
+  'README.md',
+  'index.js',
+  'dist/index.js',
+  'dist/index.d.ts',
+  'dist/experimental.js',
+  'dist/experimental.d.ts',
+  'dist/release-metadata/THIRD_PARTY_NOTICES.md',
+  'dist/release-metadata/sbom.spdx.json',
+  'wasm-dist/ndarx_wasm.js',
+  'wasm-dist/ndarx_wasm_bg.wasm',
+  'wasm-dist/ndarx_wasm.d.ts',
+] as const;
+type PlatformDescriptor = (typeof PLATFORM_PACKAGES)[number];
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) =>
+    rm(directory, { recursive: true, force: true })));
+});
+
+const octal = (value: number, length: number): string =>
+  value.toString(8).padStart(length - 1, '0') + '\0';
+
+const tarEntry = (path: string, data: Buffer, type = '0'): Buffer => {
+  const header = Buffer.alloc(TAR_BLOCK_SIZE);
+  header.write(path, 0, 100, 'utf8');
+  header.write(octal(0o644, 8), 100, 8, 'ascii');
+  header.write(octal(0, 8), 108, 8, 'ascii');
+  header.write(octal(0, 8), 116, 8, 'ascii');
+  header.write(octal(data.length, 12), 124, 12, 'ascii');
+  header.write(octal(0, 12), 136, 12, 'ascii');
+  header.fill(32, 148, 156);
+  header.write(type, 156, 1, 'ascii');
+  header.write('ustar\0', 257, 6, 'ascii');
+  header.write('00', 263, 2, 'ascii');
+  const checksum = header.reduce((sum, byte) => sum + byte, 0);
+  header.write(checksum.toString(8).padStart(6, '0'), 148, 6, 'ascii');
+  header[154] = 0;
+  header[155] = 32;
+  const padding = Buffer.alloc(
+    Math.ceil(data.length / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE - data.length,
+  );
+  return Buffer.concat([header, data, padding]);
+};
+
+const npmArchive = (entries: Array<{
+  path: string;
+  data?: Buffer | string;
+  type?: string;
+}>): Buffer => gzipSync(Buffer.concat([
+  ...entries.map((entry) => tarEntry(
+    entry.path,
+    Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data ?? ''),
+    entry.type,
+  )),
+  Buffer.alloc(TAR_BLOCK_SIZE * 2),
+]));
+
+const paxRecord = (key: string, value: string): Buffer => {
+  const body = `${key}=${value}\n`;
+  let length = Buffer.byteLength(body) + 3;
+  while (true) {
+    const record = `${length} ${body}`;
+    const actualLength = Buffer.byteLength(record);
+    if (actualLength === length) return Buffer.from(record);
+    length = actualLength;
+  }
+};
+
+const archiveEntry = async (
+  staging: string,
+  file: string,
+  bytes: Buffer,
+  fields: Record<string, unknown>,
+) => {
+  await writeFile(join(staging, file), bytes);
+  return {
+    ...fields,
+    file,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+};
+
+const rootArchiveBytes = (
+  packageManifest: Record<string, unknown>,
+  overrides: Record<string, unknown> = {},
+): Buffer => npmArchive([
+  {
+    path: 'package/package.json',
+    data: JSON.stringify({ ...packageManifest, ...overrides }),
+  },
+  ...ROOT_REQUIRED_FILES.map((path) => ({ path: `package/${path}` })),
+]);
+
+const platformPackageManifest = (
+  packageManifest: Record<string, unknown>,
+  descriptor: PlatformDescriptor,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> => {
+  const { target } = descriptor;
+  const binary = nativeBinaryName(target);
+  const name = platformPackageName(String(packageManifest.name), target);
+  const platformManifest: Record<string, unknown> = {
+    name,
+    version: packageManifest.version,
+    main: binary,
+    files: [binary, 'LICENSE', ...PLATFORM_LEGAL_FILES],
+    license: 'MIT',
+    os: [descriptor.os],
+    cpu: [descriptor.arch],
+    scripts: { prepublishOnly: DIRECT_PUBLISH_GUARD },
+  };
+  if (descriptor.os === 'linux') platformManifest.libc = [descriptor.libc];
+  Object.assign(platformManifest, overrides);
+  return platformManifest;
+};
+
+const platformArchiveBytes = (
+  packageManifest: Record<string, unknown>,
+  descriptor: PlatformDescriptor,
+  overrides: Record<string, unknown> = {},
+): Buffer => {
+  const { target } = descriptor;
+  const binary = nativeBinaryName(target);
+  const platformManifest = platformPackageManifest(
+    packageManifest,
+    descriptor,
+    overrides,
+  );
+  return npmArchive([
+    { path: 'package/package.json', data: JSON.stringify(platformManifest) },
+    { path: 'package/LICENSE', data: 'MIT' },
+    { path: `package/${binary}`, data: 'native-binary-probe' },
+    ...PLATFORM_LEGAL_FILES.map((file) => ({
+      path: `package/${file}`,
+      data: file.endsWith('.json') ? '{}' : '# Third-party notices',
+    })),
+  ]);
+};
+
+const replaceRetainedArchive = async (
+  release: Awaited<ReturnType<typeof createValidRelease>>,
+  entry: { file: string; sha256: string },
+  bytes: Buffer,
+): Promise<void> => {
+  await writeFile(join(release.staging, entry.file), bytes);
+  entry.sha256 = createHash('sha256').update(bytes).digest('hex');
+  await writeFile(
+    join(release.staging, 'manifest.json'),
+    `${JSON.stringify(release.manifest)}\n`,
+  );
+};
+
+const createValidRelease = async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ndarx-release-archives-'));
+  temporaryDirectories.push(root);
+  const staging = join(root, 'release-packages');
+  await mkdir(staging);
+  const packageManifest = JSON.parse(
+    await readFile(resolve('package.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  await writeFile(join(root, 'package.json'), JSON.stringify(packageManifest));
+
+  const rootArchive = rootArchiveBytes(packageManifest);
+  const rootEntry = await archiveEntry(
+    staging,
+    'ndarx-0.0.1.tgz',
+    rootArchive,
+    { name: packageManifest.name, version: packageManifest.version },
+  );
+
+  const platforms = [];
+  for (const descriptor of PLATFORM_PACKAGES) {
+    const { target } = descriptor;
+    const name = platformPackageName(String(packageManifest.name), target);
+    const expectedPlatformManifest = platformPackageManifest(
+      packageManifest,
+      descriptor,
+    );
+    const packageDirectory = join(root, 'npm', target);
+    await mkdir(packageDirectory, { recursive: true });
+    await writeFile(
+      join(packageDirectory, 'package.json'),
+      JSON.stringify(expectedPlatformManifest),
+    );
+    const bytes = platformArchiveBytes(packageManifest, descriptor);
+    platforms.push(await archiveEntry(
+      staging,
+      `${name}-0.0.1.tgz`,
+      bytes,
+      { target, name, version: packageManifest.version },
+    ));
+  }
+  const manifest = {
+    schemaVersion: 1,
+    packageVersion: packageManifest.version,
+    root: rootEntry,
+    platforms,
+  };
+  await writeFile(join(staging, 'manifest.json'), `${JSON.stringify(manifest)}\n`);
+  return { root, staging, manifest, packageManifest };
+};
+
+describe('retained release archive validation', () => {
+  it('accepts one exact root plus seven-platform archive set', async () => {
+    const release = await createValidRelease();
+    const loaded = await loadReleaseArchives('release-packages', { root: release.root });
+    expect(loaded.platformTarballs.size).toBe(7);
+    expect(loaded.rootTarball).toBe(join(release.staging, release.manifest.root.file));
+  });
+
+  it('rejects unsafe paths, archive links, and duplicate entries', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ndarx-malicious-archive-'));
+    temporaryDirectories.push(directory);
+    for (const [name, bytes, message] of [
+      [
+        'traversal.tgz',
+        npmArchive([{ path: 'package/../escape', data: 'bad' }]),
+        /unsafe path/,
+      ],
+      [
+        'link.tgz',
+        npmArchive([{ path: 'package/link', type: '2' }]),
+        /Unsupported tar entry type/,
+      ],
+      [
+        'duplicate.tgz',
+        npmArchive([
+          { path: 'package/package.json', data: '{}' },
+          { path: 'package/package.json', data: '{}' },
+        ]),
+        /Duplicate tar entry/,
+      ],
+      [
+        'file-parent-conflict.tgz',
+        npmArchive([
+          { path: 'package/package.json', data: '{}' },
+          { path: 'package/dist', data: 'not-a-directory' },
+          { path: 'package/dist/index.js', data: 'nested-file' },
+        ]),
+        /regular file is also used as a parent directory/,
+      ],
+    ] as const) {
+      const path = join(directory, name);
+      await writeFile(path, bytes);
+      await expect(inspectNpmArchive(path)).rejects.toThrow(message);
+    }
+  });
+
+  it('contains extended paths to one entry and rejects hidden trailing data', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ndarx-hostile-pax-'));
+    temporaryDirectories.push(directory);
+    const leakedPaxPath = gzipSync(Buffer.concat([
+      tarEntry(
+        'PaxHeaders/directory',
+        paxRecord('path', 'package/package.json'),
+        'x',
+      ),
+      tarEntry('package/metadata/', Buffer.alloc(0), '5'),
+      tarEntry('package/../escape', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const hiddenAfterTerminator = gzipSync(Buffer.concat([
+      tarEntry('package/package.json', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+      tarEntry('package/../escape', Buffer.from('bad')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const paxSizeOverride = gzipSync(Buffer.concat([
+      tarEntry('PaxHeaders/package.json', paxRecord('size', '0'), 'x'),
+      tarEntry('package/package.json', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const sparseOverride = gzipSync(Buffer.concat([
+      tarEntry(
+        'PaxHeaders/package.json',
+        paxRecord('GNU.sparse.realsize', '4096'),
+        'x',
+      ),
+      tarEntry('package/package.json', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const unexpectedDirectory = npmArchive([
+      { path: 'package/package.json', data: '{}' },
+      { path: 'package/unexpected-empty/', type: '5' },
+    ]);
+    const danglingMetadataPax = gzipSync(Buffer.concat([
+      tarEntry('PaxHeaders/package.json', paxRecord('comment', 'metadata'), 'x'),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const stackedLocalExtensions = gzipSync(Buffer.concat([
+      tarEntry('PaxHeaders/first', paxRecord('comment', 'metadata'), 'x'),
+      tarEntry(
+        'PaxHeaders/second',
+        paxRecord('path', 'package/package.json'),
+        'x',
+      ),
+      tarEntry('package/package.json', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+    const interruptedLocalExtension = gzipSync(Buffer.concat([
+      tarEntry('PaxHeaders/local', paxRecord('comment', 'metadata'), 'x'),
+      tarEntry('PaxHeaders/global', paxRecord('comment', 'global metadata'), 'g'),
+      tarEntry('package/package.json', Buffer.from('{}')),
+      Buffer.alloc(TAR_BLOCK_SIZE * 2),
+    ]));
+
+    for (const [name, bytes, message] of [
+      ['pax-path-leak.tgz', leakedPaxPath, /unsafe path/],
+      ['trailing-data.tgz', hiddenAfterTerminator, /data after.*terminator/],
+      ['pax-size.tgz', paxSizeOverride, /PAX field "size" is not allowed/],
+      ['gnu-sparse.tgz', sparseOverride, /PAX field "GNU\.sparse\.realsize" is not allowed/],
+      ['empty-directory.tgz', unexpectedDirectory, /Unexpected empty tar directory/],
+      ['dangling-pax.tgz', danglingMetadataPax, /dangling local extended header/],
+      ['stacked-pax.tgz', stackedLocalExtensions, /stacked local extended headers/],
+      ['interrupted-pax.tgz', interruptedLocalExtension, /must apply to the next entry/],
+    ] as const) {
+      const path = join(directory, name);
+      await writeFile(path, bytes);
+      await expect(inspectNpmArchive(path)).rejects.toThrow(message);
+    }
+  });
+
+  it('fails closed on checksum changes, duplicate filenames, and extra staging entries', async () => {
+    const checksumRelease = await createValidRelease();
+    checksumRelease.manifest.root.sha256 = '0'.repeat(64);
+    await writeFile(
+      join(checksumRelease.staging, 'manifest.json'),
+      JSON.stringify(checksumRelease.manifest),
+    );
+    await expect(loadReleaseArchives('release-packages', { root: checksumRelease.root }))
+      .rejects.toThrow(/checksum mismatch/);
+
+    const duplicateRelease = await createValidRelease();
+    duplicateRelease.manifest.platforms[0].file = duplicateRelease.manifest.root.file;
+    await writeFile(
+      join(duplicateRelease.staging, 'manifest.json'),
+      JSON.stringify(duplicateRelease.manifest),
+    );
+    await expect(loadReleaseArchives('release-packages', { root: duplicateRelease.root }))
+      .rejects.toThrow(/filenames must be unique/);
+
+    const extraRelease = await createValidRelease();
+    await mkdir(join(extraRelease.staging, 'unexpected-directory'));
+    await expect(loadReleaseArchives('release-packages', { root: extraRelease.root }))
+      .rejects.toThrow(/Unexpected release staging entry/);
+  });
+
+  it('rejects root/platform identity and selector mutations with matching digests', async () => {
+    const rootIdentityRelease = await createValidRelease();
+    await replaceRetainedArchive(
+      rootIdentityRelease,
+      rootIdentityRelease.manifest.root,
+      rootArchiveBytes(rootIdentityRelease.packageManifest, { name: 'ndarx-shadow' }),
+    );
+    await expect(loadReleaseArchives('release-packages', {
+      root: rootIdentityRelease.root,
+    })).rejects.toThrow(/Archived root package identity does not match/);
+
+    const platformIdentityRelease = await createValidRelease();
+    const platformDescriptor = PLATFORM_PACKAGES[0];
+    const platformEntry = platformIdentityRelease.manifest.platforms.find(
+      (entry) => entry.target === platformDescriptor.target,
+    )!;
+    await replaceRetainedArchive(
+      platformIdentityRelease,
+      platformEntry,
+      platformArchiveBytes(
+        platformIdentityRelease.packageManifest,
+        platformDescriptor,
+        { name: 'ndarx-shadow-platform' },
+      ),
+    );
+    await expect(loadReleaseArchives('release-packages', {
+      root: platformIdentityRelease.root,
+    })).rejects.toThrow(/archived package identity does not match/);
+
+    const selectorRelease = await createValidRelease();
+    const linuxDescriptor = PLATFORM_PACKAGES.find(
+      (entry) => entry.target === 'linux-x64-gnu',
+    )!;
+    const linuxEntry = selectorRelease.manifest.platforms.find(
+      (entry) => entry.target === linuxDescriptor.target,
+    )!;
+    await replaceRetainedArchive(
+      selectorRelease,
+      linuxEntry,
+      platformArchiveBytes(
+        selectorRelease.packageManifest,
+        linuxDescriptor,
+        { libc: ['musl'] },
+      ),
+    );
+    await expect(loadReleaseArchives('release-packages', {
+      root: selectorRelease.root,
+    })).rejects.toThrow(/archived selectors do not match/);
+  });
+
+  it('rejects exact-manifest backdoors and install lifecycle scripts with matching digests', async () => {
+    for (const overrides of [
+      { main: 'dist/shadow.js' },
+      { exports: { '.': './dist/shadow.js' } },
+    ]) {
+      const release = await createValidRelease();
+      await replaceRetainedArchive(
+        release,
+        release.manifest.root,
+        rootArchiveBytes(release.packageManifest, overrides),
+      );
+      await expect(loadReleaseArchives('release-packages', { root: release.root }))
+        .rejects.toThrow(/manifest does not exactly match the checkout/);
+    }
+
+    const lifecycleRelease = await createValidRelease();
+    const rootScripts = lifecycleRelease.packageManifest.scripts as Record<string, string>;
+    await replaceRetainedArchive(
+      lifecycleRelease,
+      lifecycleRelease.manifest.root,
+      rootArchiveBytes(lifecycleRelease.packageManifest, {
+        scripts: { ...rootScripts, install: 'node dist/shadow.js' },
+      }),
+    );
+    await expect(loadReleaseArchives('release-packages', {
+      root: lifecycleRelease.root,
+    })).rejects.toThrow(/must not define install lifecycle scripts: install/);
+
+    const platformRelease = await createValidRelease();
+    const descriptor = PLATFORM_PACKAGES[0];
+    const platformEntry = platformRelease.manifest.platforms.find(
+      (entry) => entry.target === descriptor.target,
+    )!;
+    await replaceRetainedArchive(
+      platformRelease,
+      platformEntry,
+      platformArchiveBytes(platformRelease.packageManifest, descriptor, {
+        scripts: {
+          prepublishOnly: DIRECT_PUBLISH_GUARD,
+          postinstall: 'node shadow.js',
+        },
+      }),
+    );
+    await expect(loadReleaseArchives('release-packages', {
+      root: platformRelease.root,
+    })).rejects.toThrow(/must not define install lifecycle scripts: postinstall/);
+  });
+
+  it('validates retained archives before invoking npm or querying the registry', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-publish-order-'));
+    temporaryDirectories.push(root);
+    const staging = join(root, 'release-packages');
+    await mkdir(staging);
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'ndarx',
+      version: '0.1.0-alpha.1',
+    }));
+    await writeFile(join(staging, 'manifest.json'), JSON.stringify({ schemaVersion: 0 }));
+    const marker = join(root, 'npm-was-invoked');
+    const npmProbe = join(root, 'npm-probe.mjs');
+    await writeFile(npmProbe, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'called');`);
+
+    const result = spawnSync(
+      process.execPath,
+      [resolve('scripts/publish-release.mjs'), 'release-packages'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NDARX_RELEASE_CONFIRMED: '1',
+          NDARX_PUBLISH_AUTH_MODE: 'bootstrap',
+          NDARX_BOOTSTRAP_SESSION: 'start',
+          NDARX_PROVENANCE_MODE: 'private',
+          NODE_AUTH_TOKEN: 'test-only-bootstrap-token',
+          npm_execpath: npmProbe,
+        },
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/schemaVersion must equal 1/);
+    await expect(readFile(marker)).rejects.toThrow();
+  });
+});

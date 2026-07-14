@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { zeros, ones, empty, full, fromFloat64Array, fromInt32Array, array, arange, linspace } from '../../index.js';
+import { zeros, ones, empty, full, fromFloat64Array, fromInt32Array, array, arange, linspace } from '../../js/experimental.js';
 
 describe('zeros values', () => {
   it('float64 zeros should contain 0.0', () => {

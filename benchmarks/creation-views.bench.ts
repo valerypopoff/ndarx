@@ -8,7 +8,7 @@
  * - Copy operations (copy, flatten, astype)
  */
 import { bench, describe } from 'vitest';
-import { zeros, ones, arange, linspace, array, full } from '../js/index.js';
+import { zeros, arange, linspace, array, full } from '../js/experimental.js';
 
 // Keep large-allocation cases bounded so the full `npm run bench` suite does
 // not exhaust native memory under long adaptive runs.

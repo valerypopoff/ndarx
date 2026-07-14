@@ -23,7 +23,7 @@ const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
 const nj = require('./numjs-numeric.cjs');
 
-import { add, addInto, multiply, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
+import { add, addInto, multiply, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/experimental.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 

@@ -11,11 +11,20 @@ import type { DTypeLike } from './dtypes.js';
 // The native binding will be imported at runtime.
 // During development, we use a type declaration.
 
-/** Options for reduction operations. */
-export interface ReduceOptions {
-  axis?: number | number[];
+/** Options for a scalar reduction. */
+export interface ScalarReduceOptions {
+  axis?: never;
   keepdims?: boolean;
 }
+
+/** Options that select an axis reduction and therefore return an array. */
+export interface AxisReduceOptions {
+  axis: number | number[];
+  keepdims?: boolean;
+}
+
+/** Discriminated public reduction options. */
+export type ReduceOptions = ScalarReduceOptions | AxisReduceOptions;
 
 /**
  * NdArray interface — the public contract for ndarx arrays.
@@ -82,7 +91,7 @@ export interface INdArray {
    * Rust-owned storage across the FFI boundary.
    */
   toF64View?(): Float64Array | null;
-  /** Write array data to a file (binary by default, text when sep is provided). */
+  /** Experimental file writer installed only by the experimental facade. */
   tofile(path: string, opts?: { sep?: string }): void;
   /** Convert array contents to nested JS arrays (NumPy-style). */
   tolist(): unknown;
@@ -142,15 +151,15 @@ export interface INdArray {
 
   // -- Memory --
 
-  /** Opaque integer identifying the underlying buffer. */
+  /** Experimental backend-specific storage token. */
   bufferPtr(): number;
   /** Check if two arrays share the same underlying buffer. */
   sharesMemory(other: INdArray): boolean;
   /** Conservative overlap probe (true means overlap is possible). */
   mayShareMemory(other: INdArray): boolean;
-  /** DLPack-like capsule export for Array API interop. */
+  /** Experimental private capsule; this is not a real DLPack protocol. */
   __dlpack__(): unknown;
-  /** DLPack-like device descriptor (CPU only). */
+  /** Experimental private device marker; this is not a real DLPack protocol. */
   __dlpack_device__(): [1, 0];
 
   // -- Reduction methods (low-level) --

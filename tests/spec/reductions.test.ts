@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { zeros, array, arange, NdArray } from '../../index.js';
+import { zeros, array, arange, NdArray } from '../../js/experimental.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 
 /** Helper: read all elements as flat f64 array */

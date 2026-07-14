@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { arange, zeros } from '../../js/index.js';
+import { arange, zeros } from '../../js/experimental.js';
 
 // ---------------------------------------------------------------------------
 // Transpose

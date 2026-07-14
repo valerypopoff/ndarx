@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import { zeros, ones, array, arange, full, fromFloat64Array } from '../../index.js';
+import { zeros, ones, array, arange, full, fromFloat64Array } from '../../js/experimental.js';
 import { parseIndexString } from '../../js/indexing.js';
 import { dtypes, isDType, isIntegerLike } from '../../js/dtypes.js';
 

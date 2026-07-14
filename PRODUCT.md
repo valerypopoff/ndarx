@@ -10,7 +10,7 @@ The primary user is a Node.js backend developer who needs array construction, tr
 
 ## Current release posture
 
-ndarx is a pre-alpha source-checkout prototype. It has a substantial Rust core and native/Wasm test suite, but it is not ready for production use or npm publication.
+ndarx contains the alpha-candidate source implementation. It has a narrow contract-checked root, a substantial Rust core, native/Wasm conformance evidence, safety detectors, and deterministic release machinery, but the working tree is not an immutable release candidate and is not ready for production use or npm publication until local verification, hosted, canary, authority, and publication gates pass.
 
 Until the alpha gates below are satisfied:
 
@@ -25,14 +25,15 @@ Corrective API changes, including removing or relabelling misleading exports, ar
 
 ### Runtime and deployment
 
-- Node.js 22 or newer is the target JavaScript runtime. CI and packed-consumer
-  coverage exercise the supported Node 22 and 24 LTS lines.
+- Node.js 22.x and 24.x are the only target JavaScript runtime majors for the
+  initial contract. `engines` is exactly `>=22 <23 || >=24 <25`, and source plus retained
+  native/Wasm coverage exercise both LTS lines.
 - The napi-rs native addon is the primary execution backend.
 - WebAssembly is a Node.js fallback built with `wasm-pack --target nodejs`.
-- Windows, Linux, and macOS native packages are intended release targets, subject to clean-install testing on each published target.
+- Windows, Linux, and macOS native packages are intended release targets under the exact architecture and OS/libc floors in [`docs/runtime-support.md`](docs/runtime-support.md), subject to the retained clean-install and canary gates.
 - Browsers, Deno, Bun, edge workers, mobile environments, and GPU execution are not supported by `v0.1`.
 
-### Tier-1 dtypes
+### Final `v0.1` target dtypes
 
 - `bool`
 - `int8`, `int16`, `int32`
@@ -45,6 +46,24 @@ The implementation contains additional dtype labels, but their presence is not a
 - `int64` and `uint64` remain experimental until JavaScript `BigInt` versus lossy `number` behavior is explicit and tested.
 - `complex64` and `complex128` are not Tier-1 arithmetic dtypes until scalar representation, promotion, ufunc, reduction, FFT, and linalg behavior are coherent.
 - Structured, object, string, datetime, timedelta, and masked dtypes are out of scope for `v0.1`.
+
+The list above is the final `v0.1` target, not a blanket promise for
+`0.1.0-alpha.1`. The first alpha deliberately stages dtype support:
+
+- `float64` is the primary arithmetic, reduction, joining, and linear-algebra
+  dtype;
+- `bool` is supported only for the explicitly recorded construction, mask,
+  predicate, and comparison-result roles;
+- integer index and shape results are supported only where their exact scalar
+  representation and overflow behavior are recorded; and
+- every other real dtype remains experimental until its declared
+  operation-by-layout matrix has direct evidence.
+
+An alpha operation must reject a dtype combination that is outside its
+contract. Routing unsupported integers through lossy floating-point traversal
+is not an acceptable experimental fallback. Beta must either complete the nine
+real-dtype target above or deliberately narrow the final `v0.1` contract before
+the beta API freeze.
 
 ### Tier-1 operation families
 
@@ -63,6 +82,12 @@ The exact list lives in the machine-validated
 [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json) manifest. An
 exported function is not Tier-1 merely because it appears in the broad
 generated inventory.
+
+Before alpha, the package root must contain only this supported contract,
+product diagnostics, and the types required to use them. Broad prototype APIs,
+private analogues, and placeholders belong behind an explicit
+`ndarx/experimental` entry point and must not patch supported array prototypes
+as a side effect of importing `ndarx`.
 
 As a temporary pre-alpha safety boundary, one logical array or newly allocated
 result is limited to 1 GiB. Checked shape, stride, offset, and byte-size
@@ -116,11 +141,45 @@ Only `parity-tested` behavior can be described as NumPy-compatible. Each such re
 `0.1.0-alpha.1` requires all of the following:
 
 - the Rust storage, allocation, view, and JavaScript aliasing model has documented soundness invariants and dedicated tests;
-- toolchains and dependency resolution are reproducible, and required format, lint, Rust, native, Wasm, and TypeScript checks pass from a clean clone;
+- pinned hosted Miri, AddressSanitizer, fuzz, format, lint, Rust, native, Wasm, TypeScript, compatibility, documentation, and audit checks pass on the exact candidate SHA;
+- the supported root and `ndarx/experimental` surfaces are mechanically separated, and every supported runtime export, method, and type maps to the public contract;
+- the exact documented preprocessing workflow, including nested construction and axis statistics, is composed entirely of contracted records;
+- known integer layout, overflow, weak-scalar, and reduction-exactness failures are fixed or the unsupported combinations are rejected explicitly;
+- every alpha operation/dtype/layout/axis/error cell has direct compatibility and native/Wasm evidence, rather than inferring support from one passing C-contiguous `float64` case;
+- supported TypeScript declarations contain no `any` at the public boundary and describe scalar-versus-array results accurately;
 - the exact npm tarballs install and execute on the declared Node/platform matrix, with each runtime artifact included exactly once;
-- every Tier-1 operation and dtype has direct compatibility and native/Wasm evidence;
 - backend choice and small-array dispatch do not change public semantics or concrete array identity;
+- release authority is bound to the validated candidate; the one-time `alpha.1` package-bootstrap mode is protected, granular, and cannot authorize any later version; the ordinary post-bootstrap path requires OIDC; and npm prerelease and withdrawal/forward-fix behavior is rehearsed;
 - current getting-started, architecture, compatibility, testing, benchmarking, and release documentation matches the checkout; and
-- at least two canary users complete a realistic Node.js numerical-preprocessing workflow and report no release-blocking issue.
+- at least two canary users install the exact retained candidate archives in different environments, complete the realistic Node.js numerical-preprocessing workflow, and report no release-blocking issue.
 
-Passing the alpha gates establishes a testable product boundary. It does not imply a stable API or general NumPy replacement.
+After publication, alpha is considered validated only after registry installs
+pass, trusted-publisher records exist for all eight packages, the bootstrap
+credential has been revoked and removed, and seven days elapse without an
+unresolved memory-safety, data-corruption, installation, or Tier-1 correctness
+blocker. `0.1.0-alpha.2` is the first required OIDC-only release. Passing the
+alpha gates establishes a testable product boundary. It does not imply a stable
+API or general NumPy replacement.
+
+## Beta exit criteria
+
+`0.1.0-beta.1` means the `v0.1` feature contract is frozen and has survived
+real alpha use. It additionally requires:
+
+- at least three successful alpha releases through the production pipeline;
+- at least five external applications across the declared operating-system
+  families and both supported Node.js majors;
+- a 30-day window with no unresolved memory-safety, data-corruption,
+  installation, or Tier-1 correctness blocker;
+- the final dtype, promotion, casting, scalar, reduction, error, platform, and
+  interchange contracts represented by machine-readable evidence;
+- a written SemVer and deprecation policy, with upgrade tests from the supported
+  alpha surface;
+- trusted short-lived publication authority for every package, automated
+  post-publish health checks, third-party notices, and an exercised
+  withdrawal/forward-fix procedure; and
+- protected, comparable performance and bounded-memory baselines on a
+  controlled host.
+
+The ordered work, dependencies, evidence artifacts, and detailed go/no-go
+checklists live in [`ROADMAP.md`](ROADMAP.md).

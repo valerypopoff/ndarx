@@ -18,7 +18,7 @@ import {
   nanvar,
   random,
   vdot,
-} from '../js/index.js';
+} from '../js/experimental.js';
 
 const arr1m = array(
   Array.from({ length: 200_000 }, (_, i) => (i % 97 === 0 ? Number.NaN : i % 1024)),

@@ -17,7 +17,12 @@
  */
 
 import type { DTypeLike } from './dtypes.js';
-import type { INdArray, ReduceOptions } from './ndarray.js';
+import type {
+  AxisReduceOptions,
+  INdArray,
+  ReduceOptions,
+  ScalarReduceOptions,
+} from './ndarray.js';
 import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import {
   MAX_ARRAY_RANK,
@@ -100,7 +105,7 @@ function reduceB(
   if (opts?.axis !== undefined) {
     return promote(a)[axisMethod](opts.axis, opts.keepdims ?? false);
   }
-  return a[allMethod]();
+  return promote(a)[allMethod]();
 }
 
 // ---------------------------------------------------------------------------
@@ -109,49 +114,56 @@ function reduceB(
 
 /** Sum of array elements. */
 export function sum(a: NdArrayLike): number;
-export function sum(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function sum(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function sum(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function sum(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceA(a, opts, 'sumAxis', (lite) => lite.sumAll(), nativeSumAllScalar);
 }
 
 /** Arithmetic mean. */
 export function mean(a: NdArrayLike): number;
-export function mean(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function mean(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function mean(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function mean(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceA(a, opts, 'meanAxis', (lite) => lite.meanAll(), nativeMeanAllScalar);
 }
 
 /** Minimum value. */
 export function min(a: NdArrayLike): number;
-export function min(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function min(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function min(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function min(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceA(a, opts, 'minAxis', (lite) => lite.minAll(), nativeMinAllScalar);
 }
 
 /** Maximum value. */
 export function max(a: NdArrayLike): number;
-export function max(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function max(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function max(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function max(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceA(a, opts, 'maxAxis', (lite) => lite.maxAll(), nativeMaxAllScalar);
 }
 
 /** Product of elements. */
 export function prod(a: NdArrayLike): number;
-export function prod(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function prod(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function prod(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function prod(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'prodAxis', 'prodAll');
 }
 
 /** Index of minimum value. */
 export function argmin(a: NdArrayLike): number;
-export function argmin(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function argmin(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function argmin(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function argmin(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'argminAxis', 'argminAll');
 }
 
 /** Index of maximum value. */
 export function argmax(a: NdArrayLike): number;
-export function argmax(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function argmax(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function argmax(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function argmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'argmaxAxis', 'argmaxAll');
 }
@@ -160,28 +172,32 @@ export function argmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike 
 
 /** NaN-safe sum (treats NaN as 0). */
 export function nansum(a: NdArrayLike): number;
-export function nansum(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function nansum(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function nansum(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function nansum(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'nansumAxis', 'nansumAll');
 }
 
 /** NaN-safe mean (skips NaN). */
 export function nanmean(a: NdArrayLike): number;
-export function nanmean(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function nanmean(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function nanmean(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function nanmean(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'nanmeanAxis', 'nanmeanAll');
 }
 
 /** NaN-safe minimum. */
 export function nanmin(a: NdArrayLike): number;
-export function nanmin(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function nanmin(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function nanmin(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function nanmin(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'nanminAxis', 'nanminAll');
 }
 
 /** NaN-safe maximum. */
 export function nanmax(a: NdArrayLike): number;
-export function nanmax(a: NdArrayLike, opts: ReduceOpts): NdArrayLike;
+export function nanmax(a: NdArrayLike, opts: ScalarReduceOptions): number;
+export function nanmax(a: NdArrayLike, opts: AxisReduceOptions): NdArrayLike;
 export function nanmax(a: NdArrayLike, opts?: ReduceOpts): number | NdArrayLike {
   return reduceB(a, opts, 'nanmaxAxis', 'nanmaxAll');
 }
@@ -488,15 +504,24 @@ export function arrayNested(data: unknown, dtype?: DTypeLike): NdArrayLike {
 // Statistical free functions (P2-C)
 // ---------------------------------------------------------------------------
 
-/** Options for statistical operations with ddof. */
-export interface StatsOptions extends Omit<ReduceOpts, 'axis'> {
-  axis?: number;
+/** Options for scalar statistical operations with ddof. */
+export interface ScalarStatsOptions extends ScalarReduceOptions {
   ddof?: number;
 }
 
+/** Statistics options that select an axis and therefore return an array. */
+export interface AxisStatsOptions extends Omit<AxisReduceOptions, 'axis'> {
+  axis: number;
+  ddof?: number;
+}
+
+/** Discriminated public statistics options. */
+export type StatsOptions = ScalarStatsOptions | AxisStatsOptions;
+
 /** Variance of array elements. */
 export function variance(a: NdArrayLike): number;
-export function variance(a: NdArrayLike, opts: StatsOptions): number | NdArrayLike;
+export function variance(a: NdArrayLike, opts: ScalarStatsOptions): number;
+export function variance(a: NdArrayLike, opts: AxisStatsOptions): NdArrayLike;
 export function variance(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.varAxis(opts.axis, opts.ddof ?? 0, opts.keepdims ?? false);
   return a.varAll(opts?.ddof ?? 0);
@@ -504,7 +529,8 @@ export function variance(a: NdArrayLike, opts?: StatsOptions): number | NdArrayL
 
 /** Standard deviation of array elements. */
 export function std(a: NdArrayLike): number;
-export function std(a: NdArrayLike, opts: StatsOptions): number | NdArrayLike;
+export function std(a: NdArrayLike, opts: ScalarStatsOptions): number;
+export function std(a: NdArrayLike, opts: AxisStatsOptions): NdArrayLike;
 export function std(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
   if (opts?.axis !== undefined) return a.stdAxis(opts.axis, opts.ddof ?? 0, opts.keepdims ?? false);
   return a.stdAll(opts?.ddof ?? 0);
