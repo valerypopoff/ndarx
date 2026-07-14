@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Phase D: Machine-generated NumPy compatibility matrix.
+ * Broad NumPy name-and-analogue inventory with historical benchmark tables.
  *
  * Scans test files and the JS API surface to produce a strict compatibility
  * table (Implemented / Partial / Unsupported) for every high-usage NumPy API.
@@ -13,6 +13,7 @@
  *   node scripts/generate-compat-matrix.mjs --stable
  *   node scripts/generate-compat-matrix.mjs --stable --adaptive-rsd 5
  *   node scripts/generate-compat-matrix.mjs --profile local
+ *   node scripts/generate-compat-matrix.mjs --inventory-only
  */
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -30,9 +31,11 @@ const MATRIX_MD_PATH = join(DOCS_DIR, 'compatibility-matrix.md');
 const MANUAL_NOTES_START = '<!-- MANUAL_NOTES_START -->';
 const MANUAL_NOTES_END = '<!-- MANUAL_NOTES_END -->';
 const require = createRequire(import.meta.url);
+const benchmarkRequire = createRequire(join(ROOT, 'benchmarks', 'package.json'));
 const CLI_ARGS = process.argv.slice(2);
 const FAST_MODE = CLI_ARGS.includes('--fst') || CLI_ARGS.includes('--fast');
 const STABLE_MODE = CLI_ARGS.includes('--stable');
+const INVENTORY_ONLY = CLI_ARGS.includes('--inventory-only');
 const FORCE_ISOLATE_HARNESSES = CLI_ARGS.includes('--isolate-harnesses');
 const FORCE_DISABLE_ISOLATE_HARNESSES = CLI_ARGS.includes('--no-isolate-harnesses');
 const PROFILE_LOCAL_FLAG = CLI_ARGS.includes('--local');
@@ -637,14 +640,14 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.meshgrid', ndarx: 'meshgrid(...xi)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.fromiter', ndarx: 'fromiter(iter, dtype?, count?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.frombuffer', ndarx: 'frombuffer(buffer, { dtype?, count?, offset? })', category: 'Creation', status: 'implemented', notes: 'NumPy-style defaults and options; returns 1-D array.' },
-  { numpy: 'np.fromfile', ndarx: 'fromstring(str, { sep? })', category: 'Creation', status: 'implemented', notes: 'Text parsing via fromstring.' },
+  { numpy: 'np.fromfile', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'No file-reading implementation. fromstring parses an in-memory string and is not a substitute for np.fromfile.' },
   { numpy: 'np.fromstring', ndarx: 'fromstring(str, { sep? })', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.fromfunction', ndarx: 'fromfunction(fn, shape, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.identity', ndarx: 'eye(n)', category: 'Creation', status: 'implemented', notes: 'Equivalent semantics via eye(n).', similarity: 'High: same behavior, different API name.' },
   { numpy: 'np.bmat', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx (intentional deviation).' },
   { numpy: 'np.asarray', ndarx: 'asarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asanyarray', ndarx: 'asanyarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
-  { numpy: 'np.asarray_chkfinite', ndarx: 'asarray_chkfinite(a, dtype?)', category: 'Creation', status: 'implemented', notes: 'NumPy-compatible constructor that rejects NaN and infinite values.' },
+  { numpy: 'np.asarray_chkfinite', ndarx: 'asarray_chkfinite(a, dtype?)', category: 'Creation', status: 'implemented', notes: 'Related constructor that rejects NaN and infinite values; this inventory row is not parity evidence.' },
   { numpy: 'np.asmatrix', ndarx: '—', category: 'Creation', status: 'unsupported', notes: 'Matrix class semantics are intentionally not provided (intentional deviation).' },
   { numpy: 'np.ascontiguousarray', ndarx: 'ascontiguousarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
   { numpy: 'np.asfortranarray', ndarx: 'asfortranarray(a, dtype?)', category: 'Creation', status: 'implemented', notes: '' },
@@ -699,8 +702,8 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.str_', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Non-numeric dtype not applicable to JS runtime (intentional deviation).' },
   { numpy: 'np.void_', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Non-numeric dtype not applicable to JS runtime (intentional deviation).' },
   { numpy: 'np.object_', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Non-numeric dtype not applicable to JS runtime (intentional deviation).' },
-  { numpy: 'np.datetime64', ndarx: 'datetime_as_string / busday_*', category: 'Data Types', status: 'implemented', notes: 'JS Date-based helpers; no native dtype (intentional deviation).' },
-  { numpy: 'np.timedelta64', ndarx: 'datetime_as_string / busday_*', category: 'Data Types', status: 'implemented', notes: 'JS Date-based helpers; no native dtype (intentional deviation).' },
+  { numpy: 'np.datetime64', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'No datetime dtype. JS Date-based formatting and business-day helpers are separate intentional analogues.' },
+  { numpy: 'np.timedelta64', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'No timedelta dtype. JS Date-based formatting and business-day helpers are separate intentional analogues.' },
   { numpy: 'Structured / record dtypes', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Not applicable to JS runtime (intentional deviation).' },
   { numpy: 'Subarray / flexible dtypes', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Not applicable to JS runtime (intentional deviation).' },
   { numpy: 'Endianness-aware dtype descriptors', ndarx: '—', category: 'Data Types', status: 'unsupported', notes: 'Not applicable to JS runtime (intentional deviation).' },
@@ -810,7 +813,7 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.less_equal', ndarx: 'lessEqual', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
   { numpy: 'np.greater', ndarx: 'greater', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
   { numpy: 'np.greater_equal', ndarx: 'greaterEqual', category: 'Ufuncs', status: 'implemented', notes: 'Returns bool dtype.' },
-  { numpy: 'np.where', ndarx: 'where_(cond, x, y)', category: 'Ufuncs', status: 'implemented', notes: 'Trailing underscore (JS reserved word).' },
+  { numpy: 'np.where', ndarx: 'where_(cond, x, y)', category: 'Ufuncs', status: 'implemented', notes: 'Historical ndarx naming; where is not a JavaScript reserved word.' },
   { numpy: 'np.clip', ndarx: 'a.clip(min, max) / clipArray(a, min, max)', category: 'Ufuncs', status: 'implemented', notes: '' },
   { numpy: 'out= parameter', ndarx: 'addInto / subtractInto / multiplyInto / divideInto', category: 'Ufuncs', status: 'implemented', notes: 'Also via add(a, b, { out }).' },
   { numpy: 'In-place +=, -=, *=, /=', ndarx: 'a.addInPlace(b) etc.', category: 'Ufuncs', status: 'implemented', notes: '' },
@@ -1019,16 +1022,16 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.fft.ihfft', ndarx: 'ihfft(a, n?)', category: 'FFT', status: 'implemented', notes: 'Hermitian helper over rfft path.' },
 
   // -- I/O --
-  { numpy: 'np.save', ndarx: 'save(path, a)', category: 'I/O', status: 'implemented', notes: 'ndarx JSON format (not .npy binary).' },
-  { numpy: 'np.load', ndarx: 'load(path)', category: 'I/O', status: 'implemented', notes: '' },
-  { numpy: 'np.savez', ndarx: 'savez', category: 'I/O', status: 'implemented', notes: 'JSON-based multi-array archives.' },
-  { numpy: 'np.savez_compressed', ndarx: 'savez_compressed', category: 'I/O', status: 'implemented', notes: 'Compressed JSON archive via gzip; not NumPy .npz binary format.' },
-  { numpy: 'np.loadz (.npz equivalent)', ndarx: 'loadz', category: 'I/O', status: 'implemented', notes: 'ndarx JSON archive reader.' },
+  { numpy: 'np.save', ndarx: 'save(path, a)', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: writes a private ndarx JSON document, not a NumPy .npy file.', notes: 'Private ndarx JSON format; not interoperable with NumPy .npy.' },
+  { numpy: 'np.load', ndarx: 'load(path)', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: reads the private ndarx JSON document, not NumPy .npy files.', notes: 'Private ndarx JSON format; not interoperable with NumPy .npy.' },
+  { numpy: 'np.savez', ndarx: 'savez', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: writes a private JSON archive, not a NumPy .npz archive.', notes: 'Private ndarx JSON archive; not interoperable with NumPy .npz.' },
+  { numpy: 'np.savez_compressed', ndarx: 'savez_compressed', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: gzip-compresses a private JSON archive, not a NumPy .npz archive.', notes: 'Gzipped private ndarx JSON archive; not interoperable with NumPy .npz.' },
+  { numpy: 'np.load(... .npz)', ndarx: 'loadz', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: reads a private ndarx JSON archive, not a NumPy .npz archive.', notes: 'Private ndarx JSON archive reader; not interoperable with NumPy .npz.' },
   { numpy: 'np.loadtxt', ndarx: 'loadtxt', category: 'I/O', status: 'implemented', notes: '' },
   { numpy: 'np.savetxt', ndarx: 'savetxt', category: 'I/O', status: 'implemented', notes: '' },
   { numpy: 'np.genfromtxt', ndarx: 'genfromtxt(path, opts?)', category: 'I/O', status: 'implemented', notes: 'Missing value handling supported.' },
-  { numpy: 'np.memmap', ndarx: 'memmap (stub)', category: 'I/O', status: 'implemented', notes: 'Stub that throws — not applicable to JS runtime (intentional deviation).' },
-  { numpy: 'np.lib.npyio.NpzFile', ndarx: 'NpzFile / npzfile(path)', category: 'I/O', status: 'implemented', notes: 'Lazy ndarx archive object; arrays materialize on first access by key.' },
+  { numpy: 'np.memmap', ndarx: 'memmap (throwing stub)', category: 'I/O', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: the export is a throwing stub, not memory-mapped array support.', notes: 'Exported diagnostic stub always throws. Memory mapping is outside the v0.1 product contract.' },
+  { numpy: 'np.lib.npyio.NpzFile', ndarx: 'NpzFile / npzfile(path)', category: 'I/O', status: 'partial', similarity: 'Intentional analogue only: wraps a private ndarx JSON archive, not a NumPy .npz archive.', notes: 'Lazy private ndarx archive object; not interoperable with NumPy .npz.' },
   { numpy: 'np.fromregex', ndarx: 'fromregex(path, regexp, dtype?)', category: 'I/O', status: 'implemented', notes: 'Regex capture groups parsed into numeric arrays (structured dtypes are not supported).' },
   { numpy: 'ndarray.tofile', ndarx: 'a.tofile(path, { sep? })', category: 'I/O', status: 'implemented', notes: 'Binary writer for core numeric dtypes and text mode via separator option.' },
 
@@ -1104,13 +1107,13 @@ const COMPAT_ENTRIES = [
   { numpy: 'np.get_include', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'NumPy C-header location helper is not applicable in ndarx JS runtime (intentional deviation).' },
   { numpy: 'np.show_config', ndarx: '—', category: 'Miscellaneous', status: 'unsupported', notes: 'Build-time config introspection helper is not applicable in ndarx JS runtime (intentional deviation).' },
   { numpy: 'np.show_runtime', ndarx: 'show_runtime()', category: 'Miscellaneous', status: 'implemented', notes: 'Reports backend tier/flavor and Node runtime/build info.' },
-  { numpy: 'np.info', ndarx: 'info', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
-  { numpy: 'np.source', ndarx: 'source', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
-  { numpy: 'np.lookfor', ndarx: 'lookfor', category: 'Miscellaneous', status: 'implemented', notes: 'Basic introspection stub.' },
+  { numpy: 'np.info', ndarx: 'info (stub)', category: 'Miscellaneous', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: placeholder only, without NumPy introspection behavior.', notes: 'Placeholder string helper, not NumPy introspection. Introspection helpers are outside the v0.1 contract.' },
+  { numpy: 'np.source', ndarx: 'source (stub)', category: 'Miscellaneous', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: placeholder only, without NumPy introspection behavior.', notes: 'Placeholder source-string helper, not NumPy introspection. Introspection helpers are outside the v0.1 contract.' },
+  { numpy: 'np.lookfor', ndarx: 'lookfor (stub)', category: 'Miscellaneous', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: placeholder only, without NumPy documentation-search behavior.', notes: 'Placeholder string helper, not NumPy documentation search. Introspection helpers are outside the v0.1 contract.' },
   { numpy: 'np.testing.* assertions', ndarx: 'testing.assert_array_equal / assert_allclose / etc.', category: 'Testing', status: 'implemented', notes: '' },
   { numpy: 'numpy.typing (NDArray, DTypeLike, etc.)', ndarx: 'NDArray / NumpyDTypeLike / AxisLike / ShapeLike / NumpyArrayLike / NumpyFromBufferOptions', category: 'Typing', status: 'implemented', notes: 'NumPy-like TS aliases exported from public API.' },
-  { numpy: 'Array API standard namespace (__array_namespace__)', ndarx: 'array_api.__array_namespace_info__()', category: 'Array API Standard', status: 'implemented', notes: 'Info stub returning device/dtype defaults.' },
-  { numpy: 'Array API data exchange (np.from_dlpack)', ndarx: 'from_dlpack / to_dlpack / array_api.from_dlpack', category: 'Array API Standard', status: 'implemented', notes: 'DLPack-like capsule protocol for JS runtime interop (CPU-only).' },
+  { numpy: 'Array API standard namespace (__array_namespace__)', ndarx: 'array_api.__array_namespace_info__() (stub)', category: 'Array API Standard', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: metadata placeholder only; no Array API conformance claim.', notes: 'Metadata placeholder only; ndarx has not run the Array API conformance suite and does not claim Array API conformance.' },
+  { numpy: 'Array API data exchange (np.from_dlpack)', ndarx: 'from_dlpack / to_dlpack (JS copy helpers)', category: 'Array API Standard', status: 'unsupported', intentionalOmission: true, similarity: 'Unsupported: private copied JS object, not the DLPack protocol.', notes: 'Copies shape/dtype/data through a private JavaScript object. This is not DLPack and makes no DLPack interoperability claim.' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1122,7 +1125,20 @@ const COMPAT_ENTRIES = [
 // Sources: vs-alternatives.bench.ts, numpy-baseline.py, creation-views.microbench.mjs,
 //          indexing.bench.ts, reduction-parallel.bench.ts, reductions.bench.ts, linalg.bench.ts.
 
-const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=${BENCH_PROFILE}, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round; micro/1K-style metrics use per-sample median across ${MICRO_SAMPLE_REPEAT_COUNT} timed sub-runs)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}${LOCAL_PROFILE ? `, local profile downshifts heavy metrics (>=${LOCAL_HEAVY_SIZE_THRESHOLD.toLocaleString('en-US')} elements cap reps<=${LOCAL_HEAVY_REPS_CAP}, max samples=${LOCAL_HEAVY_MAX_SAMPLES}, adaptive resampling off for heavy metrics)` : ''}${ISOLATE_HARNESSES
+function readPackageLock(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+const ROOT_PACKAGE_LOCK = readPackageLock(join(ROOT, 'package-lock.json'));
+const BENCH_PACKAGE_LOCK = readPackageLock(join(ROOT, 'benchmarks', 'package-lock.json'));
+const BENCH_VITEST_VERSION = ROOT_PACKAGE_LOCK?.packages?.['node_modules/vitest']?.version || 'unavailable';
+const NDARX_VERSION = ROOT_PACKAGE_LOCK?.packages?.['']?.version || 'unavailable';
+
+const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx ${NDARX_VERSION} native release build, Vitest bench v${BENCH_VITEST_VERSION}, profile=${BENCH_PROFILE}, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round; micro/1K-style metrics use per-sample median across ${MICRO_SAMPLE_REPEAT_COUNT} timed sub-runs)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}${LOCAL_PROFILE ? `, local profile downshifts heavy metrics (>=${LOCAL_HEAVY_SIZE_THRESHOLD.toLocaleString('en-US')} elements cap reps<=${LOCAL_HEAVY_REPS_CAP}, max samples=${LOCAL_HEAVY_MAX_SAMPLES}, adaptive resampling off for heavy metrics)` : ''}${ISOLATE_HARNESSES
   ? `, per-harness subprocess isolation for all harnesses (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})`
   : `, globally shuffled cross-harness metric scheduling (JS harnesses in-process, memory-bounded batches budget=${STABLE_INTERLEAVE_BUDGET}), NumPy harness in isolated subprocess (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})${STABLE_MODE ? `, stable hybrid isolation for heavy harnesses (${Array.from(STABLE_HEAVY_ISOLATED_KEYS).join(', ')})` : ''}`}${STABLE_MODE ? `, stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence ${GC_INTERVAL > 0 ? `every ${GC_INTERVAL} GC checkpoints` : 'off in isolated mode'}, min timed window ${(MIN_SAMPLE_DURATION_NS / 1e6).toFixed(0)}ms, adaptive per-metric resampling to RSD <= ${STABLE_SAMPLE_RSD_TARGET.toFixed(1)}% up to ${STABLE_MAX_SAMPLES} samples within ${STABLE_MAX_ADAPTIVE_EXTRA_MS}ms extra budget)` : ''}${ADAPTIVE_ROUNDS_ENABLED ? `, adaptive stop on (min rounds ${ADAPTIVE_MIN_ROUNDS}, p90 RSD <= ${ADAPTIVE_RSD_TARGET.toFixed(1)}%, streak ${ADAPTIVE_STREAK_REQUIRED})` : ''}.`;
 const BENCH_NA_POLICY = `All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. \`N/A\` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; ${STABLE_MODE ? 'stable mode pins worker subprocess thread env vars to 1 unless pre-set externally.' : 'thread counts are not pinned by this script.'}`;
@@ -1138,21 +1154,15 @@ const BENCH_JS_PACKAGES = [
   'fft.js',
 ];
 
-let PACKAGE_LOCK = null;
-try {
-  PACKAGE_LOCK = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
-} catch {
-  PACKAGE_LOCK = null;
-}
-
 function resolveJsPackageVersionFromLock(name) {
-  const installed = PACKAGE_LOCK?.packages?.[`node_modules/${name}`]?.version;
+  const lock = name === 'fft.js' ? ROOT_PACKAGE_LOCK : BENCH_PACKAGE_LOCK;
+  const installed = lock?.packages?.[`node_modules/${name}`]?.version;
   if (typeof installed === 'string' && installed.trim().length > 0) {
     return installed;
   }
 
-  const declared = PACKAGE_LOCK?.packages?.['']?.devDependencies?.[name]
-    ?? PACKAGE_LOCK?.packages?.['']?.dependencies?.[name];
+  const declared = lock?.packages?.['']?.devDependencies?.[name]
+    ?? lock?.packages?.['']?.dependencies?.[name];
   if (typeof declared === 'string' && declared.trim().length > 0) {
     return `${declared} (declared)`;
   }
@@ -1186,15 +1196,17 @@ function resolvePythonNumpyVersion() {
 }
 
 const BENCH_JS_PACKAGE_VERSIONS = BENCH_JS_PACKAGES.map(resolveJsPackageVersion).join(', ');
-const BENCH_PY_NUMPY_VERSION = resolvePythonNumpyVersion();
+const BENCH_PY_NUMPY_VERSION = INVENTORY_ONLY
+  ? 'NumPy version probe skipped by --inventory-only'
+  : resolvePythonNumpyVersion();
 
 const DIST_ENTRY = join(ROOT, 'dist', 'index.js');
-if (!existsSync(DIST_ENTRY)) {
+if (!INVENTORY_ONLY && !existsSync(DIST_ENTRY)) {
   console.error(`Missing ${DIST_ENTRY}. Run npm run build:ts first.`);
   process.exit(2);
 }
 
-const ndarx = await import(pathToFileURL(DIST_ENTRY).href);
+const ndarx = INVENTORY_ONLY ? {} : await import(pathToFileURL(DIST_ENTRY).href);
 const {
   array,
   arange,
@@ -1725,9 +1737,9 @@ function runNdarxParityBenchmarks() {
 
 function runJsCrossBenchmarks() {
   try {
-    const ndarrayLib = require('ndarray');
-    const ops = require('ndarray-ops');
-    const gemm = require('ndarray-gemm');
+    const ndarrayLib = benchmarkRequire('ndarray');
+    const ops = benchmarkRequire('ndarray-ops');
+    const gemm = benchmarkRequire('ndarray-gemm');
 
     const mkSeq = (n, reverse = false) => {
       const out = new Float64Array(n);
@@ -1899,7 +1911,7 @@ function runJsCrossBenchmarks() {
 function runTfjsBenchmarks() {
   try {
     let tf;
-    try { tf = require('@tensorflow/tfjs'); } catch { return { metrics: null, error: 'tfjs not installed' }; }
+    try { tf = benchmarkRequire('@tensorflow/tfjs'); } catch { return { metrics: null, error: 'tfjs not installed' }; }
 
     // Disable tf warnings/logs
     try { tf.env().set('PROD', true); } catch {}
@@ -2033,7 +2045,7 @@ function runTfjsBenchmarks() {
 function runMlMatrixBenchmarks() {
   try {
     let MLMatrix;
-    try { MLMatrix = require('ml-matrix'); } catch { return { metrics: null, error: 'ml-matrix not installed' }; }
+    try { MLMatrix = benchmarkRequire('ml-matrix'); } catch { return { metrics: null, error: 'ml-matrix not installed' }; }
 
     const { Matrix, inverse, solve, determinant, SVD, QR: QrDecomposition } = MLMatrix;
     const safe = (fn) => { try { return fn(); } catch { return null; } };
@@ -2109,7 +2121,7 @@ function runMlMatrixBenchmarks() {
 function runMathjsBenchmarks() {
   try {
     let math;
-    try { math = require('mathjs'); } catch { return { metrics: null, error: 'mathjs not installed' }; }
+    try { math = benchmarkRequire('mathjs'); } catch { return { metrics: null, error: 'mathjs not installed' }; }
 
     const safe = (fn) => { try { return fn(); } catch { return null; } };
     const mkArray = (n) => Array.from({ length: n }, (_, i) => i + 1);
@@ -2263,7 +2275,7 @@ function runMathjsBenchmarks() {
 
 function runNumjsParityBenchmarks() {
   try {
-    const nj = require('numjs');
+    const nj = benchmarkRequire('./numjs-numeric.cjs');
     const safe = (fn) => {
       try {
         return fn();
@@ -3182,7 +3194,7 @@ if (IS_WORKER_MODE) {
 const SCRIPT_START = Date.now();
 
 const PARITY_MEASUREMENTS = {};
-{
+if (!INVENTORY_ONLY) {
   const selectedHarnesses = REQUESTED_BENCHES
     ? BENCH_HARNESSES.filter(({ key }) => REQUESTED_BENCHES.has(key))
     : BENCH_HARNESSES;
@@ -3345,6 +3357,11 @@ const PARITY_MEASUREMENTS = {};
       continue;
     }
     PARITY_MEASUREMENTS[key] = aggregateBenchmarkRounds(key, roundResults[key]);
+  }
+} else {
+  progress('Inventory-only mode: preserving committed benchmark tables without executing benchmark harnesses.');
+  for (const { key } of BENCH_HARNESSES) {
+    PARITY_MEASUREMENTS[key] = { metrics: null, error: 'benchmark preserved by --inventory-only' };
   }
 }
 const DYNAMIC_PARITY_ROWS = buildDynamicParityRows(PARITY_MEASUREMENTS);
@@ -3680,6 +3697,33 @@ const BENCH_DATA = {
   },
 };
 
+let EFFECTIVE_BENCH_ENV = BENCH_ENV;
+if (INVENTORY_ONLY) {
+  const committedMatrixPath = join(DOCS_DIR, 'compatibility-matrix.json');
+  if (!existsSync(committedMatrixPath)) {
+    console.error(`Cannot use --inventory-only without ${committedMatrixPath}.`);
+    process.exit(2);
+  }
+
+  let committedMatrix;
+  try {
+    committedMatrix = JSON.parse(readFileSync(committedMatrixPath, 'utf8'));
+  } catch (err) {
+    console.error(`Cannot parse ${committedMatrixPath}: ${shortErr(err, 'invalid JSON')}`);
+    process.exit(2);
+  }
+  if (!committedMatrix?.benchmarks || typeof committedMatrix.benchmarks !== 'object') {
+    console.error(`Cannot use --inventory-only: ${committedMatrixPath} has no benchmark snapshot.`);
+    process.exit(2);
+  }
+
+  for (const category of Object.keys(BENCH_DATA)) delete BENCH_DATA[category];
+  Object.assign(BENCH_DATA, committedMatrix.benchmarks);
+  if (typeof committedMatrix.benchmarkEnv === 'string' && committedMatrix.benchmarkEnv.trim()) {
+    EFFECTIVE_BENCH_ENV = committedMatrix.benchmarkEnv;
+  }
+}
+
 const REMOVE_1K_BENCHMARKS = true;
 
 function is1kMeasurementLabel(value) {
@@ -3798,6 +3842,7 @@ function loadManualNotesBlock() {
 }
 
 function isIntentionalOmission(entry) {
+  if (entry.intentionalOmission === true) return true;
   const notes = String(entry.notes || '').toLowerCase();
   return notes.includes('intentional deviation') || notes.includes('not applicable to js runtime');
 }
@@ -3832,7 +3877,7 @@ function inferSimilarity(entry) {
     return 'Not supported in ndarx.';
   }
   if (entry.status === 'partial') {
-    return 'Partial parity: core use-cases work, but some NumPy parameters/aliases/edge-cases differ.';
+    return 'Related subset or intentional analogue; parameters, formats, or edge cases may differ.';
   }
 
   const numpyHead = String(entry.numpy)
@@ -3848,7 +3893,7 @@ function inferSimilarity(entry) {
   if (numpyHead && ndarxHead && (ndarxHead === numpyHead || ndarxHead.includes(numpyHead))) {
     return 'High: naming and primary parameters closely mirror NumPy.';
   }
-  return 'High-to-medium: implemented with NumPy-equivalent behavior, with JS-friendly naming/signature adjustments.';
+  return 'A related ndarx export exists; behavioral equivalence is not established by this inventory.';
 }
 
 function escapeMarkdownTableCell(value) {
@@ -4011,34 +4056,40 @@ function generateMarkdown(entries, testInfo, manualNotes) {
     .map((c) => `${c.name}: ${c.wins}W/${c.losses}L${c.ties ? `/${c.ties}T` : ''}`)
     .join('; ');
   const statusLabel = (entry) => {
-    if (entry.status === 'implemented') return '✅ implemented';
-    if (entry.status === 'partial') return '⚠️ partial';
+    if (entry.status === 'implemented') return '✅ analogue exists';
+    if (entry.status === 'partial') return '⚠️ subset / analogue';
     if (isIntentionalOmission(entry)) return '🚫 intentionally omitted';
     return '❌ unsupported';
   };
+  const benchmarkEnvironmentBlock = INVENTORY_ONLY
+    ? `**Benchmark snapshot:** preserved from the previously committed matrix; inventory-only generation did not execute benchmarks. Recorded environment: ${EFFECTIVE_BENCH_ENV}`
+    : `**Benchmark environment:** ${EFFECTIVE_BENCH_ENV}\nJS competitor packages: ${BENCH_JS_PACKAGE_VERSIONS}. ${BENCH_PY_NUMPY_VERSION}.`;
 
-  let md = `# NumPy Compatibility & Performance Matrix
+  let md = `# Broad NumPy API Inventory & Performance Matrix
 
 > **Auto-generated** by \`scripts/generate-compat-matrix.mjs\` on ${now}.
 > Do not edit manually — re-run the script to update.
-> Recommended command: \`node scripts/generate-compat-matrix.mjs --quiet --python-bin python\`
+> Recommended status/docs command: \`node scripts/generate-compat-matrix.mjs --inventory-only --quiet\`
+>
+> This is a broad name-and-analogue inventory, not the Tier-1 compatibility contract. See
+> [\`docs/compatibility.md\`](compatibility.md) and
+> [\`docs/tier1-compatibility.json\`](tier1-compatibility.json) for evidence-backed claims.
 
 ## Summary
 
 | Status | Count | Percentage |
 |--------|-------|------------|
-| ✅ Implemented | ${counts.implemented} | ${percent(counts.implemented, entries.length)} |
-| ⚠️ Partial | ${counts.partial} | ${percent(counts.partial, entries.length)} |
+| ✅ Analogue exists | ${counts.implemented} | ${percent(counts.implemented, entries.length)} |
+| ⚠️ Supported subset or intentional analogue | ${counts.partial} | ${percent(counts.partial, entries.length)} |
 | ❌ Unsupported (not intentionally omitted) | ${counts.unsupportedOnly} | ${percent(counts.unsupportedOnly, entries.length)} |
-| 🚫 Intentionally omitted (JS runtime constraints) | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, entries.length)} |
+| 🚫 Intentionally omitted / out of scope | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, entries.length)} |
 | **Total tracked** | **${entries.length}** | |
 
-**Test coverage:** ${testInfo.totalTests} test definitions across ${Object.keys(testInfo.testCounts).length} test files (runtime count is higher due to parameterized tests).
+**Repository test inventory:** ${testInfo.totalTests} static test definitions across ${Object.keys(testInfo.testCounts).length} test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
 
-**NumPy reference baseline:** validated against the stable NumPy documentation topic index (v2.4 docs) during generation updates.
+**NumPy reference baseline:** evidence-backed Tier-1 records use the checked-in NumPy 2.2.6 fixtures. Entries in this broad inventory may have no NumPy fixture evidence.
 
-**Benchmark environment:** ${BENCH_ENV}
-JS competitor packages: ${BENCH_JS_PACKAGE_VERSIONS}. ${BENCH_PY_NUMPY_VERSION}.
+${benchmarkEnvironmentBlock}
 ${BENCH_NA_POLICY}
 
 **Benchmark head-to-head summary (ops/s, higher is better, excludes 1K microbenchmark columns):** ndarx wins ${benchSummary.wins} comparable cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} comparable cross-library measurements.
@@ -4077,10 +4128,12 @@ ${benchVsList ? `Against competitors: ${benchVsList}.` : 'Against competitors: n
 
 ## How to Read This Matrix
 
-- **✅ Implemented** — Full NumPy-compatible behavior, tested against NumPy fixtures.
-- **⚠️ Partial** — Core functionality works but some edge cases or options differ.
+- **✅ Analogue exists (broad-inventory status)** — A related ndarx export exists. This status alone makes no NumPy-parity claim.
+- **⚠️ Subset / analogue (broad-inventory status)** — Some related behavior exists, but the API, format, arguments, or edge cases differ.
 - **❌ Unsupported** — Not yet available in ndarx.
-- **🚫 Intentionally omitted** — Deliberately excluded due to JS runtime constraints or ndarx design decisions.
+- **🚫 Intentionally omitted** — Outside the current product contract; a diagnostic or throwing stub may still be exported.
+
+Only a \`parity-tested\` record in \`docs/tier1-compatibility.json\` may be described as NumPy-compatible, and only for that record's explicit scope.
 
 ## Intentional Deviations from NumPy
 
@@ -4088,9 +4141,9 @@ These are deliberate design choices, not bugs:
 
 1. **Saturating integer casts** — ndarx uses saturating semantics instead of C-style wrapping for float→int casts.
 2. **\`empty()\` is zero-filled** — For safety, unlike NumPy's truly uninitialized memory.
-3. **\`where_\` trailing underscore** — \`where\` is a JS reserved word.
+3. **\`where_\` trailing underscore** — Historical API naming retained for compatibility with existing ndarx callers; \`where\` is not a JavaScript reserved word.
 4. **Element-based strides** — JS API exposes strides in elements, not bytes.
-5. **\`save/load\` uses JSON format** — Not NumPy's binary \`.npy\` format.
+5. **Private persistence formats** — \`save/load\` use ndarx JSON and \`savez*\` use private JSON/gzip archives; none are NumPy \`.npy\`/\`.npz\` interchange.
 6. **FFT returns split complex** — \`{ real, imag }\` instead of complex arrays (JS has no native complex type).
 7. **\`dot\` integer overflow** — Wrapping (same as NumPy) but deterministic across platforms.
 
@@ -4102,12 +4155,14 @@ ${MANUAL_NOTES_END}
 
 ## Benchmark Infrastructure
 
-For details on running benchmarks locally, the regression guard, Wasm slowdown reporting, and performance improvement history, see [\`docs/benchmarking-guide.md\`](benchmarking-guide.md).
+For the current benchmark contract, regression-baseline policy, and report-only workflow, see [\`docs/benchmarking.md\`](benchmarking.md).
 
 ## Regenerating This Matrix
 
 \`\`\`bash
 node scripts/generate-compat-matrix.mjs
+# Inventory/status-only update (preserves the committed benchmark snapshot)
+node scripts/generate-compat-matrix.mjs --inventory-only
 # Fast mode (caps benchmarks at 100K and uses 1 sample per metric)
 node scripts/generate-compat-matrix.mjs --fst
 \`\`\`
@@ -4131,7 +4186,7 @@ function generateJSON(entries, testInfo) {
     unsupportedOnly: counts.unsupportedOnly,
     intentionallyOmitted: counts.intentionallyOmitted,
     totalTests: testInfo.totalTests,
-    benchmarkEnv: BENCH_ENV,
+    benchmarkEnv: EFFECTIVE_BENCH_ENV,
     benchmarks: Object.fromEntries(
       Object.entries(FILTERED_BENCH_DATA)
         .filter(([cat]) => includeBenchSection(cat))
@@ -4150,6 +4205,7 @@ function generateJSON(entries, testInfo) {
       ndarx: e.ndarx,
       category: e.category,
       status: e.status,
+      intentionalOmission: isIntentionalOmission(e),
       similarity: e.similarity || '',
       notes: e.notes || '',
     })),
@@ -4168,10 +4224,10 @@ function validateGeneratedArtifacts(entries, markdown, jsonData) {
   }
 
   const expectedSummaryLines = [
-    `| ✅ Implemented | ${counts.implemented} | ${percent(counts.implemented, total)} |`,
-    `| ⚠️ Partial | ${counts.partial} | ${percent(counts.partial, total)} |`,
+    `| ✅ Analogue exists | ${counts.implemented} | ${percent(counts.implemented, total)} |`,
+    `| ⚠️ Supported subset or intentional analogue | ${counts.partial} | ${percent(counts.partial, total)} |`,
     `| ❌ Unsupported (not intentionally omitted) | ${counts.unsupportedOnly} | ${percent(counts.unsupportedOnly, total)} |`,
-    `| 🚫 Intentionally omitted (JS runtime constraints) | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, total)} |`,
+    `| 🚫 Intentionally omitted / out of scope | ${counts.intentionallyOmitted} | ${percent(counts.intentionallyOmitted, total)} |`,
   ];
 
   for (const line of expectedSummaryLines) {
@@ -4232,6 +4288,6 @@ withProgress('Writing compatibility-matrix.json', () => writeFileSync(join(DOCS_
 console.log(`✔ Compatibility matrix generated:`);
 console.log(`  docs/compatibility-matrix.md`);
 console.log(`  docs/compatibility-matrix.json`);
-console.log(`  Tracked: ${COMPAT_ENTRIES.length} APIs (${COMPAT_ENTRIES.filter(e => e.status === 'implemented').length} implemented, ${COMPAT_ENTRIES.filter(e => e.status === 'unsupported').length} unsupported)`);
+console.log(`  Tracked: ${COMPAT_ENTRIES.length} APIs (${COMPAT_ENTRIES.filter(e => e.status === 'implemented').length} analogues exist, ${COMPAT_ENTRIES.filter(e => e.status === 'partial').length} subsets/analogues, ${COMPAT_ENTRIES.filter(e => e.status === 'unsupported').length} unsupported)`);
 console.log(`  Tests: ${testInfo.totalTests} across ${Object.keys(testInfo.testCounts).length} files`);
 console.log(`  Total time: ${((Date.now() - SCRIPT_START) / 1000).toFixed(1)}s`);

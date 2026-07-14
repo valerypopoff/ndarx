@@ -122,10 +122,14 @@ import {
   block,
   copyto,
   irfft,
+  irfftn,
   ifft2,
   fft,
   fft2,
+  fftfreq,
+  ihfft,
   rfft,
+  rfftfreq,
   zeros,
   dstack,
   columnStack,
@@ -175,6 +179,11 @@ describe('P2 completeness: sorting/statistics', () => {
     const { hist, edges } = histogram(a, 4, [0, 4]);
     expect(items(hist)).toEqual([1, 1, 1, 2]);
     expect(items(edges)).toEqual([0, 1, 2, 3, 4]);
+
+    const explicit = histogram(array([1], [1]), [0, 2]);
+    expect(items(explicit.hist)).toEqual([1]);
+    expect(items(explicit.edges)).toEqual([0, 2]);
+    expect(() => histogram(a, [0, 2, 1])).toThrow(/increase monotonically/i);
   });
 
   it('cov and corrcoef produce square matrices', () => {
@@ -886,7 +895,7 @@ describe('P2 completeness: random extensions', () => {
 
   it('random.permutation validates numeric input', () => {
     expect(() => random.permutation(-1)).toThrow('x must be non-negative');
-    expect(() => random.permutation(3.5)).toThrow('x must be a finite integer');
+    expect(() => random.permutation(3.5)).toThrow('x must be a safe integer');
   });
 
   it('random.normal produces samples with correct shape', () => {
@@ -931,13 +940,27 @@ describe('P2 completeness: random extensions', () => {
   });
 
   it('random parameter validation rejects invalid distributions', () => {
-    expect(() => random.randint(0.1, 3)).toThrow('low must be a finite integer');
+    expect(() => random.randint(0.1, 3)).toThrow('low must be a safe integer');
     expect(() => random.normal(0, -1, [2])).toThrow('scale must be non-negative');
     expect(() => random.binomial(-1, 0.5, [2])).toThrow('n must be non-negative');
     expect(() => random.binomial(2, 1.1, [2])).toThrow('p must be in [0, 1]');
     expect(() => random.poisson(-1, [2])).toThrow('lam must be non-negative');
     expect(() => random.beta(0, 1, [2])).toThrow('a must be positive');
     expect(() => random.gamma(0, 1, [2])).toThrow('shape must be positive');
+  });
+
+  it('rejects hostile random output sizes before allocating JS or native storage', () => {
+    const firstF64ElementBeyondLimit = 1024 * 1024 * 1024 / 8 + 1;
+    const limit = /temporary per-array limit/;
+
+    expect(() => random.rand(firstF64ElementBeyondLimit)).toThrow(limit);
+    expect(() => random.randn(firstF64ElementBeyondLimit)).toThrow(limit);
+    expect(() => random.randint(0, 10, [firstF64ElementBeyondLimit])).toThrow(limit);
+    expect(() => random.exponential(1, [firstF64ElementBeyondLimit])).toThrow(limit);
+    expect(() => random.standard_t(3, [firstF64ElementBeyondLimit])).toThrow(limit);
+    expect(() => random.beta(2, 5, [firstF64ElementBeyondLimit])).toThrow(limit);
+    expect(() => random.gamma(2, 1, [firstF64ElementBeyondLimit])).toThrow(limit);
+    expect(() => random.rand(Number.MAX_SAFE_INTEGER + 1)).toThrow(/invalid shape dimension/);
   });
 });
 
@@ -951,6 +974,23 @@ describe('P2 completeness: FFT extensions', () => {
     for (let i = 0; i < 4; i++) {
       expect(vals[i]).toBeCloseTo([1, 2, 3, 4][i], 10);
     }
+  });
+
+  it('rejects hostile inverse-FFT and frequency sizes before JS staging allocation', () => {
+    const maxF64Elements = 1024 * 1024 * 1024 / 8;
+    const firstF64ElementBeyondLimit = maxF64Elements + 1;
+    const spectrum = {
+      real: array([1], [1]),
+      imag: array([0], [1]),
+    };
+    const limit = /temporary per-array limit/;
+
+    expect(() => irfft(spectrum, firstF64ElementBeyondLimit)).toThrow(limit);
+    expect(() => irfftn(spectrum, [firstF64ElementBeyondLimit], [0])).toThrow(limit);
+    expect(() => fftfreq(firstF64ElementBeyondLimit)).toThrow(limit);
+    expect(() => rfftfreq(maxF64Elements * 2)).toThrow(limit);
+    expect(() => ihfft(array([1], [1]), firstF64ElementBeyondLimit)).toThrow(limit);
+    expect(() => irfft(spectrum, Number.MAX_SAFE_INTEGER + 1)).toThrow(/positive safe integer/);
   });
 
   it('ifft2 inverts fft2', () => {

@@ -1,0 +1,1298 @@
+{
+  "schemaVersion": 1,
+  "contract": "PRODUCT.md#tier-1-operation-families",
+  "lastReviewed": "2026-07-14",
+  "numpyReference": {
+    "version": "2.2.6",
+    "fixtureFile": "tests/crossval/fixtures.json",
+    "generator": "tests/crossval/generate_crossval.py"
+  },
+  "backendRunners": {
+    "native": {
+      "command": "node scripts/run-vitest.mjs",
+      "script": "scripts/run-vitest.mjs"
+    },
+    "wasm": {
+      "command": "node scripts/run-vitest.mjs --force-wasm",
+      "script": "scripts/run-vitest.mjs"
+    }
+  },
+  "families": [
+    "construction",
+    "shape-and-layout",
+    "indexing",
+    "broadcasting",
+    "elementwise",
+    "reductions",
+    "joining",
+    "linear-algebra",
+    "conversion"
+  ],
+  "operations": [
+    {
+      "api": "array",
+      "numpy": "np.array",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create C-contiguous float64 arrays from flat values plus an explicit shape, including scalar, 1-D, and 2-D cases.",
+      "support": {
+        "arguments": ["numeric data", "explicit shape"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The evidence covers ndarx's explicit flat-data-plus-shape form, not every np.array input or option."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["array_1d", "array_2d", "array_0d"],
+          "groups": ["creation"],
+          "ops": ["array"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "zeros",
+      "numpy": "np.zeros",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes.",
+      "support": {
+        "arguments": ["shape", "dtype"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": [],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["zeros_0d", "zeros_2d", "zeros_3d", "zeros_bool", "zeros_i32", "zeros_f32"],
+          "groups": ["creation", "all_dtypes_creation"],
+          "ops": ["zeros"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "ones",
+      "numpy": "np.ones",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create one-filled arrays for scalar through 2-D shapes in the listed dtypes.",
+      "support": {
+        "arguments": ["shape", "dtype"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": [],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["ones_0d", "ones_2d", "ones_1d_bool", "ones_i32", "ones_f32"],
+          "groups": ["creation", "all_dtypes_creation"],
+          "ops": ["ones"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "full",
+      "numpy": "np.full",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create scalar through 2-D arrays filled with a numeric or boolean value in the listed dtypes.",
+      "support": {
+        "arguments": ["shape", "fill value", "dtype"],
+        "dtypes": ["bool", "int32", "float32", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": [],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["full_0d", "full_2d_7", "full_i32", "full_1d_bool", "full_1d_float32"],
+          "groups": ["creation", "all_dtypes_creation"],
+          "ops": ["full"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "arange",
+      "numpy": "np.arange",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create 1-D float64 or int32 ranges with stop-only, start/stop, positive, fractional, or negative steps.",
+      "support": {
+        "arguments": ["start", "stop", "step", "dtype"],
+        "dtypes": ["int32", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": [],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["arange_10", "arange_2_7", "arange_step_0.5", "arange_neg_step", "arange_i32"],
+          "groups": ["creation"],
+          "ops": ["arange"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "linspace",
+      "numpy": "np.linspace",
+      "family": "construction",
+      "status": "parity-tested",
+      "scope": "Create 1-D float64 samples for explicit start, stop, and sample count.",
+      "support": {
+        "arguments": ["start", "stop", "num"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The parity record does not cover endpoint, retstep, axis, or non-float64 options."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["linspace_5", "linspace_100", "linspace_1", "linspace_neg"],
+          "groups": ["creation"],
+          "ops": ["linspace"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "frombuffer",
+      "numpy": "np.frombuffer",
+      "family": "construction",
+      "status": "supported subset",
+      "scope": "Create a 1-D array from a Node.js Buffer with dtype, count, and byte-offset options.",
+      "support": {
+        "arguments": ["Buffer", "dtype", "count", "offset"],
+        "dtypes": ["uint8", "float64"],
+        "layouts": ["C-contiguous output"],
+        "errors": ["Rejects offsets/counts that leave an indivisible or insufficient byte span; misaligned Buffer slices are copied into aligned storage."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["ndarx copies Buffer data; NumPy frombuffer creates a view over the original buffer."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/p3-ecosystem.test.ts", "contains": ["frombuffer supports dtype/count/offset NumPy-style options", "frombuffer throws when requested count exceeds available elements"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "fromFloat64Array",
+      "numpy": "np.asarray / np.frombuffer analogue",
+      "family": "construction",
+      "status": "intentional analogue",
+      "scope": "Create a float64 array from a Float64Array and an explicit shape.",
+      "support": {
+        "arguments": ["Float64Array", "shape"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects a data-length and shape-size mismatch."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["fromFloat64Array accepts TypedArray input"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "fromInt32Array",
+      "numpy": "np.asarray / np.frombuffer analogue",
+      "family": "construction",
+      "status": "intentional analogue",
+      "scope": "Create an int32 array from an Int32Array and an explicit shape.",
+      "support": {
+        "arguments": ["Int32Array", "shape"],
+        "dtypes": ["int32"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects a data-length and shape-size mismatch."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["This Node/JavaScript-specific constructor has no single NumPy API-equivalent contract."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["fromInt32Array accepts TypedArray input"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.copy",
+      "numpy": "ndarray.copy",
+      "family": "shape-and-layout",
+      "status": "exists",
+      "scope": "Create an independent C-contiguous copy of an array or transpose view.",
+      "support": {
+        "arguments": ["no arguments"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "errors": ["NumPy error parity is not claimed."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["NumPy's order option is not part of this evidence record."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/view-semantics.test.ts", "contains": ["copy() does not share memory", "mutating copy does not affect original"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.reshape",
+      "numpy": "ndarray.reshape / np.reshape",
+      "family": "shape-and-layout",
+      "status": "parity-tested",
+      "scope": "Reshape C-contiguous float64 arrays, including one inferred dimension and scalar/1-D transitions.",
+      "support": {
+        "arguments": ["new shape", "one -1 inferred dimension"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "C-order output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Order selection and arbitrary non-contiguous view parity are not covered."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["reshape_3x4", "reshape_infer", "reshape_0d_to_1d", "reshape_1d_to_0d"],
+          "groups": ["reshape"],
+          "ops": ["reshape"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.transpose",
+      "numpy": "ndarray.T / np.transpose",
+      "family": "shape-and-layout",
+      "status": "parity-tested",
+      "scope": "Reverse axes through the T property for float64 arrays from zero through three dimensions.",
+      "support": {
+        "arguments": ["T property"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "strided view output"],
+        "errors": ["No argument-error behavior is in scope for the T property."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Arbitrary axes passed to np.transpose are outside this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["transpose_0d", "transpose_1d", "transpose_2d", "transpose_3d", "transpose_double"],
+          "groups": ["transpose"],
+          "ops": ["transpose", "transpose_double"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.flatten",
+      "numpy": "ndarray.flatten / np.ndarray.flatten",
+      "family": "shape-and-layout",
+      "status": "parity-tested",
+      "scope": "Return an independent 1-D float64 copy in C traversal order, including transposed input.",
+      "support": {
+        "arguments": ["no order argument"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "errors": ["Order-option errors are outside this scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Only C-order flattening is parity-tested."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["flatten_0d", "flatten_2d", "flatten_3d", "flatten_2d_transposed"],
+          "groups": ["flatten"],
+          "ops": ["flatten", "flatten_transposed"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "ascontiguousarray",
+      "numpy": "np.ascontiguousarray",
+      "family": "shape-and-layout",
+      "status": "supported subset",
+      "scope": "Materialize a C-contiguous array from a native array, including transposed input.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "errors": ["NumPy exception parity is not claimed."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["array-like coercion and the full dtype option matrix are not evidence-backed."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/p0-milestone-4-1.test.ts", "contains": ["asarray/asanyarray/ascontiguousarray/asfortranarray/require wrappers"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.astype",
+      "numpy": "ndarray.astype",
+      "family": "conversion",
+      "status": "parity-tested",
+      "scope": "Convert the listed representative Tier-1 dtype pairs with fixture-matched values.",
+      "support": {
+        "arguments": ["target dtype"],
+        "dtypes": ["bool", "int32", "uint32", "float32", "float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Invalid-dtype exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Only the explicitly listed conversion pairs are claimed here; float-to-integer edge semantics need a separate contract."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["astype_bool_to_int32", "astype_int32_to_float64", "astype_uint32_to_float32", "astype_float64_to_int32"],
+          "groups": ["astype"],
+          "ops": ["astype"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.getItem",
+      "numpy": "ndarray.__getitem__",
+      "family": "indexing",
+      "status": "parity-tested",
+      "scope": "Read float64 rows, scalars, forward/reverse slices, column slices, and ellipsis selections described by ndarx index specs.",
+      "support": {
+        "arguments": ["integer index", "slice string", "ellipsis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "strided view output"],
+        "errors": ["Index-error message parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["ndarx uses JavaScript strings/spec objects rather than Python index syntax; this record does not claim all advanced indexing."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["getitem_row", "getitem_scalar", "getitem_slice", "getitem_col_slice", "getitem_ellipsis", "getitem_neg_step"],
+          "groups": ["indexing"],
+          "ops": ["getItem"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "take",
+      "numpy": "np.take",
+      "family": "indexing",
+      "status": "parity-tested",
+      "scope": "Gather float64 elements by integer index list along an explicit axis, including negative and duplicate indices.",
+      "support": {
+        "arguments": ["array", "indices", "axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Mode and out-of-range exception parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["NumPy mode and out options are not part of this parity record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["take_axis0", "take_axis1", "take_dup", "take_neg"],
+          "groups": ["take"],
+          "ops": ["take"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "NdArray.booleanMask",
+      "numpy": "boolean mask indexing",
+      "family": "indexing",
+      "status": "parity-tested",
+      "scope": "Select float64 values with same-shape boolean masks for 1-D and 2-D input.",
+      "support": {
+        "arguments": ["boolean mask array"],
+        "dtypes": ["float64 data", "bool mask"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Mask-shape error parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The method form differs from Python's bracket syntax."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["bmask_1d", "bmask_2d", "bmask_all_true", "bmask_all_false"],
+          "groups": ["boolean_mask"],
+          "ops": ["booleanMask"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "broadcastTo",
+      "numpy": "np.broadcast_to",
+      "family": "broadcasting",
+      "status": "supported subset",
+      "scope": "Create a read-only shared-storage broadcast view for compatible non-negative target shapes.",
+      "support": {
+        "arguments": ["array", "target shape"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "zero-stride read-only view output"],
+        "errors": ["Rejects invalid or incompatible target shapes."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["This record has direct ndarx behavior tests but no mapped NumPy fixture IDs yet."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/p2-completeness.test.ts", "contains": ["broadcastTo returns read-only view over shared storage", "broadcastTo and broadcastArrays follow NumPy broadcasting rules"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "add",
+      "numpy": "np.add",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["where, casting, order, subok, signature, and extobj options are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4"],
+          "groups": ["binary_ufuncs", "broadcasting"],
+          "ops": ["add"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "subtract",
+      "numpy": "np.subtract",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise float64 subtraction for equal shapes and a selected broadcasting case.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d"],
+          "groups": ["binary_ufuncs", "broadcasting"],
+          "ops": ["subtract"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "multiply",
+      "numpy": "np.multiply",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise float64 multiplication for equal shapes and a selected broadcasting case.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d"],
+          "groups": ["binary_ufuncs", "broadcasting"],
+          "ops": ["multiply"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "divide",
+      "numpy": "np.divide",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise float64 division for equal shapes and a selected broadcasting case.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero"],
+          "groups": ["binary_ufuncs", "broadcasting"],
+          "ops": ["divide"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "power",
+      "numpy": "np.power",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise float64 power for same-shape arrays in the listed real-valued cases.",
+      "support": {
+        "arguments": ["base array", "exponent array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Complex-domain behavior and optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["pow_1d", "pow_zero_exp", "pow_one_exp"],
+          "groups": ["binary_ufuncs"],
+          "ops": ["power"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "negative",
+      "numpy": "np.negative",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise negation for C-contiguous float64 arrays, including scalar and 2-D cases.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["negative_1d", "negative_2d", "negative_0d"],
+          "groups": ["unary_ufuncs"],
+          "ops": ["negative"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "abs",
+      "numpy": "np.abs",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise absolute value for C-contiguous float64 arrays, including scalar and 2-D cases.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Warning and exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Complex absolute value and optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["abs_1d", "abs_2d", "abs_zero"],
+          "groups": ["unary_ufuncs"],
+          "ops": ["abs"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "sqrt",
+      "numpy": "np.sqrt",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise real square root for C-contiguous float64 arrays, including zero and negative-domain NaN behavior.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["sqrt_1d", "sqrt_zero", "sqrt_neg", "sqrt_0d"],
+          "groups": ["unary_ufuncs"],
+          "ops": ["sqrt"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "exp",
+      "numpy": "np.exp",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise exponential for C-contiguous float64 arrays, including zero and scalar cases.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["exp_1d", "exp_zero", "exp_0d"],
+          "groups": ["unary_ufuncs"],
+          "ops": ["exp"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "log",
+      "numpy": "np.log",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise natural logarithm for C-contiguous float64 arrays, including zero, one, and negative-domain behavior.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["log_1d", "log_zero", "log_one", "log_neg"],
+          "groups": ["unary_ufuncs"],
+          "ops": ["log"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "equal",
+      "numpy": "np.equal",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise equality for float64 arrays, including scalar, NaN, and infinity cases.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["equal_1d", "equal_0d", "equal_nan", "equal_inf"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["equal"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "notEqual",
+      "numpy": "np.not_equal",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise inequality for float64 arrays, including NaN behavior.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["notEqual_1d", "notEqual_nan"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["notEqual"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "less",
+      "numpy": "np.less",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise less-than comparison for float64 arrays, including scalar, NaN, and infinity cases.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["less_1d", "less_0d", "less_nan", "less_inf"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["less"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "lessEqual",
+      "numpy": "np.less_equal",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise less-than-or-equal comparison for float64 arrays, including a broadcasting case.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["lessEqual_1d", "lessEqual_broadcast"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["lessEqual"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "greater",
+      "numpy": "np.greater",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise greater-than comparison for float64 arrays, including a broadcasting case.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["greater_1d", "greater_broadcast"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["greater"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "greaterEqual",
+      "numpy": "np.greater_equal",
+      "family": "elementwise",
+      "status": "parity-tested",
+      "scope": "Elementwise greater-than-or-equal comparison for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64 input", "bool output"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Exception parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The JavaScript API uses camelCase; optional NumPy ufunc keywords are not claimed."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["greaterEqual_1d"],
+          "groups": ["comparison_ufuncs"],
+          "ops": ["greaterEqual"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "sum",
+      "numpy": "np.sum",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including keepdims and a negative axis.",
+      "support": {
+        "arguments": ["array", "single axis", "keepdims"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Axis-error message parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["dtype, initial, where, and broader multi-axis behavior are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["sum_all", "sum_axis0", "sum_axis0_keepdims", "sum_neg_axis"],
+          "groups": ["reductions"],
+          "ops": ["sumAll", "sumAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "mean",
+      "numpy": "np.mean",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including keepdims.",
+      "support": {
+        "arguments": ["array", "single axis", "keepdims"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Warning and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["dtype, out, where, and broader multi-axis behavior are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["mean_all", "mean_axis0", "mean_axis1_keepdims"],
+          "groups": ["reductions"],
+          "ops": ["meanAll", "meanAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "min",
+      "numpy": "np.min",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Reduce C-contiguous float64 arrays globally or along one axis.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["min_all", "min_axis0", "min_neg"],
+          "groups": ["reductions"],
+          "ops": ["minAll", "minAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "max",
+      "numpy": "np.max",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Reduce C-contiguous float64 arrays globally or along one axis.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["max_all", "max_axis1", "max_neg"],
+          "groups": ["reductions"],
+          "ops": ["maxAll", "maxAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "prod",
+      "numpy": "np.prod",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including empty-product identity.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Axis-error parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["dtype, out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["prod_all", "prod_axis1", "empty_prod"],
+          "groups": ["reductions", "empty_arrays"],
+          "ops": ["prodAll", "prodAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "argmin",
+      "numpy": "np.argmin",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Return the first minimum index globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out and keepdims options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["argmin_all", "argmin_axis1", "argmin_same"],
+          "groups": ["reductions"],
+          "ops": ["argminAll", "argminAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "argmax",
+      "numpy": "np.argmax",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "Return the first maximum index globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out and keepdims options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["argmax_all", "argmax_axis0", "argmax_neg"],
+          "groups": ["reductions"],
+          "ops": ["argmaxAll", "argmaxAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "nansum",
+      "numpy": "np.nansum",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "NaN-skipping sum globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Axis-error parity is outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["dtype, out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nansum_all", "nansum_allnan", "nansum_axis0"],
+          "groups": ["nan_reductions"],
+          "ops": ["nansumAll", "nansumAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "nanmean",
+      "numpy": "np.nanmean",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "NaN-skipping mean globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["NumPy warning-state and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["dtype, out, keepdims, where, and multi-axis options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nanmean_all", "nanmean_allnan", "nanmean_axis0"],
+          "groups": ["nan_reductions"],
+          "ops": ["nanmeanAll", "nanmeanAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "nanmin",
+      "numpy": "np.nanmin",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "NaN-skipping minimum globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["All-NaN warning-state and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nanmin_all", "nanmin_nonan", "nanmin_axis1"],
+          "groups": ["nan_reductions"],
+          "ops": ["nanminAll", "nanminAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "nanmax",
+      "numpy": "np.nanmax",
+      "family": "reductions",
+      "status": "parity-tested",
+      "scope": "NaN-skipping maximum globally or along one axis for C-contiguous float64 arrays.",
+      "support": {
+        "arguments": ["array", "single axis"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["All-NaN warning-state and axis-error parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["nanmax_all", "nanmax_nonan", "nanmax_axis0"],
+          "groups": ["nan_reductions"],
+          "ops": ["nanmaxAll", "nanmaxAxis"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "concatenate",
+      "numpy": "np.concatenate",
+      "family": "joining",
+      "status": "supported subset",
+      "scope": "Concatenate two small 2-D float64 arrays along axis 0 through the selected native or Wasm backend.",
+      "support": {
+        "arguments": ["array list", "axis 0"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Rejects mismatched non-concatenated dimensions."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["This narrow record covers axis 0 and float64; dtype promotion, other axes, and out need dedicated Tier-1 evidence."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/api.test.ts", "contains": ["concatenates 2-D active-backend arrays along axis 0", "throws on mismatched non-concat dimensions for active-backend inputs"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "stack",
+      "numpy": "np.stack",
+      "family": "joining",
+      "status": "exists",
+      "scope": "A stack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "support": {
+        "arguments": ["array list", "optional axis"],
+        "dtypes": ["not yet evidence-scoped"],
+        "layouts": ["not yet evidence-scoped"],
+        "errors": ["Error behavior is not yet evidence-scoped."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Current evidence is export presence only."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "vstack",
+      "numpy": "np.vstack",
+      "family": "joining",
+      "status": "exists",
+      "scope": "A vstack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "support": {
+        "arguments": ["array list"],
+        "dtypes": ["not yet evidence-scoped"],
+        "layouts": ["not yet evidence-scoped"],
+        "errors": ["Error behavior is not yet evidence-scoped."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Current evidence is export presence only."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "hstack",
+      "numpy": "np.hstack",
+      "family": "joining",
+      "status": "exists",
+      "scope": "An hstack export exists; no Tier-1 value/shape parity contract is established yet.",
+      "support": {
+        "arguments": ["array list"],
+        "dtypes": ["not yet evidence-scoped"],
+        "layouts": ["not yet evidence-scoped"],
+        "errors": ["Error behavior is not yet evidence-scoped."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Current evidence is export presence only."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/improvements-audit.test.ts", "contains": ["'concatenate', 'stack', 'vstack', 'hstack', 'split'"] }],
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "dot",
+      "numpy": "np.dot",
+      "family": "linear-algebra",
+      "status": "parity-tested",
+      "scope": "Float64 dot products for 0-D through 2-D combinations covered by the listed fixtures.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "errors": ["Shape-error and out-option parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Higher-dimensional contraction semantics and integer overflow are not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["dot_1d_1d", "dot_2d_1d", "dot_1d_2d", "dot_2d_2d", "dot_0d"],
+          "groups": ["dot"],
+          "ops": ["dot"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "matmul",
+      "numpy": "np.matmul",
+      "family": "linear-algebra",
+      "status": "parity-tested",
+      "scope": "Float64 vector, matrix, and one selected batched matrix-multiplication shape.",
+      "support": {
+        "arguments": ["left array", "right array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input and output"],
+        "errors": ["Shape-error and out-option parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_3d_batched"],
+          "groups": ["matmul"],
+          "ops": ["matmul"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
+      "api": "tolist",
+      "numpy": "ndarray.tolist",
+      "family": "conversion",
+      "status": "parity-tested",
+      "scope": "Convert scalar through 3-D float64 arrays to equivalent nested JavaScript numbers and arrays.",
+      "support": {
+        "arguments": ["array"],
+        "dtypes": ["float64"],
+        "layouts": ["C-contiguous input"],
+        "errors": ["Object-scalar conversion and exception parity are outside this fixture-backed scope."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["JavaScript number and array values replace Python scalar and list objects."],
+      "evidence": {
+        "tests": [{ "file": "tests/crossval/crossval.test.ts", "contains": ["Cross-validation vs NumPy"] }],
+        "numpyFixtures": {
+          "file": "tests/crossval/fixtures.json",
+          "ids": ["tolist_0d", "tolist_1d", "tolist_2d", "tolist_3d"],
+          "groups": ["tolist"],
+          "ops": ["tolist"]
+        },
+        "backends": ["native", "wasm"]
+      }
+    }
+  ]
+}

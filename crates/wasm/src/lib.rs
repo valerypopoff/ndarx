@@ -7,10 +7,10 @@ use wasm_bindgen::prelude::*;
 use ndarx_core::blas;
 use ndarx_core::concat;
 use ndarx_core::creation;
-use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::linalg;
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
+use ndarx_core::shape::{checked_nbytes, checked_shape_size, MAX_CROSS_BACKEND_DIMENSION};
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
@@ -50,12 +50,80 @@ fn parse_js_integer(value: f64, field: &str) -> Result<isize, JsError> {
             "{field} must be an integer, got {value}"
         )));
     }
-    if value < isize::MIN as f64 || value > isize::MAX as f64 {
+    if value.abs() > 9_007_199_254_740_991.0 {
         return Err(JsError::new(&format!(
-            "{field} is out of range for platform index size: {value}"
+            "{field} must be a safe integer, got {value}"
+        )));
+    }
+    if value < i32::MIN as f64 || value > i32::MAX as f64 {
+        return Err(JsError::new(&format!(
+            "{field} is outside the cross-backend integer range: {value}"
         )));
     }
     Ok(value as isize)
+}
+
+fn parse_js_nonnegative_usize(value: f64, field: &str) -> Result<usize, JsError> {
+    let parsed = parse_js_integer(value, field)?;
+    usize::try_from(parsed)
+        .map_err(|_| JsError::new(&format!("{field} must be non-negative, got {value}")))
+}
+
+fn parse_optional_nonnegative_usize(
+    value: Option<f64>,
+    field: &str,
+) -> Result<Option<usize>, JsError> {
+    value
+        .map(|value| parse_js_nonnegative_usize(value, field))
+        .transpose()
+}
+
+fn parse_js_nonnegative_indices(values: Vec<f64>, field: &str) -> Result<Vec<usize>, JsError> {
+    values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| parse_js_nonnegative_usize(value, &format!("{field}[{index}]")))
+        .collect()
+}
+
+fn parse_js_shape(shape: Vec<f64>, context: &str) -> Result<Vec<usize>, JsError> {
+    shape
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let field = format!("{context}[{index}]");
+            let dimension = parse_js_nonnegative_usize(value, &field)?;
+            if dimension > MAX_CROSS_BACKEND_DIMENSION {
+                return Err(JsError::new(&format!(
+                    "{field} exceeds the cross-backend dimension limit of {}",
+                    MAX_CROSS_BACKEND_DIMENSION
+                )));
+            }
+            Ok(dimension)
+        })
+        .collect()
+}
+
+fn parse_js_reshape_shape(shape: Vec<f64>) -> Result<Vec<isize>, JsError> {
+    shape
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let parsed = parse_js_integer(value, &format!("shape[{index}]"))?;
+            if parsed < -1 {
+                return Err(JsError::new(&format!(
+                    "shape[{index}] must be -1 or non-negative, got {value}"
+                )));
+            }
+            if parsed > i32::MAX as isize {
+                return Err(JsError::new(&format!(
+                    "shape[{index}] exceeds the cross-backend dimension limit of {}",
+                    i32::MAX
+                )));
+            }
+            Ok(parsed)
+        })
+        .collect()
 }
 
 fn parse_axis_argument(axis: &JsValue, ndim: usize) -> Result<Vec<usize>, JsError> {
@@ -131,7 +199,8 @@ fn js_specs_to_index_specs(js_specs: &[JsIndexSpec]) -> Result<Vec<IndexSpec>, J
 }
 
 fn normalize_axis(axis: isize, ndim: usize) -> Result<usize, JsError> {
-    let ndim_isize = ndim as isize;
+    let ndim_isize =
+        isize::try_from(ndim).map_err(|_| JsError::new("array rank exceeds isize::MAX"))?;
     let normalized = if axis < 0 { axis + ndim_isize } else { axis };
     if normalized < 0 || normalized >= ndim_isize {
         return Err(JsError::new(&format!(
@@ -258,13 +327,12 @@ impl NdArray {
 
     #[wasm_bindgen(js_name = "bufferPtr")]
     pub fn buffer_ptr(&self) -> f64 {
-        let ptr = std::sync::Arc::as_ptr(self.inner.buffer()) as usize;
-        ptr as f64
+        self.inner.storage_id() as f64
     }
 
     #[wasm_bindgen(js_name = "sharesMemory")]
     pub fn shares_memory(&self, other: &NdArray) -> bool {
-        std::sync::Arc::ptr_eq(self.inner.buffer(), other.inner.buffer())
+        self.inner.shares_storage(&other.inner)
     }
 
     #[wasm_bindgen(js_name = "mayShareMemory")]
@@ -286,9 +354,67 @@ impl NdArray {
         }
     }
 
+    /// Transpose with an explicit axis permutation. Returns a shared view.
+    #[wasm_bindgen(js_name = "transposeAxes")]
+    pub fn transpose_axes_js(&self, axes: Vec<f64>) -> Result<NdArray, JsError> {
+        let parsed: Vec<isize> = axes
+            .iter()
+            .enumerate()
+            .map(|(i, &value)| parse_js_integer(value, &format!("axes[{i}]")))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.inner
+            .transpose_axes(&parsed)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
+    /// Swap two axes. Returns a shared view.
+    #[wasm_bindgen(js_name = "swapAxes")]
+    pub fn swap_axes_js(&self, axis1: f64, axis2: f64) -> Result<NdArray, JsError> {
+        let axis1 = parse_js_integer(axis1, "axis1")?;
+        let axis2 = parse_js_integer(axis2, "axis2")?;
+        self.inner
+            .swapaxes(axis1, axis2)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
+    /// Move source axis/axes to destination positions. Returns a shared view.
+    #[wasm_bindgen(js_name = "moveAxis")]
+    pub fn move_axis_js(&self, source: JsValue, destination: JsValue) -> Result<NdArray, JsError> {
+        let source = parse_axis_argument(&source, self.inner.ndim())?
+            .into_iter()
+            .map(|axis| {
+                isize::try_from(axis)
+                    .map_err(|_| JsError::new("source axis exceeds platform index size"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let destination = parse_axis_argument(&destination, self.inner.ndim())?
+            .into_iter()
+            .map(|axis| {
+                isize::try_from(axis)
+                    .map_err(|_| JsError::new("destination axis exceeds platform index size"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.inner
+            .moveaxis(&source, &destination)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
+    /// Broadcast to a target shape as a shared, read-only view.
+    #[wasm_bindgen(js_name = "broadcastTo")]
+    pub fn broadcast_to_js(&self, shape: Vec<f64>) -> Result<NdArray, JsError> {
+        let shape = parse_js_shape(shape, "broadcastTo shape")?;
+        self.inner
+            .broadcast_to(&shape)
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
+    }
+
     #[wasm_bindgen]
-    pub fn reshape(&self, shape: Vec<i32>) -> Result<NdArray, JsError> {
-        let shape: Vec<isize> = shape.iter().map(|&s| s as isize).collect();
+    pub fn reshape(&self, shape: Vec<f64>) -> Result<NdArray, JsError> {
+        let shape = parse_js_reshape_shape(shape)?;
         self.inner
             .reshape(&shape)
             .map(|arr| NdArray { inner: arr })
@@ -303,8 +429,8 @@ impl NdArray {
     }
 
     #[wasm_bindgen]
-    pub fn item(&self, indices: Vec<u32>) -> Result<f64, JsError> {
-        let indices: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    pub fn item(&self, indices: Vec<f64>) -> Result<f64, JsError> {
+        let indices = parse_js_nonnegative_indices(indices, "indices")?;
         self.inner.item(&indices).map_err(to_js_err)
     }
 
@@ -339,27 +465,34 @@ impl NdArray {
     #[wasm_bindgen(js_name = "sliceAxis")]
     pub fn slice_axis(
         &self,
-        axis: u32,
-        start: Option<i32>,
-        stop: Option<i32>,
-        step: Option<i32>,
+        axis: f64,
+        start: Option<f64>,
+        stop: Option<f64>,
+        step: Option<f64>,
     ) -> Result<NdArray, JsError> {
-        let st = step.unwrap_or(1) as isize;
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        let start = start
+            .map(|value| parse_js_integer(value, "start"))
+            .transpose()?;
+        let stop = stop
+            .map(|value| parse_js_integer(value, "stop"))
+            .transpose()?;
+        let st = step
+            .map(|value| parse_js_integer(value, "step"))
+            .transpose()?
+            .unwrap_or(1);
         self.inner
-            .slice_axis(
-                axis as usize,
-                start.map(|s| s as isize),
-                stop.map(|s| s as isize),
-                st,
-            )
+            .slice_axis(axis, start, stop, st)
             .map(|arr| NdArray { inner: arr })
             .map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "indexAxis")]
-    pub fn index_axis(&self, axis: u32, index: i32) -> Result<NdArray, JsError> {
+    pub fn index_axis(&self, axis: f64, index: f64) -> Result<NdArray, JsError> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        let index = parse_js_integer(index, "index")?;
         self.inner
-            .index_axis(axis as usize, index as isize)
+            .index_axis(axis, index)
             .map(|arr| NdArray { inner: arr })
             .map_err(to_js_err)
     }
@@ -407,7 +540,7 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "setItemScalar")]
-    pub fn set_item_scalar(&mut self, indices: Vec<f64>, value: f64) -> Result<(), JsError> {
+    pub fn set_item_scalar(&self, indices: Vec<f64>, value: f64) -> Result<(), JsError> {
         if indices.len() != self.inner.ndim() {
             return Err(JsError::new(&format!(
                 "index has {} dimensions, array has {}",
@@ -430,7 +563,7 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "setSliceScalar")]
-    pub fn set_slice_scalar(&mut self, index_str: String, value: f64) -> Result<(), JsError> {
+    pub fn set_slice_scalar(&self, index_str: String, value: f64) -> Result<(), JsError> {
         let specs = ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
         self.inner
             .set_item_from_scalar(&specs, value)
@@ -438,7 +571,7 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "setSliceArray")]
-    pub fn set_slice_array(&mut self, index_str: String, source: &NdArray) -> Result<(), JsError> {
+    pub fn set_slice_array(&self, index_str: String, source: &NdArray) -> Result<(), JsError> {
         let specs = ndarx_core::indexing::parse_index_str(&index_str).map_err(to_js_err)?;
         self.inner
             .set_item_from_array(&specs, &source.inner)
@@ -446,7 +579,7 @@ impl NdArray {
     }
 
     #[wasm_bindgen(js_name = "setBooleanMaskScalar")]
-    pub fn set_boolean_mask_scalar(&mut self, mask: &NdArray, value: f64) -> Result<(), JsError> {
+    pub fn set_boolean_mask_scalar(&self, mask: &NdArray, value: f64) -> Result<(), JsError> {
         self.inner
             .set_boolean_mask_scalar(&mask.inner, value)
             .map_err(to_js_err)
@@ -582,49 +715,43 @@ impl NdArray {
     // -- Statistics methods (P2-C) --
 
     #[wasm_bindgen(js_name = "varAll")]
-    pub fn var_all(&self, ddof: Option<u32>) -> Result<f64, JsError> {
-        stats::var_all(&self.inner, ddof.unwrap_or(0) as usize).map_err(to_js_err)
+    pub fn var_all(&self, ddof: Option<f64>) -> Result<f64, JsError> {
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
+        stats::var_all(&self.inner, ddof).map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "varAxis")]
     pub fn var_axis(
         &self,
         axis: f64,
-        ddof: Option<u32>,
+        ddof: Option<f64>,
         keepdims: Option<bool>,
     ) -> Result<NdArray, JsError> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        stats::var_axis(
-            &self.inner,
-            axis,
-            ddof.unwrap_or(0) as usize,
-            keepdims.unwrap_or(false),
-        )
-        .map(|arr| NdArray { inner: arr })
-        .map_err(to_js_err)
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
+        stats::var_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "stdAll")]
-    pub fn std_all(&self, ddof: Option<u32>) -> Result<f64, JsError> {
-        stats::std_all(&self.inner, ddof.unwrap_or(0) as usize).map_err(to_js_err)
+    pub fn std_all(&self, ddof: Option<f64>) -> Result<f64, JsError> {
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
+        stats::std_all(&self.inner, ddof).map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "stdAxis")]
     pub fn std_axis(
         &self,
         axis: f64,
-        ddof: Option<u32>,
+        ddof: Option<f64>,
         keepdims: Option<bool>,
     ) -> Result<NdArray, JsError> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
-        stats::std_axis(
-            &self.inner,
-            axis,
-            ddof.unwrap_or(0) as usize,
-            keepdims.unwrap_or(false),
-        )
-        .map(|arr| NdArray { inner: arr })
-        .map_err(to_js_err)
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
+        stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
+            .map(|arr| NdArray { inner: arr })
+            .map_err(to_js_err)
     }
 
     #[wasm_bindgen]
@@ -666,18 +793,18 @@ impl NdArray {
 // ---------------------------------------------------------------------------
 
 #[wasm_bindgen]
-pub fn zeros(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn zeros(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let shape: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    Ok(NdArray {
-        inner: CoreNdArray::zeros(&shape, dt),
-    })
+    let shape = parse_js_shape(shape, "zeros shape")?;
+    CoreNdArray::try_zeros(&shape, dt)
+        .map(|inner| NdArray { inner })
+        .map_err(to_js_err)
 }
 
 #[wasm_bindgen]
-pub fn ones(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn ones(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let shape: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape = parse_js_shape(shape, "ones shape")?;
     let fill = one_bytes(dt);
     CoreNdArray::full_bytes(&shape, dt, &fill)
         .map(|arr| NdArray { inner: arr })
@@ -685,14 +812,14 @@ pub fn ones(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray, JsError> 
 }
 
 #[wasm_bindgen]
-pub fn empty(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn empty(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray, JsError> {
     zeros(shape, dtype)
 }
 
 #[wasm_bindgen]
-pub fn array(data: Vec<f64>, shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn array(data: Vec<f64>, shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape_usize = parse_js_shape(shape, "array shape")?;
     CoreNdArray::from_f64_vec(&data, &shape_usize, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
@@ -720,33 +847,29 @@ pub fn arange(
 pub fn linspace(
     start: f64,
     stop: f64,
-    num: Option<u32>,
+    num: Option<f64>,
     dtype: Option<String>,
 ) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let n = num.unwrap_or(50) as usize;
+    let n = parse_optional_nonnegative_usize(num, "num")?.unwrap_or(50);
     CoreNdArray::linspace(start, stop, n, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen]
-pub fn full(shape: Vec<u32>, fill_value: f64, dtype: Option<String>) -> Result<NdArray, JsError> {
+pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape_usize = parse_js_shape(shape, "full shape")?;
     CoreNdArray::full(&shape_usize, fill_value, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "fromFloat64Array")]
-pub fn from_float64_array(data: Vec<f64>, shape: Vec<u32>) -> Result<NdArray, JsError> {
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    let expected_size: usize = if shape_usize.is_empty() {
-        1
-    } else {
-        shape_usize.iter().product()
-    };
+pub fn from_float64_array(data: Vec<f64>, shape: Vec<f64>) -> Result<NdArray, JsError> {
+    let shape_usize = parse_js_shape(shape, "fromFloat64Array shape")?;
+    let expected_size = checked_shape_size(&shape_usize, "fromFloat64Array").map_err(to_js_err)?;
 
     if data.len() != expected_size {
         return Err(JsError::new(&format!(
@@ -756,40 +879,15 @@ pub fn from_float64_array(data: Vec<f64>, shape: Vec<u32>) -> Result<NdArray, Js
         )));
     }
 
-    let mut buffer = Vec::with_capacity(expected_size * 8);
-    for &val in &data {
-        buffer.extend_from_slice(&val.to_ne_bytes());
-    }
-
-    let strides = CoreNdArray::c_strides(&shape_usize, 8);
-    let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 8);
-    let flags = ndarx_core::ArrayFlags {
-        c_contiguous: c_contig,
-        f_contiguous: f_contig,
-        writeable: true,
-        owns_data: true,
-    };
-
-    CoreNdArray::from_raw_parts(
-        std::sync::Arc::new(buffer),
-        shape_usize,
-        strides,
-        0,
-        DType::Float64,
-        flags,
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(to_js_err)
+    CoreNdArray::from_f64_vec(&data, &shape_usize, DType::Float64)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "fromInt32Array")]
-pub fn from_int32_array(data: Vec<i32>, shape: Vec<u32>) -> Result<NdArray, JsError> {
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    let expected_size: usize = if shape_usize.is_empty() {
-        1
-    } else {
-        shape_usize.iter().product()
-    };
+pub fn from_int32_array(data: Vec<i32>, shape: Vec<f64>) -> Result<NdArray, JsError> {
+    let shape_usize = parse_js_shape(shape, "fromInt32Array shape")?;
+    let expected_size = checked_shape_size(&shape_usize, "fromInt32Array").map_err(to_js_err)?;
 
     if data.len() != expected_size {
         return Err(JsError::new(&format!(
@@ -799,30 +897,20 @@ pub fn from_int32_array(data: Vec<i32>, shape: Vec<u32>) -> Result<NdArray, JsEr
         )));
     }
 
-    let mut buffer = Vec::with_capacity(expected_size * 4);
+    let buffer_bytes = checked_nbytes(&shape_usize, 4, "fromInt32Array").map_err(to_js_err)?;
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(buffer_bytes).map_err(|error| {
+        JsError::new(&format!(
+            "fromInt32Array: could not reserve {buffer_bytes} bytes: {error}"
+        ))
+    })?;
     for &val in &data {
         buffer.extend_from_slice(&val.to_ne_bytes());
     }
 
-    let strides = CoreNdArray::c_strides(&shape_usize, 4);
-    let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 4);
-    let flags = ndarx_core::ArrayFlags {
-        c_contiguous: c_contig,
-        f_contiguous: f_contig,
-        writeable: true,
-        owns_data: true,
-    };
-
-    CoreNdArray::from_raw_parts(
-        std::sync::Arc::new(buffer),
-        shape_usize,
-        strides,
-        0,
-        DType::Int32,
-        flags,
-    )
-    .map(|arr| NdArray { inner: arr })
-    .map_err(to_js_err)
+    CoreNdArray::try_from_contiguous_output(buffer, shape_usize, DType::Int32)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
 }
 
 // ---------------------------------------------------------------------------
@@ -1125,12 +1213,12 @@ pub fn hstack_arrays(arrays: Vec<NdArray>) -> Result<NdArray, JsError> {
 #[wasm_bindgen(js_name = "split")]
 pub fn split_array(
     a: &NdArray,
-    indices: Vec<u32>,
+    indices: Vec<f64>,
     axis: Option<f64>,
 ) -> Result<Vec<NdArray>, JsError> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
-    let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    let indices_usize = parse_js_nonnegative_indices(indices, "indices")?;
     concat::split(&a.inner, &indices_usize, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
         .map_err(to_js_err)
@@ -1139,12 +1227,13 @@ pub fn split_array(
 #[wasm_bindgen(js_name = "splitEqual")]
 pub fn split_equal_array(
     a: &NdArray,
-    sections: u32,
+    sections: f64,
     axis: Option<f64>,
 ) -> Result<Vec<NdArray>, JsError> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
-    concat::split_equal(&a.inner, sections as usize, axis)
+    let sections = parse_js_nonnegative_usize(sections, "sections")?;
+    concat::split_equal(&a.inner, sections, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
         .map_err(to_js_err)
 }
@@ -1155,36 +1244,52 @@ pub fn split_equal_array(
 
 #[wasm_bindgen(js_name = "eye")]
 pub fn eye_array(
-    n: u32,
-    m: Option<u32>,
-    k: Option<i32>,
+    n: f64,
+    m: Option<f64>,
+    k: Option<f64>,
     dtype: Option<String>,
 ) -> Result<NdArray, JsError> {
     let dt = parse_dtype(dtype)?;
-    let m_usize = m.map(|v| v as usize);
-    let k_val = k.unwrap_or(0) as isize;
-    creation::eye(n as usize, m_usize, k_val, dt)
+    let n = parse_js_nonnegative_usize(n, "n")?;
+    let m = parse_optional_nonnegative_usize(m, "m")?;
+    let k = k
+        .map(|value| parse_js_integer(value, "k"))
+        .transpose()?
+        .unwrap_or(0);
+    creation::eye(n, m, k, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "diag")]
-pub fn diag_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
-    creation::diag(&a.inner, k.unwrap_or(0) as isize)
+pub fn diag_array(a: &NdArray, k: Option<f64>) -> Result<NdArray, JsError> {
+    let k = k
+        .map(|value| parse_js_integer(value, "k"))
+        .transpose()?
+        .unwrap_or(0);
+    creation::diag(&a.inner, k)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "tril")]
-pub fn tril_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
-    creation::tril(&a.inner, k.unwrap_or(0) as isize)
+pub fn tril_array(a: &NdArray, k: Option<f64>) -> Result<NdArray, JsError> {
+    let k = k
+        .map(|value| parse_js_integer(value, "k"))
+        .transpose()?
+        .unwrap_or(0);
+    creation::tril(&a.inner, k)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "triu")]
-pub fn triu_array(a: &NdArray, k: Option<i32>) -> Result<NdArray, JsError> {
-    creation::triu(&a.inner, k.unwrap_or(0) as isize)
+pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<NdArray, JsError> {
+    let k = k
+        .map(|value| parse_js_integer(value, "k"))
+        .transpose()?
+        .unwrap_or(0);
+    creation::triu(&a.inner, k)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
 }

@@ -6,9 +6,8 @@
 
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
-use std::sync::Arc;
+use crate::shape::{checked_byte_offset, checked_nbytes, checked_shape_size};
 
 // ---------------------------------------------------------------------------
 // Contiguous fast-path helpers (P0-B)
@@ -544,7 +543,8 @@ fn max_f64_nan_propagating_scalar(slice: &[f64]) -> f64 {
 /// Contiguous fast-path reduction for all elements.
 /// Returns `Some(result)` if the fast path was taken, `None` to fall back.
 fn reduce_all_contiguous(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
-    let buf = a.buffer();
+    let buffer_guard = a.read_buffer();
+    let buf: &[u8] = &buffer_guard;
     let offset = a.offset();
     let size = a.size();
     let dtype = a.dtype();
@@ -859,7 +859,8 @@ fn argmax_prefers_candidate(
 /// Uses rayon to split the work across threads.
 #[cfg(feature = "parallel")]
 fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResult<f64>> {
-    let buf = a.buffer();
+    let buffer_guard = a.read_buffer();
+    let buf: &[u8] = &buffer_guard;
     let offset = a.offset();
     let size = a.size();
 
@@ -1006,7 +1007,8 @@ fn reduce_axis_contiguous(
 
     let dtype = a.dtype();
     let ndim = a.ndim();
-    let buf = a.buffer();
+    let buffer_guard = a.read_buffer();
+    let buf: &[u8] = &buffer_guard;
     let offset = a.offset();
     let size = a.size();
 
@@ -1367,7 +1369,8 @@ fn reduce_axis2d_strided_f64(
     }
     let row_stride = strides[0];
     let col_stride = strides[1];
-    let slice = try_full_as_f64(a.buffer())?;
+    let buffer = a.read_buffer();
+    let slice = try_full_as_f64(&buffer)?;
 
     let mut values = Vec::with_capacity(out_len);
     if axis == 0 {
@@ -1434,12 +1437,12 @@ fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
 }
 
 #[inline]
+#[allow(clippy::panic)]
 fn strided_offset(indices: &[usize], strides: &[isize], base_offset: usize) -> usize {
-    let mut off = base_offset as isize;
-    for (idx, &stride) in indices.iter().zip(strides.iter()) {
-        off += *idx as isize * stride;
+    match checked_byte_offset(strides, base_offset, indices, "reduction traversal") {
+        Ok(offset) => offset,
+        Err(error) => panic!("invalid reduction traversal invariant: {error}"),
     }
-    off as usize
 }
 
 #[inline]
@@ -1528,7 +1531,6 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
         return reduction_identity(op);
     }
 
-    let buf = a.buffer();
     let offset = a.offset();
     let dtype = a.dtype();
     let shape = a.shape();
@@ -1540,7 +1542,8 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
         if matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
             return Ok(0.0);
         }
-        let v = read_element(buf, offset, dtype);
+        let buffer_guard = a.read_buffer();
+        let v = read_element(&buffer_guard, offset, dtype);
         return match op {
             ReduceOp::NanSum => Ok(if v.is_nan() { 0.0 } else { v }),
             _ => Ok(v),
@@ -1564,6 +1567,9 @@ fn reduce_all(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             return result;
         }
     }
+
+    let buffer_guard = a.read_buffer();
+    let buf: &[u8] = &buffer_guard;
 
     let mut indices = vec![0usize; ndim];
     let first_val = read_element(buf, strided_offset(&indices, strides, offset), dtype);
@@ -1718,74 +1724,52 @@ fn reduce_axis(
     }
 
     // Handle empty axis
-    let out_size: usize = if out_shape.is_empty() {
-        1
-    } else {
-        out_shape.iter().product()
-    };
+    let out_size = checked_shape_size(&out_shape, "reduction output")?;
 
     if axis_len == 0 {
         // Empty reduction along this axis
         let identity = reduction_identity(op)?;
         let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
         let itemsize = result_dtype.itemsize();
-        let mut buffer = Vec::with_capacity(out_size * itemsize);
+        let out_nbytes = checked_nbytes(&out_shape, itemsize, "reduction output")?;
+        let mut buffer = Vec::with_capacity(out_nbytes);
         for _ in 0..out_size {
             encode_element(identity, result_dtype, &mut buffer);
         }
-        let strides = NdArray::c_strides(&out_shape, itemsize);
-        return Ok(NdArray::from_raw_parts_unchecked(
-            Arc::new(buffer),
-            out_shape.clone(),
-            strides,
-            0,
-            result_dtype,
-            ArrayFlags::new_c_owned(&out_shape),
-        ));
+        return NdArray::try_from_contiguous_output(buffer, out_shape, result_dtype);
     }
 
     let result_dtype = reduce_result_dtype(op, a.dtype(), override_dtype);
     let itemsize = result_dtype.itemsize();
+    let out_nbytes = checked_nbytes(&out_shape, itemsize, "reduction output")?;
+    if out_size == 0 {
+        return NdArray::try_from_contiguous_output(Vec::new(), out_shape, result_dtype);
+    }
 
     // --- Contiguous axis-reduction fast path (P1-B) ---
     if let Some(result) = reduce_axis_contiguous(op, a, axis, axis_len, out_size) {
         let values = result?;
-        let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+        let mut out_buffer = Vec::with_capacity(out_nbytes);
         for &v in &values {
             encode_element(v, result_dtype, &mut out_buffer);
         }
-        let strides = NdArray::c_strides(&out_shape, itemsize);
-        return Ok(NdArray::from_raw_parts_unchecked(
-            Arc::new(out_buffer),
-            out_shape.clone(),
-            strides,
-            0,
-            result_dtype,
-            ArrayFlags::new_c_owned(&out_shape),
-        ));
+        return NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype);
     }
 
     // --- Non-contiguous 2-D Float64 axis fast path (P1-C) ---
     if let Some(result) = reduce_axis2d_strided_f64(op, a, axis) {
         let values = result?;
-        let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+        let mut out_buffer = Vec::with_capacity(out_nbytes);
         for &v in &values {
             encode_element(v, result_dtype, &mut out_buffer);
         }
-        let strides = NdArray::c_strides(&out_shape, itemsize);
-        return Ok(NdArray::from_raw_parts_unchecked(
-            Arc::new(out_buffer),
-            out_shape.clone(),
-            strides,
-            0,
-            result_dtype,
-            ArrayFlags::new_c_owned(&out_shape),
-        ));
+        return NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype);
     }
 
-    let mut out_buffer = Vec::with_capacity(out_size * itemsize);
+    let mut out_buffer = Vec::with_capacity(out_nbytes);
 
-    let buf = a.buffer();
+    let buffer_guard = a.read_buffer();
+    let buf: &[u8] = &buffer_guard;
     let offset = a.offset();
     let dtype = a.dtype();
     let strides = a.strides_bytes();
@@ -1943,16 +1927,7 @@ fn reduce_axis(
         }
     }
 
-    let strides = NdArray::c_strides(&out_shape, itemsize);
-
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
-    ))
+    NdArray::try_from_contiguous_output(out_buffer, out_shape, result_dtype)
 }
 
 // ---------------------------------------------------------------------------
@@ -1980,30 +1955,10 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
             if opts.keepdims {
                 // Keep all dims as size 1
                 let out_shape: Vec<usize> = a.shape().iter().map(|_| 1).collect();
-                let strides = NdArray::c_strides(&out_shape, itemsize);
-                Ok(NdArray::from_raw_parts_unchecked(
-                    Arc::new(buffer),
-                    out_shape.clone(),
-                    strides,
-                    0,
-                    result_dtype,
-                    ArrayFlags::new_c_owned(&out_shape),
-                ))
+                NdArray::try_from_contiguous_output(buffer, out_shape, result_dtype)
             } else {
                 // 0-d scalar
-                Ok(NdArray::from_raw_parts_unchecked(
-                    Arc::new(buffer),
-                    vec![],
-                    vec![],
-                    0,
-                    result_dtype,
-                    ArrayFlags {
-                        c_contiguous: true,
-                        f_contiguous: true,
-                        writeable: true,
-                        owns_data: true,
-                    },
-                ))
+                NdArray::try_from_contiguous_output(buffer, vec![], result_dtype)
             }
         }
         Some(axes) => {

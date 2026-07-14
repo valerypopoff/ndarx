@@ -11,9 +11,22 @@
  */
 
 import { join } from 'path';
+import type { INdArray } from './ndarray.js';
 import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
 import { __setNativePromoter, NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
-import { shouldCreateLite } from './dispatch-policy.js';
+import {
+  MAX_ARRAY_RANK,
+  MAX_JS_NUMBER_STAGING_ELEMENTS,
+  checkedArrayByteSize,
+  checkedJsNumberStagingSize,
+  checkedShapeProduct,
+  intrinsicTypedArrayBuffer,
+  intrinsicTypedArrayLength,
+  intrinsicTypedArrayName,
+  isSharedArrayBuffer,
+  snapshotNumberVector,
+  validateShapeVector,
+} from './allocation-guards.js';
 import {
   parseForceWasm,
   wasmLoadCandidates,
@@ -96,11 +109,6 @@ __setNativeArenaHooks(
   typeof binding.arenaExit === 'function' ? binding.arenaExit.bind(binding) : null,
 );
 
-// Wire up NdArrayLite → native promotion so NdArrayLite.toNative() works.
-if (typeof binding.fromFloat64Array === 'function') {
-  __setNativePromoter(binding.fromFloat64Array.bind(binding));
-}
-
 // ---------------------------------------------------------------------------
 // P3-B: Arena-aware auto-tracking
 //
@@ -168,14 +176,14 @@ const isWasmUnreachableTrap = (error: unknown): boolean =>
 const unaryFallbackCompute = (
   input: UnaryFallbackInput,
   op: 'exp' | 'log',
-): any => {
+): INdArray => {
   const src = asNumberArray(input.toF64Array());
   const out = src.map((x) => (op === 'exp' ? Math.exp(x) : Math.log(x)));
   const result = (binding.array as (
     data: number[],
     shape: number[],
     dtype?: string | null,
-  ) => any)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype)));
+  ) => INdArray)(out, Array.from(input.shape), unaryOutputDType(String(input.dtype)));
   if (activeArenaDepth === 0) return result;
   return trackArenaResultIn(result, currentArena());
 };
@@ -229,6 +237,7 @@ const wrapPrototypeMethod = (name: string): void => {
   if ((fn as { __ndarxArenaWrapped?: boolean }).__ndarxArenaWrapped) return;
 
   const wrapped = function wrappedMethod(this: unknown): unknown {
+    preflightPrototypeVectorArguments(name, this, arguments);
     const args = promoteNdArrayLiteArgs(arguments);
     const result = (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]);
     if (activeArenaDepth === 0) return result;
@@ -236,6 +245,47 @@ const wrapPrototypeMethod = (name: string): void => {
   };
   Object.defineProperty(wrapped, '__ndarxArenaWrapped', { value: true });
   proto[name] = wrapped;
+};
+
+const AXIS_VECTOR_METHODS = new Set([
+  'sumAxis', 'meanAxis', 'minAxis', 'maxAxis', 'argminAxis', 'argmaxAxis', 'prodAxis',
+  'nansumAxis', 'nanmeanAxis', 'nanminAxis', 'nanmaxAxis', 'varAxis', 'stdAxis',
+]);
+
+const preflightPrototypeVectorArguments = (
+  name: string,
+  receiver: unknown,
+  args: IArguments,
+): void => {
+  const ndim = Number((receiver as { ndim?: unknown } | null)?.ndim);
+  const rankLimit = Number.isSafeInteger(ndim) && ndim >= 0
+    ? Math.min(ndim, MAX_ARRAY_RANK)
+    : MAX_ARRAY_RANK;
+
+  if (AXIS_VECTOR_METHODS.has(name) && Array.isArray(args[0])) {
+    args[0] = snapshotNumberVector(args[0], `${name} axis`, rankLimit);
+  } else if (name === 'moveAxis') {
+    if (Array.isArray(args[0])) {
+      args[0] = snapshotNumberVector(args[0], 'moveAxis source', rankLimit);
+    }
+    if (Array.isArray(args[1])) {
+      args[1] = snapshotNumberVector(args[1], 'moveAxis destination', rankLimit);
+    }
+  } else if (name === 'reshape' || name === 'broadcastTo') {
+    if (Array.isArray(args[0])) {
+      args[0] = snapshotNumberVector(args[0], `${name} shape`);
+    }
+  } else if (name === 'transposeAxes' || name === 'item' || name === 'setItemScalar') {
+    if (Array.isArray(args[0])) {
+      args[0] = snapshotNumberVector(args[0], `${name} metadata`, rankLimit);
+    }
+  } else if (name === 'take' && Array.isArray(args[0])) {
+    args[0] = snapshotNumberVector(
+      args[0],
+      'take indices',
+      MAX_JS_NUMBER_STAGING_ELEMENTS,
+    );
+  }
 };
 
 const wrapPrototypeGetter = (name: string): void => {
@@ -359,6 +409,9 @@ const NDARRAY_ARG_METHODS = [
 for (const name of NDARRAY_ARG_METHODS) {
   wrapPrototypeMethod(name);
 }
+for (const name of ['item', 'setItemScalar']) {
+  wrapPrototypeMethod(name);
+}
 
 // ---------------------------------------------------------------------------
 // P1-C: JS-side metadata caching
@@ -399,8 +452,21 @@ const buildNestedList = (
 const tolistFromNdArrayLike = (
   a: { tolistFlat(): number[]; shape: readonly number[] },
 ): unknown => {
-  const flat = a.tolistFlat();
   const shape = a.shape;
+  let prefix = 1;
+  let nestedSlots = 0;
+  for (const dimension of shape) {
+    if (prefix === 0) break;
+    if (dimension > Math.floor(MAX_JS_NUMBER_STAGING_ELEMENTS / prefix)) {
+      throw new Error('tolist: nested output exceeds ndarx\'s temporary per-array limit');
+    }
+    prefix *= dimension;
+    if (nestedSlots > MAX_JS_NUMBER_STAGING_ELEMENTS - prefix) {
+      throw new Error('tolist: nested output exceeds ndarx\'s temporary per-array limit');
+    }
+    nestedSlots += prefix;
+  }
+  const flat = a.tolistFlat();
   if (shape.length === 0) return flat.length > 0 ? flat[0] : 0;
   return buildNestedList(flat, shape, 0, 0);
 };
@@ -705,7 +771,16 @@ function _promoteArg(a: unknown): unknown {
     for (let i = 0; i < a.length; i++) {
       if (isNdArrayLite(a[i])) { hasLite = true; break; }
     }
-    if (hasLite) return a.map((x: unknown) => promote(x));
+    const promoted = hasLite ? a.map((x: unknown) => promote(x)) : a;
+
+    // wasm-bindgen converts `NdArray[]` parameters through owned class values,
+    // which consumes the JavaScript wrappers in the supplied list. Pass copies
+    // so concatenate/stack-style facade calls never invalidate caller inputs.
+    if (bindingTier === 'wasm' && promoted.some(isNdArrayInstance)) {
+      return promoted.map((x: unknown) =>
+        isNdArrayInstance(x) ? (x as INdArray).copy() : x);
+    }
+    return promoted;
   }
   return a;
 }
@@ -724,21 +799,79 @@ for (const key of Object.keys(binding)) {
 }
 
 // Re-export everything from the loaded binding (with auto-promotion wrappers).
-// The native (napi-rs) and wasm (wasm-bindgen) bindings expose the same API.
-export const {
-  // NdArray class (from raw binding, not wrapped)
-  NdArray,
-} = binding as any;
+// The concrete constructor is backend-specific, but every public array value
+// implements the facade contract. The constructor is intentionally abstract:
+// arrays are created through the validated factory functions below.
+export type NdArrayConstructor = abstract new (...args: never[]) => INdArray;
+export const NdArray = binding.NdArray as NdArrayConstructor;
+
+type ArrayFactoryBindings = {
+  empty(shape: number[], dtype?: string | null): INdArray;
+  fromFloat64Array(data: Float64Array, shape: number[]): INdArray;
+  fromInt32Array(data: Int32Array, shape: number[]): INdArray;
+  array(data: number[], shape: number[], dtype?: string | null): INdArray;
+  linspace(start: number, stop: number, num?: number | null, dtype?: string | null): INdArray;
+};
+
+const arrayFactoryBindings = _wrappedBinding as unknown as ArrayFactoryBindings;
+export const empty = (shape: readonly number[], dtype?: string | null): INdArray =>
+  arrayFactoryBindings.empty(validateShapeVector(shape, 'empty shape'), dtype ?? null);
+export const fromFloat64Array = (data: Float64Array, shape: readonly number[]): INdArray => {
+  const normalizedShape = validateShapeVector(shape, 'fromFloat64Array shape');
+  const expected = checkedArrayByteSize(normalizedShape, 8, 'fromFloat64Array output');
+  if (intrinsicTypedArrayName(data) !== 'Float64Array') {
+    throw new TypeError('fromFloat64Array expects a Float64Array');
+  }
+  const dataLength = intrinsicTypedArrayLength(data);
+  if (dataLength !== expected) {
+    throw new Error(`fromFloat64Array: data length ${dataLength} does not match shape size ${expected}`);
+  }
+  let snapshot = data;
+  if (isSharedArrayBuffer(intrinsicTypedArrayBuffer(data))) {
+    snapshot = new Float64Array(dataLength);
+    for (let i = 0; i < dataLength; i++) snapshot[i] = data[i];
+  }
+  return arrayFactoryBindings.fromFloat64Array(snapshot, normalizedShape);
+};
+export const fromInt32Array = (data: Int32Array, shape: readonly number[]): INdArray => {
+  const normalizedShape = validateShapeVector(shape, 'fromInt32Array shape');
+  const expected = checkedArrayByteSize(normalizedShape, 4, 'fromInt32Array output');
+  if (intrinsicTypedArrayName(data) !== 'Int32Array') {
+    throw new TypeError('fromInt32Array expects an Int32Array');
+  }
+  const dataLength = intrinsicTypedArrayLength(data);
+  if (dataLength !== expected) {
+    throw new Error(`fromInt32Array: data length ${dataLength} does not match shape size ${expected}`);
+  }
+  let snapshot = data;
+  if (isSharedArrayBuffer(intrinsicTypedArrayBuffer(data))) {
+    snapshot = new Int32Array(dataLength);
+    for (let i = 0; i < dataLength; i++) snapshot[i] = data[i];
+  }
+  return arrayFactoryBindings.fromInt32Array(snapshot, normalizedShape);
+};
+// Route Lite promotion through the validated factory, including SAB snapshots.
+__setNativePromoter((data, shape) => fromFloat64Array(data, shape));
+export const array = (
+  data: number[],
+  shape: readonly number[],
+  dtype?: string | null,
+): INdArray => {
+  checkedJsNumberStagingSize([data.length], 'array input');
+  const normalizedShape = validateShapeVector(shape, 'array shape');
+  const expected = checkedShapeProduct(normalizedShape, 'array shape');
+  if (data.length !== expected) {
+    throw new Error(`array: data length ${data.length} does not match shape size ${expected}`);
+  }
+  return arrayFactoryBindings.array(data, normalizedShape, dtype ?? null);
+};
+export const linspace = arrayFactoryBindings.linspace;
+
 export const {
   // Array creation
   zeros: zerosBinding,
   ones: onesBinding,
-  empty,
-  fromFloat64Array,
-  fromInt32Array,
-  array,
   arange: arangeBinding,
-  linspace,
   full: fullBinding,
   // Array creation P2-D
   eye,
@@ -870,29 +1003,52 @@ function _tryBinaryIntoLite(
   return true;
 }
 
+function _runBinaryIntoFallback(
+  a: unknown,
+  b: unknown,
+  out: unknown,
+  op: (left: unknown, right: unknown) => INdArray,
+): void {
+  // Compute before writing so aliased inputs/out and broadcasted views retain
+  // NumPy-style snapshot semantics on backends without native *Into kernels.
+  const computed = op(promote(a), promote(b));
+  if (!isNdArrayLite(out) && !isNdArrayInstance(out)) {
+    throw new TypeError('out must be an NdArray');
+  }
+  (out as INdArray).setSliceArray('...', computed);
+}
+
 export const addInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x + y)) return;
   if (typeof _rawAddInto === 'function') {
     _rawAddInto(promote(a), promote(b), promote(out));
+    return;
   }
+  _runBinaryIntoFallback(a, b, out, addBinding);
 };
 export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x - y)) return;
   if (typeof _rawSubtractInto === 'function') {
     _rawSubtractInto(promote(a), promote(b), promote(out));
+    return;
   }
+  _runBinaryIntoFallback(a, b, out, subtractBinding);
 };
 export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x * y)) return;
   if (typeof _rawMultiplyInto === 'function') {
     _rawMultiplyInto(promote(a), promote(b), promote(out));
+    return;
   }
+  _runBinaryIntoFallback(a, b, out, multiplyBinding);
 };
 export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x / y)) return;
   if (typeof _rawDivideInto === 'function') {
     _rawDivideInto(promote(a), promote(b), promote(out));
+    return;
   }
+  _runBinaryIntoFallback(a, b, out, divideBinding);
 };
 
 export const arange = (
@@ -900,117 +1056,42 @@ export const arange = (
   stop?: number | null,
   step?: number | null,
   dtype?: string | null,
-): any => {
-  const dt = dtype ?? null;
-  const actualStart = stop == null ? 0 : start;
-  const actualStop = stop == null ? start : stop;
-  const actualStep = step ?? 1;
+): INdArray => arangeBinding(start, stop ?? null, step ?? null, dtype ?? null);
 
-  if (dt === null || dt === 'float64') {
-    const count = arangeElementCount(actualStart, actualStop, actualStep);
-    if (count !== null && shouldCreateLite(count, dt)) {
-      const out = new Float64Array(count);
-      let v = actualStart;
-      for (let i = 0; i < count; i++) {
-        out[i] = v;
-        v += actualStep;
-      }
-      return NdArrayLite._fastCreate(out, [count]);
-    }
-  }
+export const zeros = (shape: readonly number[], dtype?: string | null): INdArray =>
+  zerosBinding(validateShapeVector(shape, 'zeros shape'), dtype ?? null);
 
-  return arangeBinding(start, stop ?? null, step ?? null, dt);
-};
-
-const shapeElementCount = (shape: readonly number[]): number | null => {
-  let total = 1;
-  for (let i = 0; i < shape.length; i++) {
-    const dim = Number(shape[i]);
-    if (!Number.isInteger(dim) || dim < 0) return null;
-    total *= dim;
-    if (!Number.isSafeInteger(total)) return null;
-  }
-  return total;
-};
-
-const getLiteCreationElementCount = (
-  shape: readonly number[],
-  dtype?: string | null,
-): number | null => {
-  const total = shapeElementCount(shape);
-  if (total === null) return null;
-  return shouldCreateLite(total, dtype) ? total : null;
-};
-
-const arangeElementCount = (
-  start: number,
-  stop: number,
-  step: number,
-): number | null => {
-  if (!Number.isFinite(start) || !Number.isFinite(stop) || !Number.isFinite(step) || step === 0) {
-    return null;
-  }
-  if ((step > 0 && start >= stop) || (step < 0 && start <= stop)) return 0;
-  const raw = (stop - start) / step;
-  if (!Number.isFinite(raw) || raw < 0) return null;
-  const n = Math.ceil(raw - 1e-12);
-  return Number.isSafeInteger(n) && n >= 0 ? n : null;
-};
-
-export const zeros = (shape: readonly number[], dtype?: string | null): any => {
-  const n = getLiteCreationElementCount(shape, dtype);
-  if (n !== null) {
-    return NdArrayLite._fastCreate(new Float64Array(n), Array.from(shape));
-  }
-  return zerosBinding(Array.from(shape), dtype ?? null);
-};
-
-export const ones = (shape: readonly number[], dtype?: string | null): any => {
-  const n = getLiteCreationElementCount(shape, dtype);
-  if (n !== null) {
-    const out = new Float64Array(n);
-    out.fill(1);
-    return NdArrayLite._fastCreate(out, Array.from(shape));
-  }
-  return onesBinding(Array.from(shape), dtype ?? null);
-};
+export const ones = (shape: readonly number[], dtype?: string | null): INdArray =>
+  onesBinding(validateShapeVector(shape, 'ones shape'), dtype ?? null);
 
 export const full = (
   shape: readonly number[],
   fillValue: number,
   dtype?: string | null,
-): any => {
-  const n = getLiteCreationElementCount(shape, dtype);
-  if (n !== null) {
-    const out = new Float64Array(n);
-    out.fill(fillValue);
-    return NdArrayLite._fastCreate(out, Array.from(shape));
-  }
-  return fullBinding(Array.from(shape), fillValue, dtype ?? null);
-};
+): INdArray => fullBinding(validateShapeVector(shape, 'full shape'), fillValue, dtype ?? null);
 
-export const add = (a: unknown, b: unknown): any =>
+export const add = (a: unknown, b: unknown): INdArray =>
   trackIfArenaActive(addBinding(promote(a), promote(b)));
 
-export const subtract = (a: unknown, b: unknown): any =>
+export const subtract = (a: unknown, b: unknown): INdArray =>
   trackIfArenaActive(subtractBinding(promote(a), promote(b)));
 
-export const multiply = (a: unknown, b: unknown): any =>
+export const multiply = (a: unknown, b: unknown): INdArray =>
   trackIfArenaActive(multiplyBinding(promote(a), promote(b)));
 
-export const divide = (a: unknown, b: unknown): any =>
+export const divide = (a: unknown, b: unknown): INdArray =>
   trackIfArenaActive(divideBinding(promote(a), promote(b)));
 
-export const sumAllScalar = (a: any): number =>
+export const sumAllScalar = (a: INdArray): number =>
   typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(promote(a)) : a.sumAll();
 
-export const meanAllScalar = (a: any): number =>
+export const meanAllScalar = (a: INdArray): number =>
   typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(promote(a)) : a.meanAll();
 
-export const minAllScalar = (a: any): number =>
+export const minAllScalar = (a: INdArray): number =>
   typeof minAllScalarBinding === 'function' ? minAllScalarBinding(promote(a)) : a.minAll();
 
-export const maxAllScalar = (a: any): number =>
+export const maxAllScalar = (a: INdArray): number =>
   typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(promote(a)) : a.maxAll();
 
 // Internal raw exports for hot paths that handle arena tracking separately.
@@ -1045,7 +1126,8 @@ export const __rawMeanAllScalar = _rawMeanAllScalar;
 export const __rawMinAllScalar = _rawMinAllScalar;
 export const __rawMaxAllScalar = _rawMaxAllScalar;
 
-export const exp = (a: UnaryFallbackInput): any => {
+export const exp = (a: UnaryFallbackInput): INdArray => {
+  if (bindingTier === 'wasm') return unaryFallbackCompute(a, 'exp');
   try {
     return expBinding(promote(a));
   } catch (error) {
@@ -1056,7 +1138,8 @@ export const exp = (a: UnaryFallbackInput): any => {
   }
 };
 
-export const log = (a: UnaryFallbackInput): any => {
+export const log = (a: UnaryFallbackInput): INdArray => {
+  if (bindingTier === 'wasm') return unaryFallbackCompute(a, 'log');
   try {
     return logBinding(promote(a));
   } catch (error) {

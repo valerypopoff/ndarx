@@ -19,11 +19,16 @@
 use crate::codec::{decode_element, encode_element, try_as_f64};
 use crate::dtype::{promote, DType};
 use crate::error::{NdarxError, NdarxResult};
+#[cfg(test)]
 use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::pool;
+use crate::shape::{
+    checked_allocation_nbytes, checked_byte_offset, checked_nbytes, checked_shape_size,
+};
 #[cfg(feature = "openblas")]
 use cblas_sys::{cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans};
+#[cfg(test)]
 use std::sync::Arc;
 
 #[cfg(feature = "parallel")]
@@ -193,14 +198,40 @@ fn read_element(buffer: &[u8], byte_offset: usize, dtype: DType) -> f64 {
     decode_element(&buffer[byte_offset..byte_offset + itemsize], dtype)
 }
 
+fn build_c_contiguous_array(
+    buffer: Vec<u8>,
+    shape: Vec<usize>,
+    dtype: DType,
+) -> NdarxResult<NdArray> {
+    NdArray::try_from_contiguous_output(buffer, shape, dtype)
+}
+
+fn try_output_buffer(shape: &[usize], dtype: DType, context: &str) -> NdarxResult<Vec<u8>> {
+    let nbytes = checked_allocation_nbytes(shape, dtype.itemsize(), context)?;
+    pool::try_take_buffer(nbytes).map_err(|error| {
+        NdarxError::ValueError(format!(
+            "{context}: could not reserve {nbytes} output bytes: {error}"
+        ))
+    })
+}
+
+fn try_f64_work_buffer(count: usize, context: &str) -> NdarxResult<Vec<f64>> {
+    let nbytes = checked_allocation_nbytes(&[count], 8, context)?;
+    pool::try_take_f64_buffer_uninit(count).map_err(|error| {
+        NdarxError::ValueError(format!(
+            "{context}: could not reserve {nbytes} temporary bytes: {error}"
+        ))
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Collect array elements to f64 vec (handles strides)
 // ---------------------------------------------------------------------------
 
-fn to_f64_flat(a: &NdArray) -> Vec<f64> {
+fn to_f64_flat(a: &NdArray) -> NdarxResult<Vec<f64>> {
     let size = a.size();
-    let mut result = Vec::with_capacity(size);
-    let buf = a.buffer();
+    let mut result = try_f64_work_buffer(size, "BLAS input staging")?;
+    let buf = a.read_buffer();
     let offset = a.offset();
     let dtype = a.dtype();
     let shape = a.shape();
@@ -208,17 +239,14 @@ fn to_f64_flat(a: &NdArray) -> Vec<f64> {
     let ndim = a.ndim();
 
     if ndim == 0 {
-        result.push(read_element(buf, offset, dtype));
-        return result;
+        result[0] = read_element(&buf, offset, dtype);
+        return Ok(result);
     }
 
     let mut indices = vec![0usize; ndim];
-    for _ in 0..size {
-        let mut off = offset as isize;
-        for (idx, &stride) in indices.iter().zip(strides.iter()) {
-            off += *idx as isize * stride;
-        }
-        result.push(read_element(buf, off as usize, dtype));
+    for value in &mut result {
+        let off = checked_byte_offset(strides, offset, &indices, "BLAS traversal")?;
+        *value = read_element(&buf, off, dtype);
 
         // Increment indices in C order
         for d in (0..ndim).rev() {
@@ -229,18 +257,21 @@ fn to_f64_flat(a: &NdArray) -> Vec<f64> {
             indices[d] = 0;
         }
     }
-    result
+    Ok(result)
 }
 
 #[inline]
-fn c_strides_elems(shape: &[usize]) -> Vec<usize> {
+fn c_strides_elems(shape: &[usize]) -> NdarxResult<Vec<usize>> {
+    checked_shape_size(shape, "BLAS element strides")?;
     let mut strides = vec![0usize; shape.len()];
     let mut stride = 1usize;
     for d in (0..shape.len()).rev() {
         strides[d] = stride;
-        stride = stride.saturating_mul(shape[d]);
+        stride = stride
+            .checked_mul(shape[d])
+            .ok_or_else(|| NdarxError::ValueError("BLAS element-stride overflow".to_string()))?;
     }
-    strides
+    Ok(strides)
 }
 
 #[inline]
@@ -272,28 +303,22 @@ fn matmul_result_dtype(a_dtype: DType, b_dtype: DType) -> DType {
 /// Uses dot/matmul integer wrapping encode semantics (not ufunc cast semantics).
 fn dot_with_scalar_operand(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let (scalar, other) = if a.ndim() == 0 {
-        (read_element(a.buffer(), a.offset(), a.dtype()), b)
+        let buffer = a.read_buffer();
+        (read_element(&buffer, a.offset(), a.dtype()), b)
     } else {
-        (read_element(b.buffer(), b.offset(), b.dtype()), a)
+        let buffer = b.read_buffer();
+        (read_element(&buffer, b.offset(), b.dtype()), a)
     };
 
     let result_dtype = matmul_result_dtype(a.dtype(), b.dtype());
     let out_shape = other.shape().to_vec();
-    let values = to_f64_flat(other);
-    let mut out_buffer = Vec::with_capacity(values.len() * result_dtype.itemsize());
+    let values = to_f64_flat(other)?;
+    let mut out_buffer = try_output_buffer(&out_shape, result_dtype, "dot scalar output")?;
     for v in values {
         encode_element(scalar * v, result_dtype, &mut out_buffer);
     }
 
-    let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
-    ))
+    build_c_contiguous_array(out_buffer, out_shape, result_dtype)
 }
 
 // ---------------------------------------------------------------------------
@@ -369,28 +394,16 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         out_shape.push(b_shape[b_ndim - 1]);
     }
 
-    let out_size: usize = if out_shape.is_empty() {
-        1
-    } else {
-        out_shape.iter().product()
-    };
-    let mut out_buffer = Vec::with_capacity(out_size * result_dtype.itemsize());
+    let out_size = checked_shape_size(&out_shape, "dot output")?;
+    let mut out_buffer = try_output_buffer(&out_shape, result_dtype, "dot output")?;
     if out_size == 0 {
-        let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        return Ok(NdArray::from_raw_parts_unchecked(
-            Arc::new(out_buffer),
-            out_shape.clone(),
-            strides,
-            0,
-            result_dtype,
-            ArrayFlags::new_c_owned(&out_shape),
-        ));
+        return build_c_contiguous_array(out_buffer, out_shape, result_dtype);
     }
 
-    let a_vals = to_f64_flat(a);
-    let b_vals = to_f64_flat(b);
-    let a_strides = c_strides_elems(a_shape);
-    let b_strides = c_strides_elems(b_shape);
+    let a_vals = to_f64_flat(a)?;
+    let b_vals = to_f64_flat(b)?;
+    let a_strides = c_strides_elems(a_shape)?;
+    let b_strides = c_strides_elems(b_shape)?;
 
     let a_outer_ndim = a_ndim - 1;
     let b_outer_ndim = b_ndim.saturating_sub(2);
@@ -426,15 +439,7 @@ fn dot_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         increment_indices(&mut out_indices, &out_shape);
     }
 
-    let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
-    ))
+    build_c_contiguous_array(out_buffer, out_shape, result_dtype)
 }
 
 /// 1D × 1D inner product → 0-d scalar array.
@@ -451,8 +456,8 @@ fn dot_1d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let result_dtype = matmul_result_dtype(a.dtype(), b.dtype());
-    let a_vals = to_f64_flat(a);
-    let b_vals = to_f64_flat(b);
+    let a_vals = to_f64_flat(a)?;
+    let b_vals = to_f64_flat(b)?;
 
     let mut sum = 0.0f64;
     for i in 0..k {
@@ -460,16 +465,9 @@ fn dot_1d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     // Return 0-d scalar
-    let mut buf = Vec::with_capacity(result_dtype.itemsize());
+    let mut buf = try_output_buffer(&[], result_dtype, "dot output")?;
     encode_element(sum, result_dtype, &mut buf);
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(buf),
-        vec![],
-        vec![],
-        0,
-        result_dtype,
-        ArrayFlags::new_scalar(),
-    ))
+    build_c_contiguous_array(buf, vec![], result_dtype)
 }
 
 /// 2D × 1D matrix-vector → 1D result.
@@ -488,10 +486,11 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     let result_dtype = matmul_result_dtype(a.dtype(), b.dtype());
-    let a_vals = to_f64_flat(a);
-    let b_vals = to_f64_flat(b);
+    let a_vals = to_f64_flat(a)?;
+    let b_vals = to_f64_flat(b)?;
 
-    let mut result = Vec::with_capacity(m * result_dtype.itemsize());
+    let shape = vec![m];
+    let mut result = try_output_buffer(&shape, result_dtype, "dot output")?;
     for i in 0..m {
         let mut sum = 0.0f64;
         for j in 0..k {
@@ -500,16 +499,7 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         encode_element(sum, result_dtype, &mut result);
     }
 
-    let shape = vec![m];
-    let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(result),
-        shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&shape),
-    ))
+    build_c_contiguous_array(result, shape, result_dtype)
 }
 
 /// 1D × 2D vector-matrix → 1D result.
@@ -528,10 +518,11 @@ fn dot_1d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let n = b.shape()[1];
 
     let result_dtype = matmul_result_dtype(a.dtype(), b.dtype());
-    let a_vals = to_f64_flat(a);
-    let b_vals = to_f64_flat(b);
+    let a_vals = to_f64_flat(a)?;
+    let b_vals = to_f64_flat(b)?;
 
-    let mut result = Vec::with_capacity(n * result_dtype.itemsize());
+    let shape = vec![n];
+    let mut result = try_output_buffer(&shape, result_dtype, "dot output")?;
     for j in 0..n {
         let mut sum = 0.0f64;
         for i in 0..k {
@@ -540,16 +531,7 @@ fn dot_1d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         encode_element(sum, result_dtype, &mut result);
     }
 
-    let shape = vec![n];
-    let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(result),
-        shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&shape),
-    ))
+    build_c_contiguous_array(result, shape, result_dtype)
 }
 
 /// 2D × 2D matrix multiply using matrixmultiply crate for f64 fast path.
@@ -573,7 +555,7 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     // Avoid calling GEMM with empty operands/output. For k==0 the mathematical
     // result is a zero-filled (m, n) array; when m==0 or n==0 the result is empty.
     if m == 0 || n == 0 || k == 0 {
-        return Ok(NdArray::zeros(&[m, n], result_dtype));
+        return NdArray::try_zeros(&[m, n], result_dtype);
     }
 
     // Fast path: both f64 and C-contiguous → use matrixmultiply::dgemm
@@ -582,39 +564,42 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         && a.is_c_contiguous()
         && b.is_c_contiguous()
     {
+        let a_buffer = a.snapshot_buffer();
+        let b_buffer = b.snapshot_buffer();
         if let (Some(a_slice), Some(b_slice)) = (
-            try_as_f64(a.buffer(), a.offset(), m * k),
-            try_as_f64(b.buffer(), b.offset(), k * n),
+            try_as_f64(
+                &a_buffer,
+                a.offset(),
+                checked_shape_size(&[m, k], "matmul input")?,
+            ),
+            try_as_f64(
+                &b_buffer,
+                b.offset(),
+                checked_shape_size(&[k, n], "matmul input")?,
+            ),
         ) {
             return matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype);
         }
     }
 
     // Generic path: decode to f64, multiply, encode
-    let a_vals = to_f64_flat(a);
-    let b_vals = to_f64_flat(b);
+    let a_vals = to_f64_flat(a)?;
+    let b_vals = to_f64_flat(b)?;
 
-    let out_size = m * n;
-    let mut c_vals = pool::take_f64_buffer(out_size);
+    let shape = vec![m, n];
+    let out_size = checked_shape_size(&shape, "matmul output")?;
+    checked_nbytes(&shape, result_dtype.itemsize(), "matmul output")?;
+    let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
 
     // Use dgemm_auto (parallelized for large matrices)
     dgemm_auto(&a_vals, &b_vals, &mut c_vals, m, k, n);
 
-    let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
+    let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
     for &v in &c_vals {
         encode_element(v, result_dtype, &mut buf);
     }
 
-    let shape = vec![m, n];
-    let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(buf),
-        shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&shape),
-    ))
+    build_c_contiguous_array(buf, shape, result_dtype)
 }
 
 /// Fast path: both inputs are C-contiguous f64, use dgemm directly on buffers.
@@ -626,36 +611,28 @@ fn matmul_2d_2d_dgemm(
     n: usize,
     result_dtype: DType,
 ) -> NdarxResult<NdArray> {
-    let out_size = m * n;
+    let shape = vec![m, n];
+    let out_size = checked_shape_size(&shape, "matmul output")?;
+    checked_nbytes(&shape, result_dtype.itemsize(), "matmul output")?;
 
     let buf = if result_dtype == DType::Float64 {
-        // Allocate a Vec<u8> and compute DGEMM directly into it — zero copy.
-        // All dgemm backends use beta=0.0, so no pre-zeroing needed.
-        let (c_ptr, buf) = pool::alloc_uninit_byte_buffer_as_f64(out_size);
-        // SAFETY: c_ptr points into buf with out_size f64 capacity; dgemm overwrites all elements.
-        let c_slice = unsafe { std::slice::from_raw_parts_mut(c_ptr, out_size) };
-        dgemm_auto(a_slice, b_slice, c_slice, m, k, n);
-        buf
-    } else {
-        let mut c_vals = pool::take_f64_buffer(out_size);
+        // Keep the result typed while DGEMM writes it, then copy into byte-owned storage.
+        let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
         dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-        let mut buf = Vec::with_capacity(out_size * result_dtype.itemsize());
+        let mut bytes = try_output_buffer(&shape, result_dtype, "matmul output")?;
+        bytes.extend_from_slice(bytemuck::cast_slice(c_vals.as_slice()));
+        bytes
+    } else {
+        let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
+        dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
+        let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
         for &v in &c_vals {
             encode_element(v, result_dtype, &mut buf);
         }
         buf
     };
 
-    let shape = vec![m, n];
-    let strides = NdArray::c_strides(&shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(buf),
-        shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&shape),
-    ))
+    build_c_contiguous_array(buf, shape, result_dtype)
 }
 
 // ---------------------------------------------------------------------------
@@ -750,44 +727,31 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     if !squeeze_last {
         out_shape.push(b_n);
     }
-    let actual_size: usize = if out_shape.is_empty() {
-        1
-    } else {
-        out_shape.iter().product()
-    };
+    let actual_size = checked_shape_size(&out_shape, "matmul output")?;
+    checked_nbytes(&out_shape, result_dtype.itemsize(), "matmul output")?;
     if actual_size == 0 {
-        let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-        return Ok(NdArray::from_raw_parts_unchecked(
-            Arc::new(Vec::new()),
-            out_shape.clone(),
-            strides,
-            0,
-            result_dtype,
-            ArrayFlags::new_c_owned(&out_shape),
-        ));
+        return build_c_contiguous_array(Vec::new(), out_shape, result_dtype);
     }
     if a_k == 0 {
-        return Ok(NdArray::zeros(&out_shape, result_dtype));
+        return NdArray::try_zeros(&out_shape, result_dtype);
     }
 
     // Flatten arrays to f64
-    let a_flat = to_f64_flat(a);
-    let b_flat = to_f64_flat(b);
+    let a_flat = to_f64_flat(a)?;
+    let b_flat = to_f64_flat(b)?;
 
     // Compute batch sizes
-    let batch_size: usize = if batch_shape.is_empty() {
-        1
-    } else {
-        batch_shape.iter().product()
-    };
+    let batch_size = checked_shape_size(&batch_shape, "matmul batch")?;
 
-    let mat_a_size = a_m * a_k;
-    let mat_b_size = b_k * b_n;
-    let mat_c_size = a_m * b_n;
+    let mat_a_size = checked_shape_size(&[a_m, a_k], "matmul left matrix")?;
+    let mat_b_size = checked_shape_size(&[b_k, b_n], "matmul right matrix")?;
+    let mat_c_size = checked_shape_size(&[a_m, b_n], "matmul output matrix")?;
 
-    let total_out = batch_size * mat_c_size;
+    let total_out = batch_size.checked_mul(mat_c_size).ok_or_else(|| {
+        NdarxError::ValueError("matmul output element count overflow".to_string())
+    })?;
     debug_assert_eq!(total_out, actual_size);
-    let mut out_flat = pool::take_f64_buffer(total_out);
+    let mut out_flat = try_f64_work_buffer(total_out, "matmul work buffer")?;
 
     // Pre-compute batch offsets for both a and b (handles broadcasting)
     let batch_ndim = batch_shape.len();
@@ -874,20 +838,12 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     // Encode result
-    let mut buf = Vec::with_capacity(total_out * result_dtype.itemsize());
+    let mut buf = try_output_buffer(&out_shape, result_dtype, "matmul output")?;
     for &v in &out_flat {
         encode_element(v, result_dtype, &mut buf);
     }
 
-    let strides = NdArray::c_strides(&out_shape, result_dtype.itemsize());
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(buf),
-        out_shape.clone(),
-        strides,
-        0,
-        result_dtype,
-        ArrayFlags::new_c_owned(&out_shape),
-    ))
+    build_c_contiguous_array(buf, out_shape, result_dtype)
 }
 
 // ---------------------------------------------------------------------------
@@ -1002,7 +958,23 @@ mod tests {
     }
 
     fn to_vec(a: &NdArray) -> Vec<f64> {
-        to_f64_flat(a)
+        to_f64_flat(a).unwrap()
+    }
+
+    #[test]
+    fn narrow_dtype_staging_obeys_the_f64_temporary_limit() {
+        let count = crate::shape::MAX_ARRAY_BYTES / std::mem::size_of::<f64>() + 1;
+        let broadcast = NdArray::from_raw_parts(
+            Arc::new(vec![1_u8]),
+            vec![count],
+            vec![0],
+            0,
+            DType::Bool,
+            ArrayFlags::new_c_contiguous(),
+        )
+        .unwrap();
+
+        assert!(to_f64_flat(&broadcast).is_err());
     }
 
     fn approx_eq(a: f64, b: f64) -> bool {

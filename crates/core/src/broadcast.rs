@@ -1,4 +1,5 @@
 use crate::error::{NdarxError, NdarxResult};
+use crate::shape::checked_shape_size;
 
 /// Result of broadcasting two shapes together.
 #[derive(Debug, Clone)]
@@ -48,6 +49,7 @@ pub fn broadcast_shapes(shape_a: &[usize], shape_b: &[usize]) -> NdarxResult<Vec
         }
     }
 
+    checked_shape_size(&result, "broadcast")?;
     Ok(result)
 }
 
@@ -63,15 +65,15 @@ pub fn broadcast_strides(
 ) -> Vec<isize> {
     let ndim = out_shape.len();
     let orig_ndim = orig_shape.len();
+    let leading = ndim.saturating_sub(orig_ndim);
     let mut strides = vec![0isize; ndim];
 
     for i in 0..ndim {
-        let orig_idx = i as isize - (ndim as isize - orig_ndim as isize);
-        if orig_idx < 0 {
+        if i < leading {
             // Prepended dimension — stride is 0 (broadcast)
             strides[i] = 0;
         } else {
-            let oi = orig_idx as usize;
+            let oi = i - leading;
             if orig_shape[oi] == out_shape[i] {
                 strides[i] = orig_strides[oi];
             } else {
@@ -108,6 +110,7 @@ pub fn broadcast_shapes_multi(shapes: &[&[usize]]) -> NdarxResult<Vec<usize>> {
         return Ok(vec![]);
     }
     let mut result = shapes[0].to_vec();
+    checked_shape_size(&result, "broadcast")?;
     for shape in &shapes[1..] {
         result = broadcast_shapes(&result, shape)?;
     }

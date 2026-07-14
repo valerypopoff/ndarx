@@ -23,6 +23,7 @@ pub mod linalg;
 pub mod ndarray;
 pub mod pool;
 pub mod reduce;
+pub mod shape;
 pub mod sort;
 pub mod stats;
 pub mod tuning;

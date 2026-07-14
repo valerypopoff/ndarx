@@ -5,10 +5,9 @@
 use crate::dtype;
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
+use crate::shape::{allocation_error, checked_nbytes, checked_shape_size, try_vec_with_capacity};
 use half::f16;
-use std::sync::Arc;
 
 /// Concatenate arrays along an existing axis.
 ///
@@ -55,16 +54,66 @@ pub fn concatenate(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
 
     // Compute output shape
     let mut out_shape = ref_shape.to_vec();
-    out_shape[axis] = arrays.iter().map(|a| a.shape()[axis]).sum();
+    out_shape[axis] = arrays.iter().try_fold(0usize, |sum, array| {
+        sum.checked_add(array.shape()[axis]).ok_or_else(|| {
+            NdarxError::ValueError("concatenate: output axis length overflow".to_string())
+        })
+    })?;
 
     // Build output data
-    let out_size: usize = out_shape.iter().product();
+    let out_size = checked_shape_size(&out_shape, "concatenate")?;
+    checked_nbytes(&out_shape, out_dtype.itemsize(), "concatenate")?;
 
     if let Some(out) = concatenate_contiguous(arrays, axis, &out_shape, out_dtype)? {
         return Ok(out);
     }
 
-    let mut out_data = Vec::with_capacity(out_size);
+    // Preserve exact bit patterns for strided same-dtype inputs. Routing this
+    // case through f64 would corrupt large integers and discard complex
+    // imaginary components even though concatenation itself is only a storage
+    // operation.
+    if arrays.iter().all(|array| array.dtype() == out_dtype) {
+        let out_nbytes = checked_nbytes(&out_shape, out_dtype.itemsize(), "concatenate")?;
+        let mut out_buffer = crate::pool::try_take_buffer(out_nbytes)
+            .map_err(|error| allocation_error("concatenate", out_nbytes, error))?;
+        let itemsize = out_dtype.itemsize();
+        let mut indices = vec![0usize; ndim];
+        let mut source_indices = vec![0usize; ndim];
+
+        for _ in 0..out_size {
+            let mut axis_pos = indices[axis];
+            let mut source_arr = arrays[0];
+            for arr in arrays {
+                let axis_len = arr.shape()[axis];
+                if axis_pos < axis_len {
+                    source_arr = arr;
+                    break;
+                }
+                axis_pos -= axis_len;
+            }
+
+            source_indices.copy_from_slice(&indices);
+            source_indices[axis] = axis_pos;
+            let source_offset = source_arr.flat_byte_offset(&source_indices)?;
+            let source_end = source_offset.checked_add(itemsize).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+            })?;
+            let source = source_arr.read_buffer();
+            out_buffer.extend_from_slice(&source[source_offset..source_end]);
+
+            for d in (0..ndim).rev() {
+                indices[d] += 1;
+                if indices[d] < out_shape[d] {
+                    break;
+                }
+                indices[d] = 0;
+            }
+        }
+
+        return NdArray::try_from_contiguous_output(out_buffer, out_shape, out_dtype);
+    }
+
+    let mut out_data = try_vec_with_capacity::<f64>(out_size, "concatenate temporary")?;
 
     // For each position in the output, figure out which source array and index it comes from
     let mut indices = vec![0usize; ndim];
@@ -118,89 +167,112 @@ fn concatenate_contiguous(
 
     let all_same_dtype = arrays.iter().all(|a| a.dtype() == out_dtype);
     let out_itemsize = out_dtype.itemsize();
-    let total_elems: usize = out_shape.iter().product();
-    let total_bytes = total_elems
-        .checked_mul(out_itemsize)
-        .ok_or_else(|| NdarxError::ValueError("concatenate output size overflow".to_string()))?;
+    let total_bytes = checked_nbytes(out_shape, out_itemsize, "concatenate")?;
+
+    // A zero-sized result can still have a very large non-zero dimension.
+    // Return before deriving loop counts from individual axes so empty
+    // concatenations remain constant-time in their metadata dimensions.
+    if total_bytes == 0 {
+        return NdArray::try_from_contiguous_output(Vec::new(), out_shape.to_vec(), out_dtype)
+            .map(Some);
+    }
 
     if all_same_dtype {
         // Same-dtype path: direct memcpy, use pool for buffer reuse
-        let mut out_buffer = crate::pool::take_buffer(total_bytes);
-        // SAFETY: all bytes in 0..total_bytes will be written by copy_from_slice below.
-        unsafe {
-            out_buffer.set_len(total_bytes);
-        }
+        let mut out_buffer = crate::pool::try_take_buffer(total_bytes)
+            .map_err(|error| allocation_error("concatenate", total_bytes, error))?;
+        // Establish initialized storage before creating safe destination
+        // slices. Checked source-span errors below may return before every
+        // output chunk is copied, so pre-claiming uninitialized capacity as
+        // Vec<u8> length would violate Vec's initialization invariant.
+        out_buffer.resize(total_bytes, 0);
 
         #[inline]
         fn copy_bytes(dst: &mut [u8], src: &[u8]) {
-            debug_assert_eq!(dst.len(), src.len());
-            // SAFETY: caller guarantees non-overlapping regions and equal lengths.
-            unsafe {
-                std::ptr::copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr(), src.len());
-            }
+            dst.copy_from_slice(src);
         }
 
         if axis == 0 {
             let mut write_off = 0usize;
             for arr in arrays {
                 let src_start = arr.offset();
-                let src_end = src_start + arr.nbytes();
-                let src = &arr.buffer()[src_start..src_end];
-                copy_bytes(&mut out_buffer[write_off..write_off + src.len()], src);
-                write_off += src.len();
+                let src_end = src_start.checked_add(arr.nbytes()).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+                })?;
+                let source = arr.read_buffer();
+                let src = &source[src_start..src_end];
+                let write_end = write_off.checked_add(src.len()).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: output byte span overflow".to_string())
+                })?;
+                copy_bytes(&mut out_buffer[write_off..write_end], src);
+                write_off = write_end;
             }
         } else {
             let ndim = out_shape.len();
             let inner: usize = if axis + 1 >= ndim {
                 1
             } else {
-                out_shape[axis + 1..].iter().product()
+                checked_shape_size(&out_shape[axis + 1..], "concatenate inner span")?
             };
             let outer: usize = if axis == 0 {
                 1
             } else {
-                out_shape[..axis].iter().product()
+                checked_shape_size(&out_shape[..axis], "concatenate outer span")?
             };
 
             let mut write_off = 0usize;
             for o in 0..outer {
                 for arr in arrays {
                     let axis_len = arr.shape()[axis];
-                    let chunk_bytes = axis_len * inner * out_itemsize;
-                    let src_start = arr.offset() + o * chunk_bytes;
-                    let src = &arr.buffer()[src_start..src_start + chunk_bytes];
-                    copy_bytes(&mut out_buffer[write_off..write_off + chunk_bytes], src);
-                    write_off += chunk_bytes;
+                    let chunk_elems = axis_len.checked_mul(inner).ok_or_else(|| {
+                        NdarxError::ValueError(
+                            "concatenate: chunk element count overflow".to_string(),
+                        )
+                    })?;
+                    let chunk_bytes = chunk_elems.checked_mul(out_itemsize).ok_or_else(|| {
+                        NdarxError::ValueError("concatenate: chunk byte count overflow".to_string())
+                    })?;
+                    let outer_offset = o.checked_mul(chunk_bytes).ok_or_else(|| {
+                        NdarxError::ValueError(
+                            "concatenate: source byte offset overflow".to_string(),
+                        )
+                    })?;
+                    let src_start = arr.offset().checked_add(outer_offset).ok_or_else(|| {
+                        NdarxError::ValueError(
+                            "concatenate: source byte offset overflow".to_string(),
+                        )
+                    })?;
+                    let source = arr.read_buffer();
+                    let src_end = src_start.checked_add(chunk_bytes).ok_or_else(|| {
+                        NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+                    })?;
+                    let src = &source[src_start..src_end];
+                    let write_end = write_off.checked_add(chunk_bytes).ok_or_else(|| {
+                        NdarxError::ValueError("concatenate: output byte span overflow".to_string())
+                    })?;
+                    copy_bytes(&mut out_buffer[write_off..write_end], src);
+                    write_off = write_end;
                 }
             }
         }
 
-        let strides = NdArray::c_strides(out_shape, out_itemsize);
-        let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
-        return Ok(Some(NdArray::from_raw_parts_unchecked(
-            Arc::new(out_buffer),
-            out_shape.to_vec(),
-            strides,
-            0,
-            out_dtype,
-            ArrayFlags {
-                c_contiguous: true,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
-        )));
+        return NdArray::try_from_contiguous_output(out_buffer, out_shape.to_vec(), out_dtype)
+            .map(Some);
     }
 
     // Promoted-dtype path: per-element casting
-    let mut out_buffer = Vec::with_capacity(total_bytes);
+    let mut out_buffer = crate::pool::try_take_buffer(total_bytes)
+        .map_err(|error| allocation_error("concatenate", total_bytes, error))?;
 
     if axis == 0 {
         for arr in arrays {
             let src_start = arr.offset();
-            let src_end = src_start + arr.nbytes();
+            let src_end = src_start.checked_add(arr.nbytes()).ok_or_else(|| {
+                NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+            })?;
+            let source = arr.read_buffer();
             append_casted_contiguous(
-                &arr.buffer()[src_start..src_end],
+                &source[src_start..src_end],
                 arr.dtype(),
                 out_dtype,
                 &mut out_buffer,
@@ -211,24 +283,36 @@ fn concatenate_contiguous(
         let inner: usize = if axis + 1 >= ndim {
             1
         } else {
-            out_shape[axis + 1..].iter().product()
+            checked_shape_size(&out_shape[axis + 1..], "concatenate inner span")?
         };
         let outer: usize = if axis == 0 {
             1
         } else {
-            out_shape[..axis].iter().product()
+            checked_shape_size(&out_shape[..axis], "concatenate outer span")?
         };
 
         for o in 0..outer {
             for arr in arrays {
                 let axis_len = arr.shape()[axis];
-                let chunk_elems = axis_len * inner;
+                let chunk_elems = axis_len.checked_mul(inner).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: chunk element count overflow".to_string())
+                })?;
                 let src_itemsize = arr.dtype().itemsize();
-                let chunk_bytes = chunk_elems * src_itemsize;
-                let src_start = arr.offset() + o * chunk_bytes;
-                let src_end = src_start + chunk_bytes;
+                let chunk_bytes = chunk_elems.checked_mul(src_itemsize).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: chunk byte count overflow".to_string())
+                })?;
+                let outer_offset = o.checked_mul(chunk_bytes).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: source byte offset overflow".to_string())
+                })?;
+                let src_start = arr.offset().checked_add(outer_offset).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: source byte offset overflow".to_string())
+                })?;
+                let src_end = src_start.checked_add(chunk_bytes).ok_or_else(|| {
+                    NdarxError::ValueError("concatenate: source byte span overflow".to_string())
+                })?;
+                let source = arr.read_buffer();
                 append_casted_contiguous(
-                    &arr.buffer()[src_start..src_end],
+                    &source[src_start..src_end],
                     arr.dtype(),
                     out_dtype,
                     &mut out_buffer,
@@ -237,21 +321,7 @@ fn concatenate_contiguous(
         }
     }
 
-    let strides = NdArray::c_strides(out_shape, out_itemsize);
-    let f_contig = out_shape.len() <= 1 || out_shape.iter().filter(|&&d| d > 1).count() <= 1;
-    Ok(Some(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        out_shape.to_vec(),
-        strides,
-        0,
-        out_dtype,
-        ArrayFlags {
-            c_contiguous: true,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
-    )))
+    NdArray::try_from_contiguous_output(out_buffer, out_shape.to_vec(), out_dtype).map(Some)
 }
 
 fn append_casted_contiguous(
@@ -385,8 +455,9 @@ pub fn stack(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
     }
 
     let out_ndim = out_shape.len();
-    let out_size: usize = out_shape.iter().product();
-    let mut out_data = Vec::with_capacity(out_size);
+    let out_size = checked_shape_size(&out_shape, "stack")?;
+    checked_nbytes(&out_shape, out_dtype.itemsize(), "stack")?;
+    let mut out_data = try_vec_with_capacity::<f64>(out_size, "stack temporary")?;
 
     let mut indices = vec![0usize; out_ndim];
     for _ in 0..out_size {
@@ -507,38 +578,19 @@ pub fn split_equal(a: &NdArray, sections: usize, axis: usize) -> NdarxResult<Vec
 
 /// Extract a sub-array by slicing along one axis [start..end].
 fn slice_along_axis(a: &NdArray, axis: usize, start: usize, end: usize) -> NdarxResult<NdArray> {
-    let ndim = a.ndim();
-    let shape = a.shape();
-    let slice_len = end.saturating_sub(start);
-
-    let mut out_shape = shape.to_vec();
-    out_shape[axis] = slice_len;
-
-    let out_size: usize = out_shape.iter().product();
-    let mut out_data = Vec::with_capacity(out_size);
-
-    let mut indices = vec![0usize; ndim];
-    for _ in 0..out_size {
-        let mut src_indices = indices.clone();
-        src_indices[axis] += start;
-        out_data.push(a.item(&src_indices)?);
-
-        for d in (0..ndim).rev() {
-            indices[d] += 1;
-            if indices[d] < out_shape[d] {
-                break;
-            }
-            indices[d] = 0;
-        }
-    }
-
-    NdArray::from_f64_vec(&out_data, &out_shape, a.dtype())
+    let start = isize::try_from(start)
+        .map_err(|_| NdarxError::ValueError("split start exceeds the index range".to_string()))?;
+    let end = isize::try_from(end)
+        .map_err(|_| NdarxError::ValueError("split end exceeds the index range".to_string()))?;
+    a.slice_axis(axis, Some(start), Some(end), 1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dtype::DType;
+    use crate::flags::ArrayFlags;
+    use std::sync::Arc;
 
     #[test]
     fn test_concatenate_1d() {
@@ -569,6 +621,51 @@ mod tests {
         assert_eq!(result.dtype(), DType::Float64);
         let vals = result.to_f64_vec().unwrap();
         assert_eq!(vals, vec![1.0, 2.0, 3.0, 0.5, 1.5]);
+    }
+
+    #[test]
+    fn strided_same_dtype_concatenate_preserves_exact_integer_bits() {
+        let values = [9_007_199_254_740_993_i64, 2, 3, 4];
+        let base = NdArray::from_raw_parts(
+            Arc::new(bytemuck::cast_slice(&values).to_vec()),
+            vec![2, 2],
+            vec![16, 8],
+            0,
+            DType::Int64,
+            ArrayFlags::new_c_contiguous(),
+        )
+        .unwrap();
+        let transposed = base.transpose();
+
+        let result = concatenate(&[&transposed, &transposed], 0).unwrap();
+        let buffer = result.snapshot_buffer();
+        let exact = bytemuck::try_cast_slice::<u8, i64>(&buffer).unwrap();
+        assert_eq!(
+            exact,
+            &[
+                9_007_199_254_740_993_i64,
+                3,
+                2,
+                4,
+                9_007_199_254_740_993,
+                3,
+                2,
+                4
+            ]
+        );
+
+        let parts = split(&transposed, &[1], 0).unwrap();
+        assert!(parts.iter().all(|part| part.shares_storage(&base)));
+        let first_offset = parts[0].flat_byte_offset(&[0, 0]).unwrap();
+        let first_buffer = parts[0].snapshot_buffer();
+        assert_eq!(
+            i64::from_ne_bytes(
+                first_buffer[first_offset..first_offset + 8]
+                    .try_into()
+                    .unwrap()
+            ),
+            9_007_199_254_740_993_i64
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ resolver = "2"
 name = "ndarx-node"
 version = "0.0.1"
 edition = "2021"
-description = "NumPy-compatible N-dimensional array library for Node.js"
+description = "NumPy-inspired dense numerical arrays for Node.js"
 license = "MIT"
 
 [lib]

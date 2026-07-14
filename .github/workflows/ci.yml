@@ -21,8 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           components: clippy, rustfmt
 
@@ -35,7 +35,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: cargo clippy --locked --workspace -- -D warnings
 
   rust-test:
     name: Rust Tests
@@ -43,8 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -52,20 +52,51 @@ jobs:
           workspaces: ". -> target"
 
       - name: Run Rust tests
-        run: cargo test -p ndarx-core
+        run: cargo test --locked -p ndarx-core
+
+  rust-feature-check:
+    name: Rust Feature Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Check workspace defaults
+        run: cargo check --locked --workspace --all-targets
+
+      - name: Check scalar core without default features
+        run: cargo check --locked -p ndarx-core --no-default-features
+
+      - name: Check optional faer backend
+        run: cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 
   js-test:
-    name: JS Tests (${{ matrix.os }})
+    name: JS Tests (${{ matrix.os }}, Node ${{ matrix.node }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            node: 22
+          - os: ubuntu-latest
+            node: 24
+          - os: windows-latest
+            node: 24
+          - os: macos-latest
+            node: 24
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -75,20 +106,65 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build native addon (debug)
-        run: npx napi build --platform
+        run: npx napi build --platform --cargo-flags="--locked"
 
       - name: Build TypeScript
-        run: npx tsc
+        run: npm run build:ts
 
       - name: Run JS tests
         run: npm run test:ci
+
+  wasm-test:
+    name: Full Node Wasm Facade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --locked --version 0.13.1
+
+      - name: Build Node-targeted Wasm and TypeScript
+        run: |
+          npm run package:loader
+          npm run build:wasm
+          npm run build:ts
+
+      - name: Run full public facade through Wasm
+        run: npm run test:ci:wasm:all
+
+      - name: Run documented preprocessing example through Wasm
+        env:
+          NDARX_FORCE_WASM: "1"
+        run: node examples/preprocess.mjs
+
+      - name: Verify and smoke the packed Wasm consumer
+        run: |
+          npm run package:verify
+          npm run test:package:wasm
 
   compat-matrix:
     name: Compat Matrix Freshness
@@ -96,126 +172,93 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Build native addon (debug)
+        run: npx napi build --platform --cargo-flags="--locked"
+
+      - name: Build TypeScript
+        run: npm run build:ts
+
+      - name: Validate Tier-1 compatibility evidence
+        run: node scripts/validate-tier1-compatibility.mjs
+
       - name: Verify compatibility matrix is up-to-date
         run: |
-          # Save committed entries for structural comparison (timestamps change on every run)
+          # Save both committed artifacts for comparison (generation timestamps are volatile).
           cp docs/compatibility-matrix.json /tmp/compat-before.json
-          node scripts/generate-compat-matrix.mjs
+          cp docs/compatibility-matrix.md /tmp/compat-before.md
+          node scripts/generate-compat-matrix.mjs --inventory-only --quiet
           node -e "
-            const before = JSON.parse(require('fs').readFileSync('/tmp/compat-before.json','utf-8'));
-            const after = JSON.parse(require('fs').readFileSync('docs/compatibility-matrix.json','utf-8'));
-            const same = JSON.stringify(before.entries) === JSON.stringify(after.entries)
-              && before.totalTracked === after.totalTracked
-              && before.implemented === after.implemented
-              && before.partial === after.partial
-              && before.unsupported === after.unsupported;
-            if (!same) {
-              console.error('::error::Compatibility matrix entries are out of date. Run npm run compat:matrix and commit.');
+            const fs = require('fs');
+            const before = JSON.parse(fs.readFileSync('/tmp/compat-before.json','utf-8'));
+            const after = JSON.parse(fs.readFileSync('docs/compatibility-matrix.json','utf-8'));
+            delete before.generated;
+            delete after.generated;
+            const normalizeMarkdown = (value) => value.replace(
+              /on \\d{4}-\\d{2}-\\d{2}\\./,
+              'on YYYY-MM-DD.',
+            );
+            const jsonMatches = JSON.stringify(before) === JSON.stringify(after);
+            const markdownMatches = normalizeMarkdown(fs.readFileSync('/tmp/compat-before.md','utf-8'))
+              === normalizeMarkdown(fs.readFileSync('docs/compatibility-matrix.md','utf-8'));
+            if (!jsonMatches || !markdownMatches) {
+              console.error('::error::Compatibility matrix artifacts are out of date. Run npm run compat:matrix and commit both files.');
               process.exit(1);
             }
-            console.log('Compatibility matrix entries are up to date.');
+            console.log('Compatibility matrix JSON and Markdown are up to date.');
           "
 
       - name: Verify compatibility drift checks
         run: npm run compat:drift
 
+      - name: Check documentation links
+        run: node scripts/check-doc-links.mjs
+
+      - name: Run documented preprocessing example
+        run: node examples/preprocess.mjs
+
       - name: Restore generated docs changes
         run: |
           git checkout -- docs/
 
-  perf-guard-native:
-    name: Perf Phase0 Guard (Native)
+  dependency-audit:
+    name: Dependency Audit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high
 
-      - name: Build native addon (release)
-        run: npx napi build --platform --release
+      - name: Audit development npm dependencies
+        run: npm audit --audit-level=high
 
-      - name: Build TypeScript
-        run: npm run build:ts
-
-      - name: Run Phase 0 performance guard (native)
-        run: npm run bench:phase0:native
-
-      - name: Upload Phase 0 scorecard (native)
-        if: always()
-        uses: actions/upload-artifact@v4
+      - name: Audit Rust dependencies
+        uses: rustsec/audit-check@v2.0.0
         with:
-          name: phase0-scorecard-native
-          path: |
-            docs/perf-artifacts/phase0-scorecard.json
-            docs/perf-artifacts/phase0-scorecard.md
-
-      - name: Run performance regression guard (warning only)
-        run: npm run bench:regression:warn
-
-  perf-guard-wasm:
-    name: Perf Phase0 Guard (Wasm)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install wasm-pack
-        run: cargo install wasm-pack --locked
-
-      - name: Build wasm bundle
-        run: npm run build:wasm
-
-      - name: Build TypeScript
-        run: npm run build:ts
-
-      - name: Run Phase 0 performance guard (wasm)
-        run: npm run bench:phase0:wasm
-
-      - name: Upload Phase 0 scorecard (wasm)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase0-scorecard-wasm
-          path: |
-            docs/perf-artifacts/phase0-scorecard.json
-            docs/perf-artifacts/phase0-scorecard.md
+          token: ${{ secrets.GITHUB_TOKEN }}

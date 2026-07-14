@@ -1,16 +1,22 @@
 {
   "name": "ndarx",
   "version": "0.0.1",
-  "description": "NumPy-compatible N-dimensional array library for Node.js, powered by Rust",
+  "description": "NumPy-inspired dense numerical arrays for Node.js, powered by Rust",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "index.js",
-    "index.d.ts",
     "dist",
-    "js",
-    "wasm-dist",
-    "*.node"
+    "wasm-dist"
   ],
   "napi": {
     "name": "ndarx",
@@ -25,9 +31,10 @@
     }
   },
   "scripts": {
-    "build:rs": "napi build --platform --release",
-    "build:rs:debug": "napi build --platform",
-    "build:ts": "tsc",
+    "build:rs": "napi build --platform --release --cargo-flags=\"--locked\" && npm run package:loader",
+    "build:rs:debug": "napi build --platform --cargo-flags=\"--locked\" && npm run package:loader",
+    "clean:ts": "node scripts/clean-dist.mjs",
+    "build:ts": "npm run clean:ts && tsc",
     "build:wasm": "node scripts/build-wasm.mjs",
     "build:wasm:simd": "node scripts/build-wasm.mjs simd",
     "build:wasm:relaxed-simd": "node scripts/build-wasm.mjs relaxed-simd",
@@ -41,29 +48,40 @@
     "test:ci:wasm:all": "node scripts/run-vitest.mjs --force-wasm",
     "test:crossval": "vitest run tests/crossval/crossval.test.ts",
     "test:all": "npm run test:gold:generate && python tests/crossval/generate_crossval.py && npm run test:ci && npm run test:rust",
-    "test:rust": "cargo test -p ndarx-core",
+    "test:rust": "cargo test --locked -p ndarx-core",
     "test:gold:generate": "python tests/gold/generate.py",
     "test:gold": "vitest run tests/gold/",
-    "bench": "vitest bench --run benchmarks/",
-    "bench:watch": "vitest bench benchmarks/",
-    "bench:run": "vitest bench --run benchmarks/",
+    "bench": "vitest bench --run benchmarks/ --exclude benchmarks/vs-alternatives.bench.ts",
+    "bench:watch": "vitest bench benchmarks/ --exclude benchmarks/vs-alternatives.bench.ts",
+    "bench:run": "vitest bench --run benchmarks/ --exclude benchmarks/vs-alternatives.bench.ts",
     "bench:elementwise": "vitest bench --run benchmarks/elementwise.bench.ts",
+    "bench:install": "npm ci --prefix benchmarks --ignore-scripts",
+    "bench:comparisons": "vitest bench --run benchmarks/vs-alternatives.bench.ts",
     "bench:regression": "node benchmarks/regression.mjs",
     "bench:regression:save": "node benchmarks/regression.mjs --save",
-    "bench:regression:warn": "node scripts/bench-regression-warn.mjs",
-    "bench:phase0": "node benchmarks/phase0-gate.mjs",
-    "bench:phase0:save": "node benchmarks/phase0-gate.mjs --save",
-    "bench:phase0:native": "node benchmarks/phase0-gate.mjs --samples 5 --baseline benchmarks/baseline.phase0.ci.native.linux-x64-node20.json",
-    "bench:phase0:wasm": "node benchmarks/phase0-gate.mjs --force-wasm --samples 5 --baseline benchmarks/baseline.phase0.ci.wasm.linux-x64-node20.json --no-enforce-fastest",
+    "bench:snapshot": "node benchmarks/regression.mjs --save --baseline benchmarks/reports/current-native.json",
+    "bench:legacy:phase0": "node benchmarks/phase0-gate.mjs",
+    "bench:legacy:phase0:save": "node benchmarks/phase0-gate.mjs --save",
     "bench:wasm:report": "node benchmarks/wasm-report.mjs",
-    "compat:matrix": "node --expose-gc scripts/generate-compat-matrix.mjs",
+    "compat:matrix": "node scripts/generate-compat-matrix.mjs --inventory-only",
+    "compat:matrix:bench": "node --expose-gc scripts/generate-compat-matrix.mjs",
     "compat:drift": "node scripts/check-compat-drift.mjs",
     "perf:report": "node scripts/generate-perf-report.mjs",
-    "lint": "cargo clippy --workspace -- -D warnings",
+    "lint": "cargo clippy --locked --workspace -- -D warnings",
     "lint:fmt": "cargo fmt --all -- --check",
-    "artifacts": "napi artifacts",
-    "version:prepublish": "napi prepublish --skip-gh-release",
-    "prepublishOnly": "npm run build:ts"
+    "package:loader": "node scripts/generate-native-loader.mjs",
+    "package:sync-platforms": "node scripts/sync-platform-packages.mjs",
+    "package:check-platforms": "node scripts/sync-platform-packages.mjs --check",
+    "package:assemble-native": "node scripts/assemble-native-packages.mjs",
+    "package:verify": "npm run package:check-platforms && node scripts/verify-package-layout.mjs",
+    "package:verify:release": "npm run package:check-platforms && node scripts/verify-package-layout.mjs --with-platforms",
+    "test:package:wasm": "node scripts/smoke-packed-wasm.mjs",
+    "test:package:native": "node scripts/smoke-packed-native.mjs",
+    "release:check-tag": "node scripts/check-release-tag.mjs",
+    "release:check-channel": "node scripts/check-release-channel.mjs",
+    "release:pack": "node scripts/pack-release.mjs",
+    "release:publish": "node scripts/publish-release.mjs",
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.'); process.exit(1)\""
   },
   "keywords": [
     "numpy",
@@ -77,37 +95,39 @@
     "rust",
     "wasm"
   ],
-  "author": "",
+  "author": "Valera Popov <valerypopoff@gmail.com>",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valerypopoff/ndarx.git"
+  },
+  "homepage": "https://github.com/valerypopoff/ndarx#readme",
+  "bugs": {
+    "url": "https://github.com/valerypopoff/ndarx/issues"
+  },
   "optionalDependencies": {
-    "@ndarx/darwin-arm64": "0.0.1",
-    "@ndarx/darwin-x64": "0.0.1",
-    "@ndarx/linux-arm64-gnu": "0.0.1",
-    "@ndarx/linux-arm64-musl": "0.0.1",
-    "@ndarx/linux-x64-gnu": "0.0.1",
-    "@ndarx/linux-x64-musl": "0.0.1",
-    "@ndarx/win32-x64-msvc": "0.0.1"
+    "ndarx-darwin-arm64": "0.0.1",
+    "ndarx-darwin-x64": "0.0.1",
+    "ndarx-linux-arm64-gnu": "0.0.1",
+    "ndarx-linux-arm64-musl": "0.0.1",
+    "ndarx-linux-x64-gnu": "0.0.1",
+    "ndarx-linux-x64-musl": "0.0.1",
+    "ndarx-win32-x64-msvc": "0.0.1"
   },
   "dependencies": {
+    "@types/node": "^25.2.2",
     "fft.js": "^4.0.4"
   },
   "devDependencies": {
     "@napi-rs/cli": "^2.18.0",
-    "@types/node": "^25.2.2",
-    "@vitest/coverage-istanbul": "^2.1.9",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-istanbul": "3.2.6",
+    "@vitest/coverage-v8": "3.2.6",
     "fast-check": "^4.5.3",
-    "ndarray": "^1.0.19",
-    "ndarray-gemm": "^1.0.0",
-    "ndarray-ops": "^1.2.2",
-    "numjs": "^0.16.1",
-    "@tensorflow/tfjs": "^4.22.0",
-    "ml-matrix": "^6.12.0",
-    "mathjs": "^14.7.0",
     "typescript": "^5.7.0",
-    "vitest": "^2.1.0"
+    "vite": "6.4.3",
+    "vitest": "3.2.6"
   },
   "engines": {
-    "node": ">= 18"
+    "node": ">=22"
   }
 }

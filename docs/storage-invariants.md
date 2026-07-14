@@ -1,0 +1,187 @@
+# Storage ownership invariants
+
+This document records the allocation and ownership rules that Rust core code must preserve.
+Violating these rules can introduce undefined behavior even when functional tests pass.
+
+## Byte-pool invariant
+
+The thread-local buffer pool in `crates/core/src/pool.rs` owns only `Vec<u8>` allocations.
+Every allocation placed in the pool must have been created as a `Vec<u8>`, and it must
+eventually be dropped as a `Vec<u8>`.
+
+Typed scratch buffers such as `Vec<f64>` and `Vec<i32>` are allocated and dropped with their
+original element type. When a completed typed result becomes ndarray byte storage, ndarx copies
+its `bytemuck::Pod` representation into a pooled `Vec<u8>`. The copy is a correctness boundary,
+not an accidental inefficiency.
+
+Do not transfer ownership between `Vec<T>` and `Vec<u8>` with `ManuallyDrop` and
+`Vec::from_raw_parts`. The allocator layout includes alignment: for example, an allocation made
+for `Vec<f64>` has a different layout from one made for `Vec<u8>`, even when their byte capacities
+match. Pointer alignment alone does not make those layouts interchangeable.
+
+If typed pooling is reintroduced for performance, use separate type-specific pools or an owner
+that records the exact allocation `Layout` and deallocates with that same layout. Benchmark the
+copy first and keep the sound byte-only implementation as the reference path.
+
+The `take_*_buffer_uninit` names are retained temporarily for existing internal callers, but the
+returned primitive elements are initialized to zero. Safe `Vec<T>` values must not expose
+uninitialized elements through their length. A future cleanup may rename these helpers once the
+kernel call sites have stabilized.
+
+## Shape, stride, offset, and byte-size invariant
+
+`crates/core/src/shape.rs` owns shape-derived arithmetic. Array constructors and operations must
+use its checked helpers for element products, byte sizes, C/F byte strides, and byte offsets;
+adapters must not recompute those values with unchecked `usize` or `isize` arithmetic. An empty
+shape remains a scalar with one element, while any zero dimension produces an empty array. Every
+dimension, product, stride, and reachable byte offset must fit the platform's `isize` address
+model before array metadata is created.
+
+JavaScript-facing rank is limited to 64, and dimensions and byte strides additionally stay within the common signed 32-bit range used by wasm32 metadata, even on 64-bit native hosts. The central shape-product helper enforces the rank and dimension limits before multiplying, so zero-sized outputs cannot hide an oversized metadata vector or axis. This applies to zero-sized arrays too: an empty allocation does not make otherwise unrepresentable rank, dimension, or stride metadata portable. Validated raw parts require every byte stride to be divisible by the dtype itemsize and reject sparse reachable spans above the same array limit. Basic multidimensional indexing constructs views through that validated raw-parts boundary as well; a large slice step cannot leave native-only stride metadata behind. Slice-length arithmetic handles the full signed step range without negating the minimum integer, so an extreme negative step either creates portable metadata or returns a normal validation error instead of trapping on wasm32.
+
+The JS facade checks shape rank and axis-vector length before `Array.from`, N-API, or wasm-bindgen
+can materialize caller metadata. Nested and flat constructors validate rank, shape products, staging
+size, and every source value before allocating or applying JavaScript numeric coercion. Public
+shape and axis vectors are copied with bounded indexed reads, so custom iterators, live proxies,
+and mutation across an `await` cannot change metadata after validation. `tolist()` also budgets the
+intermediate nested containers, not only the zero-sized array's flat payload.
+
+Zero-sized kernels must also return before reserving scratch space or starting loops whose bounds
+come from an individual non-zero axis. A valid shape such as `[i32::MAX, 0]` has no elements, so
+concatenation, creation, triangular extraction, sorting, reductions, norms, and advanced indexing
+must do constant work with respect to that large metadata-only dimension.
+
+Empty norms preserve reduction identity rules: Frobenius and Euclidean empty norms are zero, while
+an infinity norm with no rows or a matrix one-norm with no columns returns a recoverable
+`ValueError` because the required maximum has no identity.
+
+Empty linear-algebra inputs must be handled before entering decomposition dependencies that assume
+at least one element or traverse a metadata-only dimension. Solve, reduced SVD, reduced QR, least
+squares, and pseudoinverse return their
+shape-correct empty results; matrix rank is zero when the caller supplies a tolerance and otherwise
+returns a recoverable `ValueError`, matching the pinned NumPy oracle rather than allowing a
+dependency assertion to panic the process.
+
+`MAX_ARRAY_BYTES` is the single product-wide byte ceiling. It is currently 1 GiB and applies both
+to owned arrays and to the logical byte span of views, including zero-stride broadcast views. It
+also applies at the native N-API and Wasm boundaries. JS-generated random distributions,
+inverse-FFT reconstruction, FFT frequency helpers, explicit FFT resize lengths, and JS long-tail
+constructors such as resize, pad, meshgrid, insert, fromfunction, fromiter, and diag_indices check
+the same
+ceiling before creating a JavaScript Array or TypedArray; because their staging representation is
+a JavaScript Number, they conservatively budget eight bytes per element even when the final dtype
+is narrower. Multi-result helpers preflight their aggregate staging, and unbounded fromiter growth
+checks the ceiling incrementally. Lengths must also be positive safe integers before shape products
+are computed. This
+is a temporary ndarx safety limit, not a NumPy or operating-system limit. Keep the Rust and facade
+values synchronized; raising or making the limit configurable requires a bounded-memory design
+and cross-backend tests first.
+
+Arithmetic overflow, a logical byte span above `MAX_ARRAY_BYTES`, and allocator rejection from a
+fallible reserve are recoverable `ValueError` results on explicitly fallible public paths.
+Untrusted native and Wasm size inputs use those paths before reserving shape-derived storage, and
+BLAS rejects narrow-dtype-to-f64 staging that would exceed the temporary ceiling. Some owned
+snapshots, typed conversions, and compatibility helpers still use infallible `Vec` clone/resize
+operations after size validation; under extreme aggregate memory pressure Rust may abort rather
+than return an ndarray error. The crate-private unchecked raw-parts constructor is only
+for audited paths that derive metadata from an already-valid array or from a fully checked owned
+buffer; it must never become an adapter entry point.
+
+The ceiling bounds one ndarray's logical span, not total process memory. Shape-derived temporaries
+that accept untrusted sizes use the same ceiling and fallible reserve helpers, but an operation can
+still hold multiple bounded operands, snapshots, and outputs at once. FFT-owned output and scratch
+vectors reserve fallibly before resizing. Per thread, each complex/real FFT plan family retains at
+most 32 requested lengths, and FFT work buffers above 16 MiB are released after use; planner and
+native linear-algebra dependencies may still allocate internal workspace. Memory-intensive algorithms must therefore remain explicit
+about temporary storage even when every individual shape is valid.
+
+## Pool lifecycle
+
+- `take_buffer` returns a length-zero `Vec<u8>` with sufficient capacity for trusted, already
+  bounded internal paths. User-controlled allocation paths use `try_take_buffer` so allocator
+  rejection is reported rather than taking Rust's abort-on-OOM path.
+- Callers initialize every byte they expose by increasing the vector length through safe methods
+  such as `resize` or `extend_from_slice`. In particular, a fallible multi-chunk writer must not
+  call `set_len` for the complete output before all writes succeed: initialize the destination
+  first or use a fully `MaybeUninit`-based implementation that never creates safe references to
+  unwritten elements.
+- `return_buffer` accepts only byte-owned allocations and clears their length before storage.
+- Pool retention is byte-bounded as well as count-bounded: explicit size classes end at 1 MiB,
+  the large bucket retains only capacities through 8 MiB, and larger buffers are returned to the
+  allocator. With eight entries per bucket, one idle thread cannot retain arbitrary per-array-limit
+  allocations after a workload completes.
+- Arena scopes change where byte buffers wait for reuse; they do not change ownership or layout.
+- `NdArray` returns a buffer only when the final strong array/view handle is dropped. The final
+  handle may be a view rather than the object whose metadata says `owns_data`; `Arc` liveness, not
+  that metadata flag, controls reclamation.
+
+Focused regression tests live in the `pool.rs` test module. The Rust core suite also exercises the
+ufunc, sort, cumulative-statistics, ndarray-construction, and matrix-multiplication callers that
+cross from typed scratch into byte storage.
+
+## JavaScript typed-array boundary
+
+Native arrays own their bytes. `fromFloat64Array` and `fromInt32Array` copy JavaScript typed-array
+contents into Rust-owned storage; later mutations on either side are independent. The native
+`toF64View` compatibility hook returns `null`, and callers must use `toF64Array` when they need an
+owned JavaScript copy. Typed-array brand, length, and backing-buffer checks use intrinsic getters
+instead of caller-overridable iteration. `SharedArrayBuffer`-backed inputs are snapshotted into an
+ordinary typed array before crossing N-API or wasm-bindgen, including the Lite promotion path. The
+public facade never returns `NdArrayLite`; direct internal/legacy tests
+may still construct it, and its `toF64View()` can return a live `Float64Array` because both the
+array and its storage remain in JavaScript. Public conversion and view helpers promote a directly
+imported Lite input before returning, so the internal class cannot leak back through `asarray`,
+reshape/transpose/flatten, ravel/squeeze/axis moves, or broadcast helpers. The reverse
+`NdArrayLite.toNative()` conversion is a copy boundary, not a write-through adapter. Ufunc wrappers that receive a directly imported Lite
+`out=` array therefore compute independently and explicitly copy the completed result back into
+Lite storage.
+
+Do not reintroduce an externally-owned raw pointer or a persistent JavaScript view over native
+bytes. A Rust mutex cannot govern access after an `ArrayBuffer` is transferred to another worker,
+so that boundary would require a separate design and concurrency contract.
+
+Stream and Arrow adapters validate and snapshot explicit options and shapes before invoking caller
+callbacks or consuming input. Buffer output and number-staging sizes are checked before alignment
+copies. Stream payloads are capped incrementally and coalesced into bounded 64 KiB blocks; empty or
+one-byte yields therefore cannot create an unbounded retained list while remaining under the byte
+ceiling.
+
+## Shared-storage and mutation invariant
+
+Native arrays share `Arc<SharedBuffer>` handles. `SharedBuffer` owns a `Mutex<Vec<u8>>`, so reads
+and writes are represented by the storage type instead of manufacturing mutable slices from an
+`Arc<Vec<u8>>`. Views share the same mutex and therefore observe one another's completed writes.
+The representation is `Send` and `Sync`; correctness does not depend on Node.js staying
+single-threaded.
+
+The raw guards and their byte slices are crate-private and scoped to the operation that acquired
+them. External adapters can request `snapshot_buffer()`, which returns an owned copy, but they
+cannot retain a slice into native storage. The former safe raw-pointer getter was removed. The
+unchecked raw-parts constructor is also crate-private; callers outside `ndarx-core` use validated
+or owned-contiguous constructors.
+
+Contiguity is derived from validated shape and byte-stride metadata in both raw-parts constructors;
+caller-provided or shortcut-provided C/F flags never reach the stored array unchanged. This is a
+correctness boundary because clone, flatten, reshape, concatenate, and other memcpy fast paths
+trust those flags. Mutability and logical ownership metadata remain explicit, while layout is
+computed. Regression coverage includes zero-stride raw parts and a last-axis index view whose
+physical stride is not contiguous.
+
+A Rust `Mutex` is not reentrant. Code must not acquire two guards when the operands might be the
+same allocation, and it must not hold a guard while calling a helper that can lock that array
+again. The correctness-first rules are:
+
+- multi-input operations snapshot each input before evaluation;
+- every in-place, assignment, and `out=` operation snapshots all inputs before acquiring the
+  destination write guard;
+- output pairs such as FFT real/imaginary destinations reject overlapping storage; and
+- guard lifetimes end before dispatching into another array operation.
+
+These snapshots give overlapping assignment deterministic read-before-write behavior and avoid
+cross-thread lock-order cycles. A future optimization may deduplicate or order locks, but it must
+preserve these semantics and the same-object/base-view regression coverage first.
+
+Focused coverage includes base/view mutation, assignment in both overlap directions, same-array
+binary and in-place calls, unary and binary aliased outputs, opposite operand order from two
+threads, final-view pool reclamation, and the public storage tests in
+`crates/core/tests/storage_safety.rs`.

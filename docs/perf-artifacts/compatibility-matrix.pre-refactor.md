@@ -1,5 +1,11 @@
 # NumPy Compatibility & Performance Matrix
 
+> **Archived pre-recovery snapshot — not a support or performance contract.**
+> The `97%` figure below came from the former name-based inventory and is not
+> semantic compatibility evidence. Use [`../compatibility.md`](../compatibility.md),
+> [`../tier1-compatibility.json`](../tier1-compatibility.json), and
+> [`../benchmarking.md`](../benchmarking.md) for current claims and policy.
+
 > **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-02-23.
 > Do not edit manually — re-run the script to update.
 > Recommended command: `node scripts/generate-compat-matrix.mjs --quiet --python-bin python`
@@ -1006,7 +1012,7 @@ Connection and dependency documentation for parity + matrix generation lives in:
 
 ## Benchmark Infrastructure
 
-For details on running benchmarks locally, the regression guard, Wasm slowdown reporting, and performance improvement history, see [`docs/benchmarking-guide.md`](benchmarking-guide.md).
+For details on running benchmarks locally, the regression guard, Wasm slowdown reporting, and performance improvement history, see [`docs/benchmarking-guide.md`](../benchmarking-guide.md).
 
 ## Regenerating This Matrix
 

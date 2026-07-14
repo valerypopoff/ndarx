@@ -1,13 +1,31 @@
 {
-  "name": "@ndarx/darwin-arm64",
+  "name": "ndarx-darwin-arm64",
   "version": "0.0.1",
-  "os": ["darwin"],
-  "cpu": ["arm64"],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
   "main": "ndarx.darwin-arm64.node",
-  "files": ["ndarx.darwin-arm64.node"],
+  "files": [
+    "ndarx.darwin-arm64.node",
+    "LICENSE"
+  ],
   "description": "ndarx native binding for macOS arm64 (Apple Silicon)",
   "license": "MIT",
   "engines": {
-    "node": ">= 18"
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valerypopoff/ndarx.git"
+  },
+  "homepage": "https://github.com/valerypopoff/ndarx#readme",
+  "bugs": {
+    "url": "https://github.com/valerypopoff/ndarx/issues"
+  },
+  "scripts": {
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.'); process.exit(1)\""
   }
 }

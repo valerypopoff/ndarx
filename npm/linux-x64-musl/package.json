@@ -1,14 +1,34 @@
 {
-  "name": "@ndarx/linux-x64-musl",
+  "name": "ndarx-linux-x64-musl",
   "version": "0.0.1",
-  "os": ["linux"],
-  "cpu": ["x64"],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
   "main": "ndarx.linux-x64-musl.node",
-  "files": ["ndarx.linux-x64-musl.node"],
+  "files": [
+    "ndarx.linux-x64-musl.node",
+    "LICENSE"
+  ],
   "description": "ndarx native binding for Linux x64 (musl)",
   "license": "MIT",
   "engines": {
-    "node": ">= 18"
+    "node": ">=22"
   },
-  "libc": ["musl"]
+  "libc": [
+    "musl"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/valerypopoff/ndarx.git"
+  },
+  "homepage": "https://github.com/valerypopoff/ndarx#readme",
+  "bugs": {
+    "url": "https://github.com/valerypopoff/ndarx/issues"
+  },
+  "scripts": {
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.'); process.exit(1)\""
+  }
 }

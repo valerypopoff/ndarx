@@ -17,14 +17,14 @@
  */
 
 import type { DTypeLike } from './dtypes.js';
-import type { ReduceOptions } from './ndarray.js';
+import type { INdArray, ReduceOptions } from './ndarray.js';
 import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import {
-  LITE_CONCAT_MAX_ARRAYS,
-  LITE_CONCAT_MAX_ELEMENTS,
-  shouldCreateLite,
-} from './dispatch-policy.js';
-import { BoundedPoolCache } from './pool-cache.js';
+  MAX_ARRAY_RANK,
+  checkedJsNumberStagingSize,
+  checkedShapeProduct,
+  validateShapeVector,
+} from './allocation-guards.js';
 
 // Import creation functions from the binding loader (native or Wasm).
 // This import targets js/loader.ts, NOT js/index.ts, so there is no
@@ -62,52 +62,7 @@ import {
   maxAllScalar as nativeMaxAllScalar,
 } from './loader.js';
 
-// The native NdArray class is imported at runtime from the generated binding.
-// We use `any` for the NdArray type here to avoid circular dependency issues
-// with the generated index.js. The actual type safety is provided by the
-// overloaded signatures below.
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type NdArrayLike = any;
-
-function getContiguousF64View(a: NdArrayLike): Float64Array | null {
-  if (isNdArrayLite(a)) {
-    const lite = a as unknown as NdArrayLite;
-    if (lite.dtype === 'float64' && lite.isCContiguous) {
-      return lite.toF64View();
-    }
-    return null;
-  }
-  if (a.dtype !== 'float64' || a.ndim !== 1 || typeof a.toF64View !== 'function') {
-    return null;
-  }
-  const view = a.toF64View();
-  if (!(view instanceof Float64Array) || view.length !== a.size) {
-    return null;
-  }
-  return view;
-}
-
-function getContiguousF64Flat(a: NdArrayLike): Float64Array | null {
-  if (isNdArrayLite(a)) {
-    const lite = a as unknown as NdArrayLite;
-    if (lite.dtype === 'float64' && lite.isCContiguous) {
-      return lite.toF64View();
-    }
-    return null;
-  }
-  if (a.dtype !== 'float64' || typeof a.toF64View !== 'function') return null;
-  const view = a.toF64View();
-  if (!(view instanceof Float64Array) || view.length !== a.size) return null;
-  return view;
-}
-
-type F64ViewMode = 'read-1d' | 'flat' | 'write';
-
-function getF64View(a: NdArrayLike, mode: F64ViewMode): Float64Array | null {
-  if (mode === 'read-1d') return getContiguousF64View(a);
-  return getContiguousF64Flat(a);
-}
+type NdArrayLike = INdArray;
 
 
 /** Options for reduction operations (matches NumPy kwargs). @alias ReduceOptions */
@@ -129,7 +84,9 @@ function reduceA(
   liteAll: (lite: NdArrayLite) => number,
   nativeAll: (arr: NdArrayLike) => number,
 ): number | NdArrayLike {
-  if (opts?.axis !== undefined) return (a as Record<string, Function>)[axisMethod](opts.axis, opts.keepdims ?? false);
+  if (opts?.axis !== undefined) {
+    return promote(a)[axisMethod](opts.axis, opts.keepdims ?? false);
+  }
   if (isNdArrayLite(a)) return liteAll(a as NdArrayLite);
   return nativeAll(promote(a));
 }
@@ -140,8 +97,10 @@ function reduceB(
   axisMethod: AxisReduceMethod,
   allMethod: ScalarReduceMethod,
 ): number | NdArrayLike {
-  if (opts?.axis !== undefined) return (a as Record<string, Function>)[axisMethod](opts.axis, opts.keepdims ?? false);
-  return (a as Record<string, Function>)[allMethod]();
+  if (opts?.axis !== undefined) {
+    return promote(a)[axisMethod](opts.axis, opts.keepdims ?? false);
+  }
+  return a[allMethod]();
 }
 
 // ---------------------------------------------------------------------------
@@ -259,35 +218,25 @@ export function fullLike(
 // array / arrayFromFlat
 // ---------------------------------------------------------------------------
 
-function isFlatNumberArray(data: unknown): data is number[] {
-  if (!Array.isArray(data)) return false;
-  for (let i = 0; i < data.length; i++) {
-    // Reject sparse arrays and non-number values.
-    if (!(i in data) || typeof data[i] !== 'number') return false;
+function copyValidatedNumberArray(data: number[], length: number): number[] {
+  const out = new Array<number>(length);
+  for (let i = 0; i < length; i++) {
+    if (!(i in data)) {
+      throw new Error('arrayFromFlat(): data must be a flat number[]');
+    }
+    const value = data[i];
+    if (typeof value !== 'number') {
+      throw new Error('arrayFromFlat(): data must be a flat number[]');
+    }
+    out[i] = value;
   }
-  return true;
+  return out;
 }
 
-function validatedNumberArrayToFloat64Array(data: number[]): Float64Array {
-  // V8 fast path: `new Float64Array(array)` is JIT-optimized for dense number arrays.
-  // Non-number elements become NaN, sparse holes become 0 — detect these after bulk copy.
-  const out = new Float64Array(data);
-  // Validate: reject sparse arrays and non-number values.
-  // Check length match (handles non-array-like) and spot-check for NaN injection.
-  if (out.length !== data.length) {
-    throw new Error('arrayFromFlat(): data must be a flat number[]');
-  }
-  // A non-number value (string, undefined, null, object) in the source produces NaN
-  // in the Float64Array. We only need to validate if there are NaN values AND the
-  // source didn't already contain NaN (legitimate).
-  for (let i = 0; i < out.length; i++) {
-    if (out[i] !== out[i]) {
-      // NaN detected — was it a real NaN in the source?
-      if (typeof data[i] !== 'number' || !(i in data)) {
-        throw new Error('arrayFromFlat(): data must be a flat number[]');
-      }
-    }
-  }
+function validatedNumberArrayToFloat64Array(data: number[], length: number): Float64Array {
+  const values = copyValidatedNumberArray(data, length);
+  const out = new Float64Array(length);
+  for (let i = 0; i < length; i++) out[i] = values[i];
   return out;
 }
 
@@ -302,25 +251,28 @@ export function arrayFromFlat(
   shape: number[],
   dtype?: DTypeLike,
 ): NdArrayLike {
-  // Hot path: validate + convert number[] -> Float64Array in one pass.
-  // For float64 within threshold, skip FFI entirely and return NdArrayLite.
-  if (!dtype || dtype === 'float64') {
-    const typed = validatedNumberArrayToFloat64Array(data);
-    const shapeProduct = shape.reduce((a, b) => a * b, 1);
-    if (typed.length !== shapeProduct) {
-      throw new Error(`data length (${typed.length}) does not match shape product (${shapeProduct})`);
-    }
-    if (shouldCreateLite(typed.length, dtype)) {
-      return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
-    }
-    return nativeFromFloat64Array(typed, shape);
-  }
-
-  if (!isFlatNumberArray(data)) {
+  if (!Array.isArray(data)) {
     throw new Error('arrayFromFlat(): data must be a flat number[]');
   }
+  const dataLength = data.length;
+  const normalizedShape = validateShapeVector(shape, 'arrayFromFlat shape');
+  const shapeProduct = checkedShapeProduct(normalizedShape, 'arrayFromFlat shape');
+  checkedJsNumberStagingSize([dataLength], 'arrayFromFlat data');
+  if (dataLength !== shapeProduct) {
+    throw new Error(`data length (${dataLength}) does not match shape product (${shapeProduct})`);
+  }
 
-  return nativeArrayFromFlat(data, shape, dtype);
+  // Public factories always cross the active backend boundary so result identity is stable.
+  if (!dtype || dtype === 'float64') {
+    const typed = validatedNumberArrayToFloat64Array(data, dataLength);
+    return nativeFromFloat64Array(typed, normalizedShape);
+  }
+
+  return nativeArrayFromFlat(
+    copyValidatedNumberArray(data, dataLength),
+    normalizedShape,
+    dtype,
+  );
 }
 
 /**
@@ -355,12 +307,8 @@ export function array(
   }
 
   const { flat, shape } = inferShapeAndFlatten(data);
-  // Hot path: for float64 within threshold, skip FFI and return NdArrayLite directly.
   if (!shapeOrDtype || shapeOrDtype === 'float64') {
-    const typed = new Float64Array(flat);
-    if (shouldCreateLite(typed.length, shapeOrDtype as string | null | undefined)) {
-      return NdArrayLite._fastCreate(typed, shape) as unknown as NdArrayLike;
-    }
+    const typed = validatedNumberArrayToFloat64Array(flat, flat.length);
     return nativeFromFloat64Array(typed, shape);
   }
   return nativeArrayFromFlat(flat, shape, shapeOrDtype);
@@ -383,8 +331,8 @@ export function tolist(a: NdArrayLike): unknown {
     return a.tolist();
   }
 
-  const flat: number[] = a.tolistFlat();
-  const shape: number[] = a.shape;
+  const flat = Array.from(a.toF64Array());
+  const shape = a.shape;
 
   if (shape.length === 0) {
     // 0-d scalar
@@ -396,7 +344,7 @@ export function tolist(a: NdArrayLike): unknown {
 
 function buildNested(
   flat: number[],
-  shape: number[],
+  shape: readonly number[],
   depth: number,
   offset: number,
 ): unknown {
@@ -422,36 +370,30 @@ function buildNested(
 
 /** Reshape array (free function). Returns a view if possible. */
 export function reshape(a: NdArrayLike, shape: number[]): NdArrayLike {
-  return a.reshape(shape);
+  return promote(a).reshape(shape);
 }
 
 /** Transpose array (free function). Returns a view. */
 export function transpose(a: NdArrayLike, axes?: number[]): NdArrayLike {
-  if (axes === undefined) return a.T;
-  return a.transposeAxes(axes);
+  const active = promote(a);
+  if (axes === undefined) return active.T;
+  return active.transposeAxes(axes);
 }
 
 /** Flatten array to 1-D (free function). Always returns a copy. */
 export function flatten(a: NdArrayLike): NdArrayLike {
-  return a.flatten();
+  return promote(a).flatten();
 }
 
 /** Copy array (free function). Returns a contiguous copy. */
 export function copy(a: NdArrayLike): NdArrayLike {
-  // JS fast path: contiguous float64 → slice + NdArrayLite
-  const view = getF64View(a, 'read-1d');
-  if (view) {
-    return NdArrayLite._fastCreate(view.slice(), Array.from(a.shape as number[])) as unknown as NdArrayLike;
-  }
-  return a.copy();
+  // Promotion keeps deep-imported Lite inputs usable without leaking Lite results.
+  return promote(a).copy();
 }
 
-/** Type cast (free function). Returns NdArrayLite for float64→float64. */
+/** Type cast (free function). Returns an array owned by the active backend. */
 export function astype(a: NdArrayLike, dtype: DTypeLike): NdArrayLike {
-  if (dtype === 'float64' && a.dtype === 'float64') {
-    return copy(a);
-  }
-  return a.astype(dtype);
+  return promote(a).astype(dtype);
 }
 
 // ---------------------------------------------------------------------------
@@ -476,34 +418,22 @@ export function inferShapeAndFlatten(data: unknown): {
   if (!Array.isArray(data)) {
     throw new Error('array(): data must be a number or nested array of numbers');
   }
-  if (data.length === 0) {
-    return { flat: [], shape: [0] };
-  }
-
-  // Fast path: flat 1-D number array — skip recursive walk entirely
-  // Only applies when ALL elements are numbers (not mixed with sub-arrays)
-  if (typeof data[0] === 'number' && !Array.isArray(data[data.length - 1])) {
-    // Spot-check last element; for fully trusted input this is enough.
-    // The recursive path will catch mixed-type arrays properly.
-    let allNumbers = true;
-    for (let i = 0; i < data.length; i++) {
-      if (typeof data[i] !== 'number') { allNumbers = false; break; }
-    }
-    if (allNumbers) return { flat: data as number[], shape: [data.length] };
-  }
-
   const shape: number[] = [];
   let current: unknown = data;
 
   // Walk down the first element to infer shape
   while (Array.isArray(current)) {
-    shape.push(current.length);
+    if (shape.length === MAX_ARRAY_RANK) {
+      throw new Error(`array input rank exceeds the cross-backend limit of ${MAX_ARRAY_RANK}`);
+    }
+    const length = current.length;
+    shape.push(length);
+    if (length === 0) break;
     current = current[0];
   }
 
-  // Pre-allocate flat array from shape (avoids per-element push)
-  let totalSize = 1;
-  for (let i = 0; i < shape.length; i++) totalSize *= shape[i];
+  // Validate metadata and allocation before recursively traversing the input.
+  const totalSize = checkedJsNumberStagingSize(shape, 'array input');
   const flat = new Array<number>(totalSize);
   const ref = { idx: 0 };
   flattenRecursiveInto(data, shape, 0, flat, ref);
@@ -531,12 +461,13 @@ function flattenRecursiveInto(
       `array(): expected array at depth ${depth}, got ${typeof data}`,
     );
   }
-  if (data.length !== shape[depth]) {
+  const actualLength = data.length;
+  if (actualLength !== shape[depth]) {
     throw new Error(
-      `array(): inconsistent array size at depth ${depth}: expected ${shape[depth]}, got ${data.length}`,
+      `array(): inconsistent array size at depth ${depth}: expected ${shape[depth]}, got ${actualLength}`,
     );
   }
-  for (let i = 0; i < data.length; i++) {
+  for (let i = 0; i < shape[depth]; i++) {
     flattenRecursiveInto(data[i], shape, depth + 1, out, ref);
   }
 }
@@ -558,7 +489,8 @@ export function arrayNested(data: unknown, dtype?: DTypeLike): NdArrayLike {
 // ---------------------------------------------------------------------------
 
 /** Options for statistical operations with ddof. */
-export interface StatsOptions extends ReduceOpts {
+export interface StatsOptions extends Omit<ReduceOpts, 'axis'> {
+  axis?: number;
   ddof?: number;
 }
 
@@ -578,23 +510,6 @@ export function std(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
   return a.stdAll(opts?.ddof ?? 0);
 }
 
-// Pooled output buffers for cumsum/cumprod (avoids per-call allocation)
-const cumsumPoolCache = new BoundedPoolCache<number, { buf: Float64Array; lite: NdArrayLike }>(32);
-const cumprodPoolCache = new BoundedPoolCache<number, { buf: Float64Array; lite: NdArrayLike }>(32);
-
-function getPooledCumBuf(
-  cache: BoundedPoolCache<number, { buf: Float64Array; lite: NdArrayLike }>,
-  n: number,
-): { buf: Float64Array; lite: NdArrayLike } {
-  let entry = cache.get(n);
-  if (entry) return entry;
-  const buf = new Float64Array(n);
-  const lite = NdArrayLite._fastCreate(buf, [n]) as unknown as NdArrayLike;
-  entry = { buf, lite };
-  cache.set(n, entry);
-  return entry;
-}
-
 type CumOpts = { axis?: number; out?: NdArrayLike; pooled?: boolean };
 
 function sameShape(a: readonly number[], b: readonly number[]): boolean {
@@ -605,18 +520,9 @@ function sameShape(a: readonly number[], b: readonly number[]): boolean {
   return true;
 }
 
-function shapeProduct(shape: readonly number[]): number {
-  let n = 1;
-  for (let i = 0; i < shape.length; i++) n *= shape[i];
-  return n;
-}
-
 function cumulativeOp(
   a: NdArrayLike,
   opts: CumOpts | undefined,
-  identity: number,
-  accumulate: (acc: number, val: number) => number,
-  poolCache: BoundedPoolCache<number, { buf: Float64Array; lite: NdArrayLike }>,
   nativeMethod: 'cumsum' | 'cumprod',
 ): NdArrayLike {
   const axis = opts?.axis;
@@ -629,35 +535,13 @@ function cumulativeOp(
     }
   }
 
-  if (axis === undefined || axis === null) {
-    const view = getF64View(a, 'flat');
-    if (view) {
-      if (opts?.out) {
-        const dst = getF64View(opts.out, 'write');
-        if (dst && dst.length === view.length) {
-          let acc = identity;
-          for (let i = 0; i < view.length; i++) { acc = accumulate(acc, view[i]); dst[i] = acc; }
-          return opts.out;
-        }
-      }
-      if (opts?.pooled) {
-        const { buf, lite } = getPooledCumBuf(poolCache, view.length);
-        let acc = identity;
-        for (let i = 0; i < view.length; i++) { acc = accumulate(acc, view[i]); buf[i] = acc; }
-        return lite;
-      }
-      const out = new Float64Array(view.length);
-      let acc = identity;
-      for (let i = 0; i < view.length; i++) {
-        acc = accumulate(acc, view[i]);
-        out[i] = acc;
-      }
-      return NdArrayLite._fastCreate(out, [view.length]) as unknown as NdArrayLike;
-    }
-  }
-  const computed = isNdArrayLite(a)
-    ? (a as unknown as NdArrayLite)[nativeMethod](axis ?? null) as unknown as NdArrayLike
-    : a[nativeMethod](axis ?? null);
+  // `pooled` remains a compatibility hint. While the Lite tier is quarantined,
+  // cumulative operations use the active backend and prioritize stable public
+  // identity over JS-owned pooled buffers.
+  const backendArray = promote(a);
+  const computed = axis === undefined || axis === null
+    ? backendArray[nativeMethod]()
+    : backendArray[nativeMethod](axis);
 
   if (!opts?.out) return computed;
   opts.out.setSliceArray('...', computed);
@@ -666,12 +550,12 @@ function cumulativeOp(
 
 /** Cumulative sum (flattened or along an axis). */
 export function cumsum(a: NdArrayLike, opts?: CumOpts): NdArrayLike {
-  return cumulativeOp(a, opts, 0, (acc, v) => acc + v, cumsumPoolCache, 'cumsum');
+  return cumulativeOp(a, opts, 'cumsum');
 }
 
 /** Cumulative product (flattened or along an axis). */
 export function cumprod(a: NdArrayLike, opts?: CumOpts): NdArrayLike {
-  return cumulativeOp(a, opts, 1, (acc, v) => acc * v, cumprodPoolCache, 'cumprod');
+  return cumulativeOp(a, opts, 'cumprod');
 }
 
 /** Median of all array elements. */
@@ -725,65 +609,6 @@ export function searchsorted(
 /** Concatenate arrays along an existing axis. */
 export function concatenate(arrays: NdArrayLike[], opts?: { axis?: number }): NdArrayLike {
   const axis = opts?.axis ?? 0;
-  if (
-    LITE_CONCAT_MAX_ELEMENTS > 0
-    && axis === 0
-    && arrays.length > 0
-    && arrays.length <= LITE_CONCAT_MAX_ARRAYS
-  ) {
-    const views = new Array<Float64Array>(arrays.length);
-    const baseShape = Array.from(arrays[0].shape as number[]);
-    // Scalars cannot be concatenated in NumPy-style semantics.
-    if (baseShape.length === 0) {
-      return nativeConcatenate(promoteAll(arrays), axis);
-    }
-    let total = 0;
-    let axis0Sum = 0;
-    for (let i = 0; i < arrays.length; i++) {
-      const view = getContiguousF64View(arrays[i]);
-      if (!view) {
-        total = -1;
-        break;
-      }
-      const shape = Array.from(arrays[i].shape as number[]);
-      if (shape.length !== baseShape.length) {
-        total = -1;
-        break;
-      }
-      for (let d = 1; d < shape.length; d++) {
-        if (shape[d] !== baseShape[d]) {
-          total = -1;
-          break;
-        }
-      }
-      if (total < 0) break;
-      if (shapeProduct(shape) !== view.length) {
-        total = -1;
-        break;
-      }
-      views[i] = view;
-      total += view.length;
-      axis0Sum += shape[0] ?? 0;
-      if (total > LITE_CONCAT_MAX_ELEMENTS) {
-        total = -1;
-        break;
-      }
-    }
-    if (total >= 0) {
-      const out = new Float64Array(total);
-      let offset = 0;
-      for (let i = 0; i < views.length; i++) {
-        out.set(views[i], offset);
-        offset += views[i].length;
-      }
-      const outShape = baseShape.length > 0 ? [axis0Sum, ...baseShape.slice(1)] : [total];
-      if (shapeProduct(outShape) !== total) {
-        return nativeConcatenate(promoteAll(arrays), axis);
-      }
-      return NdArrayLite._fastCreate(out, outShape);
-    }
-  }
-
   return nativeConcatenate(promoteAll(arrays), axis);
 }
 

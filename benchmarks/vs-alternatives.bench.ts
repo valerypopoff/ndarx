@@ -21,7 +21,7 @@ const require = createRequire(import.meta.url);
 const ndarray = require('ndarray');
 const ops = require('ndarray-ops');
 const gemm = require('ndarray-gemm');
-const nj = require('numjs');
+const nj = require('./numjs-numeric.cjs');
 
 import { add, addInto, multiply, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/index.js';
 

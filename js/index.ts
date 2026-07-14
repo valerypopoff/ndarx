@@ -1,7 +1,7 @@
 /**
- * ndarx — NumPy-compatible N-dimensional arrays for Node.js
+ * ndarx — NumPy-inspired N-dimensional arrays for Node.js
  *
- * Main entry point. Provides the `np.*` namespace matching NumPy's API.
+ * Main entry point. Exposes a NumPy-inspired free-function and namespace API.
  *
  * ```js
  * import { zeros, array, sum, where_, zerosLike } from 'ndarx';

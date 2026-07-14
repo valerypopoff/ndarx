@@ -8,6 +8,7 @@ type CompatEntry = {
   category: string;
   status: 'implemented' | 'partial' | 'unsupported';
   notes: string;
+  intentionalOmission?: boolean;
 };
 
 type CompatJson = {
@@ -25,6 +26,7 @@ const MATRIX_MD_PATH = join(ROOT, 'docs', 'compatibility-matrix.md');
 const MATRIX_JSON_PATH = join(ROOT, 'docs', 'compatibility-matrix.json');
 
 function isIntentionalOmission(entry: CompatEntry): boolean {
+  if (entry.intentionalOmission === true) return true;
   const notes = String(entry.notes || '').toLowerCase();
   return notes.includes('intentional deviation') || notes.includes('not applicable to js runtime');
 }
@@ -57,10 +59,10 @@ describe('compatibility matrix regeneration invariants', () => {
 
     expect(implemented + partial + unsupported).toBe(data.totalTracked);
 
-    expect(md).toContain(`| ✅ Implemented | ${implemented} | ${percent(implemented, data.totalTracked)} |`);
-    expect(md).toContain(`| ⚠️ Partial | ${partial} | ${percent(partial, data.totalTracked)} |`);
+    expect(md).toContain(`Analogue exists | ${implemented} | ${percent(implemented, data.totalTracked)} |`);
+    expect(md).toContain(`Supported subset or intentional analogue | ${partial} | ${percent(partial, data.totalTracked)} |`);
     expect(md).toContain(`| ❌ Unsupported (not intentionally omitted) | ${unsupportedOnly} | ${percent(unsupportedOnly, data.totalTracked)} |`);
-    expect(md).toContain(`| 🚫 Intentionally omitted (JS runtime constraints) | ${intentionallyOmitted} | ${percent(intentionallyOmitted, data.totalTracked)} |`);
+    expect(md).toContain(`Intentionally omitted / out of scope | ${intentionallyOmitted} | ${percent(intentionallyOmitted, data.totalTracked)} |`);
 
     expect(md.includes('Not supported in ndarx (or intentionally omitted for JS runtime constraints).')).toBe(false);
   });

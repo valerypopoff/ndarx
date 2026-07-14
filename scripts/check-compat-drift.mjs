@@ -105,6 +105,7 @@ function collectTestedSymbols(testFiles, symbols) {
 }
 
 function isIntentionalOmission(entry) {
+  if (entry.intentionalOmission === true) return true;
   const notes = String(entry.notes || '').toLowerCase();
   return notes.includes('intentional deviation') || notes.includes('not applicable to js runtime');
 }

@@ -543,11 +543,9 @@ describe('copy of zero-size array', () => {
 });
 
 describe('reshape zero-size with -1', () => {
-  it('reshape [0] to [0, -1] should give [0, 1]', () => {
+  it('rejects ambiguous inference when a known dimension is zero', () => {
     const a = zeros([0]);
-    const r = a.reshape([0, -1]);
-    expect(r.shape).toEqual([0, 1]);
-    expect(r.size).toBe(0);
+    expect(() => a.reshape([0, -1])).toThrow(/cannot reshape/i);
   });
 
   it('reshape [0] to [-1, 3] should give [0, 3]', () => {

@@ -6,8 +6,10 @@
  * dtype and shape semantics.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type NdArrayLike = any;
+import type { INdArray } from './ndarray.js';
+import { promote } from './ndarray-lite.js';
+
+type NdArrayLike = INdArray;
 
 import { empty as nativeEmpty } from './loader.js';
 
@@ -84,7 +86,7 @@ export function chunked(
     const processed = fn_(a);
     assertChunkResult(processed, 'chunked', 0, 0);
     validateChunkOutput(processed, 0, 'chunked', 0, 0);
-    return processed;
+    return promote(processed);
   }
 
   let out: NdArrayLike | null = null;
@@ -129,7 +131,7 @@ export async function chunkedAsync(
     const processed = await fn_(a);
     assertChunkResult(processed, 'chunkedAsync', 0, 0);
     validateChunkOutput(processed, 0, 'chunkedAsync', 0, 0);
-    return processed;
+    return promote(processed);
   }
 
   let out: NdArrayLike | null = null;

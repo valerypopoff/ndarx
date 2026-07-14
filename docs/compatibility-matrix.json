@@ -1,12 +1,12 @@
 {
-  "generated": "2026-02-24T21:50:18.580Z",
+  "generated": "2026-07-14T01:17:09.391Z",
   "totalTracked": 467,
-  "implemented": 453,
-  "partial": 0,
-  "unsupported": 14,
-  "unsupportedOnly": 0,
-  "intentionallyOmitted": 14,
-  "totalTests": 1594,
+  "implemented": 438,
+  "partial": 6,
+  "unsupported": 23,
+  "unsupportedOnly": 3,
+  "intentionallyOmitted": 20,
+  "totalTests": 1642,
   "benchmarkEnv": "win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=local, trimmed-mean across up to 5 Latin-square rounds (5 timed samples per metric per round; micro/1K-style metrics use per-sample median across 5 timed sub-runs), local profile downshifts heavy metrics (>=1,000,000 elements cap reps<=2, max samples=2, adaptive resampling off for heavy metrics), per-harness subprocess isolation for all harnesses (--max-old-space-size=4096), stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence off in isolated mode, min timed window 50ms, adaptive per-metric resampling to RSD <= 6.0% up to 9 samples within 400ms extra budget), adaptive stop on (min rounds 3, p90 RSD <= 6.0%, streak 2).",
   "benchmarks": {
     "Array Manipulation": {
@@ -1053,6 +1053,7 @@
       "ndarx": "pi",
       "category": "Constants",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
@@ -1061,6 +1062,7 @@
       "ndarx": "e",
       "category": "Constants",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
@@ -1069,6 +1071,7 @@
       "ndarx": "euler_gamma",
       "category": "Constants",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
@@ -1077,6 +1080,7 @@
       "ndarx": "inf",
       "category": "Constants",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
@@ -1085,6 +1089,7 @@
       "ndarx": "nan",
       "category": "Constants",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Exported as NumPy-style constants."
     },
@@ -1093,6 +1098,7 @@
       "ndarx": "array(data, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Nested & flat forms supported."
     },
@@ -1101,6 +1107,7 @@
       "ndarx": "zeros(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1109,6 +1116,7 @@
       "ndarx": "ones(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1117,6 +1125,7 @@
       "ndarx": "full(shape, value, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1125,6 +1134,7 @@
       "ndarx": "empty(shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Zero-filled for safety (see Deviations)."
     },
@@ -1133,6 +1143,7 @@
       "ndarx": "arange(start, stop?, step?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1141,6 +1152,7 @@
       "ndarx": "linspace(start, stop, num?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1149,6 +1161,7 @@
       "ndarx": "eye(n, m?, k?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1157,6 +1170,7 @@
       "ndarx": "diag(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "1-D→2-D and 2-D→1-D."
     },
@@ -1165,6 +1179,7 @@
       "ndarx": "diagflat(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1173,6 +1188,7 @@
       "ndarx": "tri(n, m?, k?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1181,6 +1197,7 @@
       "ndarx": "tril(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1189,6 +1206,7 @@
       "ndarx": "triu(a, k?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1197,6 +1215,7 @@
       "ndarx": "zerosLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1205,6 +1224,7 @@
       "ndarx": "onesLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1213,6 +1233,7 @@
       "ndarx": "emptyLike(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1221,6 +1242,7 @@
       "ndarx": "fullLike(a, value, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1229,6 +1251,7 @@
       "ndarx": "tile(a, reps)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1237,6 +1260,7 @@
       "ndarx": "repeat(a, repeats, axis?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1245,6 +1269,7 @@
       "ndarx": "meshgrid(...xi)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1253,6 +1278,7 @@
       "ndarx": "fromiter(iter, dtype?, count?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1261,22 +1287,25 @@
       "ndarx": "frombuffer(buffer, { dtype?, count?, offset? })",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NumPy-style defaults and options; returns 1-D array."
     },
     {
       "numpy": "np.fromfile",
-      "ndarx": "fromstring(str, { sep? })",
+      "ndarx": "—",
       "category": "Creation",
-      "status": "implemented",
+      "status": "unsupported",
+      "intentionalOmission": false,
       "similarity": "",
-      "notes": "Text parsing via fromstring."
+      "notes": "No file-reading implementation. fromstring parses an in-memory string and is not a substitute for np.fromfile."
     },
     {
       "numpy": "np.fromstring",
       "ndarx": "fromstring(str, { sep? })",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1285,6 +1314,7 @@
       "ndarx": "fromfunction(fn, shape, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1293,6 +1323,7 @@
       "ndarx": "eye(n)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "High: same behavior, different API name.",
       "notes": "Equivalent semantics via eye(n)."
     },
@@ -1301,6 +1332,7 @@
       "ndarx": "—",
       "category": "Creation",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Matrix-construction helper is intentionally not provided with matrix-class semantics in ndarx (intentional deviation)."
     },
@@ -1309,6 +1341,7 @@
       "ndarx": "asarray(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1317,6 +1350,7 @@
       "ndarx": "asanyarray(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1325,14 +1359,16 @@
       "ndarx": "asarray_chkfinite(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
-      "notes": "NumPy-compatible constructor that rejects NaN and infinite values."
+      "notes": "Related constructor that rejects NaN and infinite values; this inventory row is not parity evidence."
     },
     {
       "numpy": "np.asmatrix",
       "ndarx": "—",
       "category": "Creation",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Matrix class semantics are intentionally not provided (intentional deviation)."
     },
@@ -1341,6 +1377,7 @@
       "ndarx": "ascontiguousarray(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1349,6 +1386,7 @@
       "ndarx": "asfortranarray(a, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1357,6 +1395,7 @@
       "ndarx": "require(a, { dtype?, requirements? })",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1365,6 +1404,7 @@
       "ndarx": "atleast_1d(...a)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1373,6 +1413,7 @@
       "ndarx": "atleast_2d(...a)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1381,6 +1422,7 @@
       "ndarx": "atleast_3d(...a)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1389,6 +1431,7 @@
       "ndarx": "logspace(start, stop, num?, endpoint?, base?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1397,6 +1440,7 @@
       "ndarx": "geomspace(start, stop, num?, endpoint?, dtype?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1405,6 +1449,7 @@
       "ndarx": "indices(dimensions, dtype?, sparse?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1413,6 +1458,7 @@
       "ndarx": "ix_(...args)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1421,6 +1467,7 @@
       "ndarx": "ogrid(...sliceSpecs)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Slice specs use tuple or \"start:stop:step\" strings."
     },
@@ -1429,6 +1476,7 @@
       "ndarx": "mgrid(...sliceSpecs)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Slice specs use tuple or \"start:stop:step\" strings."
     },
@@ -1437,6 +1485,7 @@
       "ndarx": "vander(x, N?, increasing?)",
       "category": "Creation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1445,6 +1494,7 @@
       "ndarx": "reshape(a, shape)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also via a.reshape(shape)."
     },
@@ -1453,6 +1503,7 @@
       "ndarx": "ravel(a)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns 1-D array."
     },
@@ -1461,6 +1512,7 @@
       "ndarx": "squeeze(a, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1469,6 +1521,7 @@
       "ndarx": "expandDims(a, axis)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1477,6 +1530,7 @@
       "ndarx": "swapaxes(a, axis1, axis2)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1485,6 +1539,7 @@
       "ndarx": "moveaxis(a, source, destination)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1493,6 +1548,7 @@
       "ndarx": "broadcastTo(a, shape)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1501,6 +1557,7 @@
       "ndarx": "broadcastArrays(...arrays)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1509,6 +1566,7 @@
       "ndarx": "broadcast(...arrays)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Lightweight broadcast iterator object exposing shape and JS iteration over tuples."
     },
@@ -1517,6 +1575,7 @@
       "ndarx": "broadcast_shapes(...shapes)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Pure shape-only broadcast resolution helper following NumPy rules."
     },
@@ -1525,6 +1584,7 @@
       "ndarx": "flip",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1533,6 +1593,7 @@
       "ndarx": "fliplr",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1541,6 +1602,7 @@
       "ndarx": "flipud",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1549,6 +1611,7 @@
       "ndarx": "rot90(a, k?, axes?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1557,6 +1620,7 @@
       "ndarx": "roll(a, shift, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1565,6 +1629,7 @@
       "ndarx": "transpose(a, axes?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1573,6 +1638,7 @@
       "ndarx": "rollaxis(a, axis, start?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1581,6 +1647,7 @@
       "ndarx": "permute_dims(a, axes?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1589,6 +1656,7 @@
       "ndarx": "matrix_transpose(a)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1597,6 +1665,7 @@
       "ndarx": "a.copy()",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Equivalent copy semantics via ndarray method."
     },
@@ -1605,6 +1674,7 @@
       "ndarx": "copyto(dst, src, { casting?, where? })",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Broadcasted in-place copy with optional casting rule and where-mask."
     },
@@ -1613,6 +1683,7 @@
       "ndarx": "delete(a, obj, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1621,6 +1692,7 @@
       "ndarx": "insert(a, obj, values, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1629,6 +1701,7 @@
       "ndarx": "append(a, values, axis?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1637,6 +1710,7 @@
       "ndarx": "resize(a, newShape)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Resize follows NumPy-style repeat semantics."
     },
@@ -1645,6 +1719,7 @@
       "ndarx": "trim_zeros(filt, trim?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1653,6 +1728,7 @@
       "ndarx": "pad(a, pad_width, mode?, kwargs?)",
       "category": "Array Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Supports constant, edge, and reflect modes."
     },
@@ -1661,6 +1737,7 @@
       "ndarx": "dtypes.*",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "bool, int8/16/32/64, uint8/16/32/64, float16/32/64, complex64/128."
     },
@@ -1669,6 +1746,7 @@
       "ndarx": "intp",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Mapped to int32 for JS runtime."
     },
@@ -1677,6 +1755,7 @@
       "ndarx": "uintp",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Mapped to uint32 for JS runtime."
     },
@@ -1685,6 +1764,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
@@ -1693,6 +1773,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
@@ -1701,6 +1782,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
     },
@@ -1709,6 +1791,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
     },
@@ -1717,6 +1800,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
     },
@@ -1725,30 +1809,34 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Non-numeric dtype not applicable to JS runtime (intentional deviation)."
     },
     {
       "numpy": "np.datetime64",
-      "ndarx": "datetime_as_string / busday_*",
+      "ndarx": "—",
       "category": "Data Types",
-      "status": "implemented",
+      "status": "unsupported",
+      "intentionalOmission": false,
       "similarity": "",
-      "notes": "JS Date-based helpers; no native dtype (intentional deviation)."
+      "notes": "No datetime dtype. JS Date-based formatting and business-day helpers are separate intentional analogues."
     },
     {
       "numpy": "np.timedelta64",
-      "ndarx": "datetime_as_string / busday_*",
+      "ndarx": "—",
       "category": "Data Types",
-      "status": "implemented",
+      "status": "unsupported",
+      "intentionalOmission": false,
       "similarity": "",
-      "notes": "JS Date-based helpers; no native dtype (intentional deviation)."
+      "notes": "No timedelta dtype. JS Date-based formatting and business-day helpers are separate intentional analogues."
     },
     {
       "numpy": "Structured / record dtypes",
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
@@ -1757,6 +1845,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
@@ -1765,6 +1854,7 @@
       "ndarx": "—",
       "category": "Data Types",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable to JS runtime (intentional deviation)."
     },
@@ -1773,6 +1863,7 @@
       "ndarx": "can_cast",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NumPy-style cast checks."
     },
@@ -1781,6 +1872,7 @@
       "ndarx": "promote_types",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NumPy-style type promotion rules."
     },
@@ -1789,6 +1881,7 @@
       "ndarx": "result_type",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NumPy-style result type inference."
     },
@@ -1797,6 +1890,7 @@
       "ndarx": "finfo",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Machine limits for float16/32/64."
     },
@@ -1805,6 +1899,7 @@
       "ndarx": "iinfo",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Machine limits for all integer types."
     },
@@ -1813,6 +1908,7 @@
       "ndarx": "Automatic",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full NEP 50 including JS weak scalar rule."
     },
@@ -1821,6 +1917,7 @@
       "ndarx": "a.astype(dtype)",
       "category": "Data Types",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Saturating casts (see Deviations)."
     },
@@ -1829,6 +1926,7 @@
       "ndarx": "a.shape",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Shape helper is available as ndarray property."
     },
@@ -1837,6 +1935,7 @@
       "ndarx": "a.ndim",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Dimension-count helper is available as ndarray property."
     },
@@ -1845,6 +1944,7 @@
       "ndarx": "a.size",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Element-count helper is available as ndarray property."
     },
@@ -1853,6 +1953,7 @@
       "ndarx": "a.shape",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1861,6 +1962,7 @@
       "ndarx": "a.strides",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Element-based (not byte-based) in JS API."
     },
@@ -1869,6 +1971,7 @@
       "ndarx": "a.ndim",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1877,6 +1980,7 @@
       "ndarx": "a.size",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1885,6 +1989,7 @@
       "ndarx": "a.dtype",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1893,6 +1998,7 @@
       "ndarx": "a.nbytes",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1901,6 +2007,7 @@
       "ndarx": "a.itemSize",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1909,6 +2016,7 @@
       "ndarx": "real_if_close(z)",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Via ComplexArray helper."
     },
@@ -1917,6 +2025,7 @@
       "ndarx": "angle(z)",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Via ComplexArray helper."
     },
@@ -1925,6 +2034,7 @@
       "ndarx": "a.isView",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "isView boolean; no base reference (intentional deviation)."
     },
@@ -1933,6 +2043,7 @@
       "ndarx": "a.T",
       "category": "Properties",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Always a view."
     },
@@ -1941,6 +2052,7 @@
       "ndarx": "a.reshape(shape)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "View when C-contiguous, copy otherwise."
     },
@@ -1949,6 +2061,7 @@
       "ndarx": "a.T / transpose(a)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1957,6 +2070,7 @@
       "ndarx": "a.flatten()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Always C-order copy."
     },
@@ -1965,6 +2079,7 @@
       "ndarx": "ravel(a)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Free function form."
     },
@@ -1973,6 +2088,7 @@
       "ndarx": "squeeze(a, axis?)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Free function form."
     },
@@ -1981,6 +2097,7 @@
       "ndarx": "swapaxes(a, ax1, ax2)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Free function form."
     },
@@ -1989,6 +2106,7 @@
       "ndarx": "a.copy()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -1997,6 +2115,7 @@
       "ndarx": "a.item(indices)",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2005,6 +2124,7 @@
       "ndarx": "a.tolist()",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2013,6 +2133,7 @@
       "ndarx": "a.flat",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Read-only flat iterator property with JS iteration semantics."
     },
@@ -2021,6 +2142,7 @@
       "ndarx": "sort(a, { axis? })",
       "category": "Shape Manipulation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Equivalent behavior is available via sort(...) free function."
     },
@@ -2029,6 +2151,7 @@
       "ndarx": "a.indexAxis(axis, i)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2037,6 +2160,7 @@
       "ndarx": "a.sliceAxis(axis, start, stop, step)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2045,6 +2169,7 @@
       "ndarx": "a.getItem(\"i, j:k, ...\")",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "String-based and structured spec indexing."
     },
@@ -2053,6 +2178,7 @@
       "ndarx": "newaxis",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2061,6 +2187,7 @@
       "ndarx": "ellipsis",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2069,6 +2196,7 @@
       "ndarx": "a.booleanMask(mask)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns 1-D copy."
     },
@@ -2077,6 +2205,7 @@
       "ndarx": "a.take(indices, axis)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns copy."
     },
@@ -2085,6 +2214,7 @@
       "ndarx": "a.setItemScalar / setSliceScalar / setSliceArray",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2093,6 +2223,7 @@
       "ndarx": "a.setBooleanMaskScalar(mask, v)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2101,6 +2232,7 @@
       "ndarx": "takeAlongAxis",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2109,6 +2241,7 @@
       "ndarx": "putAlongAxis",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2117,6 +2250,7 @@
       "ndarx": "take(a, indices, axis?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2125,6 +2259,7 @@
       "ndarx": "nonzero(a)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2133,6 +2268,7 @@
       "ndarx": "argwhere(a)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2141,6 +2277,7 @@
       "ndarx": "flatnonzero(a)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2149,6 +2286,7 @@
       "ndarx": "extract(condition, a)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2157,6 +2295,7 @@
       "ndarx": "choose(a, choices, mode?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2165,6 +2304,7 @@
       "ndarx": "compress(condition, a, axis?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2173,6 +2313,7 @@
       "ndarx": "ravel_multi_index(multi_index, dims, mode?, order?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2181,6 +2322,7 @@
       "ndarx": "unravel_index(indices, dims, order?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2189,6 +2331,7 @@
       "ndarx": "diag_indices(n, ndim?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2197,6 +2340,7 @@
       "ndarx": "diag_indices_from(arr)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2205,6 +2349,7 @@
       "ndarx": "mask_indices(n, mask_func, k?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2213,6 +2358,7 @@
       "ndarx": "tril_indices(n, k?, m?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2221,6 +2367,7 @@
       "ndarx": "tril_indices_from(arr, k?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2229,6 +2376,7 @@
       "ndarx": "triu_indices(n, k?, m?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2237,6 +2385,7 @@
       "ndarx": "triu_indices_from(arr, k?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2245,6 +2394,7 @@
       "ndarx": "place(arr, mask, vals)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2253,6 +2403,7 @@
       "ndarx": "put(arr, ind, v, mode?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2261,6 +2412,7 @@
       "ndarx": "putmask(arr, mask, values)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2269,6 +2421,7 @@
       "ndarx": "fill_diagonal(a, val, wrap?)",
       "category": "Indexing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2277,6 +2430,7 @@
       "ndarx": "nditer(arrays, { order?, readonly? })",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Read-only iterator contract with 'C'/'F' order and JS iterator protocol."
     },
@@ -2285,6 +2439,7 @@
       "ndarx": "ndenumerate(a)",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Yields [indexTuple, value] pairs in C-order."
     },
@@ -2293,6 +2448,7 @@
       "ndarx": "ndindex(shape)",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Generates index tuples for the provided shape in C-order."
     },
@@ -2301,6 +2457,7 @@
       "ndarx": "nested_iters(arrays, opts?)",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Compatibility shim exposing outer iterator plus per-operand iterators."
     },
@@ -2309,6 +2466,7 @@
       "ndarx": "flatiter(a)",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Read-only flat iterator helper over array elements in C-order."
     },
@@ -2317,6 +2475,7 @@
       "ndarx": "iterable(x)",
       "category": "Iteration",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns whether input implements the JS iteration protocol."
     },
@@ -2325,6 +2484,7 @@
       "ndarx": "add(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Broadcasting + out= support."
     },
@@ -2333,6 +2493,7 @@
       "ndarx": "positive(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2341,6 +2502,7 @@
       "ndarx": "reciprocal(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2349,6 +2511,7 @@
       "ndarx": "subtract(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2357,6 +2520,7 @@
       "ndarx": "multiply(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2365,6 +2529,7 @@
       "ndarx": "divide(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "True division (always float result for int inputs)."
     },
@@ -2373,6 +2538,7 @@
       "ndarx": "power(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2381,6 +2547,7 @@
       "ndarx": "negative(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2389,6 +2556,7 @@
       "ndarx": "abs(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2397,6 +2565,7 @@
       "ndarx": "abs(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Alias mapped to abs."
     },
@@ -2405,6 +2574,7 @@
       "ndarx": "sqrt(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2413,6 +2583,7 @@
       "ndarx": "square(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2421,6 +2592,7 @@
       "ndarx": "exp(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2429,6 +2601,7 @@
       "ndarx": "log(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2437,6 +2610,7 @@
       "ndarx": "log2",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2445,6 +2619,7 @@
       "ndarx": "log10",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2453,6 +2628,7 @@
       "ndarx": "log1p",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2461,6 +2637,7 @@
       "ndarx": "expm1",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2469,6 +2646,7 @@
       "ndarx": "exp2(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2477,6 +2655,7 @@
       "ndarx": "logaddexp(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Numerically stable log-sum-exp form."
     },
@@ -2485,6 +2664,7 @@
       "ndarx": "logaddexp2(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Numerically stable base-2 log-sum-exp form."
     },
@@ -2493,6 +2673,7 @@
       "ndarx": "equal",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2501,6 +2682,7 @@
       "ndarx": "notEqual",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2509,6 +2691,7 @@
       "ndarx": "less",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2517,6 +2700,7 @@
       "ndarx": "lessEqual",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2525,6 +2709,7 @@
       "ndarx": "greater",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2533,6 +2718,7 @@
       "ndarx": "greaterEqual",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns bool dtype."
     },
@@ -2541,14 +2727,16 @@
       "ndarx": "where_(cond, x, y)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
-      "notes": "Trailing underscore (JS reserved word)."
+      "notes": "Historical ndarx naming; where is not a JavaScript reserved word."
     },
     {
       "numpy": "np.clip",
       "ndarx": "a.clip(min, max) / clipArray(a, min, max)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2557,6 +2745,7 @@
       "ndarx": "addInto / subtractInto / multiplyInto / divideInto",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also via add(a, b, { out })."
     },
@@ -2565,6 +2754,7 @@
       "ndarx": "a.addInPlace(b) etc.",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2573,6 +2763,7 @@
       "ndarx": "sin",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2581,6 +2772,7 @@
       "ndarx": "cos",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2589,6 +2781,7 @@
       "ndarx": "tan",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2597,6 +2790,7 @@
       "ndarx": "arcsin",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2605,6 +2799,7 @@
       "ndarx": "arccos",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2613,6 +2808,7 @@
       "ndarx": "arctan",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2621,6 +2817,7 @@
       "ndarx": "arctan2",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2629,6 +2826,7 @@
       "ndarx": "sinh",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2637,6 +2835,7 @@
       "ndarx": "cosh",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2645,6 +2844,7 @@
       "ndarx": "tanh",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2653,6 +2853,7 @@
       "ndarx": "arcsinh(a) / asinh(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2661,6 +2862,7 @@
       "ndarx": "arccosh(a) / acosh(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2669,6 +2871,7 @@
       "ndarx": "arctanh(a) / atanh(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2677,6 +2880,7 @@
       "ndarx": "isfinite",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2685,6 +2889,7 @@
       "ndarx": "isnan",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2693,6 +2898,7 @@
       "ndarx": "isinf",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2701,6 +2907,7 @@
       "ndarx": "sign",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2709,6 +2916,7 @@
       "ndarx": "signbit",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2717,6 +2925,7 @@
       "ndarx": "copysign(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2725,6 +2934,7 @@
       "ndarx": "frexp(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns [mantissa, exponent] arrays."
     },
@@ -2733,6 +2943,7 @@
       "ndarx": "ldexp(a, exp)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2741,6 +2952,7 @@
       "ndarx": "nextafter(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2749,6 +2961,7 @@
       "ndarx": "spacing(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2757,6 +2970,7 @@
       "ndarx": "gcd(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2765,6 +2979,7 @@
       "ndarx": "lcm(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2773,6 +2988,7 @@
       "ndarx": "fmod",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2781,6 +2997,7 @@
       "ndarx": "mod",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2789,6 +3006,7 @@
       "ndarx": "remainder",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2797,6 +3015,7 @@
       "ndarx": "floor_divide(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2805,6 +3024,7 @@
       "ndarx": "float_power(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2813,6 +3033,7 @@
       "ndarx": "modf(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns [fractional, integral] arrays."
     },
@@ -2821,6 +3042,7 @@
       "ndarx": "divmod(a, b)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns [quotient, remainder] arrays."
     },
@@ -2829,6 +3051,7 @@
       "ndarx": "floor",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2837,6 +3060,7 @@
       "ndarx": "ceil",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2845,6 +3069,7 @@
       "ndarx": "round",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2853,6 +3078,7 @@
       "ndarx": "round",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Alias semantics are provided via round."
     },
@@ -2861,6 +3087,7 @@
       "ndarx": "rint(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Rounds to nearest even for half-way cases."
     },
@@ -2869,6 +3096,7 @@
       "ndarx": "fix(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2877,6 +3105,7 @@
       "ndarx": "trunc(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2885,6 +3114,7 @@
       "ndarx": "maximum",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2893,6 +3123,7 @@
       "ndarx": "minimum",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2901,6 +3132,7 @@
       "ndarx": "fmax",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2909,6 +3141,7 @@
       "ndarx": "fmin",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2917,6 +3150,7 @@
       "ndarx": "heaviside(x1, x2)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2925,6 +3159,7 @@
       "ndarx": "real(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2933,6 +3168,7 @@
       "ndarx": "imag(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2941,6 +3177,7 @@
       "ndarx": "conj(a) / conjugate(a)",
       "category": "Ufuncs",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2949,6 +3186,7 @@
       "ndarx": "sum(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Multi-axis supported."
     },
@@ -2957,6 +3195,7 @@
       "ndarx": "mean(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2965,6 +3204,7 @@
       "ndarx": "min(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2973,6 +3213,7 @@
       "ndarx": "max(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2981,6 +3222,7 @@
       "ndarx": "prod(a, { axis?, keepdims? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2989,6 +3231,7 @@
       "ndarx": "argmin(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -2997,6 +3240,7 @@
       "ndarx": "argmax(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3005,6 +3249,7 @@
       "ndarx": "nansum",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3013,6 +3258,7 @@
       "ndarx": "nanmean",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3021,6 +3267,7 @@
       "ndarx": "nanmin",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3029,6 +3276,7 @@
       "ndarx": "nanmax",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3037,6 +3285,7 @@
       "ndarx": "variance(a, { ddof?, axis? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3045,6 +3294,7 @@
       "ndarx": "std(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3053,6 +3303,7 @@
       "ndarx": "cumsum(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3061,6 +3312,7 @@
       "ndarx": "cumprod(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3069,6 +3321,7 @@
       "ndarx": "countNonzero / countNonzeroWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full + axis/keepdims via countNonzeroWithAxis."
     },
@@ -3077,6 +3330,7 @@
       "ndarx": "ptp / ptpWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full + axis/keepdims via ptpWithAxis."
     },
@@ -3085,6 +3339,7 @@
       "ndarx": "nanargmin / nanargminWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full + axis/keepdims support."
     },
@@ -3093,6 +3348,7 @@
       "ndarx": "nanargmaxWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Axis/keepdims support."
     },
@@ -3101,6 +3357,7 @@
       "ndarx": "median(a)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full reduction only (no axis)."
     },
@@ -3109,6 +3366,7 @@
       "ndarx": "percentile(a, q)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Supports axis parameter."
     },
@@ -3117,6 +3375,7 @@
       "ndarx": "quantile(a, q)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Supports axis parameter."
     },
@@ -3125,6 +3384,7 @@
       "ndarx": "average / averageWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Weighted average with axis support."
     },
@@ -3133,6 +3393,7 @@
       "ndarx": "bincount",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3141,6 +3402,7 @@
       "ndarx": "digitize",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3149,6 +3411,7 @@
       "ndarx": "histogram2d",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3157,6 +3420,7 @@
       "ndarx": "histogramdd",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3165,6 +3429,7 @@
       "ndarx": "histogram(a, bins?, range?)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3173,6 +3438,7 @@
       "ndarx": "cov(m)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3181,6 +3447,7 @@
       "ndarx": "corrcoef(x)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3189,6 +3456,7 @@
       "ndarx": "any / anyWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full + axis/keepdims support."
     },
@@ -3197,6 +3465,7 @@
       "ndarx": "all / allWithAxis",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full + axis/keepdims support."
     },
@@ -3205,6 +3474,7 @@
       "ndarx": "nanmedian(a, axis?)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NaN-aware median with axis support."
     },
@@ -3213,6 +3483,7 @@
       "ndarx": "nanstd(a, { axis?, ddof?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NaN-aware std with ddof/axis support."
     },
@@ -3221,6 +3492,7 @@
       "ndarx": "nanvar(a, { axis?, ddof?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NaN-aware variance with ddof/axis support."
     },
@@ -3229,6 +3501,7 @@
       "ndarx": "nanpercentile(a, q, axis?)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NaN-aware percentile with axis support."
     },
@@ -3237,6 +3510,7 @@
       "ndarx": "nanquantile(a, q, axis?)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NaN-aware quantile with axis support."
     },
@@ -3245,6 +3519,7 @@
       "ndarx": "nanprod(a, { axis?, keepdims?, out? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Treats NaN as multiplicative identity."
     },
@@ -3253,6 +3528,7 @@
       "ndarx": "nancumsum(a, { axis?, out? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Treats NaN as additive identity."
     },
@@ -3261,6 +3537,7 @@
       "ndarx": "nancumprod(a, { axis?, out? })",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Treats NaN as multiplicative identity."
     },
@@ -3269,6 +3546,7 @@
       "ndarx": "histogram_bin_edges(a, bins?, range?)",
       "category": "Reductions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Supports integer, explicit edge array, and common string strategies."
     },
@@ -3277,6 +3555,7 @@
       "ndarx": "sort(a, { axis? })",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3285,6 +3564,7 @@
       "ndarx": "argsort(a, { axis? })",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3293,6 +3573,7 @@
       "ndarx": "searchsorted(a, v, side?)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3301,6 +3582,7 @@
       "ndarx": "unique(a) / uniqueWithIndices(a)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3309,6 +3591,7 @@
       "ndarx": "partition(a, kth)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Flattened 1-D partition."
     },
@@ -3317,6 +3600,7 @@
       "ndarx": "argpartition(a, kth)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Flattened 1-D partition."
     },
@@ -3325,6 +3609,7 @@
       "ndarx": "lexsort(keys)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3333,6 +3618,7 @@
       "ndarx": "sortComplex(a)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3341,6 +3627,7 @@
       "ndarx": "unique(a, { axis?, return_*? })",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3349,6 +3636,7 @@
       "ndarx": "searchsorted(a, v, side?, sorter?)",
       "category": "Sorting",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3357,6 +3645,7 @@
       "ndarx": "concatenate(arrays, { axis? })",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3365,6 +3654,7 @@
       "ndarx": "concatenate(arrays, { axis? })",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Equivalent behavior via concatenate helper."
     },
@@ -3373,6 +3663,7 @@
       "ndarx": "stack(arrays, { axis? })",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3381,6 +3672,7 @@
       "ndarx": "vstack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3389,6 +3681,7 @@
       "ndarx": "hstack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3397,6 +3690,7 @@
       "ndarx": "dstack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3405,6 +3699,7 @@
       "ndarx": "columnStack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3413,6 +3708,7 @@
       "ndarx": "rowStack(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3421,6 +3717,7 @@
       "ndarx": "split(a, indices)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3429,6 +3726,7 @@
       "ndarx": "splitEqual(a, n)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3437,6 +3735,7 @@
       "ndarx": "vsplit(a, n)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3445,6 +3744,7 @@
       "ndarx": "hsplit(a, n)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3453,6 +3753,7 @@
       "ndarx": "dsplit(a, indicesOrSections)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3461,6 +3762,7 @@
       "ndarx": "unstack(a, axis?)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3469,6 +3771,7 @@
       "ndarx": "block(arrays)",
       "category": "Concatenation",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Recursive nested list assembly."
     },
@@ -3477,6 +3780,7 @@
       "ndarx": "dot(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Full N-D dispatch."
     },
@@ -3485,6 +3789,7 @@
       "ndarx": "matmul(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Batched broadcast supported."
     },
@@ -3493,6 +3798,7 @@
       "ndarx": "matmul(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Batched broadcast supported."
     },
@@ -3501,6 +3807,7 @@
       "ndarx": "linalg.solve(A, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3509,6 +3816,7 @@
       "ndarx": "linalg.inv(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3517,6 +3825,7 @@
       "ndarx": "linalg.det(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3525,6 +3834,7 @@
       "ndarx": "linalg.norm(a, ord?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "1-D: L2/L1/Inf. 2-D: Fro/1/Inf."
     },
@@ -3533,6 +3843,7 @@
       "ndarx": "linalg.svd(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns [U, S, Vh]."
     },
@@ -3541,6 +3852,7 @@
       "ndarx": "linalg.qr(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3549,6 +3861,7 @@
       "ndarx": "linalg.cholesky(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3557,6 +3870,7 @@
       "ndarx": "linalg.lstsq(A, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3565,6 +3879,7 @@
       "ndarx": "linalg.pinv(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3573,6 +3888,7 @@
       "ndarx": "linalg.matrix_rank(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3581,6 +3897,7 @@
       "ndarx": "linalg.eig(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "General real square matrices. Returns split real/imag."
     },
@@ -3589,6 +3906,7 @@
       "ndarx": "linalg.eigh(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Delegates to eig for real symmetric matrices."
     },
@@ -3597,6 +3915,7 @@
       "ndarx": "linalg.eigvals(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns { real, imag }."
     },
@@ -3605,6 +3924,7 @@
       "ndarx": "linalg.eigvalsh(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3613,6 +3933,7 @@
       "ndarx": "linalg.multiDot(arrays)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Sequential chain (no optimization)."
     },
@@ -3621,6 +3942,7 @@
       "ndarx": "linalg.cond(A, p?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Default p=2 via SVD."
     },
@@ -3629,6 +3951,7 @@
       "ndarx": "linalg.trace(A, offset?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3637,6 +3960,7 @@
       "ndarx": "linalg.diagonal(a, offset?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3645,6 +3969,7 @@
       "ndarx": "einsum(equation, ...operands)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Einstein summation with ellipsis support."
     },
@@ -3653,6 +3978,7 @@
       "ndarx": "vdot(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Flattened vector dot product."
     },
@@ -3661,6 +3987,7 @@
       "ndarx": "inner(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Contracts over last dimensions."
     },
@@ -3669,6 +3996,7 @@
       "ndarx": "outer(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also available via linalg.outer(a, b)."
     },
@@ -3677,6 +4005,7 @@
       "ndarx": "tensordot(a, b, axes?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also available via linalg.tensordot(a, b, axes?)."
     },
@@ -3685,6 +4014,7 @@
       "ndarx": "kron(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also available via linalg.kron(a, b)."
     },
@@ -3693,6 +4023,7 @@
       "ndarx": "cross(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Also available via linalg.cross(a, b)."
     },
@@ -3701,6 +4032,7 @@
       "ndarx": "vecdot(a, b, axis?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Vector dot over selected axis."
     },
@@ -3709,6 +4041,7 @@
       "ndarx": "matvec(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Matrix-vector helper over matmul kernel."
     },
@@ -3717,6 +4050,7 @@
       "ndarx": "vecmat(a, b)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Vector-matrix helper over matmul kernel."
     },
@@ -3725,6 +4059,7 @@
       "ndarx": "einsum_path(equation, ...operands)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Greedy contraction-path summary helper."
     },
@@ -3733,6 +4068,7 @@
       "ndarx": "linalg.slogdet(A)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3741,6 +4077,7 @@
       "ndarx": "linalg.matrix_power(A, n)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3749,6 +4086,7 @@
       "ndarx": "linalg.tensorinv(a, ind?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3757,6 +4095,7 @@
       "ndarx": "linalg.tensorsolve(a, b, axes?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3765,6 +4104,7 @@
       "ndarx": "linalg.matrix_norm(x, ord?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3773,6 +4113,7 @@
       "ndarx": "linalg.vector_norm(x, ord?)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3781,6 +4122,7 @@
       "ndarx": "linalg.svdvals(a)",
       "category": "Linear Algebra",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3789,6 +4131,7 @@
       "ndarx": "random.seed(s)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": "Deterministic xorshift PRNG."
     },
@@ -3797,6 +4140,7 @@
       "ndarx": "random.rand(...shape)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": ""
     },
@@ -3805,6 +4149,7 @@
       "ndarx": "random.randn(...shape)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "High: naming and primary parameters closely mirror NumPy.",
       "notes": "Box-Muller transform."
     },
@@ -3813,6 +4158,7 @@
       "ndarx": "random.randint(low, high?, shape?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3821,6 +4167,7 @@
       "ndarx": "random.choice(a, size?, replace?, p?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Weighted without replacement supported."
     },
@@ -3829,6 +4176,7 @@
       "ndarx": "random.shuffle(a)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "N-D shuffle along axis 0."
     },
@@ -3837,6 +4185,7 @@
       "ndarx": "random.permutation(x)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3845,6 +4194,7 @@
       "ndarx": "Generator",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Generator with random/standard_normal/integers/normal/uniform."
     },
@@ -3853,6 +4203,7 @@
       "ndarx": "default_rng(seed?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Generator constructor helper."
     },
@@ -3861,6 +4212,7 @@
       "ndarx": "random.normal(loc?, scale?, shape?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3869,6 +4221,7 @@
       "ndarx": "random.uniform",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3877,6 +4230,7 @@
       "ndarx": "random.binomial",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3885,6 +4239,7 @@
       "ndarx": "random.poisson",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3893,6 +4248,7 @@
       "ndarx": "random.beta",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3901,6 +4257,7 @@
       "ndarx": "random.gamma",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3909,6 +4266,7 @@
       "ndarx": "Generator.choice(a, size?, replace?, p?, axis?, shuffle?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3917,6 +4275,7 @@
       "ndarx": "Generator.integers(low, high?, size?, { dtype?, endpoint? })",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3925,6 +4284,7 @@
       "ndarx": "Generator.bytes(length)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns Uint8Array bytes."
     },
@@ -3933,6 +4293,7 @@
       "ndarx": "Generator.spawn(n)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Spawns independent child generators."
     },
@@ -3941,6 +4302,7 @@
       "ndarx": "Generator.permuted(x, axis?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns permuted copy along selected axis."
     },
@@ -3949,6 +4311,7 @@
       "ndarx": "random.multivariate_normal(mean, cov, size?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Cholesky-based Gaussian sampling."
     },
@@ -3957,6 +4320,7 @@
       "ndarx": "random.exponential(scale?, size?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3965,6 +4329,7 @@
       "ndarx": "random.standard_t(df, size?)",
       "category": "Random",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3973,6 +4338,7 @@
       "ndarx": "fft(a)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns { real, imag }."
     },
@@ -3981,6 +4347,7 @@
       "ndarx": "ifft(a)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3989,6 +4356,7 @@
       "ndarx": "fft2(a)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -3997,6 +4365,7 @@
       "ndarx": "rfft(a)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4005,6 +4374,7 @@
       "ndarx": "irfft(a, n?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4013,6 +4383,7 @@
       "ndarx": "ifft2(a)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4021,6 +4392,7 @@
       "ndarx": "fftn(a, axes?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4029,6 +4401,7 @@
       "ndarx": "ifftn",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4037,6 +4410,7 @@
       "ndarx": "rfftn",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4045,6 +4419,7 @@
       "ndarx": "irfftn",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4053,6 +4428,7 @@
       "ndarx": "fftfreq",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4061,6 +4437,7 @@
       "ndarx": "rfftfreq",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4069,6 +4446,7 @@
       "ndarx": "fftshift(a, axes?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4077,6 +4455,7 @@
       "ndarx": "ifftshift(a, axes?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4085,6 +4464,7 @@
       "ndarx": "hfft(a, n?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Hermitian helper over irfft path."
     },
@@ -4093,6 +4473,7 @@
       "ndarx": "ihfft(a, n?)",
       "category": "FFT",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Hermitian helper over rfft path."
     },
@@ -4100,47 +4481,53 @@
       "numpy": "np.save",
       "ndarx": "save(path, a)",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "ndarx JSON format (not .npy binary)."
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: writes a private ndarx JSON document, not a NumPy .npy file.",
+      "notes": "Private ndarx JSON format; not interoperable with NumPy .npy."
     },
     {
       "numpy": "np.load",
       "ndarx": "load(path)",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": ""
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: reads the private ndarx JSON document, not NumPy .npy files.",
+      "notes": "Private ndarx JSON format; not interoperable with NumPy .npy."
     },
     {
       "numpy": "np.savez",
       "ndarx": "savez",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "JSON-based multi-array archives."
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: writes a private JSON archive, not a NumPy .npz archive.",
+      "notes": "Private ndarx JSON archive; not interoperable with NumPy .npz."
     },
     {
       "numpy": "np.savez_compressed",
       "ndarx": "savez_compressed",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Compressed JSON archive via gzip; not NumPy .npz binary format."
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: gzip-compresses a private JSON archive, not a NumPy .npz archive.",
+      "notes": "Gzipped private ndarx JSON archive; not interoperable with NumPy .npz."
     },
     {
-      "numpy": "np.loadz (.npz equivalent)",
+      "numpy": "np.load(... .npz)",
       "ndarx": "loadz",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "ndarx JSON archive reader."
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: reads a private ndarx JSON archive, not a NumPy .npz archive.",
+      "notes": "Private ndarx JSON archive reader; not interoperable with NumPy .npz."
     },
     {
       "numpy": "np.loadtxt",
       "ndarx": "loadtxt",
       "category": "I/O",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4149,6 +4536,7 @@
       "ndarx": "savetxt",
       "category": "I/O",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4157,30 +4545,34 @@
       "ndarx": "genfromtxt(path, opts?)",
       "category": "I/O",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Missing value handling supported."
     },
     {
       "numpy": "np.memmap",
-      "ndarx": "memmap (stub)",
+      "ndarx": "memmap (throwing stub)",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Stub that throws — not applicable to JS runtime (intentional deviation)."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: the export is a throwing stub, not memory-mapped array support.",
+      "notes": "Exported diagnostic stub always throws. Memory mapping is outside the v0.1 product contract."
     },
     {
       "numpy": "np.lib.npyio.NpzFile",
       "ndarx": "NpzFile / npzfile(path)",
       "category": "I/O",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Lazy ndarx archive object; arrays materialize on first access by key."
+      "status": "partial",
+      "intentionalOmission": false,
+      "similarity": "Intentional analogue only: wraps a private ndarx JSON archive, not a NumPy .npz archive.",
+      "notes": "Lazy private ndarx archive object; not interoperable with NumPy .npz."
     },
     {
       "numpy": "np.fromregex",
       "ndarx": "fromregex(path, regexp, dtype?)",
       "category": "I/O",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Regex capture groups parsed into numeric arrays (structured dtypes are not supported)."
     },
@@ -4189,6 +4581,7 @@
       "ndarx": "a.tofile(path, { sep? })",
       "category": "I/O",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Binary writer for core numeric dtypes and text mode via separator option."
     },
@@ -4197,6 +4590,7 @@
       "ndarx": "a.isCContiguous / a.isFContiguous / a.isView",
       "category": "Memory",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4205,6 +4599,7 @@
       "ndarx": "a.sharesMemory(b)",
       "category": "Memory",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4213,6 +4608,7 @@
       "ndarx": "a.mayShareMemory(b)",
       "category": "Memory",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4221,6 +4617,7 @@
       "ndarx": "toTypedArray / fromTypedArray / toBuffer / fromBuffer",
       "category": "Memory",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4229,6 +4626,7 @@
       "ndarx": "fromStream / toStream",
       "category": "Memory",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4237,6 +4635,7 @@
       "ndarx": "logicalAnd",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4245,6 +4644,7 @@
       "ndarx": "logicalOr",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4253,6 +4653,7 @@
       "ndarx": "logicalXor",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4261,6 +4662,7 @@
       "ndarx": "logicalNot",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4269,6 +4671,7 @@
       "ndarx": "allclose",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4277,6 +4680,7 @@
       "ndarx": "isclose",
       "category": "Logic",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4285,6 +4689,7 @@
       "ndarx": "isin",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4293,6 +4698,7 @@
       "ndarx": "in1d",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4301,6 +4707,7 @@
       "ndarx": "intersect1d",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4309,6 +4716,7 @@
       "ndarx": "union1d",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4317,6 +4725,7 @@
       "ndarx": "setdiff1d",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4325,6 +4734,7 @@
       "ndarx": "setxor1d",
       "category": "Set Routines",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4333,6 +4743,7 @@
       "ndarx": "bitwiseAnd",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4341,6 +4752,7 @@
       "ndarx": "bitwiseOr",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4349,6 +4761,7 @@
       "ndarx": "bitwiseXor",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4357,6 +4770,7 @@
       "ndarx": "bitwiseInvert",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4365,6 +4779,7 @@
       "ndarx": "leftShift",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4373,6 +4788,7 @@
       "ndarx": "rightShift",
       "category": "Bitwise",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4381,6 +4797,7 @@
       "ndarx": "char.*",
       "category": "String",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "add, multiply, upper, lower, capitalize, strip, count, find, replace, etc."
     },
@@ -4389,6 +4806,7 @@
       "ndarx": "datetime_as_string",
       "category": "Datetime",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "JS Date-based implementation."
     },
@@ -4397,6 +4815,7 @@
       "ndarx": "busday_offset",
       "category": "Datetime",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "JS Date-based implementation."
     },
@@ -4405,6 +4824,7 @@
       "ndarx": "busday_count",
       "category": "Datetime",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "JS Date-based implementation."
     },
@@ -4413,6 +4833,7 @@
       "ndarx": "is_busday",
       "category": "Datetime",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "JS Date-based implementation."
     },
@@ -4421,6 +4842,7 @@
       "ndarx": "polynomial.polyval / polyfit / polyder / polyint / roots",
       "category": "Polynomial",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4429,6 +4851,7 @@
       "ndarx": "polynomial.*",
       "category": "Polynomial",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Functional API (no Polynomial class objects)."
     },
@@ -4437,6 +4860,7 @@
       "ndarx": "bartlett",
       "category": "Window Functions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4445,6 +4869,7 @@
       "ndarx": "hanning",
       "category": "Window Functions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4453,6 +4878,7 @@
       "ndarx": "hamming",
       "category": "Window Functions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4461,6 +4887,7 @@
       "ndarx": "blackman",
       "category": "Window Functions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4469,6 +4896,7 @@
       "ndarx": "kaiser",
       "category": "Window Functions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4477,6 +4905,7 @@
       "ndarx": "—",
       "category": "Masked Arrays",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Not applicable — use boolean masking via booleanMask (intentional deviation)."
     },
@@ -4485,6 +4914,7 @@
       "ndarx": "errstate",
       "category": "Error Handling",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4493,6 +4923,7 @@
       "ndarx": "seterr",
       "category": "Error Handling",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4501,6 +4932,7 @@
       "ndarx": "geterr",
       "category": "Error Handling",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4509,6 +4941,7 @@
       "ndarx": "exceptions.NumpyError / AxisError / DTypePromotionError",
       "category": "Exceptions",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4517,6 +4950,7 @@
       "ndarx": "emath.sqrt",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
@@ -4525,6 +4959,7 @@
       "ndarx": "emath.log",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
@@ -4533,6 +4968,7 @@
       "ndarx": "emath.power",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
@@ -4541,6 +4977,7 @@
       "ndarx": "emath.arccos",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
@@ -4549,6 +4986,7 @@
       "ndarx": "emath.arcsin",
       "category": "Automatic Domain Math",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns complex objects for negative inputs."
     },
@@ -4557,6 +4995,7 @@
       "ndarx": "applyAlongAxis",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4565,6 +5004,7 @@
       "ndarx": "apply_over_axes",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4573,6 +5013,7 @@
       "ndarx": "vectorize",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4581,6 +5022,7 @@
       "ndarx": "frompyfunc",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4589,6 +5031,7 @@
       "ndarx": "piecewise",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4597,6 +5040,7 @@
       "ndarx": "select(condlist, choicelist, default?)",
       "category": "Functional Programming",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4605,6 +5049,7 @@
       "ndarx": "convolve",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "1-D with full/same/valid modes."
     },
@@ -4613,6 +5058,7 @@
       "ndarx": "correlate",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "1-D with full/same/valid modes."
     },
@@ -4621,6 +5067,7 @@
       "ndarx": "interp",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4629,6 +5076,7 @@
       "ndarx": "i0(a)",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Modified Bessel i0 helper for array inputs."
     },
@@ -4637,6 +5085,7 @@
       "ndarx": "sinc(a)",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4645,6 +5094,7 @@
       "ndarx": "unwrap",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4653,6 +5103,7 @@
       "ndarx": "angle",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4661,6 +5112,7 @@
       "ndarx": "nanToNum",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4669,6 +5121,7 @@
       "ndarx": "real_if_close",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4677,6 +5130,7 @@
       "ndarx": "packbits",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4685,6 +5139,7 @@
       "ndarx": "unpackbits",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4693,6 +5148,7 @@
       "ndarx": "setbufsize(size)",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Advisory JS-level ufunc buffer-size tuning helper."
     },
@@ -4701,6 +5157,7 @@
       "ndarx": "getbufsize()",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Returns current advisory JS-level ufunc buffer size."
     },
@@ -4709,6 +5166,7 @@
       "ndarx": "—",
       "category": "Miscellaneous",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "NumPy C-header location helper is not applicable in ndarx JS runtime (intentional deviation)."
     },
@@ -4717,6 +5175,7 @@
       "ndarx": "—",
       "category": "Miscellaneous",
       "status": "unsupported",
+      "intentionalOmission": true,
       "similarity": "",
       "notes": "Build-time config introspection helper is not applicable in ndarx JS runtime (intentional deviation)."
     },
@@ -4725,38 +5184,43 @@
       "ndarx": "show_runtime()",
       "category": "Miscellaneous",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "Reports backend tier/flavor and Node runtime/build info."
     },
     {
       "numpy": "np.info",
-      "ndarx": "info",
+      "ndarx": "info (stub)",
       "category": "Miscellaneous",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Basic introspection stub."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: placeholder only, without NumPy introspection behavior.",
+      "notes": "Placeholder string helper, not NumPy introspection. Introspection helpers are outside the v0.1 contract."
     },
     {
       "numpy": "np.source",
-      "ndarx": "source",
+      "ndarx": "source (stub)",
       "category": "Miscellaneous",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Basic introspection stub."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: placeholder only, without NumPy introspection behavior.",
+      "notes": "Placeholder source-string helper, not NumPy introspection. Introspection helpers are outside the v0.1 contract."
     },
     {
       "numpy": "np.lookfor",
-      "ndarx": "lookfor",
+      "ndarx": "lookfor (stub)",
       "category": "Miscellaneous",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Basic introspection stub."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: placeholder only, without NumPy documentation-search behavior.",
+      "notes": "Placeholder string helper, not NumPy documentation search. Introspection helpers are outside the v0.1 contract."
     },
     {
       "numpy": "np.testing.* assertions",
       "ndarx": "testing.assert_array_equal / assert_allclose / etc.",
       "category": "Testing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": ""
     },
@@ -4765,24 +5229,27 @@
       "ndarx": "NDArray / NumpyDTypeLike / AxisLike / ShapeLike / NumpyArrayLike / NumpyFromBufferOptions",
       "category": "Typing",
       "status": "implemented",
+      "intentionalOmission": false,
       "similarity": "",
       "notes": "NumPy-like TS aliases exported from public API."
     },
     {
       "numpy": "Array API standard namespace (__array_namespace__)",
-      "ndarx": "array_api.__array_namespace_info__()",
+      "ndarx": "array_api.__array_namespace_info__() (stub)",
       "category": "Array API Standard",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "Info stub returning device/dtype defaults."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: metadata placeholder only; no Array API conformance claim.",
+      "notes": "Metadata placeholder only; ndarx has not run the Array API conformance suite and does not claim Array API conformance."
     },
     {
       "numpy": "Array API data exchange (np.from_dlpack)",
-      "ndarx": "from_dlpack / to_dlpack / array_api.from_dlpack",
+      "ndarx": "from_dlpack / to_dlpack (JS copy helpers)",
       "category": "Array API Standard",
-      "status": "implemented",
-      "similarity": "",
-      "notes": "DLPack-like capsule protocol for JS runtime interop (CPU-only)."
+      "status": "unsupported",
+      "intentionalOmission": true,
+      "similarity": "Unsupported: private copied JS object, not the DLPack protocol.",
+      "notes": "Copies shape/dtype/data through a private JavaScript object. This is not DLPack and makes no DLPack interoperability claim."
     }
   ]
 }

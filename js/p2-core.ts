@@ -9,9 +9,17 @@ import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { linalg as baseLinalg } from './api.js';
+import { inferShapeAndFlatten, linalg as baseLinalg } from './api.js';
 import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import { LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS } from './dispatch-policy.js';
+import {
+  INT32_MAX,
+  MAX_ARRAY_BYTES,
+  MAX_JS_NUMBER_STAGING_ELEMENTS,
+  checkedJsNumberStagingSize,
+  checkedShapeProduct,
+  validateShapeVector,
+} from './allocation-guards.js';
 import {
   NdArray,
   array as nativeArray,
@@ -295,6 +303,9 @@ function product(shape: readonly number[]): number {
 }
 
 function normalizeAxis(axis: number, ndim: number): number {
+  if (!Number.isSafeInteger(axis)) {
+    throw new Error(`axis must be a safe integer, got ${axis}`);
+  }
   const n = axis < 0 ? axis + ndim : axis;
   if (n < 0 || n >= ndim) {
     throw new Error(`axis ${axis} is out of bounds for array of dimension ${ndim}`);
@@ -303,6 +314,9 @@ function normalizeAxis(axis: number, ndim: number): number {
 }
 
 function normalizeInsertAxis(axis: number, ndimPlusOne: number): number {
+  if (!Number.isSafeInteger(axis)) {
+    throw new Error(`axis must be a safe integer, got ${axis}`);
+  }
   const n = axis < 0 ? axis + ndimPlusOne : axis;
   if (n < 0 || n > ndimPlusOne - 1) {
     throw new Error(`axis ${axis} is out of bounds for array insertion of dimension ${ndimPlusOne}`);
@@ -337,17 +351,6 @@ function flatIndex(indices: readonly number[], shape: readonly number[]): number
   const strides = cStrides(shape);
   let out = 0;
   for (let i = 0; i < shape.length; i++) out += indices[i] * strides[i];
-  return out;
-}
-
-function validateShapeVector(shape: readonly number[], label: string): number[] {
-  const out = Array.from(shape);
-  for (let i = 0; i < out.length; i++) {
-    const dim = out[i];
-    if (!Number.isInteger(dim) || dim < 0) {
-      throw new Error(`${label} dimensions must be non-negative integers, got ${label}[${i}]=${dim}`);
-    }
-  }
   return out;
 }
 
@@ -643,20 +646,31 @@ function makeArray(
   shape: readonly number[],
   dtype?: DTypeLike | string,
 ): NdArrayLike {
-  if (!dtype || dtype === 'float64') {
-    const typed = new Float64Array(data);
-    return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
-  }
   return nativeArray(Array.from(data), Array.from(shape), dtype ?? null) as unknown as NdArrayLike;
 }
 
-/** Create an NdArray from Float64Array data using NdArrayLite (JS-only fast path). */
+function minMaxNumbers(
+  values: readonly number[],
+  emptyMin: number,
+  emptyMax: number,
+): [number, number] {
+  if (values.length === 0) return [emptyMin, emptyMax];
+  let min = values[0];
+  let max = values[0];
+  for (let i = 1; i < values.length; i++) {
+    const value = values[i];
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return [min, max];
+}
+
+/** Create an active-backend array from Float64Array data. */
 function makeF64Array(
   data: Float64Array | number[],
   shape: readonly number[],
 ): NdArrayLike {
-  const typed = data instanceof Float64Array ? data : new Float64Array(data);
-  return NdArrayLite._fastCreate(typed, Array.from(shape)) as unknown as NdArrayLike;
+  return nativeArray(Array.from(data), Array.from(shape), 'float64') as unknown as NdArrayLike;
 }
 
 function tryFastUnaryF64(
@@ -694,43 +708,13 @@ function numKey(v: number): string {
   return `${v}`;
 }
 
-function inferShapeAndFlattenAny(data: unknown): { flat: number[]; shape: number[] } {
-  if (typeof data === 'number') return { flat: [data], shape: [] };
-  if (!Array.isArray(data)) {
-    throw new Error('expected number or nested array of numbers');
-  }
-  if (data.length === 0) return { flat: [], shape: [0] };
-
-  const shape: number[] = [];
-  let cur: unknown = data;
-  while (Array.isArray(cur)) {
-    shape.push(cur.length);
-    cur = cur[0];
-  }
-
-  const flat: number[] = [];
-  const walk = (node: unknown, depth: number): void => {
-    if (depth === shape.length) {
-      if (typeof node !== 'number') throw new Error(`expected number at depth ${depth}`);
-      flat.push(node);
-      return;
-    }
-    if (!Array.isArray(node)) throw new Error(`expected array at depth ${depth}`);
-    if (node.length !== shape[depth]) {
-      throw new Error(`inconsistent array size at depth ${depth}: expected ${shape[depth]}, got ${node.length}`);
-    }
-    for (const child of node) walk(child, depth + 1);
-  };
-  walk(data, 0);
-  return { flat, shape };
-}
-
 function asNdArray(input: unknown, dtype?: DTypeLike | string): NdArrayLike {
   if (isNdArrayLike(input)) {
-    if (dtype === undefined || String(input.dtype) === String(dtype)) return input;
-    return (input as { astype: (dt: string) => NdArrayLike }).astype(String(dtype));
+    const active = promote(input as NdArrayLike);
+    if (dtype === undefined || String(active.dtype) === String(dtype)) return active;
+    return active.astype(String(dtype) as DTypeLike);
   }
-  const { flat, shape } = inferShapeAndFlattenAny(input);
+  const { flat, shape } = inferShapeAndFlatten(input);
   return makeArray(flat, shape, dtype ?? 'float64');
 }
 
@@ -900,6 +884,7 @@ export function logspace(
   assertFinite(stop, 'stop');
   assertFinite(base, 'base');
   if (!Number.isInteger(num) || num < 0) throw new Error(`num must be a non-negative integer, got ${num}`);
+  checkedJsNumberStagingSize([num], 'logspace output');
   const n = endpoint ? num : Math.max(0, num + 1);
   const out = new Array<number>(num);
   if (num === 0) return makeArray([], [0], dtype);
@@ -942,15 +927,17 @@ export function indices(
   }
   if (sparse) {
     return dimensions.map((d, axis) => {
+      checkedJsNumberStagingSize([d], `indices sparse axis ${axis}`);
       const vals = Array.from({ length: d }, (_, i) => i);
       const shape = new Array<number>(dimensions.length).fill(1);
       shape[axis] = d;
       return makeArray(vals, [d], dtype).reshape(shape);
     });
   }
-  const grid = new Array<number>(product(dimensions) * dimensions.length).fill(0);
   const outShape = [dimensions.length, ...dimensions];
-  const total = product(dimensions);
+  const gridSize = checkedJsNumberStagingSize(outShape, 'indices output');
+  const grid = new Array<number>(gridSize).fill(0);
+  const total = checkedShapeProduct(dimensions, 'indices dimensions');
   for (let flat = 0; flat < total; flat++) {
     const idx = unflattenIndex(flat, dimensions);
     for (let axis = 0; axis < dimensions.length; axis++) {
@@ -994,12 +981,11 @@ function parseGridSlice(spec: GridSlice): [number, number, number] {
 }
 
 function buildGridVector(start: number, stop: number, step: number): number[] {
-  const out: number[] = [];
-  if (step > 0) {
-    for (let v = start; v < stop; v += step) out.push(v);
-  } else {
-    for (let v = start; v > stop; v += step) out.push(v);
-  }
+  const rawLength = (stop - start) / step;
+  const length = rawLength > 0 ? Math.ceil(rawLength) : 0;
+  const size = checkedJsNumberStagingSize([length], 'grid vector output');
+  const out = new Array<number>(size);
+  for (let i = 0; i < size; i++) out[i] = start + i * step;
   return out;
 }
 
@@ -1014,7 +1000,8 @@ export function ogrid(...specs: GridSlice[]): NdArrayLike[] {
 export function mgrid(...specs: GridSlice[]): NdArrayLike[] {
   const vectors = specs.map((s) => {
     const [start, stop, step] = parseGridSlice(s);
-    return makeArray(buildGridVector(start, stop, step), [buildGridVector(start, stop, step).length], 'float64');
+    const values = buildGridVector(start, stop, step);
+    return makeArray(values, [values.length], 'float64');
   });
   return meshgridIJ(...vectors);
 }
@@ -1023,7 +1010,7 @@ function meshgridIJ(...xi: NdArrayLike[]): NdArrayLike[] {
   if (xi.length === 0) return [];
   const vectors = xi.map((a) => flatData(a));
   const outShape = vectors.map((v) => v.length);
-  const outSize = product(outShape);
+  const outSize = checkedJsNumberStagingSize(outShape, 'mgrid output');
   const results: NdArrayLike[] = [];
   for (let dim = 0; dim < xi.length; dim++) {
     const data = new Array<number>(outSize);
@@ -1044,7 +1031,8 @@ export function vander(
   const vals = flatData(ravel(x));
   const cols = N ?? vals.length;
   if (!Number.isInteger(cols) || cols < 0) throw new Error(`N must be a non-negative integer, got ${cols}`);
-  const out = new Array<number>(vals.length * cols);
+  const outSize = checkedJsNumberStagingSize([vals.length, cols], 'vander output');
+  const out = new Array<number>(outSize);
   for (let r = 0; r < vals.length; r++) {
     for (let c = 0; c < cols; c++) {
       const p = increasing ? c : (cols - 1 - c);
@@ -1510,22 +1498,37 @@ export function histogram(
   bins: number | number[] = 10,
   range?: [number, number],
 ): { hist: NdArrayLike; edges: NdArrayLike } {
+  let numericEdgeCount: number | undefined;
+  if (typeof bins === 'number') {
+    if (!Number.isSafeInteger(bins) || bins <= 0) {
+      throw new Error(`bins must be a positive safe integer, got ${bins}`);
+    }
+    numericEdgeCount = checkedJsNumberStagingSize([bins + 1], 'histogram edges');
+  } else {
+    if (bins.length < 2) throw new Error('bins array must have at least two edges');
+    checkedJsNumberStagingSize([bins.length], 'histogram edges');
+    for (let i = 0; i < bins.length; i++) {
+      if (!Number.isFinite(bins[i])) {
+        throw new Error(`bins must contain finite edges, got bins[${i}]=${bins[i]}`);
+      }
+      if (i > 0 && bins[i] <= bins[i - 1]) {
+        throw new Error('bins must increase monotonically');
+      }
+    }
+  }
+
   const src = flatData(a).filter((v) => Number.isFinite(v));
-  const dataMin = src.length > 0 ? Math.min(...src) : 0;
-  const dataMax = src.length > 0 ? Math.max(...src) : 1;
-  const [lo, hi] = range ?? [dataMin, dataMax];
-  if (!(hi > lo)) throw new Error(`histogram range must satisfy max > min, got [${lo}, ${hi}]`);
 
   let edges: number[];
   if (typeof bins === 'number') {
-    if (!Number.isInteger(bins) || bins <= 0) {
-      throw new Error(`bins must be a positive integer, got ${bins}`);
-    }
-    edges = new Array<number>(bins + 1);
+    const [dataMin, dataMax] = minMaxNumbers(src, 0, 1);
+    const [lo, hi] = range ?? [dataMin, dataMax];
+    if (!(hi > lo)) throw new Error(`histogram range must satisfy max > min, got [${lo}, ${hi}]`);
+
+    edges = new Array<number>(numericEdgeCount!);
     const step = (hi - lo) / bins;
     for (let i = 0; i <= bins; i++) edges[i] = lo + i * step;
   } else {
-    if (bins.length < 2) throw new Error('bins array must have at least two edges');
     edges = bins.slice();
   }
 
@@ -1576,8 +1579,7 @@ export function histogram_bin_edges(
   range?: [number, number],
 ): NdArrayLike {
   const data = flatData(a).filter((v) => Number.isFinite(v));
-  const dataMin = data.length > 0 ? Math.min(...data) : 0;
-  const dataMax = data.length > 0 ? Math.max(...data) : 1;
+  const [dataMin, dataMax] = minMaxNumbers(data, 0, 1);
   const [lo, hi] = range ?? [dataMin, dataMax];
   if (!(hi >= lo)) throw new Error(`histogram_bin_edges range must satisfy max >= min, got [${lo}, ${hi}]`);
 
@@ -1613,7 +1615,8 @@ export function histogram_bin_edges(
     }
   }
   nbins = Math.max(1, nbins);
-  const edges = new Array<number>(nbins + 1);
+  const edgeCount = checkedJsNumberStagingSize([nbins + 1], 'histogram_bin_edges output');
+  const edges = new Array<number>(edgeCount);
   const step = nbins > 0 ? (hi - lo) / nbins : 0;
   for (let i = 0; i <= nbins; i++) edges[i] = lo + i * step;
   if (edges.length > 0) edges[edges.length - 1] = hi;
@@ -1712,7 +1715,8 @@ export function tri(
   if (!Number.isInteger(rows) || rows < 0 || !Number.isInteger(cols) || cols < 0) {
     throw new Error('tri expects non-negative integer dimensions');
   }
-  const data = new Array<number>(rows * cols);
+  const outSize = checkedJsNumberStagingSize([rows, cols], 'tri output');
+  const data = new Array<number>(outSize);
   for (let i = 0; i < rows; i++) {
     for (let j = 0; j < cols; j++) {
       data[i * cols + j] = j <= i + k ? 1 : 0;
@@ -1732,7 +1736,7 @@ export function tile(a: NdArrayLike, reps: number | number[]): NdArrayLike {
   const shapeAligned = new Array<number>(ndim - inShape.length).fill(1).concat(inShape);
   const repsAligned = new Array<number>(ndim - repsRaw.length).fill(1).concat(repsRaw);
   const outShape = shapeAligned.map((d, i) => d * repsAligned[i]);
-  const outSize = product(outShape);
+  const outSize = checkedJsNumberStagingSize(outShape, 'tile output');
 
   const src = flatData(a);
   const data = new Array<number>(outSize);
@@ -1761,12 +1765,14 @@ export function repeat(
     if (repCounts.length !== flat.length) {
       throw new Error(`repeat count length ${repCounts.length} does not match array size ${flat.length}`);
     }
-    if (repCounts.some((r) => !Number.isInteger(r) || r < 0)) {
+    if (repCounts.some((r) => !Number.isSafeInteger(r) || r < 0)) {
       throw new Error('repeat counts must be non-negative integers');
     }
-    const out: number[] = [];
+    const outLength = checkedNonnegativeIntegerSum(repCounts, 'repeat output');
+    const out = new Array<number>(outLength);
+    let outputIndex = 0;
     for (let i = 0; i < flat.length; i++) {
-      for (let r = 0; r < repCounts[i]; r++) out.push(flat[i]);
+      for (let r = 0; r < repCounts[i]; r++) out[outputIndex++] = flat[i];
     }
     return makeArray(out, [out.length], a.dtype);
   }
@@ -1779,18 +1785,20 @@ export function repeat(
   if (repCounts.length !== axisLen) {
     throw new Error(`repeat count length ${repCounts.length} does not match axis length ${axisLen}`);
   }
-  if (repCounts.some((r) => !Number.isInteger(r) || r < 0)) {
+  if (repCounts.some((r) => !Number.isSafeInteger(r) || r < 0)) {
     throw new Error('repeat counts must be non-negative integers');
   }
 
-  const mapOutToSrc: number[] = [];
+  const repeatedAxisLength = checkedNonnegativeIntegerSum(repCounts, 'repeat axis map');
+  const mapOutToSrc = new Array<number>(repeatedAxisLength);
+  let mappedIndex = 0;
   for (let i = 0; i < axisLen; i++) {
-    for (let r = 0; r < repCounts[i]; r++) mapOutToSrc.push(i);
+    for (let r = 0; r < repCounts[i]; r++) mapOutToSrc[mappedIndex++] = i;
   }
 
   const outShape = shape.slice();
   outShape[ax] = mapOutToSrc.length;
-  const outSize = product(outShape);
+  const outSize = checkedJsNumberStagingSize(outShape, 'repeat output');
   const out = new Array<number>(outSize);
   for (let flat = 0; flat < outSize; flat++) {
     const outIdx = unflattenIndex(flat, outShape);
@@ -1812,7 +1820,9 @@ function normalizePadWidth(
   ndim: number,
 ): PadPair[] {
   const ensureInt = (v: number, label: string): number => {
-    if (!Number.isInteger(v) || v < 0) throw new Error(`${label} must be a non-negative integer`);
+    if (!Number.isSafeInteger(v) || v < 0 || v > INT32_MAX) {
+      throw new Error(`${label} must be a cross-backend non-negative safe integer`);
+    }
     return v;
   };
 
@@ -2015,7 +2025,8 @@ export function insert(
   if (valsInput.ndim === 0) {
     const shape = srcShape.slice();
     shape[ax] = insertCount;
-    vals = makeArray(new Array<number>(product(shape)).fill(valsInput.item([])), shape, dtype);
+    const valuesSize = checkedJsNumberStagingSize(shape, 'insert scalar values');
+    vals = makeArray(new Array<number>(valuesSize).fill(valsInput.item([])), shape, dtype);
   } else if (valsInput.ndim === srcCast.ndim - 1 && insertCount === 1) {
     const same = nonAxisShape.length === valsInput.shape.length
       && nonAxisShape.every((d, i) => d === valsInput.shape[i]);
@@ -2060,13 +2071,8 @@ export function insert(
 }
 
 export function resize(a: NdArrayLike, newShape: number[]): NdArrayLike {
-  const shape = newShape.slice();
-  for (let i = 0; i < shape.length; i++) {
-    if (!Number.isInteger(shape[i]) || shape[i] < 0) {
-      throw new Error(`newShape[${i}] must be a non-negative integer`);
-    }
-  }
-  const outSize = product(shape);
+  const shape = validateShapeVector(newShape, 'newShape');
+  const outSize = checkedJsNumberStagingSize(shape, 'resize output');
   const src = flatData(ravel(a));
   if (outSize === 0) return makeArray([], shape, a.dtype);
   if (src.length === 0) return makeArray(new Array<number>(outSize).fill(0), shape, a.dtype);
@@ -2104,8 +2110,11 @@ export function pad(
   }
   const srcShape = Array.from(a.shape);
   const pads = normalizePadWidth(padWidth, srcShape.length);
-  const outShape = srcShape.map((d, i) => d + pads[i][0] + pads[i][1]);
-  const outSize = product(outShape);
+  const outShape = validateShapeVector(
+    srcShape.map((d, i) => d + pads[i][0] + pads[i][1]),
+    'pad output shape',
+  );
+  const outSize = checkedJsNumberStagingSize(outShape, 'pad output');
   const out = new Array<number>(outSize);
   const src = flatData(a);
   const constVals = normalizeConstantValues(kwargs.constant_values, srcShape.length);
@@ -2258,13 +2267,9 @@ export function mask_indices(
   k = 0,
 ): NdArrayLike[] {
   if (!Number.isInteger(n) || n < 0) throw new Error(`n must be a non-negative integer, got ${n}`);
-  const probe = makeArray(new Array<number>(n * n).fill(1), [n, n], 'bool');
-  let mask: NdArrayLike;
-  try {
-    mask = maskFunc(probe, k);
-  } catch {
-    mask = maskFunc(n, k);
-  }
+  const probeSize = checkedJsNumberStagingSize([n, n], 'mask_indices probe');
+  const probe = makeArray(new Array<number>(probeSize).fill(1), [n, n], 'bool');
+  const mask = maskFunc(probe, k);
   if (!isNdArrayLike(mask) || mask.ndim !== 2 || mask.shape[0] !== n || mask.shape[1] !== n) {
     throw new Error(`mask_func must return an ndarray of shape [${n}, ${n}]`);
   }
@@ -2317,7 +2322,7 @@ function transposeWithAxes(a: NdArrayLike, axes: number[]): NdArrayLike {
   }
 
   const outShape = normalized.map((ax) => shape[ax]);
-  const outSize = product(outShape);
+  const outSize = checkedJsNumberStagingSize(outShape, 'meshgrid output');
   const src = flatData(a);
   const out = new Array<number>(outSize);
   for (let flat = 0; flat < outSize; flat++) {
@@ -2330,8 +2335,11 @@ function transposeWithAxes(a: NdArrayLike, axes: number[]): NdArrayLike {
 }
 
 export function transpose(a: NdArrayLike, axes?: number[]): NdArrayLike {
-  if (axes === undefined) return transposeWithAxes(a, Array.from({ length: a.ndim }, (_, i) => a.ndim - 1 - i));
-  return transposeWithAxes(a, axes);
+  const active = promote(a);
+  if (axes === undefined) {
+    return transposeWithAxes(active, Array.from({ length: active.ndim }, (_, i) => active.ndim - 1 - i));
+  }
+  return transposeWithAxes(active, axes);
 }
 
 export function permute_dims(a: NdArrayLike, axes?: number[]): NdArrayLike {
@@ -2354,15 +2362,17 @@ export function matrix_transpose(a: NdArrayLike): NdArrayLike {
 }
 
 export function ravel(a: NdArrayLike): NdArrayLike {
-  return a.reshape([a.size]);
+  const active = promote(a);
+  return active.reshape([active.size]);
 }
 
 export function squeeze(a: NdArrayLike, axis?: number | number[]): NdArrayLike {
-  const shape = Array.from(a.shape);
+  const active = promote(a);
+  const shape = Array.from(active.shape);
   const ndim = shape.length;
 
   if (axis === undefined) {
-    return a.reshape(shape.filter((d) => d !== 1));
+    return active.reshape(shape.filter((d) => d !== 1));
   }
 
   const axesRaw = Array.isArray(axis) ? axis.slice() : [axis];
@@ -2375,11 +2385,12 @@ export function squeeze(a: NdArrayLike, axis?: number | number[]): NdArrayLike {
   }
 
   const keep = shape.filter((_, idx) => !axes.includes(idx));
-  return a.reshape(keep);
+  return active.reshape(keep);
 }
 
 export function expandDims(a: NdArrayLike, axis: number | number[]): NdArrayLike {
-  const srcShape = Array.from(a.shape);
+  const active = promote(a);
+  const srcShape = Array.from(active.shape);
   const axesRaw = Array.isArray(axis) ? axis.slice() : [axis];
   const outNdim = srcShape.length + axesRaw.length;
   const normalized = axesRaw.map((ax) => normalizeInsertAxis(ax, outNdim)).sort((x, y) => x - y);
@@ -2393,19 +2404,20 @@ export function expandDims(a: NdArrayLike, axis: number | number[]): NdArrayLike
     if (normalized.includes(oi)) outShape.push(1);
     else outShape.push(srcShape[si++]);
   }
-  return a.reshape(outShape);
+  return active.reshape(outShape);
 }
 
 export function swapaxes(a: NdArrayLike, axis1: number, axis2: number): NdArrayLike {
-  const ndim = a.shape.length;
+  const active = promote(a);
+  const ndim = active.shape.length;
   const ax1 = normalizeAxis(axis1, ndim);
   const ax2 = normalizeAxis(axis2, ndim);
-  if (typeof a.swapAxes === 'function') {
-    return a.swapAxes(ax1, ax2);
+  if (typeof active.swapAxes === 'function') {
+    return active.swapAxes(ax1, ax2);
   }
   const axes = Array.from({ length: ndim }, (_, i) => i);
   [axes[ax1], axes[ax2]] = [axes[ax2], axes[ax1]];
-  return transposeWithAxes(a, axes);
+  return transposeWithAxes(active, axes);
 }
 
 export function moveaxis(
@@ -2413,7 +2425,8 @@ export function moveaxis(
   source: number | number[],
   destination: number | number[],
 ): NdArrayLike {
-  const ndim = a.shape.length;
+  const active = promote(a);
+  const ndim = active.shape.length;
   const src = (Array.isArray(source) ? source : [source]).map((x) => normalizeAxis(x, ndim));
   const dst = (Array.isArray(destination) ? destination : [destination]).map((x) => normalizeAxis(x, ndim));
   if (src.length !== dst.length) {
@@ -2425,24 +2438,20 @@ export function moveaxis(
   if (new Set(dst).size !== dst.length) {
     throw new Error('destination axes must be unique');
   }
-  if (typeof a.moveAxis === 'function') {
-    return a.moveAxis(src, dst);
+  if (typeof active.moveAxis === 'function') {
+    return active.moveAxis(src, dst);
   }
   const remaining = Array.from({ length: ndim }, (_, i) => i).filter((ax) => !src.includes(ax));
   const pairs = src.map((ax, i) => ({ ax, dst: dst[i] })).sort((a0, b0) => a0.dst - b0.dst);
   for (const pair of pairs) remaining.splice(pair.dst, 0, pair.ax);
-  return transposeWithAxes(a, remaining);
+  return transposeWithAxes(active, remaining);
 }
 
 export function broadcastTo(a: NdArrayLike, shape: number[]): NdArrayLike {
-  const srcShape = Array.from(a.shape);
+  const active = promote(a);
+  const srcShape = Array.from(active.shape);
   const outShape = shape.slice();
-  for (let i = 0; i < outShape.length; i++) {
-    const dim = outShape[i];
-    if (!Number.isInteger(dim) || dim < 0) {
-      throw new Error(`broadcastTo shape dimensions must be non-negative integers, got shape[${i}]=${dim}`);
-    }
-  }
+  validateShapeVector(outShape, 'broadcastTo shape');
   if (outShape.length < srcShape.length) {
     throw new Error(`cannot broadcast shape [${srcShape}] to [${outShape}]`);
   }
@@ -2452,19 +2461,19 @@ export function broadcastTo(a: NdArrayLike, shape: number[]): NdArrayLike {
       throw new Error(`cannot broadcast shape [${srcShape}] to [${outShape}]`);
     }
   }
-  if (typeof a.broadcastTo === 'function') {
-    return a.broadcastTo(outShape);
+  if (typeof active.broadcastTo === 'function') {
+    return active.broadcastTo(outShape);
   }
 
   const outSize = product(outShape);
-  const src = flatData(a);
+  const src = flatData(active);
   const out = new Array<number>(outSize);
   for (let flat = 0; flat < outSize; flat++) {
     const outIdx = unflattenIndex(flat, outShape);
     const inIdx = outIdx.map((v, i) => (alignedSrc[i] === 1 ? 0 : v));
     out[flat] = src[flatIndex(inIdx, alignedSrc)] ?? 0;
   }
-  return makeArray(out, outShape, a.dtype);
+  return makeArray(out, outShape, active.dtype);
 }
 
 export function broadcastArrays(...arrays: NdArrayLike[]): NdArrayLike[] {
@@ -2547,22 +2556,23 @@ export function flipud(a: NdArrayLike): NdArrayLike {
 }
 
 export function rot90(a: NdArrayLike, k = 1, axes: [number, number] = [0, 1]): NdArrayLike {
-  if (a.ndim < 2) throw new Error('rot90 requires array of at least 2 dimensions');
-  const ndim = a.ndim;
+  const active = promote(a);
+  if (active.ndim < 2) throw new Error('rot90 requires array of at least 2 dimensions');
+  const ndim = active.ndim;
   const ax0 = normalizeAxis(axes[0], ndim);
   const ax1 = normalizeAxis(axes[1], ndim);
   if (ax0 === ax1) throw new Error('rot90 axes must be different');
 
-  const kk = ((k % 4) + 4) % 4;
-  if (kk === 0) return a.copy();
+  const kk = ((parseInteger(k, 'k') % 4) + 4) % 4;
+  if (kk === 0) return active.copy();
 
   if (kk === 1) {
-    return flip(swapaxes(a, ax0, ax1), ax0);
+    return flip(swapaxes(active, ax0, ax1), ax0);
   }
   if (kk === 2) {
-    return flip(flip(a, ax0), ax1);
+    return flip(flip(active, ax0), ax1);
   }
-  return flip(swapaxes(a, ax0, ax1), ax1);
+  return flip(swapaxes(active, ax0, ax1), ax1);
 }
 
 export function roll(a: NdArrayLike, shift: number | number[], axis?: number | number[]): NdArrayLike {
@@ -2572,8 +2582,9 @@ export function roll(a: NdArrayLike, shift: number | number[], axis?: number | n
   if (axis === undefined) {
     const size = src.length;
     if (size === 0) return makeArray([], [0], a.dtype);
-    const s = Array.isArray(shift) ? shift.reduce((acc, v) => acc + v, 0) : shift;
-    const mod = ((Math.trunc(s) % size) + size) % size;
+    const shiftValues = Array.isArray(shift) ? shift : [shift];
+    const s = checkedIntegerSum(shiftValues, 'shift');
+    const mod = ((s % size) + size) % size;
     const out = new Array<number>(size);
     for (let i = 0; i < size; i++) {
       out[(i + mod) % size] = src[i];
@@ -2584,6 +2595,7 @@ export function roll(a: NdArrayLike, shift: number | number[], axis?: number | n
   const axes = Array.isArray(axis) ? axis.map((x) => normalizeAxis(x, a.ndim)) : [normalizeAxis(axis, a.ndim)];
   const shifts = Array.isArray(shift) ? shift.slice() : new Array<number>(axes.length).fill(shift);
   if (shifts.length !== axes.length) throw new Error('shift and axis must have the same size');
+  for (let i = 0; i < shifts.length; i++) parseInteger(shifts[i], `shift[${i}]`);
 
   const outSize = product(shape);
   const out = new Array<number>(outSize);
@@ -2594,7 +2606,7 @@ export function roll(a: NdArrayLike, shift: number | number[], axis?: number | n
       const ax = axes[i];
       const dim = shape[ax];
       if (dim === 0) continue;
-      const s = ((Math.trunc(shifts[i]) % dim) + dim) % dim;
+      const s = ((shifts[i] % dim) + dim) % dim;
       srcIdx[ax] = (outIdx[ax] - s + dim) % dim;
     }
     out[flat] = src[flatIndex(srcIdx, shape)] ?? 0;
@@ -2756,28 +2768,35 @@ export function ravel_multi_index(
   mode: 'raise' | 'wrap' | 'clip' = 'raise',
   order: 'C' | 'F' = 'C',
 ): NdArrayLike {
+  const normalizedDims = validateShapeVector(dims, 'dims');
+  if (normalizedDims.some((dimension) => dimension === 0)) {
+    throw new Error('dims entries must be positive for ravel_multi_index');
+  }
+  checkedShapeProduct(normalizedDims, 'ravel_multi_index dimensions');
+  const coords = multi_index.map((idx) => (Array.isArray(idx) ? idx.slice() : flatData(idx)));
+  for (let d = 0; d < coords.length; d++) {
+    for (let i = 0; i < coords[d].length; i++) parseInteger(coords[d][i], `coordinates[${d}][${i}]`);
+  }
   if (typeof nativeKernelRavelMultiIndex === 'function') {
-    const coords = multi_index.map((idx) => (Array.isArray(idx) ? idx.slice() : flatData(idx)));
-    return nativeKernelRavelMultiIndex(coords, dims, mode, order) as NdArrayLike;
+    return nativeKernelRavelMultiIndex(coords, normalizedDims, mode, order) as NdArrayLike;
   }
   if (multi_index.length !== dims.length) {
     throw new Error('parameter multi_index must provide one index array per dimension');
   }
-  const coords = multi_index.map((idx) => (Array.isArray(idx) ? idx.slice() : flatData(idx)));
   const n = coords[0]?.length ?? 0;
   for (let i = 0; i < coords.length; i++) {
     if (coords[i].length !== n) throw new Error('all coordinate arrays must have the same length');
   }
   const strides = order === 'C'
-    ? cStrides(dims)
-    : dims.map((_, i) => (i === 0 ? 1 : product(dims.slice(0, i))));
+    ? cStrides(normalizedDims)
+    : normalizedDims.map((_, i) => (i === 0 ? 1 : checkedShapeProduct(normalizedDims.slice(0, i), 'ravel_multi_index F strides')));
   const out = new Array<number>(n);
   const m = normalizeIndexMode(mode);
   for (let i = 0; i < n; i++) {
     let flat = 0;
-    for (let d = 0; d < dims.length; d++) {
-      const dim = dims[d];
-      const coord = normalizeRavelIndex(Math.trunc(coords[d][i]), dim, m);
+    for (let d = 0; d < normalizedDims.length; d++) {
+      const dim = normalizedDims[d];
+      const coord = normalizeRavelIndex(coords[d][i], dim, m);
       flat += coord * strides[d];
     }
     out[i] = flat;
@@ -2790,29 +2809,29 @@ export function unravel_index(
   dims: number[],
   order: 'C' | 'F' = 'C',
 ): NdArrayLike[] {
-  if (typeof nativeKernelUnravelIndex === 'function') {
-    const idxs = typeof indices === 'number'
-      ? [indices]
-      : Array.isArray(indices) ? indices.slice() : flatData(indices);
-    return nativeKernelUnravelIndex(idxs, dims, order) as NdArrayLike[];
-  }
+  const normalizedDims = validateShapeVector(dims, 'dims');
   const idxs = typeof indices === 'number'
     ? [indices]
     : Array.isArray(indices) ? indices.slice() : flatData(indices);
-  const total = product(dims);
-  const coords = dims.map(() => new Array<number>(idxs.length).fill(0));
+  for (let i = 0; i < idxs.length; i++) parseInteger(idxs[i], `indices[${i}]`);
+  if (typeof nativeKernelUnravelIndex === 'function') {
+    return nativeKernelUnravelIndex(idxs, normalizedDims, order) as NdArrayLike[];
+  }
+  const total = checkedShapeProduct(normalizedDims, 'unravel_index dimensions');
+  checkedJsNumberStagingSize([normalizedDims.length, idxs.length], 'unravel_index output');
+  const coords = normalizedDims.map(() => new Array<number>(idxs.length).fill(0));
   for (let i = 0; i < idxs.length; i++) {
-    let v = Math.trunc(idxs[i]);
+    let v = idxs[i];
     if (v < 0 || v >= total) throw new Error(`index ${v} is out of bounds for array with size ${total}`);
     if (order === 'C') {
-      for (let d = dims.length - 1; d >= 0; d--) {
-        coords[d][i] = v % dims[d];
-        v = Math.floor(v / dims[d]);
+      for (let d = normalizedDims.length - 1; d >= 0; d--) {
+        coords[d][i] = v % normalizedDims[d];
+        v = Math.floor(v / normalizedDims[d]);
       }
     } else {
-      for (let d = 0; d < dims.length; d++) {
-        coords[d][i] = v % dims[d];
-        v = Math.floor(v / dims[d]);
+      for (let d = 0; d < normalizedDims.length; d++) {
+        coords[d][i] = v % normalizedDims[d];
+        v = Math.floor(v / normalizedDims[d]);
       }
     }
   }
@@ -2820,8 +2839,13 @@ export function unravel_index(
 }
 
 export function diag_indices(n: number, ndim = 2): NdArrayLike[] {
-  if (!Number.isInteger(n) || n < 0) throw new Error(`n must be a non-negative integer, got ${n}`);
-  if (!Number.isInteger(ndim) || ndim < 1) throw new Error(`ndim must be a positive integer, got ${ndim}`);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`n must be a non-negative integer, got ${n}`);
+  if (!Number.isSafeInteger(ndim) || ndim < 1) throw new Error(`ndim must be a positive integer, got ${ndim}`);
+  const resultElements = checkedShapeProduct([n, ndim], 'diag_indices result arrays');
+  checkedNonnegativeIntegerSum(
+    [n, ndim, resultElements],
+    'diag_indices aggregate output',
+  );
   const idx = Array.from({ length: n }, (_, i) => i);
   return Array.from({ length: ndim }, () => makeArray(idx, [n], 'int32'));
 }
@@ -2841,6 +2865,11 @@ function triangleIndices(
   k: number,
   upper: boolean,
 ): NdArrayLike[] {
+  if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(m) || m < 0) {
+    throw new Error('triangle index dimensions must be non-negative safe integers');
+  }
+  parseInteger(k, 'k');
+  checkedJsNumberStagingSize([n, m], 'triangle indices traversal');
   const rows: number[] = [];
   const cols: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -3524,7 +3553,7 @@ export function select(condlist: NdArrayLike[], choicelist: NdArrayLike[], defau
   }
   if (condlist.length === 0) throw new Error('select requires at least one condition');
   const shape = Array.from(condlist[0].shape);
-  const size = product(shape);
+  const size = checkedJsNumberStagingSize(shape, 'select output');
   const out = new Array<number>(size).fill(defaultVal);
   const conds = condlist.map(flatData);
   const choices = choicelist.map(flatData);
@@ -4127,8 +4156,7 @@ export function cond(a: NdArrayLike, p?: number | 'fro'): number {
   void u; void vh;
   const sData = flatData(s);
   if (sData.length === 0) return Number.POSITIVE_INFINITY;
-  const sMax = Math.max(...sData);
-  const sMin = Math.min(...sData);
+  const [sMin, sMax] = minMaxNumbers(sData, 0, 0);
   if (sMin === 0) return Number.POSITIVE_INFINITY;
   if (p === undefined || p === 2) return sMax / sMin;
   // For other norms, fall back to norm(A) * norm(inv(A))
@@ -4588,17 +4616,78 @@ function applyNativeRandomState(stateArr: NdArrayLike): void {
 function parseShape(shape: number | number[] | undefined): number[] {
   if (shape === undefined) return [];
   const out = typeof shape === 'number' ? [shape] : shape.slice();
-  for (const d of out) {
-    if (!Number.isInteger(d) || d < 0) throw new Error(`invalid shape dimension: ${d}`);
+  return validateShapeVector(out, 'shape');
+}
+
+const INT32_MIN = -0x8000_0000;
+
+function checkedNonnegativeIntegerSum(values: readonly number[], context: string): number {
+  let total = 0;
+  for (const value of values) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`${context}: counts must be non-negative safe integers`);
+    }
+    if (total > Number.MAX_SAFE_INTEGER - value) {
+      throw new Error(`${context}: count sum exceeds Number.MAX_SAFE_INTEGER`);
+    }
+    total += value;
   }
-  return out;
+  checkedJsNumberStagingSize([total], context);
+  return total;
+}
+
+function checkedIntegerSum(values: readonly number[], context: string): number {
+  let total = 0;
+  for (let i = 0; i < values.length; i++) {
+    const value = parseInteger(values[i], `${context}[${i}]`);
+    const next = total + value;
+    if (!Number.isSafeInteger(next)) {
+      throw new Error(`${context} sum exceeds the safe-integer range`);
+    }
+    total = next;
+  }
+  return total;
+}
+
+function checkedPositiveFftLength(value: number, context: string): number {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(`${context}: length must be a positive safe integer, got ${value}`);
+  }
+  return value;
 }
 
 function parseInteger(value: number, name: string): number {
-  if (!Number.isFinite(value) || !Number.isInteger(value)) {
-    throw new Error(`${name} must be a finite integer, got ${value}`);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${name} must be a safe integer, got ${value}`);
   }
   return value;
+}
+
+function validateIntegerSamplingRange(
+  low: number,
+  highExclusive: number,
+  dtype: DTypeLike | string,
+): void {
+  const ranges: Partial<Record<DTypeLike, readonly [number, number]>> = {
+    bool: [0, 1],
+    int8: [-0x80, 0x7f],
+    int16: [-0x8000, 0x7fff],
+    int32: [INT32_MIN, INT32_MAX],
+    int64: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
+    uint8: [0, 0xff],
+    uint16: [0, 0xffff],
+    uint32: [0, 0xffff_ffff],
+    uint64: [0, Number.MAX_SAFE_INTEGER],
+  };
+  const range = ranges[dtype as DTypeLike];
+  if (range === undefined) return;
+  const [minimum, maximum] = range;
+  if (low < minimum || highExclusive > maximum + 1) {
+    throw new Error(
+      `integer sampling range [${low}, ${highExclusive}) is outside ${dtype}'s `
+      + `representable range [${minimum}, ${maximum}]`,
+    );
+  }
 }
 
 function assertFinite(value: number, name: string): void {
@@ -4673,19 +4762,19 @@ function weightedSampleWithoutReplacement(prob: readonly number[], count: number
 
 export const random = {
   seed(s: number): void {
-    if (!Number.isFinite(s)) throw new Error(`seed must be finite, got ${s}`);
-    rngState = (Math.trunc(s) >>> 0) || 1;
+    rngState = (parseInteger(s, 'seed') >>> 0) || 1;
     spareGaussian = null;
   },
 
   rand(...shape: number[]): NdArrayLike {
     const shp = parseShape(shape.length === 0 ? [] : shape);
-    const size = product(shp);
-    // JS fast path: NdArrayLite for small arrays avoids FFI overhead
+    const size = checkedJsNumberStagingSize(shp, 'random.rand output');
+    // Keep seeded JS generation for small arrays, then cross the active backend
+    // boundary so random factories have the same public identity as all others.
     if (size <= 8192) {
       const out = new Float64Array(size);
       for (let i = 0; i < size; i++) out[i] = nextUniform();
-      return NdArrayLite._fastCreate(out, shp.length === 0 ? [] : Array.from(shp)) as unknown as NdArrayLike;
+      return makeF64Array(out, shp.length === 0 ? [] : shp);
     }
     if (typeof nativeKernelRandomRand === 'function') {
       const [data, state] = nativeKernelRandomRand(size, rngState, spareGaussian) as NdArrayLike[];
@@ -4699,7 +4788,7 @@ export const random = {
 
   randn(...shape: number[]): NdArrayLike {
     const shp = parseShape(shape.length === 0 ? [] : shape);
-    const size = product(shp);
+    const size = checkedJsNumberStagingSize(shp, 'random.randn output');
     if (typeof nativeKernelRandomRandn === 'function') {
       const [data, state] = nativeKernelRandomRandn(size, rngState, spareGaussian) as NdArrayLike[];
       applyNativeRandomState(state);
@@ -4715,8 +4804,9 @@ export const random = {
     let hi = high === undefined ? lo : parseInteger(high, 'high');
     if (high === undefined) lo = 0;
     if (!(hi > lo)) throw new Error(`randint requires high > low, got low=${lo}, high=${hi}`);
+    validateIntegerSamplingRange(lo, hi, 'int32');
     const shp = parseShape(shape);
-    const size = product(shp);
+    const size = checkedJsNumberStagingSize(shp, 'random.randint output');
     if (typeof nativeKernelRandomRandint === 'function') {
       const [data, state] = nativeKernelRandomRandint(lo, hi, size, rngState, spareGaussian) as NdArrayLike[];
       applyNativeRandomState(state);
@@ -4738,7 +4828,8 @@ export const random = {
     let dtype: DTypeLike | string = 'float64';
 
     if (typeof a === 'number') {
-      if (!Number.isInteger(a) || a <= 0) throw new Error('choice(a): integer a must be > 0');
+      if (!Number.isSafeInteger(a) || a <= 0) throw new Error('choice(a): integer a must be > 0');
+      checkedJsNumberStagingSize([a], 'random.choice population');
       population = new Array<number>(a);
       for (let i = 0; i < a; i++) population[i] = i;
       dtype = 'int32';
@@ -4750,7 +4841,10 @@ export const random = {
     }
 
     const shp = parseShape(size);
-    const n = product(shp.length === 0 ? [1] : shp);
+    const n = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.choice output',
+    );
     if (population.length === 0 && n > 0) {
       throw new Error('a cannot be empty unless no samples are taken');
     }
@@ -4786,6 +4880,7 @@ export const random = {
     if (typeof x === 'number') {
       const n = parseInteger(x, 'x');
       if (n < 0) throw new Error(`x must be non-negative, got ${x}`);
+      checkedJsNumberStagingSize([n], 'random.permutation output');
       const data = Array.from({ length: n }, (_, i) => i);
       // Fisher-Yates shuffle
       for (let i = data.length - 1; i > 0; i--) {
@@ -4799,6 +4894,7 @@ export const random = {
       throw new Error('permutation requires an integer or an array with at least 1 dimension');
     }
     const n = x.shape[0];
+    checkedJsNumberStagingSize([n], 'random.permutation scratch');
     const perm = Array.from({ length: n }, (_, i) => i);
     for (let i = n - 1; i > 0; i--) {
       const j = Math.floor(nextUniform() * (i + 1));
@@ -4824,7 +4920,10 @@ export const random = {
     assertFinite(scale, 'scale');
     if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.normal output',
+    );
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = loc + scale * nextNormal();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -4834,7 +4933,10 @@ export const random = {
     assertFinite(low, 'low');
     assertFinite(high, 'high');
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.uniform output',
+    );
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = low + (high - low) * nextUniform();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -4846,7 +4948,10 @@ export const random = {
     assertFinite(p, 'p');
     if (p < 0 || p > 1) throw new Error(`p must be in [0, 1], got ${p}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.binomial output',
+    );
     const data = new Array<number>(size);
     for (let s = 0; s < size; s++) {
       let successes = 0;
@@ -4862,7 +4967,10 @@ export const random = {
     assertFinite(lam, 'lam');
     if (lam < 0) throw new Error(`lam must be non-negative, got ${lam}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.poisson output',
+    );
     const data = new Array<number>(size);
     const L = Math.exp(-lam);
     for (let s = 0; s < size; s++) {
@@ -4883,7 +4991,10 @@ export const random = {
     if (!(a > 0)) throw new Error(`a must be positive, got ${a}`);
     if (!(b > 0)) throw new Error(`b must be positive, got ${b}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.beta output',
+    );
     const data = new Array<number>(size);
     // Simple gamma-based approach
     for (let s = 0; s < size; s++) {
@@ -4900,7 +5011,10 @@ export const random = {
     if (!(shapePar > 0)) throw new Error(`shape must be positive, got ${shapePar}`);
     if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.gamma output',
+    );
     const data = new Array<number>(size);
     for (let s = 0; s < size; s++) {
       data[s] = gammaVariate(shapePar) * scale;
@@ -4912,7 +5026,10 @@ export const random = {
     assertFinite(scale, 'scale');
     if (!(scale > 0)) throw new Error(`scale must be positive, got ${scale}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.exponential output',
+    );
     if (typeof nativeKernelRandomExponential === 'function') {
       const [data, state] = nativeKernelRandomExponential(
         scale,
@@ -4935,7 +5052,10 @@ export const random = {
     assertFinite(df, 'df');
     if (!(df > 0)) throw new Error(`df must be positive, got ${df}`);
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(
+      shp.length === 0 ? [1] : shp,
+      'random.standard_t output',
+    );
     if (typeof nativeKernelRandomStandardT === 'function') {
       const [data, state] = nativeKernelRandomStandardT(
         df,
@@ -4969,8 +5089,12 @@ export const random = {
       throw new Error(`multivariate_normal: cov shape must be [${d}, ${d}]`);
     }
     const shp = parseShape(size);
-    const samples = product(shp.length === 0 ? [1] : shp);
+    const samples = checkedShapeProduct(
+      shp.length === 0 ? [1] : shp,
+      'random.multivariate_normal sample shape',
+    );
     const outShape = shp.length === 0 ? [d] : [...shp, d];
+    checkedJsNumberStagingSize(outShape, 'random.multivariate_normal output');
 
     if (typeof nativeKernelRandomMultivariateNormal === 'function') {
       const [nativeOut, state] = nativeKernelRandomMultivariateNormal(
@@ -5116,12 +5240,6 @@ interface FftJsCached {
   hasRealTransform: boolean;
   useRealTransform: boolean;
   hasInverseTransform: boolean;
-  // Cached NdArrayLite wrappers (reused across calls to avoid per-call construction)
-  fftRealLite: NdArrayLike;
-  fftImagLite: NdArrayLike;
-
-  rfftRealLite: NdArrayLike;
-  rfftImagLite: NdArrayLike;
 }
 
 const fftJsCache = new Map<number, FftJsCached>();
@@ -5299,12 +5417,6 @@ function getFftJsCached(n: number): FftJsCached | null {
       hasRealTransform,
       useRealTransform,
       hasInverseTransform,
-      // Pre-built NdArrayLite wrappers over cached buffers (zero-alloc on repeated calls)
-      fftRealLite: NdArrayLite._fastCreate(outR, [n]) as unknown as NdArrayLike,
-      fftImagLite: NdArrayLite._fastCreate(outI, [n]) as unknown as NdArrayLike,
-
-      rfftRealLite: NdArrayLite._fastCreate(rfftOutR, [rfftLen]) as unknown as NdArrayLike,
-      rfftImagLite: NdArrayLite._fastCreate(rfftOutI, [rfftLen]) as unknown as NdArrayLike,
     };
     fftJsCache.set(n, entry);
     return entry;
@@ -6094,10 +6206,11 @@ export function fft2(a: NdArrayLike | ComplexArray): ComplexArray {
 export function irfft(a: NdArrayLike | ComplexArray, n?: number): NdArrayLike {
   const { shape, real, imag } = asComplexInput(a);
   const inputLen = shape.length === 0 ? 1 : shape[shape.length - 1];
-  const outLen = n ?? (inputLen - 1) * 2;
+  const outLen = checkedPositiveFftLength(n ?? (inputLen - 1) * 2, 'irfft');
   const outer = shape.length <= 1 ? 1 : product(shape.slice(0, -1));
   const outShape = shape.length <= 1 ? [outLen] : [...shape.slice(0, -1), outLen];
-  const outR = new Array<number>(outer * outLen);
+  const outputSize = checkedJsNumberStagingSize(outShape, 'irfft output');
+  const outR = new Array<number>(outputSize);
 
   if (typeof kernelIrfft === 'function') {
     try {
@@ -6528,9 +6641,10 @@ export function bincount(x: NdArrayLike, weights?: NdArrayLike, minlength = 0): 
       throw new Error(`bincount: x must contain non-negative integers, got ${data[i]} at index ${i}`);
     }
   }
-  const maxVal = data.length > 0 ? Math.max(...data) : -1;
+  const [, maxVal] = minMaxNumbers(data, -1, -1);
   const n = Math.max(maxVal + 1, minlength);
-  const counts = new Array<number>(n).fill(0);
+  const countSize = checkedJsNumberStagingSize([n], 'bincount output');
+  const counts = new Array<number>(countSize).fill(0);
   for (let i = 0; i < data.length; i++) {
     counts[data[i]] += w ? w[i] : 1;
   }
@@ -6585,22 +6699,30 @@ export function histogram2d(
   }
 
   const [binsX, binsY] = Array.isArray(bins) ? bins : [bins, bins];
-  const xMin = range?.[0]?.[0] ?? (xData.length > 0 ? Math.min(...xData) : 0);
-  const xMax = range?.[0]?.[1] ?? (xData.length > 0 ? Math.max(...xData) : 1);
-  const yMin = range?.[1]?.[0] ?? (yData.length > 0 ? Math.min(...yData) : 0);
-  const yMax = range?.[1]?.[1] ?? (yData.length > 0 ? Math.max(...yData) : 1);
+  if (!Number.isSafeInteger(binsX) || binsX <= 0 || !Number.isSafeInteger(binsY) || binsY <= 0) {
+    throw new Error('histogram2d bins must be positive safe integers');
+  }
+  const [observedXMin, observedXMax] = minMaxNumbers(xData, 0, 1);
+  const [observedYMin, observedYMax] = minMaxNumbers(yData, 0, 1);
+  const xMin = range?.[0]?.[0] ?? observedXMin;
+  const xMax = range?.[0]?.[1] ?? observedXMax;
+  const yMin = range?.[1]?.[0] ?? observedYMin;
+  const yMax = range?.[1]?.[1] ?? observedYMax;
 
   if (!(xMax > xMin)) throw new Error('histogram2d: x range must satisfy max > min');
   if (!(yMax > yMin)) throw new Error('histogram2d: y range must satisfy max > min');
 
-  const xEdges = new Array<number>(binsX + 1);
-  const yEdges = new Array<number>(binsY + 1);
+  const xEdgeCount = checkedJsNumberStagingSize([binsX + 1], 'histogram2d x edges');
+  const yEdgeCount = checkedJsNumberStagingSize([binsY + 1], 'histogram2d y edges');
+  const xEdges = new Array<number>(xEdgeCount);
+  const yEdges = new Array<number>(yEdgeCount);
   const xStep = (xMax - xMin) / binsX;
   const yStep = (yMax - yMin) / binsY;
   for (let i = 0; i <= binsX; i++) xEdges[i] = xMin + i * xStep;
   for (let i = 0; i <= binsY; i++) yEdges[i] = yMin + i * yStep;
 
-  const counts = new Array<number>(binsX * binsY).fill(0);
+  const countsSize = checkedJsNumberStagingSize([binsX, binsY], 'histogram2d output');
+  const counts = new Array<number>(countsSize).fill(0);
   for (let i = 0; i < xData.length; i++) {
     const xi = xData[i], yi = yData[i];
     if (xi < xEdges[0] || xi > xEdges[binsX] || yi < yEdges[0] || yi > yEdges[binsY]) continue;
@@ -6721,10 +6843,8 @@ export class Generator {
   private _spare: number | null = null;
 
   constructor(seed?: number) {
-    if (seed !== undefined && !Number.isFinite(seed)) {
-      throw new Error(`seed must be finite, got ${seed}`);
-    }
-    this._state = seed !== undefined ? ((Math.trunc(seed) >>> 0) || 1) : (0x1a2b3c4d >>> 0);
+    const parsedSeed = seed === undefined ? undefined : parseInteger(seed, 'seed');
+    this._state = parsedSeed !== undefined ? ((parsedSeed >>> 0) || 1) : (0x1a2b3c4d >>> 0);
   }
 
   private _nextU32(): number {
@@ -6754,7 +6874,7 @@ export class Generator {
 
   random(shape?: number | number[]): NdArrayLike {
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.random output');
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = this._nextUniform();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -6762,7 +6882,7 @@ export class Generator {
 
   standard_normal(shape?: number | number[]): NdArrayLike {
     const shp = parseShape(shape);
-    const size = product(shp.length === 0 ? [1] : shp);
+    const size = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.standard_normal output');
     const data = new Array<number>(size);
     for (let i = 0; i < size; i++) data[i] = this._nextNormal();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -6777,14 +6897,16 @@ export class Generator {
     let lo = parseInteger(low, 'low');
     let hi = high === undefined ? lo : parseInteger(high, 'high');
     if (high === undefined) lo = 0;
-    if (opts.endpoint) hi += 1;
+    if (opts.endpoint) hi = parseInteger(hi + 1, 'inclusive high bound');
     if (!(hi > lo)) throw new Error(`integers requires high > low, got low=${lo}, high=${hi}`);
+    const dtype = opts.dtype ?? 'int32';
+    validateIntegerSamplingRange(lo, hi, dtype);
     const shp = parseShape(size);
-    const total = product(shp.length === 0 ? [1] : shp);
+    const total = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.integers output');
     const data = new Array<number>(total);
     const span = hi - lo;
     for (let i = 0; i < total; i++) data[i] = lo + Math.floor(this._nextUniform() * span);
-    return makeArray(data, shp.length === 0 ? [] : shp, opts.dtype ?? 'int32');
+    return makeArray(data, shp.length === 0 ? [] : shp, dtype);
   }
 
   choice(
@@ -6798,7 +6920,8 @@ export class Generator {
     let population: number[];
     let dtype: DTypeLike | string = 'float64';
     if (typeof a === 'number') {
-      if (!Number.isInteger(a) || a <= 0) throw new Error('choice(a): integer a must be > 0');
+      if (!Number.isSafeInteger(a) || a <= 0) throw new Error('choice(a): integer a must be > 0');
+      checkedJsNumberStagingSize([a], 'Generator.choice population');
       population = Array.from({ length: a }, (_, i) => i);
       dtype = 'int32';
     } else if (isNdArrayLike(a)) {
@@ -6832,7 +6955,7 @@ export class Generator {
     }
 
     const shp = parseShape(size);
-    const n = product(shp.length === 0 ? [1] : shp);
+    const n = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.choice output');
     if (population.length === 0 && n > 0) {
       throw new Error('a cannot be empty unless no samples are taken');
     }
@@ -6897,7 +7020,7 @@ export class Generator {
     assertFinite(scale, 'scale');
     if (scale < 0) throw new Error(`scale must be non-negative, got ${scale}`);
     const shp = parseShape(size);
-    const total = product(shp.length === 0 ? [1] : shp);
+    const total = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.normal output');
     const data = new Array<number>(total);
     for (let i = 0; i < total; i++) data[i] = loc + scale * this._nextNormal();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -6907,7 +7030,7 @@ export class Generator {
     assertFinite(low, 'low');
     assertFinite(high, 'high');
     const shp = parseShape(size);
-    const total = product(shp.length === 0 ? [1] : shp);
+    const total = checkedJsNumberStagingSize(shp.length === 0 ? [1] : shp, 'Generator.uniform output');
     const data = new Array<number>(total);
     for (let i = 0; i < total; i++) data[i] = low + (high - low) * this._nextUniform();
     return makeArray(data, shp.length === 0 ? [] : shp, 'float64');
@@ -6916,6 +7039,9 @@ export class Generator {
   bytes(length: number): Uint8Array {
     const n = parseInteger(length, 'length');
     if (n < 0) throw new Error(`length must be non-negative, got ${length}`);
+    if (n > MAX_ARRAY_BYTES) {
+      throw new Error(`Generator.bytes output exceeds ndarx's temporary per-array limit of ${MAX_ARRAY_BYTES} bytes`);
+    }
     const out = new Uint8Array(n);
     for (let i = 0; i < n; i++) out[i] = this._nextU32() & 0xff;
     return out;
@@ -6924,6 +7050,7 @@ export class Generator {
   spawn(n: number): Generator[] {
     const count = parseInteger(n, 'n');
     if (count < 0) throw new Error(`n must be non-negative, got ${n}`);
+    checkedJsNumberStagingSize([count], 'Generator.spawn output');
     const out: Generator[] = [];
     for (let i = 0; i < count; i++) {
       out.push(new Generator(this._nextU32()));
@@ -7082,12 +7209,15 @@ export function irfftn(a: NdArrayLike | ComplexArray, s?: number[], axes?: numbe
 
   const lastAx = normalizeAxis(axesArr[axesArr.length - 1], ndim);
   const inputLen = inputShape[lastAx];
-  const outLen = s ? s[s.length - 1] : (inputLen - 1) * 2;
+  const outLen = checkedPositiveFftLength(
+    s ? s[s.length - 1] : (inputLen - 1) * 2,
+    'irfftn',
+  );
 
   // Reconstruct full spectrum along last axis via Hermitian symmetry
   const fullShape = inputShape.slice();
   fullShape[lastAx] = outLen;
-  const fullSize = product(fullShape);
+  const fullSize = checkedJsNumberStagingSize(fullShape, 'irfftn output');
   const fullR = new Array<number>(fullSize).fill(0);
   const fullI = new Array<number>(fullSize).fill(0);
 
@@ -7128,21 +7258,23 @@ export function irfftn(a: NdArrayLike | ComplexArray, s?: number[], axes?: numbe
 }
 
 export function fftfreq(n: number, d = 1.0): NdArrayLike {
-  if (!Number.isInteger(n) || n <= 0) throw new Error(`fftfreq: n must be a positive integer, got ${n}`);
+  const length = checkedPositiveFftLength(n, 'fftfreq');
   if (!Number.isFinite(d) || d === 0) throw new Error(`fftfreq: d must be a finite non-zero number, got ${d}`);
-  const out = new Array<number>(n);
-  const half = Math.floor(n / 2);
-  for (let i = 0; i <= half; i++) out[i] = i / (n * d);
-  for (let i = half + 1; i < n; i++) out[i] = (i - n) / (n * d);
-  return makeArray(out, [n], 'float64');
+  const size = checkedJsNumberStagingSize([length], 'fftfreq output');
+  const out = new Array<number>(size);
+  const half = Math.floor(length / 2);
+  for (let i = 0; i <= half; i++) out[i] = i / (length * d);
+  for (let i = half + 1; i < length; i++) out[i] = (i - length) / (length * d);
+  return makeArray(out, [length], 'float64');
 }
 
 export function rfftfreq(n: number, d = 1.0): NdArrayLike {
-  if (!Number.isInteger(n) || n <= 0) throw new Error(`rfftfreq: n must be a positive integer, got ${n}`);
+  const length = checkedPositiveFftLength(n, 'rfftfreq');
   if (!Number.isFinite(d) || d === 0) throw new Error(`rfftfreq: d must be a finite non-zero number, got ${d}`);
-  const m = Math.floor(n / 2) + 1;
-  const out = new Array<number>(m);
-  for (let i = 0; i < m; i++) out[i] = i / (n * d);
+  const m = Math.floor(length / 2) + 1;
+  const size = checkedJsNumberStagingSize([m], 'rfftfreq output');
+  const out = new Array<number>(size);
+  for (let i = 0; i < m; i++) out[i] = i / (length * d);
   return makeArray(out, [m], 'float64');
 }
 
@@ -7201,6 +7333,7 @@ export function hfft(a: NdArrayLike | ComplexArray, n?: number): NdArrayLike {
 
 export function ihfft(a: NdArrayLike, n?: number): ComplexArray {
   if (n === undefined) return rfft(a);
+  const outLen = checkedPositiveFftLength(n, 'ihfft');
   const shape = Array.from(a.shape);
   if (shape.length === 0) {
     return rfft(makeArray([a.item([])], [1], a.dtype));
@@ -7209,12 +7342,13 @@ export function ihfft(a: NdArrayLike, n?: number): ComplexArray {
   const src = flatData(a);
   const outer = product(shape.slice(0, -1));
   const outShape = shape.slice();
-  outShape[outShape.length - 1] = n;
-  const resized = new Array<number>(outer * n).fill(0);
+  outShape[outShape.length - 1] = outLen;
+  const outputSize = checkedJsNumberStagingSize(outShape, 'ihfft output');
+  const resized = new Array<number>(outputSize).fill(0);
   for (let o = 0; o < outer; o++) {
     const srcBase = o * last;
-    const dstBase = o * n;
-    const copyLen = Math.min(last, n);
+    const dstBase = o * outLen;
+    const copyLen = Math.min(last, outLen);
     for (let i = 0; i < copyLen; i++) resized[dstBase + i] = src[srcBase + i];
   }
   return rfft(makeArray(resized, outShape, a.dtype));
@@ -7456,7 +7590,7 @@ export function genfromtxt(path: string, opts: {
     dataLines.push(parts);
   }
   if (dataLines.length === 0) return makeArray([], [0], 'float64');
-  const cols = Math.max(...dataLines.map((r) => r.length));
+  const cols = dataLines.reduce((max, row) => Math.max(max, row.length), 0);
   const flat: number[] = [];
   for (const row of dataLines) {
     for (let c = 0; c < cols; c++) flat.push(row[c] ?? fillVal);
@@ -8004,16 +8138,24 @@ export function real_if_close(a: ComplexArray, tol = 100): NdArrayLike | Complex
 // np.meshgrid
 export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
   if (xi.length === 0) return [];
-  const vectors = xi.map((a) => flatData(a));
+  const vectorLengths = xi.map((a, index) => checkedShapeProduct(
+    validateShapeVector(a.shape, `meshgrid input ${index} shape`),
+    `meshgrid input ${index}`,
+  ));
 
   // NumPy default: indexing='xy' (Cartesian indexing).
   // For >=2 inputs, swap the first two output axes.
-  const outShape = vectors.map((s) => s.length);
+  const outShape = vectorLengths;
   if (outShape.length >= 2) {
     [outShape[0], outShape[1]] = [outShape[1], outShape[0]];
   }
 
-  const outSize = product(outShape);
+  validateShapeVector(outShape, 'meshgrid output shape');
+  const outSize = checkedJsNumberStagingSize(outShape, 'meshgrid output');
+  if (outSize === 0) {
+    return xi.map(() => makeArray([], outShape, 'float64'));
+  }
+  const vectors = xi.map((a) => flatData(a));
   const results: NdArrayLike[] = [];
 
   for (let dim = 0; dim < xi.length; dim++) {
@@ -8034,32 +8176,33 @@ export function meshgrid(...xi: NdArrayLike[]): NdArrayLike[] {
 
 // np.fromfunction
 export function fromfunction(fn: (...indices: number[]) => number, shape: number[], dtype?: string): NdArrayLike {
-  for (let i = 0; i < shape.length; i++) {
-    const dim = shape[i];
-    if (!Number.isInteger(dim) || dim < 0) {
-      throw new Error(`fromfunction shape dimensions must be non-negative integers, got shape[${i}]=${dim}`);
-    }
-  }
-  const size = product(shape);
+  const outShape = validateShapeVector(shape, 'fromfunction shape');
+  const size = checkedJsNumberStagingSize(outShape, 'fromfunction output');
   const data = new Array<number>(size);
   for (let flat = 0; flat < size; flat++) {
-    const idx = unflattenIndex(flat, shape);
+    const idx = unflattenIndex(flat, outShape);
     data[flat] = fn(...idx);
   }
-  return makeArray(data, shape, dtype ?? 'float64');
+  return makeArray(data, outShape, dtype ?? 'float64');
 }
 
 // np.fromiter
 export function fromiter(iter: Iterable<number>, dtype?: string, count = -1): NdArrayLike {
-  if (!Number.isInteger(count) || count < -1) {
+  if (!Number.isSafeInteger(count) || count < -1) {
     throw new Error(`fromiter count must be -1 or a non-negative integer, got ${count}`);
   }
+  if (count >= 0) checkedJsNumberStagingSize([count], 'fromiter output');
+  if (count === 0) return makeArray([], [0], dtype ?? 'float64');
+
   const data: number[] = [];
   let n = 0;
   for (const v of iter) {
     if (count >= 0 && n >= count) break;
     if (typeof v !== 'number') {
       throw new Error(`fromiter expected numeric values, got ${typeof v}`);
+    }
+    if (count < 0 && data.length === MAX_JS_NUMBER_STAGING_ELEMENTS) {
+      checkedJsNumberStagingSize([data.length + 1], 'fromiter output');
     }
     data.push(v);
     n++;

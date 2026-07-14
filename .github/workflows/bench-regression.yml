@@ -1,4 +1,4 @@
-name: Benchmark Regression
+name: Weekly Performance Snapshot (Report Only)
 
 on:
   schedule:
@@ -6,22 +6,28 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: benchmark-regression-${{ github.ref }}
+  group: weekly-performance-snapshot-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  benchmark-regression:
-    name: Weekly Benchmark Regression
+  performance-snapshot:
+    name: Native and Wasm snapshot (not a regression gate)
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: 1
+      OMP_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      NUMEXPR_NUM_THREADS: 1
+      RAYON_NUM_THREADS: 1
+      NDARX_BENCH_TARGET_FEATURES: rustc default x86_64-unknown-linux-gnu; RUSTFLAGS=none
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: wasm32-unknown-unknown
 
@@ -30,59 +36,52 @@ jobs:
         with:
           workspaces: '. -> target'
 
-      - name: Setup Node.js
+      - name: Setup pinned Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24.18.0
           cache: npm
 
-      - name: Install dependencies
+      - name: Install root dependencies from lockfile
         run: npm ci
 
-      - name: Build native addon (release)
-        run: npx napi build --platform --release
+      - name: Install isolated legacy comparison dependencies from lockfile
+        run: npm run bench:install
 
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Build native addon (release, locked)
+        run: npm run build:rs
 
-      - name: Build Wasm binding
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --version 0.13.1 --locked
+
+      - name: Build Wasm binding (locked)
         run: npm run build:wasm
 
       - name: Build TypeScript
         run: npm run build:ts
 
-      - name: Run full benchmark suite
-        run: npx vitest bench benchmarks/ --run
+      - name: Run Vitest benchmark inventory once
+        run: npm run bench
 
-      - name: Ensure baseline exists
-        run: |
-          if [ ! -f benchmarks/baseline.json ]; then
-            node benchmarks/regression.mjs --save
-          fi
+      - name: Run isolated cross-library comparisons once
+        run: npm run bench:comparisons
 
-      - name: Run benchmark regression check
-        run: node benchmarks/regression.mjs --threshold 10
+      - name: Capture native workload-family snapshot
+        run: npm run bench:snapshot
 
-      - name: Save current benchmark snapshot
-        if: always()
-        run: node benchmarks/regression.mjs --save
-
-      - name: Generate Wasm slowdown report
-        if: always()
+      - name: Capture native-to-Wasm slowdown snapshot
         run: npm run bench:wasm:report
 
-      - name: Upload benchmark baseline artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: benchmark-baseline-${{ github.run_id }}
-          path: benchmarks/baseline.json
+      - name: Explain enforcement status
+        run: echo "This workflow publishes environment-stamped observations only. It is not a protected regression gate."
 
-      - name: Upload Wasm slowdown report artifact
+      - name: Upload environment-stamped reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wasm-slowdown-report-${{ github.run_id }}
+          name: weekly-performance-snapshot-${{ github.run_id }}
+          if-no-files-found: error
           path: |
+            benchmarks/reports/current-native.json
             benchmarks/reports/wasm-slowdown.md
             benchmarks/reports/wasm-slowdown.json

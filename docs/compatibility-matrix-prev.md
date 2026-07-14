@@ -1,5 +1,12 @@
 # NumPy Compatibility & Performance Matrix
 
+> **Archived prototype snapshot — not a support contract.** This file preserves
+> the pre-recovery generator output and its unsupported `97%` claim for historical
+> comparison only. Use [`compatibility.md`](compatibility.md) and
+> [`tier1-compatibility.json`](tier1-compatibility.json) for current, evidence-backed
+> support claims; use [`compatibility-matrix.md`](compatibility-matrix.md) only as
+> the broader name-and-analogue inventory.
+
 > **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-02-24.
 > Do not edit manually — re-run the script to update.
 > Recommended command: `node scripts/generate-compat-matrix.mjs --quiet --python-bin python`

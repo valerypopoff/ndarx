@@ -104,12 +104,14 @@ impl Slice {
         // Compute length
         let length = if step > 0 {
             if stop > start {
-                ((stop - start - 1) / step + 1) as usize
+                let distance = (stop - start - 1) as usize;
+                distance / step.unsigned_abs() + 1
             } else {
                 0
             }
         } else if start > stop {
-            ((start - stop - 1) / (-step) + 1) as usize
+            let distance = (start - stop - 1) as usize;
+            distance / step.unsigned_abs() + 1
         } else {
             0
         };
@@ -437,6 +439,13 @@ mod tests {
         let s = Slice::new(Some(3), Some(0), -1).unwrap(); // OK in test
         let (start, stop, step, len) = s.resolve(5);
         assert_eq!((start, stop, step, len), (3, 0, -1, 3));
+    }
+
+    #[test]
+    fn test_slice_resolve_minimum_negative_step() {
+        let s = Slice::new(None, None, isize::MIN).unwrap();
+        let (start, stop, step, len) = s.resolve(5);
+        assert_eq!((start, stop, step, len), (4, -1, isize::MIN, 1));
     }
 
     #[test]

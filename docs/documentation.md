@@ -1,25 +1,29 @@
-﻿# ndarx Documentation
+﻿# ndarx Developer Documentation
 
-**ndarx** is a NumPy-compatible N-dimensional array library for Node.js, powered by a Rust core via napi-rs. It targets NumPy 2.1+ semantics including NEP 50 type promotion rules.
+**ndarx** is a pre-alpha dense numerical array library for Node.js with familiar NumPy semantics. It combines a Rust core, a napi-rs native adapter, a Node-targeted Wasm adapter, an internal JavaScript small-array path, and a broad experimental TypeScript compatibility layer.
 
-## What Makes ndarx Uniquely Valuable (to preserve and amplify)
+## Current product contract and document authority
 
-These are the things ndarx already does better than every competitor, and must be maintained:
+This manual accumulated implementation notes and historical phase material during the original prototype sprint. It is useful for finding code and understanding intended behavior, but not every older completion, performance, or compatibility statement is a current guarantee.
 
-1. **Full NEP 50 type promotion** — no other JS library correctly implements NumPy 2.1 semantics
-2. **All 14 dtypes including float16, complex64, complex128** — stdlib-js is the only competitor approaching this
-3. **Zero-copy views** — `a.T`, `a.reshape(...)`, `a.sliceAxis(...)` all return views without copying, same as NumPy
-4. **Correct integer semantics** — wrapping in `dot`/`matmul`, saturating in casts — documented and tested
-5. **Both native and WASM tiers** — seamless fallback without API changes
-6. **Comprehensive test infrastructure** — 3183 tests (629 Rust + 2554 JS as of February 13, 2026), including NumPy gold comparison fixtures
-7. **Correct NaN propagation** — IEEE 754 semantics matching NumPy, including `argmin`/`argmax` NaN behavior
-8. **0-d scalar arrays** — edge cases handled correctly everywhere
+Use the documentation in this order:
 
-None of the competitors handle all of these correctly.
+1. [`PRODUCT.md`](../PRODUCT.md) defines the `v0.1` user, runtime, dtype and API support contract, non-goals, compatibility language, and alpha gates.
+2. [`ROADMAP.md`](../ROADMAP.md) records current recovery status and phase exits.
+3. [`plan.md`](../plan.md) contains the recovery audit and detailed rationale.
+4. [`docs/compatibility.md`](compatibility.md) defines the evidence policy, and [`docs/tier1-compatibility.json`](tier1-compatibility.json) records the validated Tier-1 claims.
+5. This manual documents implementation surfaces and known behavior.
+6. Generated compatibility and performance reports are inventories and measurements, not product guarantees.
+
+The checked-in NumPy oracle is pinned to **NumPy 2.2.6**. This identifies the version used to generate the cross-validation fixtures; it does not imply complete compatibility with that NumPy release.
+
+The broad prototype API is experimental. Tier-1 support is intentionally limited to the operation families and dtypes in `PRODUCT.md`, and an API is considered NumPy-compatible only when its supported behavior has direct mapped evidence.
 
 ---
 
 ## Table of Contents
+
+- [Current product contract and document authority](#current-product-contract-and-document-authority)
 
 1. [Architecture](#architecture)
 2. [Data Types (dtype)](#data-types)
@@ -34,8 +38,8 @@ None of the competitors handle all of these correctly.
 11. [Linear Algebra](#linear-algebra)
 12. [Indexing & Slicing](#indexing--slicing)
 13. [Memory Model](#memory-model)
-14. [Phase 5: JS/TS API Layer](#phase-5-jsts-api-layer--feels-like-numpy)
-15. [Phase 6: Packaging, Distribution & CI/CD](#phase-6-packaging-distribution--cicd)
+14. [JS/TS API Layer](#jsts-api-layer--feels-like-numpy)
+15. [Packaging, Distribution & CI/CD](releasing.md)
 16. [Known Deviations from NumPy](#known-deviations-from-numpy)
 17. [Testing Infrastructure](#testing-infrastructure)
 18. [Build & Development](#build--development)
@@ -50,41 +54,43 @@ None of the competitors handle all of these correctly.
 
 ### Layers
 
-```
-┌───────────────────────────┐
-│  JS/TS API  (js/*.ts)     │  Public namespace: import { zeros, arange, ... } from 'ndarx'
-├───────────────────────────┤
-│  napi-rs bindings (src/)  │  Thin bridge: type conversion, error mapping
-├───────────────────────────┤
-│  ndarx-core (Rust crate)  │  All computation: ndarray struct, dtype, broadcasting, flags
-└───────────────────────────┘
+```text
+TypeScript public facade and dispatch (`js/`)
+  |-- napi-rs native adapter (`src/`) -> Rust core (`crates/core/`)
+  |-- Node.js Wasm adapter (`crates/wasm/`) -> Rust core
+  `-- experimental JavaScript orchestration (results rematerialized in the active backend)
+
+Internal/legacy deep imports only: `js/ndarray-lite.ts`
 ```
 
-- **`crates/core/`** — Pure Rust library (`ndarx-core`). Contains the `NdArray` struct, dtype system, broadcasting logic, indexing utilities, and array flags. No Node.js dependencies.
-- **`src/lib.rs`** — napi-rs binding layer. Wraps `ndarx-core` types for JavaScript consumption. Handles `Vec<u32>` ↔ `Vec<usize>` shape conversion, dtype string parsing, and error mapping to JS exceptions.
-- **`js/`** — TypeScript entry point and utilities. Re-exports native functions, provides dtype metadata, indexing helpers, and type definitions.
+- **`crates/core/`** — Rust library (`ndarx-core`) containing shared storage, dtype, indexing, ufunc, reduction, linalg, FFT, and other numerical machinery. It has no Node.js dependency.
+- **`src/lib.rs`** — napi-rs binding layer for the native addon. It is a substantial adapter and dispatch surface, not only type conversion.
+- **`crates/wasm/`** — wasm-bindgen adapter built specifically for the Node.js target.
+- **`js/ndarray-lite.ts`** — quarantined JavaScript/Float64Array implementation retained for internal tests and legacy deep imports; public calls do not return it.
+- **`js/p2-core.ts` and related modules** — long-tail JavaScript implementations, fallback algorithms, I/O helpers, and experimental compatibility stubs.
+- **`js/loader.ts`** — native-first loader with a Node.js Wasm fallback.
 
 ### Key Design Decisions
 
-- **Rust owns all array memory.** JavaScript receives references to Rust-managed `NdArray` objects. No raw buffer is exposed to JS garbage collection.
+- **The public facade has one observable array identity per selected backend.** Rust does not yet own every experimental operation, but public array-producing calls rematerialize JavaScript fallbacks in the active native or Wasm class instead of exposing a size-dependent Lite class.
 - **Byte-based strides internally.** The Rust core uses byte strides (matching NumPy's internal convention). The JS API exposes **element-based strides** (bytes ÷ itemsize) for ergonomics.
-- **`Arc<Vec<u8>>` shared buffers.** Views share the same underlying buffer via reference counting, enabling zero-copy transpose, reshape, and slicing operations.
-- **NumPy 2.1+ semantics only.** Legacy NumPy quirks abandoned in 2.0+ are not replicated.
+- **Shared native views use lock-mediated storage.** Arrays share `Arc<SharedBuffer>` handles whose bytes are protected by a mutex. JavaScript typed-array inputs are copied and native storage is not exposed as a persistent JS view. Multi-input and mutating operations snapshot their inputs before destination locking; see [`storage-invariants.md`](storage-invariants.md).
+- **Wasm means Node.js fallback.** The current build uses `wasm-pack --target nodejs`; browser portability is not part of `v0.1`.
+- **NumPy 2.2.6 is the fixture oracle.** Compatibility is asserted only for directly evidenced behavior, not for an entire NumPy version or namespace.
 
 ### Dispatch & Promotion Internals
 
-- **Centralized JS dispatch policy:** lite/native and JS/Rust threshold defaults are defined in `js/dispatch-policy.ts`.
-- **Unified promotion contract:** JS wrappers use `promote()` / `promoteAll()` from `js/ndarray-lite.ts` instead of per-file helpers.
-- **Two-tier binary ufunc fast path:** ufuncs try NdArrayLite brand-check first, then contiguous float64 generic view fallback, then native kernel.
-- **Bounded pooled output caches:** pooled ufunc/cumulative outputs now use bounded LRU caches to avoid unbounded growth.
-- **NdArrayLite NaN axis reductions:** single-axis `nansum/nanmean/nanmin/nanmax` run in JS for NdArrayLite before native fallback.
+- **Centralized JS dispatch policy:** `js/dispatch-policy.ts` keeps every public Lite-result threshold disabled. Re-enabling one requires the native/Wasm identity, metadata, bounds, storage, and parity contracts to remain green.
+- **Legacy promotion boundary:** JS wrappers still accept a directly imported `NdArrayLite` through `promote()` / `promoteAll()`, but public conversions and view helpers promote before returning, and `out=` copy-back remains an explicit ownership boundary.
+- **Backend materialization:** public JS fallback computations construct their result through the selected backend; they do not return JS-owned array wrappers.
+- **Immutable public metadata:** the loader freezes and caches shape/stride snapshots, while value-export methods return detached storage copies.
 - **Codec safety boundary:** core codec includes `decode_element_safe` for non-panicking decode on malformed input.
 
 ---
 
 ## Data Types
 
-ndarx supports 14 data types, matching NumPy's core dtype system:
+The prototype recognizes 14 dtype labels and allocates the following storage widths. Recognition and storage are not equivalent to complete arithmetic or NumPy parity.
 
 | Category  | Types                                | Sizes (bytes)      |
 |-----------|--------------------------------------|--------------------|
@@ -93,6 +99,14 @@ ndarx supports 14 data types, matching NumPy's core dtype system:
 | Unsigned  | `uint8`, `uint16`, `uint32`, `uint64`| 1, 2, 4, 8         |
 | Float     | `float16`, `float32`, `float64`      | 2, 4, 8            |
 | Complex   | `complex64`, `complex128`            | 8, 16              |
+
+The `v0.1` Tier-1 contract is narrower:
+
+- supported target: `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`;
+- experimental: `float16`, `int64`, and `uint64`, pending direct promotion and scalar round-trip evidence; and
+- not Tier-1 arithmetic: `complex64` and `complex128`, pending a coherent JavaScript scalar, codec, ufunc, reduction, FFT, and linalg model.
+
+JavaScript `number` cannot exactly represent every `int64` or `uint64` value. Do not claim exact 64-bit integer scalar round-tripping until the public `BigInt`/`number` contract is explicit and tested.
 
 ### JS-side dtype utilities
 
@@ -437,6 +451,8 @@ split(a, [2, 4]);          // [[1,2], [3,4], [5,6]]
 splitEqual(a, 3);           // [[1,2], [3,4], [5,6]]
 ```
 
+Split outputs are storage-sharing views. The core does not decode and re-encode their elements, so exact integer and complex bit patterns are preserved.
+
 ---
 
 ## Array Properties
@@ -494,7 +510,7 @@ Rules:
 - At most one `-1` dimension (inferred)
 - Non-C-contiguous arrays are copied to C order before reshaping (no error; check `sharesMemory` if a view is required)
 - Multiple `-1` or indivisible sizes throw errors
-- For zero-size arrays with `-1`: the inferred dimension defaults to `1` (matching NumPy's simple case, e.g., `zeros([0]).reshape([0, -1])` → `[0, 1]`)
+- For zero-size arrays with `-1`, inference works when the known dimensions have a nonzero product (for example, `zeros([0]).reshape([-1, 3])` → `[0, 3]`). A zero known dimension makes inference ambiguous, so shapes such as `[0, -1]` are rejected.
 
 ### `transpose()` / `.T`
 
@@ -871,7 +887,7 @@ addInto(a, b, out);  // out is now [5, 7, 9], no allocation
 
 When pooling is enabled, the pooled output dtype always matches the computed result dtype (for example: `negative(bool) -> int8`, `sqrt(int32) -> float64`).
 
-Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. If `out` aliases either input, ndarx snapshots the aliased input first so overlapping writes are still correct.
+Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. Inputs are snapshotted before the destination is locked, so the same object and overlapping base/view combinations have deterministic read-before-write behavior. `NdArrayLite.toNative()` returns an independent native copy; when a Lite array is used as `out`, binary and unary wrappers explicitly copy the completed result back instead of relying on write-through native storage.
 
 ### In-place ufunc methods
 
@@ -893,7 +909,7 @@ const a = array([1, 2, 3], [3], 'float64');
 a.addScalarInPlace(10);  // a is now [11, 12, 13] — no new array allocated
 ```
 
-Requirements: the array must be writeable, and the result dtype must match the array's dtype (no implicit upcasting). For array–array in-place ops, the operand must be broadcastable to the array's shape. If `a` and `b` share the same underlying buffer, the operand is safely copied first to avoid aliasing issues.
+Requirements: the array must be writeable, and the result dtype must match the array's dtype (no implicit upcasting). For array–array in-place ops, the operand must be broadcastable to the array's shape. Both operands are snapshotted before mutation, including same-object and overlapping-view calls.
 
 ### Unary ufuncs
 
@@ -1078,7 +1094,8 @@ Linear algebra operations use the `matrixmultiply` crate for efficient GEMM (pur
 
 ### `dot(a, b)`
 
-NumPy-compatible dot product. Behavior depends on input dimensionality:
+NumPy-style dot product. The dimensional cases below are implemented, but compatibility support is
+limited to the cases and dtypes mapped in [`tier1-compatibility.json`](tier1-compatibility.json):
 
 | a | b | Result | Description |
 |---|---|--------|-------------|
@@ -1113,13 +1130,17 @@ const Y = array(Array(4 * 5).fill(1), [4, 5]);
 dot(X, Y);  // shape [2, 3, 5]
 ```
 
-**Dtype promotion:** `dot`/`matmul` preserve the promoted operand dtype (NumPy-compatible). Examples: `int32 @ int32 -> int32`, `bool @ bool -> bool`, `float32 @ float64 -> float64`.
+**Dtype promotion:** `dot`/`matmul` preserve the ndarx-promoted operand dtype. NumPy parity is
+claimed only for evidence-mapped cases. Examples: `int32 @ int32 -> int32`,
+`bool @ bool -> bool`, `float32 @ float64 -> float64`.
 
 **Integer overflow semantics:** integer outputs use wrapping arithmetic (NumPy-style fixed-width behavior). Example: `int32([50000,50000]) @ int32([50000,50000]) -> 705032704` (wraps modulo `2^32`).
 
 ### `matmul(a, b)`
 
-NumPy-compatible matrix product (`@` operator). Same as `dot` for 1-D and 2-D cases, but also supports N-D batched matmul with broadcasting on batch dimensions.
+NumPy-style matrix product (`@` operator). It matches `dot` for 1-D and 2-D cases and also
+supports N-D batched matmul with broadcasting on batch dimensions; the supported compatibility
+scope remains the evidence mapped in the Tier-1 manifest.
 
 - **0-d inputs are rejected** (unlike `dot`).
 - **N-D × N-D:** Last two dimensions are the matrix dims; leading dimensions are broadcast.
@@ -1151,7 +1172,10 @@ These helpers are available both at the top level and under `linalg.*`:
 
 ### `linalg` namespace (P2-A)
 
-The `linalg` namespace provides NumPy-compatible linear algebra routines, backed by the `nalgebra` crate (pure Rust, no external LAPACK dependency).
+The `linalg` namespace provides NumPy-inspired linear algebra routines backed by the `nalgebra`
+crate (pure Rust, no external LAPACK dependency). Each routine is compatibility-supported only for
+the arguments, shapes, and dtypes linked from the Tier-1 manifest; the broader namespace remains
+experimental.
 
 #### `linalg.solve(a, b)`
 
@@ -1317,9 +1341,11 @@ toSpecObjects(s`1:3, ::2`);               // two slice specs
 
 ### Ownership & Views
 
+The native representation makes shared mutation explicit in the storage type. JavaScript typed-array boundaries copy, and raw native byte slices or pointers are not exposed through the safe public core API. Changes to shared mutation, pooling, or raw exposure still require updating [`storage-invariants.md`](storage-invariants.md) and its focused tests.
+
 ```
 NdArray {
-  buffer: Arc<Vec<u8>>,   // Shared, reference-counted
+  buffer: Arc<SharedBuffer>, // Shared; Mutex<Vec<u8>> protects bytes
   shape: Vec<usize>,
   strides: Vec<isize>,    // Byte strides (can be negative)
   offset: usize,          // Byte offset into buffer
@@ -1328,8 +1354,10 @@ NdArray {
 }
 ```
 
-- **Owned arrays** (`owns_data = true`): Created by `zeros`, `ones`, `array`, `arange`, etc. The `Arc` has a single strong reference.
-- **Views** (`owns_data = false`): Created by `transpose`, `reshape` (when possible). Share the same `Arc<Vec<u8>>` buffer. Changes to the underlying data (when mutation is supported) would be visible through all views.
+- **Owned arrays** (`owns_data = true`): Created by `zeros`, `ones`, `array`, `arange`, and related constructors.
+- **Views** (`owns_data = false`): Created by `transpose`, `reshape` when possible, and slicing. They share the same `SharedBuffer`, so completed mutations are visible through aliases. The final surviving handle returns the byte allocation to the pool, even when that handle is a view.
+- **Read/write access:** Core-only guards keep byte slices scoped to one operation. Multi-input, assignment, in-place, and `out=` paths snapshot inputs before taking a write guard, preventing same-storage recursive locks and cross-thread lock-order cycles.
+- **Threading:** `NdArray` is `Send + Sync`; correctness does not rely on a single-threaded JavaScript runtime.
 
 ### ArrayFlags
 
@@ -1382,7 +1410,7 @@ const r = where_(cond, a, zerosLike(a));  // select from a or zeros
 - All three arrays are broadcast together (NumPy rules).
 - Condition must be Bool dtype.
 - Result dtype is `promote(x.dtype, y.dtype)`.
-- Named `where_` (trailing underscore) because `where` is a JS reserved word.
+- `where_` is historical ndarx API naming retained for existing callers; `where` is not a JavaScript reserved word.
 
 ### Clipping — `clip`
 
@@ -1412,6 +1440,8 @@ s.tolist();                  // 42 (number)
 - `NdArray.prototype.tolist()` is the primary NumPy-style method.
 - Free `tolist(a)` remains as a convenience wrapper.
 - 0-d -> `number`, 1-d -> `number[]`, 2-d -> `number[][]`, N-d -> recursively nested.
+- Nested container creation is preflighted against the temporary JS staging limit, including
+  zero-element shapes with very large metadata-only dimensions.
 
 ### `toString()` — NumPy-Style Repr
 
@@ -1624,16 +1654,16 @@ Unlike NumPy's `empty()` which returns uninitialized memory, ndarx's `empty()` a
 
 | Layer               | Location                     | Framework    | Purpose                                 |
 |---------------------|------------------------------|--------------|------------------------------------------|
-| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic (`629` tests)                 |
+| Rust unit tests     | `crates/core/src/*.rs`       | `cargo test` | Core logic                               |
 | JS spec tests       | `tests/spec/*.test.ts`       | vitest       | API-level behaviour and regressions      |
-| Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | NumPy fixture parity (`74` tests)        |
-| Cross-validation    | `tests/crossval/*.test.ts`   | vitest       | NumPy fixture parity (`688` cases)       |
+| Gold comparison     | `tests/gold/gold.test.ts`    | vitest       | Selected NumPy fixture comparisons       |
+| Cross-validation    | `tests/crossval/*.test.ts`   | vitest       | Selected NumPy fixture comparisons       |
 
-Current JS CI-mode runtime total: `2554` tests (`npm run test:ci`, 2026-02-13).
+Use test-runner output for current counts. Counts are not compatibility evidence.
 
 ### Gold test harness
 
-The gold test harness validates that ndarx produces identical results to NumPy:
+The gold test harness validates selected ndarx results against checked-in NumPy fixtures:
 
 1. **`tests/gold/generate.py`** — Python script that runs NumPy operations and saves results as `.npy` + `meta.json` fixture pairs.
 2. **`tests/harness/npy-reader.ts`** — TypeScript `.npy` file parser that reads NumPy's binary format (v1.0/v2.0).
@@ -1642,7 +1672,7 @@ The gold test harness validates that ndarx produces identical results to NumPy:
 #### Generating fixtures
 
 ```bash
-python tests/gold/generate.py    # Requires NumPy >= 2.1
+python tests/gold/generate.py    # Use the pinned NumPy 2.2.6 environment
 ```
 
 Fixtures are committed to `tests/gold/fixtures/` so JS tests don't need Python at runtime.
@@ -1657,7 +1687,7 @@ tests/gold/fixtures/<name>/
 
 ### Cross-validation
 
-The `tests/crossval/` suite validates ndarx against NumPy reference fixtures across `688` cases grouped by category (creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more). Fixtures are generated by `tests/crossval/generate_crossval.py` (requires NumPy >= 2.1) and committed to `tests/crossval/fixtures.json`.
+The `tests/crossval/` suite executes 693 checked-in case records grouped by category (creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more). Fixtures are generated by `tests/crossval/generate_crossval.py` with the pinned NumPy 2.2.6 environment and committed to `tests/crossval/fixtures.json`.
 
 Numerical assertions use explicit dtype/context tolerance policy (`allclose`-style):
 - exact comparison for integer/bool dtypes,
@@ -1666,7 +1696,7 @@ Numerical assertions use explicit dtype/context tolerance policy (`allclose`-sty
 
 ### Property-based testing
 
-`tests/spec/property.test.ts` uses [fast-check](https://github.com/dubzzz/fast-check) to verify invariants over random inputs (`23` tests):
+`tests/spec/property.test.ts` uses [fast-check](https://github.com/dubzzz/fast-check) to verify invariants over random inputs:
 
 - **Reshape**: preserves element count, round-trips, `-1` inference
 - **Transpose**: double transpose = identity, reverses shape, preserves size, always a view
@@ -1695,22 +1725,27 @@ npm run test:ci -- tests/spec/creation.test.ts
 
 ### Prerequisites
 
-- **Rust** (stable toolchain)
-- **Node.js** ≥ 18
-- **Python** ≥ 3.10 + NumPy ≥ 2.1 (for gold fixture generation only)
+- **Rust** (repository-pinned toolchain; see `rust-toolchain.toml`)
+- **Node.js** ≥ 22 (CI and packed-consumer coverage target Node 22 and 24)
+- **Python** + NumPy 2.2.6 (only when regenerating reference fixtures)
 
 ### Building
 
 ```bash
-# Build native binary (debug)
-npx napi build --platform
+# Build native binary (debug) and TypeScript
+npm run build:debug
 
 # Build native binary (release)
-npx napi build --platform --release
+npm run build:rs
 
 # Build TypeScript
-npx tsc
+npm run build:ts
+
+# Optional Node.js Wasm fallback
+npm run build:wasm
 ```
+
+See [`docs/development.md`](development.md) for the clean-clone and CI-equivalent workflow.
 
 ### Project structure
 
@@ -1729,25 +1764,27 @@ ndarx/
 │   │   ├── stats.rs       # Statistical functions: var, std, cumsum, cumprod, median
 │   │   ├── creation.rs    # Array creation: eye, diag, tril, triu
 │   │   └── concat.rs      # Concatenation: concatenate, stack, vstack, hstack, split
-│   └── wasm/src/          # WebAssembly bindings (wasm-bindgen, same API as native)
+│   └── wasm/src/          # Node-targeted WebAssembly adapter (wasm-bindgen)
 │       └── lib.rs         # wasm-bindgen wrapper around ndarx-core
 ├── src/lib.rs             # napi-rs bindings (native .node addon)
 ├── js/                    # TypeScript API layer
 │   ├── index.ts           # Main entry point, re-exports
-│   ├── loader.ts          # Binding loader: native-first, Wasm-fallback
-│   ├── ndarray.ts         # INdArray interface (complete)
+│   ├── loader.ts          # Binding loader: native-first, Node-Wasm fallback
+│   ├── ndarray-lite.ts    # Internal small-float64 JS implementation
+│   ├── p2-core.ts         # Long-tail JS implementation and experimental surfaces
+│   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities
 │   ├── indexing.ts        # Slice parsing, index helpers
 │   └── ufunc.ts           # Ufunc options
 ├── npm/                   # Per-platform npm packages (optionalDependencies)
-│   ├── linux-x64-gnu/     # @ndarx/linux-x64-gnu
-│   ├── linux-x64-musl/    # @ndarx/linux-x64-musl
-│   ├── linux-arm64-gnu/   # @ndarx/linux-arm64-gnu
-│   ├── linux-arm64-musl/  # @ndarx/linux-arm64-musl
-│   ├── darwin-x64/        # @ndarx/darwin-x64
-│   ├── darwin-arm64/      # @ndarx/darwin-arm64
-│   └── win32-x64-msvc/    # @ndarx/win32-x64-msvc
+│   ├── linux-x64-gnu/     # ndarx-linux-x64-gnu
+│   ├── linux-x64-musl/    # ndarx-linux-x64-musl
+│   ├── linux-arm64-gnu/   # ndarx-linux-arm64-gnu
+│   ├── linux-arm64-musl/  # ndarx-linux-arm64-musl
+│   ├── darwin-x64/        # ndarx-darwin-x64
+│   ├── darwin-arm64/      # ndarx-darwin-arm64
+│   └── win32-x64-msvc/    # ndarx-win32-x64-msvc
 ├── tests/
 │   ├── spec/              # Specification tests
 │   ├── gold/              # Gold comparison tests
@@ -1761,27 +1798,31 @@ ndarx/
 │   └── harness/           # Test utilities
 │       └── npy-reader.ts  # .npy binary format parser
 ├── .github/workflows/     # CI/CD pipelines
-│   ├── ci.yml             # PR checks: lint, Rust tests, JS tests (3 platforms)
-│   └── release.yml        # Release: 7-target cross-build + Wasm + npm publish
+│   ├── ci.yml             # PR checks
+│   └── release.yml        # Pre-alpha release workflow under recovery
 ├── Cargo.toml             # Rust workspace config
 ├── package.json           # Node.js project config
-├── vitest.config.ts       # Test runner config
-└── plan.md                # Full project plan
+├── PRODUCT.md             # Product contract and alpha gates
+├── ROADMAP.md             # Current recovery status
+├── plan.md                # Recovery audit and detailed rationale
+└── vitest.config.ts       # Test runner config
 ```
 
-### Current test counts
+### Verification suites
 
-| Suite            | Tests |
-|------------------|-------|
-| Rust unit        | 629   |
-| JS spec          | 1788  |
-| Gold comparison  | 74    |
-| Cross-validation | 692   |
-| **Total**        | **3183** (629 Rust + 2554 JS) |
+Do not maintain a hand-written total here; test counts change and a global count is not compatibility evidence. Obtain current results from the commands themselves:
+
+```bash
+npm run test:ci
+npm run test:ci:wasm:all
+npm run test:rust
+```
+
+The checked-in cross-validation fixture document currently contains 693 records generated with NumPy 2.2.6. Each record proves only its exercised case.
 
 ### Coverage
 
-Measured with `cargo-llvm-cov` (Rust) and `@vitest/coverage-v8` (JS/TS):
+Coverage can be measured with `cargo-llvm-cov` (Rust) and `@vitest/coverage-v8` (JS/TS):
 
 ```bash
 # Rust
@@ -1791,12 +1832,7 @@ cargo llvm-cov -p ndarx-core --summary-only
 npx vitest run --coverage --coverage.provider=v8
 ```
 
-| Layer | Line | Branch | Functions |
-|-------|------|--------|-----------|
-| Rust `ndarx-core` | **94.77%** | — | 88.02% |
-| JS/TS `ndarx/js` | **90.09%** | 96.81% | 100% |
-
-Notable gaps: `blas.rs` function coverage is 47.97% — many dispatch paths are only reachable via Wasm or specific dtype combinations not exercised in Rust unit tests. `loader.ts` line coverage is 62.82% — the uncovered lines are error-handling paths for when native bindings fail to load (only reachable in non-native environments).
+Historical coverage percentages from February 2026 are not a current release gate and have been omitted. Record the toolchain, command, backend, and commit with any new coverage report. High aggregate coverage does not replace focused aliasing, allocation, backend-parity, dtype, layout, error, or package-consumer tests.
 
 ---
 
@@ -1931,9 +1967,15 @@ P3 introduced Arena tracking, chunked processing, and stream/buffer interop. The
 **Interop hardening (`js/interop.ts`)**
 - `fromStream()` now validates `mode` (`'text' | 'binary'`) and throws on invalid values.
 - Text parsing in `fromStream()` is now strict: invalid tokens (for example `"1,foo,3"`) throw instead of being silently dropped.
+- Stream shapes and separators are snapshotted before input is consumed. Payload is capped
+  incrementally, and tiny or empty yields are coalesced into bounded blocks before concatenation.
 - `toStream()` now validates `chunkElements` as a positive integer (prevents infinite loops).
 - `toStream()` text mode now preserves separators across chunk boundaries when `trailingNewline: false`.
-- `fromBuffer()` now handles misaligned `Buffer` slices by copying to an aligned buffer when needed before creating typed views.
+- `fromBuffer()` validates a captured shape and all output/staging limits before copying a
+  misaligned `Buffer` slice to aligned storage.
+- Typed-array inputs use intrinsic brand/length checks; shared backing buffers are snapshotted
+  before the native boundary. Arrow options and unconditional allocation limits are checked before
+  invoking table callbacks.
 
 ---
 
@@ -2147,14 +2189,14 @@ for (let i = 0; i < 1000; i++) {
 
 ### Tier Architecture
 
-ndarx ships two execution tiers:
+The development checkout contains two Rust-backed execution tiers plus JavaScript execution paths:
 
 | Tier | Binary | When used | Performance |
 |------|--------|-----------|-------------|
-| **Native** | Platform-specific `.node` addon | Default on supported platforms | Full speed (Rust-native) |
-| **Wasm** | `wasm-dist/*.wasm` | Fallback when native unavailable | ~1.5–4x slower (see report) |
+| **Native** | Platform-specific `.node` addon | Primary development backend | Measure on the target platform |
+| **Wasm** | `wasm-dist/*.wasm` | Node.js development fallback | Measure on the target Node/CPU combination |
 
-Tier selection is automatic and transparent — the same JS API works on both tiers.
+The loader is designed to select native first and then Node.js Wasm. Package assembly is not yet alpha-ready, and backend parity is a goal under contract testing rather than a blanket guarantee.
 
 Wasm loading uses a flavor priority chain and picks the first available artifact:
 
@@ -2162,7 +2204,7 @@ Wasm loading uses a flavor priority chain and picks the first available artifact
 2. `ndarx_wasm_simd.js` (`simd`)
 3. `ndarx_wasm.js` (scalar baseline)
 
-This preserves portability while preferring faster Wasm variants when the runtime supports them.
+This prefers more capable Wasm variants when the Node.js runtime supports them. It does not make the artifact browser-portable.
 
 **Checking the active tier:**
 ```typescript
@@ -2190,14 +2232,9 @@ npm run build:wasm:simd
 npm run build:wasm:relaxed-simd
 ```
 
-### Native vs Wasm Performance Characteristics
+### Native vs Wasm performance
 
-- **Small arrays (< 1K elements):** Wasm overhead is negligible; both tiers are comparable.
-- **Medium arrays (1K–100K):** Native is typically 1.5–2x faster due to SIMD and cache effects.
-- **Large arrays (> 100K):** Native advantage grows to 2–4x; memory bandwidth and vectorization matter.
-- **Linear algebra:** Native benefits most from `matrixmultiply` crate optimizations.
-
-Run `npm run bench:wasm:report` to generate a detailed native:wasm ratio report for your platform.
+No cross-platform slowdown ratio is part of the current product contract. Backend, compiler, CPU features, Node version, array shape, layout, dtype, warmup, and benchmark version all affect the result. Run `npm run bench:wasm:report` locally and record that environment with any reported ratio.
 
 ### Performance Best Practices
 
@@ -2246,24 +2283,16 @@ Run `npm run bench:wasm:report` to generate a detailed native:wasm ratio report 
 
 | Command | Purpose |
 |---------|---------|
-| `npx vitest bench benchmarks/ --run` | Full benchmark suite |
-| `node benchmarks/regression.mjs --threshold 10` | Regression guard (fails if >10% slower) |
+| `npm run bench` | First-party benchmark suite, one-shot |
+| `npm run bench:elementwise` | Elementwise suite, one-shot |
+| `npm run bench:install && npm run bench:comparisons` | Isolated legacy competitor suite, one-shot |
+| `node benchmarks/regression.mjs --threshold 10 --baseline <path>` | Fail-closed regression comparison against an explicit schema-2 baseline |
 | `npm run bench:wasm:report` | Generate native:wasm ratio report |
 | `node scripts/generate-perf-report.mjs` | Stamp a versioned performance snapshot |
 
-### Wasm Slowdown Envelope
+### Benchmark interpretation
 
-The Wasm tier is functionally identical to native but slower. Typical ratios:
-
-| Operation class | Native:Wasm ratio |
-|----------------|-------------------|
-| Element-wise ufuncs | 1.5–2.5x |
-| Reductions | 1.5–3.0x |
-| Linear algebra (matmul) | 2.0–4.0x |
-| Array creation | 1.2–2.0x |
-| Indexing / slicing | 1.0–1.5x |
-
-Exact ratios vary by platform and array size. Run `npm run bench:wasm:report` for your environment.
+Historical ratios and snapshots in `docs/perf-artifacts/` describe their recorded environment only. They are not current guarantees. The current enforcement and baseline policy lives in `docs/benchmarking.md`. A protected comparison must fail when its baseline metadata is missing or incompatible; silently skipping a comparison is not a passing performance gate.
 
 ---
 
@@ -2271,30 +2300,34 @@ Exact ratios vary by platform and array size. Run `npm run bench:wasm:report` fo
 
 ### Compatibility Matrix
 
-A machine-generated compatibility matrix is maintained at `docs/compatibility-matrix.md`. It tracks every high-usage NumPy API and its ndarx status (**Implemented**, **Partial**, or **Unsupported**).
+The canonical evidence policy is maintained in [`docs/compatibility.md`](compatibility.md), and the machine-readable Tier-1 contract is [`docs/tier1-compatibility.json`](tier1-compatibility.json). A separate generated broad inventory is maintained at `docs/compatibility-matrix.md` and `docs/compatibility-matrix.json`; its status and similarity fields are useful for discovery and drift work, but they are not sufficient evidence for product support or a NumPy parity percentage.
 
 **Regenerate:**
 ```bash
-node scripts/generate-compat-matrix.mjs
+node scripts/generate-compat-matrix.mjs --inventory-only  # statuses/docs only; preserves benchmark snapshot
+node scripts/generate-compat-matrix.mjs                   # intentionally remeasure benchmarks
 ```
 
-**Quick lookup:** Open `docs/compatibility-matrix.md` and search for the NumPy function name. Each entry shows the ndarx equivalent and any behavioral notes.
+**Quick lookup:** Open `docs/compatibility-matrix.md` and search for the NumPy name to find a possible ndarx analogue. Verify the implementation and mapped tests before relying on the status.
 
 **JSON format:** `docs/compatibility-matrix.json` provides machine-readable data for tooling integration.
 
-**CI enforcement:** The `compat-matrix` job in `.github/workflows/ci.yml` verifies both: (1) the committed matrix entries match what the generator would produce, and (2) compatibility drift checks pass (`npm run compat:drift`) so exported + tested APIs are not left marked as unsupported.
+**Current enforcement boundary:** `node scripts/validate-tier1-compatibility.mjs` validates the Tier-1 status vocabulary and its test, fixture, and backend evidence. `npm run compat:drift` catches selected structural drift in the broad inventory, but it does not prove that a manually labelled broad-inventory entry has NumPy semantics.
 
 **Prioritization matrix regression guard:** `tests/spec/prioritization-matrix.test.ts` provides a targeted P0-P3 smoke/parity suite (impact-vs-effort plan items) so completed checklist features stay exercised end-to-end.
 
-### API Completion Criteria (Parity "Definition of Done")
+### API support criteria
 
-An API should be considered complete only when all of the following are true:
+Compatibility records must distinguish `exists`, `supported subset`, `parity-tested`, `intentional analogue`, `stub`, and `unsupported`, as defined in `PRODUCT.md`. An API may be called `parity-tested` only when all of the following are true:
 
-- Exported in the public API and TypeScript typings.
-- Semantics aligned with documented NumPy behavior (including error/edge cases).
-- Covered by cross-validation or gold fixtures where relevant.
-- Benchmarked on representative shapes/sizes for non-trivial numeric paths.
-- Reflected as `implemented` in `docs/compatibility-matrix.md`.
+- the public signature and TypeScript types identify the supported contract;
+- supported arguments, dtypes, shapes, layouts, errors, and backends are documented;
+- direct NumPy fixtures or differential tests cover the promised behavior and edge cases;
+- native, Node-Wasm, and internal JavaScript dispatch agree wherever they can execute that behavior;
+- known deviations are explicit; and
+- the compatibility record links to that evidence.
+
+Benchmark presence is useful for non-trivial numeric paths but does not establish semantic support.
 
 ### Intentional Gap Accounting Policy
 
@@ -2304,32 +2337,38 @@ Do not mix intentional runtime deviations with accidental parity gaps when track
 - Provide nearest ndarx equivalent when available.
 - Keep these entries visible in the compatibility matrix notes, but report them separately from feature-completion progress.
 
-### Exact Parity vs Intentional Deviations
+### Known deviations and experimental analogues
 
-ndarx targets NumPy 2.1+ semantics. Most behavior is **exact parity** — validated by 692 cross-validation fixtures generated from NumPy. The following are **intentional deviations** where ndarx deliberately differs:
+The following examples must not be counted as exact NumPy parity:
 
-| Area | NumPy behavior | ndarx behavior | Rationale |
-|------|---------------|----------------|-----------|
-| **Integer casts** | C-style wrapping (`-1.0 → uint8 = 255`) | Saturating (`-1.0 → uint8 = 0`) | Safety: avoids surprising wraparound |
-| **`empty()`** | Uninitialized memory | Zero-filled | Safety: no undefined behavior |
-| **`where`** | Function name `where` | `where_` (trailing underscore) | `where` is a JS reserved word |
-| **Strides** | Byte-based in C API | Element-based in JS API | Ergonomics: more intuitive for JS users |
-| **`save/load` format** | Binary `.npy` | JSON (`ndarx.save.v1`) | Portability: human-readable, no binary parsing |
-| **FFT output** | Complex arrays | `{ real, imag }` split | JS has no native complex number type |
-| **`dot` integer overflow** | Wrapping (platform-dependent) | Wrapping (deterministic) | Same semantics, but deterministic across platforms |
+| Area | Current ndarx behavior | Compatibility classification |
+|------|-------------------------|------------------------------|
+| Integer casts | Some conversions use saturating behavior rather than NumPy wrapping | Intentional deviation, pending Tier-1 specification |
+| `empty()` | May initialize storage rather than expose uninitialized values | Intentional analogue |
+| Strides | The JavaScript surface reports element strides rather than NumPy C-API byte strides | Intentional analogue |
+| `save` / `load` / `savez` | Private JSON or gzip formats rather than genuine `.npy` / `.npz` | Intentional analogue; not NumPy file interoperability |
+| FFT and complex values | Split real/imaginary structures coexist with incomplete complex dtype semantics | Experimental |
+| `memmap` | Placeholder that throws | Stub / unsupported |
+| DLPack | Copied JavaScript object rather than the DLPack protocol | Unsupported |
+| Array API and introspection | Namespace or diagnostic placeholders | Stub / unsupported |
+
+`where` is a valid JavaScript identifier. The `where_` spelling is an ndarx API choice, not a language requirement.
 
 ### Cross-Validation Against NumPy
 
-ndarx maintains a comprehensive cross-validation suite that compares outputs against NumPy:
+ndarx maintains cross-validation and gold-fixture suites that compare selected outputs against NumPy:
 
-- **692 cases** across creation, ufuncs, reductions, broadcasting, indexing, linalg, dtype promotion, weak scalars, NaN/Inf, astype, where/clip, and more.
-- **74 gold comparison tests** using NumPy's binary `.npy` format for exact float matching.
-- Fixtures generated by `tests/crossval/generate_crossval.py` and `tests/gold/generate.py` (requires NumPy >= 2.1).
+- `tests/crossval/fixtures.json` currently contains 693 case records generated with NumPy 2.2.6;
+- gold tests consume checked-in `.npy` fixtures; and
+- generators live in `tests/crossval/generate_crossval.py` and `tests/gold/generate.py`.
+
+These are valuable behavioral samples. A global fixture or test count does not prove each exported API, dtype, argument combination, layout, error, or backend.
 
 To verify parity:
 ```bash
-npm run test:ci           # Full JS test suite
-cargo test -p ndarx-core  # Rust unit tests
+npm run test:ci             # Native JS/TS suite
+npm run test:ci:wasm:all    # Forced Node-Wasm JS/TS suite
+npm run test:rust           # Rust core suite
 ```
 
 ### Versioned Performance Reports
@@ -2340,17 +2379,17 @@ Performance snapshots are captured with environment metadata (date, platform, No
 node scripts/generate-perf-report.mjs [--baseline path/to/baseline.json]
 ```
 
-Reports are appended to `docs/benchmarking-guide.md` and form an auditable history.
+Generated historical reports belong in `docs/performance-reports.md`. Treat them as environment-specific records; `docs/benchmarking.md` and Phase 7 of `ROADMAP.md` define the work required before they become enforced release evidence.
 
-### Release Notes Protocol
+### Planned release notes protocol
 
-Every release should include the three Phase D deltas:
+An alpha release should include:
 
 1. **Compatibility delta** — New implementations, upgraded APIs, newly tracked APIs.
 2. **Performance delta** — KPI changes vs previous baseline.
 3. **Tier-parity delta** — Any native/wasm behavior differences introduced or resolved.
 
-A template is provided at `docs/RELEASE_TEMPLATE.md`.
+A release template will be added and exercised as part of the deterministic package/release work in `ROADMAP.md` Phase 3.
 
 ---
 
@@ -2525,13 +2564,13 @@ Notes:
 
 | Function | Description |
 |----------|-------------|
-| `to_dlpack(a)` | Export an ndarray to a DLPack-like capsule object |
-| `from_dlpack(x)` | Import from a DLPack-like capsule or object implementing `__dlpack__()` |
+| `to_dlpack(a)` | Copy an ndarray into a private JS shape/dtype/data object; not DLPack |
+| `from_dlpack(x)` | Copy from that private JS object or the prototype's `__dlpack__()` shim; not DLPack interoperability |
 | `array_api.from_dlpack(x)` | Array API namespace entrypoint for DLPack import |
 | `a.__dlpack__()` / `a.__dlpack_device__()` | NdArray protocol methods (CPU device only) |
 
 Notes:
-- The current DLPack path is a JS-level DLPack-like capsule for portability across native/wasm tiers.
+- The current `to_dlpack`/`from_dlpack` names describe a private JS copy protocol. They do not implement DLPack and are outside the `v0.1` compatibility contract.
 - Device support is CPU-only.
 
 ## Domain-Specific Modules
@@ -2662,8 +2701,8 @@ throw new exceptions.DTypePromotionError('cannot promote');
 | `setbufsize(size)` / `getbufsize()` | Advisory JS-level ufunc buffer-size tuning/query helpers |
 | `show_runtime()` | Runtime/backend report (binding tier/flavor plus Node runtime metadata) |
 | `savez_compressed(path, arrays)` | Gzip-compressed ndarx JSON multi-array archive |
-| `to_dlpack(a) / from_dlpack(x)` | DLPack-like interop helpers for Array API data exchange |
-| `info()` / `source(fn)` / `lookfor(query)` | Introspection helpers |
+| `to_dlpack(a) / from_dlpack(x)` | Private JS shape/dtype/data copy helpers; not DLPack |
+| `info()` / `source(fn)` / `lookfor(query)` | Placeholder string helpers; not NumPy introspection |
 
 Notes:
 - `apply_over_axes` re-inserts reduced dimensions as singleton axes (NumPy-like keepdims shape behavior).

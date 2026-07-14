@@ -10,9 +10,19 @@
 
 import type { Readable, Writable } from 'stream';
 import type { DTypeLike } from './dtypes.js';
+import type { INdArray } from './ndarray.js';
+import {
+  MAX_ARRAY_BYTES,
+  MAX_JS_NUMBER_STAGING_ELEMENTS,
+  checkedArrayByteSize,
+  checkedJsNumberStagingSize,
+  checkedShapeProduct,
+  intrinsicTypedArrayLength,
+  intrinsicTypedArrayName,
+  validateShapeVector,
+} from './allocation-guards.js';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type NdArrayLike = any;
+type NdArrayLike = INdArray;
 
 import {
   fromFloat64Array as nativeFromFloat64Array,
@@ -56,20 +66,6 @@ function parseStreamMode(mode: StreamReadOptions['mode'] | StreamWriteOptions['m
   return finalMode;
 }
 
-function shapeSize(shape: number[]): number {
-  if (shape.length === 0) return 1;
-  return shape.reduce((acc, dim) => acc * dim, 1);
-}
-
-function validateShape(shape: number[]): void {
-  for (let i = 0; i < shape.length; i++) {
-    const dim = shape[i];
-    if (!Number.isInteger(dim) || dim < 0) {
-      throw new Error(`invalid shape dimension at index ${i}: ${dim}`);
-    }
-  }
-}
-
 /**
  * NumPy-style binary constructor.
  *
@@ -83,6 +79,7 @@ export function frombuffer(
   const dtype = opts.dtype ?? 'float64';
   const count = opts.count ?? -1;
   const offset = opts.offset ?? 0;
+  assertBinaryInteropDtype(dtype, 'frombuffer');
 
   if (!Number.isInteger(offset) || offset < 0) {
     throw new Error(`frombuffer: offset must be a non-negative integer, got ${offset}`);
@@ -120,15 +117,18 @@ export function frombuffer(
 }
 
 function inferDtypeFromTypedArray(data: SupportedTypedArray): DTypeLike {
-  if (data instanceof Float64Array) return 'float64';
-  if (data instanceof Float32Array) return 'float32';
-  if (data instanceof Int32Array) return 'int32';
-  if (data instanceof Int16Array) return 'int16';
-  if (data instanceof Int8Array) return 'int8';
-  if (data instanceof Uint8Array) return 'uint8';
-  if (data instanceof Uint16Array) return 'uint16';
-  if (data instanceof Uint32Array) return 'uint32';
-  return 'float64';
+  switch (intrinsicTypedArrayName(data)) {
+    case 'Float64Array': return 'float64';
+    case 'Float32Array': return 'float32';
+    case 'Int32Array': return 'int32';
+    case 'Int16Array': return 'int16';
+    case 'Int8Array': return 'int8';
+    case 'Uint8Array':
+    case 'Uint8ClampedArray': return 'uint8';
+    case 'Uint16Array': return 'uint16';
+    case 'Uint32Array': return 'uint32';
+    default: throw new TypeError('fromTypedArray: unsupported TypedArray kind');
+  }
 }
 
 function itemsizeForDtype(dtype: DTypeLike): number {
@@ -158,22 +158,72 @@ function itemsizeForDtype(dtype: DTypeLike): number {
   }
 }
 
-function parseTextNumbers(rawText: string, separator: string | RegExp): number[] {
-  const parts = rawText.split(separator);
-  const numbers: number[] = [];
+const BINARY_INTEROP_DTYPES = new Set<DTypeLike>([
+  'bool', 'int8', 'int16', 'int32', 'uint8', 'uint16', 'uint32', 'float32', 'float64',
+]);
 
-  for (let i = 0; i < parts.length; i++) {
-    const token = parts[i].trim();
-    if (token.length === 0) continue;
+function assertBinaryInteropDtype(dtype: DTypeLike, context: string): void {
+  if (!BINARY_INTEROP_DTYPES.has(dtype)) {
+    throw new Error(`${context}: binary conversion for dtype '${dtype}' is not supported in this helper`);
+  }
+}
+
+function parseTextNumbers(rawText: string, separator: string | RegExp): number[] {
+  const numbers: number[] = [];
+  let tokenIndex = 0;
+
+  const appendToken = (rawToken: string): void => {
+    const token = rawToken.trim();
+    if (token.length === 0) return;
 
     const value = Number(token);
     if (Number.isNaN(value)) {
-      throw new Error(`fromStream: invalid numeric token '${token}' at position ${i}`);
+      throw new Error(`fromStream: invalid numeric token '${token}' at position ${tokenIndex}`);
+    }
+    if (numbers.length === MAX_JS_NUMBER_STAGING_ELEMENTS) {
+      checkedJsNumberStagingSize([numbers.length + 1], 'fromStream text output');
     }
     numbers.push(value);
+    tokenIndex++;
+  };
+
+  if (typeof separator === 'string') {
+    let start = 0;
+    let match = rawText.indexOf(separator, start);
+    while (match !== -1) {
+      appendToken(rawText.slice(start, match));
+      start = match + separator.length;
+      match = rawText.indexOf(separator, start);
+    }
+    appendToken(rawText.slice(start));
+    return numbers;
   }
 
+  const flags = separator.flags.includes('g') ? separator.flags : `${separator.flags}g`;
+  const matcher = new RegExp(separator.source, flags);
+  let start = 0;
+  for (const match of rawText.matchAll(matcher)) {
+    appendToken(rawText.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  appendToken(rawText.slice(start));
+
   return numbers;
+}
+
+function snapshotTextSeparator(separator: string | RegExp): string | RegExp {
+  if (typeof separator === 'string') {
+    if (separator.length === 0) {
+      throw new Error('fromStream: separator must not be empty');
+    }
+    return separator;
+  }
+  const snapshot = new RegExp(separator.source, separator.flags);
+  const emptyProbe = new RegExp(snapshot.source, snapshot.flags.replaceAll('g', ''));
+  if (emptyProbe.test('')) {
+    throw new Error('fromStream: separator must not match an empty string');
+  }
+  return snapshot;
 }
 
 function validateChunkElements(chunkElements: number): void {
@@ -192,6 +242,28 @@ function withAlignedBuffer(buffer: Buffer, itemsize: number): Buffer {
   return Buffer.from(buffer);
 }
 
+function validateTypedViewBounds(
+  buffer: ArrayBufferLike,
+  byteOffset: number,
+  elementCount: number,
+  itemsize: number,
+  context: string,
+): void {
+  if (!Number.isSafeInteger(byteOffset) || byteOffset < 0) {
+    throw new Error(`${context}: byteOffset must be a non-negative safe integer`);
+  }
+  if (byteOffset % itemsize !== 0) {
+    throw new Error(`${context}: byteOffset ${byteOffset} must be aligned to ${itemsize} bytes`);
+  }
+  const requiredBytes = elementCount * itemsize;
+  if (byteOffset > buffer.byteLength || requiredBytes > buffer.byteLength - byteOffset) {
+    throw new Error(
+      `${context}: view requires ${requiredBytes} bytes at offset ${byteOffset}, `
+      + `but the buffer contains ${buffer.byteLength} bytes`,
+    );
+  }
+}
+
 function toNodeBuffer(input: Buffer | ArrayBufferLike | ArrayBufferView): Buffer {
   if (Buffer.isBuffer(input)) return input;
   if (ArrayBuffer.isView(input)) {
@@ -206,7 +278,7 @@ function toNodeBuffer(input: Buffer | ArrayBufferLike | ArrayBufferView): Buffer
  * Data is currently copied from native memory into JS memory.
  */
 export function toTypedArray(a: NdArrayLike): SupportedTypedArray {
-  const flat: number[] = a.toF64Array();
+  const flat = a.toF64Array();
   const dtype: string = a.dtype;
 
   switch (dtype) {
@@ -240,27 +312,35 @@ export function fromTypedArray(
   shape: number[],
   dtype?: DTypeLike,
 ): NdArrayLike {
-  validateShape(shape);
+  const normalizedShape = validateShapeVector(shape, 'fromTypedArray shape');
+  const expected = checkedShapeProduct(normalizedShape, 'fromTypedArray shape');
+  let inferred = dtype === undefined ? inferDtypeFromTypedArray(data) : undefined;
+  const targetDtype = dtype ?? inferred!;
+  checkedArrayByteSize(normalizedShape, itemsizeForDtype(targetDtype), 'fromTypedArray output');
+  if (targetDtype !== 'float64' && targetDtype !== 'int32') {
+    checkedJsNumberStagingSize(normalizedShape, 'fromTypedArray conversion');
+  }
 
-  const expected = shapeSize(shape);
-  if (data.length !== expected) {
+  inferred ??= inferDtypeFromTypedArray(data);
+  const dataLength = intrinsicTypedArrayLength(data);
+  if (dataLength !== expected) {
     throw new Error(
-      `fromTypedArray: shape [${shape}] requires ${expected} elements, got ${data.length}`,
+      `fromTypedArray: shape [${normalizedShape}] requires ${expected} elements, got ${dataLength}`,
     );
   }
 
-  const inferred = inferDtypeFromTypedArray(data);
-  const targetDtype = dtype ?? inferred;
-
   // Fast paths for common exact matches.
-  if (targetDtype === 'float64' && data instanceof Float64Array) {
-    return nativeFromFloat64Array(data, shape);
+  if (targetDtype === 'float64' && inferred === 'float64') {
+    return nativeFromFloat64Array(data as Float64Array, normalizedShape);
   }
-  if (targetDtype === 'int32' && data instanceof Int32Array) {
-    return nativeFromInt32Array(data, shape);
+  if (targetDtype === 'int32' && inferred === 'int32') {
+    return nativeFromInt32Array(data as Int32Array, normalizedShape);
   }
 
-  return nativeArray(Array.from(data), shape, targetDtype);
+  checkedJsNumberStagingSize(normalizedShape, 'fromTypedArray conversion');
+  const converted = new Array<number>(dataLength);
+  for (let i = 0; i < dataLength; i++) converted[i] = data[i];
+  return nativeArray(converted, normalizedShape, targetDtype);
 }
 
 /**
@@ -273,10 +353,11 @@ export function fromFloat64ArrayView(
   shape: number[],
   byteOffset = 0,
 ): NdArrayLike {
-  validateShape(shape);
-  const count = shapeSize(shape);
+  const normalizedShape = validateShapeVector(shape, 'fromFloat64ArrayView shape');
+  const count = checkedArrayByteSize(normalizedShape, 8, 'fromFloat64ArrayView output');
+  validateTypedViewBounds(buffer, byteOffset, count, 8, 'fromFloat64ArrayView');
   const view = new Float64Array(buffer, byteOffset, count);
-  return nativeFromFloat64Array(view, shape);
+  return nativeFromFloat64Array(view, normalizedShape);
 }
 
 /**
@@ -289,10 +370,11 @@ export function fromInt32ArrayView(
   shape: number[],
   byteOffset = 0,
 ): NdArrayLike {
-  validateShape(shape);
-  const count = shapeSize(shape);
+  const normalizedShape = validateShapeVector(shape, 'fromInt32ArrayView shape');
+  const count = checkedArrayByteSize(normalizedShape, 4, 'fromInt32ArrayView output');
+  validateTypedViewBounds(buffer, byteOffset, count, 4, 'fromInt32ArrayView');
   const view = new Int32Array(buffer, byteOffset, count);
-  return nativeFromInt32Array(view, shape);
+  return nativeFromInt32Array(view, normalizedShape);
 }
 
 /** Convert an NdArray to a Node.js Buffer. */
@@ -311,6 +393,7 @@ export function fromBuffer(
   dtype: DTypeLike,
   shape?: number[],
 ): NdArrayLike {
+  assertBinaryInteropDtype(dtype, 'fromBuffer');
   const itemsize = itemsizeForDtype(dtype);
   if (buffer.byteLength % itemsize !== 0) {
     throw new Error(
@@ -319,12 +402,15 @@ export function fromBuffer(
   }
 
   const count = buffer.byteLength / itemsize;
-  const finalShape = shape ?? [count];
-  validateShape(finalShape);
-  if (shapeSize(finalShape) !== count) {
+  const finalShape = validateShapeVector(shape ?? [count], 'fromBuffer shape');
+  const expected = checkedArrayByteSize(finalShape, itemsize, 'fromBuffer output');
+  if (expected !== count) {
     throw new Error(
-      `fromBuffer: shape [${finalShape}] requires ${shapeSize(finalShape)} elements, got ${count}`,
+      `fromBuffer: shape [${finalShape}] requires ${expected} elements, got ${count}`,
     );
+  }
+  if (dtype !== 'float64' && dtype !== 'int32') {
+    checkedJsNumberStagingSize(finalShape, 'fromBuffer conversion');
   }
 
   const aligned = withAlignedBuffer(buffer, itemsize);
@@ -356,22 +442,72 @@ export function fromBuffer(
   }
 }
 
-async function collectStreamChunks(readable: Readable): Promise<Buffer[]> {
+async function collectStreamChunks(
+  readable: Readable,
+  maxBytes: number,
+): Promise<{ chunks: Buffer[]; totalBytes: number }> {
+  const blockSize = Math.min(64 * 1024, maxBytes);
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  let block: Buffer | undefined;
+  let blockLength = 0;
+
+  const append = (source: Buffer): void => {
+    if (source.byteLength === 0) return;
+    let sourceOffset = 0;
+    while (sourceOffset < source.byteLength) {
+      block ??= Buffer.allocUnsafe(blockSize);
+      const copyLength = Math.min(
+        source.byteLength - sourceOffset,
+        block.byteLength - blockLength,
+      );
+      source.copy(block, blockLength, sourceOffset, sourceOffset + copyLength);
+      sourceOffset += copyLength;
+      blockLength += copyLength;
+      if (blockLength === block.byteLength) {
+        chunks.push(block);
+        block = undefined;
+        blockLength = 0;
+      }
+    }
+  };
+
   for await (const chunk of readable) {
+    let normalized: Buffer;
     if (Buffer.isBuffer(chunk)) {
-      chunks.push(chunk);
+      if (chunk.byteLength > maxBytes - totalBytes) {
+        throw new Error(`fromStream: input exceeds the temporary limit of ${maxBytes} bytes`);
+      }
+      normalized = Buffer.from(chunk);
     } else if (typeof chunk === 'string') {
-      chunks.push(Buffer.from(chunk, 'utf-8'));
+      const byteLength = Buffer.byteLength(chunk, 'utf-8');
+      if (byteLength > maxBytes - totalBytes) {
+        throw new Error(`fromStream: input exceeds the temporary limit of ${maxBytes} bytes`);
+      }
+      normalized = Buffer.from(chunk, 'utf-8');
     } else if (ArrayBuffer.isView(chunk)) {
-      chunks.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      if (chunk.byteLength > maxBytes - totalBytes) {
+        throw new Error(`fromStream: input exceeds the temporary limit of ${maxBytes} bytes`);
+      }
+      normalized = Buffer.from(
+        new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
+      );
     } else if (chunk instanceof ArrayBuffer) {
-      chunks.push(Buffer.from(chunk));
+      if (chunk.byteLength > maxBytes - totalBytes) {
+        throw new Error(`fromStream: input exceeds the temporary limit of ${maxBytes} bytes`);
+      }
+      normalized = Buffer.from(new Uint8Array(chunk));
     } else {
       throw new Error(`fromStream: unsupported chunk type: ${typeof chunk}`);
     }
+    if (normalized.byteLength > maxBytes - totalBytes) {
+      throw new Error(`fromStream: input exceeds the temporary limit of ${maxBytes} bytes`);
+    }
+    totalBytes += normalized.byteLength;
+    append(normalized);
   }
-  return chunks;
+  if (block && blockLength > 0) chunks.push(block.subarray(0, blockLength));
+  return { chunks, totalBytes };
 }
 
 /**
@@ -387,22 +523,47 @@ export async function fromStream(
   opts: StreamReadOptions = {},
 ): Promise<NdArrayLike> {
   const mode = parseStreamMode(opts.mode);
-  const chunks = await collectStreamChunks(readable);
-  const combined = Buffer.concat(chunks);
+  if (mode === 'binary') assertBinaryInteropDtype(dtype, 'fromStream');
+  const separator = mode === 'text'
+    ? snapshotTextSeparator(opts.separator ?? /[\s,]+/)
+    : undefined;
+  const requestedShape = shape === undefined
+    ? undefined
+    : validateShapeVector(shape, 'fromStream shape');
+  const outputItemsize = itemsizeForDtype(dtype);
+  const directTypedPath = dtype === 'float64' || dtype === 'int32';
+  let inputLimit = mode === 'text'
+    ? MAX_JS_NUMBER_STAGING_ELEMENTS
+    : directTypedPath
+      ? MAX_ARRAY_BYTES
+      : Math.min(MAX_ARRAY_BYTES, MAX_JS_NUMBER_STAGING_ELEMENTS * outputItemsize);
+  if (requestedShape) {
+    const expectedElements = checkedArrayByteSize(
+      requestedShape,
+      outputItemsize,
+      'fromStream output',
+    );
+    if (mode === 'text' || !directTypedPath) {
+      checkedJsNumberStagingSize(requestedShape, 'fromStream conversion');
+    }
+    if (mode === 'binary') inputLimit = expectedElements * outputItemsize;
+  }
+  const { chunks, totalBytes } = await collectStreamChunks(readable, inputLimit);
+  const combined = Buffer.concat(chunks, totalBytes);
 
   if (mode === 'binary') {
-    return fromBuffer(combined, dtype, shape);
+    return fromBuffer(combined, dtype, requestedShape);
   }
 
-  const separator = opts.separator ?? /[\s,]+/;
-  const numbers = parseTextNumbers(combined.toString('utf-8'), separator);
+  const numbers = parseTextNumbers(combined.toString('utf-8'), separator!);
 
-  const finalShape = shape ?? [numbers.length];
-  validateShape(finalShape);
+  const finalShape = requestedShape
+    ?? validateShapeVector([numbers.length], 'fromStream shape');
 
-  if (shapeSize(finalShape) !== numbers.length) {
+  const expected = checkedShapeProduct(finalShape, 'fromStream shape');
+  if (expected !== numbers.length) {
     throw new Error(
-      `fromStream: shape [${finalShape}] requires ${shapeSize(finalShape)} elements, parsed ${numbers.length}`,
+      `fromStream: shape [${finalShape}] requires ${expected} elements, parsed ${numbers.length}`,
     );
   }
 
@@ -458,7 +619,7 @@ export async function toStream(
   const chunkElements = opts.chunkElements ?? 1024;
   validateChunkElements(chunkElements);
 
-  const flat: number[] = a.toF64Array();
+  const flat = Array.from(a.toF64Array());
   for (let i = 0; i < flat.length; i += chunkElements) {
     const end = Math.min(i + chunkElements, flat.length);
     let line = flat.slice(i, end).join(sep);
@@ -514,7 +675,19 @@ export async function fromArrowTable(
   table: any,
   opts: { columnName?: string; shape?: number[]; dtype?: DTypeLike } = {},
 ): Promise<NdArrayLike> {
-  const colName = opts.columnName;
+  const { columnName: colName, shape: shapeOption, dtype: requestedDtype } = opts;
+  const requestedShape = shapeOption === undefined
+    ? undefined
+    : validateShapeVector(shapeOption, 'fromArrowTable shape');
+  if (requestedDtype !== undefined) {
+    const itemsize = itemsizeForDtype(requestedDtype);
+    if (requestedShape) {
+      checkedArrayByteSize(requestedShape, itemsize, 'fromArrowTable output');
+      if (requestedDtype !== 'float64' && requestedDtype !== 'int32') {
+        checkedJsNumberStagingSize(requestedShape, 'fromArrowTable conversion');
+      }
+    }
+  }
   const column =
     colName != null
       ? table?.getChild?.(colName) ?? table?.getColumn?.(colName)
@@ -535,21 +708,32 @@ export async function fromArrowTable(
     throw new Error('fromArrowTable: unsupported Arrow column representation');
   }
 
-  if (
-    values instanceof Float64Array ||
-    values instanceof Float32Array ||
-    values instanceof Int32Array ||
-    values instanceof Int16Array ||
-    values instanceof Int8Array ||
-    values instanceof Uint8Array ||
-    values instanceof Uint16Array ||
-    values instanceof Uint32Array
-  ) {
-    return fromTypedArray(values, opts.shape ?? [values.length], opts.dtype);
+  if (ArrayBuffer.isView(values)) {
+    const valuesLength = intrinsicTypedArrayLength(values);
+    return fromTypedArray(
+      values as SupportedTypedArray,
+      requestedShape ?? [valuesLength],
+      requestedDtype,
+    );
   }
 
   if (Array.isArray(values)) {
-    return nativeArray(values.map(Number), opts.shape ?? [values.length], opts.dtype ?? 'float64');
+    const valuesLength = values.length;
+    const finalShape = validateShapeVector(
+      requestedShape ?? [valuesLength],
+      'fromArrowTable shape',
+    );
+    const expected = checkedShapeProduct(finalShape, 'fromArrowTable shape');
+    if (valuesLength !== expected) {
+      throw new Error(
+        `fromArrowTable: shape [${finalShape}] requires ${expected} elements, `
+        + `got ${valuesLength}`,
+      );
+    }
+    checkedJsNumberStagingSize([valuesLength], 'fromArrowTable conversion');
+    const converted = new Array<number>(valuesLength);
+    for (let i = 0; i < valuesLength; i++) converted[i] = Number(values[i]);
+    return nativeArray(converted, finalShape, requestedDtype ?? 'float64');
   }
 
   throw new Error('fromArrowTable: unable to convert Arrow values to NdArray');

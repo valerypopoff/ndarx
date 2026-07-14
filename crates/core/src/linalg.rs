@@ -6,10 +6,34 @@ use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
 use crate::pool;
+use crate::shape::{checked_nbytes, checked_shape_size};
 #[cfg(feature = "parallel")]
 use crate::tuning::PARALLEL_LINALG_CONVERT_MIN_ELEMS;
 #[cfg(feature = "faer-backend")]
 use faer::prelude::SpSolver;
+
+fn try_f64_buffer(count: usize, context: &str) -> NdarxResult<Vec<f64>> {
+    let nbytes = checked_nbytes(&[count], std::mem::size_of::<f64>(), context)?;
+    pool::try_take_f64_buffer_uninit(count).map_err(|error| {
+        NdarxError::ValueError(format!(
+            "{context}: could not reserve {nbytes} temporary bytes: {error}"
+        ))
+    })
+}
+
+fn checked_region_end(
+    offset: usize,
+    count: usize,
+    itemsize: usize,
+    context: &str,
+) -> NdarxResult<usize> {
+    let bytes = count
+        .checked_mul(itemsize)
+        .ok_or_else(|| NdarxError::ValueError(format!("{context}: byte-size overflow")))?;
+    offset
+        .checked_add(bytes)
+        .ok_or_else(|| NdarxError::ValueError(format!("{context}: byte-offset overflow")))
+}
 
 /// Compile-time selected decomposition backend descriptor.
 #[cfg(feature = "mkl")]
@@ -63,6 +87,9 @@ pub fn solve(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
                     b.shape()[0]
                 )));
             }
+            if m == 0 {
+                return NdArray::try_zeros(&[0], DType::Float64);
+            }
             solve_backend_vec(a, b, m, n)
         }
         2 => {
@@ -71,6 +98,9 @@ pub fn solve(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
                     "solve: b has {} rows, expected {m}",
                     b.shape()[0]
                 )));
+            }
+            if m == 0 {
+                return NdArray::try_zeros(&[0, b.shape()[1]], DType::Float64);
             }
             solve_backend_mat(a, b, m, n)
         }
@@ -122,7 +152,8 @@ fn solve_backend_vec(a: &NdArray, b: &NdArray, m: usize, n: usize) -> NdarxResul
     let b_data = to_row_major_f64_vec_1d(b)?;
     let rhs = faer::mat::from_row_major_slice(&b_data, m, 1);
     let x = decomp.solve(&rhs);
-    let mut data = Vec::with_capacity(n);
+    let mut data = try_f64_buffer(n, "solve output")?;
+    data.clear();
     for i in 0..n {
         data.push(x[(i, 0)]);
     }
@@ -159,7 +190,9 @@ fn solve_backend_mat(a: &NdArray, b: &NdArray, m: usize, n: usize) -> NdarxResul
     let b_data = to_row_major_f64_vec_2d(b)?;
     let rhs = faer::mat::from_row_major_slice(&b_data, m, k);
     let x = decomp.solve(&rhs);
-    let mut data = Vec::with_capacity(n * k);
+    let size = checked_shape_size(&[n, k], "solve output")?;
+    let mut data = try_f64_buffer(size, "solve output")?;
+    data.clear();
     for i in 0..n {
         for j in 0..k {
             data.push(x[(i, j)]);
@@ -222,6 +255,12 @@ pub fn norm(a: &NdArray, ord: Option<&str>) -> NdarxResult<f64> {
                     Ok(sum)
                 }
                 "inf" => {
+                    if size == 0 {
+                        return Err(NdarxError::ValueError(
+                            "zero-size array to reduction operation maximum has no identity"
+                                .to_string(),
+                        ));
+                    }
                     let mut max_val = 0.0f64;
                     for i in 0..size {
                         let v = a.item(&[i])?.abs();
@@ -238,7 +277,22 @@ pub fn norm(a: &NdArray, ord: Option<&str>) -> NdarxResult<f64> {
         }
         2 => {
             let (m, n) = (a.shape()[0], a.shape()[1]);
-            match ord.unwrap_or("fro") {
+            let order = ord.unwrap_or("fro");
+            if a.size() == 0 {
+                return match order {
+                    "fro" | "" => Ok(0.0),
+                    "1" if n > 0 => Ok(0.0),
+                    "inf" if m > 0 => Ok(0.0),
+                    "1" | "inf" => Err(NdarxError::ValueError(
+                        "zero-size array to reduction operation maximum has no identity"
+                            .to_string(),
+                    )),
+                    other => Err(NdarxError::ValueError(format!(
+                        "invalid norm order '{other}' for matrices"
+                    ))),
+                };
+            }
+            match order {
                 "fro" | "" => {
                     let mut sum_sq = 0.0;
                     for i in 0..m {
@@ -293,6 +347,15 @@ pub fn norm(a: &NdArray, ord: Option<&str>) -> NdarxResult<f64> {
 /// Returns (u, s, vh) where a ≈ u @ diag(s) @ vh.
 pub fn svd(a: &NdArray) -> NdarxResult<(NdArray, NdArray, NdArray)> {
     validate_2d(a, "svd")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if a.size() == 0 {
+        let reduced = m.min(n);
+        let u = NdArray::try_zeros(&[m, reduced], DType::Float64)?;
+        let s = NdArray::try_zeros(&[reduced], DType::Float64)?;
+        let vh = NdArray::try_zeros(&[reduced, n], DType::Float64)?;
+        return Ok((u, s, vh));
+    }
+
     let mat = to_nalgebra_dmatrix(a)?;
     let result = mat.svd(true, true);
 
@@ -325,6 +388,14 @@ pub fn svd(a: &NdArray) -> NdarxResult<(NdArray, NdArray, NdArray)> {
 /// Returns (q, r) where a = q @ r.
 pub fn qr(a: &NdArray) -> NdarxResult<(NdArray, NdArray)> {
     validate_2d(a, "qr")?;
+    let (m, n) = (a.shape()[0], a.shape()[1]);
+    if a.size() == 0 {
+        let reduced = m.min(n);
+        let q = NdArray::try_zeros(&[m, reduced], DType::Float64)?;
+        let r = NdArray::try_zeros(&[reduced, n], DType::Float64)?;
+        return Ok((q, r));
+    }
+
     let mat = to_nalgebra_dmatrix(a)?;
     let decomp = mat.qr();
     let q = from_nalgebra_dmatrix(&decomp.q())?;
@@ -360,6 +431,39 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     validate_2d(a, "lstsq")?;
     let (m, n) = (a.shape()[0], a.shape()[1]);
 
+    let rhs_columns = match b.ndim() {
+        1 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "lstsq: b has {} elements, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            None
+        }
+        2 => {
+            if b.shape()[0] != m {
+                return Err(NdarxError::ValueError(format!(
+                    "lstsq: b has {} rows, expected {m}",
+                    b.shape()[0]
+                )));
+            }
+            Some(b.shape()[1])
+        }
+        _ => {
+            return Err(NdarxError::ValueError(
+                "lstsq: b must be 1-D or 2-D".to_string(),
+            ))
+        }
+    };
+
+    if a.size() == 0 {
+        return match rhs_columns {
+            None => NdArray::try_zeros(&[n], DType::Float64),
+            Some(columns) => NdArray::try_zeros(&[n, columns], DType::Float64),
+        };
+    }
+
     // Use SVD-based least squares: x = V @ diag(1/s) @ U^T @ b
     let a_mat = to_nalgebra_dmatrix(a)?;
     let svd_result = a_mat.svd(true, true);
@@ -380,14 +484,8 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         .unwrap_or(0.0);
     let eps = (m.max(n)) as f64 * f64::EPSILON * max_sv;
 
-    match b.ndim() {
-        1 => {
-            if b.shape()[0] != m {
-                return Err(NdarxError::ValueError(format!(
-                    "lstsq: b has {} elements, expected {m}",
-                    b.shape()[0]
-                )));
-            }
+    match rhs_columns {
+        None => {
             let b_vec = to_nalgebra_dvector(b)?;
             let ut_b = u.transpose() * &b_vec;
 
@@ -403,17 +501,10 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
             let data: Vec<f64> = x.iter().copied().collect();
             NdArray::from_f64_vec(&data, &[n], DType::Float64)
         }
-        2 => {
-            if b.shape()[0] != m {
-                return Err(NdarxError::ValueError(format!(
-                    "lstsq: b has {} rows, expected {m}",
-                    b.shape()[0]
-                )));
-            }
+        Some(k) => {
             let b_mat = to_nalgebra_dmatrix(b)?;
             let ut_b = u.transpose() * &b_mat;
 
-            let k = b.shape()[1];
             let nsvd = svd_result.singular_values.len();
             let mut s_inv_ut_b = nalgebra::DMatrix::zeros(nsvd, k);
             for i in 0..nsvd {
@@ -428,15 +519,20 @@ pub fn lstsq(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
             let x = vt.transpose() * s_inv_ut_b;
             from_nalgebra_dmatrix(&x)
         }
-        _ => Err(NdarxError::ValueError(
-            "lstsq: b must be 1-D or 2-D".to_string(),
-        )),
     }
 }
 
 /// Compute the numerical rank of a matrix.
 pub fn matrix_rank(a: &NdArray, tol: Option<f64>) -> NdarxResult<usize> {
     validate_2d(a, "matrix_rank")?;
+    if a.size() == 0 {
+        if tol.is_some() {
+            return Ok(0);
+        }
+        return Err(NdarxError::ValueError(
+            "matrix_rank is undefined for a zero-size matrix".to_string(),
+        ));
+    }
     let mat = to_nalgebra_dmatrix(a)?;
     let svd_result = mat.svd(false, false);
     let s = &svd_result.singular_values;
@@ -453,6 +549,9 @@ pub fn matrix_rank(a: &NdArray, tol: Option<f64>) -> NdarxResult<usize> {
 /// Moore-Penrose pseudoinverse via SVD.
 pub fn pinv(a: &NdArray) -> NdarxResult<NdArray> {
     validate_2d(a, "pinv")?;
+    if a.size() == 0 {
+        return NdArray::try_zeros(&[a.shape()[1], a.shape()[0]], DType::Float64);
+    }
     let mat = to_nalgebra_dmatrix(a)?;
     let result = mat
         .pseudo_inverse(1e-15)
@@ -479,8 +578,10 @@ pub fn eigvals_complex(a: &NdArray) -> NdarxResult<(NdArray, NdArray)> {
 
     let mat = to_nalgebra_dmatrix(a)?;
     let eig = mat.complex_eigenvalues();
-    let mut values_real = Vec::with_capacity(eig.len());
-    let mut values_imag = Vec::with_capacity(eig.len());
+    let mut values_real = try_f64_buffer(eig.len(), "eigenvalue output")?;
+    let mut values_imag = try_f64_buffer(eig.len(), "eigenvalue output")?;
+    values_real.clear();
+    values_imag.clear();
     for val in eig.iter() {
         values_real.push(val.re);
         values_imag.push(val.im);
@@ -512,19 +613,28 @@ fn validate_2d(a: &NdArray, func: &str) -> NdarxResult<()> {
 ))]
 fn to_row_major_f64_vec_2d(a: &NdArray) -> NdarxResult<Vec<f64>> {
     let (m, n) = (a.shape()[0], a.shape()[1]);
-    let size = m * n;
+    let size = checked_shape_size(&[m, n], "linalg matrix conversion")?;
 
     if a.dtype() == DType::Float64 && a.is_c_contiguous() {
         let offset = a.offset();
-        let end = offset + size * std::mem::size_of::<f64>();
-        if end <= a.buffer().len() {
-            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
-                return Ok(src.to_vec());
+        let end = checked_region_end(
+            offset,
+            size,
+            std::mem::size_of::<f64>(),
+            "linalg matrix conversion",
+        )?;
+        let buffer = a.read_buffer();
+        if end <= buffer.len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer[offset..end]) {
+                let mut data = try_f64_buffer(size, "linalg matrix conversion")?;
+                data.copy_from_slice(src);
+                return Ok(data);
             }
         }
     }
 
-    let mut data = Vec::with_capacity(size);
+    let mut data = try_f64_buffer(size, "linalg matrix conversion")?;
+    data.clear();
     for i in 0..m {
         for j in 0..n {
             data.push(a.item(&[i, j])?);
@@ -542,15 +652,24 @@ fn to_row_major_f64_vec_1d(a: &NdArray) -> NdarxResult<Vec<f64>> {
     let n = a.shape()[0];
     if a.dtype() == DType::Float64 && a.is_c_contiguous() {
         let offset = a.offset();
-        let end = offset + n * std::mem::size_of::<f64>();
-        if end <= a.buffer().len() {
-            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
-                return Ok(src.to_vec());
+        let end = checked_region_end(
+            offset,
+            n,
+            std::mem::size_of::<f64>(),
+            "linalg vector conversion",
+        )?;
+        let buffer = a.read_buffer();
+        if end <= buffer.len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer[offset..end]) {
+                let mut data = try_f64_buffer(n, "linalg vector conversion")?;
+                data.copy_from_slice(src);
+                return Ok(data);
             }
         }
     }
 
-    let mut data = Vec::with_capacity(n);
+    let mut data = try_f64_buffer(n, "linalg vector conversion")?;
+    data.clear();
     for i in 0..n {
         data.push(a.item(&[i])?);
     }
@@ -561,13 +680,18 @@ fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
     let (m, n) = (a.shape()[0], a.shape()[1]);
 
     if a.dtype() == DType::Float64 && a.is_c_contiguous() {
-        let size = m * n;
+        let size = checked_shape_size(&[m, n], "nalgebra matrix conversion")?;
         let offset = a.offset();
-        let end = offset + size * std::mem::size_of::<f64>();
-        if end <= a.buffer().len() {
-            if let Ok(src_row_major) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end])
-            {
-                let mut data = pool::take_f64_buffer(size);
+        let end = checked_region_end(
+            offset,
+            size,
+            std::mem::size_of::<f64>(),
+            "nalgebra matrix conversion",
+        )?;
+        let buffer = a.read_buffer();
+        if end <= buffer.len() {
+            if let Ok(src_row_major) = bytemuck::try_cast_slice::<u8, f64>(&buffer[offset..end]) {
+                let mut data = try_f64_buffer(size, "nalgebra matrix conversion")?;
                 #[cfg(feature = "parallel")]
                 {
                     if size >= PARALLEL_LINALG_CONVERT_MIN_ELEMS {
@@ -600,7 +724,9 @@ fn to_nalgebra_dmatrix(a: &NdArray) -> NdarxResult<nalgebra::DMatrix<f64>> {
         }
     }
 
-    let mut data = Vec::with_capacity(m * n);
+    let size = checked_shape_size(&[m, n], "nalgebra matrix conversion")?;
+    let mut data = try_f64_buffer(size, "nalgebra matrix conversion")?;
+    data.clear();
     // nalgebra uses column-major storage
     for j in 0..n {
         for i in 0..m {
@@ -615,15 +741,24 @@ fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
 
     if a.dtype() == DType::Float64 && a.is_c_contiguous() {
         let offset = a.offset();
-        let end = offset + n * std::mem::size_of::<f64>();
-        if end <= a.buffer().len() {
-            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[offset..end]) {
-                return Ok(nalgebra::DVector::from_vec(src.to_vec()));
+        let end = checked_region_end(
+            offset,
+            n,
+            std::mem::size_of::<f64>(),
+            "nalgebra vector conversion",
+        )?;
+        let buffer = a.read_buffer();
+        if end <= buffer.len() {
+            if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer[offset..end]) {
+                let mut data = try_f64_buffer(n, "nalgebra vector conversion")?;
+                data.copy_from_slice(src);
+                return Ok(nalgebra::DVector::from_vec(data));
             }
         }
     }
 
-    let mut data = Vec::with_capacity(n);
+    let mut data = try_f64_buffer(n, "nalgebra vector conversion")?;
+    data.clear();
     for i in 0..n {
         data.push(a.item(&[i])?);
     }
@@ -632,8 +767,8 @@ fn to_nalgebra_dvector(a: &NdArray) -> NdarxResult<nalgebra::DVector<f64>> {
 
 fn from_nalgebra_dmatrix(mat: &nalgebra::DMatrix<f64>) -> NdarxResult<NdArray> {
     let (m, n) = mat.shape();
-    let size = m * n;
-    let mut data = pool::take_f64_buffer(size);
+    let size = checked_shape_size(&[m, n], "nalgebra output conversion")?;
+    let mut data = try_f64_buffer(size, "nalgebra output conversion")?;
     let src_col_major = mat.as_slice();
 
     #[cfg(feature = "parallel")]

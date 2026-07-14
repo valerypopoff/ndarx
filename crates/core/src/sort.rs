@@ -2,30 +2,24 @@
 //
 // Implements: sort, argsort, searchsorted
 
-use std::sync::Arc;
-
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
-use crate::flags::ArrayFlags;
 use crate::ndarray::NdArray;
 use crate::pool;
+use crate::shape::checked_shape_size;
 
 fn build_c_contiguous_f64_array(shape: &[usize], out_buffer: Vec<u8>) -> NdarxResult<NdArray> {
-    let strides = NdArray::c_strides(shape, 8);
-    let f_contig = shape.len() <= 1 || shape.iter().filter(|&&d| d > 1).count() <= 1;
-    Ok(NdArray::from_raw_parts_unchecked(
-        Arc::new(out_buffer),
-        shape.to_vec(),
-        strides,
-        0,
-        DType::Float64,
-        ArrayFlags {
-            c_contiguous: true,
-            f_contiguous: f_contig,
-            writeable: true,
-            owns_data: true,
-        },
-    ))
+    NdArray::try_from_contiguous_output(out_buffer, shape.to_vec(), DType::Float64)
+}
+
+#[inline]
+fn numpy_f64_cmp(a: &f64, b: &f64) -> std::cmp::Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => std::cmp::Ordering::Equal,
+        (true, false) => std::cmp::Ordering::Greater,
+        (false, true) => std::cmp::Ordering::Less,
+        (false, false) => a.total_cmp(b),
+    }
 }
 
 #[inline]
@@ -36,21 +30,7 @@ fn sort_f64_with_numpy_nan_semantics(values: &mut [f64]) {
     // Hot path for benchmark/common finite-only data.
     // Fallback preserves NaN-last ordering semantics.
     if values.iter().any(|x| x.is_nan()) {
-        values.sort_unstable_by(|a, b| {
-            let a_nan = a.is_nan();
-            let b_nan = b.is_nan();
-            if a_nan {
-                if b_nan {
-                    std::cmp::Ordering::Equal
-                } else {
-                    std::cmp::Ordering::Greater
-                }
-            } else if b_nan {
-                std::cmp::Ordering::Less
-            } else {
-                a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-            }
-        });
+        values.sort_unstable_by(numpy_f64_cmp);
     } else {
         #[cfg(feature = "parallel")]
         {
@@ -143,13 +123,11 @@ fn sort_flat(a: &NdArray) -> NdarxResult<NdArray> {
 
     // Fast path: contiguous float64 — extract typed slice, sort, rebuild bytes directly
     if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
-        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
-            let (ptr, buf) = pool::alloc_uninit_byte_buffer_as_f64(size);
-            // SAFETY: ptr has room for size f64s; we copy then sort in-place.
-            let values = unsafe { std::slice::from_raw_parts_mut(ptr, size) };
-            values.copy_from_slice(&src[..size]);
-            sort_f64_with_numpy_nan_semantics(values);
-            return build_c_contiguous_f64_array(&[size], buf);
+        let buffer = a.read_buffer();
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer) {
+            let mut values = src[..size].to_vec();
+            sort_f64_with_numpy_nan_semantics(&mut values);
+            return build_c_contiguous_f64_array(&[size], pool::vec_f64_into_bytes(values));
         }
     }
 
@@ -168,25 +146,30 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let ndim = shape.len();
     let axis_len = shape[axis];
 
+    // Empty arrays may carry a large axis next to a zero axis. Avoid both a
+    // capacity reservation based on that large axis and empty outer loops.
+    if a.size() == 0 {
+        return NdArray::try_from_contiguous_output(Vec::new(), shape, a.dtype());
+    }
+
     // Fast path: C-contiguous float64, sort lines directly from typed slice.
     // This avoids per-element item() decoding and index-vector allocations.
     if a.dtype() == DType::Float64 && a.is_c_contiguous() && a.offset() == 0 {
-        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
+        let buffer = a.read_buffer();
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer) {
             let size = a.size();
             let inner: usize = if axis + 1 >= ndim {
                 1
             } else {
-                shape[axis + 1..].iter().product()
+                checked_shape_size(&shape[axis + 1..], "sort inner span")?
             };
             let outer: usize = if axis == 0 {
                 1
             } else {
-                shape[..axis].iter().product()
+                checked_shape_size(&shape[..axis], "sort outer span")?
             };
 
-            let (out_ptr, out_buf) = pool::alloc_uninit_byte_buffer_as_f64(size);
-            // SAFETY: out_ptr has room for size f64s; every element is written below.
-            let out = unsafe { std::slice::from_raw_parts_mut(out_ptr, size) };
+            let mut out = pool::take_f64_buffer_uninit(size);
             let mut line = Vec::with_capacity(axis_len);
 
             for o in 0..outer {
@@ -205,12 +188,15 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
                 }
             }
 
-            return build_c_contiguous_f64_array(&shape, out_buf);
+            return build_c_contiguous_f64_array(&shape, pool::vec_f64_into_bytes(out));
         }
     }
 
     // Compute the number of "lines" along the axis
-    let outer_size: usize = shape.iter().product::<usize>() / axis_len;
+    if axis_len == 0 {
+        return NdArray::from_f64_vec(&[], &shape, a.dtype());
+    }
+    let outer_size = checked_shape_size(&shape, "sort")? / axis_len;
 
     let mut out_data = vec![0.0; a.size()];
 
@@ -223,7 +209,7 @@ fn sort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
             base_indices[axis] = k;
             line.push(a.item(&base_indices)?);
         }
-        line.sort_unstable_by(|a, b| a.total_cmp(b));
+        line.sort_unstable_by(numpy_f64_cmp);
 
         // Write back
         for (k, &val) in line.iter().enumerate() {
@@ -253,9 +239,10 @@ fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
 
     // Fast path: contiguous float64 — extract typed slice directly
     if a.is_c_contiguous() && a.offset() == 0 && a.dtype() == DType::Float64 {
-        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(a.buffer().as_slice()) {
+        let buffer = a.read_buffer();
+        if let Ok(src) = bytemuck::try_cast_slice::<u8, f64>(&buffer) {
             let mut indexed: Vec<(usize, f64)> = src[..size].iter().copied().enumerate().collect();
-            indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
+            indexed.sort_by(|a, b| numpy_f64_cmp(&a.1, &b.1));
             let result: Vec<f64> = indexed.iter().map(|(i, _)| *i as f64).collect();
             return NdArray::from_f64_vec(&result, &[size], DType::Float64);
         }
@@ -267,7 +254,7 @@ fn argsort_flat(a: &NdArray) -> NdarxResult<NdArray> {
         let indices = unflatten_index(i, a.shape());
         indexed.push((i, a.item(&indices)?));
     }
-    indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
+    indexed.sort_by(|a, b| numpy_f64_cmp(&a.1, &b.1));
     let result: Vec<f64> = indexed.iter().map(|(i, _)| *i as f64).collect();
     NdArray::from_f64_vec(&result, &[size], DType::Float64)
 }
@@ -276,7 +263,10 @@ fn argsort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
     let shape = a.shape().to_vec();
     let ndim = shape.len();
     let axis_len = shape[axis];
-    let outer_size: usize = shape.iter().product::<usize>() / axis_len;
+    if axis_len == 0 {
+        return NdArray::from_f64_vec(&[], &shape, DType::Float64);
+    }
+    let outer_size = checked_shape_size(&shape, "argsort")? / axis_len;
 
     let mut out_data = vec![0.0; a.size()];
 
@@ -287,7 +277,7 @@ fn argsort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
             base_indices[axis] = k;
             indexed.push((k, a.item(&base_indices)?));
         }
-        indexed.sort_by(|a, b| a.1.total_cmp(&b.1));
+        indexed.sort_by(|a, b| numpy_f64_cmp(&a.1, &b.1));
 
         for (k, &(orig_idx, _)) in indexed.iter().enumerate() {
             base_indices[axis] = k;
@@ -311,7 +301,9 @@ fn argsort_axis(a: &NdArray, axis: usize) -> NdarxResult<NdArray> {
 }
 
 fn normalize_axis(axis: isize, ndim: usize) -> NdarxResult<usize> {
-    let ndim_isize = ndim as isize;
+    let ndim_isize = isize::try_from(ndim).map_err(|_| {
+        NdarxError::ValueError("array rank exceeds this platform's index range".to_string())
+    })?;
     let normalized = if axis < 0 { axis + ndim_isize } else { axis };
     if normalized < 0 || normalized >= ndim_isize {
         return Err(NdarxError::ValueError(format!(
@@ -379,6 +371,21 @@ mod tests {
         assert!((idx.item(&[0]).unwrap() - 1.0).abs() < 1e-10); // index of 1.0
         assert!((idx.item(&[1]).unwrap() - 2.0).abs() < 1e-10); // index of 2.0
         assert!((idx.item(&[2]).unwrap() - 0.0).abs() < 1e-10); // index of 3.0
+    }
+
+    #[test]
+    fn sort_and_argsort_keep_all_nan_payloads_at_the_end() {
+        let negative_nan = f64::from_bits(f64::NAN.to_bits() | (1_u64 << 63));
+        let a = NdArray::from_f64_vec(&[negative_nan, 1.0, -1.0, f64::NAN], &[4], DType::Float64)
+            .unwrap();
+
+        let sorted = sort(&a, None).unwrap().to_f64_vec().unwrap();
+        assert_eq!(&sorted[..2], &[-1.0, 1.0]);
+        assert!(sorted[2].is_nan() && sorted[3].is_nan());
+
+        let indices = argsort(&a, None).unwrap().to_f64_vec().unwrap();
+        assert_eq!(&indices[..2], &[2.0, 1.0]);
+        assert_eq!(&indices[2..], &[0.0, 3.0]);
     }
 
     #[test]

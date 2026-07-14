@@ -8,63 +8,86 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.95.0
+  WASM_PACK_VERSION: 0.13.1
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
-  build:
-    name: Build - ${{ matrix.settings.target }}
+  validate:
+    name: Validate release metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Verify package and Cargo versions
+        run: npm run package:check-platforms
+
+      - name: Verify git tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/check-release-tag.mjs "$GITHUB_REF_NAME"
+
+      - name: Enforce prerelease recovery channel
+        if: startsWith(github.ref, 'refs/tags/')
+        run: npm run release:check-channel
+
+  build-native:
+    name: Build native - ${{ matrix.settings.target }}
+    needs: validate
     strategy:
       fail-fast: false
       matrix:
         settings:
           - target: x86_64-apple-darwin
-            host: macos-13
+            host: macos-15-intel
           - target: aarch64-apple-darwin
-            host: macos-14
+            host: macos-15
           - target: x86_64-unknown-linux-gnu
             host: ubuntu-latest
-            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian@sha256:6f910fc8a723a1eeab2483d2302e8c1fabe36e54c51eb0da27fafd5c3083e08c
           - target: x86_64-unknown-linux-musl
             host: ubuntu-latest
-            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
           - target: aarch64-unknown-linux-gnu
             host: ubuntu-latest
-            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian-aarch64
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-debian-aarch64@sha256:54509bac10132e6a4148fd5ef59c0057c37bb332221fb7448d907bd575936114
           - target: aarch64-unknown-linux-musl
             host: ubuntu-latest
-            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine
+            docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
             cross: true
           - target: x86_64-pc-windows-msvc
             host: windows-latest
     runs-on: ${{ matrix.settings.host }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: ${{ matrix.settings.target }}
         if: ${{ !matrix.settings.docker }}
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         with:
-          workspaces: ". -> target"
+          workspaces: '. -> target'
           shared-key: release-${{ matrix.settings.target }}
         if: ${{ !matrix.settings.docker }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
         if: ${{ !matrix.settings.docker }}
 
@@ -72,14 +95,15 @@ jobs:
         run: npm ci
         if: ${{ !matrix.settings.docker }}
 
-      # --- Native builds (no Docker) ---
       - name: Build native addon
-        run: npx napi build --platform --release --target ${{ matrix.settings.target }}
+        run: >-
+          npx napi build --platform --release
+          --target ${{ matrix.settings.target }}
+          --cargo-flags="--locked" --js false
         if: ${{ !matrix.settings.docker }}
 
-      # --- Docker-based Linux builds ---
-      - name: Build in Docker
-        uses: addnab/docker-run-action@v3
+      - name: Build native addon with pinned Docker Rust toolchain
+        uses: addnab/docker-run-action@4f65fabd2431ebc8d299f8e5a018d79a769ae185 # v3
         with:
           image: ${{ matrix.settings.docker }}
           options: >-
@@ -90,12 +114,23 @@ jobs:
             -v ${{ github.workspace }}:/build
             -w /build
           run: |
-            npm ci
-            npx napi build --platform --release --target ${{ matrix.settings.target }}
+            rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
+            rustup default ${{ env.RUST_VERSION }}
+            rustc --version
+            cargo --version
+            cargo build --release --locked --target ${{ matrix.settings.target }}
+            target='${{ matrix.settings.target }}'
+            case "$target" in
+              x86_64-*) arch=x64 ;;
+              aarch64-*) arch=arm64 ;;
+              *) echo "Unsupported Linux release architecture: $target" >&2; exit 1 ;;
+            esac
+            abi="${target##*-}"
+            cp "target/$target/release/libndarx_node.so" "ndarx.linux-$arch-$abi.node"
         if: ${{ matrix.settings.docker && !matrix.settings.cross }}
 
-      - name: Build in Docker (cross-compile)
-        uses: addnab/docker-run-action@v3
+      - name: Build cross-compiled addon with pinned Docker Rust toolchain
+        uses: addnab/docker-run-action@4f65fabd2431ebc8d299f8e5a018d79a769ae185 # v3
         with:
           image: ${{ matrix.settings.docker }}
           options: >-
@@ -106,240 +141,350 @@ jobs:
             -v ${{ github.workspace }}:/build
             -w /build
           run: |
-            rustup target add ${{ matrix.settings.target }}
+            rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
+            rustup default ${{ env.RUST_VERSION }}
+            rustc --version
+            cargo --version
             export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc
-            npm ci
-            npx napi build --platform --release --target ${{ matrix.settings.target }}
+            cargo build --release --locked --target ${{ matrix.settings.target }}
+            target='${{ matrix.settings.target }}'
+            cp "target/$target/release/libndarx_node.so" ndarx.linux-arm64-musl.node
         if: ${{ matrix.settings.docker && matrix.settings.cross }}
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload native artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bindings-${{ matrix.settings.target }}
-          path: "*.node"
+          path: 'ndarx.*.node'
           if-no-files-found: error
 
   build-wasm:
-    name: Build - wasm32
+    name: Build Node.js Wasm fallback
+    needs: validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install pinned Rust
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: wasm32-unknown-unknown
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         with:
-          workspaces: ". -> target"
+          workspaces: '. -> target'
           shared-key: release-wasm32
 
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - run: npm ci
 
-      - name: Build Wasm (scalar)
-        run: node scripts/build-wasm.mjs
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --locked --version "$WASM_PACK_VERSION"
 
-      - name: Build Wasm (SIMD)
-        run: node scripts/build-wasm.mjs simd
-
-      - name: Build Wasm (relaxed-SIMD)
-        run: node scripts/build-wasm.mjs relaxed-simd
+      - name: Build scalar and SIMD Wasm artifacts
+        run: |
+          npm run build:wasm
+          npm run build:wasm:simd
+          npm run build:wasm:relaxed-simd
 
       - name: Upload Wasm artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wasm-binding
           path: wasm-dist/
           if-no-files-found: error
+          include-hidden-files: true
 
-  # Run tests on each platform with the release build
-  test:
-    name: Test - ${{ matrix.settings.target }}
-    needs: build
+  assemble-packages:
+    name: Assemble retained release archives
+    needs: [build-native, build-wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Download native artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bindings-*
+          path: native-artifacts
+          merge-multiple: true
+
+      - name: Download Wasm artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wasm-binding
+          path: wasm-dist
+
+      - name: Assemble, verify, and pack release archives
+        run: |
+          npm run package:assemble-native -- native-artifacts
+          npm run package:loader
+          npm run build:ts
+          npm run package:verify:release
+          npm run release:pack -- release-packages
+
+      - name: Smoke exact retained Wasm archive
+        run: npm run test:package:wasm -- --release-directory release-packages
+
+      - name: Upload retained release archives
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-packages
+          path: release-packages/
+          if-no-files-found: error
+
+  test-native:
+    name: Test native - ${{ matrix.settings.target }}
+    needs: assemble-packages
     strategy:
       fail-fast: false
       matrix:
         settings:
           - target: x86_64-unknown-linux-gnu
+            package_target: linux-x64-gnu
             host: ubuntu-latest
           - target: x86_64-pc-windows-msvc
+            package_target: win32-x64-msvc
             host: windows-latest
           - target: x86_64-apple-darwin
-            host: macos-13
+            package_target: darwin-x64
+            host: macos-15-intel
           - target: aarch64-apple-darwin
-            host: macos-14
+            package_target: darwin-arm64
+            host: macos-15
     runs-on: ${{ matrix.settings.host }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Download artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bindings-${{ matrix.settings.target }}
           path: .
 
-      - name: Generate platform loader
-        run: npx napi prepublish --skip-gh-release
-
-      - name: Build TypeScript
-        run: npx tsc
-
-      - name: Run JS tests
-        run: npx vitest run
-
-  # Run tests against the Wasm tier (no native .node present → loader falls back to Wasm)
-  test-wasm:
-    name: Test - wasm32
-    needs: build-wasm
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download Wasm artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: wasm-binding
           path: wasm-dist
 
-      - name: Build TypeScript
-        run: npx tsc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
 
-      - name: Run JS tests (Wasm tier)
-        run: npx vitest run
+      - name: Assert native runtime target
+        env:
+          NDARX_EXPECTED_TARGET: ${{ matrix.settings.package_target }}
+        run: >-
+          node -e "import('./scripts/package-contract.mjs').then(({ currentPlatformTarget }) => {
+          const actual = currentPlatformTarget();
+          if (actual !== process.env.NDARX_EXPECTED_TARGET) throw new Error(
+          'Expected ' + process.env.NDARX_EXPECTED_TARGET + ', but runner is ' + actual); });"
 
-  wasm-slowdown-report:
-    name: Wasm Slowdown Report
-    needs: [build, build-wasm]
+      - name: Generate loader and compile TypeScript
+        run: |
+          npm run package:loader
+          npm run build:ts
+          npm run package:verify
+
+      - name: Run native JavaScript tests
+        run: npm run test:ci
+
+      - name: Install and run packed native package
+        run: npm run test:package:native -- --release-directory release-packages
+
+  test-native-linux-runtime:
+    name: Test native runtime - ${{ matrix.settings.target }}
+    needs: assemble-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - target: x86_64-unknown-linux-musl
+            package_target: linux-x64-musl
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: aarch64-unknown-linux-gnu
+            package_target: linux-arm64-gnu
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: aarch64-unknown-linux-musl
+            package_target: linux-arm64-musl
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/arm64
+            qemu: true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Enable arm64 execution through QEMU
+        if: matrix.settings.qemu
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         with:
-          node-version: 20
+          platforms: arm64
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Install and run packed native package in target runtime
+        env:
+          NDARX_EXPECTED_TARGET: ${{ matrix.settings.package_target }}
+          NDARX_RUNTIME_IMAGE: ${{ matrix.settings.image }}
+          NDARX_RUNTIME_PLATFORM: ${{ matrix.settings.runtime_platform }}
+        run: |
+          docker run --rm --interactive \
+            --platform "$NDARX_RUNTIME_PLATFORM" \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env CI=true \
+            --env EXPECTED_TARGET="$NDARX_EXPECTED_TARGET" \
+            "$NDARX_RUNTIME_IMAGE" sh -s <<'NDARX_RUNTIME'
+          set -eu
+          node <<'NODE'
+          const glibc = process.report?.getReport?.().header?.glibcVersionRuntime;
+          const actualTarget = `linux-${process.arch}-${glibc ? 'gnu' : 'musl'}`;
+          console.log(`Executing packed smoke on ${actualTarget}.`);
+          if (actualTarget !== process.env.EXPECTED_TARGET) {
+            throw new Error(
+              `Expected ${process.env.EXPECTED_TARGET}, but container is ${actualTarget}.`,
+            );
+          }
+          NODE
+          npm ci
+          npm run test:package:native -- --release-directory release-packages
+          NDARX_RUNTIME
+
+  test-packed-wasm:
+    name: Test packed Wasm - Node ${{ matrix.node }}
+    needs: assemble-packages
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Download native Linux artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: bindings-x86_64-unknown-linux-gnu
-          path: .
+          name: release-packages
+          path: release-packages
 
-      - name: Download Wasm artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: matrix.node == 24
         with:
           name: wasm-binding
           path: wasm-dist
 
-      - name: Generate platform loader
-        run: npx napi prepublish --skip-gh-release
+      - name: Build package runtime for the full Wasm suite
+        if: matrix.node == 24
+        run: |
+          npm run package:loader
+          npm run build:ts
+          npm run package:verify
 
-      - name: Build TypeScript
-        run: npm run build:ts
+      - name: Run full Wasm suite
+        if: matrix.node == 24
+        run: npm run test:ci:wasm:all
 
-      - name: Generate native-vs-wasm slowdown report
-        run: npm run bench:wasm:report
-
-      - name: Upload slowdown report artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: wasm-slowdown-report
-          path: benchmarks/reports/
-          if-no-files-found: error
+      - name: Install and run packed Wasm fallback
+        run: npm run test:package:wasm -- --release-directory release-packages
 
   publish:
-    name: Publish to npm
+    name: Publish retained release archives
     runs-on: ubuntu-latest
-    needs: [build, build-wasm, test, test-wasm, wasm-slowdown-report]
-    if: startsWith(github.ref, 'refs/tags/v')
+    concurrency:
+      group: ndarx-npm-publication
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    needs:
+      - build-native
+      - build-wasm
+      - assemble-packages
+      - test-native
+      - test-native-linux-runtime
+      - test-packed-wasm
+    if: >-
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs['build-native'].result == 'success' &&
+      needs['build-wasm'].result == 'success' &&
+      needs['assemble-packages'].result == 'success' &&
+      needs['test-native'].result == 'success' &&
+      needs['test-native-linux-runtime'].result == 'success' &&
+      needs['test-packed-wasm'].result == 'success'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - name: Download retained release archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: artifacts
+          name: release-packages
+          path: release-packages
 
-      - name: Move native bindings
-        run: npx napi artifacts --dir artifacts
-
-      - name: Copy Wasm artifact
-        run: |
-          mkdir -p wasm-dist
-          cp -r artifacts/wasm-binding/* wasm-dist/
-
-      - name: Generate platform loader
-        run: npx napi prepublish --skip-gh-release
-
-      - name: Build TypeScript
-        run: npx tsc
-
-      - name: List packages
-        run: ls -R npm/
-
-      - name: Publish
-        run: |
-          npm publish --provenance --access public
+      - name: Publish platform packages, then root package
+        run: npm run release:publish -- release-packages
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NDARX_RELEASE_CONFIRMED: '1'
 
-      - name: Publish platform packages
-        run: |
-          for dir in npm/*/; do
-            if [ -f "$dir/package.json" ]; then
-              cd "$dir"
-              npm publish --provenance --access public || true
-              cd -
-            fi
-          done
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  # Create a GitHub release with changelog
   github-release:
-    name: GitHub Release
+    name: Create GitHub release with retained archives
     runs-on: ubuntu-latest
     needs: publish
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Download retained release archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release-packages/manifest.json
+            release-packages/*.tgz

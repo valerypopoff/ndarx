@@ -20,8 +20,8 @@ export interface ReduceOptions {
 /**
  * NdArray interface — the public contract for ndarx arrays.
  *
- * This matches NumPy's ndarray API as closely as JS allows.
- * See plan section 5.3 for TypeScript typing strategy.
+ * This is the backend-independent contract implemented by public array values.
+ * Individual operations document their supported NumPy-inspired semantics.
  */
 export interface INdArray {
   // -- Properties --
@@ -77,8 +77,9 @@ export interface INdArray {
   /** Return all elements as a flat number array. */
   toF64Array(): number[] | Float64Array;
   /**
-   * Optional zero-copy Float64Array view (native tier only, when layout permits).
-   * Returns null when a view cannot be exposed safely.
+   * Optional live Float64Array view. The JS-lite tier may expose one for a
+   * contiguous array; the native tier returns null rather than exposing
+   * Rust-owned storage across the FFI boundary.
    */
   toF64View?(): Float64Array | null;
   /** Write array data to a file (binary by default, text when sep is provided). */

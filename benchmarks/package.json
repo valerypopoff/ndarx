@@ -1,0 +1,20 @@
+{
+  "name": "ndarx-legacy-benchmark-dependencies",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pinned third-party libraries used only for ndarx comparison benchmarks",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0",
+    "mathjs": "15.2.0",
+    "ml-matrix": "6.12.0",
+    "ndarray": "1.0.19",
+    "ndarray-gemm": "1.0.0",
+    "ndarray-ops": "1.2.2",
+    "ndarx": "file:..",
+    "numjs": "0.16.1"
+  }
+}

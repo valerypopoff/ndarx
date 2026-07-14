@@ -234,7 +234,7 @@ describe('Creation helpers (_like)', () => {
 });
 
 describe('concatenate', () => {
-  it('concatenates 2-D lite arrays along axis 0', () => {
+  it('concatenates 2-D active-backend arrays along axis 0', () => {
     const a = array([[1, 2], [3, 4]]);
     const b = array([[5, 6]]);
     const out = concatenate([a, b], { axis: 0 });
@@ -242,7 +242,7 @@ describe('concatenate', () => {
     expect(tolist(out)).toEqual([[1, 2], [3, 4], [5, 6]]);
   });
 
-  it('throws on mismatched non-concat dimensions for lite inputs', () => {
+  it('throws on mismatched non-concat dimensions for active-backend inputs', () => {
     const a = array([[1, 2], [3, 4]]);
     const b = array([[5, 6, 7]]);
     expect(() => concatenate([a, b], { axis: 0 })).toThrow();
@@ -1329,7 +1329,7 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
     expect(Array.isArray(result)).toBe(true);
   });
 
-  it('toF64View provides zero-copy view when available', () => {
+  it('toF64View provides a live view only when the active array tier supports it', () => {
     const a = array([1, 2, 3], [3], 'float64');
     const maybe = a as unknown as { toF64View?: () => Float64Array | null };
     if (typeof maybe.toF64View !== 'function') {
@@ -1345,6 +1345,15 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
       // Non-viewable layouts/dtypes return null.
       expect(result).toBeNull();
     }
+  });
+
+  it('native toF64View does not expose Rust-owned storage', () => {
+    if (tier !== 'native') return;
+
+    const a = fromFloat64Array(new Float64Array([1, 2, 3]), [3]);
+    const maybe = a as unknown as { toF64View?: () => Float64Array | null };
+    expect(typeof maybe.toF64View).toBe('function');
+    expect(maybe.toF64View?.()).toBeNull();
   });
 
   it('tolistFlat returns a regular Array (not TypedArray)', () => {
@@ -1541,15 +1550,13 @@ describe('Refactor regressions', () => {
     expect(() => add(a, b)).toThrow(/broadcast together/i);
   });
 
-  it('NdArrayLite invalidates native cache after in-place mutation', () => {
+  it('backend views observe subsequent mutation without a promotion cache', () => {
     const base = array([1, 2, 3, 4, 5], [5]);
-    const view = base.getItem('1:4') as unknown as {
-      toNative: () => InstanceType<typeof NdArray>;
-      addScalarInPlace: (scalar: number) => void;
-    };
+    const view = base.getItem('1:4');
 
-    expect(items(view.toNative())).toEqual([2, 3, 4]);
-    view.addScalarInPlace(10);
-    expect(items(view.toNative())).toEqual([12, 13, 14]);
+    expect(items(view)).toEqual([2, 3, 4]);
+    view.setItemScalar([0], 12);
+    expect(items(view.copy())).toEqual([12, 3, 4]);
+    expect(base.item([1])).toBe(12);
   });
 });

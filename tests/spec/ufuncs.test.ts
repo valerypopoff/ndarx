@@ -19,6 +19,7 @@ import {
   NdArray,
 } from '../../index.js';
 import { Arena } from '../../js/index.js';
+import { NdArrayLite } from '../../js/ndarray-lite.js';
 import {
   add as addWithOpts,
   multiply as multiplyWithOpts,
@@ -52,6 +53,17 @@ describe('Binary ufuncs', () => {
       const c = add(a, b);
       expect(c.shape).toEqual([2, 3]);
       expect(items(c)).toEqual([11, 22, 33, 44, 55, 66]);
+    });
+
+    it('copies native results back into an NdArrayLite out', () => {
+      const a = array([1, 2, 3], [3]);
+      const b = array([10, 20, 30], [3]);
+      const out = (NdArrayLite as any)._fastCreate(new Float64Array(3), [3]);
+
+      const returned = addWithOptsAny(a, b, { out });
+
+      expect(returned).toBe(out);
+      expect(Array.from(out.toF64Array())).toEqual([11, 22, 33]);
     });
 
     it('should broadcast (2,3) + (3,)', () => {
@@ -249,6 +261,12 @@ describe('Binary ufuncs', () => {
   });
 
   describe('addInto', () => {
+    it('supports the same object as both inputs and output', () => {
+      const a = array([1, 2, 3], [3]);
+      addInto(a, a, a);
+      expect(items(a)).toEqual([2, 4, 6]);
+    });
+
     it('should handle aliased out with broadcasted source correctly', () => {
       const out = array([1, 2, 3], [3]);
       const scalarView = out.sliceAxis(0, 0, 1); // shape [1], value [1]
@@ -295,6 +313,23 @@ describe('Unary ufuncs', () => {
       expect(c).toBe(out);
       expect(items(out)).toEqual([-1, 2, -3]);
       expect(out.dtype).toBe('int32');
+    });
+
+    it('copies native results back into an NdArrayLite out', () => {
+      const a = array([1, -2, 3], [3]);
+      const out = (NdArrayLite as any)._fastCreate(new Float64Array(3), [3]);
+
+      const returned = negativeWithOptsAny(a, { out });
+
+      expect(returned).toBe(out);
+      expect(Array.from(out.toF64Array())).toEqual([-1, 2, -3]);
+    });
+
+    it('supports the same object as unary input and output', () => {
+      const a = array([1, -2, 3], [3]);
+      const result = negativeWithOpts(a as unknown as any, { out: a as unknown as any });
+      expect(result).toBe(a);
+      expect(items(a)).toEqual([-1, 2, -3]);
     });
 
     it('supports pooled output reuse', () => {

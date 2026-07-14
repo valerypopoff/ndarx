@@ -10,11 +10,16 @@
 
 import { dirname, join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { performance } from 'perf_hooks';
 import ndarray from 'ndarray';
 import ops from 'ndarray-ops';
-import nj from 'numjs';
+import nj from './numjs-numeric.cjs';
+import {
+  BENCHMARK_BASELINE_SCHEMA,
+  baselineMismatches,
+  captureBenchmarkEnvironment,
+} from './environment.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.json');
@@ -22,13 +27,28 @@ const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
 
 const args = process.argv.slice(2);
 const saveMode = args.includes('--save');
-const strictBaseline = args.includes('--strict-baseline');
 const thresholdIdx = args.indexOf('--threshold');
 const baselineIdx = args.indexOf('--baseline');
 const samplesIdx = args.indexOf('--samples');
 const threshold = thresholdIdx >= 0 ? Number(args[thresholdIdx + 1]) : 10;
 const baselinePath = baselineIdx >= 0 ? args[baselineIdx + 1] : DEFAULT_BASELINE_PATH;
 const samples = samplesIdx >= 0 ? Number(args[samplesIdx + 1]) : 3;
+const SUITE = 'ndarx-regression-v2';
+const POLICY = {
+  samples,
+  aggregation: 'median ops/s across samples',
+  noiseAdjustment: 'threshold + max(candidate RSD, baseline RSD)',
+  warmupMs: 150,
+  timedWindowMs: '700 normally; 1200 for 10M cases',
+  workloadFamilies: [
+    'elementwise-allocation',
+    'reduction',
+    'matrix-multiplication',
+    'metadata-access',
+    'creation',
+    'indexing',
+  ],
+};
 
 if (!Number.isFinite(threshold) || threshold < 0) {
   console.error(`Invalid threshold: ${args[thresholdIdx + 1]}`);
@@ -56,6 +76,34 @@ const {
   add,
   matmul,
 } = ndarx;
+const environment = captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY });
+let comparisonBaseline = null;
+
+if (!saveMode) {
+  if (!existsSync(baselinePath)) {
+    console.error(`No baseline found at ${baselinePath}.`);
+    console.error('A protected comparison cannot pass without a baseline.');
+    console.error(`Create a candidate deliberately with: node benchmarks/regression.mjs --save --baseline ${baselinePath}`);
+    process.exit(2);
+  }
+
+  try {
+    comparisonBaseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
+  } catch (error) {
+    console.error(`Cannot parse baseline ${baselinePath}: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+
+  const mismatches = baselineMismatches(comparisonBaseline, environment);
+  if (mismatches.length > 0) {
+    console.error('Baseline is not comparable to this run:');
+    for (const mismatch of mismatches) {
+      console.error(`  - ${mismatch}`);
+    }
+    console.error('Comparison failed; it was not skipped or counted as a pass.');
+    process.exit(2);
+  }
+}
 
 function bench(fn, { minTimeMs = 600, warmupMs = 150 } = {}) {
   const warmupEnd = performance.now() + warmupMs;
@@ -126,21 +174,6 @@ function benchMedian(fn, options, sampleCount) {
   };
 }
 
-function nodeMajor(version) {
-  const m = /^v(\d+)/.exec(version ?? '');
-  return m ? Number(m[1]) : null;
-}
-
-function baselineIsComparable(baseline, currentTier) {
-  return (
-    baseline?.platform === process.platform &&
-    baseline?.arch === process.arch &&
-    baseline?.tier === currentTier &&
-    nodeMajor(baseline?.node) === nodeMajor(process.version) &&
-    baseline?.samples === samples
-  );
-}
-
 console.log('ndarx benchmark regression suite');
 console.log(`Tier: ${tier}`);
 console.log(`Regression threshold: ${threshold}%`);
@@ -184,6 +217,7 @@ const njA10m = nj.ones([n10m]);
 const benchmarks = [
   {
     name: 'add_1M',
+    family: 'elementwise-allocation',
     run: {
       ndarx: () => add(ndA1m, ndB1m),
       plain_js: () => {
@@ -199,6 +233,7 @@ const benchmarks = [
   },
   {
     name: 'sumAll_10M',
+    family: 'reduction',
     run: {
       ndarx: () => ndA10m.sumAll(),
       plain_js: () => {
@@ -216,6 +251,7 @@ const benchmarks = [
   },
   {
     name: 'matmul_256x256',
+    family: 'matrix-multiplication',
     run: {
       ndarx: () => matmul(ndM256, ndM256),
       plain_js: null,
@@ -225,6 +261,7 @@ const benchmarks = [
   },
   {
     name: 'shape_access_cached',
+    family: 'metadata-access',
     run: {
       ndarx: () => ndA1m.shape,
       plain_js: () => jsA1m.length,
@@ -234,6 +271,7 @@ const benchmarks = [
   },
   {
     name: 'arange_1M',
+    family: 'creation',
     run: {
       ndarx: () => arange(n1m),
       plain_js: null,
@@ -243,6 +281,7 @@ const benchmarks = [
   },
   {
     name: 'index_take_1K_100K',
+    family: 'indexing',
     run: {
       ndarx: () => ndIdx100k.take(ndTake1k, 0),
       plain_js: () => {
@@ -260,7 +299,7 @@ const benchmarks = [
 const results = {};
 
 for (const benchDef of benchmarks) {
-  const { name, run } = benchDef;
+  const { name, family, run } = benchDef;
   console.log(`Running ${name}...`);
 
   const nd = benchMedian(run.ndarx, { minTimeMs: name.includes('10M') ? 1200 : 700 }, samples);
@@ -269,6 +308,7 @@ for (const benchDef of benchmarks) {
   const njr = run.numjs ? bench(run.numjs, { minTimeMs: 500 }) : null;
 
   results[name] = {
+    family,
     ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs, rsdPct: nd.rsdPct },
     plain_js: pj ? { opsPerSec: pj.opsPerSec, meanMs: pj.meanMs } : null,
     ndarray_ops: no ? { opsPerSec: no.opsPerSec, meanMs: no.meanMs } : null,
@@ -286,62 +326,44 @@ for (const benchDef of benchmarks) {
 
 if (saveMode) {
   const baseline = {
+    schemaVersion: BENCHMARK_BASELINE_SCHEMA,
     timestamp: new Date().toISOString(),
-    node: process.version,
-    platform: process.platform,
-    arch: process.arch,
-    tier,
+    environment,
     threshold,
-    samples,
     results,
   };
 
+  mkdirSync(dirname(baselinePath), { recursive: true });
   writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
   console.log(`\nSaved baseline to ${baselinePath}`);
   process.exit(0);
 }
 
-if (!existsSync(baselinePath)) {
-  console.log(`\nNo baseline found at ${baselinePath}. Run with --save to create one.`);
-  process.exit(0);
-}
-
-const baseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
+const baseline = comparisonBaseline;
 console.log(`\nComparing against baseline from ${baseline.timestamp}`);
-
-if (!baselineIsComparable(baseline, tier)) {
-  console.log('');
-  console.log('Skipping regression comparison due to baseline metadata mismatch:');
-  console.log(
-    `  baseline platform/arch/node/tier/samples: ` +
-    `${baseline.platform}/${baseline.arch}/${baseline.node}/${baseline.tier}/${baseline.samples ?? 'n/a'}`,
-  );
-  console.log(
-    `  current  platform/arch/node/tier/samples: ` +
-    `${process.platform}/${process.arch}/${process.version}/${tier}/${samples}`,
-  );
-  console.log(`  refresh baseline: node benchmarks/regression.mjs --save --baseline ${baselinePath}`);
-  if (strictBaseline) {
-    console.log('  strict mode: failing because --strict-baseline was provided');
-    process.exit(2);
-  }
-  process.exit(0);
-}
 
 let regressions = 0;
 let improvements = 0;
 let unchanged = 0;
+let missingEvidence = 0;
 
 for (const [name, current] of Object.entries(results)) {
   const base = baseline.results?.[name];
-  if (!base || !base.ndarx) {
-    console.log(`  ${name}: new benchmark (no baseline)`);
+  if (!base?.ndarx || !Number.isFinite(base.ndarx.opsPerSec)) {
+    console.error(`  ${name}: missing or invalid protected baseline result`);
+    missingEvidence += 1;
+    continue;
+  }
+  if (base.family !== current.family) {
+    console.error(`  ${name}: workload family mismatch (${base.family ?? 'missing'} != ${current.family})`);
+    missingEvidence += 1;
     continue;
   }
 
   const delta = pctChange(current.ndarx.opsPerSec, base.ndarx.opsPerSec);
   if (delta === null) {
-    console.log(`  ${name}: unable to compare`);
+    console.error(`  ${name}: invalid numeric comparison`);
+    missingEvidence += 1;
     continue;
   }
 
@@ -367,7 +389,15 @@ for (const [name, current] of Object.entries(results)) {
 }
 
 console.log('');
-console.log(`Summary: ${improvements} improved, ${regressions} regressed, ${unchanged} unchanged`);
+console.log(
+  `Summary: ${improvements} improved, ${regressions} regressed, ${unchanged} unchanged, ` +
+  `${missingEvidence} missing evidence`,
+);
+
+if (missingEvidence > 0) {
+  console.error(`\n${missingEvidence} benchmark(s) lacked comparable protected evidence.`);
+  process.exit(2);
+}
 
 if (regressions > 0) {
   console.log(`\n${regressions} benchmark(s) regressed more than ${threshold}%`);

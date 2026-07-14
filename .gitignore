@@ -1,7 +1,6 @@
 # Rust
 target/
 **/*.rs.bk
-Cargo.lock
 
 # Node
 node_modules/
@@ -23,16 +22,32 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+.claude/settings.local.json
+
+# Local scratch scripts
+/_check_exports.mjs
 
 # Test artifacts
 coverage/
 .nyc_output/
 
+# Stale in-place TypeScript emits (tests and benchmarks run from .ts sources)
+tests/**/*.test.js
+tests/**/*.test.js.map
+tests/**/*.test.d.ts.map
+tests/harness/*.js
+tests/harness/*.js.map
+tests/harness/*.d.ts.map
+benchmarks/**/*.bench.js
+benchmarks/**/*.bench.js.map
+benchmarks/**/*.bench.d.ts.map
+
 # Build
 *.tsbuildinfo
+release-packages/
 
-# Wasm build output
-wasm-dist/
+# Wasm build output, including generated nested npm packaging controls
+wasm-dist/*
 
 # napi-rs platform package binaries (populated by CI)
 npm/*/*.node
@@ -41,8 +56,9 @@ npm/*/*.node
 .cargo-cache/
 .cargo/
 
-# Benchmark generated artifacts (CI baseline is tracked; local baseline is not)
+# Benchmark generated artifacts (no protected baseline exists yet)
 benchmarks/baseline.json
+benchmarks/baseline.phase0.json
 benchmarks/reports/
 
 # Environment

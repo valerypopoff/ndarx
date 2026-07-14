@@ -1,5 +1,6 @@
 import { Readable, PassThrough } from 'stream';
-import { describe, it, expect } from 'vitest';
+import { runInNewContext } from 'node:vm';
+import { describe, it, expect, vi } from 'vitest';
 
 import {
   Arena,
@@ -197,6 +198,8 @@ describe('P3-D: TypedArray and Buffer interop', () => {
     const a = fromFloat64ArrayView(sab, [2, 2]);
     expect(a.shape).toEqual([2, 2]);
     expect(a.toF64Array()).toEqual([1.5, 2.5, 3.5, 4.5]);
+    view.fill(99);
+    expect(a.toF64Array()).toEqual([1.5, 2.5, 3.5, 4.5]);
   });
 
   it('fromInt32ArrayView works with ArrayBuffer', () => {
@@ -207,6 +210,58 @@ describe('P3-D: TypedArray and Buffer interop', () => {
     const a = fromInt32ArrayView(ab, [3]);
     expect(a.dtype).toBe('int32');
     expect(a.toF64Array()).toEqual([7, 8, 9]);
+  });
+
+  it('preflights typed-array conversion and view allocations', () => {
+    const firstJsNumberBeyondLimit = 1024 * 1024 * 1024 / 8 + 1;
+    let iterated = false;
+    const fakeUint8 = {
+      length: firstJsNumberBeyondLimit,
+      [Symbol.iterator]() {
+        iterated = true;
+        return [][Symbol.iterator]();
+      },
+    } as unknown as Uint8Array;
+
+    expect(() => fromTypedArray(fakeUint8, [firstJsNumberBeyondLimit], 'uint8')).toThrow(
+      /temporary per-array limit/,
+    );
+    expect(iterated).toBe(false);
+    expect(() => fromFloat64ArrayView(new ArrayBuffer(8), [firstJsNumberBeyondLimit])).toThrow(
+      /temporary per-array limit/,
+    );
+    expect(() => fromInt32ArrayView(new ArrayBuffer(4), [268_435_457])).toThrow(
+      /temporary per-array limit/,
+    );
+  });
+
+  it('uses intrinsic typed-array metadata and indexed snapshots', () => {
+    const crossRealm = runInNewContext('new Uint8Array([3, 4])') as Uint8Array;
+    const crossRealmArray = fromTypedArray(crossRealm, [2]);
+    expect(crossRealmArray.dtype).toBe('uint8');
+    expect(crossRealmArray.toF64Array()).toEqual([3, 4]);
+
+    const misleadingLength = new Uint8Array([5]);
+    Object.defineProperty(misleadingLength, 'length', { get: () => 2 });
+    expect(() => fromTypedArray(misleadingLength, [2], 'uint8')).toThrow(/got 1/);
+
+    const customIterator = new Uint8Array([6, 7]);
+    customIterator[Symbol.iterator] = function* () {
+      while (true) yield 99;
+    };
+    expect(fromTypedArray(customIterator, [2], 'uint8').toF64Array()).toEqual([6, 7]);
+
+    const sharedCrossRealm = runInNewContext(`
+      (() => {
+        const buffer = new SharedArrayBuffer(8);
+        const view = new Float64Array(buffer);
+        view[0] = 1.5;
+        return view;
+      })()
+    `) as Float64Array;
+    const sharedSnapshot = fromTypedArray(sharedCrossRealm, [1]);
+    sharedCrossRealm[0] = 9;
+    expect(sharedSnapshot.toF64Array()).toEqual([1.5]);
   });
 
   it('fromBuffer handles misaligned buffer slices', () => {
@@ -249,6 +304,19 @@ describe('P3-D: TypedArray and Buffer interop', () => {
     const raw = Buffer.alloc(8);
     expect(() => frombuffer(raw, { dtype: 'float64', count: 2 })).toThrow(/exceeds available/i);
   });
+
+  it('rejects oversized misaligned buffers before copying them', () => {
+    const fake = new Proxy(Buffer.alloc(8), {
+      get(target, property) {
+        if (property === 'byteLength') return 200_000_000 * 8;
+        if (property === 'byteOffset') return 1;
+        return Reflect.get(target, property, target);
+      },
+    });
+
+    expect(() => fromBuffer(fake, 'float64', [200_000_000]))
+      .toThrow(/temporary per-array limit/i);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -270,6 +338,74 @@ describe('P3-D: Stream interop', () => {
     ]);
     const a = await fromStream(readable, 'float64', [2, 2], { mode: 'binary' });
     expect(a.toF64Array()).toEqual([5, 6, 7, 8]);
+  });
+
+  it('validates explicit stream shape before consuming input', async () => {
+    let pulls = 0;
+    const readable = Readable.from((async function* () {
+      pulls++;
+      yield Buffer.from('1');
+    })());
+
+    await expect(
+      fromStream(readable, 'float64', new Array<number>(65).fill(1), { mode: 'text' }),
+    ).rejects.toThrow(/metadata length|rank/);
+    expect(pulls).toBe(0);
+
+    const hugeGenericReadable = Readable.from((async function* () {
+      pulls++;
+      yield Buffer.alloc(0);
+    })());
+    await expect(
+      fromStream(hugeGenericReadable, 'uint8', [200_000_000], { mode: 'binary' }),
+    ).rejects.toThrow(/temporary per-array limit/);
+    expect(pulls).toBe(0);
+
+    const unsupportedReadable = Readable.from((async function* () {
+      pulls++;
+      yield Buffer.alloc(0);
+    })());
+    await expect(
+      fromStream(unsupportedReadable, 'float16', [0], { mode: 'binary' }),
+    ).rejects.toThrow(/not supported/);
+    expect(pulls).toBe(0);
+  });
+
+  it('snapshots stream shape before awaiting input', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const mutableShape = [1];
+    const readable = Readable.from((async function* () {
+      await gate;
+      yield Buffer.from(new Float64Array([7]).buffer);
+    })());
+
+    const pending = fromStream(readable, 'float64', mutableShape, { mode: 'binary' });
+    mutableShape[0] = 2;
+    release();
+    const result = await pending;
+    expect(result.shape).toEqual([1]);
+    expect(result.toF64Array()).toEqual([7]);
+  });
+
+  it('coalesces highly fragmented stream input before concatenation', async () => {
+    const chunkCount = 5_000;
+    const concat = vi.spyOn(Buffer, 'concat');
+    try {
+      const readable = Readable.from((function* () {
+        for (let i = 0; i < chunkCount; i++) {
+          yield Buffer.alloc(0);
+          yield Buffer.from([i & 0xff]);
+        }
+      })());
+      const result = await fromStream(readable, 'uint8', [chunkCount], { mode: 'binary' });
+
+      expect(result.shape).toEqual([chunkCount]);
+      const inputConcat = concat.mock.calls.find(([, total]) => total === chunkCount);
+      expect(inputConcat?.[0].length).toBe(1);
+    } finally {
+      concat.mockRestore();
+    }
   });
 
   it('toStream writes text mode', async () => {
@@ -348,6 +484,25 @@ describe('P3-D: Arrow adapter exports', () => {
     } catch (err) {
       expect(String(err)).toMatch(/apache-arrow/i);
     }
+  });
+
+  it('validates Arrow options before invoking table callbacks', async () => {
+    let called = false;
+    const table = {
+      getChildAt() {
+        called = true;
+        return new Uint8Array([1]);
+      },
+    };
+    await expect(
+      fromArrowTable(table, { shape: new Array<number>(65).fill(1) }),
+    ).rejects.toThrow(/metadata length|rank/);
+    expect(called).toBe(false);
+
+    await expect(
+      fromArrowTable(table, { shape: [200_000_000], dtype: 'uint8' }),
+    ).rejects.toThrow(/temporary per-array limit/);
+    expect(called).toBe(false);
   });
 });
 

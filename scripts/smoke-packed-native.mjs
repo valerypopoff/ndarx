@@ -1,0 +1,231 @@
+#!/usr/bin/env node
+
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import process from 'node:process';
+import {
+  currentPlatformTarget,
+  nativeBinaryName,
+} from './package-contract.mjs';
+import { loadReleaseArchives } from './release-archives.mjs';
+
+const root = process.cwd();
+const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
+if (releaseDirectoryFlag !== -1 && !process.argv[releaseDirectoryFlag + 1]) {
+  throw new Error('--release-directory requires a directory path');
+}
+const releaseDirectory =
+  releaseDirectoryFlag === -1
+    ? null
+    : process.argv[releaseDirectoryFlag + 1];
+const target = currentPlatformTarget();
+const binary = nativeBinaryName(target);
+const sourceBinary = join(root, binary);
+const sourceManifest = join(root, 'npm', target, 'package.json');
+const typescriptCli = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+
+const resolveNpmCli = () => {
+  const executableDirectory = dirname(process.execPath);
+  const candidates = [
+    process.env.npm_execpath,
+    join(executableDirectory, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    resolve(
+      executableDirectory,
+      '..',
+      'lib',
+      'node_modules',
+      'npm',
+      'bin',
+      'npm-cli.js',
+    ),
+  ];
+  const npmCli = candidates.find(
+    (candidate) => candidate && existsSync(candidate),
+  );
+  if (!npmCli) {
+    throw new Error(
+      'Could not locate npm-cli.js. Run this smoke through npm run test:package:native.',
+    );
+  }
+  return npmCli;
+};
+
+const npmCli = resolveNpmCli();
+
+const run = (command, args, options = {}) => {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd ?? root,
+    env: options.env ?? process.env,
+    encoding: 'utf8',
+    stdio: options.capture ? 'pipe' : 'inherit',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    if (options.capture) {
+      process.stdout.write(result.stdout ?? '');
+      process.stderr.write(result.stderr ?? '');
+    }
+    throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
+  }
+  return result.stdout;
+};
+
+const runNpm = (args, options = {}) =>
+  run(process.execPath, [npmCli, ...args], options);
+
+const nativeEnvironment = { ...process.env, NDARX_FORCE_WASM: '' };
+let temporaryRoot;
+
+try {
+  await access(typescriptCli);
+
+  temporaryRoot = await mkdtemp(join(tmpdir(), 'ndarx-packed-native-'));
+  const packDirectory = join(temporaryRoot, 'pack');
+  const consumerDirectory = join(temporaryRoot, 'consumer');
+  await mkdir(packDirectory);
+  await mkdir(consumerDirectory);
+
+  const pack = (cwd) => {
+    const output = runNpm(
+      ['pack', '--json', '--ignore-scripts', '--pack-destination', packDirectory],
+      { cwd, capture: true },
+    );
+    return join(packDirectory, JSON.parse(output)[0].filename);
+  };
+
+  let platformTarball;
+  let rootTarball;
+  if (releaseDirectory) {
+    const archives = await loadReleaseArchives(releaseDirectory, { root });
+    platformTarball = archives.platformTarballs.get(target);
+    if (!platformTarball) {
+      throw new Error(`Release archives do not contain ${target}`);
+    }
+    rootTarball = archives.rootTarball;
+  } else {
+    await access(sourceBinary);
+    await access(sourceManifest);
+    const platformDirectory = join(temporaryRoot, 'platform');
+    await mkdir(platformDirectory);
+    await copyFile(sourceManifest, join(platformDirectory, 'package.json'));
+    await copyFile(sourceBinary, join(platformDirectory, binary));
+    await copyFile(join(root, 'LICENSE'), join(platformDirectory, 'LICENSE'));
+    platformTarball = pack(platformDirectory);
+    rootTarball = pack(root);
+  }
+
+  await writeFile(
+    join(consumerDirectory, 'package.json'),
+    `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`,
+    'utf8',
+  );
+  runNpm(
+    [
+      'install',
+      '--ignore-scripts',
+      '--omit=optional',
+      '--no-audit',
+      '--no-fund',
+      '--no-package-lock',
+      platformTarball,
+      rootTarball,
+    ],
+    { cwd: consumerDirectory },
+  );
+
+  const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
+  await writeFile(
+    cjsSmokePath,
+    `'use strict';
+const assert = require('node:assert/strict');
+const np = require('ndarx');
+assert.equal(np.tier, 'native');
+const value = np.zeros([2, 3]);
+assert.deepEqual(value.shape, [2, 3]);
+assert.deepEqual(Array.from(value.toF64Array()), [0, 0, 0, 0, 0, 0]);
+console.log('Packed ndarx native CommonJS smoke passed.');
+`,
+    'utf8',
+  );
+  run(process.execPath, [cjsSmokePath], {
+    cwd: consumerDirectory,
+    env: nativeEnvironment,
+  });
+
+  const esmSmokePath = join(consumerDirectory, 'smoke.mjs');
+  await writeFile(
+    esmSmokePath,
+    `import assert from 'node:assert/strict';
+import { tier, zeros } from 'ndarx';
+
+assert.equal(tier, 'native');
+const value = zeros([2, 3]);
+assert.deepEqual(value.shape, [2, 3]);
+assert.deepEqual(Array.from(value.toF64Array()), [0, 0, 0, 0, 0, 0]);
+console.log('Packed ndarx native ESM named-import smoke passed.');
+`,
+    'utf8',
+  );
+  run(process.execPath, [esmSmokePath], {
+    cwd: consumerDirectory,
+    env: nativeEnvironment,
+  });
+
+  const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
+  await writeFile(
+    typeSmokePath,
+    `import { tier, zeros, type INdArray } from 'ndarx';
+
+const selectedTier: 'native' | 'wasm' = tier;
+const value: INdArray = zeros([2, 3]);
+const shape: readonly number[] = value.shape;
+void selectedTier;
+void shape;
+`,
+    'utf8',
+  );
+  run(
+    process.execPath,
+    [
+      typescriptCli,
+      '--noEmit',
+      '--strict',
+      '--target',
+      'ES2022',
+      '--module',
+      'NodeNext',
+      '--moduleResolution',
+      'NodeNext',
+      '--pretty',
+      'false',
+      typeSmokePath,
+    ],
+    { cwd: consumerDirectory },
+  );
+  console.log('Packed ndarx TypeScript declaration smoke passed.');
+
+  const installedPackage = JSON.parse(
+    await readFile(
+      join(consumerDirectory, 'node_modules', 'ndarx', 'package.json'),
+      'utf8',
+    ),
+  );
+  console.log(
+    `Installed ndarx ${installedPackage.version} with ${target} platform tarball${releaseDirectory ? ' from the retained release archives' : ''} in an empty consumer.`,
+  );
+} finally {
+  if (temporaryRoot) {
+    await rm(temporaryRoot, { recursive: true, force: true });
+  }
+}

@@ -5,6 +5,7 @@
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
+use crate::shape::{checked_shape_size, try_vec_with_capacity, try_zeroed_vec};
 
 /// Create a 2-D identity matrix (or rectangular with offset diagonal).
 ///
@@ -12,14 +13,29 @@ use crate::ndarray::NdArray;
 /// `k` = diagonal offset (0 = main, >0 = above, <0 = below).
 pub fn eye(n: usize, m: Option<usize>, k: isize, dtype: DType) -> NdarxResult<NdArray> {
     let cols = m.unwrap_or(n);
-    let mut data = vec![0.0; n * cols];
+    let shape = [n, cols];
+    let size = checked_shape_size(&shape, "eye")?;
+    if size == 0 {
+        return NdArray::try_zeros(&shape, dtype);
+    }
+    let mut data = try_zeroed_vec::<f64>(size, "eye temporary")?;
     for i in 0..n {
-        let j = i as isize + k;
-        if j >= 0 && (j as usize) < cols {
-            data[i * cols + j as usize] = 1.0;
+        let j = if k >= 0 {
+            i.checked_add(k.unsigned_abs())
+        } else {
+            i.checked_sub(k.unsigned_abs())
+        };
+        if let Some(j) = j.filter(|&j| j < cols) {
+            let offset = i
+                .checked_mul(cols)
+                .and_then(|row| row.checked_add(j))
+                .ok_or_else(|| {
+                    NdarxError::ValueError("eye: element offset overflow".to_string())
+                })?;
+            data[offset] = 1.0;
         }
     }
-    NdArray::from_f64_vec(&data, &[n, cols], dtype)
+    NdArray::from_f64_vec(&data, &shape, dtype)
 }
 
 /// Extract a diagonal or construct a diagonal matrix.
@@ -38,12 +54,19 @@ pub fn diag(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
 
 fn diag_from_1d(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     let len = a.shape()[0];
-    let n = len + k.unsigned_abs();
-    let mut data = vec![0.0; n * n];
+    let n = len
+        .checked_add(k.unsigned_abs())
+        .ok_or_else(|| NdarxError::ValueError("diag: output dimension overflow".to_string()))?;
+    let size = checked_shape_size(&[n, n], "diag")?;
+    let mut data = try_zeroed_vec::<f64>(size, "diag temporary")?;
     for i in 0..len {
         let row = if k >= 0 { i } else { i + k.unsigned_abs() };
         let col = if k >= 0 { i + k as usize } else { i };
-        data[row * n + col] = a.item(&[i])?;
+        let offset = row
+            .checked_mul(n)
+            .and_then(|base| base.checked_add(col))
+            .ok_or_else(|| NdarxError::ValueError("diag: element offset overflow".to_string()))?;
+        data[offset] = a.item(&[i])?;
     }
     NdArray::from_f64_vec(&data, &[n, n], a.dtype())
 }
@@ -64,7 +87,7 @@ fn diag_extract_2d(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
         rows.saturating_sub(k.unsigned_abs()).min(cols)
     };
 
-    let mut data = Vec::with_capacity(max_len);
+    let mut data = try_vec_with_capacity::<f64>(max_len, "diag temporary")?;
     for i in 0..max_len {
         data.push(a.item(&[start_row + i, start_col + i])?);
     }
@@ -83,21 +106,36 @@ pub fn tril(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     }
 
     let shape = a.shape().to_vec();
+    let size = a.size();
+    if size == 0 {
+        return NdArray::try_zeros(&shape, a.dtype());
+    }
     let rows = shape[shape.len() - 2];
     let cols = shape[shape.len() - 1];
-    let batch_size: usize = shape[..shape.len() - 2].iter().product();
-    let mat_size = rows * cols;
+    let batch_size = checked_shape_size(&shape[..shape.len() - 2], "tril batch")?;
+    let mat_size = checked_shape_size(&[rows, cols], "tril matrix")?;
 
-    let size = a.size();
-    let mut data = Vec::with_capacity(size);
+    let mut data = try_vec_with_capacity::<f64>(size, "tril temporary")?;
 
     for b in 0..batch_size {
         for i in 0..rows {
             for j in 0..cols {
-                let flat = b * mat_size + i * cols + j;
+                let flat = b
+                    .checked_mul(mat_size)
+                    .and_then(|base| i.checked_mul(cols).and_then(|row| base.checked_add(row)))
+                    .and_then(|base| base.checked_add(j))
+                    .ok_or_else(|| {
+                        NdarxError::ValueError("tril: element offset overflow".to_string())
+                    })?;
                 let indices = unflatten_index(flat, &shape);
                 let v = a.item(&indices)?;
-                if j as isize <= i as isize + k {
+                let in_triangle = if k >= 0 {
+                    i.checked_add(k.unsigned_abs())
+                        .is_none_or(|limit| j <= limit)
+                } else {
+                    j.checked_add(k.unsigned_abs()).is_some_and(|col| col <= i)
+                };
+                if in_triangle {
                     data.push(v);
                 } else {
                     data.push(0.0);
@@ -120,21 +158,37 @@ pub fn triu(a: &NdArray, k: isize) -> NdarxResult<NdArray> {
     }
 
     let shape = a.shape().to_vec();
+    let size = a.size();
+    if size == 0 {
+        return NdArray::try_zeros(&shape, a.dtype());
+    }
     let rows = shape[shape.len() - 2];
     let cols = shape[shape.len() - 1];
-    let batch_size: usize = shape[..shape.len() - 2].iter().product();
-    let mat_size = rows * cols;
+    let batch_size = checked_shape_size(&shape[..shape.len() - 2], "triu batch")?;
+    let mat_size = checked_shape_size(&[rows, cols], "triu matrix")?;
 
-    let size = a.size();
-    let mut data = Vec::with_capacity(size);
+    let mut data = try_vec_with_capacity::<f64>(size, "triu temporary")?;
 
     for b in 0..batch_size {
         for i in 0..rows {
             for j in 0..cols {
-                let flat = b * mat_size + i * cols + j;
+                let flat = b
+                    .checked_mul(mat_size)
+                    .and_then(|base| i.checked_mul(cols).and_then(|row| base.checked_add(row)))
+                    .and_then(|base| base.checked_add(j))
+                    .ok_or_else(|| {
+                        NdarxError::ValueError("triu: element offset overflow".to_string())
+                    })?;
                 let indices = unflatten_index(flat, &shape);
                 let v = a.item(&indices)?;
-                if j as isize >= i as isize + k {
+                let in_triangle = if k >= 0 {
+                    i.checked_add(k.unsigned_abs())
+                        .is_some_and(|limit| j >= limit)
+                } else {
+                    i.checked_sub(k.unsigned_abs())
+                        .is_none_or(|limit| j >= limit)
+                };
+                if in_triangle {
                     data.push(v);
                 } else {
                     data.push(0.0);

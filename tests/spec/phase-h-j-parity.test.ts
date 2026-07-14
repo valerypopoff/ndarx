@@ -489,7 +489,7 @@ describe('Phase I: Generator / default_rng', () => {
   it('validates shape and scale arguments', () => {
     const rng = default_rng(42);
     expect(() => rng.random(-1)).toThrow('invalid shape dimension');
-    expect(() => rng.integers(0.5, 10, 3)).toThrow('low must be a finite integer');
+    expect(() => rng.integers(0.5, 10, 3)).toThrow('low must be a safe integer');
     expect(() => rng.normal(0, -1, 3)).toThrow('scale must be non-negative');
   });
 });

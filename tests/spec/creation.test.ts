@@ -57,6 +57,16 @@ describe('Array creation', () => {
     it('should reject invalid dtype', () => {
       expect(() => zeros([3], 'garbage')).toThrow();
     });
+
+    it('rejects hostile shape arithmetic before attempting allocation', () => {
+      expect(() => zeros([0xffffffff, 0xffffffff])).toThrow(
+        /shape|dimension|addressable|overflow/i,
+      );
+    });
+
+    it('rejects an arithmetically valid shape above the temporary array limit', () => {
+      expect(() => zeros([134217729])).toThrow(/temporary per-array limit/i);
+    });
   });
 
   describe('ones', () => {
@@ -91,6 +101,12 @@ describe('Array creation', () => {
   });
 
   describe('fromFloat64Array', () => {
+    it('rejects an overflowing shape before accepting typed-array data', () => {
+      expect(() => fromFloat64Array(new Float64Array(0), [0xffffffff, 0xffffffff])).toThrow(
+        /shape|dimension|addressable|overflow/i,
+      );
+    });
+
     it('should create array from Float64Array with shape', () => {
       const data = new Float64Array([1, 2, 3, 4, 5, 6]);
       const a = fromFloat64Array(data, [2, 3]);
@@ -112,18 +128,19 @@ describe('Array creation', () => {
       expect(a.size).toBe(3);
     });
 
-    it('should reflect JS-side Float64Array mutations (zero-copy)', () => {
+    it('should own a copy independent of later Float64Array mutations', () => {
       const data = new Float64Array([1, 2, 3]);
       const a = fromFloat64Array(data, [3]);
       data[1] = 42;
-      expect(a.item([1])).toBe(42);
+      expect(a.item([1])).toBe(2);
     });
 
-    it('should reflect NdArray mutations back to source Float64Array (zero-copy)', () => {
+    it('should not mutate the source Float64Array through the NdArray copy', () => {
       const data = new Float64Array([5, 6, 7]);
       const a = fromFloat64Array(data, [3]);
       a.setItemScalar([2], 99);
-      expect(data[2]).toBe(99);
+      expect(a.item([2])).toBe(99);
+      expect(data[2]).toBe(7);
     });
   });
 

@@ -4,9 +4,14 @@ import { dirname, join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { performance } from 'perf_hooks';
-import nj from 'numjs';
+import nj from './numjs-numeric.cjs';
 import ndarray from 'ndarray';
 import ops from 'ndarray-ops';
+import {
+  BENCHMARK_BASELINE_SCHEMA,
+  baselineMismatches,
+  captureBenchmarkEnvironment,
+} from './environment.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
@@ -18,7 +23,6 @@ const PHASE_SCORECARD_MD = join(PERF_ARTIFACTS_DIR, 'phase0-scorecard.md');
 const args = process.argv.slice(2);
 const forceWasm = args.includes('--force-wasm');
 const saveMode = args.includes('--save');
-const strictBaseline = args.includes('--strict-baseline');
 const enforceFastest = !args.includes('--no-enforce-fastest');
 const thresholdIdx = args.indexOf('--threshold');
 const baselineIdx = args.indexOf('--baseline');
@@ -30,7 +34,27 @@ const baselinePath = baselineIdx >= 0 ? args[baselineIdx + 1] : DEFAULT_BASELINE
 const winMargin = winMarginIdx >= 0 ? Number(args[winMarginIdx + 1]) : 0.15;
 const samples = samplesIdx >= 0
   ? Number(args[samplesIdx + 1])
-  : (strictBaseline ? 5 : 1);
+  : 1;
+const SUITE = 'ndarx-phase0-v2';
+const POLICY = {
+  samples,
+  aggregation: 'median ops/s across samples',
+  warmupMs: 100,
+  timedWindowMs: '500 normally; 700 for 1M cases',
+  competitorGate: enforceFastest ? `best competitor + ${(winMargin * 100).toFixed(0)}%` : 'disabled',
+  workloadFamilies: [
+    'creation',
+    'copy',
+    'elementwise',
+    'reduction',
+    'view-metadata',
+    'indexing',
+    'fft',
+    'scan',
+    'sorting',
+    'concatenation',
+  ],
+};
 
 if (!Number.isFinite(threshold) || threshold < 0) {
   console.error(`Invalid threshold: ${args[thresholdIdx + 1]}`);
@@ -73,7 +97,8 @@ function writePhaseScorecard({
     'concatenate_2x100K',
   ];
 
-  const baselineComparable = baselineObj ? baselineIsComparable(baselineObj) : false;
+  const metadataMismatches = baselineObj ? baselineMismatches(baselineObj, environment) : ['baseline missing'];
+  const baselineComparable = metadataMismatches.length === 0;
 
   const rows = requiredRows.map((name) => {
     const candidate = resultsMap[name]?.ndarx?.opsPerSec ?? null;
@@ -97,7 +122,9 @@ function writePhaseScorecard({
       regressedOver5Pct: typeof row.deltaPct === 'number' ? row.deltaPct < -5 : false,
     }));
 
-  const guardFailures = guardRows.filter((row) => row.regressedOver5Pct).length;
+  const guardFailures = guardRows.filter(
+    (row) => !row.hasBaseline || row.regressedOver5Pct,
+  ).length;
 
   const artifact = {
     phase: 0,
@@ -109,12 +136,13 @@ function writePhaseScorecard({
     samples: sampleCount,
     baselinePath: baselineFile,
     baselineComparable,
+    metadataMismatches,
     rows,
     guard: {
       protectedRows,
       maxAllowedRegressionPct: 5,
       failures: guardFailures,
-      pass: baselineComparable ? guardFailures === 0 : true,
+      pass: baselineComparable && guardFailures === 0,
     },
   };
 
@@ -172,6 +200,31 @@ const {
   sort,
   concatenate,
 } = ndarx;
+const environment = captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY });
+let comparisonBaseline = null;
+
+if (!saveMode) {
+  if (!existsSync(baselinePath)) {
+    console.error(`No baseline found at ${baselinePath}.`);
+    console.error('The quarantined Phase-0 comparison cannot pass without explicit evidence.');
+    process.exit(2);
+  }
+
+  try {
+    comparisonBaseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
+  } catch (error) {
+    console.error(`Cannot parse baseline ${baselinePath}: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+
+  const mismatches = baselineMismatches(comparisonBaseline, environment);
+  if (mismatches.length > 0) {
+    console.error('Baseline is not comparable to this run:');
+    for (const mismatch of mismatches) console.error(`  - ${mismatch}`);
+    console.error('Comparison failed; it was not skipped or counted as a pass.');
+    process.exit(2);
+  }
+}
 
 function bench(fn, { minTimeMs = 450, warmupMs = 100 } = {}) {
   const warmupEnd = performance.now() + warmupMs;
@@ -222,18 +275,6 @@ function benchMedian(fn, options) {
 function pctChange(current, base) {
   if (!Number.isFinite(current) || !Number.isFinite(base) || base <= 0) return null;
   return ((current - base) / base) * 100;
-}
-
-function nodeMajor(version) {
-  const m = /^v(\d+)/.exec(version ?? '');
-  return m ? Number(m[1]) : null;
-}
-
-function baselineIsComparable(baseline) {
-  return baseline?.platform === process.platform
-    && baseline?.arch === process.arch
-    && baseline?.tier === tier
-    && nodeMajor(baseline?.node) === nodeMajor(process.version);
 }
 
 function bestCompetitor(row) {
@@ -305,6 +346,7 @@ const ndaAddOut1m = ndarray(new Float64Array(rawAddA1m.length), [rawAddA1m.lengt
 const benchmarks = [
   {
     name: 'array_from_js_1K',
+    family: 'creation',
     run: {
       ndarx: () => array(ndData1k, [1000]),
       plain_js: null,
@@ -314,6 +356,7 @@ const benchmarks = [
   },
   {
     name: 'copy_1K',
+    family: 'copy',
     run: {
       ndarx: () => ndCopy1k.copy(),
       plain_js: null,
@@ -323,6 +366,7 @@ const benchmarks = [
   },
   {
     name: 'add_alloc_1M',
+    family: 'elementwise',
     run: {
       ndarx: () => add(ndAddA1m, ndAddB1m),
       plain_js: () => {
@@ -338,6 +382,7 @@ const benchmarks = [
   },
   {
     name: 'add_prealloc_100K',
+    family: 'elementwise',
     run: {
       ndarx: () => add(ndAddA100k, ndAddB100k, { out: ndAddOut100k }),
       plain_js: null,
@@ -347,6 +392,7 @@ const benchmarks = [
   },
   {
     name: 'sum_1M',
+    family: 'reduction',
     run: {
       ndarx: () => sum(ndSum1m),
       plain_js: null,
@@ -356,6 +402,7 @@ const benchmarks = [
   },
   {
     name: 'reshape_10K',
+    family: 'view-metadata',
     run: {
       ndarx: () => ndReshape10k.reshape([100, 100]),
       plain_js: null,
@@ -365,6 +412,7 @@ const benchmarks = [
   },
   {
     name: 'indexing_ellipsis_0',
+    family: 'indexing',
     run: {
       ndarx: () => ndIndexingBase.getItem('...,0'),
       plain_js: null,
@@ -374,6 +422,7 @@ const benchmarks = [
   },
   {
     name: 'fft_1024',
+    family: 'fft',
     run: {
       ndarx: () => fft(ndFft1024),
       plain_js: null,
@@ -383,6 +432,7 @@ const benchmarks = [
   },
   {
     name: 'cumsum_1M',
+    family: 'scan',
     run: {
       ndarx: () => cumsum(ndCum1m),
       plain_js: () => {
@@ -396,6 +446,7 @@ const benchmarks = [
   },
   {
     name: 'sort_1M',
+    family: 'sorting',
     run: {
       ndarx: () => sort(ndSort1m),
       plain_js: () => Float64Array.from(rawSort1m).sort(),
@@ -405,6 +456,7 @@ const benchmarks = [
   },
   {
     name: 'concatenate_2x100K',
+    family: 'concatenation',
     run: {
       ndarx: () => concatenate([ndConA100k, ndConB100k]),
       plain_js: () => {
@@ -423,7 +475,7 @@ const results = {};
 let fastestFailures = 0;
 
 for (const benchDef of benchmarks) {
-  const { name, run } = benchDef;
+  const { name, family, run } = benchDef;
   console.log(`Running ${name}...`);
   const nd = benchMedian(run.ndarx, { minTimeMs: name.includes('1M') ? 700 : 500 });
   const pj = run.plain_js ? benchMedian(run.plain_js, { minTimeMs: 450 }) : null;
@@ -431,6 +483,7 @@ for (const benchDef of benchmarks) {
   const njr = run.numjs ? benchMedian(run.numjs, { minTimeMs: 450 }) : null;
 
   results[name] = {
+    family,
     ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs },
     plain_js: pj ? { opsPerSec: pj.opsPerSec, meanMs: pj.meanMs } : null,
     ndarray_ops: no ? { opsPerSec: no.opsPerSec, meanMs: no.meanMs } : null,
@@ -456,42 +509,38 @@ for (const benchDef of benchmarks) {
 
 if (saveMode) {
   const baseline = {
+    schemaVersion: BENCHMARK_BASELINE_SCHEMA,
     timestamp: new Date().toISOString(),
-    node: process.version,
-    platform: process.platform,
-    arch: process.arch,
-    tier,
+    environment,
     threshold,
     winMargin,
-    samples,
     results,
   };
+  mkdirSync(dirname(baselinePath), { recursive: true });
   writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
   console.log(`\nSaved baseline to ${baselinePath}`);
+  process.exit(0);
 }
 
 let regressions = 0;
-let loadedBaseline = null;
-if (existsSync(baselinePath)) {
-  const baseline = JSON.parse(readFileSync(baselinePath, 'utf-8'));
-  loadedBaseline = baseline;
-  if (!baselineIsComparable(baseline)) {
-    console.log('\nSkipping baseline compare: metadata mismatch.');
-    if (strictBaseline) process.exit(2);
-  } else {
-    console.log(`\nComparing against baseline from ${baseline.timestamp}`);
-    for (const [name, current] of Object.entries(results)) {
-      const base = baseline.results?.[name];
-      if (!base?.ndarx) continue;
-      const delta = pctChange(current.ndarx.opsPerSec, base.ndarx.opsPerSec);
-      if (delta == null) continue;
-      const status = delta < -threshold ? 'REGRESSED' : delta > threshold ? 'IMPROVED' : 'UNCHANGED';
-      if (status === 'REGRESSED') regressions += 1;
-      console.log(`  ${name.padEnd(24)} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ${status}`);
-    }
+let missingEvidence = 0;
+const loadedBaseline = comparisonBaseline;
+console.log(`\nComparing against baseline from ${loadedBaseline.timestamp}`);
+for (const [name, current] of Object.entries(results)) {
+  const base = loadedBaseline.results?.[name];
+  if (!base?.ndarx || !Number.isFinite(base.ndarx.opsPerSec) || base.family !== current.family) {
+    console.error(`  ${name}: missing, invalid, or wrong-family protected baseline result`);
+    missingEvidence += 1;
+    continue;
   }
-} else {
-  console.log(`\nNo baseline found at ${baselinePath}. Use --save to create one.`);
+  const delta = pctChange(current.ndarx.opsPerSec, base.ndarx.opsPerSec);
+  if (delta == null) {
+    missingEvidence += 1;
+    continue;
+  }
+  const status = delta < -threshold ? 'REGRESSED' : delta > threshold ? 'IMPROVED' : 'UNCHANGED';
+  if (status === 'REGRESSED') regressions += 1;
+  console.log(`  ${name.padEnd(24)} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ${status}`);
 }
 
 const phaseScorecard = writePhaseScorecard({
@@ -508,6 +557,12 @@ const phaseScorecard = writePhaseScorecard({
 console.log('');
 console.log(`Fastest gate failures: ${fastestFailures}`);
 console.log(`Regression failures: ${regressions}`);
+console.log(`Missing baseline results: ${missingEvidence}`);
+
+if (missingEvidence > 0) {
+  console.error(`\nProtected comparison failed: ${missingEvidence} result(s) lack comparable evidence.`);
+  process.exit(2);
+}
 
 if (enforceFastest && fastestFailures > 0) {
   console.log('\nPhase-0 fastest gate failed. ndarx must beat the best JS competitor by the configured margin.');
@@ -519,7 +574,7 @@ if (regressions > 0) {
 }
 
 if (phaseScorecard?.guard?.failures > 0) {
-  console.log(`\nProtected-row guard failed (${phaseScorecard.guard.failures} rows regressed more than 5%).`);
+  console.log(`\nProtected-row guard failed (${phaseScorecard.guard.failures} rows missing or regressed more than 5%).`);
   process.exit(1);
 }
 

@@ -1,0 +1,128 @@
+name: Memory Safety
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "crates/core/**"
+      - "fuzz/**"
+      - ".github/workflows/safety.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "crates/core/**"
+      - "fuzz/**"
+      - ".github/workflows/safety.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NIGHTLY_TOOLCHAIN: nightly-2026-07-01
+  CARGO_FUZZ_VERSION: 0.13.2
+  RUST_BACKTRACE: "1"
+
+jobs:
+  miri:
+    name: Miri storage and view contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pinned Miri toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal --component miri --component rust-src
+          rustc "+$NIGHTLY_TOOLCHAIN" --version --verbose
+          cargo "+$NIGHTLY_TOOLCHAIN" miri setup
+
+      - name: Interpret focused storage tests
+        shell: bash
+        run: >-
+          cargo "+$NIGHTLY_TOOLCHAIN" miri test
+          --locked
+          --target x86_64-unknown-linux-gnu
+          -p ndarx-core
+          --no-default-features
+          --test storage_safety
+          -- --test-threads=1
+
+  # rustc does not expose LLVM UBSan instrumentation. Pair ASan with
+  # rustc's best-effort UB checks and the Miri job; see docs/testing.md.
+  address-sanitizer:
+    name: Linux AddressSanitizer and rustc UB checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -Zsanitizer=address -Zub-checks=yes
+      RUSTDOCFLAGS: -Zsanitizer=address -Zub-checks=yes
+      ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1:halt_on_error=1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pinned sanitizer toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal --component rust-src
+          rustc "+$NIGHTLY_TOOLCHAIN" --version --verbose
+
+      - name: Run instrumented storage tests
+        shell: bash
+        run: >-
+          cargo "+$NIGHTLY_TOOLCHAIN" test
+          --locked
+          -Zbuild-std
+          --target x86_64-unknown-linux-gnu
+          -p ndarx-core
+          --no-default-features
+          --test storage_safety
+          -- --test-threads=1
+
+  fuzz-smoke:
+    name: Bounded fuzz target smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install pinned fuzzing toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal
+          rustc "+$NIGHTLY_TOOLCHAIN" --version --verbose
+          cargo "+$NIGHTLY_TOOLCHAIN" install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+
+      - name: Fetch the locked fuzz workspace
+        shell: bash
+        run: cargo "+$NIGHTLY_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+
+      - name: Build and smoke-test the bounded target
+        shell: bash
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          cargo "+$NIGHTLY_TOOLCHAIN" fuzz build bounded_ndarray_ops
+          cargo "+$NIGHTLY_TOOLCHAIN" fuzz run bounded_ndarray_ops -- -max_total_time=30 -timeout=10 -max_len=256 -rss_limit_mb=2048
+
+      - name: Preserve fuzz failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bounded-ndarray-fuzz-${{ github.sha }}
+          path: fuzz/artifacts/
+          if-no-files-found: ignore

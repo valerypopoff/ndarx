@@ -4,18 +4,44 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**ndarx** is a NumPy-compatible N-dimensional array library for Node.js. It is a three-layer stack:
+**ndarx** is a pre-alpha dense numerical array library for Node.js with familiar NumPy semantics. It is not currently a production-ready or complete NumPy replacement. Read these files before changing product behavior:
 
-1. **`crates/core/`** — Pure Rust ndarray engine (no FFI dependencies). All array math lives here.
-2. **`src/lib.rs`** — napi-rs binding layer: wraps `CoreNdArray` and exposes it to Node.js as `NdArray`.
-3. **`js/`** — TypeScript API sugar: NumPy-like free functions, overloads, and the dual-tier loader (`native .node` → Wasm fallback).
+- `PRODUCT.md` — `v0.1` users, supported scope, non-goals, and alpha gates.
+- `ROADMAP.md` — current execution status and phase exits.
+- `plan.md` — recovery audit and detailed rationale.
+- `docs/getting-started.md` — runnable pre-alpha source-checkout workflow.
+- `docs/architecture.md` — current semantic paths and owning implementation seams.
+- `docs/development.md` — pinned toolchain, clean build, and CI-equivalent verification commands.
+- `docs/testing.md` — safety, sanitizer, Miri, and fuzz verification.
+- `docs/compatibility.md` — evidence-backed compatibility policy and Tier-1 manifest.
+- `docs/releasing.md` — deterministic package assembly and explicit release procedure.
+- `docs/validation-dependency-map.md` — compatibility evidence and generated-inventory ownership.
+- `docs/documentation.md` — long-form implementation manual and historical detail.
+
+Contributor policy is in `CONTRIBUTING.md`; private vulnerability reporting is in `SECURITY.md`; user-visible recovery changes are recorded in `CHANGELOG.md`.
+
+When these documents conflict, `PRODUCT.md` and `ROADMAP.md` describe the current direction.
+
+The runtime has more than three semantic paths:
+
+1. **`crates/core/`** — Rust ndarray engine shared by native and Wasm adapters.
+2. **`src/lib.rs`** — napi-rs native binding layer.
+3. **`crates/wasm/`** — Node-targeted wasm-bindgen adapter.
+4. **`js/ndarray-lite.ts`** — quarantined JavaScript/Float64Array implementation retained for internal experiments and legacy deep imports; the public facade must not return it.
+5. **`js/p2-core.ts` and related TypeScript** — long-tail implementations, fallbacks, I/O, and experimental compatibility surfaces.
+
+The public TypeScript layer dispatches between these paths, but public
+array-producing calls materialize active-backend arrays rather than exposing a
+size threshold. Do not assume that Rust owns every experimental operation.
+Backend selection must not change Tier-1 public semantics or concrete array
+identity; closing remaining native/Wasm adapter gaps is active roadmap work.
 
 The root `index.js` / `index.d.ts` are **auto-generated** by napi-rs for platform detection — do not edit them by hand.
 
 ## Build Commands
 
 ```bash
-# Native addon (Rust → .node binary) — required before running any JS
+# Native addon (Rust → .node binary)
 npm run build:rs          # release build (slow compile, fast runtime)
 npm run build:rs:debug    # debug build (fast compile)
 
@@ -49,7 +75,7 @@ npm run test:crossval     # cross-validation suite (tests/crossval/)
 npm run test:rust         # cargo test -p ndarx-core
 cargo test -p ndarx-core -- reduction  # filter by name
 
-# Generate gold/crossval fixtures (requires Python + NumPy ≥ 2.1)
+# Generate gold/crossval fixtures (requires Python + NumPy 2.2.6)
 npm run test:gold:generate
 python tests/crossval/generate_crossval.py
 ```
@@ -65,9 +91,13 @@ cargo fmt --all           # auto-format Rust
 ## Benchmarks
 
 ```bash
-npm run bench             # vitest bench benchmarks/
+npm run bench             # one-shot first-party benchmark inventory
+npm run bench:install     # install isolated legacy comparison dependencies
+npm run bench:comparisons # one-shot third-party comparison suite
 node --expose-gc benchmarks/memory-check.mjs   # memory scenario checks
 ```
+
+Always run Vitest benchmarks in one-shot mode. Prefer `npm run bench` or the existing per-suite scripts. For an ad hoc command use `npx vitest bench --run <path>`; do not run plain `vitest bench` unless watch mode was explicitly requested.
 
 > **Important:** Do NOT compile `.bench.ts` files to `.bench.js` in `benchmarks/`. Vitest imports the `.ts` files directly; pre-compiled CJS artifacts cause `Vitest cannot be imported in a CommonJS module` errors.
 
@@ -76,7 +106,7 @@ node --expose-gc benchmarks/memory-check.mjs   # memory scenario checks
 ### Rust layer (`crates/core/src/`)
 
 Key modules:
-- `ndarray.rs` — `NdArray<T>` struct: shape, strides, Arc-shared data buffer, contiguity flags
+- `ndarray.rs` — dtype-erased `NdArray`: shape, checked byte strides, offset, flags, and `Arc<SharedBuffer>` storage guarded by `Mutex<Vec<u8>>`
 - `ufunc.rs` — elementwise binary/unary ops (dispatched by dtype at the napi layer)
 - `reduce.rs` — reductions: `sumAll`, `sumAxis`, `meanAll`, etc. (rayon parallel by default)
 - `blas.rs` — `dot` / `matmul` via `matrixmultiply` crate
@@ -84,20 +114,30 @@ Key modules:
 - `dtype.rs` — `DType` enum covering Bool, Int8–64, Uint8–64, Float16/32/64, Complex64/128
 - `indexing.rs` — index parsing (including fancy indexing, boolean masks, slices)
 
-Integer dtypes (`int32`, `uint8`, etc.) are **converted to f64** for computation in the current implementation — this incurs an encode/decode round-trip for non-float64 operations.
+The `DType` enum contains more labels than the `v0.1` support contract. Tier-1 is currently limited to `bool`, 8/16/32-bit signed and unsigned integers, `float32`, and `float64`. Treat `float16`, `int64`, `uint64`, and complex behavior as experimental until their scalar, promotion, arithmetic, and round-trip contracts have direct evidence. In particular, the JavaScript `number` path cannot exactly represent every 64-bit integer and the current complex codec is not a complete complex arithmetic model.
 
 ### napi-rs binding (`src/lib.rs`)
 
-Wraps `CoreNdArray` and exports `NdArray` to JS. Caches metadata (shape, strides, dtype, etc.) on the Rust side to reduce FFI round-trips. FFI latency is ~0.5–2.2 µs per call, so avoid calling simple property accessors in tight loops.
+Wraps `CoreNdArray` and exports `NdArray` to JS. The TypeScript loader freezes
+and caches immutable metadata snapshots (`shape`, `strides`, dtype, rank, size,
+and byte size) so callers cannot mutate adapter metadata and repeated reads do
+not repeatedly cross the FFI boundary.
 
 ### TypeScript layer (`js/`)
 
-- `loader.ts` — tries to `require` the native `.node` binary; falls back to Wasm if not available
+- `loader.ts` — tries to `require` the native `.node` binary and can fall back to a **Node.js-targeted** Wasm build
 - `api.ts` — free functions with NumPy-like signatures (`sum(a, { axis: 0, keepdims: true })`)
+- `ndarray-lite.ts` — quarantined internal small-float64 implementation; never add a public size-dependent return path
+- `p2-core.ts` — broad experimental JavaScript compatibility implementation; an export here is not automatically supported
 - `ndarray.ts` — instance method wrappers on top of the napi-rs NdArray class
 - `dtypes.ts` — `DType` string literals, `isDType()`, `isIntegerLike()`, dtype promotion tables
 
-When importing in test/benchmark code, use `'../js/index.js'` (TypeScript source; vitest handles transpilation). The standalone `memory-check.mjs` must import the root `index.js` via `pathToFileURL` (Windows requires this for dynamic imports with drive letters).
+Public test and benchmark code should import the facade from `js/index.js`
+(Vitest resolves the TypeScript source). `vitest.config.ts` also aliases legacy
+exact `../../index.js` test imports to that facade in both native and forced-Wasm
+modes. Import the raw root loader only in loader/package contract tests. The
+standalone `memory-check.mjs` must use `pathToFileURL` when it intentionally
+loads a filesystem entry point on Windows.
 
 ### Test infrastructure
 
@@ -114,7 +154,7 @@ Gold fixtures are binary `.npy` files read by `tests/harness/npy-reader.ts`. Tol
 
 ```
 crates/core/   Pure Rust engine (ndarx-core crate)
-crates/wasm/   WebAssembly bindings (wasm-bindgen)
+crates/wasm/   Node.js WebAssembly fallback bindings (wasm-bindgen)
 src/           napi-rs Node.js binding (ndarx-node crate, compiles to .node)
 js/            TypeScript API layer
 dist/          Compiled TS output (gitignored, generated by build:ts)
@@ -132,7 +172,11 @@ index.d.ts     Auto-generated type declarations (do not edit)
 
 ## Key Constraints
 
-- **Node.js ≥ 18** required.
+- **Node.js ≥ 22** is the target runtime, with CI and packed-consumer coverage on Node 22 and 24. Browser and non-Node JavaScript runtimes are outside the `v0.1` contract.
+- A logical array or newly allocated result is temporarily capped at **1 GiB**. Use the checked helpers in `crates/core/src/shape.rs`; never reintroduce unchecked shape products, strides, byte sizes, or offsets.
+- The checked-in cross-validation oracle is pinned to **NumPy 2.2.6**. Do not regenerate fixtures under a different version without an explicit compatibility decision and matching documentation update.
+- The generated compatibility matrix is an API inventory, not a parity percentage. Only behavior with direct mapped evidence may be called NumPy-compatible.
+- Update the owning developer documentation whenever code changes runtime behavior, public support, storage invariants, build steps, or validation evidence.
 - **`cargo clippy` is set to deny warnings** (`-D warnings`). All lint errors are build errors.
 - **`#[deny(clippy::unwrap_used)]`** is active — never use `.unwrap()` in Rust source; use `?` or explicit error handling.
 - The `parallel` feature (rayon) is enabled by default in `ndarx-core`. Disable with `--no-default-features` if testing single-threaded behavior.

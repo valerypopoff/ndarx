@@ -4,18 +4,19 @@
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use std::borrow::Cow;
 
 use ndarx_core::blas;
 use ndarx_core::concat;
 use ndarx_core::creation;
 use ndarx_core::error::format_shape;
 use ndarx_core::fft as core_fft;
-use ndarx_core::flags::compute_contiguity;
 use ndarx_core::indexing::{normalize_index, IndexSpec, Slice as CoreSlice};
 use ndarx_core::linalg;
 use ndarx_core::pool;
 use ndarx_core::reduce::{reduce, reduce_to_scalar, ReduceOp, ReduceOptions};
+use ndarx_core::shape::{
+    checked_byte_offset, checked_nbytes, checked_shape_size, MAX_CROSS_BACKEND_DIMENSION,
+};
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
@@ -24,6 +25,34 @@ use ndarx_core::ufunc::{
     unary_ufunc_into, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
+
+fn try_vec_with_capacity<T>(count: usize, context: &str) -> Result<Vec<T>> {
+    let nbytes = checked_nbytes(&[count], std::mem::size_of::<T>(), context)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut values = Vec::new();
+    values.try_reserve_exact(count).map_err(|error| {
+        Error::from_reason(format!(
+            "{context}: could not reserve {nbytes} bytes: {error}"
+        ))
+    })?;
+    Ok(values)
+}
+
+fn try_zeroed_f64_vec(count: usize, context: &str) -> Result<Vec<f64>> {
+    let mut values = try_vec_with_capacity(count, context)?;
+    values.resize(count, 0.0);
+    Ok(values)
+}
+
+fn try_byte_buffer(shape: &[usize], itemsize: usize, context: &str) -> Result<Vec<u8>> {
+    let nbytes =
+        checked_nbytes(shape, itemsize, context).map_err(|e| Error::from_reason(e.to_string()))?;
+    pool::try_take_buffer(nbytes).map_err(|error| {
+        Error::from_reason(format!(
+            "{context}: could not reserve {nbytes} bytes: {error}"
+        ))
+    })
+}
 
 // ---------------------------------------------------------------------------
 // NdArray — napi-rs wrapper around the core Rust NdArray
@@ -182,16 +211,14 @@ impl NdArray {
     /// This is used for view/copy testing (plan Phase 1 Tier 1 item 12).
     #[napi(js_name = "bufferPtr")]
     pub fn buffer_ptr(&self) -> i64 {
-        // Use Arc's pointer as a unique buffer identity
-        let ptr = std::sync::Arc::as_ptr(self.inner.buffer()) as usize;
-        ptr as i64
+        self.inner.storage_id() as i64
     }
 
     /// Check if two arrays share the same underlying buffer (memory).
     /// This is the recommended way to test the view/copy relationship.
     #[napi(js_name = "sharesMemory")]
     pub fn shares_memory(&self, other: &NdArray) -> bool {
-        std::sync::Arc::ptr_eq(self.inner.buffer(), other.inner.buffer())
+        self.inner.shares_storage(&other.inner)
     }
 
     /// Conservative overlap probe similar to NumPy's `np.may_share_memory`.
@@ -272,8 +299,8 @@ impl NdArray {
 
     /// Broadcast to target shape as a read-only view.
     #[napi(js_name = "broadcastTo")]
-    pub fn broadcast_to_js(&self, shape: Vec<u32>) -> Result<NdArray> {
-        let shape: Vec<usize> = shape.into_iter().map(|v| v as usize).collect();
+    pub fn broadcast_to_js(&self, shape: Vec<f64>) -> Result<NdArray> {
+        let shape = parse_js_shape(shape, "broadcastTo shape")?;
         self.inner
             .broadcast_to(&shape)
             .map(|arr| NdArray { inner: arr })
@@ -283,8 +310,8 @@ impl NdArray {
     /// Reshape the array. Returns a view if data is contiguous.
     /// Supports `-1` for exactly one dimension to auto-infer its size.
     #[napi]
-    pub fn reshape(&self, shape: Vec<i32>) -> Result<NdArray> {
-        let shape: Vec<isize> = shape.iter().map(|&s| s as isize).collect();
+    pub fn reshape(&self, shape: Vec<f64>) -> Result<NdArray> {
+        let shape = parse_js_reshape_shape(shape)?;
         self.inner
             .reshape(&shape)
             .map(|arr| NdArray { inner: arr })
@@ -303,8 +330,8 @@ impl NdArray {
     /// For 0-d arrays, pass an empty array.
     /// For complex types, returns the real part.
     #[napi]
-    pub fn item(&self, indices: Vec<u32>) -> Result<f64> {
-        let indices: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    pub fn item(&self, indices: Vec<f64>) -> Result<f64> {
+        let indices = parse_js_nonnegative_indices(indices, "indices")?;
         self.inner
             .item(&indices)
             .map_err(|e| Error::from_reason(e.to_string()))
@@ -348,28 +375,28 @@ impl NdArray {
     #[napi(js_name = "sliceAxis")]
     pub fn slice_axis(
         &self,
-        axis: u32,
-        start: Option<i32>,
-        stop: Option<i32>,
-        step: Option<i32>,
+        axis: f64,
+        start: Option<f64>,
+        stop: Option<f64>,
+        step: Option<f64>,
     ) -> Result<NdArray> {
-        let st = step.unwrap_or(1) as isize;
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        let start = parse_optional_js_integer(start, "start")?;
+        let stop = parse_optional_js_integer(stop, "stop")?;
+        let st = parse_optional_js_integer(step, "step")?.unwrap_or(1);
         self.inner
-            .slice_axis(
-                axis as usize,
-                start.map(|s| s as isize),
-                stop.map(|s| s as isize),
-                st,
-            )
+            .slice_axis(axis, start, stop, st)
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Integer index along a single axis, reducing that dimension.
     #[napi(js_name = "indexAxis")]
-    pub fn index_axis(&self, axis: u32, index: i32) -> Result<NdArray> {
+    pub fn index_axis(&self, axis: f64, index: f64) -> Result<NdArray> {
+        let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
+        let index = parse_js_integer(index, "index")?;
         self.inner
-            .index_axis(axis as usize, index as isize)
+            .index_axis(axis, index)
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
@@ -454,7 +481,7 @@ impl NdArray {
             )));
         }
 
-        let buf = self.inner.buffer();
+        let buf = self.inner.snapshot_buffer();
         let strides = self.inner.strides_bytes();
         let base_offset = self.inner.offset();
         let itemsize = self.inner.dtype().itemsize();
@@ -484,32 +511,32 @@ impl NdArray {
         }
 
         // Bulk gather: direct byte-buffer access, no per-element item() overhead
-        let mut out_buf = Vec::with_capacity(rows.len() * itemsize);
-        let buf_bytes: &[u8] = buf;
+        let out_shape = vec![rows.len()];
+        let mut out_buf = try_byte_buffer(&out_shape, itemsize, "paired fancy indexing")?;
+        let buf_bytes: &[u8] = &buf;
         for i in 0..rows.len() {
-            let byte_off = (base_offset as isize
-                + norm_rows[i] as isize * stride0
-                + norm_cols[i] as isize * stride1) as usize;
-            out_buf.extend_from_slice(&buf_bytes[byte_off..byte_off + itemsize]);
+            let byte_off = checked_byte_offset(
+                &[stride0, stride1],
+                base_offset,
+                &[norm_rows[i], norm_cols[i]],
+                "paired fancy indexing",
+            )
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+            let byte_end = byte_off.checked_add(itemsize).ok_or_else(|| {
+                Error::from_reason("paired fancy indexing: element byte range overflow".to_string())
+            })?;
+            out_buf.extend_from_slice(&buf_bytes[byte_off..byte_end]);
         }
 
-        let out_shape = vec![rows.len()];
-        let out_strides = CoreNdArray::c_strides(&out_shape, itemsize);
-        let out = CoreNdArray::from_raw_parts_unchecked(
-            std::sync::Arc::new(out_buf),
-            out_shape.clone(),
-            out_strides,
-            0,
-            self.inner.dtype(),
-            ndarx_core::flags::ArrayFlags::new_c_owned(&out_shape),
-        );
+        let out = CoreNdArray::try_from_contiguous_output(out_buf, out_shape, self.inner.dtype())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
         Ok(NdArray { inner: out })
     }
 
     /// 2-D paired fancy assignment in one native call.
     #[napi(js_name = "setItemPaired2d")]
     pub fn set_item_paired_2d(
-        &mut self,
+        &self,
         rows: Vec<f64>,
         cols: Vec<f64>,
         values: Vec<f64>,
@@ -561,7 +588,7 @@ impl NdArray {
 
     /// Set a single element by multi-dimensional index.
     #[napi(js_name = "setItemScalar")]
-    pub fn set_item_scalar(&mut self, indices: Vec<f64>, value: f64) -> Result<()> {
+    pub fn set_item_scalar(&self, indices: Vec<f64>, value: f64) -> Result<()> {
         if indices.len() != self.inner.ndim() {
             return Err(Error::from_reason(format!(
                 "index has {} dimensions, array has {}",
@@ -587,7 +614,7 @@ impl NdArray {
 
     /// Assign a scalar value to a slice region (string-based indexing).
     #[napi(js_name = "setSliceScalar")]
-    pub fn set_slice_scalar(&mut self, index_str: String, value: f64) -> Result<()> {
+    pub fn set_slice_scalar(&self, index_str: String, value: f64) -> Result<()> {
         let specs = ndarx_core::indexing::parse_index_str(&index_str)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         self.inner
@@ -597,7 +624,7 @@ impl NdArray {
 
     /// Assign values from a source array to a slice region (string-based indexing).
     #[napi(js_name = "setSliceArray")]
-    pub fn set_slice_array(&mut self, index_str: String, source: &NdArray) -> Result<()> {
+    pub fn set_slice_array(&self, index_str: String, source: &NdArray) -> Result<()> {
         let specs = ndarx_core::indexing::parse_index_str(&index_str)
             .map_err(|e| Error::from_reason(e.to_string()))?;
         self.inner
@@ -607,7 +634,7 @@ impl NdArray {
 
     /// Set elements selected by a boolean mask to a scalar value.
     #[napi(js_name = "setBooleanMaskScalar")]
-    pub fn set_boolean_mask_scalar(&mut self, mask: &NdArray, value: f64) -> Result<()> {
+    pub fn set_boolean_mask_scalar(&self, mask: &NdArray, value: f64) -> Result<()> {
         self.inner
             .set_boolean_mask_scalar(&mask.inner, value)
             .map_err(|e| Error::from_reason(e.to_string()))
@@ -629,41 +656,14 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Return an optional zero-copy Float64Array view for contiguous float64 arrays.
+    /// Native Rust storage is not exposed as a persistent JavaScript view.
     ///
-    /// Returns `null` when a zero-copy view is not possible (non-float64 dtype,
-    /// non-C-contiguous layout, bounds/alignment mismatch).
+    /// Returns `null`. Call `toF64Array()` for an owned copy. Keeping this
+    /// optional method preserves the tier contract while the shared-storage
+    /// model is being redesigned.
     #[napi(js_name = "toF64View")]
     pub fn to_f64_view(&self) -> Result<Option<Float64Array>> {
-        if self.inner.dtype() != DType::Float64
-            || !self.inner.is_c_contiguous()
-            || !self.inner.is_writeable()
-        {
-            return Ok(None);
-        }
-
-        let size = self.inner.size();
-        let bytes = size.saturating_mul(std::mem::size_of::<f64>());
-        let start = self.inner.offset();
-        let end = start.saturating_add(bytes);
-
-        let buffer = self.inner.buffer().clone();
-        if end > buffer.len() {
-            return Ok(None);
-        }
-
-        let slice = match bytemuck::try_cast_slice::<u8, f64>(&buffer[start..end]) {
-            Ok(s) => s,
-            Err(_) => return Ok(None),
-        };
-
-        let ptr = slice.as_ptr() as *mut f64;
-        let len = slice.len();
-        let keep_alive = buffer.clone();
-
-        let view =
-            unsafe { Float64Array::with_external_data(ptr, len, move |_, _| drop(keep_alive)) };
-        Ok(Some(view))
+        Ok(None)
     }
 
     // -- Reduction methods on NdArray -----------------------------------------
@@ -844,51 +844,46 @@ impl NdArray {
 
     /// In-place addition: `this += other` (with broadcasting of `other`).
     #[napi(js_name = "addInPlace")]
-    pub fn add_in_place(&mut self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Add, &mut self.inner, &other.inner)
+    pub fn add_in_place(&self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Add, &self.inner, &other.inner)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place subtraction: `this -= other`.
     #[napi(js_name = "subtractInPlace")]
-    pub fn subtract_in_place(&mut self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Subtract, &mut self.inner, &other.inner)
+    pub fn subtract_in_place(&self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Subtract, &self.inner, &other.inner)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place multiplication: `this *= other`.
     #[napi(js_name = "multiplyInPlace")]
-    pub fn multiply_in_place(&mut self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Multiply, &mut self.inner, &other.inner)
+    pub fn multiply_in_place(&self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Multiply, &self.inner, &other.inner)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place division: `this /= other`.
     /// Only works when `this` is a float dtype (since int / int produces float).
     #[napi(js_name = "divideInPlace")]
-    pub fn divide_in_place(&mut self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Divide, &mut self.inner, &other.inner)
+    pub fn divide_in_place(&self, other: &NdArray) -> Result<()> {
+        binary_ufunc_inplace(BinaryOp::Divide, &self.inner, &other.inner)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place scalar addition: `this += scalar`.
     #[napi(js_name = "addScalarInPlace")]
-    pub fn add_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(
-            BinaryOp::Add,
-            &mut self.inner,
-            scalar,
-            is_integer_like(scalar),
-        )
-        .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn add_scalar_in_place(&self, scalar: f64) -> Result<()> {
+        binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar, is_integer_like(scalar))
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// In-place scalar subtraction: `this -= scalar`.
     #[napi(js_name = "subtractScalarInPlace")]
-    pub fn subtract_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+    pub fn subtract_scalar_in_place(&self, scalar: f64) -> Result<()> {
         binary_ufunc_scalar_inplace(
             BinaryOp::Subtract,
-            &mut self.inner,
+            &self.inner,
             scalar,
             is_integer_like(scalar),
         )
@@ -897,10 +892,10 @@ impl NdArray {
 
     /// In-place scalar multiplication: `this *= scalar`.
     #[napi(js_name = "multiplyScalarInPlace")]
-    pub fn multiply_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+    pub fn multiply_scalar_in_place(&self, scalar: f64) -> Result<()> {
         binary_ufunc_scalar_inplace(
             BinaryOp::Multiply,
-            &mut self.inner,
+            &self.inner,
             scalar,
             is_integer_like(scalar),
         )
@@ -909,10 +904,10 @@ impl NdArray {
 
     /// In-place scalar division: `this /= scalar`.
     #[napi(js_name = "divideScalarInPlace")]
-    pub fn divide_scalar_in_place(&mut self, scalar: f64) -> Result<()> {
+    pub fn divide_scalar_in_place(&self, scalar: f64) -> Result<()> {
         binary_ufunc_scalar_inplace(
             BinaryOp::Divide,
-            &mut self.inner,
+            &self.inner,
             scalar,
             is_integer_like(scalar),
         )
@@ -924,14 +919,14 @@ impl NdArray {
     /// Variance of all elements. ddof = degrees of freedom (0 = population, 1 = sample).
     #[napi(js_name = "varAll")]
     pub fn var_all(&self, ddof: Option<f64>) -> Result<f64> {
-        let ddof = ddof.unwrap_or(0.0) as usize;
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::var_all(&self.inner, ddof).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Standard deviation of all elements.
     #[napi(js_name = "stdAll")]
     pub fn std_all(&self, ddof: Option<f64>) -> Result<f64> {
-        let ddof = ddof.unwrap_or(0.0) as usize;
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::std_all(&self.inner, ddof).map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -945,7 +940,7 @@ impl NdArray {
     ) -> Result<NdArray> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let ddof = ddof.unwrap_or(0.0) as usize;
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::var_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
@@ -961,7 +956,7 @@ impl NdArray {
     ) -> Result<NdArray> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
-        let ddof = ddof.unwrap_or(0.0) as usize;
+        let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
             .map(|arr| NdArray { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
@@ -1050,19 +1045,19 @@ pub fn max_all_scalar(a: &NdArray) -> Result<f64> {
 /// const b = ndarx.zeros([2, 3], 'float32');
 /// ```
 #[napi]
-pub fn zeros(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn zeros(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let shape: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    Ok(NdArray {
-        inner: CoreNdArray::zeros(&shape, dt),
-    })
+    let shape = parse_js_shape(shape, "zeros shape")?;
+    CoreNdArray::try_zeros(&shape, dt)
+        .map(|inner| NdArray { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an array filled with ones.
 #[napi]
-pub fn ones(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn ones(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let shape: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape = parse_js_shape(shape, "ones shape")?;
 
     // Fill with the byte representation of 1 for the given dtype
     let fill = one_bytes(dt);
@@ -1073,7 +1068,7 @@ pub fn ones(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
 
 /// Create an empty (uninitialized — actually zero-filled for safety) array.
 #[napi]
-pub fn empty(shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn empty(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
     // For safety, we zero-fill. NumPy's empty returns uninitialized memory.
     zeros(shape, dtype)
 }
@@ -1108,16 +1103,14 @@ fn one_bytes(dtype: DType) -> Vec<u8> {
 
 /// Create an array from a flat Float64Array with a given shape.
 ///
-/// This uses a true zero-copy external-backed path: the JS Float64Array
-/// memory is adopted directly and kept alive via retained owner state.
+/// The input is copied into Rust-owned byte storage. This prevents JavaScript
+/// aliases (including transferred ArrayBuffers) from racing native reads or
+/// writes.
 #[napi]
-pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray> {
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    let expected_size: usize = if shape_usize.is_empty() {
-        1
-    } else {
-        shape_usize.iter().product()
-    };
+pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<NdArray> {
+    let shape_usize = parse_js_shape(shape, "fromFloat64Array shape")?;
+    let expected_size = checked_shape_size(&shape_usize, "fromFloat64Array")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     if data.len() != expected_size {
         return Err(Error::from_reason(format!(
@@ -1127,47 +1120,17 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<u32>) -> Result<NdArray
         )));
     }
 
-    let strides = CoreNdArray::c_strides(&shape_usize, 8);
-    let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 8);
-    let flags = ndarx_core::ArrayFlags {
-        c_contiguous: c_contig,
-        f_contiguous: f_contig,
-        writeable: true,
-        owns_data: true,
-    };
-
-    let ptr = data.as_ref().as_ptr() as *mut u8;
-    let len_bytes = expected_size * 8;
-    let owner: Box<dyn std::any::Any + Send> = Box::new(data);
-
-    // SAFETY: `ptr/len_bytes` originate from the live `Float64Array`, and `owner`
-    // retains the JS reference so memory remains valid for the array lifetime.
-    let inner = unsafe {
-        CoreNdArray::from_external_raw_parts(
-            ptr,
-            len_bytes,
-            owner,
-            shape_usize,
-            strides,
-            0,
-            DType::Float64,
-            flags,
-        )
-        .map_err(|e| Error::from_reason(e.to_string()))?
-    };
-
-    Ok(NdArray { inner })
+    CoreNdArray::from_f64_vec(data.as_ref(), &shape_usize, DType::Float64)
+        .map(|inner| NdArray { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an array from a flat Int32Array with a given shape.
 #[napi]
-pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
-    let expected_size: usize = if shape_usize.is_empty() {
-        1
-    } else {
-        shape_usize.iter().product()
-    };
+pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<NdArray> {
+    let shape_usize = parse_js_shape(shape, "fromInt32Array shape")?;
+    let expected_size = checked_shape_size(&shape_usize, "fromInt32Array")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
 
     if data.len() != expected_size {
         return Err(Error::from_reason(format!(
@@ -1178,27 +1141,12 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
     }
 
     // Bulk memcpy: i32 bytes ARE the storage format
-    let buffer = bytemuck::cast_slice::<i32, u8>(data.as_ref()).to_vec();
+    let mut buffer = try_byte_buffer(&shape_usize, 4, "fromInt32Array")?;
+    buffer.extend_from_slice(bytemuck::cast_slice::<i32, u8>(data.as_ref()));
 
-    let strides = CoreNdArray::c_strides(&shape_usize, 4);
-    let (c_contig, f_contig) = compute_contiguity(&shape_usize, &strides, 4);
-    let flags = ndarx_core::ArrayFlags {
-        c_contiguous: c_contig,
-        f_contiguous: f_contig,
-        writeable: true,
-        owns_data: true,
-    };
-
-    Ok(NdArray {
-        inner: CoreNdArray::from_raw_parts_unchecked(
-            std::sync::Arc::new(buffer),
-            shape_usize,
-            strides,
-            0,
-            DType::Int32,
-            flags,
-        ),
-    })
+    CoreNdArray::try_from_contiguous_output(buffer, shape_usize, DType::Int32)
+        .map(|inner| NdArray { inner })
+        .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an array from a flat JS array of numbers with a given shape and dtype.
@@ -1208,9 +1156,9 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<u32>) -> Result<NdArray> {
 /// const b = ndarx.array([1, 2, 3], [3], 'int32');
 /// ```
 #[napi]
-pub fn array(data: Vec<f64>, shape: Vec<u32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn array(data: Vec<f64>, shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape_usize = parse_js_shape(shape, "array shape")?;
     CoreNdArray::from_f64_vec_owned(data, &shape_usize, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
@@ -1247,9 +1195,9 @@ pub fn arange(
 /// const a = ndarx.linspace(0, 1, 100);  // 100 values from 0 to 1
 /// ```
 #[napi]
-pub fn linspace(start: f64, stop: f64, num: Option<u32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn linspace(start: f64, stop: f64, num: Option<f64>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let n = num.unwrap_or(50) as usize;
+    let n = parse_optional_nonnegative_usize(num, "num")?.unwrap_or(50);
     CoreNdArray::linspace(start, stop, n, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
@@ -1262,9 +1210,9 @@ pub fn linspace(start: f64, stop: f64, num: Option<u32>, dtype: Option<String>) 
 /// const b = ndarx.full([2, 2], 1, 'int32');
 /// ```
 #[napi]
-pub fn full(shape: Vec<u32>, fill_value: f64, dtype: Option<String>) -> Result<NdArray> {
+pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let shape_usize: Vec<usize> = shape.iter().map(|&s| s as usize).collect();
+    let shape_usize = parse_js_shape(shape, "full shape")?;
     CoreNdArray::full(&shape_usize, fill_value, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
@@ -1397,29 +1345,29 @@ pub fn binary_ufunc_dispatch_legacy(op: u8, a: &NdArray, b: &NdArray) -> Result<
 
 /// Elementwise addition writing into a pre-allocated output array.
 #[napi(js_name = "addInto")]
-pub fn add_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &mut out.inner)
+pub fn add_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise subtraction writing into a pre-allocated output array.
 #[napi(js_name = "subtractInto")]
-pub fn subtract_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &mut out.inner)
+pub fn subtract_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication writing into a pre-allocated output array.
 #[napi(js_name = "multiplyInto")]
-pub fn multiply_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &mut out.inner)
+pub fn multiply_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division writing into a pre-allocated output array.
 #[napi(js_name = "divideInto")]
-pub fn divide_into(a: &NdArray, b: &NdArray, out: &mut NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &mut out.inner)
+pub fn divide_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1468,53 +1416,85 @@ pub fn log(a: &NdArray) -> Result<NdArray> {
 // -- Unary ufuncs with `out` parameter (Phase 10.3) --
 
 #[napi(js_name = "negativeInto")]
-pub fn negative_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Negative, &a.inner, &mut out.inner)
+pub fn negative_into(a: &NdArray, out: &NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Negative, &a.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 #[napi(js_name = "absInto")]
-pub fn abs_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Abs, &a.inner, &mut out.inner)
+pub fn abs_into(a: &NdArray, out: &NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Abs, &a.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 #[napi(js_name = "sqrtInto")]
-pub fn sqrt_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &mut out.inner)
+pub fn sqrt_into(a: &NdArray, out: &NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 #[napi(js_name = "expInto")]
-pub fn exp_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Exp, &a.inner, &mut out.inner)
+pub fn exp_into(a: &NdArray, out: &NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Exp, &a.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 #[napi(js_name = "logInto")]
-pub fn log_into(a: &NdArray, out: &mut NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Log, &a.inner, &mut out.inner)
+pub fn log_into(a: &NdArray, out: &NdArray) -> Result<()> {
+    unary_ufunc_into(UnaryOp::Log, &a.inner, &out.inner)
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- FFT kernels (P0: native rustfft path) --
 
-fn try_kernel_output_f64_slice_mut(a: &mut CoreNdArray) -> Option<&mut [f64]> {
-    if a.dtype() != DType::Float64 || !a.is_c_contiguous() {
-        return None;
+fn write_kernel_pair(
+    operation: &str,
+    out_real: &NdArray,
+    out_imag: &NdArray,
+    real_values: Vec<f64>,
+    imag_values: Vec<f64>,
+) -> Result<()> {
+    if real_values.len() != imag_values.len() {
+        return Err(Error::from_reason(format!(
+            "{operation}: internal real/imag output length mismatch"
+        )));
     }
-    if a.offset() % std::mem::size_of::<f64>() != 0 {
-        return None;
+    let expected = real_values.len();
+    for (component, out) in [("real", out_real), ("imag", out_imag)] {
+        if out.inner.dtype() != DType::Float64
+            || !out.inner.is_c_contiguous()
+            || out.inner.ndim() != 1
+            || out.inner.size() != expected
+        {
+            return Err(Error::from_reason(format!(
+                "{operation} {component}: output must be a writable 1-D C-contiguous float64 array of length {expected}"
+            )));
+        }
+        if !out.inner.is_writeable() {
+            return Err(Error::from_reason(format!(
+                "{operation} {component}: output is read-only"
+            )));
+        }
+    }
+    if out_real.inner.may_share_memory(&out_imag.inner) {
+        return Err(Error::from_reason(format!(
+            "{operation}: real and imaginary outputs must not overlap"
+        )));
     }
 
-    let start = a.offset() / std::mem::size_of::<f64>();
-    let end = start.checked_add(a.size())?;
-    let bytes = unsafe { a.buffer_mut_unchecked() };
-    let f64_slice = bytemuck::try_cast_slice_mut::<u8, f64>(bytes).ok()?;
-    if end > f64_slice.len() {
-        return None;
-    }
-    Some(&mut f64_slice[start..end])
+    let real_source = CoreNdArray::from_f64_vec_owned(real_values, &[expected], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let imag_source = CoreNdArray::from_f64_vec_owned(imag_values, &[expected], DType::Float64)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    out_real
+        .inner
+        .set_item_from_array(&[], &real_source)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    out_imag
+        .inner
+        .set_item_from_array(&[], &imag_source)
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    Ok(())
 }
 
 #[napi(js_name = "kernelFft")]
@@ -1592,176 +1572,54 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
 pub fn kernel_fft_into(
     real: &NdArray,
     imag: &NdArray,
-    out_real: &mut NdArray,
-    out_imag: &mut NdArray,
+    out_real: &NdArray,
+    out_imag: &NdArray,
 ) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
-
-    if out_real.inner.dtype() != DType::Float64
-        || !out_real.inner.is_c_contiguous()
-        || out_real.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelFftInto real: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    if out_imag.inner.dtype() != DType::Float64
-        || !out_imag.inner.is_c_contiguous()
-        || out_imag.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelFftInto imag: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelFftInto real: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelFftInto imag: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    core_fft::fft_1d_into(real_vec.as_ref(), imag_vec.as_ref(), out_r, out_i)
+    let (out_r, out_i) = core_fft::fft_1d(real_vec.as_ref(), imag_vec.as_ref())
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(())
+    write_kernel_pair("kernelFftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelIfftInto")]
 pub fn kernel_ifft_into(
     real: &NdArray,
     imag: &NdArray,
-    out_real: &mut NdArray,
-    out_imag: &mut NdArray,
+    out_real: &NdArray,
+    out_imag: &NdArray,
 ) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
-
-    if out_real.inner.dtype() != DType::Float64
-        || !out_real.inner.is_c_contiguous()
-        || out_real.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelIfftInto real: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    if out_imag.inner.dtype() != DType::Float64
-        || !out_imag.inner.is_c_contiguous()
-        || out_imag.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelIfftInto imag: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelIfftInto real: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelIfftInto imag: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    core_fft::ifft_1d_into(real_vec.as_ref(), imag_vec.as_ref(), out_r, out_i)
+    let (out_r, out_i) = core_fft::ifft_1d(real_vec.as_ref(), imag_vec.as_ref())
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(())
+    write_kernel_pair("kernelIfftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelRfftInto")]
-pub fn kernel_rfft_into(
-    real: &NdArray,
-    out_real: &mut NdArray,
-    out_imag: &mut NdArray,
-) -> Result<()> {
+pub fn kernel_rfft_into(real: &NdArray, out_real: &NdArray, out_imag: &NdArray) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
-
-    if out_real.inner.dtype() != DType::Float64
-        || !out_real.inner.is_c_contiguous()
-        || out_real.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelRfftInto real: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    if out_imag.inner.dtype() != DType::Float64
-        || !out_imag.inner.is_c_contiguous()
-        || out_imag.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelRfftInto imag: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelRfftInto real: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelRfftInto imag: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    core_fft::rfft_1d_into(real_vec.as_ref(), out_r, out_i)
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(())
+    let (out_r, out_i) =
+        core_fft::rfft_1d(real_vec.as_ref()).map_err(|e| Error::from_reason(e.to_string()))?;
+    write_kernel_pair("kernelRfftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelFftRealInto")]
-pub fn kernel_fft_real_into(
-    real: &NdArray,
-    out_real: &mut NdArray,
-    out_imag: &mut NdArray,
-) -> Result<()> {
+pub fn kernel_fft_real_into(real: &NdArray, out_real: &NdArray, out_imag: &NdArray) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
-
-    if out_real.inner.dtype() != DType::Float64
-        || !out_real.inner.is_c_contiguous()
-        || out_real.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelFftRealInto real: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    if out_imag.inner.dtype() != DType::Float64
-        || !out_imag.inner.is_c_contiguous()
-        || out_imag.inner.ndim() != 1
-    {
-        return Err(Error::from_reason(
-            "kernelFftRealInto imag: output must be 1-D C-contiguous float64".to_string(),
-        ));
-    }
-    let out_r = try_kernel_output_f64_slice_mut(&mut out_real.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelFftRealInto real: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    let out_i = try_kernel_output_f64_slice_mut(&mut out_imag.inner).ok_or_else(|| {
-        Error::from_reason(
-            "kernelFftRealInto imag: output buffer is not writable/aligned float64 storage"
-                .to_string(),
-        )
-    })?;
-    core_fft::fft_real_1d_into(real_vec.as_ref(), out_r, out_i)
+    let zeros = try_zeroed_f64_vec(real_vec.len(), "kernelFftRealInto imaginary scratch")?;
+    let (out_r, out_i) = core_fft::fft_1d(real_vec.as_ref(), &zeros)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(())
+    write_kernel_pair("kernelFftRealInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelIrfft")]
-pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: u32) -> Result<NdArray> {
+pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: f64) -> Result<NdArray> {
+    let n = parse_js_nonnegative_usize(n, "n")?;
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
-    let out_real = core_fft::irfft_1d(real_vec.as_ref(), imag_vec.as_ref(), n as usize)
+    let out_real = core_fft::irfft_1d(real_vec.as_ref(), imag_vec.as_ref(), n)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     let out_len = out_real.len();
     let out_arr = CoreNdArray::from_f64_vec_owned(out_real, &[out_len], DType::Float64)
@@ -2071,35 +1929,36 @@ pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result
 
 /// Create a 2-D identity/diagonal matrix.
 #[napi(js_name = "eye")]
-pub fn eye_array(n: u32, m: Option<u32>, k: Option<i32>, dtype: Option<String>) -> Result<NdArray> {
+pub fn eye_array(n: f64, m: Option<f64>, k: Option<f64>, dtype: Option<String>) -> Result<NdArray> {
     let dt = parse_dtype(dtype)?;
-    let m_usize = m.map(|v| v as usize);
-    let k_val = k.unwrap_or(0) as isize;
-    creation::eye(n as usize, m_usize, k_val, dt)
+    let n = parse_js_nonnegative_usize(n, "n")?;
+    let m = parse_optional_nonnegative_usize(m, "m")?;
+    let k = parse_optional_js_integer(k, "k")?.unwrap_or(0);
+    creation::eye(n, m, k, dt)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Extract a diagonal or construct a diagonal matrix.
 #[napi(js_name = "diag")]
-pub fn diag_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
-    creation::diag(&a.inner, k.unwrap_or(0) as isize)
+pub fn diag_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+    creation::diag(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Lower triangle of a matrix.
 #[napi(js_name = "tril")]
-pub fn tril_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
-    creation::tril(&a.inner, k.unwrap_or(0) as isize)
+pub fn tril_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+    creation::tril(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Upper triangle of a matrix.
 #[napi(js_name = "triu")]
-pub fn triu_array(a: &NdArray, k: Option<i32>) -> Result<NdArray> {
-    creation::triu(&a.inner, k.unwrap_or(0) as isize)
+pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+    creation::triu(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -2210,10 +2069,10 @@ pub fn hstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
 
 /// Split an array into sub-arrays at given indices along an axis.
 #[napi(js_name = "split")]
-pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<Vec<NdArray>> {
+pub fn split_array(a: &NdArray, indices: Vec<f64>, axis: Option<f64>) -> Result<Vec<NdArray>> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
-    let indices_usize: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
+    let indices_usize = parse_js_nonnegative_indices(indices, "indices")?;
     concat::split(&a.inner, &indices_usize, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
         .map_err(|e| Error::from_reason(e.to_string()))
@@ -2221,10 +2080,11 @@ pub fn split_array(a: &NdArray, indices: Vec<u32>, axis: Option<f64>) -> Result<
 
 /// Split an array into equal sections along an axis.
 #[napi(js_name = "splitEqual")]
-pub fn split_equal_array(a: &NdArray, sections: u32, axis: Option<f64>) -> Result<Vec<NdArray>> {
+pub fn split_equal_array(a: &NdArray, sections: f64, axis: Option<f64>) -> Result<Vec<NdArray>> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
-    concat::split_equal(&a.inner, sections as usize, axis)
+    let sections = parse_js_nonnegative_usize(sections, "sections")?;
+    concat::split_equal(&a.inner, sections, axis)
         .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -2391,31 +2251,87 @@ fn parse_js_integer(value: f64, field: &str) -> Result<isize> {
             "{field} must be an integer, got {value}"
         )));
     }
-    if value < isize::MIN as f64 || value > isize::MAX as f64 {
+    if value.abs() > 9_007_199_254_740_991.0 {
         return Err(Error::from_reason(format!(
-            "{field} is out of range for platform index size: {value}"
+            "{field} must be a safe integer, got {value}"
+        )));
+    }
+    if value < i32::MIN as f64 || value > i32::MAX as f64 {
+        return Err(Error::from_reason(format!(
+            "{field} is outside the cross-backend integer range: {value}"
         )));
     }
     Ok(value as isize)
 }
 
+fn parse_js_nonnegative_usize(value: f64, field: &str) -> Result<usize> {
+    let parsed = parse_js_integer(value, field)?;
+    usize::try_from(parsed)
+        .map_err(|_| Error::from_reason(format!("{field} must be non-negative, got {value}")))
+}
+
+fn parse_optional_nonnegative_usize(value: Option<f64>, field: &str) -> Result<Option<usize>> {
+    value
+        .map(|value| parse_js_nonnegative_usize(value, field))
+        .transpose()
+}
+
+fn parse_optional_js_integer(value: Option<f64>, field: &str) -> Result<Option<isize>> {
+    value
+        .map(|value| parse_js_integer(value, field))
+        .transpose()
+}
+
+fn parse_js_nonnegative_indices(values: Vec<f64>, field: &str) -> Result<Vec<usize>> {
+    values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| parse_js_nonnegative_usize(value, &format!("{field}[{index}]")))
+        .collect()
+}
+
+fn parse_js_shape(shape: Vec<f64>, context: &str) -> Result<Vec<usize>> {
+    shape
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let field = format!("{context}[{index}]");
+            let dimension = parse_js_nonnegative_usize(value, &field)?;
+            if dimension > MAX_CROSS_BACKEND_DIMENSION {
+                return Err(Error::from_reason(format!(
+                    "{field} exceeds the cross-backend dimension limit of {}",
+                    MAX_CROSS_BACKEND_DIMENSION
+                )));
+            }
+            Ok(dimension)
+        })
+        .collect()
+}
+
+fn parse_js_reshape_shape(shape: Vec<f64>) -> Result<Vec<isize>> {
+    shape
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let parsed = parse_js_integer(value, &format!("shape[{index}]"))?;
+            if parsed < -1 {
+                return Err(Error::from_reason(format!(
+                    "shape[{index}] must be -1 or non-negative, got {value}"
+                )));
+            }
+            if parsed > i32::MAX as isize {
+                return Err(Error::from_reason(format!(
+                    "shape[{index}] exceeds the cross-backend dimension limit of {}",
+                    i32::MAX
+                )));
+            }
+            Ok(parsed)
+        })
+        .collect()
+}
+
 fn parse_js_integer_indexed(value: f64, field: &str, index: usize) -> Result<isize> {
-    if !value.is_finite() {
-        return Err(Error::from_reason(format!(
-            "{field}[{index}] must be a finite integer, got {value}"
-        )));
-    }
-    if value.fract() != 0.0 {
-        return Err(Error::from_reason(format!(
-            "{field}[{index}] must be an integer, got {value}"
-        )));
-    }
-    if value < isize::MIN as f64 || value > isize::MAX as f64 {
-        return Err(Error::from_reason(format!(
-            "{field}[{index}] is out of range for platform index size: {value}"
-        )));
-    }
-    Ok(value as isize)
+    parse_js_integer(value, &format!("{field}[{index}]"))
 }
 
 fn parse_axis_argument(axis: Either<f64, Vec<f64>>, ndim: usize) -> Result<Vec<usize>> {
@@ -2436,7 +2352,8 @@ fn parse_axis_argument(axis: Either<f64, Vec<f64>>, ndim: usize) -> Result<Vec<u
 }
 
 fn normalize_axis(axis: isize, ndim: usize) -> Result<usize> {
-    let ndim_isize = ndim as isize;
+    let ndim_isize = isize::try_from(ndim)
+        .map_err(|_| Error::from_reason("array rank exceeds isize::MAX".to_string()))?;
     let normalized = if axis < 0 { axis + ndim_isize } else { axis };
     if normalized < 0 || normalized >= ndim_isize {
         return Err(Error::from_reason(format!(
@@ -2450,17 +2367,20 @@ fn normalize_axis(axis: isize, ndim: usize) -> Result<usize> {
 // 5.1 native kernels for JS hot paths
 // ---------------------------------------------------------------------------
 
-fn c_strides(shape: &[usize]) -> Vec<usize> {
+fn c_strides(shape: &[usize]) -> Result<Vec<usize>> {
+    checked_shape_size(shape, "kernel strides").map_err(|e| Error::from_reason(e.to_string()))?;
     if shape.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut out = vec![0usize; shape.len()];
     let mut stride = 1usize;
     for i in (0..shape.len()).rev() {
         out[i] = stride;
-        stride *= shape[i];
+        stride = stride
+            .checked_mul(shape[i])
+            .ok_or_else(|| Error::from_reason("kernel C-order stride overflow".to_string()))?;
     }
-    out
+    Ok(out)
 }
 
 fn unflatten_index(mut flat: usize, shape: &[usize]) -> Vec<usize> {
@@ -2577,7 +2497,7 @@ fn collect_c_contiguous_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f6
     let itemsize = a.dtype().itemsize();
     let start = a.offset();
     let end = start.checked_add(size.checked_mul(itemsize)?);
-    let buf = a.buffer();
+    let buf = a.snapshot_buffer();
     let end = end?;
     if end > buf.len() {
         return Some(Err(Error::from_reason(
@@ -2585,12 +2505,22 @@ fn collect_c_contiguous_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f6
         )));
     }
 
-    let mut out = Vec::with_capacity(size);
+    let mut out = match try_vec_with_capacity(size, "kernel input conversion") {
+        Ok(out) => out,
+        Err(error) => return Some(Err(error)),
+    };
     match a.dtype() {
         DType::Float64 => {
             for i in 0..size {
-                let off = start + i * 8;
-                match decode_f64_at(buf, off) {
+                let off = match i.checked_mul(8).and_then(|delta| start.checked_add(delta)) {
+                    Some(off) => off,
+                    None => {
+                        return Some(Err(Error::from_reason(
+                            "kernel input conversion: float64 byte offset overflow".to_string(),
+                        )))
+                    }
+                };
+                match decode_f64_at(&buf, off) {
                     Ok(v) => out.push(v),
                     Err(e) => return Some(Err(e)),
                 }
@@ -2598,8 +2528,15 @@ fn collect_c_contiguous_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f6
         }
         DType::Float32 => {
             for i in 0..size {
-                let off = start + i * 4;
-                match decode_f32_at(buf, off) {
+                let off = match i.checked_mul(4).and_then(|delta| start.checked_add(delta)) {
+                    Some(off) => off,
+                    None => {
+                        return Some(Err(Error::from_reason(
+                            "kernel input conversion: float32 byte offset overflow".to_string(),
+                        )))
+                    }
+                };
+                match decode_f32_at(&buf, off) {
                     Ok(v) => out.push(v),
                     Err(e) => return Some(Err(e)),
                 }
@@ -2607,8 +2544,15 @@ fn collect_c_contiguous_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f6
         }
         DType::Int32 => {
             for i in 0..size {
-                let off = start + i * 4;
-                match decode_i32_at(buf, off) {
+                let off = match i.checked_mul(4).and_then(|delta| start.checked_add(delta)) {
+                    Some(off) => off,
+                    None => {
+                        return Some(Err(Error::from_reason(
+                            "kernel input conversion: int32 byte offset overflow".to_string(),
+                        )))
+                    }
+                };
+                match decode_i32_at(&buf, off) {
                     Ok(v) => out.push(v),
                     Err(e) => return Some(Err(e)),
                 }
@@ -2627,7 +2571,7 @@ fn collect_strided_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> 
 
     let shape = a.shape();
     let size = a.size();
-    let buf = a.buffer();
+    let buf = a.snapshot_buffer();
     let strides = a.strides_bytes();
     let base = match isize::try_from(a.offset()) {
         Ok(v) => v,
@@ -2636,9 +2580,9 @@ fn collect_strided_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> 
 
     if shape.is_empty() {
         let out = match a.dtype() {
-            DType::Float64 => decode_f64_at(buf, a.offset()).map(|v| vec![v]),
-            DType::Float32 => decode_f32_at(buf, a.offset()).map(|v| vec![v]),
-            DType::Int32 => decode_i32_at(buf, a.offset()).map(|v| vec![v]),
+            DType::Float64 => decode_f64_at(&buf, a.offset()).map(|v| vec![v]),
+            DType::Float32 => decode_f32_at(&buf, a.offset()).map(|v| vec![v]),
+            DType::Int32 => decode_i32_at(&buf, a.offset()).map(|v| vec![v]),
             _ => unreachable!(),
         };
         return out.ok().map(Ok);
@@ -2653,9 +2597,9 @@ fn collect_strided_specialized_f64(a: &CoreNdArray) -> Option<Result<Vec<f64>>> 
         };
 
         let decoded = match a.dtype() {
-            DType::Float64 => decode_f64_at(buf, off),
-            DType::Float32 => decode_f32_at(buf, off),
-            DType::Int32 => decode_i32_at(buf, off),
+            DType::Float64 => decode_f64_at(&buf, off),
+            DType::Float32 => decode_f32_at(&buf, off),
+            DType::Int32 => decode_i32_at(&buf, off),
             _ => unreachable!(),
         };
         match decoded {
@@ -2693,27 +2637,8 @@ fn collect_kernel_input_f64(a: &CoreNdArray) -> Result<Vec<f64>> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-fn try_kernel_input_f64_slice(a: &CoreNdArray) -> Option<&[f64]> {
-    if a.dtype() != DType::Float64 || !a.is_c_contiguous() {
-        return None;
-    }
-    if a.offset() % std::mem::size_of::<f64>() != 0 {
-        return None;
-    }
-    let f64_slice = bytemuck::try_cast_slice::<u8, f64>(&a.buffer()[..]).ok()?;
-    let start = a.offset() / std::mem::size_of::<f64>();
-    let end = start.checked_add(a.size())?;
-    if end > f64_slice.len() {
-        return None;
-    }
-    Some(&f64_slice[start..end])
-}
-
-fn kernel_input_f64_slice_or_vec<'a>(a: &'a CoreNdArray) -> Result<Cow<'a, [f64]>> {
-    if let Some(slice) = try_kernel_input_f64_slice(a) {
-        return Ok(Cow::Borrowed(slice));
-    }
-    collect_kernel_input_f64(a).map(Cow::Owned)
+fn kernel_input_f64_slice_or_vec(a: &CoreNdArray) -> Result<Vec<f64>> {
+    collect_kernel_input_f64(a)
 }
 
 fn quantile_1d(values: &[f64], q: f64, ignore_nan: bool) -> Result<f64> {
@@ -2765,21 +2690,20 @@ fn quantile_axis_core(
         .enumerate()
         .filter_map(|(i, &d)| if i == axis { None } else { Some(d) })
         .collect();
-    let outer_size = if outer_shape.is_empty() {
-        1
-    } else {
-        outer_shape.iter().product()
-    };
+    let outer_size = checked_shape_size(&outer_shape, "quantile output")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
     let mut out_shape = Vec::with_capacity(outer_shape.len() + 1);
     out_shape.push(q.len());
     out_shape.extend_from_slice(&outer_shape);
-    let mut out = vec![0.0; q.len() * outer_size];
+    let out_size = checked_shape_size(&out_shape, "quantile output")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut out = try_zeroed_f64_vec(out_size, "quantile output")?;
     let src = collect_kernel_input_f64(a)?;
-    let strides = c_strides(shape);
+    let strides = c_strides(shape)?;
 
     for outer_flat in 0..outer_size {
         let outer_idx = unflatten_index(outer_flat, &outer_shape);
-        let mut vals = Vec::with_capacity(axis_len);
+        let mut vals = try_vec_with_capacity(axis_len, "quantile axis values")?;
         for k in 0..axis_len {
             let mut full = vec![0usize; ndim];
             let mut oi = 0usize;
@@ -2794,7 +2718,12 @@ fn quantile_axis_core(
             }
             let mut flat = 0usize;
             for d in 0..ndim {
-                flat += full[d] * strides[d];
+                let delta = full[d].checked_mul(strides[d]).ok_or_else(|| {
+                    Error::from_reason("quantile: flat index multiplication overflow".to_string())
+                })?;
+                flat = flat.checked_add(delta).ok_or_else(|| {
+                    Error::from_reason("quantile: flat index addition overflow".to_string())
+                })?;
             }
             vals.push(src[flat]);
         }
@@ -2890,11 +2819,13 @@ fn normalize_ravel_index(v: isize, dim: usize, mode: &str) -> Result<usize> {
 #[napi(js_name = "kernelRavelMultiIndex")]
 pub fn kernel_ravel_multi_index(
     coords: Vec<Vec<f64>>,
-    dims: Vec<u32>,
+    dims: Vec<f64>,
     mode: Option<String>,
     order: Option<String>,
 ) -> Result<NdArray> {
-    let dims_usize: Vec<usize> = dims.iter().map(|&d| d as usize).collect();
+    let dims_usize = parse_js_shape(dims, "dims")?;
+    checked_nbytes(&dims_usize, 1, "ravel_multi_index dimensions")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
     if coords.len() != dims_usize.len() {
         return Err(Error::from_reason(
             "parameter multi_index must provide one index array per dimension".to_string(),
@@ -2911,24 +2842,32 @@ pub fn kernel_ravel_multi_index(
     let m = parse_index_mode(mode)?;
     let ord = parse_order(order)?;
     let strides = if ord == "C" {
-        c_strides(&dims_usize)
+        c_strides(&dims_usize)?
     } else {
-        (0..dims_usize.len())
-            .map(|i| {
-                if i == 0 {
-                    1
-                } else {
-                    dims_usize[..i].iter().product()
-                }
-            })
-            .collect()
+        checked_shape_size(&dims_usize, "ravel_multi_index")
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut strides = Vec::with_capacity(dims_usize.len());
+        let mut stride = 1usize;
+        for &dim in &dims_usize {
+            strides.push(stride);
+            stride = stride.checked_mul(dim).ok_or_else(|| {
+                Error::from_reason("ravel_multi_index: F-order stride overflow".to_string())
+            })?;
+        }
+        strides
     };
-    let mut out = vec![0.0; n];
+    let mut out = try_zeroed_f64_vec(n, "ravel_multi_index output")?;
     for i in 0..n {
         let mut flat = 0usize;
         for d in 0..dims_usize.len() {
-            let coord = normalize_ravel_index(coords[d][i].trunc() as isize, dims_usize[d], m)?;
-            flat += coord * strides[d];
+            let raw = parse_js_integer(coords[d][i], &format!("coordinates[{d}][{i}]"))?;
+            let coord = normalize_ravel_index(raw, dims_usize[d], m)?;
+            let delta = coord.checked_mul(strides[d]).ok_or_else(|| {
+                Error::from_reason("ravel_multi_index: coordinate offset overflow".to_string())
+            })?;
+            flat = flat.checked_add(delta).ok_or_else(|| {
+                Error::from_reason("ravel_multi_index: flat index overflow".to_string())
+            })?;
         }
         out[i] = flat as f64;
     }
@@ -2940,19 +2879,26 @@ pub fn kernel_ravel_multi_index(
 #[napi(js_name = "kernelUnravelIndex")]
 pub fn kernel_unravel_index(
     indices: Vec<f64>,
-    dims: Vec<u32>,
+    dims: Vec<f64>,
     order: Option<String>,
 ) -> Result<Vec<NdArray>> {
-    let dims_usize: Vec<usize> = dims.iter().map(|&d| d as usize).collect();
-    let total: usize = if dims_usize.is_empty() {
-        1
-    } else {
-        dims_usize.iter().product()
-    };
+    let dims_usize = parse_js_shape(dims, "dims")?;
+    let total = checked_shape_size(&dims_usize, "unravel_index dimensions")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    checked_nbytes(&dims_usize, 1, "unravel_index dimensions")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
     let ord = parse_order(order)?;
-    let mut coords = vec![vec![0.0; indices.len()]; dims_usize.len()];
+    let coord_count =
+        checked_shape_size(&[dims_usize.len(), indices.len()], "unravel_index output")
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+    checked_nbytes(&[coord_count], 8, "unravel_index output")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut coords = Vec::with_capacity(dims_usize.len());
+    for _ in 0..dims_usize.len() {
+        coords.push(try_zeroed_f64_vec(indices.len(), "unravel_index output")?);
+    }
     for (i, raw) in indices.iter().enumerate() {
-        let mut v = raw.trunc() as isize;
+        let mut v = parse_js_integer_indexed(*raw, "indices", i)?;
         if v < 0 || v as usize >= total {
             return Err(Error::from_reason(format!(
                 "index {} is out of bounds for array with size {total}",
@@ -3011,29 +2957,9 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
         )));
     }
 
-    let av_direct = try_kernel_input_f64_slice(&a.inner);
-    let bv_direct = try_kernel_input_f64_slice(&b.inner);
-    let cv_direct = try_kernel_input_f64_slice(&c.inner);
-
-    let av_fallback = if av_direct.is_none() {
-        Some(collect_kernel_input_f64(&a.inner)?)
-    } else {
-        None
-    };
-    let bv_fallback = if bv_direct.is_none() {
-        Some(collect_kernel_input_f64(&b.inner)?)
-    } else {
-        None
-    };
-    let cv_fallback = if cv_direct.is_none() {
-        Some(collect_kernel_input_f64(&c.inner)?)
-    } else {
-        None
-    };
-
-    let av = av_direct.unwrap_or_else(|| av_fallback.as_deref().unwrap_or(&[]));
-    let bv = bv_direct.unwrap_or_else(|| bv_fallback.as_deref().unwrap_or(&[]));
-    let cv = cv_direct.unwrap_or_else(|| cv_fallback.as_deref().unwrap_or(&[]));
+    let av = collect_kernel_input_f64(&a.inner)?;
+    let bv = collect_kernel_input_f64(&b.inner)?;
+    let cv = collect_kernel_input_f64(&c.inner)?;
     if av.len() != bv.len() || av.len() != cv.len() {
         return Err(Error::from_reason(format!(
             "kernelFma requires equal element counts, got a={}, b={}, c={}",
@@ -3043,7 +2969,7 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
         )));
     }
 
-    let out = fma_f64_contiguous(av, bv, cv);
+    let out = fma_f64_contiguous(&av, &bv, &cv);
 
     let out_arr = CoreNdArray::from_f64_vec_owned(out, a.inner.shape(), DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -3077,17 +3003,14 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
             "vecdot currently requires broadcast-equal non-contracted dimensions".to_string(),
         ));
     }
-    let outer = if rem_a.is_empty() {
-        1
-    } else {
-        rem_a.iter().product()
-    };
+    let outer = checked_shape_size(&rem_a, "vecdot output")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
     let k = shape_a[ax_a];
     let av = collect_kernel_input_f64(&a.inner)?;
     let bv = collect_kernel_input_f64(&b.inner)?;
-    let sa = c_strides(shape_a);
-    let sb = c_strides(shape_b);
-    let mut out = vec![0.0; outer];
+    let sa = c_strides(shape_a)?;
+    let sb = c_strides(shape_b)?;
+    let mut out = try_zeroed_f64_vec(outer, "vecdot output")?;
     #[allow(clippy::needless_range_loop)]
     for o in 0..outer {
         let ridx = unflatten_index(o, &rem_a);
@@ -3115,11 +3038,21 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
             }
             let mut fa = 0usize;
             for d in 0..shape_a.len() {
-                fa += ia[d] * sa[d];
+                let delta = ia[d].checked_mul(sa[d]).ok_or_else(|| {
+                    Error::from_reason("vecdot: left flat index overflow".to_string())
+                })?;
+                fa = fa.checked_add(delta).ok_or_else(|| {
+                    Error::from_reason("vecdot: left flat index overflow".to_string())
+                })?;
             }
             let mut fb = 0usize;
             for d in 0..shape_b.len() {
-                fb += ib[d] * sb[d];
+                let delta = ib[d].checked_mul(sb[d]).ok_or_else(|| {
+                    Error::from_reason("vecdot: right flat index overflow".to_string())
+                })?;
+                fb = fb.checked_add(delta).ok_or_else(|| {
+                    Error::from_reason("vecdot: right flat index overflow".to_string())
+                })?;
             }
             acc += av[fa] * bv[fb];
         }
@@ -3204,57 +3137,75 @@ impl KernelRng {
     }
 }
 
-fn parse_seed(seed: f64) -> Result<u32> {
-    if !seed.is_finite() {
+fn parse_safe_i64(value: f64, field: &str) -> Result<i64> {
+    if !value.is_finite() || value.fract() != 0.0 || value.abs() > 9_007_199_254_740_991.0 {
         return Err(Error::from_reason(format!(
-            "seed must be finite, got {seed}"
+            "{field} must be a safe integer, got {value}"
         )));
     }
-    let s = seed.trunc() as i64;
-    let u = (s as u32).max(1);
-    Ok(u)
+    Ok(value as i64)
+}
+
+fn parse_seed(seed: f64) -> Result<u32> {
+    Ok((parse_safe_i64(seed, "seed")? as u32).max(1))
+}
+
+fn parse_random_int32_bound(value: f64, field: &str, allow_exclusive_max: bool) -> Result<i64> {
+    let parsed = parse_safe_i64(value, field)?;
+    let maximum = i64::from(i32::MAX) + i64::from(allow_exclusive_max);
+    if parsed < i64::from(i32::MIN) || parsed > maximum {
+        return Err(Error::from_reason(format!(
+            "{field} is outside the int32 sampling range: {value}"
+        )));
+    }
+    Ok(parsed)
 }
 
 #[napi(js_name = "kernelRandomRand")]
 pub fn kernel_random_rand(
-    size: u32,
+    size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let size = parse_js_nonnegative_usize(size, "size")?;
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let mut data = vec![0.0; size as usize];
+    let mut data = try_zeroed_f64_vec(size, "kernelRandomRand output")?;
     for v in &mut data {
         *v = rng.next_uniform();
     }
-    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
 
 #[napi(js_name = "kernelRandomRandn")]
 pub fn kernel_random_randn(
-    size: u32,
+    size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let size = parse_js_nonnegative_usize(size, "size")?;
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let mut data = vec![0.0; size as usize];
+    let mut data = try_zeroed_f64_vec(size, "kernelRandomRandn output")?;
     for v in &mut data {
         *v = rng.next_normal();
     }
-    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
 
 #[napi(js_name = "kernelRandomRandint")]
 pub fn kernel_random_randint(
-    low: i32,
-    high: i32,
-    size: u32,
+    low: f64,
+    high: f64,
+    size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let low = parse_random_int32_bound(low, "low", false)?;
+    let high = parse_random_int32_bound(high, "high", true)?;
+    let size = parse_js_nonnegative_usize(size, "size")?;
     if high <= low {
         return Err(Error::from_reason(format!(
             "randint requires high > low, got low={low}, high={high}"
@@ -3262,13 +3213,15 @@ pub fn kernel_random_randint(
     }
 
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let span = (high as i64) - (low as i64);
-    let mut data = vec![0.0; size as usize];
+    let span = high - low;
+    // The kernel stages values as f64 before encoding Int32 output, so bound
+    // the actual temporary representation rather than only the final dtype.
+    let mut data = try_zeroed_f64_vec(size, "kernelRandomRandint output")?;
     for v in &mut data {
-        let sample = (rng.next_uniform() * span as f64).floor() as i64 + low as i64;
+        let sample = (rng.next_uniform() * span as f64).floor() as i64 + low;
         *v = sample as f64;
     }
-    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Int32)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -3276,22 +3229,23 @@ pub fn kernel_random_randint(
 #[napi(js_name = "kernelRandomExponential")]
 pub fn kernel_random_exponential(
     scale: f64,
-    size: u32,
+    size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let size = parse_js_nonnegative_usize(size, "size")?;
     if scale.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!(
             "scale must be positive, got {scale}"
         )));
     }
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let mut data = vec![0.0; size as usize];
+    let mut data = try_zeroed_f64_vec(size, "kernelRandomExponential output")?;
     for v in &mut data {
         let u = rng.next_uniform().max(f64::MIN_POSITIVE);
         *v = -u.ln() * scale;
     }
-    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -3299,21 +3253,22 @@ pub fn kernel_random_exponential(
 #[napi(js_name = "kernelRandomStandardT")]
 pub fn kernel_random_standard_t(
     df: f64,
-    size: u32,
+    size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let size = parse_js_nonnegative_usize(size, "size")?;
     if df.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!("df must be positive, got {df}")));
     }
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
-    let mut data = vec![0.0; size as usize];
+    let mut data = try_zeroed_f64_vec(size, "kernelRandomStandardT output")?;
     for v in &mut data {
         let z = rng.next_normal();
         let chi2 = 2.0 * rng.gamma_variate(df / 2.0);
         *v = z / (chi2 / df).sqrt();
     }
-    let out = CoreNdArray::from_f64_vec_owned(data, &[size as usize], DType::Float64)
+    let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![NdArray { inner: out }, rng.state_array()?])
 }
@@ -3322,10 +3277,11 @@ pub fn kernel_random_standard_t(
 pub fn kernel_random_multivariate_normal(
     mean: &NdArray,
     cov: &NdArray,
-    samples: u32,
+    samples: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
 ) -> Result<Vec<NdArray>> {
+    let samples = parse_js_nonnegative_usize(samples, "samples")?;
     if mean.inner.ndim() != 1 {
         return Err(Error::from_reason(
             "multivariate_normal: mean must be 1-D".to_string(),
@@ -3349,10 +3305,12 @@ pub fn kernel_random_multivariate_normal(
     let l_data = l
         .to_f64_vec()
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    let n = samples as usize;
-    let mut out = vec![0.0; n * d];
+    let n = samples;
+    let out_size = checked_shape_size(&[n, d], "multivariate_normal output")
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+    let mut out = try_zeroed_f64_vec(out_size, "multivariate_normal output")?;
+    let mut z = try_zeroed_f64_vec(d, "multivariate_normal scratch")?;
     for s in 0..n {
-        let mut z = vec![0.0; d];
         for zi in &mut z {
             *zi = rng.next_normal();
         }
