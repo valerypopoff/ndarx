@@ -104,6 +104,11 @@ partial p2-core split from introducing a cycle or changing root initialization. 
 suite also keeps oversized `ndindex` shapes and C-stride calculations fail-closed before iteration
 or flat-index arithmetic begins, including an over-limit stride metadata vector before allocation.
 
+The set-operation extraction is covered at both seams: the existing compatibility-barrel calls verify
+deep-import compatibility, while `tests/spec/p2-completeness.test.ts` imports `p2-setops.ts`
+directly to prove the domain owner is executable without routing back through the compatibility
+barrel. The set-operation namespace remains experimental and is not added to the supported root.
+
 ## Focused storage and view contract
 
 `crates/core/tests/storage_safety.rs` is deliberately small and public-API-only. It covers shared writes through reshape, transpose, and negative-stride views; overlapping assignment snapshot semantics; read-only broadcast views; copy isolation; and a final view that outlives the original owner.

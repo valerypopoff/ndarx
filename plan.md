@@ -624,11 +624,16 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    compatibility/re-export layer, then remove it only after all experimental imports migrate.
    Preserve `p2-core.ts` as a deep-import compatibility barrel while it remains supported; move
    one domain with no semantic or performance change in the same commit.
-4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
-   then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
-   prove a root import still does not load or patch the experimental graph. Keep every moved API
-explicitly experimental in [`docs/architecture.md`](docs/architecture.md) and
-[`docs/compatibility.md`](docs/compatibility.md).
+   **DONE locally for the first slice:** `js/p2-setops.ts` now owns the six membership and
+   one-dimensional set operations; `p2-core.ts` only re-exports them for deep-import compatibility.
+ 4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
+    then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
+    prove a root import still does not load or patch the experimental graph. Keep every moved API
+    explicitly experimental in [`docs/architecture.md`](docs/architecture.md) and
+    [`docs/compatibility.md`](docs/compatibility.md).
+    **DONE locally for the set-operation slice:** existing `p2.ts` and `experimental.ts` routing
+    already reaches the compatibility re-exports and the `p2Setops` namespace, so no entrypoint
+    source change was required; isolation and experimental-boundary checks passed.
 
 #### R3.4 — Finish raw/experimental type ownership without widening the root
 

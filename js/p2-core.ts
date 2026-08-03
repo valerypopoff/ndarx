@@ -3161,40 +3161,14 @@ export function nanargmax(a: NdArrayLike): number {
 // Set routines
 // ---------------------------------------------------------------------------
 
-export function isin(element: NdArrayLike, testElements: NdArrayLike): NdArrayLike {
-  const set = new Set(flatData(testElements));
-  return unaryMap(element, (x) => (set.has(x) ? 1 : 0), 'bool');
-}
-
-export function in1d(ar1: NdArrayLike, ar2: NdArrayLike): NdArrayLike {
-  return isin(ravel(ar1), ar2);
-}
-
-export function intersect1d(ar1: NdArrayLike, ar2: NdArrayLike): NdArrayLike {
-  const s = new Set(flatData(ar2));
-  const out = [...new Set(flatData(ar1).filter((x) => s.has(x)))].sort((a, b) => a - b);
-  return makeArray(out, [out.length], ar1.dtype);
-}
-
-export function union1d(ar1: NdArrayLike, ar2: NdArrayLike): NdArrayLike {
-  const out = [...new Set([...flatData(ar1), ...flatData(ar2)])].sort((a, b) => a - b);
-  return makeArray(out, [out.length], ar1.dtype);
-}
-
-export function setdiff1d(ar1: NdArrayLike, ar2: NdArrayLike): NdArrayLike {
-  const s = new Set(flatData(ar2));
-  const out = [...new Set(flatData(ar1).filter((x) => !s.has(x)))].sort((a, b) => a - b);
-  return makeArray(out, [out.length], ar1.dtype);
-}
-
-export function setxor1d(ar1: NdArrayLike, ar2: NdArrayLike): NdArrayLike {
-  const a = flatData(ar1);
-  const b = flatData(ar2);
-  const sa = new Set(a);
-  const sb = new Set(b);
-  const out = [...new Set([...a.filter((x) => !sb.has(x)), ...b.filter((x) => !sa.has(x))])].sort((a0, b0) => a0 - b0);
-  return makeArray(out, [out.length], ar1.dtype);
-}
+export {
+  isin,
+  in1d,
+  intersect1d,
+  union1d,
+  setdiff1d,
+  setxor1d,
+} from './p2-setops.js';
 
 // ---------------------------------------------------------------------------
 // Bitwise operations

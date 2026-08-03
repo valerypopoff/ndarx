@@ -127,6 +127,11 @@ allocation can be created. `cStrides` applies the same dimension and safe-produc
 flat-index arithmetic can lose precision, and checks metadata rank before allocating its stride
 vector.
 
+The first domain extraction is complete for set operations: [`js/p2-setops.ts`](../js/p2-setops.ts)
+now owns membership and one-dimensional set routines. Keep `p2-core.ts` as the compatibility
+re-export for existing deep imports, and add future implementation changes to the domain module so
+the compatibility barrel does not become a second owner.
+
 The promoted optional accelerator wave keeps binary `addInto`, `subtractInto`, `multiplyInto`,
 and `divideInto`, plus unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`,
 available in both raw adapters. Their thin Wasm bindings delegate to the same core

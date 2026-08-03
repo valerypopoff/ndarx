@@ -202,6 +202,11 @@ must not import a domain module. `js/p2-core.ts` consumes those helpers while it
 deep-import compatibility owner; domain moves can therefore replace one section at a time
 without duplicating conversion semantics or changing the supported root.
 
+The first extracted domain owner is [`js/p2-setops.ts`](../js/p2-setops.ts). It owns the six
+one-dimensional membership and set operations (`isin`, `in1d`, `intersect1d`, `union1d`,
+`setdiff1d`, and `setxor1d`). `p2-core.ts` re-exports those functions for deep-import compatibility;
+new experimental code should import the domain module directly.
+
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
 not load a backend, the filesystem, the environment, or Vitest. Both the root-only

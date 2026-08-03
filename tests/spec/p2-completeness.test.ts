@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { cStrides } from '../../js/p2-internal.js';
+import * as setops from '../../js/p2-setops.js';
 import {
   NdArray,
   array,
@@ -209,6 +210,39 @@ describe('P2 internal shape guards', () => {
 
   it('checks stride metadata length before allocating a stride vector', () => {
     expect(() => cStrides(new Array(65).fill(1))).toThrow(/metadata length 65 exceeds the limit/i);
+  });
+});
+
+describe('P2 set-operation domain owner', () => {
+  it('exposes the set-operation implementation through its domain module', () => {
+    const a = array([1, 2, 3, 4], [2, 2], 'int32');
+    const b = array([3, 4, 5], [3], 'int32');
+
+    expect(isin).toBe(setops.isin);
+    expect(in1d).toBe(setops.in1d);
+    expect(intersect1d).toBe(setops.intersect1d);
+    expect(union1d).toBe(setops.union1d);
+    expect(setdiff1d).toBe(setops.setdiff1d);
+    expect(setxor1d).toBe(setops.setxor1d);
+    expect(Array.from(setops.isin(a, b).toF64Array())).toEqual([0, 0, 1, 1]);
+    expect(Array.from(setops.in1d(a, b).toF64Array())).toEqual([0, 0, 1, 1]);
+    expect(Array.from(setops.intersect1d(a, b).toF64Array())).toEqual([3, 4]);
+    expect(Array.from(setops.union1d(a, b).toF64Array())).toEqual([1, 2, 3, 4, 5]);
+    expect(Array.from(setops.setdiff1d(a, b).toF64Array())).toEqual([1, 2]);
+    expect(Array.from(setops.setxor1d(a, b).toF64Array())).toEqual([1, 2, 5]);
+    const transposed = a.transposeAxes!([1, 0]);
+    expect(Array.from(setops.in1d(transposed, b).toF64Array())).toEqual([0, 1, 0, 1]);
+  });
+
+  it('preserves membership shape/dtype and SameValueZero edge semantics', () => {
+    const values = array([Number.NaN, -0, 2], [3], 'float64');
+    const tests = array([Number.NaN, 0], [2], 'float64');
+    const result = setops.isin(values, tests);
+
+    expect(result.shape).toEqual([3]);
+    expect(String(result.dtype)).toBe('bool');
+    expect(Array.from(result.toF64Array())).toEqual([1, 1, 0]);
+    expect(setops.in1d(array([], [0], 'float64'), tests).shape).toEqual([0]);
   });
 });
 
