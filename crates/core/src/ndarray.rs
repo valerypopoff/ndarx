@@ -13,6 +13,11 @@ use crate::shape::{
     MAX_CROSS_BACKEND_STRIDE_BYTES,
 };
 
+#[cfg(test)]
+std::thread_local! {
+    static SNAPSHOT_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn allocation_error(
     context: &str,
     nbytes: usize,
@@ -272,21 +277,51 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
 ///
 /// The mutex is a correctness boundary: no byte slice may outlive its guard.
 /// JavaScript-owned memory is copied before it reaches this type.
+enum Storage {
+    Bytes(Vec<u8>),
+    F64(Vec<f64>),
+}
+
+impl Storage {
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(bytes) => bytes,
+            Self::F64(values) => bytemuck::cast_slice(values),
+        }
+    }
+
+    #[inline]
+    fn as_bytes_mut(&mut self) -> &mut [u8] {
+        match self {
+            Self::Bytes(bytes) => bytes,
+            Self::F64(values) => bytemuck::cast_slice_mut(values),
+        }
+    }
+}
+
 pub struct SharedBuffer {
-    bytes: Mutex<Vec<u8>>,
+    storage: Mutex<Storage>,
 }
 
 impl SharedBuffer {
     #[inline]
     fn new(bytes: Vec<u8>) -> Self {
         Self {
-            bytes: Mutex::new(bytes),
+            storage: Mutex::new(Storage::Bytes(bytes)),
         }
     }
 
     #[inline]
-    fn lock(&self) -> MutexGuard<'_, Vec<u8>> {
-        self.bytes
+    fn new_f64(values: Vec<f64>) -> Self {
+        Self {
+            storage: Mutex::new(Storage::F64(values)),
+        }
+    }
+
+    #[inline]
+    fn lock(&self) -> MutexGuard<'_, Storage> {
+        self.storage
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -303,25 +338,32 @@ impl SharedBuffer {
 
     #[inline]
     fn len(&self) -> usize {
-        self.lock().len()
+        self.lock().as_bytes().len()
     }
 
     #[inline]
     fn snapshot(&self) -> Vec<u8> {
-        self.lock().clone()
+        self.lock().as_bytes().to_vec()
     }
 
-    fn take_bytes(&mut self) -> Vec<u8> {
-        let bytes = self
-            .bytes
+    /// Remove byte-owned storage for return to the byte pool.
+    ///
+    /// Typed allocations must remain in their original Vec<T> so Rust drops
+    /// them with the same allocation layout that created them.
+    fn take_pool_bytes(&mut self) -> Option<Vec<u8>> {
+        let storage = self
+            .storage
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        std::mem::take(bytes)
+        match storage {
+            Storage::Bytes(bytes) => Some(std::mem::take(bytes)),
+            Storage::F64(_) => None,
+        }
     }
 }
 
 pub(crate) struct BufferReadGuard<'a> {
-    guard: MutexGuard<'a, Vec<u8>>,
+    guard: MutexGuard<'a, Storage>,
 }
 
 impl Deref for BufferReadGuard<'_> {
@@ -329,12 +371,12 @@ impl Deref for BufferReadGuard<'_> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        self.guard.as_slice()
+        self.guard.as_bytes()
     }
 }
 
 pub(crate) struct BufferWriteGuard<'a> {
-    guard: MutexGuard<'a, Vec<u8>>,
+    guard: MutexGuard<'a, Storage>,
 }
 
 impl Deref for BufferWriteGuard<'_> {
@@ -342,14 +384,14 @@ impl Deref for BufferWriteGuard<'_> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        self.guard.as_slice()
+        self.guard.as_bytes()
     }
 }
 
 impl DerefMut for BufferWriteGuard<'_> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.guard.as_mut_slice()
+        self.guard.as_bytes_mut()
     }
 }
 
@@ -938,6 +980,52 @@ impl NdArray {
         })
     }
 
+    /// Construct a C-contiguous Float64 array while preserving ownership of
+    /// an existing typed allocation.
+    ///
+    /// This is the sound no-copy output path for kernels such as GEMM that
+    /// natively produce `Vec<f64>`. The allocation remains a `Vec<f64>` until
+    /// drop; guarded ndarray access continues to expose it as bytes.
+    pub(crate) fn try_from_f64_contiguous_output(
+        buffer: Vec<f64>,
+        shape: Vec<usize>,
+    ) -> NdarxResult<Self> {
+        let dtype = DType::Float64;
+        let itemsize = std::mem::size_of::<f64>();
+        let expected_nbytes =
+            checked_allocation_nbytes(&shape, itemsize, "float64 contiguous output")?;
+        let actual_nbytes = std::mem::size_of_val(buffer.as_slice());
+        if actual_nbytes != expected_nbytes {
+            return Err(NdarxError::ValueError(format!(
+                "float64 contiguous output: buffer has {} elements ({actual_nbytes} bytes), expected {} elements ({expected_nbytes} bytes) for shape {shape:?}",
+                buffer.len(),
+                expected_nbytes / itemsize,
+            )));
+        }
+
+        let ndim = shape.len();
+        let strides = if ndim == 0 {
+            vec![]
+        } else if ndim == 1 {
+            vec![isize::try_from(itemsize).map_err(|_| {
+                NdarxError::ValueError(
+                    "float64 contiguous output: itemsize exceeds isize::MAX".to_string(),
+                )
+            })?]
+        } else {
+            checked_c_strides(&shape, itemsize, "float64 contiguous output")?
+        };
+        let flags = ArrayFlags::new_c_owned(&shape);
+        Ok(Self {
+            buffer: Arc::new(SharedBuffer::new_f64(buffer)),
+            shape,
+            strides,
+            offset: 0,
+            dtype,
+            flags,
+        })
+    }
+
     // -- Properties -----------------------------------------------------------
 
     /// Shape of the array. Empty slice for 0-d arrays.
@@ -1020,7 +1108,19 @@ impl NdArray {
 
     /// Snapshot the complete backing allocation.
     pub fn snapshot_buffer(&self) -> Vec<u8> {
+        #[cfg(test)]
+        SNAPSHOT_COUNT.with(|count| count.set(count.get() + 1));
         self.buffer.snapshot()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_snapshot_count_for_test() {
+        SNAPSHOT_COUNT.with(|count| count.set(0));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn snapshot_count_for_test() -> usize {
+        SNAPSHOT_COUNT.with(std::cell::Cell::get)
     }
 
     /// Whether two arrays refer to the same backing allocation.
@@ -2774,7 +2874,9 @@ impl Drop for NdArray {
         // Reclaim the allocation when the final array/view handle disappears.
         // The last surviving handle is not necessarily the original owner.
         if let Some(shared) = Arc::get_mut(&mut self.buffer) {
-            crate::pool::return_buffer(shared.take_bytes());
+            if let Some(bytes) = shared.take_pool_bytes() {
+                crate::pool::return_buffer(bytes);
+            }
         }
     }
 }
@@ -5905,6 +6007,83 @@ mod tests {
         })
         .join()
         .expect("pool ownership test thread should not panic");
+    }
+
+    #[test]
+    fn test_f64_contiguous_output_preserves_typed_allocation() {
+        let values = vec![1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let allocation = values.as_ptr().cast::<u8>();
+        let array = NdArray::try_from_f64_contiguous_output(values, vec![2, 3]).unwrap();
+
+        assert_eq!(array.dtype(), DType::Float64);
+        assert_eq!(array.shape(), &[2, 3]);
+        assert_eq!(array.strides_bytes(), &[24, 8]);
+        assert!(array.is_c_contiguous());
+        assert!(array.flags().owns_data);
+
+        {
+            let buffer = array.read_buffer();
+            assert_eq!(buffer.as_ptr(), allocation, "typed allocation was copied");
+            assert_eq!(buffer.len(), 6 * 8);
+        }
+        {
+            let storage = array.buffer.lock();
+            assert!(matches!(&*storage, Storage::F64(values) if values.len() == 6));
+        }
+
+        array.set_item_scalar(&[1, 2], 42.5).unwrap();
+        assert_eq!(array.item(&[1, 2]).unwrap(), 42.5);
+        assert_eq!(
+            bytemuck::try_cast_slice::<u8, f64>(&array.snapshot_buffer()).unwrap(),
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 42.5]
+        );
+    }
+
+    #[test]
+    fn test_f64_contiguous_output_views_keep_typed_storage_alive() {
+        let view = {
+            let owner =
+                NdArray::try_from_f64_contiguous_output(vec![1.0, 2.0, 3.0], vec![3]).unwrap();
+            owner.slice_axis(0, None, None, -1).unwrap()
+        };
+
+        assert_eq!(view.to_f64_vec().unwrap(), vec![3.0, 2.0, 1.0]);
+        view.set_item_scalar(&[0], 30.0).unwrap();
+        assert_eq!(view.to_f64_vec().unwrap(), vec![30.0, 2.0, 1.0]);
+        assert!(matches!(&*view.buffer.lock(), Storage::F64(_)));
+    }
+
+    #[test]
+    fn test_f64_contiguous_output_validates_shape_and_scalar_storage() {
+        let error =
+            NdArray::try_from_f64_contiguous_output(vec![1.0, 2.0, 3.0], vec![2, 2]).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("buffer has 3 elements (24 bytes), expected 4 elements (32 bytes)"));
+
+        let scalar = NdArray::try_from_f64_contiguous_output(vec![7.5], vec![]).unwrap();
+        assert_eq!(scalar.ndim(), 0);
+        assert_eq!(scalar.item(&[]).unwrap(), 7.5);
+
+        let empty = NdArray::try_from_f64_contiguous_output(Vec::new(), vec![2, 0, 3]).unwrap();
+        assert_eq!(empty.shape(), &[2, 0, 3]);
+        assert_eq!(empty.nbytes(), 0);
+        assert!(matches!(&*empty.buffer.lock(), Storage::F64(values) if values.is_empty()));
+    }
+
+    #[test]
+    fn test_only_byte_storage_can_be_extracted_for_the_byte_pool() {
+        let mut typed = SharedBuffer::new_f64(vec![1.0, 2.0]);
+        assert!(typed.take_pool_bytes().is_none());
+        assert_eq!(
+            typed.read().len(),
+            2 * std::mem::size_of::<f64>(),
+            "typed allocation must remain owned by Vec<f64>"
+        );
+
+        let mut bytes = SharedBuffer::new(vec![1, 2, 3, 4]);
+        assert_eq!(bytes.take_pool_bytes(), Some(vec![1, 2, 3, 4]));
+        assert!(bytes.read().is_empty());
     }
 
     #[test]

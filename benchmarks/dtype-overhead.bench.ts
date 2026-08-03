@@ -1,9 +1,10 @@
 /**
  * Benchmarks: Dtype overhead — int32 vs float64 (C.1)
  *
- * Compares elementwise add for int32 vs float64 at sizes 1K, 100K, 10M.
- * Since ndarx converts integer dtypes to f64 for computation, int32 incurs
- * an encode/decode round-trip. This benchmark quantifies that overhead.
+ * Compares equivalent allocating int32 and float64 ufunc paths at sizes 1K,
+ * 100K, and 10M. Current kernels operate directly on dtype-specific storage,
+ * so the result captures storage width, typed dispatch, arithmetic, and output
+ * allocation differences; it does not assume an int32-to-f64 round-trip.
  */
 import { bench, describe } from 'vitest';
 import { array, ones, add, addScalar, multiply } from '../js/experimental.js';

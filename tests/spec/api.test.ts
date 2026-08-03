@@ -1300,6 +1300,10 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
         ndim: number;
         size: number;
         nbytes: number;
+        itemSize: number;
+        isView: boolean;
+        isCContiguous: boolean;
+        isFContiguous: boolean;
       };
     };
     if (typeof maybeMetadata.metadata === 'function') {
@@ -1310,6 +1314,10 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
       expect(metadata.ndim).toBe(2);
       expect(metadata.size).toBe(6);
       expect(metadata.nbytes).toBe(48);
+      expect(metadata.itemSize).toBe(8);
+      expect(metadata.isView).toBe(true);
+      expect(metadata.isCContiguous).toBe(true);
+      expect(metadata.isFContiguous).toBe(false);
     }
   });
 
@@ -1428,6 +1436,45 @@ describe('Phase 6 — Loader re-exports are all defined', () => {
 
     expect(items(csumOut)).toEqual([1, 3, 6, 10]);
     expect(items(cprodOut)).toEqual([1, 2, 6, 24]);
+  });
+
+  it('cumulative direct writers report eligibility and preserve dtype arithmetic', () => {
+    const floatInput = array([16_777_216, 1, 1], [3], 'float32');
+    const floatOut = zeros([3], 'float32');
+    expect(typeof floatInput.cumsumInto).toBe('function');
+    expect(floatInput.cumsumInto!(floatOut)).toBe(true);
+    expect(items(floatOut)).toEqual([16_777_216, 16_777_216, 16_777_216]);
+
+    const intInput = array([2_147_483_647, 1, 1], [3], 'int32');
+    const intOut = zeros([3], 'int32');
+    expect(cumsum(intInput, { out: intOut })).toBe(intOut);
+    expect(items(intOut)).toEqual([2_147_483_647, -2_147_483_648, -2_147_483_647]);
+
+    const productInput = array([2_147_483_647, 2], [2], 'int32');
+    const productOut = zeros([2], 'int32');
+    expect(cumprod(productInput, { out: productOut })).toBe(productOut);
+    expect(items(productOut)).toEqual([2_147_483_647, -2]);
+  });
+
+  it('cumulative opts.out falls back safely for aliases and strided outputs', () => {
+    const aliased = array([1, 2, 10, 20], [2, 2]);
+    expect(aliased.cumsumInto!(aliased, 1)).toBe(false);
+    expect(cumsum(aliased, { axis: 1, out: aliased })).toBe(aliased);
+    expect(items(aliased)).toEqual([1, 3, 10, 30]);
+
+    const input = array([1, 2, 10, 20], [2, 2]);
+    const owner = zeros([2, 2]);
+    const stridedOut = owner.T;
+    expect(input.cumsumInto!(stridedOut, 1)).toBe(false);
+    expect(cumsum(input, { axis: 1, out: stridedOut })).toBe(stridedOut);
+    expect(items(stridedOut)).toEqual([1, 3, 10, 30]);
+    expect(items(owner)).toEqual([1, 10, 3, 30]);
+
+    const uintInput = array([1, 2, 3], [3], 'uint8');
+    const uintOut = zeros([3], 'uint8');
+    expect(uintInput.cumsumInto!(uintOut)).toBe(false);
+    expect(cumsum(uintInput, { out: uintOut })).toBe(uintOut);
+    expect(items(uintOut)).toEqual([1, 3, 6]);
   });
 
   it('cumsum rejects opts.out with mismatched shape', () => {

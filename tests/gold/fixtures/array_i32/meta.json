@@ -1,9 +1,0 @@
-{
-  "name": "array_i32",
-  "dtype": "int32",
-  "shape": [
-    3
-  ],
-  "is_fortran": true,
-  "size": 3
-}

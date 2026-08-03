@@ -221,8 +221,12 @@ export interface INdArray {
   stdAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray;
   /** Cumulative sum (flattened or along an axis). */
   cumsum(axis?: number | null): INdArray;
+  /** @internal Best-effort direct cumulative sum writer for the experimental API. */
+  cumsumInto?(out: INdArray, axis?: number | null): boolean;
   /** Cumulative product (flattened or along an axis). */
   cumprod(axis?: number | null): INdArray;
+  /** @internal Best-effort direct cumulative product writer for the experimental API. */
+  cumprodInto?(out: INdArray, axis?: number | null): boolean;
   /** Median of all elements. */
   medianAll(): number;
 }

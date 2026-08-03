@@ -1,10 +1,10 @@
 /**
- * Benchmarks: Reduction scalability — sumAll at large sizes (C.1)
+ * Benchmarks: Current reduction throughput at large sizes (C.1)
  *
- * Measures sumAll on 1M, 10M, 100M elements to show whether the current
- * scalar reduction loop is acceptable or whether parallelism is needed.
- *
- * Also benchmarks prodAll and meanAll at scale to compare reduction kernels.
+ * Measures the current adaptive sumAll, meanAll, minAll, and maxAll kernels.
+ * A native build with multiple Rayon workers may use parallel reduction above
+ * its operation-specific threshold; a one-worker or unsupported path remains
+ * scalar. This file does not claim to compare parallel and scalar kernels.
  *
  * Note: 100M float64 = 800 MB — allocation may take a moment on first run.
  */
@@ -21,10 +21,10 @@ const range1M  = arange(1_000_000);
 const range10M = arange(10_000_000);
 
 // ---------------------------------------------------------------------------
-// sumAll — shows reduction loop throughput
+// sumAll — current adaptive kernel throughput
 // ---------------------------------------------------------------------------
 
-describe('reduction-parallel — sumAll (ones)', () => {
+describe('reduction-throughput — sumAll (ones, current adaptive kernel)', () => {
   bench('1M elements', () => {
     arr1M.sumAll();
   });
@@ -38,7 +38,7 @@ describe('reduction-parallel — sumAll (ones)', () => {
   });
 });
 
-describe('reduction-parallel — sumAll (arange, non-constant)', () => {
+describe('reduction-throughput — sumAll (arange, current adaptive kernel)', () => {
   bench('1M elements', () => {
     range1M.sumAll();
   });
@@ -49,10 +49,10 @@ describe('reduction-parallel — sumAll (arange, non-constant)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// meanAll — same loop, additional divide at end
+// meanAll — current adaptive kernel plus final division
 // ---------------------------------------------------------------------------
 
-describe('reduction-parallel — meanAll (ones)', () => {
+describe('reduction-throughput — meanAll (ones, current adaptive kernel)', () => {
   bench('1M elements', () => {
     arr1M.meanAll();
   });
@@ -67,10 +67,10 @@ describe('reduction-parallel — meanAll (ones)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// minAll / maxAll — branch-heavy loop
+// minAll / maxAll — current adaptive comparison kernels
 // ---------------------------------------------------------------------------
 
-describe('reduction-parallel — minAll', () => {
+describe('reduction-throughput — minAll (current adaptive kernel)', () => {
   bench('1M elements', () => {
     arr1M.minAll();
   });
@@ -80,7 +80,7 @@ describe('reduction-parallel — minAll', () => {
   });
 });
 
-describe('reduction-parallel — maxAll', () => {
+describe('reduction-throughput — maxAll (current adaptive kernel)', () => {
   bench('1M elements', () => {
     arr1M.maxAll();
   });

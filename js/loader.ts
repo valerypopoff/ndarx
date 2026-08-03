@@ -191,6 +191,7 @@ const STABLE_BACKEND_METHODS = [
   'mayShareMemory',
   'meanAll',
   'meanAxis',
+  'metadata',
   'minAll',
   'minAxis',
   'nanmaxAll',
@@ -371,7 +372,7 @@ const promoteNdArrayLiteArgs = (args: IArguments): unknown[] | IArguments => {
   return promoted ?? args;
 };
 
-const wrapPrototypeMethod = (name: string): void => {
+const wrapPrototypeMethod = (name: string, promoteLiteArguments = true): void => {
   if (!NdArrayClass) return;
   const proto = NdArrayClass.prototype as Record<string, unknown>;
   const fn = proto[name];
@@ -381,7 +382,7 @@ const wrapPrototypeMethod = (name: string): void => {
   const wrapped = function wrappedMethod(this: unknown): unknown {
     try {
       preflightPrototypeVectorArguments(name, this, arguments);
-      const args = promoteNdArrayLiteArgs(arguments);
+      const args = promoteLiteArguments ? promoteNdArrayLiteArgs(arguments) : arguments;
       const result = trustNdArrayResults(
         (fn as (...inner: unknown[]) => unknown).apply(this, args as unknown as unknown[]),
       );
@@ -492,6 +493,22 @@ const _rawLogInto = binding.logInto as RawUnaryIntoBinding | undefined;
 const _rawKernelFma = binding.kernelFma as
   | ((a: INdArray, b: INdArray, c: INdArray) => INdArray)
   | undefined;
+const _rawStableBinaryKernels = {
+  add: binding.add as RawBinaryBinding,
+  subtract: binding.subtract as RawBinaryBinding,
+  multiply: binding.multiply as RawBinaryBinding,
+  divide: binding.divide as RawBinaryBinding,
+  power: binding.power as RawBinaryBinding,
+  equal: binding.equal as RawBinaryBinding,
+  notEqual: binding.notEqual as RawBinaryBinding,
+  less: binding.less as RawBinaryBinding,
+  lessEqual: binding.lessEqual as RawBinaryBinding,
+  greater: binding.greater as RawBinaryBinding,
+  greaterEqual: binding.greaterEqual as RawBinaryBinding,
+  dot: binding.dot as RawBinaryBinding,
+  matmul: binding.matmul as RawBinaryBinding,
+} as const;
+export type StableBinaryKernel = keyof typeof _rawStableBinaryKernels;
 const _rawKernelFftInto = binding.kernelFftInto as
   | ((real: INdArray, imag: INdArray, outReal: INdArray, outImag: INdArray) => void)
   | undefined;
@@ -563,6 +580,11 @@ const NDARRAY_ARG_METHODS = [
   'addInPlace', 'subtractInPlace', 'multiplyInPlace', 'divideInPlace',
 ];
 
+// These internal writers accept a destination array, but promoting a Lite
+// destination would write into a detached native copy rather than the caller's
+// buffer. Wrap only for consistent error normalization.
+const DIRECT_OUTPUT_METHODS = ['cumsumInto', 'cumprodInto'];
+
 // ---------------------------------------------------------------------------
 // P1-C: JS-side metadata caching
 //
@@ -578,6 +600,10 @@ const _dtypeCache = new WeakMap<object, string>();
 const _ndimCache = new WeakMap<object, number>();
 const _sizeCache = new WeakMap<object, number>();
 const _nbytesCache = new WeakMap<object, number>();
+const _itemSizeCache = new WeakMap<object, number>();
+const _isViewCache = new WeakMap<object, boolean>();
+const _isCContiguousCache = new WeakMap<object, boolean>();
+const _isFContiguousCache = new WeakMap<object, boolean>();
 
 const buildNestedList = (
   flat: number[],
@@ -632,6 +658,10 @@ const installMetadataPrototypeExtensions = (): void => {
     ndim: number;
     size: number;
     nbytes: number;
+    itemSize: number;
+    isView: boolean;
+    isCContiguous: boolean;
+    isFContiguous: boolean;
   };
 
   const getMetadata = (obj: object): NdArrayMetadata | undefined => {
@@ -645,7 +675,16 @@ const installMetadataPrototypeExtensions = (): void => {
   };
 
   const primeMetadataCache = (obj: object): boolean => {
-    if (_shapeCache.has(obj) && _stridesCache.has(obj) && _dtypeCache.has(obj) && _ndimCache.has(obj) && _sizeCache.has(obj) && _nbytesCache.has(obj)) {
+    if (_shapeCache.has(obj)
+      && _stridesCache.has(obj)
+      && _dtypeCache.has(obj)
+      && _ndimCache.has(obj)
+      && _sizeCache.has(obj)
+      && _nbytesCache.has(obj)
+      && _itemSizeCache.has(obj)
+      && _isViewCache.has(obj)
+      && _isCContiguousCache.has(obj)
+      && _isFContiguousCache.has(obj)) {
       return true;
     }
     const metadata = getMetadata(obj);
@@ -656,6 +695,10 @@ const installMetadataPrototypeExtensions = (): void => {
     _ndimCache.set(obj, metadata.ndim);
     _sizeCache.set(obj, metadata.size);
     _nbytesCache.set(obj, metadata.nbytes);
+    _itemSizeCache.set(obj, metadata.itemSize);
+    _isViewCache.set(obj, metadata.isView);
+    _isCContiguousCache.set(obj, metadata.isCContiguous);
+    _isFContiguousCache.set(obj, metadata.isFContiguous);
     return true;
   };
 
@@ -696,6 +739,10 @@ const installMetadataPrototypeExtensions = (): void => {
   patchGetter<number>('ndim', _ndimCache);
   patchGetter<number>('size', _sizeCache);
   patchGetter<number>('nbytes', _nbytesCache);
+  patchGetter<number>('itemSize', _itemSizeCache);
+  patchGetter<boolean>('isView', _isViewCache);
+  patchGetter<boolean>('isCContiguous', _isCContiguousCache);
+  patchGetter<boolean>('isFContiguous', _isFContiguousCache);
 
   if (typeof (NdArrayProto as { tolist?: unknown }).tolist !== 'function') {
     Object.defineProperty(NdArrayProto, 'tolist', {
@@ -918,6 +965,7 @@ export const installExperimentalPrototypeExtensions = (): void => {
   for (const name of ARENA_RESULT_METHODS) wrapPrototypeMethod(name);
   wrapPrototypeGetter('T');
   for (const name of NDARRAY_ARG_METHODS) wrapPrototypeMethod(name);
+  for (const name of DIRECT_OUTPUT_METHODS) wrapPrototypeMethod(name, false);
   for (const name of ['item', 'setItemScalar']) wrapPrototypeMethod(name);
 
   installMetadataPrototypeExtensions();
@@ -1252,6 +1300,24 @@ export const matmul = supportedKernelBindings.matmul;
 const trackIfArenaActive = <T>(value: T): T => {
   if (activeArenaDepth === 0) return value;
   return trackArenaResultIn(value, currentArena());
+};
+
+/** @internal Invoke a captured binary kernel after the stable facade validates its operands. */
+export const invokeStableBinaryKernel = (
+  name: StableBinaryKernel,
+  left: unknown,
+  right: unknown,
+): INdArray => {
+  const trustedLeft = requireTrustedBackendReceiver(left) as INdArray;
+  const trustedRight = requireTrustedBackendReceiver(right) as INdArray;
+  const result = trustNdArrayResults(
+    intrinsicApply(
+      _rawStableBinaryKernels[name],
+      binding,
+      [trustedLeft, trustedRight],
+    ) as INdArray,
+  );
+  return trackIfArenaActive(result);
 };
 
 // JS fast-path *Into functions: avoid triple NdArrayLite→native promotion

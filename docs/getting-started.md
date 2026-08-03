@@ -9,7 +9,12 @@ ndarx is currently a pre-alpha, source-checkout project. It is not published as 
 - A native build toolchain for your platform. napi-rs documents the platform prerequisites when a compiler or linker is missing.
 - `wasm-pack` only if you want to build and exercise the Node.js Wasm fallback.
 
-Python is not required for ordinary development. It is used only when regenerating the checked-in NumPy 2.2.6 reference fixtures.
+Python is not required for ordinary TypeScript/Rust development. It is used
+when regenerating the checked-in NumPy 2.2.6 reference fixtures and when
+running the canonical NumPy comparison report. Fixture work uses
+`requirements-fixtures.txt`; comparison work uses the separate pinned
+`benchmarks/requirements-comparison.txt` (NumPy plus threadpoolctl). See
+[`benchmarking.md`](benchmarking.md) before interpreting comparison output.
 
 ## Alpha-candidate installation paths
 

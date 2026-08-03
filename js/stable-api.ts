@@ -16,32 +16,21 @@ import {
 } from './api.js';
 import {
   abs as internalAbs,
-  add as internalAdd,
   arange as internalArange,
-  divide as internalDivide,
-  dot as internalDot,
-  equal as internalEqual,
   exp as internalExp,
   fromFloat64Array as internalFromFloat64Array,
   fromInt32Array as internalFromInt32Array,
   full as internalFull,
-  greater as internalGreater,
-  greaterEqual as internalGreaterEqual,
-  less as internalLess,
-  lessEqual as internalLessEqual,
   linspace as internalLinspace,
   log as internalLog,
-  matmul as internalMatmul,
-  multiply as internalMultiply,
   negative as internalNegative,
-  notEqual as internalNotEqual,
   ones as internalOnes,
-  power as internalPower,
   isTrustedNdArray,
+  invokeStableBinaryKernel,
   invokeStableBackendMethod,
   readStableBackendProperty,
   sqrt as internalSqrt,
-  subtract as internalSubtract,
+  type StableBinaryKernel,
   type StableBackendMethod,
   type StableBackendProperty,
   tier as internalTier,
@@ -170,10 +159,40 @@ const supportedArrayMemberNames = [
 
 const stableProxyByInternal = new WeakMap<object, SupportedNdArray>();
 const internalByStableProxy = new WeakMap<object, InternalNdArray>();
-const stableMetadataCache = new WeakMap<object, {
-  shape?: readonly number[];
-  strides?: readonly number[];
-}>();
+type StableArrayMetadata = Readonly<{
+  shape: readonly number[];
+  strides: readonly number[];
+  dtype: string;
+  ndim: number;
+  size: number;
+  nbytes: number;
+  itemSize: number;
+  isView: boolean;
+  isCContiguous: boolean;
+  isFContiguous: boolean;
+}>;
+const stableMetadataCache = new WeakMap<object, StableArrayMetadata>();
+
+const readStableArrayMetadata = (array: InternalNdArray): StableArrayMetadata => {
+  const cached = stableMetadataCache.get(array as object);
+  if (cached !== undefined) return cached;
+
+  const raw = invokeStableBackendMethod(array, 'metadata') as StableArrayMetadata;
+  const metadata = Object.freeze({
+    shape: Object.freeze(Array.from(raw.shape)),
+    strides: Object.freeze(Array.from(raw.strides)),
+    dtype: raw.dtype,
+    ndim: raw.ndim,
+    size: raw.size,
+    nbytes: raw.nbytes,
+    itemSize: raw.itemSize,
+    isView: raw.isView,
+    isCContiguous: raw.isCContiguous,
+    isFContiguous: raw.isFContiguous,
+  });
+  stableMetadataCache.set(array as object, metadata);
+  return metadata;
+};
 
 const StableNdArrayFacade = function NdArray(): never {
   throw new NdarxError(
@@ -243,17 +262,17 @@ function requireArrayDtype(
       `[NDARX_E_TYPE] ${operation} expects an ndarx array`,
     );
   }
-  const dtype = readStableBackendProperty(internal ?? array, 'dtype');
+  const dtype = readStableArrayMetadata((internal ?? array) as InternalNdArray).dtype;
   if (typeof dtype !== 'string' || !supported.includes(dtype)) {
     dtypeFailure(operation, dtype, supported);
   }
 }
 
 const getArrayShape = (array: InternalNdArray | SupportedNdArray): readonly number[] =>
-  readStableBackendProperty(toInternal(array), 'shape') as readonly number[];
+  readStableArrayMetadata(toInternal(array)).shape;
 
 const getArrayStrides = (array: InternalNdArray | SupportedNdArray): readonly number[] =>
-  readStableBackendProperty(toInternal(array), 'strides') as readonly number[];
+  readStableArrayMetadata(toInternal(array)).strides;
 
 const requireRankAtMost = (
   operation: string,
@@ -304,7 +323,7 @@ const requireCContiguous = (
   array: InternalNdArray | SupportedNdArray,
   allowBroadcastView = false,
 ): void => {
-  const contiguous = readStableBackendProperty(toInternal(array), 'isCContiguous') as boolean;
+  const contiguous = readStableArrayMetadata(toInternal(array)).isCContiguous;
   const broadcastView = allowBroadcastView
     && isContiguousBroadcastView(getArrayShape(array), getArrayStrides(array));
   if (!contiguous && !broadcastView) {
@@ -319,8 +338,8 @@ const requireCOrFContiguous = (
   operation: string,
   array: InternalNdArray | SupportedNdArray,
 ): void => {
-  if (!(readStableBackendProperty(toInternal(array), 'isCContiguous') as boolean)
-      && !(readStableBackendProperty(toInternal(array), 'isFContiguous') as boolean)) {
+  const metadata = readStableArrayMetadata(toInternal(array));
+  if (!metadata.isCContiguous && !metadata.isFContiguous) {
     throw new NdarxError(
       'NDARX_E_VALUE',
       `[NDARX_E_VALUE] ${operation} supports contiguous arrays or transpose views`,
@@ -595,7 +614,7 @@ const callSupportedArrayMethod = (
       requireCContiguous('NdArray.astype', array);
       if (args[0] === undefined) dtypeFailure('NdArray.astype', args[0], CAST_DTYPES);
       requireRequestedDtype('NdArray.astype', args[0], CAST_DTYPES, 'float64');
-      const arrayDtype = readStableBackendProperty(array, 'dtype') as string;
+      const arrayDtype = readStableArrayMetadata(array).dtype;
       if (RECORDED_CAST_TARGETS.get(arrayDtype) !== args[0]) {
         throw new NdarxError(
           'NDARX_E_DTYPE',
@@ -706,21 +725,7 @@ const getSupportedArrayProperty = (
     requireRankAtMost('NdArray.T', array, 3);
     return toSupported(readStableBackendProperty(array, name) as InternalNdArray);
   }
-  if (name === 'shape' || name === 'strides') {
-    let metadata = stableMetadataCache.get(array as object);
-    if (metadata === undefined) {
-      metadata = {};
-      stableMetadataCache.set(array as object, metadata);
-    }
-    const cached = metadata[name];
-    if (cached !== undefined) return cached;
-    const snapshot = Object.freeze(Array.from(
-      readStableBackendProperty(array, name) as readonly number[],
-    ));
-    metadata[name] = snapshot;
-    return snapshot;
-  }
-  return readStableBackendProperty(array, name as StableBackendProperty);
+  return readStableArrayMetadata(array)[name];
 });
 
 const getStableReceiver = (receiver: unknown, member: string): InternalNdArray => {
@@ -1336,7 +1341,7 @@ export function toTypedArray(
     requireCallArity('toTypedArray', arguments.length, 1);
     requireArrayDtype('toTypedArray', array, TYPED_ARRAY_DTYPES);
     const internal = toInternal(array);
-    const dtype = readStableBackendProperty(internal, 'dtype');
+    const dtype = readStableArrayMetadata(internal).dtype;
     if (dtype === 'int32') requireCContiguous('toTypedArray', internal);
     const values = invokeInternalMethod<number[] | Float64Array>(internal, 'toF64Array');
     return dtype === 'int32' ? new Int32Array(values) : new Float64Array(values);
@@ -1360,7 +1365,7 @@ export function ascontiguousarray(
     requireArrayDtype('ascontiguousarray', array, FLOAT64_ONLY);
     requireCOrFContiguous('ascontiguousarray', array);
     const internal = toInternal(array);
-    return readStableBackendProperty(internal, 'isCContiguous') as boolean
+    return readStableArrayMetadata(internal).isCContiguous
       ? toSupported<'float64'>(internal)
       : toSupported<'float64'>(invokeInternalMethod<InternalNdArray>(internal, 'copy'));
   });
@@ -1404,7 +1409,7 @@ export function broadcastTo(
 
 const binaryUfunc = (
   name: string,
-  operation: (left: InternalNdArray, right: InternalNdArray) => InternalNdArray,
+  operation: StableBinaryKernel,
   left: SupportedNdArray,
   right: SupportedNdArray,
 ): SupportedNdArray => invokeSupported(() => {
@@ -1415,7 +1420,11 @@ const binaryUfunc = (
   requireCContiguous(`${name} right operand`, right, supportsRecordedBroadcasting);
   if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(name, left, right);
   else requireSameShape(name, left, right);
-  return toSupported(operation(toInternal(left), toInternal(right)));
+  return toSupported(invokeStableBinaryKernel(
+    operation,
+    toInternal(left),
+    toInternal(right),
+  ));
 });
 
 type PublicBinaryUfunc = (
@@ -1425,18 +1434,18 @@ type PublicBinaryUfunc = (
 
 const makeBinaryUfunc = (
   name: string,
-  operation: (left: InternalNdArray, right: InternalNdArray) => InternalNdArray,
+  operation: StableBinaryKernel,
 ): PublicBinaryUfunc => ((...args: unknown[]) => {
   requireCallArity(name, args.length, 2);
   const [left, right] = args as [SupportedNdArray, SupportedNdArray];
   return binaryUfunc(name, operation, left, right);
 }) as PublicBinaryUfunc;
 
-export const add = makeBinaryUfunc('add', internalAdd);
-export const subtract = makeBinaryUfunc('subtract', internalSubtract);
-export const multiply = makeBinaryUfunc('multiply', internalMultiply);
-export const divide = makeBinaryUfunc('divide', internalDivide);
-export const power = makeBinaryUfunc('power', internalPower);
+export const add = makeBinaryUfunc('add', 'add');
+export const subtract = makeBinaryUfunc('subtract', 'subtract');
+export const multiply = makeBinaryUfunc('multiply', 'multiply');
+export const divide = makeBinaryUfunc('divide', 'divide');
+export const power = makeBinaryUfunc('power', 'power');
 
 const unaryUfunc = (
   name: string,
@@ -1468,7 +1477,7 @@ export const log = makeUnaryUfunc('log', internalLog);
 
 const comparison = (
   name: string,
-  operation: (left: InternalNdArray, right: InternalNdArray) => InternalNdArray,
+  operation: StableBinaryKernel,
   left: SupportedNdArray,
   right: SupportedNdArray,
 ): SupportedNdArray<'bool'> => invokeSupported(() => {
@@ -1479,7 +1488,8 @@ const comparison = (
   requireCContiguous(`${name} right operand`, right, supportsRecordedBroadcasting);
   if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(name, left, right);
   else requireSameShape(name, left, right);
-  return toSupported(operation(
+  return toSupported(invokeStableBinaryKernel(
+    operation,
     toInternal(left),
     toInternal(right),
   )) as SupportedNdArray<'bool'>;
@@ -1492,7 +1502,7 @@ type PublicComparison = (
 
 const makeComparison = (
   name: string,
-  operation: (left: InternalNdArray, right: InternalNdArray) => InternalNdArray,
+  operation: StableBinaryKernel,
 ): PublicComparison => ((...args: unknown[]) => {
   requireCallArity(name, args.length, 2);
   const [left, right] = args as [
@@ -1502,12 +1512,12 @@ const makeComparison = (
   return comparison(name, operation, left, right);
 }) as PublicComparison;
 
-export const equal = makeComparison('equal', internalEqual);
-export const notEqual = makeComparison('notEqual', internalNotEqual);
-export const less = makeComparison('less', internalLess);
-export const lessEqual = makeComparison('lessEqual', internalLessEqual);
-export const greater = makeComparison('greater', internalGreater);
-export const greaterEqual = makeComparison('greaterEqual', internalGreaterEqual);
+export const equal = makeComparison('equal', 'equal');
+export const notEqual = makeComparison('notEqual', 'notEqual');
+export const less = makeComparison('less', 'less');
+export const lessEqual = makeComparison('lessEqual', 'lessEqual');
+export const greater = makeComparison('greater', 'greater');
+export const greaterEqual = makeComparison('greaterEqual', 'greaterEqual');
 
 const REDUCTION_BACKEND_METHODS = {
   sum: { all: 'sumAll', axis: 'sumAxis' },
@@ -1578,7 +1588,7 @@ const reduction = (
       ? reductionAxis + reductionShape.length
       : reductionAxis;
   const reducesEmptyDomain = reductionAxis === undefined
-    ? (readStableBackendProperty(toInternal(array), 'size') as number) === 0
+    ? readStableArrayMetadata(toInternal(array)).size === 0
     : normalizedReductionAxis !== undefined
       && normalizedReductionAxis >= 0
       && normalizedReductionAxis < reductionShape.length
@@ -1893,7 +1903,8 @@ export const dot: PublicBinaryArrayOperation = ((...args: unknown[]) => {
     requireRankAtMost('dot left operand', a, 2);
     requireRankAtMost('dot right operand', b, 2);
     requireContractedAxesMatch('dot', getArrayShape(a), getArrayShape(b));
-    return toSupported(internalDot(
+    return toSupported(invokeStableBinaryKernel(
+      'dot',
       toInternal(a),
       toInternal(b),
     )) as SupportedNdArray<'float64'>;
@@ -1922,7 +1933,8 @@ export const matmul: PublicBinaryArrayOperation = ((...args: unknown[]) => {
       );
     }
     requireContractedAxesMatch('matmul', leftShape, rightShape);
-    return toSupported(internalMatmul(
+    return toSupported(invokeStableBinaryKernel(
+      'matmul',
       toInternal(a),
       toInternal(b),
     )) as SupportedNdArray<'float64'>;

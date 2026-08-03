@@ -21,6 +21,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { buildOperationAlignedWinLossSummary } from '../benchmarks/comparison-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -1141,7 +1142,7 @@ const NDARX_VERSION = ROOT_PACKAGE_LOCK?.packages?.['']?.version || 'unavailable
 const BENCH_ENV = `${process.platform} ${process.arch}, Node ${process.version}, Python bin ${PYTHON_BIN}, ndarx ${NDARX_VERSION} native release build, Vitest bench v${BENCH_VITEST_VERSION}, profile=${BENCH_PROFILE}, trimmed-mean across up to ${BENCH_ROUNDS} Latin-square round${BENCH_ROUNDS === 1 ? '' : 's'} (${BENCH_SAMPLES} timed sample${BENCH_SAMPLES === 1 ? '' : 's'} per metric per round; micro/1K-style metrics use per-sample median across ${MICRO_SAMPLE_REPEAT_COUNT} timed sub-runs)${FAST_MODE ? ', fast mode (max benchmark size: 100K)' : ''}${LOCAL_PROFILE ? `, local profile downshifts heavy metrics (>=${LOCAL_HEAVY_SIZE_THRESHOLD.toLocaleString('en-US')} elements cap reps<=${LOCAL_HEAVY_REPS_CAP}, max samples=${LOCAL_HEAVY_MAX_SAMPLES}, adaptive resampling off for heavy metrics)` : ''}${ISOLATE_HARNESSES
   ? `, per-harness subprocess isolation for all harnesses (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})`
   : `, globally shuffled cross-harness metric scheduling (JS harnesses in-process, memory-bounded batches budget=${STABLE_INTERLEAVE_BUDGET}), NumPy harness in isolated subprocess (--max-old-space-size=${WORKER_MAX_OLD_SPACE_MB})${STABLE_MODE ? `, stable hybrid isolation for heavy harnesses (${Array.from(STABLE_HEAVY_ISOLATED_KEYS).join(', ')})` : ''}`}${STABLE_MODE ? `, stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence ${GC_INTERVAL > 0 ? `every ${GC_INTERVAL} GC checkpoints` : 'off in isolated mode'}, min timed window ${(MIN_SAMPLE_DURATION_NS / 1e6).toFixed(0)}ms, adaptive per-metric resampling to RSD <= ${STABLE_SAMPLE_RSD_TARGET.toFixed(1)}% up to ${STABLE_MAX_SAMPLES} samples within ${STABLE_MAX_ADAPTIVE_EXTRA_MS}ms extra budget)` : ''}${ADAPTIVE_ROUNDS_ENABLED ? `, adaptive stop on (min rounds ${ADAPTIVE_MIN_ROUNDS}, p90 RSD <= ${ADAPTIVE_RSD_TARGET.toFixed(1)}%, streak ${ADAPTIVE_STREAK_REQUIRED})` : ''}.`;
-const BENCH_NA_POLICY = `All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. \`N/A\` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; ${STABLE_MODE ? 'stable mode pins worker subprocess thread env vars to 1 unless pre-set externally.' : 'thread counts are not pinned by this script.'}`;
+const BENCH_NA_POLICY = `All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. \`N/A\` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). The compatibility-matrix benchmark harness imports \`dist/experimental.js\`; its ndarx rows are experimental-surface observations, not measurements of the supported root facade. Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; ${STABLE_MODE ? 'stable mode pins worker subprocess thread env vars to 1 unless pre-set externally.' : 'thread counts are not pinned by this script.'}`;
 
 const BENCH_JS_PACKAGES = [
   'ndarray',
@@ -3381,6 +3382,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.creation.numjs,
           DYNAMIC_PARITY_ROWS.creation.numpy,
         ],
+        comparisonGroups: [
+          { id: 'creation/float64/allocate', candidateRow: 0, competitorRows: [5] },
+        ],
         notes: 'Cross-library rows are generated at matrix build time from local benchmark runs. TensorFlow.js uses CPU backend.',
       },
     ],
@@ -3397,6 +3401,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.arrayManipulation.numjs,
           DYNAMIC_PARITY_ROWS.arrayManipulation.numpy,
         ],
+        comparisonGroups: [
+          { id: 'array-manipulation/float64', candidateRow: 0, competitorRows: [3] },
+        ],
         notes: 'This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.',
       },
     ],
@@ -3412,6 +3419,9 @@ const BENCH_DATA = {
           ['ndarray + ndarray-ops', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no NumPy-like string indexing API)', 'N/A (no boolean-mask helper in ndarray-ops)', 'N/A (no direct take helper in ndarray-ops core)', 'N/A (no paired fancy indexing helper in ndarray-ops core)'],
           DYNAMIC_PARITY_ROWS.indexing.numjs,
           DYNAMIC_PARITY_ROWS.indexing.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'indexing/float64', candidateRow: 0, competitorRows: [3] },
         ],
         notes: 'Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.',
       },
@@ -3434,6 +3444,10 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddAlloc,
           DYNAMIC_PARITY_ROWS.ufunc.numpyAddPrealloc,
         ],
+        comparisonGroups: [
+          { id: 'add/float64/allocate', candidateRow: 0, competitorRows: [7] },
+          { id: 'add/float64/preallocate', candidateRow: 1, competitorRows: [4, 6, 8] },
+        ],
         notes: 'ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers.',
       },
       {
@@ -3444,6 +3458,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.tfjs,
           DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.mathjs,
           DYNAMIC_PARITY_ROWS.ufuncExpanded.multiply.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'multiply/float64/allocate', candidateRow: 0, competitorRows: [3] },
         ],
         notes: 'All libraries allocate output each call.',
       },
@@ -3466,6 +3483,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.tfjs,
           DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.mathjs,
           DYNAMIC_PARITY_ROWS.ufuncExpanded.sin.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'sin/float64/allocate', candidateRow: 0, competitorRows: [3] },
         ],
       },
       {
@@ -3505,6 +3525,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductions.float64SumCross,
           DYNAMIC_PARITY_ROWS.reductions.numpySumCross,
         ],
+        comparisonGroups: [
+          { id: 'sum/float64/scalar-result', candidateRow: 0, competitorRows: [3, 5, 6] },
+        ],
         notes: 'ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries.',
       },
       {
@@ -3516,6 +3539,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.mathjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.mean.numpy,
         ],
+        comparisonGroups: [
+          { id: 'mean/float64/scalar-result', candidateRow: 0, competitorRows: [3] },
+        ],
       },
       {
         title: 'Min reduction — float64, all elements (cross-library)',
@@ -3525,6 +3551,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductionsExpanded.min.tfjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.min.mathjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.min.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'min/float64/scalar-result', candidateRow: 0, competitorRows: [3] },
         ],
       },
       {
@@ -3536,6 +3565,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductionsExpanded.max.mathjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.max.numpy,
         ],
+        comparisonGroups: [
+          { id: 'max/float64/scalar-result', candidateRow: 0, competitorRows: [3] },
+        ],
       },
       {
         title: 'Std reduction — float64, all elements (cross-library)',
@@ -3546,6 +3578,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductionsExpanded.std.mathjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.std.numpy,
         ],
+        comparisonGroups: [
+          { id: 'std/float64/scalar-result', candidateRow: 0, competitorRows: [3] },
+        ],
       },
       {
         title: 'Variance reduction — float64, all elements (cross-library)',
@@ -3555,6 +3590,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.reductionsExpanded.variance.tfjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.variance.mathjs,
           DYNAMIC_PARITY_ROWS.reductionsExpanded.variance.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'variance/float64/scalar-result', candidateRow: 0, competitorRows: [3] },
         ],
       },
       {
@@ -3571,6 +3609,9 @@ const BENCH_DATA = {
           ['numjs', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)', 'N/A (no built-in cumulative sum helper in numjs 0.16.1)'],
           DYNAMIC_PARITY_ROWS.reductions.float64Cumsum,
           DYNAMIC_PARITY_ROWS.reductions.numpyCumsum,
+        ],
+        comparisonGroups: [
+          { id: 'cumsum/float64/allocate', candidateRow: 0, competitorRows: [4] },
         ],
         notes: `Cumsum is inherently sequential. At 1M: ndarx ${DYNAMIC_PARITY_ROWS.reductions.ndarxCumsum[3]} ops/s (allocates output each call) vs Float64Array loop ${DYNAMIC_PARITY_ROWS.reductions.float64Cumsum[3]} ops/s (pre-allocated) vs NumPy ${DYNAMIC_PARITY_ROWS.reductions.numpyCumsum[3]} ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.`,
       },
@@ -3589,7 +3630,8 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.sorting.float64,
           DYNAMIC_PARITY_ROWS.sorting.numpy,
         ],
-        notes: 'All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.',
+        comparisonGroups: [],
+        notes: 'Historical harnesses independently randomize same-sized inputs, so these rows are excluded from the operation-aligned tally. Use the canonical comparison report for matched sort inputs. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.',
       },
     ],
   },
@@ -3605,6 +3647,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.concatenation.numjs,
           DYNAMIC_PARITY_ROWS.concatenation.float64,
           DYNAMIC_PARITY_ROWS.concatenation.numpy,
+        ],
+        comparisonGroups: [
+          { id: 'concatenate/float64/allocate', candidateRow: 0, competitorRows: [3, 4] },
         ],
         notes: 'Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.',
       },
@@ -3625,6 +3670,9 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.linalg.numjsMatmul,
           DYNAMIC_PARITY_ROWS.linalg.float64Matmul,
           DYNAMIC_PARITY_ROWS.linalg.numpyMatmul,
+        ],
+        comparisonGroups: [
+          { id: 'matmul/float64/allocate', candidateRow: 0, competitorRows: [7] },
         ],
         notes: 'ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output.',
       },
@@ -3647,6 +3695,12 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.linalg.decompositions.mlMatrixDet,
           DYNAMIC_PARITY_ROWS.linalg.decompositions.mathjsDet,
           DYNAMIC_PARITY_ROWS.linalg.decompositions.numpyDet,
+        ],
+        comparisonGroups: [
+          { id: 'svd/float64/allocate', candidateRow: 0, competitorRows: [2] },
+          { id: 'inv/float64/allocate', candidateRow: 3, competitorRows: [6] },
+          { id: 'solve/float64/allocate', candidateRow: 7, competitorRows: [10] },
+          { id: 'det/float64/scalar-result', candidateRow: 11, competitorRows: [14] },
         ],
         notes: 'ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level.',
       },
@@ -3690,6 +3744,10 @@ const BENCH_DATA = {
           DYNAMIC_PARITY_ROWS.fft.fftjsRfft,
           DYNAMIC_PARITY_ROWS.fft.numpyFft,
           DYNAMIC_PARITY_ROWS.fft.numpyRfft,
+        ],
+        comparisonGroups: [
+          { id: 'fft/complex128/allocate', candidateRow: 0, competitorRows: [4] },
+          { id: 'rfft/float64/allocate', candidateRow: 1, competitorRows: [5] },
         ],
         notes: 'ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.',
       },
@@ -3963,94 +4021,14 @@ function renderBenchTable(table) {
   return out;
 }
 
-function parseOpsCell(cell) {
-  if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
-  if (typeof cell !== 'string') return null;
-  if (cell.includes('N/A')) return null;
-  const match = cell.match(/-?\d[\d,]*/);
-  if (!match) return null;
-  const parsed = Number(match[0].replace(/,/g, ''));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function canonicalBenchmarkLibraryName(label) {
-  const raw = String(label || '');
-  if (/ndarx/i.test(raw)) return 'ndarx';
-  if (/numpy/i.test(raw)) return 'NumPy';
-  if (/tensorflow\.js/i.test(raw)) return 'TensorFlow.js';
-  if (/numjs/i.test(raw)) return 'numjs';
-  if (/mathjs/i.test(raw)) return 'mathjs';
-  if (/ml-matrix/i.test(raw)) return 'ml-matrix';
-  if (/fft\.js/i.test(raw)) return 'fft.js';
-  if (/ndarray-gemm/i.test(raw)) return 'ndarray-gemm';
-  if (/ndarray-ops/i.test(raw)) return 'ndarray-ops';
-  if (/ndarray/i.test(raw)) return 'ndarray ecosystem';
-  if (/float64array/i.test(raw)) return 'Float64Array loop';
-  return raw.replace(/[`*]/g, '').trim() || 'Unknown';
-}
-
-function buildBenchmarkWinLossSummary(benchData) {
-  const totals = { wins: 0, losses: 0, ties: 0, comparable: 0 };
-  const byCompetitor = new Map();
-
-  const accFor = (name) => {
-    if (!byCompetitor.has(name)) {
-      byCompetitor.set(name, { wins: 0, losses: 0, ties: 0, comparable: 0 });
-    }
-    return byCompetitor.get(name);
-  };
-
-  for (const [cat, data] of Object.entries(benchData)) {
-    if (!includeBenchSection(cat)) continue;
-    for (const table of data.tables || []) {
-      const rows = Array.isArray(table.rows) ? table.rows : [];
-      const ndarxRows = rows.filter((row) => canonicalBenchmarkLibraryName(row?.[0]) === 'ndarx');
-      if (ndarxRows.length === 0) continue;
-
-      for (let col = 1; col < (table.columns || []).length; col++) {
-        const ndarxValues = ndarxRows
-          .map((row) => parseOpsCell(row[col]))
-          .filter((value) => value != null);
-        if (ndarxValues.length === 0) continue;
-        const ndarxBest = Math.max(...ndarxValues);
-
-        for (const row of rows) {
-          const competitorName = canonicalBenchmarkLibraryName(row?.[0]);
-          if (competitorName === 'ndarx') continue;
-          const competitorValue = parseOpsCell(row[col]);
-          if (competitorValue == null) continue;
-
-          const acc = accFor(competitorName);
-          totals.comparable++;
-          acc.comparable++;
-
-          if (ndarxBest > competitorValue) {
-            totals.wins++;
-            acc.wins++;
-          } else if (ndarxBest < competitorValue) {
-            totals.losses++;
-            acc.losses++;
-          } else {
-            totals.ties++;
-            acc.ties++;
-          }
-        }
-      }
-    }
-  }
-
-  const byCompetitorSorted = Array.from(byCompetitor.entries())
-    .sort((a, b) => b[1].comparable - a[1].comparable || a[0].localeCompare(b[0]))
-    .map(([name, stats]) => ({ name, ...stats }));
-
-  return { ...totals, byCompetitor: byCompetitorSorted };
-}
-
 function generateMarkdown(entries, testInfo, manualNotes) {
   const now = new Date().toISOString().split('T')[0];
   const categories = [...new Set(entries.map(e => e.category))];
   const counts = computeStatusCounts(entries);
-  const benchSummary = buildBenchmarkWinLossSummary(FILTERED_BENCH_DATA);
+  const benchSummary = buildOperationAlignedWinLossSummary(
+    FILTERED_BENCH_DATA,
+    includeBenchSection,
+  );
   const benchVsList = benchSummary.byCompetitor
     .filter((c) => c.comparable > 0)
     .map((c) => `${c.name}: ${c.wins}W/${c.losses}L${c.ties ? `/${c.ties}T` : ''}`)
@@ -4092,8 +4070,8 @@ function generateMarkdown(entries, testInfo, manualNotes) {
 ${benchmarkEnvironmentBlock}
 ${BENCH_NA_POLICY}
 
-**Benchmark head-to-head summary (ops/s, higher is better, excludes 1K microbenchmark columns):** ndarx wins ${benchSummary.wins} comparable cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} comparable cross-library measurements.
-${benchVsList ? `Against competitors: ${benchVsList}.` : 'Against competitors: no comparable cross-library benchmark cells were available in this run.'}
+**Operation-aligned benchmark tally (ops/s, higher is better):** ndarx wins ${benchSummary.wins} explicitly matched cells and loses ${benchSummary.losses}${benchSummary.ties ? ` (ties: ${benchSummary.ties})` : ''} across ${benchSummary.comparable} measurements. This is an unweighted inventory tally, not an overall performance score; tables without explicit operation/dtype/input/allocation alignment are excluded.
+${benchVsList ? `Explicitly matched competitors: ${benchVsList}.` : 'No explicitly operation-aligned cross-library cells were available in this snapshot.'}
 
 ---
 
@@ -4177,6 +4155,10 @@ node scripts/generate-compat-matrix.mjs --fst
 
 function generateJSON(entries, testInfo) {
   const counts = computeStatusCounts(entries);
+  const operationAlignedTally = buildOperationAlignedWinLossSummary(
+    FILTERED_BENCH_DATA,
+    includeBenchSection,
+  );
   return {
     generated: new Date().toISOString(),
     totalTracked: entries.length,
@@ -4187,6 +4169,16 @@ function generateJSON(entries, testInfo) {
     intentionallyOmitted: counts.intentionallyOmitted,
     totalTests: testInfo.totalTests,
     benchmarkEnv: EFFECTIVE_BENCH_ENV,
+    benchmarkApiSurface: 'experimental',
+    benchmarkTally: {
+      methodology: 'explicit operation/dtype/input/allocation comparison groups; unweighted',
+      wins: operationAlignedTally.wins,
+      losses: operationAlignedTally.losses,
+      ties: operationAlignedTally.ties,
+      comparable: operationAlignedTally.comparable,
+      byCompetitor: operationAlignedTally.byCompetitor,
+      cases: operationAlignedTally.cases,
+    },
     benchmarks: Object.fromEntries(
       Object.entries(FILTERED_BENCH_DATA)
         .filter(([cat]) => includeBenchSection(cat))
@@ -4197,6 +4189,7 @@ function generateJSON(entries, testInfo) {
           columns: t.columns,
           rows: t.rows,
           notes: t.notes || '',
+          comparisonGroups: t.comparisonGroups || [],
         })),
       }])
     ),
@@ -4248,7 +4241,15 @@ function validateGeneratedArtifacts(entries, markdown, jsonData) {
   if (!Array.isArray(jsonData.entries) || jsonData.entries.length !== total) {
     throw new Error('Generated JSON mismatch: entries array size is inconsistent with totalTracked.');
   }
+  const tally = jsonData.benchmarkTally;
+  if (!tally
+      || tally.comparable !== tally.wins + tally.losses + tally.ties
+      || !Array.isArray(tally.cases)
+      || tally.cases.length !== tally.comparable) {
+    throw new Error('Generated JSON mismatch: operation-aligned benchmark tally is inconsistent.');
+  }
 
+  const comparisonGroupIds = new Set();
   for (const [category, section] of Object.entries(FILTERED_BENCH_DATA)) {
     const tables = Array.isArray(section?.tables) ? section.tables : [];
     for (const table of tables) {
@@ -4262,6 +4263,37 @@ function validateGeneratedArtifacts(entries, markdown, jsonData) {
         }
         if (row.length !== expectedCols) {
           throw new Error(`Benchmark table validation failed: ${category}/${table.title} row[${i}] has ${row.length} columns; expected ${expectedCols}.`);
+        }
+      }
+      for (const group of table.comparisonGroups || []) {
+        const location = `${category}/${table.title}/comparisonGroups`;
+        if (!group || typeof group.id !== 'string' || group.id.trim().length === 0) {
+          throw new Error(`Benchmark comparison validation failed: ${location} contains a group without an id.`);
+        }
+        if (comparisonGroupIds.has(group.id)) {
+          throw new Error(`Benchmark comparison validation failed: duplicate comparison group id "${group.id}".`);
+        }
+        comparisonGroupIds.add(group.id);
+        if (!Number.isInteger(group.candidateRow) || !Array.isArray(rows[group.candidateRow])) {
+          throw new Error(`Benchmark comparison validation failed: ${location}/${group.id} has an invalid candidateRow.`);
+        }
+        if (!/ndarx/i.test(String(rows[group.candidateRow][0]))) {
+          throw new Error(`Benchmark comparison validation failed: ${location}/${group.id} candidateRow is not ndarx.`);
+        }
+        if (!Array.isArray(group.competitorRows) || group.competitorRows.length === 0) {
+          throw new Error(`Benchmark comparison validation failed: ${location}/${group.id} has no competitorRows.`);
+        }
+        for (const competitorRow of group.competitorRows) {
+          if (!Number.isInteger(competitorRow)
+              || competitorRow === group.candidateRow
+              || !Array.isArray(rows[competitorRow])) {
+            throw new Error(`Benchmark comparison validation failed: ${location}/${group.id} has invalid competitorRow ${competitorRow}.`);
+          }
+        }
+        for (const column of group.columns || []) {
+          if (!Number.isInteger(column) || column <= 0 || column >= expectedCols) {
+            throw new Error(`Benchmark comparison validation failed: ${location}/${group.id} has invalid column ${column}.`);
+          }
         }
       }
     }

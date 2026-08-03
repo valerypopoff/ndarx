@@ -5,23 +5,35 @@ Violating these rules can introduce undefined behavior even when functional test
 
 ## Byte-pool invariant
 
-The thread-local buffer pool in `crates/core/src/pool.rs` owns only `Vec<u8>` allocations.
-Every allocation placed in the pool must have been created as a `Vec<u8>`, and it must
-eventually be dropped as a `Vec<u8>`.
+The thread-local buffer pool in `crates/core/src/pool.rs` owns only `Vec<u8>`
+allocations. Every allocation placed in the pool must have been created as a
+`Vec<u8>`, and it must eventually be dropped as a `Vec<u8>`.
 
-Typed scratch buffers such as `Vec<f64>` and `Vec<i32>` are allocated and dropped with their
-original element type. When a completed typed result becomes ndarray byte storage, ndarx copies
-its `bytemuck::Pod` representation into a pooled `Vec<u8>`. The copy is a correctness boundary,
-not an accidental inefficiency.
+`SharedBuffer` privately owns either `Storage::Bytes(Vec<u8>)` or
+`Storage::F64(Vec<f64>)`. Guards expose both variants as bytes while the enum
+retains the allocation's real owner and layout. GEMM and other audited
+`float64` kernels can therefore move a completed `Vec<f64>` into final ndarray
+storage without copying its completed values into the byte pool. The current
+typed work buffer remains initialized before it is exposed as `&mut [f64]`.
+When the last
+array/view handle drops, `Storage::F64` drops as `Vec<f64>`; it is never returned
+to the byte pool.
+
+Other typed scratch buffers are likewise allocated and dropped with their
+original element type. A typed result may become final no-copy storage only
+through a matching typed `Storage` variant and a checked contiguous-output
+constructor. Otherwise its `bytemuck::Pod` representation must be copied into
+byte-owned storage.
 
 Do not transfer ownership between `Vec<T>` and `Vec<u8>` with `ManuallyDrop` and
 `Vec::from_raw_parts`. The allocator layout includes alignment: for example, an allocation made
 for `Vec<f64>` has a different layout from one made for `Vec<u8>`, even when their byte capacities
 match. Pointer alignment alone does not make those layouts interchangeable.
 
-If typed pooling is reintroduced for performance, use separate type-specific pools or an owner
-that records the exact allocation `Layout` and deallocates with that same layout. Benchmark the
-copy first and keep the sound byte-only implementation as the reference path.
+If typed pooling is introduced, use separate type-specific pools or an owner
+that records the exact allocation `Layout` and deallocates with that same
+layout. Adding another typed final-storage variant requires checked byte-length,
+dtype, alignment, drop, and no-pool regression coverage.
 
 The `take_*_buffer_uninit` names are retained temporarily for existing internal callers, but the
 returned primitive elements are initialized to zero. Safe `Vec<T>` values must not expose
@@ -127,7 +139,8 @@ JavaScript-number promise.
   call `set_len` for the complete output before all writes succeed: initialize the destination
   first or use a fully `MaybeUninit`-based implementation that never creates safe references to
   unwritten elements.
-- `return_buffer` accepts only byte-owned allocations and clears their length before storage.
+- `return_buffer` accepts only byte-owned allocations and clears their length before storage;
+  typed final storage bypasses it and drops under its original element type.
 - Pool retention is byte-bounded as well as count-bounded: explicit size classes end at 1 MiB,
   the large bucket retains only capacities through 8 MiB, and larger buffers are returned to the
   allocator. With eight entries per bucket, one idle thread cannot retain arbitrary per-array-limit
@@ -137,9 +150,10 @@ JavaScript-number promise.
   handle may be a view rather than the object whose metadata says `owns_data`; `Arc` liveness, not
   that metadata flag, controls reclamation.
 
-Focused regression tests live in the `pool.rs` test module. The Rust core suite also exercises the
-ufunc, sort, cumulative-statistics, ndarray-construction, and matrix-multiplication callers that
-cross from typed scratch into byte storage.
+Focused regression tests live in the `pool.rs` and `ndarray.rs` test modules.
+The Rust core suite also exercises ufunc, sort, cumulative-statistics,
+ndarray-construction, and matrix-multiplication callers that produce byte-owned
+or typed final storage.
 
 ## JavaScript typed-array boundary
 
@@ -170,11 +184,12 @@ ceiling.
 
 ## Shared-storage and mutation invariant
 
-Native arrays share `Arc<SharedBuffer>` handles. `SharedBuffer` owns a `Mutex<Vec<u8>>`, so reads
-and writes are represented by the storage type instead of manufacturing mutable slices from an
-`Arc<Vec<u8>>`. Views share the same mutex and therefore observe one another's completed writes.
-The representation is `Send` and `Sync`; correctness does not depend on Node.js staying
-single-threaded.
+Native arrays share `Arc<SharedBuffer>` handles. `SharedBuffer` owns a
+`Mutex<Storage>`, where `Storage` is the private byte/f64 owner described above.
+Reads and writes are represented by guards over its byte view instead of
+manufacturing mutable slices from an `Arc`. Views share the same mutex and
+therefore observe one another's completed writes. The representation is `Send`
+and `Sync`; correctness does not depend on Node.js staying single-threaded.
 
 The raw guards and their byte slices are crate-private and scoped to the operation that acquired
 them. External adapters can request `snapshot_buffer()`, which returns an owned copy, but they
@@ -189,26 +204,44 @@ trust those flags. Mutability and logical ownership metadata remain explicit, wh
 computed. Regression coverage includes zero-stride raw parts and a last-axis index view whose
 physical stride is not contiguous.
 
-A Rust `Mutex` is not reentrant. Code must not acquire two guards when the operands might be the
-same allocation, and it must not hold a guard while calling a helper that can lock that array
-again. The correctness-first rules are:
+A Rust `Mutex` is not reentrant. Code must not acquire two guards when operands
+might be the same allocation, and it must not hold a guard while calling a
+helper that can lock that array again. The current rules are:
 
-- snapshot-based multi-input paths copy each input before evaluation;
-- exact-integer read-only ufunc paths reuse one read guard for shared storage and
-  acquire distinct read guards in ascending storage-ID order;
-- exact-integer reductions hold one scoped read guard and visit each logical
-  element once;
-- exact-integer in-place and `out=` paths compute a complete private result,
-  then copy it to the destination with storage-ID-ordered guards; other
-  mutation paths snapshot every input before acquiring the destination write
-  guard;
+- updated read-only multi-input paths acquire distinct storage in ascending
+  storage-ID order and reuse one guard when inputs share storage; the
+  same-shape contiguous and general fresh binary-ufunc paths, contiguous
+  `float64` matmul, and concatenate follow this rule;
+- concatenate acquires each unique input storage once, even when several views
+  refer to it, and writes directly to its private result allocation;
+- fresh same-shape contiguous binary and cumulative kernels hold their input
+  guard(s) for the kernel and write directly into result storage; they do not
+  snapshot an entire input merely to cross a helper boundary;
+- non-contiguous cumulative fallbacks for `float64`, `float32`, `int32`, and
+  `int64` also hold one input guard and decode each logical strided element at
+  its declared width. Float32 therefore rounds after every step, while signed
+  integers wrap at 32 or 64 bits, independent of whether the input is
+  contiguous, transposed, or reversed;
+- binary `out=` with storage distinct from both sources locks all read/write
+  guards in storage-ID order. If a source shares the destination allocation,
+  snapshot only that source (once when both source roles are the same
+  allocation) before taking the destination write guard;
+- experimental cumulative `out=` locks distinct contiguous input/output
+  storage in storage-ID order. It returns `false` without modification for
+  aliases, non-contiguous or read-only outputs, shape/dtype mismatch, or a
+  dtype outside `float64`, `float32`, `int32`, and `int64`; the JavaScript layer
+  then uses its compute-before-copy fallback;
+- general layout or conversion fallbacks may still use owned snapshots. A fast
+  path must not broaden its guard scope unless same-storage, base/view, and
+  opposite-order tests prove it cannot deadlock or observe a partial write;
 - output pairs such as FFT real/imaginary destinations reject overlapping storage; and
 - guard lifetimes end before dispatching into another array operation.
 
-Both strategies preserve deterministic read-before-write behavior and avoid
-cross-thread lock-order cycles. A future optimization may change the snapshot
-or guard strategy only if it preserves atomic failure behavior and the
-same-object/base-view/opposite-order regression coverage first.
+These strategies preserve deterministic read-before-write behavior while
+avoiding unnecessary full-buffer copies and cross-thread lock-order cycles. A
+future optimization may change the snapshot or guard strategy only if it
+preserves atomic failure behavior and the same-object, base/view,
+disjoint-view, and opposite-order regression coverage first.
 
 Focused coverage includes base/view mutation, assignment in both overlap directions, same-array
 binary and in-place calls, unary and binary aliased outputs, opposite operand order from two

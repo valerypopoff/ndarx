@@ -1,7 +1,22 @@
-import { cpus, release, type as osType } from 'node:os';
+import { cpus, release, totalmem, type as osType } from 'node:os';
 import { spawnSync } from 'node:child_process';
 
 export const BENCHMARK_BASELINE_SCHEMA = 2;
+export const BENCHMARK_THREAD_ENV_KEYS = Object.freeze([
+  'RAYON_NUM_THREADS',
+  'OMP_NUM_THREADS',
+  'MKL_NUM_THREADS',
+  'OPENBLAS_NUM_THREADS',
+  'NUMEXPR_NUM_THREADS',
+  'VECLIB_MAXIMUM_THREADS',
+  'BLIS_NUM_THREADS',
+]);
+
+export function captureBenchmarkThreadEnvironment() {
+  return Object.fromEntries(
+    BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, process.env[key] ?? 'unset']),
+  );
+}
 
 function commandOutput(command, args) {
   const run = spawnSync(command, args, {
@@ -42,6 +57,7 @@ export function captureBenchmarkEnvironment({ tier, suite, policy }) {
     os: `${osType()} ${release()}`,
     cpuModel: cpu[0]?.model?.trim() || 'unavailable',
     logicalCpuCount: cpu.length,
+    totalMemoryBytes: totalmem(),
     node: process.version,
     v8: process.versions.v8,
     napi: process.versions.napi || 'unavailable',
@@ -50,6 +66,7 @@ export function captureBenchmarkEnvironment({ tier, suite, policy }) {
     rustHost: compiler.host,
     rustFlags: String(process.env.CARGO_ENCODED_RUSTFLAGS || process.env.RUSTFLAGS || '').trim() || 'none',
     targetFeatures: targetFeatureDeclaration(),
+    threadEnvironment: captureBenchmarkThreadEnvironment(),
     policy,
   };
 }
@@ -79,6 +96,7 @@ export function baselineMismatches(baseline, currentEnvironment) {
     'os',
     'cpuModel',
     'logicalCpuCount',
+    'totalMemoryBytes',
     'node',
     'v8',
     'napi',
@@ -96,6 +114,13 @@ export function baselineMismatches(baseline, currentEnvironment) {
         `current=${JSON.stringify(currentEnvironment[field])}`,
       );
     }
+  }
+
+  if (!sameJson(baselineEnvironment.threadEnvironment, currentEnvironment.threadEnvironment)) {
+    mismatches.push(
+      `threadEnvironment: baseline=${JSON.stringify(baselineEnvironment.threadEnvironment ?? 'missing')}, ` +
+      `current=${JSON.stringify(currentEnvironment.threadEnvironment)}`,
+    );
   }
 
   if (!sameJson(baselineEnvironment.policy, currentEnvironment.policy)) {

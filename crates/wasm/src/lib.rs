@@ -306,6 +306,29 @@ impl NdArray {
         self.inner.dtype().str_code().to_string()
     }
 
+    /// Fetch immutable array metadata in one Wasm boundary crossing.
+    #[wasm_bindgen(js_name = "metadata")]
+    pub fn metadata(&self) -> Result<JsValue, JsError> {
+        let metadata = js_sys::Object::new();
+        let set = |name: &str, value: JsValue| -> Result<(), JsError> {
+            js_sys::Reflect::set(&metadata, &JsValue::from_str(name), &value)
+                .map(|_| ())
+                .map_err(|_| JsError::new("could not construct ndarray metadata"))
+        };
+
+        set("shape", self.shape().into())?;
+        set("strides", self.strides().into())?;
+        set("dtype", JsValue::from_str(&self.dtype()))?;
+        set("ndim", JsValue::from(self.ndim()))?;
+        set("size", JsValue::from(self.size()))?;
+        set("nbytes", JsValue::from(self.nbytes()))?;
+        set("itemSize", JsValue::from(self.item_size()))?;
+        set("isView", JsValue::from(self.is_view()))?;
+        set("isCContiguous", JsValue::from(self.is_c_contiguous()))?;
+        set("isFContiguous", JsValue::from(self.is_f_contiguous()))?;
+        Ok(metadata.into())
+    }
+
     #[wasm_bindgen(getter, js_name = "isView")]
     pub fn is_view(&self) -> bool {
         self.inner.is_view()
@@ -764,6 +787,18 @@ impl NdArray {
             .map_err(to_js_err)
     }
 
+    #[wasm_bindgen(js_name = "cumsumInto")]
+    pub fn cumsum_into(&self, output: &NdArray, axis: Option<f64>) -> Result<bool, JsError> {
+        let ax = match axis {
+            Some(a) => Some(normalize_axis(
+                parse_js_integer(a, "axis")?,
+                self.inner.ndim(),
+            )?),
+            None => None,
+        };
+        stats::cumsum_into(&self.inner, &output.inner, ax).map_err(to_js_err)
+    }
+
     #[wasm_bindgen]
     pub fn cumprod(&self, axis: Option<f64>) -> Result<NdArray, JsError> {
         let ax = match axis {
@@ -776,6 +811,18 @@ impl NdArray {
         stats::cumprod(&self.inner, ax)
             .map(|arr| NdArray { inner: arr })
             .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "cumprodInto")]
+    pub fn cumprod_into(&self, output: &NdArray, axis: Option<f64>) -> Result<bool, JsError> {
+        let ax = match axis {
+            Some(a) => Some(normalize_axis(
+                parse_js_integer(a, "axis")?,
+                self.inner.ndim(),
+            )?),
+            None => None,
+        };
+        stats::cumprod_into(&self.inner, &output.inner, ax).map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "medianAll")]

@@ -14,7 +14,6 @@
     "ndarray": "1.0.19",
     "ndarray-gemm": "1.0.0",
     "ndarray-ops": "1.2.2",
-    "ndarx": "file:..",
     "numjs": "0.16.1"
   }
 }

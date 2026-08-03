@@ -1,339 +1,260 @@
 // @ts-nocheck
 /**
- * Benchmarks: ndarx vs ndarray-ops vs numjs vs plain Float64Array loop.
+ * Operation-aligned JavaScript comparison microbenchmarks.
  *
- * Operations covered:
- *   - elementwise add  (float64, array + array)
- *   - elementwise multiply (float64, array × array)
- *   - sum reduction    (float64, all elements)
- *   - matrix multiply  (float64, square NxN)
- *
- * Libraries compared:
- *   ndarx       — this library (Rust core via napi-rs); allocates output each call
- *   ndarray-ops — scijs ndarray ecosystem (TypedArray-backed); uses pre-alloc output (idiomatic)
- *   numjs       — NumPy-like JS library (nicolaspanel/numjs); allocates output each call
- *   Float64Array — plain JS typed-array loop (zero-dependency baseline)
+ * Each describe block is one comparison contract. Implementations in a block
+ * therefore share operation, shape, float64 data, input fixture, and allocation
+ * semantics. NumPy and environment-stamped stable/experimental evidence belong
+ * in comparison-report.mjs; this Vitest inventory is the focused JS view.
  */
 import { bench, describe } from 'vitest';
-import { createRequire } from 'module';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+import * as stable from '../js/index.js';
+import * as experimental from '../js/experimental.js';
 
 const require = createRequire(import.meta.url);
 const ndarray = require('ndarray');
-const ops = require('ndarray-ops');
-const gemm = require('ndarray-gemm');
-const nj = require('./numjs-numeric.cjs');
+const ndarrayOps = require('ndarray-ops');
+const manifest = JSON.parse(
+  readFileSync(new URL('./comparison-cases.json', import.meta.url), 'utf8'),
+);
+const ALLOCATION_ITERATION_BUDGET_BYTES = 128 * 1024 * 1024;
 
-import { add, addInto, multiply, matmul, arange, zeros, sort, concatenate, cumsum } from '../js/experimental.js';
+type Implementation = {
+  id: string;
+  run: () => number | Float64Array | unknown;
+  materialize: (value: unknown) => number | Float64Array;
+};
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-
-function makeF64(n: number): Float64Array {
-  const a = new Float64Array(n);
-  for (let i = 0; i < n; i++) a[i] = i + 1;
-  return a;
+function makeArange(n: number): Float64Array {
+  const values = new Float64Array(n);
+  for (let index = 0; index < n; index += 1) values[index] = index;
+  return values;
 }
 
-// ── elementwise add ───────────────────────────────────────────────────────────
-//   ndarx: allocates new output on every call (cost is included)
-//   ndarray-ops: writes into a pre-allocated output buffer (idiomatic usage)
-//   Float64Array loop: writes into a pre-allocated output buffer
-
-const addSizes = [1_000, 100_000, 1_000_000] as const;
-const addLabels = ['1K', '100K', '1M'] as const;
-
-// ndarx
-const ndarxA = addSizes.map((n) => arange(n));
-const ndarxB = addSizes.map((n) => arange(n));
-const ndarxAddOut = addSizes.map((n) => zeros([n]));
-
-// ndarray-ops
-const ndA = addSizes.map((n) => ndarray(makeF64(n), [n]));
-const ndB = addSizes.map((n) => ndarray(makeF64(n), [n]));
-const ndAddOut = addSizes.map((n) => ndarray(new Float64Array(n), [n]));
-
-// Float64Array
-const rawA = addSizes.map((n) => makeF64(n));
-const rawB = addSizes.map((n) => makeF64(n));
-const rawAddOut = addSizes.map((n) => new Float64Array(n));
-
-// numjs
-const njA = addSizes.map((n) => nj.arange(n));
-const njB = addSizes.map((n) => nj.arange(n));
-
-describe('add — ndarx (allocates output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      add(ndarxA[i], ndarxB[i]);
-    });
+function makeSortFixture(n: number): Float64Array {
+  const values = new Float64Array(n);
+  const { sortMultiplier, sortModulus } = manifest.fixture;
+  for (let index = 0; index < n; index += 1) {
+    values[index] = ((index + 1) * sortMultiplier) % sortModulus;
   }
-});
+  return values;
+}
 
-describe('add — ndarx (pooled output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      add(ndarxA[i], ndarxB[i], { pooled: true });
-    });
+function ndarxImplementation(benchmarkCase: any, surface: 'stable' | 'experimental'): Implementation {
+  const library = surface === 'stable' ? stable : experimental;
+  const n = benchmarkCase.shape.at(-1);
+  let run: Implementation['run'];
+  if (benchmarkCase.operation === 'add') {
+    const left = library.arange(n);
+    const right = library.arange(n);
+    if (benchmarkCase.allocation === 'preallocate') {
+      const out = library.zeros([n]);
+      run = () => {
+        library.addInto(left, right, out);
+        return out;
+      };
+    } else {
+      run = () => library.add(left, right);
+    }
+  } else if (benchmarkCase.operation === 'sum') {
+    const source = library.arange(n);
+    run = () => library.sum(source);
+  } else if (benchmarkCase.operation === 'concatenate') {
+    const left = library.arange(n).reshape([1, n]);
+    const right = library.arange(n).reshape([1, n]);
+    run = () => library.concatenate([left, right], { axis: 0 });
+  } else if (benchmarkCase.operation === 'cumsum') {
+    const source = library.arange(n);
+    if (benchmarkCase.allocation === 'preallocate') {
+      const out = library.zeros([n]);
+      run = () => {
+        library.cumsum(source, { out });
+        return out;
+      };
+    } else {
+      run = () => library.cumsum(source);
+    }
+  } else if (benchmarkCase.operation === 'sort') {
+    const source = library.array(Array.from(makeSortFixture(n)));
+    run = () => library.sort(source);
+  } else {
+    throw new Error(`unsupported Vitest comparison operation ${benchmarkCase.operation}`);
   }
-});
+  return {
+    id: `ndarx [${surface}]`,
+    run,
+    materialize: (value) => (
+      typeof value === 'number' ? value : library.toTypedArray(value)
+    ),
+  };
+}
 
-describe('add — ndarx (pre-alloc out=)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      addInto(ndarxA[i], ndarxB[i], ndarxAddOut[i]);
-    });
-  }
-});
-
-describe('add — ndarray-ops (pre-alloc output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      ops.add(ndAddOut[i], ndA[i], ndB[i]);
-    });
-  }
-});
-
-describe('add — numjs (allocates output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      nj.add(njA[i], njB[i]);
-    });
-  }
-});
-
-describe('add — Float64Array loop (pre-alloc output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    const n = addSizes[i];
-    bench(addLabels[i], () => {
-      const a = rawA[i];
-      const b = rawB[i];
-      const out = rawAddOut[i];
-      for (let j = 0; j < n; j++) out[j] = a[j] + b[j];
-    });
-  }
-});
-
-describe('multiply — ndarx (alloc output)', () => {
-  for (let i = 0; i < addSizes.length; i++) {
-    bench(addLabels[i], () => {
-      multiply(ndarxA[i], ndarxB[i]);
-    });
-  }
-});
-
-// ── sum reduction ─────────────────────────────────────────────────────────────
-
-const sumSizes = [100_000, 1_000_000, 10_000_000] as const;
-const sumLabels = ['100K', '1M', '10M'] as const;
-
-// ndarx
-const ndarxS = sumSizes.map((n) => arange(n));
-
-// ndarray-ops
-const ndS = sumSizes.map((n) => ndarray(makeF64(n), [n]));
-
-// Float64Array
-const rawS = sumSizes.map((n) => makeF64(n));
-
-// numjs
-const njS = sumSizes.map((n) => nj.arange(n));
-
-describe('sum — ndarx', () => {
-  for (let i = 0; i < sumSizes.length; i++) {
-    bench(sumLabels[i], () => {
-      ndarxS[i].sumAll();
-    });
-  }
-});
-
-describe('sum — ndarray-ops', () => {
-  for (let i = 0; i < sumSizes.length; i++) {
-    bench(sumLabels[i], () => {
-      ops.sum(ndS[i]);
-    });
-  }
-});
-
-describe('sum — numjs', () => {
-  for (let i = 0; i < sumSizes.length; i++) {
-    bench(sumLabels[i], () => {
-      njS[i].sum();
-    });
-  }
-});
-
-describe('sum — Float64Array loop', () => {
-  for (let i = 0; i < sumSizes.length; i++) {
-    const n = sumSizes[i];
-    bench(sumLabels[i], () => {
-      let s = 0;
-      const a = rawS[i];
-      for (let j = 0; j < n; j++) s += a[j];
-      return s; // prevent dead-code elimination
-    });
-  }
-});
-
-// ── matrix multiply ───────────────────────────────────────────────────────────
-
-const matSizes = [64, 256, 512] as const;
-const matLabels = ['64×64', '256×256', '512×512'] as const;
-
-// ndarx (use non-zero data matching other libraries)
-const ndarxMA = matSizes.map((n) => arange(n * n).reshape([n, n]));
-const ndarxMB = matSizes.map((n) => arange(n * n).reshape([n, n]));
-
-// ndarray-gemm
-const ndMA = matSizes.map((n) => ndarray(makeF64(n * n), [n, n]));
-const ndMB = matSizes.map((n) => ndarray(makeF64(n * n), [n, n]));
-const ndMOut = matSizes.map((n) => ndarray(new Float64Array(n * n), [n, n]));
-
-// Float64Array naive triple loop
-const rawMA = matSizes.map((n) => makeF64(n * n));
-const rawMB = matSizes.map((n) => makeF64(n * n));
-const rawMOut = matSizes.map((n) => new Float64Array(n * n));
-
-// numjs
-const njMA = matSizes.map((n) => nj.arange(n * n).reshape(n, n));
-const njMB = matSizes.map((n) => nj.arange(n * n).reshape(n, n));
-
-describe('matmul — ndarx (alloc output)', () => {
-  for (let i = 0; i < matSizes.length; i++) {
-    bench(matLabels[i], () => {
-      matmul(ndarxMA[i], ndarxMB[i]);
-    });
-  }
-});
-
-describe('matmul — ndarray-gemm (pre-alloc output)', () => {
-  for (let i = 0; i < matSizes.length; i++) {
-    bench(matLabels[i], () => {
-      gemm(ndMOut[i], ndMA[i], ndMB[i]);
-    });
-  }
-});
-
-describe('matmul — numjs (alloc output)', () => {
-  for (let i = 0; i < matSizes.length; i++) {
-    bench(matLabels[i], () => {
-      nj.dot(njMA[i], njMB[i]);
-    });
-  }
-});
-
-describe('matmul — Float64Array naive triple loop (pre-alloc output)', () => {
-  for (let i = 0; i < matSizes.length; i++) {
-    const n = matSizes[i];
-    bench(matLabels[i], () => {
-      const A = rawMA[i];
-      const B = rawMB[i];
-      const C = rawMOut[i];
-      for (let r = 0; r < n; r++) {
-        for (let c = 0; c < n; c++) {
-          let s = 0;
-          for (let k = 0; k < n; k++) s += A[r * n + k] * B[k * n + c];
-          C[r * n + c] = s;
-        }
-      }
-    });
-  }
-});
-
-// ── sort ──────────────────────────────────────────────────────────────────────
-
-const sortSizes = [1_000, 100_000, 1_000_000] as const;
-const sortLabels = ['1K', '100K', '1M'] as const;
-
-// ndarx — must re-create unsorted array each iteration (sort is not in-place)
-const ndarxSortSrc = sortSizes.map((n) => arange(n));
-
-// numjs
-const njSortSrc = sortSizes.map((n) => nj.arange(n));
-
-// Float64Array — Array.prototype.sort on a TypedArray
-const rawSort = sortSizes.map((n) => {
-  const a = new Float64Array(n);
-  for (let i = 0; i < n; i++) a[i] = n - i; // reverse order = worst case
-  return a;
-});
-
-describe('sort — ndarx', () => {
-  for (let i = 0; i < sortSizes.length; i++) {
-    bench(sortLabels[i], () => {
-      sort(ndarxSortSrc[i]);
-    });
-  }
-});
-
-describe('sort — Float64Array.sort', () => {
-  for (let i = 0; i < sortSizes.length; i++) {
-    bench(sortLabels[i], () => {
-      Float64Array.from(rawSort[i]).sort();
-    });
-  }
-});
-
-// ── concatenate ───────────────────────────────────────────────────────────────
-
-const concatSizes = [1_000, 100_000] as const;
-const concatLabels = ['2×1K', '2×100K'] as const;
-
-// ndarx
-const ndarxConA = concatSizes.map((n) => arange(n));
-const ndarxConB = concatSizes.map((n) => arange(n));
-
-// Float64Array manual concat
-const rawConA = concatSizes.map((n) => makeF64(n));
-const rawConB = concatSizes.map((n) => makeF64(n));
-
-describe('concat — ndarx', () => {
-  for (let i = 0; i < concatSizes.length; i++) {
-    bench(concatLabels[i], () => {
-      concatenate([ndarxConA[i], ndarxConB[i]]);
-    });
-  }
-});
-
-describe('concat — Float64Array manual', () => {
-  for (let i = 0; i < concatSizes.length; i++) {
-    const n = concatSizes[i];
-    bench(concatLabels[i], () => {
+function rawImplementation(benchmarkCase: any): Implementation {
+  const n = benchmarkCase.shape.at(-1);
+  let run: Implementation['run'];
+  if (benchmarkCase.operation === 'add') {
+    const left = makeArange(n);
+    const right = makeArange(n);
+    if (benchmarkCase.allocation === 'preallocate') {
+      const out = new Float64Array(n);
+      run = () => {
+        for (let index = 0; index < n; index += 1) out[index] = left[index] + right[index];
+        return out;
+      };
+    } else {
+      run = () => {
+        const out = new Float64Array(n);
+        for (let index = 0; index < n; index += 1) out[index] = left[index] + right[index];
+        return out;
+      };
+    }
+  } else if (benchmarkCase.operation === 'sum') {
+    const source = makeArange(n);
+    run = () => {
+      let total = 0;
+      for (let index = 0; index < n; index += 1) total += source[index];
+      return total;
+    };
+  } else if (benchmarkCase.operation === 'concatenate') {
+    const left = makeArange(n);
+    const right = makeArange(n);
+    run = () => {
       const out = new Float64Array(n * 2);
-      out.set(rawConA[i], 0);
-      out.set(rawConB[i], n);
+      out.set(left);
+      out.set(right, n);
       return out;
-    });
-  }
-});
-
-// ── cumulative sum ────────────────────────────────────────────────────────────
-
-const cumSizes = [1_000, 100_000, 1_000_000] as const;
-const cumLabels = ['1K', '100K', '1M'] as const;
-
-// ndarx
-const ndarxCum = cumSizes.map((n) => arange(n));
-
-// Float64Array running sum
-const rawCum = cumSizes.map((n) => makeF64(n));
-const rawCumOut = cumSizes.map((n) => new Float64Array(n));
-
-describe('cumsum — ndarx', () => {
-  for (let i = 0; i < cumSizes.length; i++) {
-    bench(cumLabels[i], () => {
-      cumsum(ndarxCum[i]);
-    });
-  }
-});
-
-describe('cumsum — Float64Array loop (pre-alloc)', () => {
-  for (let i = 0; i < cumSizes.length; i++) {
-    const n = cumSizes[i];
-    bench(cumLabels[i], () => {
-      const a = rawCum[i];
-      const out = rawCumOut[i];
-      out[0] = a[0];
-      for (let j = 1; j < n; j++) out[j] = out[j - 1] + a[j];
+    };
+  } else if (benchmarkCase.operation === 'cumsum') {
+    const source = makeArange(n);
+    const scan = (out: Float64Array) => {
+      out[0] = source[0];
+      for (let index = 1; index < n; index += 1) out[index] = out[index - 1] + source[index];
       return out;
-    });
+    };
+    if (benchmarkCase.allocation === 'preallocate') {
+      const out = new Float64Array(n);
+      run = () => scan(out);
+    } else {
+      run = () => scan(new Float64Array(n));
+    }
+  } else if (benchmarkCase.operation === 'sort') {
+    const source = makeSortFixture(n);
+    run = () => Float64Array.from(source).sort();
+  } else {
+    throw new Error(`unsupported Float64Array operation ${benchmarkCase.operation}`);
   }
-});
+  return { id: 'Float64Array', run, materialize: (value) => value as Float64Array };
+}
+
+function ndarrayOpsImplementation(benchmarkCase: any): Implementation {
+  const n = benchmarkCase.shape.at(-1);
+  const left = ndarray(makeArange(n), [n]);
+  if (benchmarkCase.operation === 'add') {
+    const right = ndarray(makeArange(n), [n]);
+    const out = ndarray(new Float64Array(n), [n]);
+    return {
+      id: 'ndarray-ops',
+      run: () => {
+        ndarrayOps.add(out, left, right);
+        return out;
+      },
+      materialize: (value) => value.data,
+    };
+  }
+  return {
+    id: 'ndarray-ops',
+    run: () => ndarrayOps.sum(left),
+    materialize: (value) => value as number,
+  };
+}
+
+function assertClose(actual: number, expected: number, label: string): void {
+  const tolerance = Math.max(1e-9, Math.abs(expected) * 1e-10);
+  if (!Number.isFinite(actual) || Math.abs(actual - expected) > tolerance) {
+    throw new Error(`${label}: expected ${expected}, received ${actual}`);
+  }
+}
+
+function verify(benchmarkCase: any, implementation: Implementation): void {
+  const output = implementation.materialize(implementation.run());
+  const n = benchmarkCase.shape.at(-1);
+  if (benchmarkCase.operation === 'sum') {
+    assertClose(output as number, n * (n - 1) / 2, implementation.id);
+    return;
+  }
+  const values = output as Float64Array;
+  if (benchmarkCase.operation === 'add') {
+    for (const index of [0, Math.floor(n / 2), n - 1]) {
+      assertClose(values[index], 2 * index, `${implementation.id} add[${index}]`);
+    }
+  } else if (benchmarkCase.operation === 'concatenate') {
+    if (values.length !== n * 2) throw new Error(`${implementation.id} concatenate length mismatch`);
+    assertClose(values[n + Math.floor(n / 2)], Math.floor(n / 2), implementation.id);
+  } else if (benchmarkCase.operation === 'cumsum') {
+    for (const index of [0, Math.floor(n / 2), n - 1]) {
+      assertClose(values[index], index * (index + 1) / 2, implementation.id);
+    }
+  } else if (benchmarkCase.operation === 'sort') {
+    for (let index = 1; index < values.length; index += 1) {
+      if (values[index - 1] > values[index]) throw new Error(`${implementation.id} sort is not monotonic`);
+    }
+  }
+}
+
+function benchmarkOptions(benchmarkCase: any): Record<string, number> {
+  if (benchmarkCase.allocation !== 'allocate') {
+    return { time: 80, warmupTime: 0 };
+  }
+  const n = benchmarkCase.shape.at(-1);
+  const outputElements = benchmarkCase.operation === 'concatenate' ? n * 2 : n;
+  const iterations = Math.max(
+    1,
+    Math.floor(ALLOCATION_ITERATION_BUDGET_BYTES / (outputElements * 8)),
+  );
+  // A 1ms time floor is shorter than the capped iteration batch, so iterations
+  // dominate while Tinybench still produces a valid sample distribution.
+  return { time: 1, warmupTime: 0, iterations, warmupIterations: 1 };
+}
+
+const jsCases = manifest.cases.filter((benchmarkCase: any) => (
+  benchmarkCase.operation !== 'matmul' && benchmarkCase.jsBaselines.length > 0
+));
+
+for (const benchmarkCase of jsCases) {
+  describe(`${benchmarkCase.id} (matched float64 ${benchmarkCase.allocation})`, () => {
+    const implementationIds = [
+      ...benchmarkCase.ndarxSurfaces.map((surface: string) => `ndarx [${surface}]`),
+      ...benchmarkCase.jsBaselines,
+    ];
+    for (const implementationId of implementationIds) {
+      let implementation: Implementation | undefined;
+      const makeImplementation = (): Implementation => {
+        if (implementationId.startsWith('ndarx [')) {
+          const surface = implementationId.includes('[stable]') ? 'stable' : 'experimental';
+          return ndarxImplementation(benchmarkCase, surface);
+        }
+        return implementationId === 'Float64Array'
+          ? rawImplementation(benchmarkCase)
+          : ndarrayOpsImplementation(benchmarkCase);
+      };
+      const options = {
+        ...benchmarkOptions(benchmarkCase),
+        setup: () => {
+          implementation = makeImplementation();
+          verify(benchmarkCase, implementation);
+        },
+        teardown: () => {
+          implementation = undefined;
+          globalThis.gc?.();
+        },
+      };
+      bench(implementationId, () => {
+        if (!implementation) throw new Error(`missing benchmark implementation ${implementationId}`);
+        return implementation.run();
+      }, options);
+    }
+  });
+}

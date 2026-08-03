@@ -1,0 +1,937 @@
+import { createHash } from 'node:crypto';
+
+/**
+ * Shared schema helpers for benchmark evidence.
+ *
+ * A comparison is valid only when the producer has explicitly placed both
+ * measurements in the same case (operation, shape, dtype, input fixture,
+ * allocation contract, and thread policy). This module intentionally has no
+ * "best ndarx row" fallback: that shortcut was the source of misleading
+ * cross-operation win/loss totals in the compatibility matrix.
+ */
+
+export const COMPARISON_MANIFEST_SCHEMA = 1;
+export const COMPARISON_REPORT_SCHEMA = 2;
+export const COMPARISON_IMPLEMENTATION_ORDER =
+  'Williams counterbalanced order across Node implementations within each case; when included, NumPy uses the same round count independently';
+
+const OPERATION_CONTRACTS = Object.freeze({
+  add: Object.freeze({
+    rank: 1,
+    fixture: 'arange',
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable', 'experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+      preallocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['experimental']),
+        jsBaselines: Object.freeze(['Float64Array', 'ndarray-ops']),
+      }),
+    }),
+  }),
+  sum: Object.freeze({
+    rank: 1,
+    fixture: 'arange',
+    allocations: Object.freeze({
+      'scalar-result': Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable', 'experimental']),
+        jsBaselines: Object.freeze(['Float64Array', 'ndarray-ops']),
+      }),
+    }),
+  }),
+  matmul: Object.freeze({
+    rank: 2,
+    fixture: 'arange',
+    square: true,
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable', 'experimental']),
+        jsBaselines: Object.freeze([]),
+      }),
+    }),
+  }),
+  concatenate: Object.freeze({
+    rank: 2,
+    fixture: 'arange-rank2',
+    firstDimension: 1,
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable', 'experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+  cumsum: Object.freeze({
+    rank: 1,
+    fixture: 'arange',
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+      preallocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+  sort: Object.freeze({
+    rank: 1,
+    fixture: 'modular-permutation',
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+});
+
+function arraysEqual(left, right) {
+  return Array.isArray(left)
+    && Array.isArray(right)
+    && left.length === right.length
+    && left.every((value, index) => value === right[index]);
+}
+
+function greatestCommonDivisor(left, right) {
+  let a = left;
+  let b = right;
+  while (b !== 0) [a, b] = [b, a % b];
+  return a;
+}
+
+/**
+ * Build a Williams counterbalanced schedule.
+ *
+ * Even implementation counts need n rows. Odd counts need the n rows plus
+ * their reversals so every directed first-order carryover occurs equally.
+ */
+export function buildWilliamsSchedule(items) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  if (items.length === 1) return [items.slice()];
+  const count = items.length;
+  const base = [0];
+  for (let position = 1; position < count; position += 1) {
+    base.push(position % 2 === 1 ? (position + 1) / 2 : count - position / 2);
+  }
+  const rows = Array.from({ length: count }, (_, offset) => (
+    base.map((index) => items[(index + offset) % count])
+  ));
+  return count % 2 === 0
+    ? rows
+    : rows.concat(rows.map((row) => row.slice().reverse()));
+}
+
+export function requiredWilliamsRounds(implementationCounts) {
+  let required = 1;
+  for (const count of new Set(implementationCounts || [])) {
+    if (!Number.isSafeInteger(count) || count <= 0) {
+      throw new Error('implementation counts must be positive safe integers');
+    }
+    const cycle = buildWilliamsSchedule(Array.from({ length: count }, (_, index) => index)).length;
+    required = (required * cycle) / greatestCommonDivisor(required, cycle);
+  }
+  return required;
+}
+
+export function expectedOutputLength(benchmarkCase) {
+  const n = benchmarkCase?.shape?.at(-1);
+  switch (benchmarkCase?.operation) {
+    case 'sum': return 1;
+    case 'matmul': return n * n;
+    case 'concatenate': return n * 2;
+    case 'add':
+    case 'cumsum':
+    case 'sort': return n;
+    default: return null;
+  }
+}
+
+export function expectedOutputShape(benchmarkCase) {
+  const n = benchmarkCase?.shape?.at(-1);
+  switch (benchmarkCase?.operation) {
+    case 'sum': return [];
+    case 'matmul': return [n, n];
+    case 'concatenate': return [2, n];
+    case 'add':
+    case 'cumsum':
+    case 'sort': return [n];
+    default: return null;
+  }
+}
+
+export function expectedMeasurementKeys(benchmarkCase, includeNumpy = true) {
+  const keys = [
+    ...(benchmarkCase?.ndarxSurfaces || []).map((surface) => `ndarx/${surface}`),
+    ...(benchmarkCase?.jsBaselines || []).map((library) => `${library}/not-applicable`),
+  ];
+  if (includeNumpy) keys.push('NumPy/not-applicable');
+  return keys;
+}
+
+export function expectedInputDescriptors(benchmarkCase) {
+  const n = benchmarkCase?.shape?.at(-1);
+  const vector = [n];
+  switch (benchmarkCase?.operation) {
+    case 'add': return [
+      { name: 'left', shape: vector },
+      { name: 'right', shape: vector },
+    ];
+    case 'matmul': return [
+      { name: 'left', shape: [n, n] },
+      { name: 'right', shape: [n, n] },
+    ];
+    case 'concatenate': return [
+      { name: 'left', shape: [1, n] },
+      { name: 'right', shape: [1, n] },
+    ];
+    case 'sum':
+    case 'cumsum':
+    case 'sort': return [{ name: 'source', shape: vector }];
+    default: return [];
+  }
+}
+
+export const JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM =
+  'sha256(relativePath-null-sha256-null-v1)';
+
+export function javascriptClosureDigest(artifacts) {
+  const hash = createHash('sha256');
+  for (const artifact of artifacts || []) {
+    hash.update(String(artifact?.relativePath || ''), 'utf8');
+    hash.update('\0', 'utf8');
+    hash.update(String(artifact?.sha256 || ''), 'utf8');
+    hash.update('\0', 'utf8');
+  }
+  return hash.digest('hex');
+}
+
+export function parseThroughputCell(cell) {
+  if (typeof cell === 'number' && Number.isFinite(cell) && cell >= 0) return cell;
+  if (typeof cell !== 'string' || /\bN\/A\b/i.test(cell)) return null;
+  const match = cell.match(/-?\d[\d,]*(?:\.\d+)?/);
+  if (!match) return null;
+  const parsed = Number(match[0].replace(/,/g, ''));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export function canonicalBenchmarkLibraryName(label) {
+  const raw = String(label || '');
+  if (/ndarx/i.test(raw)) return 'ndarx';
+  if (/numpy/i.test(raw)) return 'NumPy';
+  if (/tensorflow\.js/i.test(raw)) return 'TensorFlow.js';
+  if (/numjs/i.test(raw)) return 'numjs';
+  if (/mathjs/i.test(raw)) return 'mathjs';
+  if (/ml-matrix/i.test(raw)) return 'ml-matrix';
+  if (/fft\.js/i.test(raw)) return 'fft.js';
+  if (/ndarray-gemm/i.test(raw)) return 'ndarray-gemm';
+  if (/ndarray-ops/i.test(raw)) return 'ndarray-ops';
+  if (/ndarray/i.test(raw)) return 'ndarray ecosystem';
+  if (/float64array/i.test(raw)) return 'Float64Array loop';
+  return raw.replace(/[`*]/g, '').trim() || 'Unknown';
+}
+
+function accumulatorFor(map, name) {
+  if (!map.has(name)) {
+    map.set(name, { wins: 0, losses: 0, ties: 0, comparable: 0 });
+  }
+  return map.get(name);
+}
+
+function recordResult(totals, byCompetitor, competitorName, candidate, competitor) {
+  const acc = accumulatorFor(byCompetitor, competitorName);
+  totals.comparable += 1;
+  acc.comparable += 1;
+  if (candidate > competitor) {
+    totals.wins += 1;
+    acc.wins += 1;
+  } else if (candidate < competitor) {
+    totals.losses += 1;
+    acc.losses += 1;
+  } else {
+    totals.ties += 1;
+    acc.ties += 1;
+  }
+}
+
+/**
+ * Summarize compatibility tables using explicit operation-aligned groups.
+ *
+ * comparisonGroups entries have this form:
+ *   {
+ *     id: 'add/float64/allocate',
+ *     candidateRow: 0,
+ *     competitorRows: [3, 7],
+ *     columns: [1, 2]
+ *   }
+ *
+ * Row/column positions refer to the rendered table after its 1K columns have
+ * been stripped. Missing, invalid, or ambiguous groups are skipped. They are
+ * never guessed from labels.
+ */
+export function buildOperationAlignedWinLossSummary(benchData, includeSection = () => true) {
+  const totals = { wins: 0, losses: 0, ties: 0, comparable: 0 };
+  const byCompetitor = new Map();
+  const cases = [];
+
+  for (const [category, data] of Object.entries(benchData || {})) {
+    if (!includeSection(category)) continue;
+    for (const table of data?.tables || []) {
+      const rows = Array.isArray(table?.rows) ? table.rows : [];
+      const columns = Array.isArray(table?.columns) ? table.columns : [];
+      for (const group of table?.comparisonGroups || []) {
+        if (!group || typeof group.id !== 'string') continue;
+        const candidateRow = rows[group.candidateRow];
+        if (!Array.isArray(candidateRow)
+            || canonicalBenchmarkLibraryName(candidateRow[0]) !== 'ndarx') continue;
+
+        const metricColumns = Array.isArray(group.columns)
+          ? group.columns
+          : columns.slice(1).map((_, index) => index + 1);
+        const competitorRows = Array.isArray(group.competitorRows)
+          ? group.competitorRows
+          : [];
+
+        for (const column of metricColumns) {
+          if (!Number.isInteger(column) || column <= 0 || column >= columns.length) continue;
+          const candidateValue = parseThroughputCell(candidateRow[column]);
+          if (candidateValue == null) continue;
+
+          for (const competitorRowIndex of competitorRows) {
+            const competitorRow = rows[competitorRowIndex];
+            if (!Array.isArray(competitorRow)) continue;
+            const competitorName = canonicalBenchmarkLibraryName(competitorRow[0]);
+            if (!competitorName || competitorName === 'ndarx') continue;
+            const competitorValue = parseThroughputCell(competitorRow[column]);
+            if (competitorValue == null) continue;
+
+            recordResult(
+              totals,
+              byCompetitor,
+              competitorName,
+              candidateValue,
+              competitorValue,
+            );
+            cases.push({
+              id: `${group.id}/${String(columns[column])}`,
+              category,
+              table: table.title,
+              column: columns[column],
+              candidate: candidateValue,
+              competitor: competitorValue,
+              competitorName,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const byCompetitorSorted = Array.from(byCompetitor.entries())
+    .sort((left, right) => (
+      right[1].comparable - left[1].comparable || left[0].localeCompare(right[0])
+    ))
+    .map(([name, stats]) => ({ name, ...stats }));
+
+  return { ...totals, cases, byCompetitor: byCompetitorSorted };
+}
+
+export function validateComparisonManifest(manifest) {
+  const errors = [];
+  if (!manifest || typeof manifest !== 'object') return ['manifest must be an object'];
+  if (!arraysEqual(Object.keys(manifest).sort(), ['cases', 'fixture', 'numpyVersion', 'schemaVersion'])) {
+    errors.push('manifest must contain exactly schemaVersion, numpyVersion, fixture, and cases');
+  }
+  if (manifest.schemaVersion !== COMPARISON_MANIFEST_SCHEMA) {
+    errors.push(`schemaVersion must be ${COMPARISON_MANIFEST_SCHEMA}`);
+  }
+  if (manifest.numpyVersion !== '2.2.6') {
+    errors.push('numpyVersion must be exactly 2.2.6');
+  }
+  const fixture = manifest.fixture;
+  if (!fixture || typeof fixture !== 'object') {
+    errors.push('fixture must be an object');
+  } else {
+    const fixtureKeys = Object.keys(fixture).sort();
+    if (!arraysEqual(fixtureKeys, ['arange', 'sort', 'sortModulus', 'sortMultiplier'])) {
+      errors.push('fixture must contain exactly arange, sort, sortMultiplier, and sortModulus');
+    }
+    if (fixture.arange !== 'float64 values 0..n-1') {
+      errors.push('fixture.arange must declare the canonical float64 arange fixture');
+    }
+    if (fixture.sort !== 'float64 modular sequence ((i + 1) * 48271) % 2147483647') {
+      errors.push('fixture.sort must declare the canonical modular sort fixture');
+    }
+    if (fixture.sortMultiplier !== 48_271 || fixture.sortModulus !== 2_147_483_647) {
+      errors.push('fixture sort multiplier/modulus must match the canonical fixture');
+    }
+  }
+  if (!Array.isArray(manifest.cases) || manifest.cases.length === 0) {
+    errors.push('cases must be a non-empty array');
+    return errors;
+  }
+
+  const ids = new Set();
+  for (const [index, benchmarkCase] of manifest.cases.entries()) {
+    const at = `cases[${index}]`;
+    if (!benchmarkCase || typeof benchmarkCase !== 'object') {
+      errors.push(`${at} must be an object`);
+      continue;
+    }
+    const caseKeys = Object.keys(benchmarkCase).sort();
+    if (!arraysEqual(caseKeys, [
+      'allocation',
+      'dtype',
+      'id',
+      'inputFixture',
+      'jsBaselines',
+      'label',
+      'ndarxSurfaces',
+      'operation',
+      'shape',
+    ])) {
+      errors.push(`${at} must contain exactly the declared comparison case fields`);
+    }
+    if (typeof benchmarkCase.id !== 'string' || benchmarkCase.id.length === 0) {
+      errors.push(`${at}.id must be a non-empty string`);
+    } else if (ids.has(benchmarkCase.id)) {
+      errors.push(`${at}.id duplicates ${benchmarkCase.id}`);
+    } else {
+      ids.add(benchmarkCase.id);
+      const expectedPrefix = `${benchmarkCase.operation}/${benchmarkCase.dtype}/${benchmarkCase.allocation}/`;
+      if (!benchmarkCase.id.startsWith(expectedPrefix)
+          || benchmarkCase.id.length === expectedPrefix.length) {
+        errors.push(`${at}.id must encode operation, dtype, and allocation`);
+      }
+    }
+    for (const field of ['operation', 'dtype', 'allocation', 'inputFixture']) {
+      if (typeof benchmarkCase[field] !== 'string' || benchmarkCase[field].length === 0) {
+        errors.push(`${at}.${field} must be a non-empty string`);
+      }
+    }
+    const operationContract = OPERATION_CONTRACTS[benchmarkCase.operation];
+    const allocationContract = operationContract?.allocations?.[benchmarkCase.allocation];
+    if (!operationContract) {
+      errors.push(`${at}.operation is not a supported comparison operation`);
+    } else if (!allocationContract) {
+      errors.push(`${at}.allocation does not match ${benchmarkCase.operation}`);
+    }
+    if (benchmarkCase.dtype !== 'float64') {
+      errors.push(`${at}.dtype must be float64 for the current comparison contract`);
+    }
+    if (!Array.isArray(benchmarkCase.shape)
+        || benchmarkCase.shape.length === 0
+        || benchmarkCase.shape.some((value) => !Number.isSafeInteger(value) || value <= 0)) {
+      errors.push(`${at}.shape must contain positive safe integers`);
+    }
+    if (operationContract && benchmarkCase.shape?.length !== operationContract.rank) {
+      errors.push(`${at}.shape rank must be ${operationContract.rank} for ${benchmarkCase.operation}`);
+    }
+    if (operationContract?.square && benchmarkCase.shape?.[0] !== benchmarkCase.shape?.[1]) {
+      errors.push(`${at}.shape must be square for ${benchmarkCase.operation}`);
+    }
+    if (operationContract?.firstDimension !== undefined
+        && benchmarkCase.shape?.[0] !== operationContract.firstDimension) {
+      errors.push(`${at}.shape first dimension must be ${operationContract.firstDimension}`);
+    }
+    if (operationContract && benchmarkCase.inputFixture !== operationContract.fixture) {
+      errors.push(`${at}.inputFixture must be ${operationContract.fixture} for ${benchmarkCase.operation}`);
+    }
+    if (!arraysEqual(benchmarkCase.ndarxSurfaces, allocationContract?.ndarxSurfaces)) {
+      errors.push(
+        `${at}.ndarxSurfaces must exactly match ${benchmarkCase.operation}/${benchmarkCase.allocation}`,
+      );
+    }
+    if (!arraysEqual(benchmarkCase.jsBaselines, allocationContract?.jsBaselines)) {
+      errors.push(
+        `${at}.jsBaselines must exactly match ${benchmarkCase.operation}/${benchmarkCase.allocation}`,
+      );
+    }
+    if (typeof benchmarkCase.label !== 'string' || benchmarkCase.label.length === 0) {
+      errors.push(`${at}.label must be a non-empty string`);
+    }
+  }
+  return errors;
+}
+
+/** Build pairwise ratios without collapsing unlike cases into one score. */
+export function buildPairwiseComparisons(cases) {
+  const comparisons = [];
+  for (const benchmarkCase of cases || []) {
+    const measurements = Array.isArray(benchmarkCase?.measurements)
+      ? benchmarkCase.measurements
+      : [];
+    const correctMeasurements = measurements.filter(
+      (measurement) => measurement?.correctness?.status === 'pass',
+    );
+    const competitors = correctMeasurements.filter((measurement) => measurement.library !== 'ndarx');
+    for (const candidate of correctMeasurements.filter((measurement) => measurement.library === 'ndarx')) {
+      for (const competitor of competitors) {
+        const candidateHz = candidate?.statistics?.medianHz;
+        const competitorHz = competitor?.statistics?.medianHz;
+        if (!(candidateHz > 0) || !(competitorHz > 0)) continue;
+        comparisons.push({
+          caseId: benchmarkCase.id,
+          operation: benchmarkCase.operation,
+          shape: benchmarkCase.shape,
+          dtype: benchmarkCase.dtype,
+          allocation: benchmarkCase.allocation,
+          inputFixture: benchmarkCase.inputFixture,
+          threadPolicy: benchmarkCase.threadPolicy,
+          lifecyclePolicy: benchmarkCase.lifecyclePolicy,
+          ndarxSurface: candidate.apiSurface,
+          competitor: competitor.library,
+          competitorSurface: competitor.apiSurface,
+          ratio: candidateHz / competitorHz,
+          percentDelta: (candidateHz / competitorHz - 1) * 100,
+        });
+      }
+    }
+  }
+  return comparisons;
+}
+
+/** Validate the policy/provenance fields that make a generated report auditable. */
+export function validateComparisonEvidenceReport(report) {
+  const errors = [];
+  const knownMatmulBackends = new Set(['matrixmultiply', 'openblas', 'faer']);
+  const knownDecompositionBackends = new Set(['nalgebra', 'mkl', 'openblas', 'faer']);
+  const sha256Pattern = /^[a-f0-9]{64}$/;
+  const positiveFinite = (value) => Number.isFinite(value) && value > 0;
+  const measurementKey = (measurement) => `${measurement?.library}/${measurement?.apiSurface}`;
+  const validateChecksum = (value, expectedLength, at) => {
+    if (!value || typeof value !== 'object') {
+      errors.push(`${at} must be recorded`);
+      return;
+    }
+    if (value.length !== expectedLength) errors.push(`${at}.length must be ${expectedLength}`);
+    if (value.encoding !== 'float64-le') errors.push(`${at}.encoding must be float64-le`);
+    if (!sha256Pattern.test(value.exactSha256 || '')) {
+      errors.push(`${at}.exactSha256 must be a lowercase SHA-256 digest`);
+    }
+    if (!Array.isArray(value.sampleIndices) || !Array.isArray(value.sampleValues)
+        || value.sampleIndices.length !== value.sampleValues.length) {
+      errors.push(`${at} sample arrays must have equal lengths`);
+    }
+  };
+  if (!report || typeof report !== 'object') return ['report must be an object'];
+  if (report.schemaVersion !== COMPARISON_REPORT_SCHEMA) {
+    errors.push(`schemaVersion must be ${COMPARISON_REPORT_SCHEMA}`);
+  }
+  if (typeof report.source?.gitRevision !== 'string'
+      || report.source.gitRevision.length === 0
+      || report.source.gitRevision === 'unavailable') {
+    errors.push('source.gitRevision must be recorded');
+  }
+  if (typeof report.source?.worktreeDirty !== 'boolean') {
+    errors.push('source.worktreeDirty must be recorded');
+  }
+  if (!sha256Pattern.test(report.source?.manifest?.sha256 || '')) {
+    errors.push('source.manifest.sha256 must be recorded');
+  }
+  if (typeof report.source?.manifest?.path !== 'string' || report.source.manifest.path.length === 0) {
+    errors.push('source.manifest.path must be recorded');
+  }
+  const artifact = report.source?.nativeArtifact;
+  if (!artifact || typeof artifact !== 'object') {
+    errors.push('source.nativeArtifact must be recorded');
+  } else {
+    if (typeof artifact.path !== 'string' || artifact.path.length === 0) {
+      errors.push('source.nativeArtifact.path must be recorded');
+    }
+    if (!sha256Pattern.test(artifact.sha256 || '')) {
+      errors.push('source.nativeArtifact.sha256 must be recorded');
+    }
+    if (!Number.isSafeInteger(artifact.sizeBytes) || artifact.sizeBytes <= 0) {
+      errors.push('source.nativeArtifact.sizeBytes must be positive');
+    }
+    if (typeof artifact.modifiedAt !== 'string' || Number.isNaN(Date.parse(artifact.modifiedAt))) {
+      errors.push('source.nativeArtifact.modifiedAt must be an ISO timestamp');
+    }
+  }
+  const javascriptArtifacts = report.source?.loadedJavaScriptArtifacts;
+  if (!Array.isArray(javascriptArtifacts) || javascriptArtifacts.length < 2) {
+    errors.push('source.loadedJavaScriptArtifacts must record the complete loaded dist closure');
+  } else {
+    const relativePaths = [];
+    for (const [index, javascriptArtifact] of javascriptArtifacts.entries()) {
+      const at = `source.loadedJavaScriptArtifacts[${index}]`;
+      if (typeof javascriptArtifact?.path !== 'string' || javascriptArtifact.path.length === 0) {
+        errors.push(`${at}.path must be recorded`);
+      }
+      if (typeof javascriptArtifact?.relativePath !== 'string'
+          || javascriptArtifact.relativePath.length === 0
+          || javascriptArtifact.relativePath.includes('\\')
+          || javascriptArtifact.relativePath.startsWith('/')
+          || javascriptArtifact.relativePath.split('/').includes('..')) {
+        errors.push(`${at}.relativePath must be a normalized path below dist`);
+      } else {
+        relativePaths.push(javascriptArtifact.relativePath);
+      }
+      if (!sha256Pattern.test(javascriptArtifact?.sha256 || '')) {
+        errors.push(`${at}.sha256 must be recorded`);
+      }
+      if (!Number.isSafeInteger(javascriptArtifact?.sizeBytes) || javascriptArtifact.sizeBytes <= 0) {
+        errors.push(`${at}.sizeBytes must be positive`);
+      }
+      if (typeof javascriptArtifact?.modifiedAt !== 'string'
+          || Number.isNaN(Date.parse(javascriptArtifact.modifiedAt))) {
+        errors.push(`${at}.modifiedAt must be an ISO timestamp`);
+      }
+    }
+    const sortedRelativePaths = relativePaths.slice().sort((left, right) => left.localeCompare(right));
+    if (new Set(relativePaths).size !== relativePaths.length
+        || JSON.stringify(relativePaths) !== JSON.stringify(sortedRelativePaths)) {
+      errors.push('source.loadedJavaScriptArtifacts must be unique and sorted by relativePath');
+    }
+    const entryPaths = new Set(javascriptArtifacts.map((entry) => entry.path));
+    if (!entryPaths.has(report.source?.stableEntry)
+        || !entryPaths.has(report.source?.experimentalEntry)) {
+      errors.push('source.loadedJavaScriptArtifacts must include both loaded entry points');
+    }
+    const closure = report.source?.loadedJavaScriptClosure;
+    if (!closure || typeof closure !== 'object') {
+      errors.push('source.loadedJavaScriptClosure must be recorded');
+    } else {
+      if (typeof closure.root !== 'string' || closure.root.length === 0) {
+        errors.push('source.loadedJavaScriptClosure.root must be recorded');
+      }
+      if (closure.algorithm !== JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM) {
+        errors.push('source.loadedJavaScriptClosure.algorithm is unknown');
+      }
+      if (closure.fileCount !== javascriptArtifacts.length) {
+        errors.push('source.loadedJavaScriptClosure.fileCount must match the loaded closure');
+      }
+      const totalSizeBytes = javascriptArtifacts.reduce(
+        (total, artifactEntry) => total + (artifactEntry?.sizeBytes || 0),
+        0,
+      );
+      if (closure.totalSizeBytes !== totalSizeBytes) {
+        errors.push('source.loadedJavaScriptClosure.totalSizeBytes must match the loaded closure');
+      }
+      if (closure.sha256 !== javascriptClosureDigest(javascriptArtifacts)) {
+        errors.push('source.loadedJavaScriptClosure.sha256 must match the ordered loaded closure');
+      }
+    }
+  }
+  if (!report.source?.packageIdentity || typeof report.source.packageIdentity !== 'object') {
+    errors.push('source.packageIdentity must be recorded');
+  } else if (report.source.packageIdentity.name !== report.source?.runtimeIdentity?.package?.name
+      || report.source.packageIdentity.version !== report.source?.runtimeIdentity?.package?.version) {
+    errors.push('source.packageIdentity must match the loaded runtime package identity');
+  }
+  if (!report.source?.runtimeIdentity || typeof report.source.runtimeIdentity !== 'object') {
+    errors.push('source.runtimeIdentity must be recorded');
+  }
+  if (!['established', 'not-established'].includes(report.source?.sourceArtifactMatch)) {
+    errors.push('source.sourceArtifactMatch must be established or not-established');
+  }
+  const matchComponents = report.source?.sourceArtifactMatchComponents;
+  if (!matchComponents || typeof matchComponents !== 'object') {
+    errors.push('source.sourceArtifactMatchComponents must be recorded');
+  } else {
+    if (typeof matchComponents.nativeBuildIdentityMatchesRevision !== 'boolean') {
+      errors.push('source.sourceArtifactMatchComponents.nativeBuildIdentityMatchesRevision must be recorded');
+    }
+    if (!['established', 'not-established'].includes(matchComponents.javascriptSourceMatch)) {
+      errors.push('source.sourceArtifactMatchComponents.javascriptSourceMatch must be recorded');
+    }
+    if (matchComponents.nativeBuildIdentity !== report.source?.runtimeIdentity?.package?.buildIdentity) {
+      errors.push('source native build identity does not match runtime identity');
+    }
+    const derivedNativeMatch = typeof matchComponents.nativeBuildIdentity === 'string'
+      && matchComponents.nativeBuildIdentity === report.source?.gitRevision;
+    if (matchComponents.nativeBuildIdentityMatchesRevision !== derivedNativeMatch) {
+      errors.push('source native build identity match must be derived from the recorded revision');
+    }
+    if (matchComponents.javascriptSourceMatch !== 'not-established') {
+      errors.push('JavaScript source/artifact match must remain not-established without a verifiable JS build identity');
+    }
+    const completeMatch = matchComponents.nativeBuildIdentityMatchesRevision === true
+      && matchComponents.javascriptSourceMatch === 'established';
+    if (report.source?.sourceArtifactMatch !== (completeMatch ? 'established' : 'not-established')) {
+      errors.push('source.sourceArtifactMatch is inconsistent with the complete loaded artifact set');
+    }
+  }
+  if (typeof report.claimEligibility?.eligible !== 'boolean') {
+    errors.push('claimEligibility.eligible must be recorded');
+  }
+  if (report.claimEligibility?.scope
+      !== 'source/artifact/report provenance prerequisite; not sufficient for controlled performance or release claims') {
+    errors.push('claimEligibility.scope must state that this is only a provenance prerequisite');
+  }
+  const selection = report.selection;
+  if (!selection || typeof selection !== 'object') {
+    errors.push('selection must be recorded');
+  } else {
+    if (!sha256Pattern.test(selection.manifestSha256 || '')) {
+      errors.push('selection.manifestSha256 must be recorded');
+    }
+    if (selection.manifestSha256 !== report.source?.manifest?.sha256) {
+      errors.push('selection.manifestSha256 does not match source provenance');
+    }
+    if (selection.manifestPath !== report.source?.manifest?.path) {
+      errors.push('selection.manifestPath does not match source provenance');
+    }
+    if (!['canonical', 'custom'].includes(selection.manifestKind)) {
+      errors.push('selection.manifestKind must be canonical or custom');
+    }
+    if (!['full', 'subset'].includes(selection.caseSet)) {
+      errors.push('selection.caseSet must be full or subset');
+    }
+    if (!['full', 'quick-smoke'].includes(selection.runMode)) {
+      errors.push('selection.runMode must be full or quick-smoke');
+    }
+    if (!Array.isArray(selection.selectedCaseIds)) {
+      errors.push('selection.selectedCaseIds must be recorded');
+    }
+    if (!Number.isSafeInteger(selection.manifestCaseCount) || selection.manifestCaseCount <= 0) {
+      errors.push('selection.manifestCaseCount must be positive');
+    }
+    if (selection.selectedCaseCount !== selection.selectedCaseIds?.length) {
+      errors.push('selection.selectedCaseCount must match selectedCaseIds');
+    }
+    if (selection.caseSet === 'full'
+        && selection.selectedCaseCount !== selection.manifestCaseCount) {
+      errors.push('selection.caseSet full requires every manifest case');
+    }
+    if (selection.caseSet === 'subset'
+        && !(selection.selectedCaseCount < selection.manifestCaseCount)) {
+      errors.push('selection.caseSet subset requires fewer than all manifest cases');
+    }
+    if (typeof selection.numpyIncluded !== 'boolean') {
+      errors.push('selection.numpyIncluded must be recorded');
+    }
+  }
+  const eligibilityReasons = [];
+  if (report.source?.sourceArtifactMatch !== 'established') {
+    eligibilityReasons.push('complete-source-artifact-match-not-established');
+  }
+  if (report.source?.worktreeDirty === true) eligibilityReasons.push('worktree-dirty');
+  if (selection?.manifestKind === 'custom') eligibilityReasons.push('custom-manifest');
+  if (selection?.caseSet === 'subset') eligibilityReasons.push('case-subset');
+  if (selection?.numpyIncluded === false) eligibilityReasons.push('numpy-skipped');
+  if (selection?.runMode === 'quick-smoke') eligibilityReasons.push('quick-smoke-policy');
+  if (!Array.isArray(report.claimEligibility?.reasons)
+      || JSON.stringify(report.claimEligibility.reasons) !== JSON.stringify(eligibilityReasons)) {
+    errors.push('claimEligibility.reasons must exactly match every report-visible disqualifier');
+  }
+  if (report.claimEligibility?.eligible !== (eligibilityReasons.length === 0)) {
+    errors.push('claimEligibility.eligible is inconsistent with report-visible disqualifiers');
+  }
+  if (typeof report.environment?.node !== 'string'
+      || typeof report.environment?.cpuModel !== 'string') {
+    errors.push('environment Node and CPU provenance must be recorded');
+  }
+  const linalgBackends = report.environment?.ndarxLinalgBackends;
+  if (!linalgBackends || typeof linalgBackends !== 'object') {
+    errors.push('environment.ndarxLinalgBackends must be recorded');
+  } else {
+    if (!knownDecompositionBackends.has(linalgBackends.decomposition)) {
+      errors.push('environment.ndarxLinalgBackends.decomposition is unknown');
+    }
+    if (report.cases?.some((benchmarkCase) => benchmarkCase.operation === 'matmul')
+        && !knownMatmulBackends.has(linalgBackends.matmul)) {
+      errors.push('environment.ndarxLinalgBackends.matmul is unknown for matmul evidence');
+    }
+  }
+  if (typeof report.environment?.threadPolicy !== 'string'
+      || report.environment.threadPolicy.length === 0) {
+    errors.push('environment.threadPolicy must be recorded');
+  }
+  if (report.environment?.threadMode !== 'inherited'
+      && !/^[1-9]\d*$/.test(report.environment?.threadMode || '')) {
+    errors.push('environment.threadMode must be inherited or a positive integer');
+  }
+  if (report.environment?.garbageCollectionExposed !== true) {
+    errors.push('environment.garbageCollectionExposed must be true');
+  }
+  const lifecycle = report.methodology?.lifecycle;
+  if (!lifecycle || typeof lifecycle !== 'object') {
+    errors.push('methodology.lifecycle must be recorded');
+  } else {
+    if (typeof lifecycle.id !== 'string' || lifecycle.id.length === 0) {
+      errors.push('methodology.lifecycle.id must be recorded');
+    }
+    if (!Number.isSafeInteger(lifecycle.allocationIterationBudgetBytes)
+        || lifecycle.allocationIterationBudgetBytes <= 0) {
+      errors.push('methodology.lifecycle.allocationIterationBudgetBytes must be positive');
+    }
+    if (lifecycle.nodeGarbageCollection !== 'outside-timed-region-between-implementations') {
+      errors.push('methodology.lifecycle.nodeGarbageCollection must describe the enforced placement');
+    }
+  }
+  const timing = report.methodology?.timing;
+  if (!timing || typeof timing !== 'object') {
+    errors.push('methodology.timing must be recorded');
+  } else {
+    if (!positiveFinite(timing.targetMillisecondsPerRound)) {
+      errors.push('methodology.timing.targetMillisecondsPerRound must be positive');
+    }
+    if (!Number.isSafeInteger(timing.rounds) || timing.rounds <= 0) {
+      errors.push('methodology.timing.rounds must be positive');
+    }
+    if (!Number.isSafeInteger(timing.warmupCalls) || timing.warmupCalls < 0) {
+      errors.push('methodology.timing.warmupCalls must be non-negative');
+    }
+  }
+  if (report.methodology?.implementationOrder !== COMPARISON_IMPLEMENTATION_ORDER) {
+    errors.push('methodology.implementationOrder must record Williams counterbalancing');
+  }
+  if (selection?.numpyIncluded) {
+    const numpyPolicy = report.numpyPolicy;
+    if (!numpyPolicy || typeof numpyPolicy !== 'object') {
+      errors.push('numpyPolicy must be recorded when NumPy is included');
+    } else {
+      if (numpyPolicy.targetMillisecondsPerRound !== timing?.targetMillisecondsPerRound
+          || numpyPolicy.rounds !== timing?.rounds
+          || numpyPolicy.warmupCalls !== timing?.warmupCalls) {
+        errors.push('numpyPolicy timing does not match Node methodology');
+      }
+      if (numpyPolicy.lifecyclePolicy !== lifecycle?.id) {
+        errors.push('numpyPolicy lifecycle does not match Node methodology');
+      }
+      if (numpyPolicy.threadPolicy !== report.environment?.threadPolicy) {
+        errors.push('numpyPolicy thread policy does not match Node environment');
+      }
+    }
+  } else if (report.numpyPolicy != null) {
+    errors.push('numpyPolicy must be null when NumPy is skipped');
+  }
+
+  if (!Array.isArray(report.cases) || report.cases.length === 0) {
+    errors.push('cases must be a non-empty array');
+    return errors;
+  }
+  if (selection && JSON.stringify(selection.selectedCaseIds) !== JSON.stringify(
+    report.cases.map((benchmarkCase) => benchmarkCase.id),
+  )) {
+    errors.push('selection.selectedCaseIds must exactly match report case order');
+  }
+  for (const [index, benchmarkCase] of report.cases.entries()) {
+    const at = `cases[${index}]`;
+    if (benchmarkCase.threadPolicy !== report.environment?.threadPolicy) {
+      errors.push(`${at}.threadPolicy does not match environment provenance`);
+    }
+    if (benchmarkCase.lifecyclePolicy !== lifecycle?.id) {
+      errors.push(`${at}.lifecyclePolicy does not match methodology provenance`);
+    }
+    if (JSON.stringify(benchmarkCase.timingPolicy) !== JSON.stringify(timing)) {
+      errors.push(`${at}.timingPolicy does not match methodology provenance`);
+    }
+    if (!Number.isSafeInteger(benchmarkCase.iterationCap) || benchmarkCase.iterationCap <= 0) {
+      errors.push(`${at}.iterationCap must be a positive safe integer`);
+    }
+    const expectedKeys = expectedMeasurementKeys(benchmarkCase, selection?.numpyIncluded === true);
+    const actualKeys = (benchmarkCase.measurements || []).map(measurementKey);
+    if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
+      errors.push(`${at}.measurements must exactly match the declared surfaces and baselines`);
+    }
+    const expectedLength = expectedOutputLength(benchmarkCase);
+    const expectedShape = expectedOutputShape(benchmarkCase);
+    const expectedInputs = expectedInputDescriptors(benchmarkCase);
+    const inputSize = Array.isArray(benchmarkCase.shape) ? benchmarkCase.shape.at(-1) : null;
+    const inputLength = benchmarkCase.operation === 'matmul' && Number.isFinite(inputSize)
+      ? inputSize ** 2
+      : inputSize;
+    validateChecksum(benchmarkCase.inputChecksum, inputLength, `${at}.inputChecksum`);
+    for (const [measurementIndex, measurement] of (benchmarkCase.measurements || []).entries()) {
+      const measurementAt = `${at}.measurements[${measurementIndex}]`;
+      const iterations = measurement?.statistics?.iterationsPerRound;
+      if (!Number.isSafeInteger(iterations) || iterations <= 0) {
+        errors.push(`${measurementAt} iterationsPerRound is invalid`);
+      } else if (iterations > benchmarkCase.iterationCap) {
+        errors.push(`${measurementAt} exceeds the case iteration cap`);
+      }
+      if (!positiveFinite(measurement?.statistics?.medianHz)
+          || !positiveFinite(measurement?.statistics?.medianNs)) {
+        errors.push(`${measurementAt} median throughput/time must be positive and finite`);
+      }
+      const roundHz = measurement?.statistics?.roundHz;
+      if (!Array.isArray(roundHz) || roundHz.length !== timing?.rounds
+          || roundHz.some((value) => !positiveFinite(value))) {
+        errors.push(`${measurementAt}.statistics.roundHz must contain one positive value per round`);
+      }
+      if (!Number.isFinite(measurement?.statistics?.madPercent)
+          || measurement.statistics.madPercent < 0) {
+        errors.push(`${measurementAt}.statistics.madPercent must be finite and non-negative`);
+      }
+      if (measurement?.correctness?.status !== 'pass') {
+        errors.push(`${measurementAt}.correctness.status must be pass`);
+      }
+      if (measurement?.correctness?.outputDtype !== benchmarkCase.dtype) {
+        errors.push(`${measurementAt}.correctness.outputDtype must match the declared dtype`);
+      }
+      if (!arraysEqual(measurement?.correctness?.outputShape, expectedShape)) {
+        errors.push(`${measurementAt}.correctness.outputShape does not match the operation contract`);
+      }
+      validateChecksum(measurement?.correctness?.checksum, expectedLength, `${measurementAt}.correctness.checksum`);
+      const allocationProof = measurement?.correctness?.allocation;
+      const expectedAllocationProof = benchmarkCase.allocation === 'allocate'
+        ? {
+            contract: 'allocate',
+            proof: 'fresh-non-shared',
+            secondCallSameObject: false,
+            firstSecondShareMemory: false,
+            outputSharesInput: false,
+          }
+        : benchmarkCase.allocation === 'preallocate'
+          ? {
+              contract: 'preallocate',
+              proof: 'supplied-destination',
+              secondCallSameObject: true,
+              firstSecondShareMemory: true,
+              outputSharesInput: false,
+            }
+          : {
+              contract: 'scalar-result',
+              proof: 'scalar-result',
+              secondCallSameObject: null,
+              firstSecondShareMemory: null,
+              outputSharesInput: null,
+            };
+      if (JSON.stringify(allocationProof) !== JSON.stringify(expectedAllocationProof)) {
+        errors.push(`${measurementAt}.correctness.allocation does not prove the declared contract`);
+      }
+      const recordedInputs = measurement?.correctness?.inputs;
+      if (!Array.isArray(recordedInputs) || recordedInputs.length !== expectedInputs.length) {
+        errors.push(`${measurementAt}.correctness.inputs must record every operation input`);
+      } else {
+        for (const [inputIndex, expectedInput] of expectedInputs.entries()) {
+          const input = recordedInputs[inputIndex];
+          const inputAt = `${measurementAt}.correctness.inputs[${inputIndex}]`;
+          const expectedInputLength = expectedInput.shape.reduce((product, value) => product * value, 1);
+          if (input?.name !== expectedInput.name) {
+            errors.push(`${inputAt}.name must be ${expectedInput.name}`);
+          }
+          if (input?.dtype !== benchmarkCase.dtype) {
+            errors.push(`${inputAt}.dtype must match the declared dtype`);
+          }
+          if (!arraysEqual(input?.shape, expectedInput.shape)) {
+            errors.push(`${inputAt}.shape does not match the operation contract`);
+          }
+          validateChecksum(input?.before, expectedInputLength, `${inputAt}.before`);
+          validateChecksum(input?.after, expectedInputLength, `${inputAt}.after`);
+          if (input?.before?.exactSha256 !== input?.after?.exactSha256) {
+            errors.push(`${inputAt} was mutated by the measured operation`);
+          }
+          if (input?.before?.exactSha256 !== benchmarkCase.inputChecksum?.exactSha256) {
+            errors.push(`${inputAt} does not match the declared input fixture`);
+          }
+        }
+      }
+    }
+    const peerHashes = new Set((benchmarkCase.measurements || []).map(
+      (measurement) => measurement?.correctness?.checksum?.exactSha256,
+    ));
+    if (peerHashes.size !== 1 || peerHashes.has(undefined)) {
+      errors.push(`${at}.measurements correctness hashes must agree across every exact-case peer`);
+    }
+  }
+  if (JSON.stringify(report.comparisons) !== JSON.stringify(buildPairwiseComparisons(report.cases))) {
+    errors.push('comparisons must exactly match correctness-passing exact-case measurements');
+  }
+  return errors;
+}

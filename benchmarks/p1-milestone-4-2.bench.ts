@@ -96,6 +96,7 @@ describe('P1 random', () => {
   const rng = default_rng(42);
   const mean = array([0, 1, -1], [3]);
   const cov = array([1, 0.2, 0, 0.2, 2, 0.1, 0, 0.1, 1.5], [3, 3]);
+  const permutedInput = array(Array.from({ length: 8_000 }, (_, i) => i), [2_000, 4]);
 
   bench('random.exponential_100K', () => {
     random.exponential(2, [100_000]);
@@ -114,7 +115,6 @@ describe('P1 random', () => {
   });
 
   bench('Generator.permuted_2Kx4', () => {
-    const x = array(Array.from({ length: 8_000 }, (_, i) => i), [2_000, 4]);
-    rng.permuted(x, 0);
+    rng.permuted(permutedInput, 0);
   });
 });

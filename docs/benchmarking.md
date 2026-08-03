@@ -6,12 +6,17 @@ protected performance baseline or a performance release gate. Historical
 throughput numbers are observations from their original machines, not current
 product guarantees.
 
+[`performance-catch-up-plan.md`](performance-catch-up-plan.md) maps the current
+operation-aligned gaps to staged optimization work and defines the canaries
+that must remain protected while those gaps are closed.
+
 ## Current enforcement status
 
 | Surface | Current behavior | Enforced claim |
 | --- | --- | --- |
 | Main CI (`ci.yml`) | Builds, tests, lints, checks compatibility evidence, and audits root dependencies | Correctness and engineering health only; no performance claim |
-| Weekly snapshot (`bench-regression.yml`) | Runs the Vitest benchmark inventory once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
+| Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
+| `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios | Canonical cross-library evidence, but report-only until it is run on the controlled host described below |
 | `benchmarks/regression.mjs` | Compares workload families with an explicitly selected schema-2 baseline | Enforced only when a reviewed, comparable baseline is supplied |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
 
@@ -68,14 +73,63 @@ npm run bench:elementwise
 npx vitest bench --run benchmarks/reductions.bench.ts
 ```
 
-After `npm run bench:install`, run the isolated competitor suite with:
+Install both the isolated JavaScript competitors and the exact Python
+comparison dependencies, then run the canonical operation-aligned report.
+`bench:install:python` first asks the comparison runner which interpreter it
+will use, installs into that interpreter, and reruns its preflight. It does not
+silently install into one Python executable and benchmark another.
 
 ```bash
+npm run bench:install:python
+npm run bench:install
+npm run bench:comparisons:test
+npm run bench:comparisons:quick
 npm run bench:comparisons
 ```
 
+`npm run bench` uses a serialized, one-worker native inventory with all
+Rayon/BLAS thread variables fixed to one. It writes
+`benchmarks/reports/current-vitest.json`, which wraps Vitest's timing JSON with
+CPU, physical-memory capacity, OS, Node, Rust, runtime tier, thread policy,
+Git state, and loaded-artifact fingerprints. Use the separately named
+`npm run bench:parallel` for an inherited-thread observation; it writes
+`current-vitest.inherited-threads.json` and must not be compared directly with
+the fixed-one-thread report.
+
+The full and quick scripts write
+`benchmarks/reports/current-comparison.json` and
+`benchmarks/reports/current-comparison.quick.json`. The quick command is a
+smoke check, not evidence for a release or performance claim. Use
+`npm run bench:comparisons:vitest` only for the retained legacy comparison
+inventory; it is serialized and recorded separately, but is not the canonical
+NumPy report.
+Those two `current-comparison` paths are reserved for the full checked-in
+manifest with NumPy included, fixed one-thread execution, the 128 MiB lifecycle
+budget, and that filename's exact full or quick timing policy. A subset,
+custom manifest, inherited-thread run, skipped-NumPy run, or timing override
+must use a distinct output, for example:
+
+```bash
+node --expose-gc benchmarks/comparison-report.mjs --quick \
+  --case sort/float64/allocate/1K \
+  --output benchmarks/reports/sort-1K-investigation.json
+```
+
+The comparison runner defaults to one thread for ndarx, NumPy, and every
+detected BLAS/OpenMP pool. A fixed policy fails if a loaded pool does not
+report the requested count. Use `--threads inherited` only as a separately
+named observation; it preserves and records every relevant environment value
+instead of pretending that an unknown default is one policy:
+
+```bash
+npm run bench:comparisons -- --threads 1
+npm run bench:comparisons -- --threads inherited --output benchmarks/reports/current-comparison.inherited-threads.json
+```
+
 `npm run bench:watch` is the explicit interactive exception. Do not use plain
-`vitest bench ...` in CI or scripted agent work.
+`vitest bench ...` in CI or scripted agent work. A multi-file direct Vitest
+run must add `--run --no-file-parallelism --maxWorkers=1`; otherwise large
+fixtures and native worker pools compete for CPU and memory.
 
 Benchmark imports must respect the product boundary they measure. Workloads
 that use long-tail operations such as sorting or extended constructors import
@@ -94,9 +148,99 @@ node --expose-gc benchmarks/memory-check.mjs
 npm run bench:wasm:report
 ```
 
+The native/Wasm report defaults to four samples with alternating native-first
+and Wasm-first worker order, fixed one-thread execution, pre-timing value and
+shape checks, a retained result sink, median/MAD reporting, and full host and
+artifact provenance. It is a tier diagnostic only. Use
+`npm run bench:wasm:report -- --threads inherited --json <distinct-path>` for a
+separately named whole-machine observation; do not compare it directly with the
+fixed-one-thread report.
+
 The Wasm report requires current native, scalar Wasm, and TypeScript builds. It
 compares both tiers in the same process environment; it is not a cross-machine
 release gate.
+
+## Operation-aligned comparison contract
+
+[`../benchmarks/comparison-cases.json`](../benchmarks/comparison-cases.json) is
+the exact cross-library case manifest. A case fixes the operation, shape,
+`float64` dtype, input fixture, allocation contract, ndarx API surface, and
+eligible JavaScript baselines. The report adds the selected thread and output
+lifecycle policies to that identity before comparing any rows. Two results
+with different identities are never combined merely because their labels or
+array sizes look similar.
+
+The current manifest deliberately distinguishes:
+
+- `stable`, the supported `ndarx` entry point whose overhead users actually
+  observe;
+- `experimental`, the broader unstable entry point, including preallocated
+  `out` cases and operations that are not in the supported alpha contract; and
+- matched JavaScript baselines only where dtype, fixture, allocation, and
+  result semantics agree. A fast experimental row is not a stable product
+  claim.
+
+`bench:install` installs only the isolated JavaScript packages; it does not
+modify a Python environment. `bench:install:python` is the explicit pinned
+Python setup.
+
+NumPy comparison requires exactly NumPy 2.2.6 plus threadpoolctl 3.6.0 and, for
+matrix multiplication, an identified OpenBLAS, MKL, BLIS, or Accelerate
+backend. The preflight verifies those requirements and actual fixed-thread
+pool counts before any Node timing. The Python runner applies the thread policy
+before importing NumPy. Both processes validate every declared output dtype,
+shape, and length; prove the allocation contract (fresh non-shared output or
+the supplied destination); prove every input fixture stayed unchanged; hash
+every complete float64 output in canonical little-endian form; and retain timed
+results through their declared lifecycle. Sort additionally checks exact
+fixture membership and order. Every exact-case Node row is compared with every
+peer even when Python is skipped; NumPy is merged only after the manifest
+digest, selected cases, timing/lifecycle/thread policy, input hash, and every
+output hash agree.
+
+Both full and quick policies use 12 rounds because that is the least common
+multiple of the selected two-, three-, and four-implementation Williams
+counterbalanced Node-peer schedules. Custom round counts must cover whole
+Node schedule cycles. When included, NumPy uses the same round count
+independently in its own process; it is not interleaved with Node peers. The report uses median
+throughput and median absolute deviation across rounds. Validation, fixture
+construction, hashing, and garbage collection are outside timed regions.
+
+Allocating cases cap each timed round by a declared output-byte budget (128 MiB
+by default). Node requires `--expose-gc` and collects between implementations;
+Python relies on CPython reference deallocation under the same per-round
+iteration cap. The report records that lifecycle identifier, exact iteration
+cap, thread settings, Node/CPU/runtime provenance, NumPy configuration, source
+revision, manifest path/SHA-256 and exact case selection, and dirty-worktree
+state. It also records path, SHA-256, size, and modification time for the loaded
+native artifact and every module in the loaded `dist/` JavaScript closure, plus
+a deterministic closure digest. Canonical output replacement is atomic: a
+previous `current-comparison` report is archived before a new attempt. A
+non-zero exit finalizes the marker as `failed`; an externally interrupted
+termination that bypasses the exit handler leaves `in-progress` for the next
+run to recover. When an otherwise unhandled top-level runner error is
+available, its message is retained in the `failed` marker without suppressing
+the original non-zero exit. In both cases a failed rerun cannot masquerade as a
+new current report. A clean Git status does not bind
+those ignored build outputs to the source: the report
+sets `source.sourceArtifactMatch` to `not-established` unless a native
+compile-time build identity and a JavaScript build identity bind the complete
+loaded artifact set to the revision. The current JavaScript build has no such
+identity, so the prerequisite correctly remains unestablished even if the
+native identity later matches. When the complete match is not established, the
+report forces `claimEligibility.eligible` to `false`. This field is only a
+source/artifact/report provenance prerequisite. Controlled or release evidence
+must require it to be true *and* independently satisfy the controlled-host,
+tuned-backend, paired-thread-policy, and stability gates; it is never sufficient
+by itself. Schema tests and final report validation fail closed when this
+provenance is absent or inconsistent.
+
+The output contains pairwise ratios for each exact case. It intentionally has
+no global speed percentage: weighting unrelated operations and sizes is a
+product-workload decision, not a property of the libraries. The compatibility
+matrix's legacy win/loss headline is likewise an unweighted historical tally;
+its generator now counts only explicit operation-aligned groups and never
+selects the best unrelated ndarx row as a substitute.
 
 ## Protected regression semantics
 
@@ -104,13 +248,18 @@ release gate.
 allocation, reduction, matrix multiplication, metadata access, and indexing
 families. A schema-2 baseline records:
 
-- exact operating system release, architecture, CPU model, and logical CPU count;
+- exact operating system release, architecture, CPU model, logical CPU count, physical-memory capacity, and every relevant thread environment variable;
 - exact Node.js, V8, and N-API versions;
 - native or Wasm backend tier;
 - exact Rust compiler and host target;
 - declared Rust flags and target-feature policy;
-- sample count, warmup/timing policy, aggregation rule, and workload-family set;
+- sample count, warmup/timing policy, fixed or inherited thread policy, aggregation rule, and workload-family set;
 - per-case family, throughput, latency, and observed relative standard deviation.
+
+A fixed thread policy is exported before the ndarx backend loads, then captured
+in both the snapshot and comparison environment. Consequently, saving and
+comparing with the same command line has the same policy identity; use a
+separately named snapshot for an inherited-thread observation.
 
 A comparison exits with status 2 instead of passing when the baseline file is
 missing, malformed, uses an older schema, has different environment or policy
@@ -118,6 +267,13 @@ metadata, omits a current case, changes a case's family, or contains an invalid
 measurement. A comparable run exits with status 1 for a measured regression and
 0 only when every protected result is present and within the configured
 noise-adjusted threshold.
+
+The initial beta gate candidate is a per-case 10% maximum regression against
+the separately reviewed controlled-host baseline (`--threshold 10`), not a
+cross-library score. That number is a policy target until the first controlled
+baseline establishes normal variance; accepting or changing it requires a
+reviewed policy change, never an automatic baseline rewrite. Cross-library
+ratios remain diagnostic even after regression gating is enabled.
 
 These strict comparisons intentionally reject a baseline when a hosted runner's
 CPU or OS image changes. Hosted runners are suitable for report-only trend
@@ -165,8 +321,9 @@ missing baseline; that compares the candidate to itself.
 - Check relative standard deviation before attributing a small delta to code.
 - Compare native and Wasm only when both artifacts were built from the same
   source and measured in the same job.
-- Treat competitor results as contextual because libraries may use different
-  dtypes, allocation contracts, threading, and native backends.
+- Use only the operation-aligned report for competitor ratios. Even there,
+  record the selected native backends: an equal case contract does not make a
+  portable kernel and a tuned BLAS implementation equivalent products.
 - Re-run correctness, storage-safety, and memory checks before accepting a
   performance optimization.
 

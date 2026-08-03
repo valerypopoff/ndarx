@@ -87,7 +87,14 @@ Internal/legacy deep imports only: `js/ndarray-lite.ts`
 - **Supported inputs have one-read dispatch semantics.** Nested data, shapes, indices, options, and join pairs are detached into plain snapshots before validation and backend use, so changing getters cannot produce native/Wasm coercion drift or validation/use mismatches.
 - **Public error normalization is fail-safe.** Native, Wasm, JavaScript, and validation failures become `NdarxError`; hostile `message` or `code` accessors and unprintable thrown values are handled without leaking a secondary exception.
 - **Byte-based strides internally.** The Rust core uses byte strides (matching NumPy's internal convention). The JS API exposes **element-based strides** (bytes ÷ itemsize) for ergonomics.
-- **Shared native views use lock-mediated storage.** Arrays share `Arc<SharedBuffer>` handles whose bytes are protected by a mutex. JavaScript typed-array inputs are copied and native storage is not exposed as a persistent JS view. Most multi-input/mutating paths snapshot before destination locking; exact-integer kernels instead use storage-ID-ordered read guards and complete private results before an ordered destination copy. See [`storage-invariants.md`](storage-invariants.md).
+- **Shared native views use lock-mediated storage.** Arrays share
+  `Arc<SharedBuffer>` handles whose bytes are protected by a mutex. JavaScript
+  typed-array inputs are copied and native storage is not exposed as a
+  persistent JS view. Updated fresh binary and binary `out=` paths acquire
+  distinct storage in storage-ID order; a binary source is snapshotted only
+  when it aliases the destination. Integer and in-place fallbacks retain their
+  documented private-result or snapshot strategy. See
+  [`storage-invariants.md`](storage-invariants.md).
 - **Wasm means Node.js fallback.** The current build uses `wasm-pack --target nodejs`; browser portability is not part of `v0.1`.
 - **NumPy 2.2.6 is the fixture oracle.** Compatibility is asserted only for directly evidenced behavior, not for an entire NumPy version or namespace.
 
@@ -902,12 +909,23 @@ import { addInto, zeros, array } from 'ndarx';
 const a = array([1, 2, 3], [3]);
 const b = array([4, 5, 6], [3]);
 const out = zeros([3]);
-addInto(a, b, out);  // out is now [5, 7, 9], no allocation
+addInto(a, b, out);  // out is now [5, 7, 9], with no new result-array allocation
 ```
 
 When pooling is enabled, the pooled output dtype always matches the computed result dtype (for example: `negative(bool) -> int8`, `sqrt(int32) -> float64`).
 
-Requirements: `out` must be writeable, have the correct promoted dtype, and have a shape that matches the broadcast result of `a` and `b`. C-contiguous and non-contiguous views are both supported. A `TypeError` is thrown if dtype compatibility fails. Non-integer inputs are snapshotted before the destination is locked; exact-integer paths compute a private result and then perform an ordered destination copy. Both give the same object and overlapping base/view combinations deterministic read-before-write behavior. `NdArrayLite.toNative()` returns an independent native copy; when a Lite array is used as `out`, binary and unary wrappers explicitly copy the completed result back instead of relying on write-through native storage.
+Requirements: `out` must be writeable, have the correct promoted dtype, and
+have a shape that matches the broadcast result of `a` and `b`. C-contiguous
+and non-contiguous views are both supported. A `TypeError` is thrown if dtype
+compatibility fails. Binary non-integer `out=` locks distinct source and
+destination storage in storage-ID order and snapshots only sources that share
+the destination allocation; exact-integer paths compute a private result and
+then perform an ordered destination copy. Unary `out=` still snapshots its
+input before destination locking. These strategies preserve deterministic
+read-before-write behavior for same-object and overlapping base/view calls.
+`NdArrayLite.toNative()` returns an independent native copy; when a Lite array
+is used as `out`, binary and unary wrappers explicitly copy the completed
+result back instead of relying on write-through native storage.
 
 ### In-place ufunc methods
 
@@ -1110,7 +1128,9 @@ Free function variants are also available: `variance(a, opts?)`, `std(a, opts?)`
 
 ## Linear Algebra
 
-Linear algebra operations use the `matrixmultiply` crate for efficient GEMM (pure Rust, no external BLAS dependency).
+GEMM dispatch uses OpenBLAS when that feature is built, otherwise faer when
+enabled, and otherwise the portable `matrixmultiply` kernel. An MKL-only build
+still uses `matrixmultiply` for matmul; MKL remains a decomposition backend.
 
 ### `dot(a, b)`
 
@@ -1747,7 +1767,9 @@ npm run test:ci -- tests/spec/creation.test.ts
 
 - **Rust** (repository-pinned toolchain; see `rust-toolchain.toml`)
 - **Node.js** 22.x or 24.x (the only current target majors)
-- **Python** + NumPy 2.2.6 (only when regenerating reference fixtures)
+- **Python** + NumPy 2.2.6 for reference fixtures; canonical comparison
+  reports additionally require the pinned `threadpoolctl` dependency in
+  `benchmarks/requirements-comparison.txt`
 
 ### Building
 
@@ -1780,7 +1802,7 @@ ndarx/
 │   │   ├── indexing.rs    # Slice resolution, index normalization
 │   │   ├── ufunc.rs       # Ufunc engine: binary/unary/compare/in-place/into ops, contiguous fast paths
 │   │   ├── reduce.rs      # Reduction engine: sum/mean/min/max/argmin/argmax/prod + nan-aware, contiguous fast paths
-│   │   ├── blas.rs        # Linear algebra: dot, matmul (via matrixmultiply crate)
+│   │   ├── blas.rs        # Linear algebra: dot, matmul (OpenBLAS/faer/matrixmultiply dispatch)
 │   │   ├── stats.rs       # Statistical functions: var, std, cumsum, cumprod, median
 │   │   ├── creation.rs    # Array creation: eye, diag, tril, triu
 │   │   └── concat.rs      # Concatenation: concatenate, stack, vstack, hstack, split
@@ -1976,7 +1998,7 @@ m.setItem([[0, 1], [2, 0]], [10, 20]);
 P3 introduced Arena tracking, chunked processing, and stream/buffer interop. The following guardrails are now enforced to prevent silent data corruption and misleading CI results.
 
 **Arena (`js/arena.ts`)**
-- `Arena.run()` is intentionally **synchronous-only**.
+- An `Arena` instance's `run()` method is intentionally **synchronous-only**.
 - Passing an async callback now throws `Arena.run() does not support async callbacks`.
 - Reason: tracking context is stack-based and process-global; async callbacks can lose tracking across `await` boundaries.
 
@@ -2193,13 +2215,18 @@ for i in range(1000):
 ```
 
 ```typescript
-// ndarx — use Arena for deterministic cleanup
+// ndarx — use a one-shot Arena to release tracked JS references promptly
 import { Arena, add } from 'ndarx';
 for (let i = 0; i < 1000; i++) {
-  Arena.run(() => {
-    const tmp = add(a, b);
-    result.addInPlace(tmp);
-  }); // tmp freed here
+  const arena = new Arena();
+  try {
+    arena.run(() => {
+      const tmp = add(a, b);
+      result.addInPlace(tmp);
+    });
+  } finally {
+    arena.free(); // drops tracked references; GC/finalizers reclaim storage later
+  }
 }
 ```
 
@@ -2260,20 +2287,25 @@ No cross-platform slowdown ratio is part of the current product contract. Backen
 
 1. **Prefer contiguous arrays** — C-contiguous arrays hit fast paths in ufuncs and reductions. Transposed or strided views may fall back to generic (slower) iteration.
 
-2. **Use `out=` / `*Into` for hot loops** — Avoid allocation overhead:
+2. **Use `out=` / `*Into` for hot loops** — Reuse result storage:
    ```typescript
    const out = zeros([n]);
    for (let i = 0; i < iterations; i++) {
-     addInto(a, b, out);  // no allocation per iteration
+      addInto(a, b, out);  // reuses the destination array
    }
    ```
 
-3. **Use `Arena` for temporary cleanup** — Prevents memory buildup in loops:
+3. **Use one-shot `Arena` scopes for temporary-reference cleanup** — Drop tracked JS references promptly in loops:
    ```typescript
-   Arena.run(() => {
-     const tmp = multiply(a, b);
-     result.addInPlace(tmp);
-   }); // tmp freed immediately
+   const arena = new Arena();
+   try {
+     arena.run(() => {
+       const tmp = multiply(a, b);
+       result.addInPlace(tmp);
+     });
+   } finally {
+     arena.free(); // GC/finalizers reclaim the unreferenced storage later
+   }
    ```
 
 4. **Batch operations** — Prefer vectorized operations over element-wise loops:
@@ -2287,7 +2319,7 @@ No cross-platform slowdown ratio is part of the current product contract. Backen
 
 5. **Minimize dtype conversions** — `astype()` always copies. Keep data in the target dtype from creation.
 
-6. **Multi-axis reductions** — `sum(a, { axis: [0, 2] })` is faster than chaining `sum(sum(a, { axis: 2 }), { axis: 0 })`.
+6. **Multi-axis reductions** — `sum(a, { axis: [0, 2] })` avoids the intermediate array and second API dispatch required by `sum(sum(a, { axis: 2 }), { axis: 0 })`; benchmark the actual shape and layout before making a throughput claim.
 
 7. **Full-array `sum`/`mean` fast path** — On large C-contiguous `float64` arrays, ndarx uses chunked native parallel reduction; avoid forcing strided views when reduction throughput matters.
 
@@ -2305,7 +2337,8 @@ No cross-platform slowdown ratio is part of the current product contract. Backen
 |---------|---------|
 | `npm run bench` | First-party benchmark suite, one-shot |
 | `npm run bench:elementwise` | Elementwise suite, one-shot |
-| `npm run bench:install && npm run bench:comparisons` | Isolated legacy competitor suite, one-shot |
+| `npm run bench:install:python && npm run bench:install && npm run bench:comparisons` | Canonical manifest-driven NumPy/JavaScript comparison report, one-shot |
+| `npm run bench:comparisons:vitest` | Retained isolated legacy competitor inventory, one-shot |
 | `node benchmarks/regression.mjs --threshold 10 --baseline <path>` | Fail-closed regression comparison against an explicit schema-2 baseline |
 | `npm run bench:wasm:report` | Generate native:wasm ratio report |
 | `node scripts/generate-perf-report.mjs` | Stamp a versioned performance snapshot |

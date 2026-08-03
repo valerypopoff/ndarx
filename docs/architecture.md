@@ -48,8 +48,12 @@ facade proxy. Each proxy uses a fresh blank, null-prototype target and reports a
 shared null-rooted prototype containing only the 23 contracted members. Its
 getters and methods are shared, receiver-sensitive functions rather than
 per-instance closures. The facade neither inherits from nor mutates the raw
-native/Wasm prototype; facade-local weak maps retain the raw receiver and
-freeze/cache immutable shape and stride snapshots.
+native/Wasm prototype. Facade-local weak maps retain the raw receiver and load
+its complete immutable metadata through one captured backend `metadata()` call:
+shape, strides, dtype, rank, element/byte counts, item size, view state, and
+C/F contiguity. Shape and strides are copied and frozen with the metadata, so
+repeated facade validation and property reads do not repeat native/Wasm getter
+crossings.
 
 Caller-controlled containers cross the supported boundary through detached
 snapshots. Nested array data, shapes, index lists, option objects, and join pairs
@@ -67,7 +71,11 @@ identity in its private trusted-array `WeakSet`. Loader-owned stable calls use
 backend getters and methods captured before experimental or caller prototype
 mutation, require that trusted receiver identity, and brand only results of
 those verified invocations. `instanceof` alone is never treated as a raw-array
-brand. This handshake supports mixed-entry calls without making
+brand. After the stable facade has validated both operands, supported binary
+ufuncs, comparisons, `dot`, and `matmul` call the corresponding captured raw
+kernel directly and brand/arena-track its result. This keeps the trust boundary
+while avoiding a second generic promotion and wrapper pass. This handshake
+supports mixed-entry calls without making
 raw methods such as `bufferPtr()`, mutation helpers, file I/O, or DLPack-like
 analogues observable on a supported array. Importing `ndarx` leaves the raw
 binding exports and prototype descriptors unchanged. Importing
@@ -94,10 +102,16 @@ The owning release target list is `scripts/package-contract.mjs`. Loader generat
 
 ### Creating and operating on an array
 
-1. `js/stable-api.ts` snapshots caller-controlled containers once, validates the supported signature and operation-specific dtype role, and then delegates to the existing API, interop, or loader seam.
+1. `js/stable-api.ts` snapshots caller-controlled containers once, reads each
+   raw array's complete immutable metadata at most once, and validates the
+   supported signature and operation-specific dtype/layout role.
 2. `js/api.ts` validates nested JavaScript input, infers a shape, and normalizes a requested dtype.
 3. `js/dispatch-policy.ts` currently disables every Lite result threshold. Scalar, empty, small, threshold-boundary, and dtype-specific factories all construct the active backend class.
-4. `js/ufunc.ts` owns elementwise options such as `out` handling and promotes deep-imported Lite operands when a backend kernel is needed. JavaScript fallback computations also materialize their results through the active backend.
+4. Validated supported binary kernels use the loader's captured trusted raw
+   dispatch. `js/ufunc.ts` still owns broader elementwise options such as
+   experimental `out` handling and promotes deep-imported Lite operands when a
+   backend kernel is needed. JavaScript fallbacks materialize results through
+   the active backend.
 5. Native calls cross `src/lib.rs`; forced-Wasm calls cross `crates/wasm/src/lib.rs`. Both delegate supported kernels to `crates/core/`.
 6. Calls from `ndarx/experimental` may instead reach `js/p2.ts`, stay in JavaScript, or use a mixture of JavaScript orchestration and lower-level kernels.
 
@@ -143,14 +157,24 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Dtype representation and scalar encoding | `crates/core/src/dtype.rs`, `crates/core/src/codec.rs` | `js/dtypes.ts`, promotion tests, compatibility evidence |
 | Broadcasting | `crates/core/src/broadcast.rs` | ufunc/indexing callers and native/Wasm tests |
 | Kernels and reductions | matching module under `crates/core/src/` | both adapters, facade dispatch, direct evidence |
+| Matmul backend selection and threading | `crates/core/src/blas.rs`, Cargo features | runtime diagnostics, feature-matrix checks, controlled comparison report |
 | Experimental entry and long-tail behavior | `js/experimental.ts`, matching `js/p2*.ts` or domain module | experimental tests; do not silently promote it to Tier-1 |
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
+| Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
 
 ## Core array and storage model
 
-The Rust core represents dtype-erased dense arrays as byte storage plus dtype, shape, stride, offset, and layout metadata. Reshape, transpose, slicing, and broadcasting can create views rather than copies. Multiple arrays may therefore refer to the same storage with different metadata.
+The Rust core represents dtype-erased dense arrays as guarded storage plus
+dtype, shape, stride, offset, and layout metadata. Most allocations are
+`Storage::Bytes(Vec<u8>)`; audited `float64` output kernels can retain their
+native `Vec<f64>` as `Storage::F64` instead of copying it into byte-owned
+storage. Both variants expose a scoped byte view through the same guard, but
+only byte-owned allocations enter the thread-local byte pool. Reshape,
+transpose, slicing, and broadcasting can create views rather than copies.
+Multiple arrays may therefore refer to the same storage with different
+metadata.
 
 The authoritative safety rules are in [`storage-invariants.md`](storage-invariants.md). In particular, JavaScript typed-array inputs cross an ownership boundary by copying, views share managed Rust storage, and no long-lived raw JavaScript view of native storage is part of the supported contract. Changes to pooling, mutation, view lifetimes, or raw exposure must update that document and its focused tests.
 
@@ -163,7 +187,13 @@ The target architecture is simple: the Rust core defines each Tier-1 operation o
 - `NdArrayLite` remains a directly testable internal implementation but is quarantined from public results; public conversions and view helpers promote deep-imported Lite inputs at the facade boundary;
 - `js/p2*.ts` contains broad JavaScript implementations and analogues reachable only through the experimental entry or deep imports;
 - native and Wasm adapters expose different-sized surfaces; and
-- the facade temporarily supplies correctness fallbacks for missing Wasm `*Into` kernels and Wasm `exp`/`log`, and copies Wasm list operands before owned-array conversion so concatenate/stack calls do not consume caller objects.
+- the facade temporarily supplies correctness fallbacks for the remaining
+  Wasm `*Into` kernels and Wasm `exp`/`log`, and copies Wasm list operands
+  before owned-array conversion so concatenate/stack calls do not consume
+  caller objects. Native and Wasm now expose best-effort
+  `cumsumInto`/`cumprodInto` methods for the experimental cumulative `out`
+  API; aliases, unsupported dtypes, or incompatible layouts deliberately fall
+  back to compute-then-copy.
 
 Do not resolve those differences by documenting them as permanent public behavior. Phase 5 still needs the remaining adapter method parity, especially the in-place arithmetic methods, before the full `INdArray` surface is genuinely backend-independent. Until then, compatibility evidence must name the backends and cases actually tested.
 

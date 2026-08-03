@@ -2,6 +2,12 @@ name: Memory Safety
 
 on:
   workflow_call:
+    inputs:
+      fuzz_campaign:
+        description: Fuzz duration for reusable workflow callers
+        required: false
+        default: smoke
+        type: string
   push:
     branches: [main]
     paths:
@@ -21,6 +27,15 @@ on:
       - "fuzz/**"
       - ".github/workflows/safety.yml"
   workflow_dispatch:
+    inputs:
+      fuzz_campaign:
+        description: Choose the bounded fuzz campaign duration
+        required: true
+        default: smoke
+        type: choice
+        options:
+          - smoke
+          - extended
   schedule:
     - cron: "17 3 * * 1"
 
@@ -101,10 +116,10 @@ jobs:
           --no-default-features
           -- --test-threads=1
 
-  fuzz-smoke:
+  fuzz:
     name: Fuzz ${{ matrix.target }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -116,8 +131,21 @@ jobs:
           - target: tier1_numeric_layouts
             max_len: 64
     env:
-      FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '900' || '30' }}
+      FUZZ_CAMPAIGN: ${{ github.event_name == 'schedule' && 'extended' || inputs.fuzz_campaign || 'smoke' }}
     steps:
+      - name: Validate fuzz campaign mode
+        shell: bash
+        run: |
+          case "$FUZZ_CAMPAIGN" in
+            smoke)
+              echo 'FUZZ_SECONDS=30' >> "$GITHUB_ENV"
+              ;;
+            extended)
+              echo 'FUZZ_SECONDS=900' >> "$GITHUB_ENV"
+              ;;
+            *) echo "Unsupported fuzz campaign: $FUZZ_CAMPAIGN" >&2; exit 1 ;;
+          esac
+
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

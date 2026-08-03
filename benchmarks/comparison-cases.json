@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "numpyVersion": "2.2.6",
+  "fixture": {
+    "arange": "float64 values 0..n-1",
+    "sort": "float64 modular sequence ((i + 1) * 48271) % 2147483647",
+    "sortMultiplier": 48271,
+    "sortModulus": 2147483647
+  },
+  "cases": [
+    { "id": "add/float64/allocate/1K", "operation": "add", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [1000], "label": "1K", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "add/float64/allocate/100K", "operation": "add", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [100000], "label": "100K", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "add/float64/allocate/1M", "operation": "add", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array"] },
+
+    { "id": "add/float64/preallocate/1K", "operation": "add", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [1000], "label": "1K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+    { "id": "add/float64/preallocate/100K", "operation": "add", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [100000], "label": "100K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+    { "id": "add/float64/preallocate/1M", "operation": "add", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+
+    { "id": "sum/float64/scalar-result/100K", "operation": "sum", "dtype": "float64", "allocation": "scalar-result", "inputFixture": "arange", "shape": [100000], "label": "100K", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+    { "id": "sum/float64/scalar-result/1M", "operation": "sum", "dtype": "float64", "allocation": "scalar-result", "inputFixture": "arange", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+    { "id": "sum/float64/scalar-result/10M", "operation": "sum", "dtype": "float64", "allocation": "scalar-result", "inputFixture": "arange", "shape": [10000000], "label": "10M", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array", "ndarray-ops"] },
+
+    { "id": "matmul/float64/allocate/64", "operation": "matmul", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [64, 64], "label": "64x64", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": [] },
+    { "id": "matmul/float64/allocate/256", "operation": "matmul", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [256, 256], "label": "256x256", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": [] },
+    { "id": "matmul/float64/allocate/512", "operation": "matmul", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [512, 512], "label": "512x512", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": [] },
+
+    { "id": "concatenate/float64/allocate/2x1K", "operation": "concatenate", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange-rank2", "shape": [1, 1000], "label": "2x1K", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "concatenate/float64/allocate/2x100K", "operation": "concatenate", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange-rank2", "shape": [1, 100000], "label": "2x100K", "ndarxSurfaces": ["stable", "experimental"], "jsBaselines": ["Float64Array"] },
+
+    { "id": "cumsum/float64/allocate/1K", "operation": "cumsum", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [1000], "label": "1K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "cumsum/float64/allocate/100K", "operation": "cumsum", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [100000], "label": "100K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "cumsum/float64/allocate/1M", "operation": "cumsum", "dtype": "float64", "allocation": "allocate", "inputFixture": "arange", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+
+    { "id": "cumsum/float64/preallocate/1K", "operation": "cumsum", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [1000], "label": "1K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "cumsum/float64/preallocate/100K", "operation": "cumsum", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [100000], "label": "100K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "cumsum/float64/preallocate/1M", "operation": "cumsum", "dtype": "float64", "allocation": "preallocate", "inputFixture": "arange", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+
+    { "id": "sort/float64/allocate/1K", "operation": "sort", "dtype": "float64", "allocation": "allocate", "inputFixture": "modular-permutation", "shape": [1000], "label": "1K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "sort/float64/allocate/100K", "operation": "sort", "dtype": "float64", "allocation": "allocate", "inputFixture": "modular-permutation", "shape": [100000], "label": "100K", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] },
+    { "id": "sort/float64/allocate/1M", "operation": "sort", "dtype": "float64", "allocation": "allocate", "inputFixture": "modular-permutation", "shape": [1000000], "label": "1M", "ndarxSurfaces": ["experimental"], "jsBaselines": ["Float64Array"] }
+  ]
+}

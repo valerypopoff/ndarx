@@ -1,8 +1,9 @@
 // BLAS/LAPACK integration — Phase 4 implementation
 //
-// Uses the `matrixmultiply` crate for efficient GEMM (pure Rust, no external
-// BLAS dependency). This gives good performance across all platforms without
-// the complexity of linking OpenBLAS/MKL.
+// GEMM dispatch is selected at compile time: OpenBLAS when enabled, otherwise
+// faer when enabled, otherwise the portable `matrixmultiply` crate. MKL is
+// currently used only by the separately-featured decomposition routines, so a
+// build with `mkl` alone still reports and uses `matrixmultiply` for matmul.
 //
 // Supported operations:
 // - dot(a, b): NumPy-compatible dot product
@@ -31,37 +32,27 @@ use cblas_sys::{cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::Cblas
 #[cfg(test)]
 use std::sync::Arc;
 
-#[cfg(feature = "parallel")]
-use crate::tuning::PARALLEL_DGEMM_MIN_FLOPS;
+#[cfg(all(
+    feature = "parallel",
+    not(feature = "openblas"),
+    not(feature = "faer-backend")
+))]
+use crate::tuning::{PARALLEL_DGEMM_MIN_FLOPS, PARALLEL_DGEMM_MIN_ROWS_PER_THREAD};
 
 /// Compile-time selected matmul backend descriptor.
-#[cfg(feature = "mkl")]
-pub fn configured_matmul_backend() -> &'static str {
-    "mkl"
-}
-
-/// Compile-time selected matmul backend descriptor.
-#[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+#[cfg(feature = "openblas")]
 pub fn configured_matmul_backend() -> &'static str {
     "openblas"
 }
 
 /// Compile-time selected matmul backend descriptor.
-#[cfg(all(
-    not(feature = "mkl"),
-    not(feature = "openblas"),
-    feature = "faer-backend"
-))]
+#[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
 pub fn configured_matmul_backend() -> &'static str {
     "faer"
 }
 
 /// Compile-time selected matmul backend descriptor.
-#[cfg(all(
-    not(feature = "mkl"),
-    not(feature = "openblas"),
-    not(feature = "faer-backend")
-))]
+#[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
 pub fn configured_matmul_backend() -> &'static str {
     "matrixmultiply"
 }
@@ -88,50 +79,15 @@ fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k
     }
 }
 
-#[cfg(all(feature = "mkl", not(feature = "openblas")))]
-fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
-    unsafe {
-        matrixmultiply::dgemm(
-            m,
-            k,
-            n,
-            1.0,
-            a_data.as_ptr(),
-            k as isize,
-            1,
-            b_data.as_ptr(),
-            n as isize,
-            1,
-            0.0,
-            c_data.as_mut_ptr(),
-            n as isize,
-            1,
-        );
-    }
-}
-
-#[cfg(all(
-    not(feature = "openblas"),
-    not(feature = "mkl"),
-    feature = "faer-backend"
-))]
+#[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     let a = faer::mat::from_row_major_slice(a_data, m, k);
     let b = faer::mat::from_row_major_slice(b_data, k, n);
-    let c = &a * &b;
-    for i in 0..m {
-        let row_offset = i * n;
-        for j in 0..n {
-            c_data[row_offset + j] = c[(i, j)];
-        }
-    }
+    let mut c = faer::mat::from_row_major_slice_mut(c_data, m, n);
+    faer::linalg::matmul::matmul(c.as_mut(), a, b, None, 1.0, faer::get_global_parallelism());
 }
 
-#[cfg(all(
-    not(feature = "openblas"),
-    not(feature = "mkl"),
-    not(feature = "faer-backend")
-))]
+#[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     unsafe {
         matrixmultiply::dgemm(
@@ -159,18 +115,25 @@ fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k
 
 /// Perform DGEMM (C = A × B) on f64 slices.
 ///
-/// For matrices larger than ~1M FLOPs, splits output rows across rayon
-/// threads. Each thread runs its own GEMM on a disjoint subset of rows,
-/// reading all of B. The output regions never overlap, so this is safe.
+/// For sufficiently large matrices on the portable backend, splits output
+/// rows across Rayon workers. OpenBLAS and faer own their threading decisions;
+/// wrapping them in an outer Rayon split risks oversubscription.
 fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
-    #[cfg(feature = "parallel")]
+    #[cfg(all(
+        feature = "parallel",
+        not(feature = "openblas"),
+        not(feature = "faer-backend")
+    ))]
     {
-        let flops = m.saturating_mul(k).saturating_mul(n);
-        if flops > PARALLEL_DGEMM_MIN_FLOPS && n > 0 && m > 1 {
+        let work = m.saturating_mul(k).saturating_mul(n);
+        let available_threads = rayon::current_num_threads().max(1);
+        let useful_threads = available_threads
+            .min(m / PARALLEL_DGEMM_MIN_ROWS_PER_THREAD)
+            .max(1);
+        if work >= PARALLEL_DGEMM_MIN_FLOPS && n > 0 && useful_threads > 1 {
             use rayon::prelude::*;
 
-            let num_threads = rayon::current_num_threads().max(1);
-            let chunk_rows = m.div_ceil(num_threads);
+            let chunk_rows = m.div_ceil(useful_threads);
 
             c_data
                 .par_chunks_mut(chunk_rows * n)
@@ -502,6 +465,42 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     build_c_contiguous_array(result, shape, result_dtype)
 }
 
+/// Run contiguous f64 GEMM while holding each distinct input storage once.
+/// Storage IDs define the global multi-array acquisition order, while two
+/// views of one allocation reuse a single guard.
+fn matmul_2d_2d_from_locked_inputs(
+    a: &NdArray,
+    b: &NdArray,
+    m: usize,
+    k: usize,
+    n: usize,
+    result_dtype: DType,
+) -> Option<NdarxResult<NdArray>> {
+    let a_count = m.checked_mul(k)?;
+    let b_count = k.checked_mul(n)?;
+
+    if a.shares_storage(b) {
+        let buffer = a.read_buffer();
+        let a_slice = try_as_f64(&buffer, a.offset(), a_count)?;
+        let b_slice = try_as_f64(&buffer, b.offset(), b_count)?;
+        return Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype));
+    }
+
+    if a.storage_id() < b.storage_id() {
+        let a_buffer = a.read_buffer();
+        let b_buffer = b.read_buffer();
+        let a_slice = try_as_f64(&a_buffer, a.offset(), a_count)?;
+        let b_slice = try_as_f64(&b_buffer, b.offset(), b_count)?;
+        Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype))
+    } else {
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        let a_slice = try_as_f64(&a_buffer, a.offset(), a_count)?;
+        let b_slice = try_as_f64(&b_buffer, b.offset(), b_count)?;
+        Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype))
+    }
+}
+
 /// 1D × 2D vector-matrix → 1D result.
 fn dot_1d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     let k = a.shape()[0];
@@ -564,21 +563,8 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         && a.is_c_contiguous()
         && b.is_c_contiguous()
     {
-        let a_buffer = a.snapshot_buffer();
-        let b_buffer = b.snapshot_buffer();
-        if let (Some(a_slice), Some(b_slice)) = (
-            try_as_f64(
-                &a_buffer,
-                a.offset(),
-                checked_shape_size(&[m, k], "matmul input")?,
-            ),
-            try_as_f64(
-                &b_buffer,
-                b.offset(),
-                checked_shape_size(&[k, n], "matmul input")?,
-            ),
-        ) {
-            return matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype);
+        if let Some(result) = matmul_2d_2d_from_locked_inputs(a, b, m, k, n, result_dtype) {
+            return result;
         }
     }
 
@@ -593,6 +579,10 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     // Use dgemm_auto (parallelized for large matrices)
     dgemm_auto(&a_vals, &b_vals, &mut c_vals, m, k, n);
+
+    if result_dtype == DType::Float64 {
+        return NdArray::try_from_f64_contiguous_output(c_vals, shape);
+    }
 
     let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
     for &v in &c_vals {
@@ -615,22 +605,18 @@ fn matmul_2d_2d_dgemm(
     let out_size = checked_shape_size(&shape, "matmul output")?;
     checked_nbytes(&shape, result_dtype.itemsize(), "matmul output")?;
 
-    let buf = if result_dtype == DType::Float64 {
-        // Keep the result typed while DGEMM writes it, then copy into byte-owned storage.
+    if result_dtype == DType::Float64 {
         let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
         dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-        let mut bytes = try_output_buffer(&shape, result_dtype, "matmul output")?;
-        bytes.extend_from_slice(bytemuck::cast_slice(c_vals.as_slice()));
-        bytes
-    } else {
-        let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
-        dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-        let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
-        for &v in &c_vals {
-            encode_element(v, result_dtype, &mut buf);
-        }
-        buf
-    };
+        return NdArray::try_from_f64_contiguous_output(c_vals, shape);
+    }
+
+    let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
+    dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
+    let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
+    for &v in &c_vals {
+        encode_element(v, result_dtype, &mut buf);
+    }
 
     build_c_contiguous_array(buf, shape, result_dtype)
 }
@@ -783,7 +769,11 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
 
     // Parallel batch loop when there are enough batches and the per-batch
     // matmul is non-trivial.
-    #[cfg(feature = "parallel")]
+    #[cfg(all(
+        feature = "parallel",
+        not(feature = "openblas"),
+        not(feature = "faer-backend")
+    ))]
     if batch_size > 1 && mat_c_size > 0 {
         use rayon::prelude::*;
 
@@ -805,7 +795,11 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     }
 
     // Serial fallback (single batch or parallel feature disabled)
-    #[cfg(feature = "parallel")]
+    #[cfg(all(
+        feature = "parallel",
+        not(feature = "openblas"),
+        not(feature = "faer-backend")
+    ))]
     if batch_size <= 1 || mat_c_size == 0 {
         for batch_idx in 0..batch_size {
             let a_off = a_offsets[batch_idx] * mat_a_size;
@@ -822,7 +816,11 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         }
     }
 
-    #[cfg(not(feature = "parallel"))]
+    #[cfg(any(
+        not(feature = "parallel"),
+        feature = "openblas",
+        feature = "faer-backend"
+    ))]
     for batch_idx in 0..batch_size {
         let a_off = a_offsets[batch_idx] * mat_a_size;
         let b_off = b_offsets[batch_idx] * mat_b_size;
@@ -837,7 +835,11 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         );
     }
 
-    // Encode result
+    if result_dtype == DType::Float64 {
+        return NdArray::try_from_f64_contiguous_output(out_flat, out_shape);
+    }
+
+    // Encode non-f64 result.
     let mut buf = try_output_buffer(&out_shape, result_dtype, "matmul output")?;
     for &v in &out_flat {
         encode_element(v, result_dtype, &mut buf);
@@ -913,33 +915,19 @@ fn batch_linear_index(indices: &[usize], shape: &[usize]) -> usize {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "mkl")]
-    #[test]
-    fn test_configured_matmul_backend_mkl() {
-        assert_eq!(configured_matmul_backend(), "mkl");
-    }
-
-    #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
+    #[cfg(feature = "openblas")]
     #[test]
     fn test_configured_matmul_backend_openblas() {
         assert_eq!(configured_matmul_backend(), "openblas");
     }
 
-    #[cfg(all(
-        not(feature = "mkl"),
-        not(feature = "openblas"),
-        feature = "faer-backend"
-    ))]
+    #[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
     #[test]
     fn test_configured_matmul_backend_faer() {
         assert_eq!(configured_matmul_backend(), "faer");
     }
 
-    #[cfg(all(
-        not(feature = "mkl"),
-        not(feature = "openblas"),
-        not(feature = "faer-backend")
-    ))]
+    #[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
     #[test]
     fn test_configured_matmul_backend_matrixmultiply() {
         assert_eq!(configured_matmul_backend(), "matrixmultiply");
@@ -959,6 +947,46 @@ mod tests {
 
     fn to_vec(a: &NdArray) -> Vec<f64> {
         to_f64_flat(a).unwrap()
+    }
+
+    #[test]
+    fn matmul_same_storage_uses_one_read_guard() {
+        let matrix = arr2(&[1.0, 2.0, 3.0, 4.0], 2, 2);
+        let result = matmul(&matrix, &matrix).unwrap();
+        assert_eq!(to_vec(&result), vec![7.0, 10.0, 15.0, 22.0]);
+    }
+
+    #[test]
+    fn opposite_matmul_operand_order_does_not_deadlock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let left = Arc::new(arr2(&[1.0, 2.0, 3.0, 4.0], 2, 2));
+        let right = Arc::new(arr2(&[5.0, 6.0, 7.0, 8.0], 2, 2));
+        let (sender, receiver) = mpsc::channel();
+
+        for reverse in [false, true] {
+            let left = Arc::clone(&left);
+            let right = Arc::clone(&right);
+            let sender = sender.clone();
+            std::thread::spawn(move || {
+                let result = if reverse {
+                    matmul(&right, &left)
+                } else {
+                    matmul(&left, &right)
+                };
+                let _ = sender.send(result.and_then(|array| to_f64_flat(&array)));
+            });
+        }
+        drop(sender);
+
+        for _ in 0..2 {
+            let values = receiver
+                .recv_timeout(Duration::from_secs(2))
+                .expect("opposite-order matmul should not deadlock")
+                .unwrap();
+            assert_eq!(values.len(), 4);
+        }
     }
 
     #[test]

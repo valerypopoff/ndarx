@@ -1,8 +1,8 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-07-14
+Last reviewed: 2026-07-15
 
-This is the canonical execution plan after the pre-alpha recovery. [`PRODUCT.md`](PRODUCT.md) owns the product and support contract. [`plan.md`](plan.md) preserves the original recovery audit. The focused documents under [`docs/`](docs/) own implementation, testing, compatibility, performance, and release procedures.
+This is the canonical execution plan after the pre-alpha recovery. [`PRODUCT.md`](PRODUCT.md) owns the product and support contract. [`plan.md`](plan.md) preserves the original recovery audit. The focused documents under [`docs/`](docs/) own implementation, testing, compatibility, performance, and release procedures. The staged work for closing measured native and Wasm performance gaps without regressing current strengths lives in [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
 ## Recommendation
 
@@ -45,7 +45,7 @@ currently publishable package version.
 | Distribution | One seven-target contract owns platform manifests, Node `>=22 <23 || >=24 <25`, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
 | Release authority | Quality and safety workflows are hard prerequisites. The release path binds publication to retained manifest bytes, permits one reviewed `alpha.1` token bootstrap, requires OIDC afterwards, publishes root last, and rehearses containment without moving `latest`. | Configure and approve the protected GitHub environment, recheck npm name ownership, perform the real bootstrap, configure all trusted publishers, and revoke the bootstrap credential. |
 | Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
-| Performance and users | Functional regression tooling and a bounded alpha memory check exist without making unsupported performance claims. | Establish a controlled protected baseline during alpha operation; complete the seven-day alpha validation and later M7 adoption/30-day beta gates. |
+| Performance and users | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened to remove avoidable crossings, copies, and nested threading. No current ratio is a release claim. | Rebuild and measure one immutable candidate under the fixed-one-thread and inherited-thread policies on a controlled host, recording the inherited environment exactly. Protect the accepted regression baseline, package and verify a tuned production BLAS path, and complete the M7 adoption/30-day beta gates. |
 
 The recovery baseline included four known wrong-result classes: `uint32`
 multiplication through floating traversal, layout-dependent integer overflow,
@@ -399,6 +399,10 @@ Work:
 - track installation success, fallback reasons, memory/throughput observations, API confusion, and requested interoperability;
 - keep compatibility and export snapshots versioned so accidental contract growth is visible;
 - establish a reproducible native performance snapshot and repeat-workload memory baseline on a controlled host;
+- run the operation-aligned comparison manifest under both fixed-one-thread
+  and inherited-thread policies from the same immutable release build,
+  preserving separate reports, recording the inherited environment exactly,
+  and accepting no missing or mismatched case provenance;
 - run at least one withdrawal/forward-fix drill on a non-current test prerelease;
 - use canary evidence to select the one beta interoperability investment;
 - keep weekly npm, Cargo, and GitHub Actions update PRs operating, perform the
@@ -440,6 +444,10 @@ Work:
 - complete the promised nine-real-dtype promotion, casting, arithmetic, reduction, indexing, and round-trip matrix;
 - finish the selected real interchange path with malformed-input, size-limit, security, and round-trip tests;
 - enforce reviewed native performance and bounded-memory baselines on a stable host; missing or incomparable evidence must fail closed;
+- select, package, and test a tuned production matmul backend for every native
+  target included in beta performance claims. OpenBLAS, faer, or another
+  evidenced backend may satisfy this, but enabling the current `mkl` feature
+  alone does not: MKL-only builds still use `matrixmultiply` for matmul;
 - attach third-party notices, build metadata, an SBOM, and available attestations to every release;
 - automate registry health checks and repeat the rollback/withdrawal drill; and
 - publish realistic security-support versions and acknowledgement/triage targets.
@@ -490,6 +498,10 @@ Architecture exit for beta:
 Alpha requires evidence against catastrophic regression, not a marketing claim:
 
 - record a reviewed native and Wasm snapshot for representative creation, elementwise, reduction, indexing, matrix, and golden-workflow families;
+- record the canonical operation-aligned report with exact manifest, NumPy
+  2.2.6, thread, output-lifecycle, API-surface, native-backend, and source
+  provenance; retain fixed-one-thread and inherited-thread observations
+  separately, with the inherited environment recorded exactly;
 - record environment, compiler, target features, backend, warmup, sample policy, variability, peak RSS, and steady-state memory;
 - fail functional release checks when a required snapshot is absent, but keep noisy hosted-runner comparisons report-only; and
 - do not block alpha on beating NumPy or another JavaScript library.
@@ -499,8 +511,29 @@ Beta requires a controlled protected gate:
 - use a stable dedicated host or equivalent controlled runner;
 - accept baselines only in separate reviewed changes;
 - fail on missing, incomparable, unstable, or regressed workload-family results;
+- run the exact release package with its tuned matmul backend rather than a
+  checkout-only feature combination;
 - protect a repeat-workload memory budget as well as latency/throughput; and
 - rerun correctness, safety, and memory checks after each accepted optimization.
+
+The beta performance gates are per-case; they do not create a global library
+score. The initial quantitative policy is:
+
+| Gate | Candidate threshold | Scope and interpretation |
+|---|---:|---|
+| Controlled-baseline regression | At least 90% of the accepted baseline | Every protected case after the regression harness's declared noise adjustment; a missing/incomparable case fails closed. |
+| Stable-facade overhead | Stable at least 95% of experimental | Exact cases that exercise the same supported raw kernel on both entry points. This detects facade overhead without treating experimental-only operations as product support. |
+| Matched JavaScript bulk baseline | Stable at least 100% | Each supported manifest case with at least 100K elements where a dtype/allocation-equivalent JavaScript baseline exists. |
+| NumPy bulk floor | Stable at least 80%; 100% is the optimization target | Supported add/reduction/join cases at 100K or larger and matmul at 256x256 or larger, under the one-thread policy. Matmul counts only from the actual tuned release backend. |
+| Measurement stability | Median absolute deviation at most 5% | Every ratio used by a beta decision; noisier cases are rerun or excluded with a reviewed reason, never averaged into a pass. |
+| Repeat-workload memory | No more than 10% above the accepted steady-state/peak-RSS budget | Same process lifecycle, workload sequence, and release artifact as the accepted baseline. |
+
+These are future acceptance thresholds, not statements that the current
+checkout has passed them. One-thousand-element and other boundary cases remain
+protected against regression, but their NumPy ratio is not a beta speed floor:
+fixed Node/N-API call overhead would make that an API-shape decision rather than
+a bulk-kernel comparison. Experimental cases become release gates only if their
+operation is promoted into the supported beta contract.
 
 All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:elementwise`, or `vitest bench --run ...`.
 

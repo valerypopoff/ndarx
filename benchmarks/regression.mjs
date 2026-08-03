@@ -17,6 +17,7 @@ import ops from 'ndarray-ops';
 import nj from './numjs-numeric.cjs';
 import {
   BENCHMARK_BASELINE_SCHEMA,
+  BENCHMARK_THREAD_ENV_KEYS,
   baselineMismatches,
   captureBenchmarkEnvironment,
 } from './environment.mjs';
@@ -30,9 +31,11 @@ const saveMode = args.includes('--save');
 const thresholdIdx = args.indexOf('--threshold');
 const baselineIdx = args.indexOf('--baseline');
 const samplesIdx = args.indexOf('--samples');
+const threadsIdx = args.indexOf('--threads');
 const threshold = thresholdIdx >= 0 ? Number(args[thresholdIdx + 1]) : 10;
 const baselinePath = baselineIdx >= 0 ? args[baselineIdx + 1] : DEFAULT_BASELINE_PATH;
 const samples = samplesIdx >= 0 ? Number(args[samplesIdx + 1]) : 3;
+const threads = threadsIdx >= 0 ? args[threadsIdx + 1] : '1';
 const SUITE = 'ndarx-regression-v2';
 const POLICY = {
   samples,
@@ -40,6 +43,7 @@ const POLICY = {
   noiseAdjustment: 'threshold + max(candidate RSD, baseline RSD)',
   warmupMs: 150,
   timedWindowMs: '700 normally; 1200 for 10M cases',
+  threadMode: threads,
   workloadFamilies: [
     'elementwise-allocation',
     'reduction',
@@ -62,6 +66,20 @@ if (!Number.isInteger(samples) || samples < 1) {
   console.error(`Invalid samples: ${args[samplesIdx + 1]}`);
   process.exit(2);
 }
+if (threads !== 'inherited' && (!/^\d+$/.test(threads) || Number(threads) < 1)) {
+  console.error(`Invalid threads: ${threads}`);
+  process.exit(2);
+}
+if (threads !== 'inherited') {
+  for (const key of BENCHMARK_THREAD_ENV_KEYS) process.env[key] = threads;
+}
+const threadEnvironment = Object.fromEntries(
+  BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, process.env[key] ?? 'unset']),
+);
+POLICY.threadPolicy = threads === 'inherited'
+  ? `inherited:${BENCHMARK_THREAD_ENV_KEYS.map((key) => `${key}=${threadEnvironment[key]}`).join(';')}`
+  : `fixed:${threads}`;
+POLICY.threadEnvironment = threadEnvironment;
 
 if (!existsSync(DIST_ENTRY)) {
   console.error(`Missing ${DIST_ENTRY}. Run \`npm run build:ts\` first.`);
@@ -179,6 +197,7 @@ console.log('ndarx benchmark regression suite');
 console.log(`Tier: ${tier}`);
 console.log(`Regression threshold: ${threshold}%`);
 console.log(`Samples per ndarx benchmark: ${samples}`);
+console.log(`Threads: ${threads} [${POLICY.threadPolicy}]`);
 console.log('');
 
 // ---------------------------------------------------------------------------

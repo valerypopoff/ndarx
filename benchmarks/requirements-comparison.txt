@@ -1,0 +1,5 @@
+# Exact Python runtime dependencies for benchmarks/numpy-baseline.py.
+# Keep NumPy aligned with comparison-cases.json and keep threadpoolctl pinned so
+# fixed-thread evidence can verify the BLAS/OpenMP pools that actually loaded.
+numpy==2.2.6
+threadpoolctl==3.6.0

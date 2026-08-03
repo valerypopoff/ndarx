@@ -6,17 +6,36 @@
  *   Vitest bench because repeated 1M allocations trigger lazy finalization.
  * - This script runs fixed iteration counts with forced GC between cases.
  *
- * Run:
+ * Run (the script refuses to benchmark without exposed GC):
  *   node --expose-gc benchmarks/creation-views.microbench.mjs
  */
 
-import { zeros, arange, linspace, array, full } from '../dist/experimental.js';
+const usage = `Usage: node --expose-gc benchmarks/creation-views.microbench.mjs
+
+Runs the fixed-iteration creation/view microbenchmark. No options are accepted.`;
+
+const args = process.argv.slice(2);
+if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+  console.log(usage);
+  process.exit(0);
+}
+if (args.length !== 0) {
+  console.error(`Unknown argument${args.length === 1 ? '' : 's'}: ${args.join(' ')}`);
+  console.error(usage);
+  process.exit(2);
+}
+if (typeof globalThis.gc !== 'function') {
+  console.error(
+    'global.gc is unavailable; rerun with: node --expose-gc benchmarks/creation-views.microbench.mjs',
+  );
+  process.exit(1);
+}
+
+const { zeros, arange, linspace, array, full } = await import('../dist/experimental.js');
 
 function forceGc() {
-  if (typeof globalThis.gc === 'function') {
-    globalThis.gc();
-    globalThis.gc();
-  }
+  globalThis.gc();
+  globalThis.gc();
 }
 
 function bench(

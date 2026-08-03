@@ -7,7 +7,7 @@ This document is the canonical setup and verification guide for ndarx contributo
 - Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
 - Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
 - npm with the committed `package-lock.json`.
-- Python is optional. It is only needed to regenerate NumPy reference fixtures. Install the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Hosted freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator flushes a same-directory temporary file with fixed LF newlines and atomically replaces `fixtures.json` only after the complete document has been written and synced. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data, and a failed or interrupted generator preserves the prior corpus.
+- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator flushes a same-directory temporary file with fixed LF newlines and atomically replaces `fixtures.json` only after the complete document has been written and synced. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data, and a failed or interrupted generator preserves the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -97,7 +97,18 @@ The 50 `parity-tested` compatibility records must cite
 root and executes every selected fixture under native and forced-Wasm paths;
 the validator rejects broad `experimental` cross-validation as root evidence.
 
-The default Rust feature set includes `parallel`. CI also compiles the scalar core without default features and the optional pure-Rust `faer-backend`. The `openblas` and `mkl` features require provisioned native toolchains and are not part of the standard CI contract yet; do not present them as supported release backends until dedicated jobs and runtime tests exist.
+The default Rust feature set includes `parallel`. CI also compiles the scalar
+core without default features and the optional pure-Rust `faer-backend`.
+Matrix multiplication reports the backend it actually calls: `openblas` when
+that feature is built, otherwise `faer` when `faer-backend` is built, and
+`matrixmultiply` for the portable default. OpenBLAS and faer own their internal
+threading; only the portable path may use an outer Rayon row split. The `mkl`
+feature currently enables the ndarray-linalg MKL path for decomposition work,
+but it does **not** provide the matmul kernel, so an MKL-only build truthfully
+reports `matrixmultiply`. OpenBLAS and MKL require provisioned native
+toolchains and are not part of the standard CI or release-package contract yet;
+do not present them as supported release backends until dedicated builds,
+runtime tests, and retained-package evidence exist.
 
 To run a specific JavaScript test file:
 
@@ -105,9 +116,32 @@ To run a specific JavaScript test file:
 npm run test:ci -- tests/spec/creation.test.ts
 ```
 
-Benchmarks must be non-interactive in automation. Prefer the existing `npm run bench` or focused benchmark scripts. When invoking Vitest directly, always use `vitest bench --run ...`; plain `vitest bench ...` starts watch mode.
+Benchmarks must be non-interactive in automation. Prefer the existing
+`npm run bench` or focused benchmark scripts. When invoking Vitest directly,
+always use `vitest bench --run ...`; plain `vitest bench ...` starts watch mode.
 
 Legacy comparison libraries are not part of the root install. Before running cross-library benchmarks, install their separate lockfile with `npm run bench:install`. This isolated tree intentionally keeps unmaintained competitors such as numjs out of normal builds, tests, audits, and consumer packages. See [`benchmarking.md`](benchmarking.md) for its known audit risk and the current report-only performance policy.
+
+After a release native/TypeScript build, verify and run the manifest-driven
+comparison harness with:
+
+```bash
+npm run bench:install:python
+npm run bench:comparisons:test
+npm run bench:comparisons:quick
+npm run bench:comparisons
+npm run bench:parallel
+```
+
+The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
+to one thread, requires exposed Node garbage collection, and records its
+bounded-output lifecycle policy. Use `--threads inherited` only for a second,
+separately named report; it preserves and fingerprints the inherited thread
+environment. Never combine the two policies or infer one global
+speed percentage from the per-case ratios. The supported and experimental
+ndarx rows remain distinct evidence surfaces. Subsets and custom manifests
+must use a distinct output path; the two `current-comparison` paths are
+reserved for the complete checked-in manifest.
 
 ## Compatibility matrix
 
@@ -197,6 +231,12 @@ The main workflow enforces:
 - Byte-for-byte NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, and Wasm evidence commands that do not actually force Wasm.
 - Local documentation-link validation and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
+
+The release workflow reuses `safety.yml` with `fuzz_campaign: extended` during its
+non-publishing rehearsal. That candidate-only mode runs each reviewed fuzz target for 900
+seconds; pull requests and ordinary pushes retain the 30-second smoke, and the scheduled safety
+workflow remains the recurring extended campaign. Record the release SHA and the extended job's
+artifact/result together in [`alpha-release-checklist.md`](alpha-release-checklist.md).
 
 Performance is not currently a main-CI release gate. The weekly workflow uses pinned tools and one-shot benchmark commands to produce environment-stamped native and Wasm observations, but it is explicitly report-only until a controlled host and reviewed matching baselines exist. Missing or incomparable baselines are hard failures whenever the regression scripts are used as gates. The exact contract is in [`benchmarking.md`](benchmarking.md).
 

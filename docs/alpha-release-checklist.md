@@ -22,7 +22,7 @@ This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../RO
 
 - [ ] Pinned hosted Miri passes both focused contracts.
 - [ ] The full scalar core suite passes under AddressSanitizer and rustc UB checks.
-- [ ] Every fuzz target completes its pull-request smoke and reviewed longer campaign without an unresolved finding.
+- [ ] Every fuzz target completes its pull-request smoke and the release rehearsal's 15-minute `extended` campaign without an unresolved finding.
 - [ ] Production and development npm audits have no high-severity finding.
 - [ ] RustSec has no vulnerability or unsoundness advisory; informational warnings are reviewed explicitly.
 - [ ] The generated SPDX SBOM and third-party notices contain no missing or unreviewed license, and the reviewed pair is present in the root plus every independently downloadable native archive.

@@ -1,0 +1,440 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+import {
+  COMPARISON_REPORT_SCHEMA,
+  JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
+  COMPARISON_IMPLEMENTATION_ORDER,
+  buildWilliamsSchedule,
+  buildOperationAlignedWinLossSummary,
+  buildPairwiseComparisons,
+  javascriptClosureDigest,
+  requiredWilliamsRounds,
+  validateComparisonManifest,
+  validateComparisonEvidenceReport,
+} from './comparison-schema.mjs';
+import {
+  beginComparisonOutputAttempt,
+  commitComparisonOutput,
+  failComparisonOutputAttempt,
+} from './comparison-output.mjs';
+
+test('comparison output attempts finalize successful and failed marker states', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ndarx-comparison-output-'));
+  const outputPath = join(directory, 'report.json');
+  try {
+    const successful = beginComparisonOutputAttempt(outputPath, { suite: 'test' });
+    assert.ok(successful);
+    assert.equal(existsSync(`${outputPath}.in-progress.json`), true);
+    commitComparisonOutput(successful, '{"status":"ok"}\n');
+    assert.equal(readFileSync(outputPath, 'utf8'), '{"status":"ok"}\n');
+    assert.equal(existsSync(`${outputPath}.in-progress.json`), false);
+
+    const failed = beginComparisonOutputAttempt(outputPath, { suite: 'test' });
+    assert.ok(failed);
+    failComparisonOutputAttempt(failed, { error: 'synthetic failure' });
+    const marker = JSON.parse(readFileSync(`${outputPath}.in-progress.json`, 'utf8'));
+    assert.equal(marker.state, 'failed');
+    assert.equal(marker.error, 'synthetic failure');
+    assert.equal(existsSync(outputPath), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('top-level comparison runner failures retain their diagnostic in the marker', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ndarx-comparison-runner-'));
+  const outputPath = join(directory, 'report.json');
+  const runnerPath = fileURLToPath(new URL('./comparison-report.mjs', import.meta.url));
+  try {
+    const run = spawnSync(process.execPath, [
+      '--expose-gc',
+      runnerPath,
+      '--skip-python',
+      '--case', 'add/float64/allocate/1K',
+      '--rounds', '1',
+      '--output', outputPath,
+    ], {
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+
+    assert.notEqual(run.status, 0);
+    const marker = JSON.parse(readFileSync(`${outputPath}.in-progress.json`, 'utf8'));
+    assert.equal(marker.state, 'failed');
+    assert.match(
+      marker.error,
+      /does not cover complete Node-peer Williams schedules/,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('operation-aligned summary never selects a faster unrelated ndarx row', () => {
+  const data = {
+    Ufuncs: {
+      tables: [{
+        title: 'add',
+        columns: ['Library', '100K'],
+        rows: [
+          ['ndarx add allocate', '10'],
+          ['ndarx add preallocate', '1,000'],
+          ['NumPy add allocate', '100'],
+          ['NumPy add preallocate', '500'],
+        ],
+        comparisonGroups: [
+          { id: 'add/allocate', candidateRow: 0, competitorRows: [2] },
+          { id: 'add/preallocate', candidateRow: 1, competitorRows: [3] },
+        ],
+      }],
+    },
+  };
+
+  const summary = buildOperationAlignedWinLossSummary(data);
+  assert.deepEqual(
+    { wins: summary.wins, losses: summary.losses, comparable: summary.comparable },
+    { wins: 1, losses: 1, comparable: 2 },
+  );
+  assert.deepEqual(summary.cases.map((entry) => entry.id), [
+    'add/allocate/100K',
+    'add/preallocate/100K',
+  ]);
+});
+
+test('tables without explicit comparison groups do not affect the tally', () => {
+  const summary = buildOperationAlignedWinLossSummary({
+    Reductions: {
+      tables: [{
+        title: 'mixed operations',
+        columns: ['Operation', '100K'],
+        rows: [
+          ['ndarx sum', 1_000],
+          ['NumPy variance', 1],
+        ],
+      }],
+    },
+  });
+  assert.equal(summary.comparable, 0);
+  assert.deepEqual(summary.byCompetitor, []);
+});
+
+test('explicit groups include every declared metric column by default', () => {
+  const summary = buildOperationAlignedWinLossSummary({
+    Ufuncs: {
+      tables: [{
+        title: 'add',
+        columns: ['Library', '1K', '100K'],
+        rows: [
+          ['ndarx add', 20, 10],
+          ['NumPy add', 10, 20],
+        ],
+        comparisonGroups: [{ id: 'add/allocate', candidateRow: 0, competitorRows: [1] }],
+      }],
+    },
+  });
+  assert.deepEqual(
+    { wins: summary.wins, losses: summary.losses, comparable: summary.comparable },
+    { wins: 1, losses: 1, comparable: 2 },
+  );
+});
+
+test('manifest validation rejects duplicate or incomplete comparison cases', () => {
+  const errors = validateComparisonManifest({
+    schemaVersion: 1,
+    numpyVersion: '2.2.6',
+    cases: [
+      {
+        id: 'add/1K',
+        operation: 'add',
+        dtype: 'float64',
+        allocation: 'allocate',
+        inputFixture: 'arange',
+        shape: [1_000],
+        ndarxSurfaces: ['stable'],
+        jsBaselines: [],
+        label: '1K',
+      },
+      {
+        id: 'add/1K',
+        operation: '',
+        dtype: 'float64',
+        allocation: 'allocate',
+        inputFixture: 'arange',
+        shape: [0],
+        ndarxSurfaces: ['unknown'],
+        jsBaselines: ['unknown'],
+        label: '',
+      },
+    ],
+  });
+  assert.ok(errors.some((error) => error.includes('duplicates add/1K')));
+  assert.ok(errors.some((error) => error.includes('.operation')));
+  assert.ok(errors.some((error) => error.includes('.shape')));
+  assert.ok(errors.some((error) => error.includes('.ndarxSurfaces')));
+});
+
+test('checked-in comparison manifest satisfies the strict schema', () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL('./comparison-cases.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(validateComparisonManifest(manifest), []);
+
+  const invalidFixture = structuredClone(manifest);
+  invalidFixture.fixture.sortMultiplier += 1;
+  assert.ok(validateComparisonManifest(invalidFixture).some((error) => error.includes('multiplier')));
+
+  const invalidRank = structuredClone(manifest);
+  invalidRank.cases[0].shape = [1, 1_000];
+  assert.ok(validateComparisonManifest(invalidRank).some((error) => error.includes('shape rank')));
+
+  const invalidBaseline = structuredClone(manifest);
+  invalidBaseline.cases[0].jsBaselines = [];
+  assert.ok(validateComparisonManifest(invalidBaseline).some((error) => error.includes('jsBaselines')));
+});
+
+test('Williams schedules balance positions and directed carryover', () => {
+  for (const count of [3, 4]) {
+    const items = Array.from({ length: count }, (_, index) => `i${index}`);
+    const schedule = buildWilliamsSchedule(items);
+    assert.equal(schedule.length, count % 2 === 0 ? count : count * 2);
+    for (let position = 0; position < count; position += 1) {
+      const occurrences = new Map(items.map((item) => [item, 0]));
+      for (const row of schedule) occurrences.set(row[position], occurrences.get(row[position]) + 1);
+      assert.equal(new Set(occurrences.values()).size, 1);
+    }
+    const carryover = new Map();
+    for (const row of schedule) {
+      for (let index = 1; index < row.length; index += 1) {
+        const key = `${row[index - 1]}>${row[index]}`;
+        carryover.set(key, (carryover.get(key) || 0) + 1);
+      }
+    }
+    assert.equal(carryover.size, count * (count - 1));
+    assert.equal(new Set(carryover.values()).size, 1);
+  }
+  assert.equal(requiredWilliamsRounds([2, 3, 4]), 12);
+});
+
+test('pairwise report preserves surface and case identity', () => {
+  const comparisons = buildPairwiseComparisons([{
+    id: 'sum/100K',
+    operation: 'sum',
+    shape: [100_000],
+    dtype: 'float64',
+    allocation: 'scalar-result',
+    inputFixture: 'arange',
+    threadPolicy: '1',
+    lifecyclePolicy: 'bounded-output-134217728-bytes-v1',
+    measurements: [
+      { library: 'ndarx', apiSurface: 'stable', statistics: { medianHz: 200 }, correctness: { status: 'pass' } },
+      { library: 'ndarx', apiSurface: 'experimental', statistics: { medianHz: 250 }, correctness: { status: 'pass' } },
+      { library: 'NumPy', apiSurface: 'not-applicable', statistics: { medianHz: 100 }, correctness: { status: 'pass' } },
+    ],
+  }]);
+  assert.equal(comparisons.length, 2);
+  assert.deepEqual(comparisons.map((comparison) => comparison.ndarxSurface), [
+    'stable',
+    'experimental',
+  ]);
+  assert.deepEqual(comparisons.map((comparison) => comparison.ratio), [2, 2.5]);
+  assert.ok(comparisons.every((comparison) => comparison.threadPolicy === '1'));
+  assert.ok(comparisons.every((comparison) => (
+    comparison.lifecyclePolicy === 'bounded-output-134217728-bytes-v1'
+  )));
+});
+
+test('evidence report requires bounded lifecycle and thread provenance', () => {
+  const timing = {
+    targetMillisecondsPerRound: 15,
+    rounds: 4,
+    warmupCalls: 1,
+  };
+  const checksum = (length) => ({
+    length,
+    encoding: 'float64-le',
+    exactSha256: 'a'.repeat(64),
+    sampleIndices: [0],
+    sampleValues: [0],
+    weightedSample: 0,
+  });
+  const measurement = (library, apiSurface) => ({
+    library,
+    apiSurface,
+    statistics: {
+      medianHz: 100,
+      medianNs: 10_000_000,
+      roundHz: [90, 100, 100, 110],
+      iterationsPerRound: 8,
+      madPercent: 5,
+    },
+    correctness: {
+      status: 'pass',
+      outputDtype: 'float64',
+      outputShape: [1_000],
+      checksum: checksum(1_000),
+      allocation: {
+        contract: 'allocate',
+        proof: 'fresh-non-shared',
+        secondCallSameObject: false,
+        firstSecondShareMemory: false,
+        outputSharesInput: false,
+      },
+      inputs: ['left', 'right'].map((name) => ({
+        name,
+        dtype: 'float64',
+        shape: [1_000],
+        before: checksum(1_000),
+        after: checksum(1_000),
+      })),
+    },
+  });
+  const valid = {
+    schemaVersion: COMPARISON_REPORT_SCHEMA,
+    source: {
+      gitRevision: 'abc123',
+      worktreeDirty: true,
+      manifest: { path: 'manifest.json', sha256: 'b'.repeat(64) },
+      nativeArtifact: {
+        path: 'ndarx.node',
+        sha256: 'c'.repeat(64),
+        sizeBytes: 1,
+        modifiedAt: '2026-07-14T00:00:00.000Z',
+      },
+      loadedJavaScriptArtifacts: [
+        {
+          path: 'dist/experimental.js',
+          relativePath: 'experimental.js',
+          sha256: 'e'.repeat(64),
+          sizeBytes: 1,
+          modifiedAt: '2026-07-14T00:00:00.000Z',
+        },
+        {
+          path: 'dist/index.js',
+          relativePath: 'index.js',
+          sha256: 'd'.repeat(64),
+          sizeBytes: 1,
+          modifiedAt: '2026-07-14T00:00:00.000Z',
+        },
+      ],
+      loadedJavaScriptClosure: {
+        root: 'dist',
+        algorithm: JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
+        fileCount: 2,
+        totalSizeBytes: 2,
+        sha256: '',
+      },
+      packageIdentity: { name: 'ndarx', version: '0.0.1' },
+      runtimeIdentity: { package: { name: 'ndarx', version: '0.0.1', buildIdentity: null } },
+      sourceArtifactMatch: 'not-established',
+      sourceArtifactMatchComponents: {
+        nativeBuildIdentity: null,
+        nativeBuildIdentityMatchesRevision: false,
+        javascriptSourceMatch: 'not-established',
+      },
+      stableEntry: 'dist/index.js',
+      experimentalEntry: 'dist/experimental.js',
+    },
+    claimEligibility: {
+      eligible: false,
+      scope: 'source/artifact/report provenance prerequisite; not sufficient for controlled performance or release claims',
+      reasons: ['complete-source-artifact-match-not-established', 'worktree-dirty'],
+    },
+    selection: {
+      manifestPath: 'manifest.json',
+      manifestSha256: 'b'.repeat(64),
+      manifestCaseCount: 1,
+      selectedCaseCount: 1,
+      manifestKind: 'canonical',
+      caseSet: 'full',
+      runMode: 'full',
+      selectedCaseIds: ['add/float64/allocate/1K'],
+      numpyIncluded: true,
+    },
+    environment: {
+      threadMode: '1',
+      threadPolicy: 'fixed:1',
+      garbageCollectionExposed: true,
+      node: 'v22.0.0',
+      cpuModel: 'test cpu',
+      ndarxLinalgBackends: { matmul: 'matrixmultiply', decomposition: 'nalgebra' },
+    },
+    numpyPolicy: {
+      ...timing,
+      lifecyclePolicy: 'bounded-output-134217728-bytes-v1',
+      threadPolicy: 'fixed:1',
+    },
+    methodology: {
+      implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
+      timing,
+      lifecycle: {
+        id: 'bounded-output-134217728-bytes-v1',
+        allocationIterationBudgetBytes: 134_217_728,
+        nodeGarbageCollection: 'outside-timed-region-between-implementations',
+      },
+    },
+    cases: [{
+      id: 'add/float64/allocate/1K',
+      operation: 'add',
+      dtype: 'float64',
+      allocation: 'allocate',
+      inputFixture: 'arange',
+      shape: [1_000],
+      ndarxSurfaces: ['stable', 'experimental'],
+      jsBaselines: ['Float64Array'],
+      threadPolicy: 'fixed:1',
+      lifecyclePolicy: 'bounded-output-134217728-bytes-v1',
+      timingPolicy: timing,
+      iterationCap: 16,
+      inputChecksum: checksum(1_000),
+      measurements: [
+        measurement('ndarx', 'stable'),
+        measurement('ndarx', 'experimental'),
+        measurement('Float64Array', 'not-applicable'),
+        measurement('NumPy', 'not-applicable'),
+      ],
+    }],
+  };
+  valid.source.loadedJavaScriptClosure.sha256 = javascriptClosureDigest(
+    valid.source.loadedJavaScriptArtifacts,
+  );
+  valid.comparisons = buildPairwiseComparisons(valid.cases);
+  assert.deepEqual(validateComparisonEvidenceReport(valid), []);
+
+  const divergentPeer = structuredClone(valid);
+  divergentPeer.cases[0].measurements[1].correctness.checksum.exactSha256 = 'f'.repeat(64);
+  assert.ok(validateComparisonEvidenceReport(divergentPeer).some(
+    (error) => error.includes('correctness hashes must agree'),
+  ));
+
+  const forgedJavaScriptBinding = structuredClone(valid);
+  forgedJavaScriptBinding.source.worktreeDirty = false;
+  forgedJavaScriptBinding.source.runtimeIdentity.package.buildIdentity = 'abc123';
+  forgedJavaScriptBinding.source.sourceArtifactMatchComponents = {
+    nativeBuildIdentity: 'abc123',
+    nativeBuildIdentityMatchesRevision: true,
+    javascriptSourceMatch: 'established',
+  };
+  forgedJavaScriptBinding.source.sourceArtifactMatch = 'established';
+  forgedJavaScriptBinding.claimEligibility.eligible = true;
+  forgedJavaScriptBinding.claimEligibility.reasons = [];
+  assert.ok(validateComparisonEvidenceReport(forgedJavaScriptBinding).some(
+    (error) => error.includes('verifiable JS build identity'),
+  ));
+
+  const invalid = structuredClone(valid);
+  invalid.environment.garbageCollectionExposed = false;
+  invalid.source.sourceArtifactMatch = 'not-established';
+  invalid.claimEligibility.eligible = true;
+  invalid.cases[0].measurements[0].statistics.iterationsPerRound = 17;
+  const errors = validateComparisonEvidenceReport(invalid);
+  assert.ok(errors.some((error) => error.includes('garbageCollectionExposed')));
+  assert.ok(errors.some((error) => error.includes('claimEligibility.eligible')));
+  assert.ok(errors.some((error) => error.includes('exceeds the case iteration cap')));
+});

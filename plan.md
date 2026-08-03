@@ -6,6 +6,35 @@
 > [`PRODUCT.md`](PRODUCT.md), [`ROADMAP.md`](ROADMAP.md), and the canonical documents under
 > [`docs/`](docs/).
 
+> **Status reconciliation (2026-08-03):** `DONE` means the recovery work is implemented in
+> this checkout and has its documented local evidence. `PARTIAL` means the implementation or
+> automation exists, but its exit still depends on a clean immutable candidate, hosted evidence,
+> a real registry operation, or external users. `OPEN` is deliberately not completed. The current
+> source of truth for those remaining alpha/beta gates is [`ROADMAP.md`](ROADMAP.md), not this
+> historical audit.
+
+### Critical-findings reconciliation
+
+1. **DONE locally:** storage now uses layout-preserving owned storage plus guarded shared views;
+   the soundness model and focused tests are documented in
+   [`docs/storage-invariants.md`](docs/storage-invariants.md) and
+   [`docs/testing.md`](docs/testing.md). Hosted detector acceptance remains an alpha gate.
+2. **DONE as a product decision:** complex and 64-bit scalar arithmetic are explicitly outside
+   the Tier-1 alpha contract rather than being presented as complete support.
+3. **DONE:** the old percentage claim is replaced by the evidence-backed Tier-1 manifest and
+   compatibility statuses.
+4. **PARTIAL:** the supported root has one facade and an experimental boundary, but the large
+   experimental `p2-core.ts` and some ownership consolidation are intentionally deferred.
+5. **PARTIAL:** toolchain, locks, CI, format, lint, audit, and feature checks are implemented;
+   a clean immutable hosted candidate is still required.
+6. **PARTIAL:** deterministic package/release machinery and clean-consumer smoke tests are
+   implemented, but no alpha package has been published.
+7. **PARTIAL:** fail-closed functional regression tooling and operation-aligned reports exist;
+   controlled, immutable-candidate performance baselines and the selected production matmul
+   backend remain open.
+8. **DONE locally:** canonical focused documentation, generated reference, examples, and link
+   checks replaced the former historical-documentation ownership model.
+
 ## 1. Rust storage has genuine undefined-behavior risk
 
 This is the first release blocker.
@@ -194,69 +223,69 @@ If NumPy migration remains central, real `.npy`/`.npz` interoperability is more 
 
 Estimated: 2–3 days.
 
-- Freeze new APIs and performance optimizations.
-- Create a concise `PRODUCT.md` defining the user, workload, Tier-1 API, supported dtypes, non-goals and alpha exit criteria.
-- Decide whether Wasm is a Node fallback or a future browser product.
-- Pin one NumPy reference version—using the existing 2.2.6 fixtures initially is simplest.
-- Replace “97% compatible” positioning with an accurate prototype-status statement.
-- Decide whether the existing `TUNING.md` and `refactor.md` deletions are intentional; migrate useful unfinished items rather than blindly restoring “completed” plans.
-- Create a current roadmap instead of embedding phase history in the manual.
+- **DONE:** Freeze speculative public-API work; exceptions must complete the alpha contract or a measured performance plan.
+- **DONE:** Create [`PRODUCT.md`](PRODUCT.md) with the user, workload, Tier-1 API, supported dtypes, non-goals, and alpha exit criteria.
+- **DONE:** Define Wasm as a Node.js fallback, not a browser product.
+- **DONE:** Pin NumPy 2.2.6 as the reference-fixture oracle.
+- **DONE:** Replace the “97% compatible” positioning with the prototype and direct-evidence status model.
+- **DONE:** Confirm the `TUNING.md` and `refactor.md` removals were intentional; the completed structural refactor was retired in commit `c44b333` rather than restored as a current plan.
+- **DONE:** Create [`ROADMAP.md`](ROADMAP.md) as the current execution plan instead of embedding phase history in the manual.
 
-Exit: an agreed product contract that tells you what not to build.
+Exit: **DONE locally.** The product contract states both the supported direction and what not to build; external approval is a release gate.
 
 ## Phase 1 — Sound storage and scalar semantics
 
 Estimated: 1–3 weeks; this has the most uncertainty.
 
-- Replace the pool’s cross-type `Vec` ownership conversions.
-- Redesign shared storage and view mutation around a documented soundness model.
-- Disable or copy through unsafe zero-copy paths until their invariants are proven.
-- Add checked shape, stride, offset and byte-size arithmetic.
-- Fuzz construction, slicing, reshaping, broadcasting and mutation.
-- Add Miri-compatible storage/view tests and a Linux sanitizer job.
-- Decide complex and 64-bit integer contracts; correct exports and documentation immediately if they are deferred.
-- Add aliasing tests: base/view mutation, overlapping views, immutable exposure, `out=`, reshape and external buffer lifetime.
+- **DONE — local evidence:** Replace the pool’s cross-type `Vec` ownership conversions with layout-preserving storage ownership.
+- **DONE — local evidence:** Redesign shared storage and view mutation around the documented guard/snapshot soundness model.
+- **DONE — local evidence:** Copy external JavaScript typed-array input into Rust-owned storage at the native boundary.
+- **DONE — local evidence:** Add checked shape, stride, offset, byte-size, and allocation-limit arithmetic.
+- **DONE — harnesses and seed corpora:** Add bounded fuzz targets for construction, views, metadata, and numeric-layout operations.
+- **DONE — local workflow:** Add Miri-compatible storage/metadata targets plus the pinned Linux AddressSanitizer and rustc UB-check workflow. **OPEN:** immutable-SHA hosted detector results.
+- **DONE:** Defer complex and 64-bit scalar arithmetic from Tier-1, with the decision recorded in the product and dtype contracts.
+- **DONE — local evidence:** Add aliasing, overlapping-view, immutable-exposure, `out=`, reshape, and external-buffer-lifetime coverage.
 
-Exit: storage is sound by construction, not merely covered by passing functional tests.
+Exit: **DONE — local implementation and invariant documentation. OPEN:** a clean hosted Miri/ASan/fuzz campaign remains an alpha release gate.
 
 ## Phase 2 — Reproducible green engineering baseline
 
 Estimated: 3–5 days.
 
-- Pin Rust with `rust-toolchain.toml`.
-- Track a reviewed `Cargo.lock` for reproducible npm/native builds.
-- Apply formatting and resolve current Clippy failures.
-- Clean output directories before compilation.
-- Remove tracked generated JS/source maps and local-only configuration.
-- Fix compatibility CI so it builds required artifacts first.
-- Test the declared Node support range—18, 20 and 22—or raise the minimum.
-- Add checks for default and optional Rust features.
-- Upgrade Vitest/coverage and isolate or remove legacy benchmark-only dependencies causing dev advisories.
-- Add production npm audit and reviewed Rust audit checks.
+- **DONE:** Pin Rust with [`rust-toolchain.toml`](rust-toolchain.toml).
+- **DONE:** Track a reviewed `Cargo.lock` for reproducible npm/native builds.
+- **DONE — local evidence:** Apply formatting and resolve the then-current Clippy failures; format and denied-warning checks are CI gates.
+- **DONE:** Clean generated output before TypeScript and Wasm compilation.
+- **DONE:** Keep generated artifacts and local-only configuration out of the tracked source contract.
+- **DONE:** Make compatibility CI build the required artifacts before generating or checking the matrix.
+- **DONE:** Raise and test the declared Node support policy at Node 22 and 24.
+- **DONE:** Add default, scalar, native, Wasm, and optional-feature checks across CI workflows.
+- **DONE:** Pin the current Vitest/coverage tooling and isolate benchmark dependencies from production dependency checks.
+- **DONE:** Add production npm and RustSec audit workflows.
 
-Exit: a clean clone passes every required check using pinned tooling, without relying on local artifacts.
+Exit: **OPEN:** the local reproducible baseline and automation are DONE, but one clean immutable hosted candidate SHA must still provide final evidence.
 
 ## Phase 3 — Make package assembly boring and deterministic
 
 Estimated: 4–7 days.
 
-- Choose one platform-package naming convention and generate loader, optional dependencies and manifests from the same source.
-- Keep target binaries only in their platform packages.
-- Explicitly build and include the Wasm fallback, or stop advertising it.
-- Define a minimal root-package `files` contract.
-- Add `exports`, types, repository/homepage/bugs metadata and LICENSE.
-- Replace implicit prepublish behavior with explicit build, assemble, verify and publish steps.
-- Remove swallowed publication failures and duplicate publishing.
-- Enforce tag, npm package, Cargo and platform-package version equality.
-- Add clean tarball tests that install into an empty project and verify:
-  - CommonJS import.
-  - Named exports and type declarations.
-  - Native execution.
-  - Forced-Wasm fallback.
-  - Missing-platform-package errors.
-  - Node 22/24 behavior.
+- **DONE:** Choose one platform-package naming convention and generate loader, optional dependencies, and manifests from the same contract.
+- **DONE:** Keep target binaries only in their platform packages.
+- **DONE:** Explicitly build, package, and verify the Node.js Wasm fallback.
+- **DONE:** Define and validate a minimal root-package `files` contract.
+- **DONE:** Add `exports`, types, repository/homepage/bugs metadata, and [`LICENSE`](LICENSE).
+- **DONE:** Replace implicit prepublish behavior with explicit build, assemble, verify, pack, and publish steps.
+- **DONE:** Remove swallowed publication failures and duplicate publishing paths.
+- **DONE:** Enforce tag, npm package, Cargo, and platform-package version equality.
+- **DONE — local retained-archive/consumer automation:** Add clean tarball tests that install into an empty project and verify:
+  - **DONE:** CommonJS import.
+  - **DONE:** Named exports and type declarations.
+  - **DONE:** Native execution.
+  - **DONE:** Forced-Wasm fallback.
+  - **DONE:** Missing-platform-package errors.
+  - **DONE:** Node 22/24 behavior.
 
-Exit: the exact tested tarball is the tarball published, and every required artifact is present exactly once.
+Exit: **OPEN:** retained-artifact machinery is implemented, but no exact alpha tarball has been published.
 
 ## Phase 4 — Build an evidence-backed compatibility contract
 
@@ -264,42 +293,42 @@ Estimated: 1–2 weeks for the Tier-1 surface.
 
 Replace the binary matrix status with:
 
-- `exists`
-- `supported subset`
-- `parity-tested`
-- `intentional analogue`
-- `stub`
-- `unsupported`
+- **DONE:** `exists`
+- **DONE:** `supported subset`
+- **DONE:** `parity-tested`
+- **DONE:** `intentional analogue`
+- **DONE:** `stub`
+- **DONE:** `unsupported`
 
 For every Tier-1 operation, store:
 
-- Supported arguments.
-- Dtypes.
-- Shapes and layouts.
-- Native/Lite/Wasm support.
-- Known deviations.
-- Direct test and NumPy-fixture identifiers.
+- **DONE:** Supported arguments.
+- **DONE:** Dtypes.
+- **DONE:** Shapes and layouts.
+- **DONE:** Native/Wasm support; Lite is intentionally quarantined from Tier-1 rather than presented as a peer public backend.
+- **DONE:** Known deviations.
+- **DONE:** Direct test and NumPy-fixture identifiers.
 
-Make CI reject any `parity-tested` entry without mapped evidence. Remove or downgrade `memmap`, fake DLPack, datetime aliases, `fromfile`, Array API and introspection stubs.
+**DONE:** CI rejects every `parity-tested` entry without mapped evidence. **DONE:** `memmap`, fake DLPack, datetime aliases, `fromfile`, Array API, and introspection stubs are downgraded or kept outside the supported root.
 
-Exit: every supported claim has direct behavioral evidence, and no throwing or approximate implementation is called NumPy-compatible.
+Exit: **DONE — local alpha contract evidence. OPEN:** hosted exact-candidate confirmation remains a release gate.
 
 ## Phase 5 — Consolidate the architecture and public types
 
 Estimated: 2–4 weeks, potentially incremental.
 
-- Define one public `NDArray` facade/interface with stable identity.
-- Make `NdArrayLite` an internal storage/backend optimization.
-- Centralize promotion and dispatch rules.
-- Treat Rust as the Tier-1 semantic owner.
-- Split `p2-core.ts` into construction, indexing, reductions, linalg, I/O and experimental compatibility modules.
-- Generate or contract-test N-API and Wasm adapter parity.
-- Replace `NdArrayLike = any` with precise input, dtype, shape and result types.
-- Define a stable error taxonomy.
-- Add backend diagnostics without exposing backend-dependent semantics.
-- Keep long-tail JS compatibility functions behind an explicit experimental entry point if they remain.
+- **DONE:** Define one public `NDArray` facade/interface with stable identity at the supported root.
+- **DONE:** Quarantine `NdArrayLite` from supported public results; it remains an internal/experimental optimization.
+- **PARTIAL:** Centralize promotion and dispatch rules for the supported facade. Remaining experimental-path duplication is a later architecture task.
+- **DONE:** Treat Rust as the Tier-1 semantic owner.
+- **OPEN:** Split `p2-core.ts` into construction, indexing, reductions, linalg, I/O, and experimental compatibility modules. It remains intentionally monolithic pending characterization-led cleanup.
+- **DONE — current alpha scope:** Generate and contract-test the native/Wasm adapter capability boundary. Full adapter parity beyond the alpha scope remains open.
+- **DONE — supported public boundary:** Replace `NdArrayLike = any` with precise input, dtype, shape, and result types. Long-tail experimental types remain out of the stable contract.
+- **DONE:** Define a stable error taxonomy.
+- **DONE:** Add backend diagnostics without exposing backend-dependent semantics.
+- **DONE:** Keep long-tail JS compatibility functions behind an explicit experimental entry point.
 
-Exit: users cannot observe semantic or concrete-type differences merely because an array crossed a dispatch threshold.
+Exit: **PARTIAL.** The supported root has the intended boundary; broader ownership consolidation and the `p2-core.ts` split remain open.
 
 ## Phase 6 — Conformance, memory and documentation
 
@@ -307,59 +336,542 @@ Estimated: 2–3 weeks.
 
 Expand tests around risk rather than raw count:
 
-- Dtype × layout × axis × broadcasting matrices.
-- Empty and zero-dimensional arrays.
-- Non-contiguous and negative-stride views.
-- Overlapping mutation and `out=`.
-- NaN, infinity, signed zero and overflow.
-- Shape arithmetic and hostile allocation sizes.
-- Native/Lite/Wasm differential tests.
-- NumPy randomized differential tests.
-- Bounded-memory loops and temporary-heavy pipelines.
-- Tarball-level consumer tests.
+- **DONE — local evidence:** Dtype × layout × axis × broadcasting matrices.
+- **DONE — local evidence:** Empty and zero-dimensional arrays.
+- **DONE — local evidence:** Non-contiguous and negative-stride views.
+- **DONE — local evidence:** Overlapping mutation and `out=`.
+- **DONE — local evidence:** NaN, infinity, signed zero, and overflow.
+- **DONE — local evidence:** Shape arithmetic and hostile allocation sizes.
+- **PARTIAL:** Native/Wasm differential evidence exists for the alpha contract; Lite is quarantined, so full Native/Lite/Wasm differential parity is not complete.
+- **OPEN:** Broad randomized NumPy differential tests. Current fixtures are direct, manifest-bound NumPy evidence rather than this larger randomized oracle suite.
+- **DONE — local evidence:** Bounded-memory loops and temporary-heavy pipelines.
+- **DONE — local retained-archive automation:** Tarball-level consumer tests.
 
 Rewrite the docs into canonical, smaller documents:
 
-- `README.md`: two-minute quick start, status and limitations.
-- `docs/getting-started.md`
-- `docs/architecture.md`
-- `docs/development.md`
-- `docs/testing.md`
-- `docs/compatibility.md`
-- `docs/benchmarking.md`
-- `docs/releasing.md`
-- Generated API reference.
-- `examples/`
-- `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`.
+- **DONE:** `README.md`: two-minute quick start, status, and limitations.
+- **DONE:** `docs/getting-started.md`
+- **DONE:** `docs/architecture.md`
+- **DONE:** `docs/development.md`
+- **DONE:** `docs/testing.md`
+- **DONE:** `docs/compatibility.md`
+- **DONE:** `docs/benchmarking.md`
+- **DONE:** `docs/releasing.md`
+- **DONE:** Generated API reference.
+- **DONE:** `examples/`
+- **DONE:** `CHANGELOG.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
 
-Add link checks, executable examples, generated-matrix drift and stale version/count checks. Per your repo instruction, every code change affecting behavior or ownership should update the relevant developer documentation in the same change.
+**DONE:** Add link checks, executable examples, generated-matrix drift, and generated-reference freshness checks. **PARTIAL:** a complete generic stale version/count gate is not yet evidenced. Per the repository instruction, every code change affecting behavior or ownership updates the relevant developer documentation in the same change.
 
-Exit: a new contributor can find the owning code path and a new user can complete a realistic workflow without reading historical phase notes.
+Exit: **PARTIAL.** The local documentation and workflow material is complete; retained-package and independent-canary confirmation remain open.
 
 ## Phase 7 — Honest performance work and alpha release
 
 Estimated: ongoing after correctness gates hold.
 
-- Rebuild separate, environment-matched native and Wasm baselines.
-- Fail when a required baseline is missing or incomparable.
-- Record compiler, target features, hardware, Node and backend.
-- Benchmark general workload families and randomized slices, not exact literals.
-- Prioritize current broad gaps: non-contiguous materialization, `astype`, allocating ufuncs, sorting, matmul and temporary memory.
-- Protect correctness and memory before median runtime.
-- Publish `0.1.0-alpha.1`, not a stable release.
-- Recruit 2–3 canary users doing actual Node preprocessing.
-- Expand the API only from observed workload demand.
+- **DONE — diagnostic evidence:** Rebuild separate, environment-matched native and Wasm reports.
+- **DONE:** Fail the functional regression harness when a required baseline is missing or incomparable.
+- **DONE:** Record compiler, target features, hardware, Node, backend, artifact, thread, and lifecycle provenance.
+- **DONE — local evidence:** Add a manifest-driven, operation-aligned cross-library comparison
+  runner with strict schema validation, atomic in-progress/success/failure output lifecycle,
+  recovery of interrupted reports, and retained diagnostics for unexpected top-level failures.
+- **DONE — current benchmark policy:** Benchmark operation-aligned workload families rather than exact literal-only claims. **OPEN:** randomized benchmark slices remain future work.
+- **PARTIAL:** Prioritize the broad performance gaps. The general portable-matmul task-granularity fix is complete; allocating ufuncs, sorting, non-contiguous materialization, `astype`, and temporary-memory work remain open.
+- **DONE:** Protect correctness and bounded memory before accepting a runtime optimization.
+- **OPEN:** Publish `0.1.0-alpha.1`, not a stable release.
+- **OPEN:** Recruit 2–3 canary users doing actual Node preprocessing.
+- **OPEN:** Expand the API only from observed workload demand.
 
-Exit: reproducible installation plus successful real use, not an API-count milestone.
+Exit: **OPEN.** Reproducible public installation and successful independent real use require the alpha release and canaries.
 
 ## Suggested first four work packets
 
-1. **Baseline/truth:** product charter, supported versions, pinned toolchain, lockfile, green format/Clippy/CI, and matching docs.
-2. **Storage safety:** pool allocation replacement, shared-view mutation model, overflow checks, Miri/fuzz coverage.
-3. **Compatibility reset:** Tier-1 manifest, honest statuses, complex/int64 decisions, removal of false claims.
-4. **Distribution:** loader/package naming, clean tarball, native/Wasm install smoke and deterministic release workflow.
+1. **DONE — local implementation:** **Baseline/truth:** product charter, supported versions, pinned toolchain, lockfile, green format/Clippy/CI, and matching docs. **OPEN:** immutable hosted candidate evidence.
+2. **DONE — local implementation:** **Storage safety:** pool allocation replacement, shared-view mutation model, overflow checks, Miri/fuzz coverage. **OPEN:** hosted detector campaigns.
+3. **DONE — local implementation:** **Compatibility reset:** Tier-1 manifest, honest statuses, complex/int64 decisions, and removal of false claims.
+4. **DONE — local implementation:** **Distribution:** loader/package naming, clean tarball, native/Wasm install smoke, and deterministic release workflow. **OPEN:** real alpha publication.
+
+## Remaining-work implementation map
+
+The phase notes above preserve the recovery history. This section is the executable map for
+every item still marked **PARTIAL** or **OPEN**. It names the owner that should change, the
+evidence that must be produced, and the companion documentation that must change with a
+behavioral or release-policy change. A local green run is not a substitute for an item whose
+exit calls for an immutable candidate, a hosted workflow, a registry operation, or independent
+users.
+
+### R1 — Prove one clean hosted candidate (P0; Phases 1, 2, and 4)
+
+**Status: OPEN.** This is evidence work, not a reason to rewrite already-passing code. Start
+from a clean, reviewed commit, record its full SHA, and invalidate the evidence if any source,
+lockfile, generated contract, or release input changes.
+
+1. Run the exact SHA through the existing cross-platform matrix before changing a workflow:
+   [`ci.yml`](.github/workflows/ci.yml) must cover its Node 22/24 native matrix, fixture
+   freshness, supported-root API/declaration checks, native tests, forced-Wasm tests, examples,
+   package checks, documentation links, and production audits.
+2. **DONE locally:** Trigger the non-publishing `rehearsal` path in
+   [`.github/workflows/release.yml`](.github/workflows/release.yml) against that exact ref. It
+   composes the CI/safety/package matrix and produces the retained-artifact evidence without
+   reaching npm. The reusable safety workflow now accepts `fuzz_campaign: smoke|extended`, and
+   the release rehearsal passes `extended` for the 900-second campaign; a moving branch name or a
+   local output directory is still not candidate evidence. **OPEN:** the exact immutable-SHA run.
+3. Run [`safety.yml`](.github/workflows/safety.yml) on the same SHA. Retain the Miri result,
+   the full scalar `ndarx-core --no-default-features` ASan/UB-check result, and a clean bounded
+   campaign for every target in [`fuzz/fuzz_targets/`](fuzz/fuzz_targets/). The ordinary manual
+   rehearsal currently gets the 30-second fuzz smoke, whereas the weekly schedule gets 900
+   seconds. Before release proof, add an explicit `smoke|extended` workflow input (or dispatch
+   the safety workflow separately against the SHA) and require the 900-second candidate campaign
+   for all three targets. If a detector fails, fix the owning core/fuzz target and add a minimized
+   deterministic regression before rerunning a new candidate; do not waive it as runner noise.
+4. Preserve the exact toolchain and dependency inputs used by those jobs:
+   [`rust-toolchain.toml`](rust-toolchain.toml), [`Cargo.lock`](Cargo.lock),
+   [`package-lock.json`](package-lock.json), [`requirements-fixtures-ci.txt`](requirements-fixtures-ci.txt),
+   and the pinned action/container references in the workflows. Candidate audit proof comes from
+   the CI audit job; keep [`.github/workflows/dependency-audit.yml`](.github/workflows/dependency-audit.yml)
+   for scheduled advisory surveillance. A required matrix or audit gap belongs in the relevant
+   workflow, not in an ad-hoc release shell command.
+5. Put the full SHA, workflow URLs, tool versions, audit reports, fuzz duration/corpus revision,
+   and any reviewed informational warning in the candidate record referenced by
+   [`docs/alpha-release-checklist.md`](docs/alpha-release-checklist.md). Keep the operational
+   policy synchronized with [`docs/testing.md`](docs/testing.md),
+   [`docs/development.md`](docs/development.md), and [`ROADMAP.md`](ROADMAP.md).
+
+**Done when:** all CI and safety jobs are green on one immutable SHA; npm and RustSec audits
+have no unreviewed high-severity/security finding; and the current `0.0.1` checkout is still
+rejected by the release-channel guard. Only then may the corresponding Phase 1/2/4 hosted
+evidence be marked `DONE`.
+
+### R2 — Produce exact release archives and exercise release authority (P0; Phases 3 and 6)
+
+**Status: OPEN.** This packet converts the locally tested assembly pipeline into evidence for
+one retained candidate. It is the prerequisite for an alpha canary, not permission to publish.
+
+1. In the release-candidate change, synchronize `0.1.0-alpha.1` across the root manifests
+   ([`package.json`](package.json), [`package-lock.json`](package-lock.json), and
+   [`Cargo.toml`](Cargo.toml)), the core/Wasm manifests
+   ([`crates/core/Cargo.toml`](crates/core/Cargo.toml) and
+   [`crates/wasm/Cargo.toml`](crates/wasm/Cargo.toml)), and every generated platform manifest.
+   The target list and names are owned by [`scripts/package-contract.mjs`](scripts/package-contract.mjs);
+   regenerate through [`scripts/sync-platform-packages.mjs`](scripts/sync-platform-packages.mjs)
+   rather than hand-editing `npm/*/package.json`.
+2. Build the native, scalar-Wasm, SIMD-Wasm, relaxed-SIMD-Wasm, TypeScript, loader, and all
+   seven platform archives once from that SHA. The orchestration/validation owners are
+   [`scripts/assemble-native-packages.mjs`](scripts/assemble-native-packages.mjs),
+   [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs),
+   [`scripts/generate-native-loader.mjs`](scripts/generate-native-loader.mjs),
+   [`scripts/verify-package-layout.mjs`](scripts/verify-package-layout.mjs), and
+   [`scripts/pack-release.mjs`](scripts/pack-release.mjs). Retain `release-packages/manifest.json`
+   and the archive hashes; never rebuild silently after a canary has started. Confirm the artifact
+   retention period in [`release.yml`](.github/workflows/release.yml) covers both canaries and,
+   if it does not, add a reviewed explicit `retention-days` policy and document it in
+   [`docs/releasing.md`](docs/releasing.md).
+3. Run the exact-archive matrix, not source-tree imports: package-platform validation,
+   [`scripts/smoke-packed-native.mjs`](scripts/smoke-packed-native.mjs),
+   [`scripts/smoke-packed-wasm.mjs`](scripts/smoke-packed-wasm.mjs), and the temporary-registry
+   rehearsal in [`scripts/rehearse-temporary-registry.mjs`](scripts/rehearse-temporary-registry.mjs).
+   Exercise CommonJS, ESM named imports, strict declarations, natural native selection,
+   forced-Wasm selection, missing optionals, every declared OS/CPU/libc class, and Node 22/24.
+4. Keep authority checks in [`scripts/release-policy.mjs`](scripts/release-policy.mjs),
+   [`scripts/release-archives.mjs`](scripts/release-archives.mjs),
+   [`scripts/publish-release.mjs`](scripts/publish-release.mjs),
+   [`scripts/verify-published-release.mjs`](scripts/verify-published-release.mjs), and
+   [`.github/workflows/release.yml`](.github/workflows/release.yml). Configure the protected
+   GitHub `npm-publication` environment, npm package ownership, bootstrap credential, and later
+   trusted publishers outside the repository; document the resulting authority and any
+   provenance limitation in [`docs/releasing.md`](docs/releasing.md) and the release checklist.
+
+**Done when:** a single manifest describes the bytes tested by two retained-archive canaries and
+the temporary-registry rehearsal; the protected workflow can publish only that manifest; and
+post-publication verification can install root-only packages without credentials. Do not call
+the tarball/publishing phase complete merely because a local `npm pack` succeeds.
+
+### R3 — Finish the supported ownership seams without broad rewrites (P1; Phase 5)
+
+**Status: PARTIAL.** The supported root is already isolated. Preserve that result while making
+the remaining duplication explicit. Architectural cleanup may run in small independent changes;
+it must not delay R1/R2 or change the supported contract accidentally.
+
+#### R3.1 — Centralize supported promotion and dispatch
+
+1. Inventory one supported operation at a time across
+   [`js/stable-api.ts`](js/stable-api.ts), [`js/ufunc.ts`](js/ufunc.ts),
+   [`js/dtypes.ts`](js/dtypes.ts), [`js/dispatch-policy.ts`](js/dispatch-policy.ts), and
+   [`js/loader.ts`](js/loader.ts). Match that inventory against the core semantic owner
+   (normally [`crates/core/src/dtype.rs`](crates/core/src/dtype.rs),
+   [`crates/core/src/ufunc.rs`](crates/core/src/ufunc.rs), or the operation module) and the thin
+   adapters ([`src/lib.rs`](src/lib.rs) and [`crates/wasm/src/lib.rs`](crates/wasm/src/lib.rs)).
+2. Keep root validation, argument snapshots, public type narrowing, and error normalization in
+   `stable-api.ts` / [`js/errors.ts`](js/errors.ts). `crates/core/src/dtype.rs` is already the
+   authoritative NEP-50 promotion/weak-scalar owner; retain it as the sole matrix. Expose a thin
+   common adapter call only where needed, add a small experimental wrapper (new
+   `js/experimental-dtype-policy.ts`), and remove `DTYPE_ORDER`, `DTYPE_INDEX`, and
+   `DTYPE_PROMOTION_TABLE` from the experimental long tail instead of keeping a second matrix.
+   Keep Lite conversion to the active backend separate from dtype promotion, and route any future
+   Lite selection only through `dispatch-policy.ts`.
+3. Do not create a third hand-maintained registry: root membership remains in
+   [`docs/public-api-contract.json`](docs/public-api-contract.json) and operation scope/evidence
+   remains in [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json). Delete a duplicate
+   supported-route rule only after the root/native/forced-Wasm tests prove it unused. Experimental
+   JavaScript fallbacks may remain experimental, but must not become an implicit root fallback.
+   Update [`docs/architecture.md`](docs/architecture.md) whenever the semantic owner moves.
+
+**Required evidence:** add characterization cases before each move in
+[`tests/spec/alpha-public-api.test.ts`](tests/spec/alpha-public-api.test.ts),
+[`tests/spec/numeric-contract.test.ts`](tests/spec/numeric-contract.test.ts),
+[`tests/spec/alpha-direct-evidence.test.ts`](tests/spec/alpha-direct-evidence.test.ts), and
+[`tests/types/`](tests/types/); run the public API/isolation checks and
+[`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs). A supported
+operation is complete only when it has one documented semantic owner and identical contracted
+native/Wasm dtype, shape, values, aliasing/mutability, and error-code behavior. Expand
+[`tests/spec/dtype-promotion.test.ts`](tests/spec/dtype-promotion.test.ts) to the complete
+experimental 14x14 promotion matrix plus safe-integer, fractional, NaN, and infinity scalar
+boundaries before deleting the JavaScript copy.
+
+#### R3.2 — Make adapter differences intentional and testable
+
+1. Keep the generated alpha capability boundary as the source of truth for root behavior:
+   [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
+   [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs), and the
+   public contract tests must fail if a contracted root method is missing or behaves differently
+   under forced Wasm. Extract the shared fixture operation/serialization path into a pure new
+   `tests/crossval/alpha-fixture-runner.ts` so the Vitest oracle and process-isolated snapshot
+   cannot drift in what they compare: dtype, shape, logical values/tolerance, read-only/view/alias
+   behavior, normalized error code, facade invariants, and diagnostics.
+2. Add `docs/adapter-capabilities.json` and
+   `scripts/check-adapter-capabilities.mjs`. Load raw
+   bindings in fresh native and forced-Wasm processes using the approach in
+   [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs), then
+   classify every raw export/raw `NdArray` method as `required`, `optional-accelerator`, or
+   `native-only-diagnostic`. Make CI run this checker after both artifacts build, and document the
+   raw-versus-supported distinction in [`docs/architecture.md`](docs/architecture.md).
+3. Do **not** require raw export counts to match merely to make a count look tidy. The current
+   native binding exposes roughly 124 raw exports versus Wasm's 59; its remaining native-only
+   top-level `*Into`,
+   in-place, paired-index, raw-view, arena, and `kernel*` paths need an explicit classification,
+   not automatic promotion. `toF64View` must remain an internal observation (or return `null` on
+   both tiers), never a live Rust-storage exposure. The checker fails on an unclassified
+   discrepancy or a missing required capability.
+4. Promote a raw capability only after the same thin core delegation exists in `src/lib.rs` and
+   `crates/wasm/src/lib.rs`, the stable facade/type wiring and manifest record exist, and
+   native/Wasm tests pass. The first optional experimental parity wave, only if real use warrants
+   it, is the in-place arithmetic and the nine `*Into` writers; put the binding work in those two
+   adapters, type the capability checks in `js/loader.ts`/`js/ufunc.ts`, and exercise aliases,
+   views, `out=`, and non-contiguous outputs in `tests/spec/ufuncs.test.ts` and
+   `tests/spec/api.test.ts`. Paired-index, raw scalar-reduction, arena, and backend-control
+   methods stay deferred until a workload justifies them.
+
+#### R3.3 — Split the long tail only after it is characterized
+
+1. First pin the current experimental behavior with focused tests in
+   [`tests/spec/public-array-contract.test.ts`](tests/spec/public-array-contract.test.ts),
+   [`tests/spec/experimental-entrypoint.test.ts`](tests/spec/experimental-entrypoint.test.ts),
+   [`tests/spec/p2-completeness.test.ts`](tests/spec/p2-completeness.test.ts),
+   [`tests/spec/numpy-compat-partials.test.ts`](tests/spec/numpy-compat-partials.test.ts),
+   [`tests/spec/phase-b-parity.test.ts`](tests/spec/phase-b-parity.test.ts),
+   [`tests/spec/phase-h-j-parity.test.ts`](tests/spec/phase-h-j-parity.test.ts), and the existing
+   broad cross-validation suites. Add a regression before moving any discovered behavior. Record
+   the current raw files as a baseline: `js/p2-core.ts` is about 8,293 lines while the existing
+   `p2-*` files are re-export veneers, so a file rename alone is not a split.
+2. First add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
+   necessary). It owns experimental raw-array types, checked shape/axis helpers, `makeArray`,
+   `asNdArray`, flat-data access, and conversion to the active backend. Rename misleading
+   `ensureNative` helpers to `toActiveBackend` so forced Wasm never appears to be native. This
+   internal module imports only loader/core utilities; it must not import a domain module.
+3. Turn the current veneer files into real domain owners, one namespace per change:
+   [`js/p2-array.ts`](js/p2-array.ts) (construction/array helpers),
+   [`js/p2-indexing.ts`](js/p2-indexing.ts), [`js/p2-ufunc.ts`](js/p2-ufunc.ts),
+   [`js/p2-stats.ts`](js/p2-stats.ts), [`js/p2-linalg.ts`](js/p2-linalg.ts),
+   [`js/p2-io.ts`](js/p2-io.ts), [`js/p2-fft.ts`](js/p2-fft.ts),
+   [`js/p2-random.ts`](js/p2-random.ts), [`js/p2-setops.ts`](js/p2-setops.ts), and
+   [`js/p2-misc.ts`](js/p2-misc.ts). Reduce [`js/p2-core.ts`](js/p2-core.ts) to a temporary
+   compatibility/re-export layer, then remove it only after all experimental imports migrate.
+   Preserve `p2-core.ts` as a deep-import compatibility barrel while it remains supported; move
+   one domain with no semantic or performance change in the same commit.
+4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
+   then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
+   prove a root import still does not load or patch the experimental graph. Keep every moved API
+explicitly experimental in [`docs/architecture.md`](docs/architecture.md) and
+[`docs/compatibility.md`](docs/compatibility.md).
+
+#### R3.4 — Finish raw/experimental type ownership without widening the root
+
+1. Rename or clearly alias the broad raw interface in [`js/ndarray.ts`](js/ndarray.ts) as
+   `ExperimentalNdArray`/`RawNdArray`; it is not the stable public `INdArray`. Export explicit
+   experimental names from [`js/typing.ts`](js/typing.ts) and [`js/experimental.ts`](js/experimental.ts),
+   retaining old aliases only as documented experimental compatibility aliases.
+2. Replace `_wrappedBinding as any` in [`js/loader.ts`](js/loader.ts) with the typed raw-binding
+   capability interface from R3.2. At dynamic boundaries in [`js/ndarray-lite.ts`](js/ndarray-lite.ts),
+   [`js/ufunc.ts`](js/ufunc.ts), [`js/interop.ts`](js/interop.ts), and the `p2-*` modules, use
+   `unknown` plus guards rather than `any`; keep Arrow's optional dynamic integration isolated
+   from shared supported-array helpers.
+3. Add `tests/types/experimental-api.ts` and extend
+   [`tests/types/tsconfig.json`](tests/types/tsconfig.json) to compile it beside the existing
+   supported-root positives/negatives. Prove experimental dtype/array types cannot widen root
+   signatures, then run `npm run typecheck:public` and `npm run api:check`. Update
+   [`docs/development.md`](docs/development.md) and generated API reference only if exported
+   names change; pure internal moves do not need a user-facing changelog entry.
+
+**Done when:** beta work can add a Tier-1 operation by touching its contract, facade, one core
+owner, thin adapters, and focused evidence without editing an unrelated monolith. Full cleanup
+is a beta maintainability gate, not a reason to re-enable `NdArrayLite` or expand alpha scope.
+
+### R4 — Close conformance and documentation evidence gaps (P0/P1; Phase 6)
+
+**Status: PARTIAL.** Existing direct fixtures are the alpha claim. The remaining work must make
+those fixtures broader and documentation facts mechanically defensible without turning a
+deterministic release suite into an unbounded fuzz job.
+
+#### R4.1 — Deepen contract-selected native/Wasm evidence
+
+1. Extract the operation dispatch and result serialization currently embedded in
+   [`tests/crossval/alpha-crossval.test.ts`](tests/crossval/alpha-crossval.test.ts) into a pure
+   new `tests/crossval/alpha-fixture-runner.ts`. It receives a selected fixture and returns only
+   contracted observations: dtype, shape, logical values with documented tolerance, read-only/
+   view/alias behavior, normalized error code, facade invariants, and diagnostics.
+2. Reuse that helper from the Vitest oracle and
+   [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs). Extend
+   [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs) from its
+   compact hand-picked snapshot to contract-selected fixture families plus direct evidence; it
+   must fail if either fresh native or forced-Wasm process cannot execute a selected case.
+3. Keep the direct alpha evidence in [`docs/public-api-contract.json`](docs/public-api-contract.json),
+   [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json),
+   [`tests/spec/alpha-public-api.test.ts`](tests/spec/alpha-public-api.test.ts),
+   [`tests/spec/alpha-direct-evidence.test.ts`](tests/spec/alpha-direct-evidence.test.ts), and
+   [`tests/spec/numeric-contract.test.ts`](tests/spec/numeric-contract.test.ts). Run the shared
+   suite through native and forced Wasm in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+   from the same candidate artifacts.
+
+#### R4.2 — Add deterministic, manifest-bounded randomized NumPy differential coverage
+
+1. Extend [`tests/crossval/generate_crossval.py`](tests/crossval/generate_crossval.py) to emit a
+   separate checked-in `tests/crossval/randomized-alpha-fixtures.json`
+   atomically. Keep [`tests/crossval/fixtures.json`](tests/crossval/fixtures.json) unchanged as
+   the primary direct-manifest oracle, so normal tests still need no installed Python runtime.
+   Every randomized record stores the generator schema/version, fixed seed ID, NumPy 2.2.6 input,
+   expected dtype/shape/value/error/tolerance, and a reproducible case ID.
+2. Add a root-only `tests/crossval/alpha-randomized-crossval.test.ts`
+   that uses the R4.1 helper. Generate only Tier-1 combinations declared by
+   [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json): construction,
+   reshape/transpose/reverse, broadcasting, arithmetic/comparisons, reductions, joining, `take`,
+   conversion, `dot`, and `matmul`; supported dtype roles; scalar/empty/rank-1/rank-2/higher-rank
+   shapes; C/transposed/negative-stride/broadcast layouts; axes, `keepdims`, and special numeric
+   inputs. Compare logical results, not allocator-specific physical strides or NumPy error prose.
+3. A randomized failure becomes a minimized named deterministic fixture/direct regression before
+   changing the generator. Random coverage is discovery and breadth evidence, not automatic
+   promotion: keep the validator in
+   [`scripts/validate-tier1-compatibility.mjs`](scripts/validate-tier1-compatibility.mjs) strict
+   and require each `parity-tested` record either to cite a relevant randomized family/seed class
+   or to explain why a randomized oracle is inapplicable.
+4. Update [`.github/workflows/ci.yml`](.github/workflows/ci.yml) to regenerate and byte-compare
+   the additional fixture corpus, then run this suite under native and forced-Wasm commands.
+   Document the corpus lifecycle in [`docs/testing.md`](docs/testing.md),
+   [`docs/compatibility.md`](docs/compatibility.md),
+   [`docs/development.md`](docs/development.md), and
+   [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md).
+
+`NdArrayLite` is intentionally not a third Tier-1 backend. Do not spend alpha time making a
+Native/Lite/Wasm matrix equal. If Lite is ever proposed for public dispatch, first add its exact
+capability/identity/mutation cases to the public suite and make it meet the same adapter evidence
+as native and Wasm; otherwise retain its isolated regression coverage only.
+
+#### R4.3 — Replace vague stale-doc checks with bounded contract-claim checks
+
+1. Keep [`scripts/check-doc-links.mjs`](scripts/check-doc-links.mjs) for links and
+   [`scripts/generate-api-reference.mjs`](scripts/generate-api-reference.mjs) for generated API
+   freshness. Do not add a repository-wide regex that guesses whether prose is stale.
+2. Instead add a narrow claim checker (new `scripts/check-documentation-claims.mjs`) and a
+   reviewed declaration (new `docs/documentation-claims.json`). Derive only volatile claims from
+   [`package.json`](package.json), [`rust-toolchain.toml`](rust-toolchain.toml),
+   [`docs/public-api-contract.json`](docs/public-api-contract.json),
+   [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json), and the fixture pins; make
+   a marked version/count/contract claim in canonical docs fail when it disagrees.
+3. Scope the checker to canonical user/developer documents: `README.md`, `PRODUCT.md`,
+   `ROADMAP.md`, `docs/getting-started.md`, `docs/compatibility.md`, `docs/runtime-support.md`,
+   `docs/api-reference.md`, `docs/alpha-limitations.md`, and `docs/releasing.md`. Exclude
+   historical material (`CHANGELOG.md`, `docs/documentation.md`, old compatibility matrices, and
+   `docs/perf-artifacts/**`) and represent current package version versus planned release version
+   as separate typed claims rather than a false equality check.
+4. Add a focused script test (new `tests/spec/documentation-claims.test.ts`), expose the check in
+   `package.json`, run it in the documentation job in
+   [`.github/workflows/ci.yml`](.github/workflows/ci.yml), and document the allowed claim markers
+   in [`docs/development.md`](docs/development.md), [`docs/testing.md`](docs/testing.md), and
+   [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md). Migrate existing
+   dynamic counts/versions only where they are user-facing or release-relevant; narrative
+   historical text remains historical.
+
+**Done when:** every `parity-tested` alpha cell has deterministic native/Wasm evidence from the
+immutable candidate; reproducible randomized families discover only reviewable regressions; and
+dynamic user-facing facts cannot silently drift from their named source.
+
+### R5 — Turn performance diagnostics into protected, operation-specific evidence (P1; Phase 7)
+
+**Status: PARTIAL.** The current reports are useful diagnosis, not release claims. First make
+the measurement artifact trustworthy, then optimize one dominant layer at a time. All benchmark
+commands remain non-interactive: use existing `npm run bench...` scripts or `vitest bench --run`.
+
+#### R5.1 — Establish a clean controlled benchmark baseline
+
+**Current blocker:** the comparison report intentionally hard-codes JavaScript source matching
+as `not-established`; its schema currently rejects an established JavaScript match, and
+`js/loader.ts` looks for `binding.__ndarxBuildIdentity` that `src/lib.rs` does not export. Both
+the comparison and memory scripts load checkout `dist/`, so they cannot prove an exact retained
+npm artifact. [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) correctly says
+there is no protected baseline yet.
+
+1. Bind every build product to a clean source revision. Update root
+   [`build.rs`](build.rs) to embed only a provable clean Git SHA and expose it from
+   [`src/lib.rs`](src/lib.rs) as the raw `__ndarxBuildIdentity` property that `js/loader.ts`
+   already reads; missing/dirty/custom builds must report no usable identity, never a guess.
+   Add a Wasm equivalent (new `crates/wasm/build.rs`, exported by
+   [`crates/wasm/src/lib.rs`](crates/wasm/src/lib.rs)) and update
+   [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs) so scalar, SIMD, and relaxed-SIMD artifacts
+   retain that same identity.
+2. Add a small generated TypeScript identity owner (new
+   `scripts/write-build-identity.mjs` plus generated `js/build-identity.ts`, or an equivalent
+   tracked generation boundary), invoke it before `tsc` through [`package.json`](package.json),
+   and consume it in [`js/loader.ts`](js/loader.ts). The loaded `dist/` closure identity must
+   equal the native/Wasm identity; it must not be inferred from a checkout at report time.
+3. Replace the provisional report rule in
+   [`benchmarks/comparison-report.mjs`](benchmarks/comparison-report.mjs),
+   [`benchmarks/comparison-schema.mjs`](benchmarks/comparison-schema.mjs),
+   [`benchmarks/environment.mjs`](benchmarks/environment.mjs),
+   [`benchmarks/run-vitest-benches.mjs`](benchmarks/run-vitest-benches.mjs),
+   [`benchmarks/wasm-report.mjs`](benchmarks/wasm-report.mjs), and
+   [`benchmarks/wasm-report-worker.mjs`](benchmarks/wasm-report-worker.mjs). Permit
+   `javascriptSourceMatch: established` only when clean revision, native/Wasm identity, JS closure
+   digest, package/manifest digest, compiler/target features, Python/NumPy identity, thread
+   policy, CPU/OS/power profile, warmup, lifecycle, and full canonical case manifest agree.
+   A dirty tree, quick/custom/subset case set, missing field, or mismatch must leave
+   `claimEligibility.eligible=false` with an exact reason. Add matching failure cases in
+   [`benchmarks/comparison-schema.test.mjs`](benchmarks/comparison-schema.test.mjs) and
+   [`tests/spec/benchmark-comparison-schema.test.ts`](tests/spec/benchmark-comparison-schema.test.ts).
+4. Measure the package, not the checkout. Give `comparison-report.mjs`,
+   `wasm-report-worker.mjs`, and [`benchmarks/memory-check.mjs`](benchmarks/memory-check.mjs) a
+   package-root/release-directory mode, then add
+   `scripts/benchmark-retained-package.mjs` to create a clean consumer from
+   `release-packages/manifest.json` and execute reports there. That is the only release-decision
+   path; direct `dist/` reports remain useful local diagnostics.
+5. On a controlled host, retain three fixed-one-thread and three inherited-thread full reports
+   from the same package build, keeping the policies and Wasm flavors separate. Reject every
+   decision row above 5% median absolute deviation. Bind reviewed native, per-flavor Wasm, and
+   repeat-workload memory baselines under [`benchmarks/baselines/`](benchmarks/baselines/) to the
+   exact host/tier/identity; never auto-refresh. Extend
+   [`benchmarks/regression.mjs`](benchmarks/regression.mjs) and the memory guard only as needed to
+   fail closed against those baselines, including the 10% steady-state/peak-RSS beta policy.
+6. Keep [`.github/workflows/bench-regression.yml`](.github/workflows/bench-regression.yml)
+   trend-only. Once a dedicated stable host exists, add a separate
+   `.github/workflows/benchmark-gate.yml` that takes explicit accepted baseline paths and fails on
+   missing/incomparable evidence; it must never silently substitute `ubuntu-latest`. Add a
+   deterministic report-only neighbor generator (new `benchmarks/diagnostic-slices.mjs`) for
+   threshold-adjacent sizes/layouts, promote a subset into
+   [`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json) only by review, and do
+   not turn random sizes into a noisy release gate.
+7. Record the actual selected host policy and thresholds in
+   [`docs/benchmarking.md`](docs/benchmarking.md),
+   [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
+   [`docs/architecture.md`](docs/architecture.md), [`docs/releasing.md`](docs/releasing.md),
+   [`ROADMAP.md`](ROADMAP.md), and runtime diagnostics where the selected backend is
+   user-relevant.
+
+#### R5.2 — Work through the measured kernel backlog
+
+| Priority target | Change only after layer profiling | Primary source owners | Required preservation evidence |
+|---|---|---|---|
+| Matmul | Preserve the current general 128-row policy until a 64/128/256/512/1024, tall/wide/batched diagnostic matrix proves a better crossover; then compare `matrixmultiply`, faer, and a packageable tuned BLAS, never wrapping a self-threading backend in outer Rayon. | [`crates/core/src/blas.rs`](crates/core/src/blas.rs), [`crates/core/src/tuning.rs`](crates/core/src/tuning.rs), [`benchmarks/linalg.bench.ts`](benchmarks/linalg.bench.ts), root/core Cargo manifests; if exposing backend identity, then `src/lib.rs`, `crates/wasm/src/lib.rs`, `js/loader.ts`, and `js/diagnostics.ts`. | Core boundary-dispatch/matmul tests plus native/Wasm correctness, fixed 256/512 >=80% of NumPy, stable >=95% of experimental, inherited MAD <=5%, and no add/reduction/join/memory canary regression. |
+| Allocating add / `astype` / materialization | Separate facade, adapter, allocation, core kernel, and result-wrap time; remove a copy only with preserved storage layout ownership and general fallback behavior. | [`js/stable-api.ts`](js/stable-api.ts), `src/lib.rs`, [`crates/core/src/ufunc.rs`](crates/core/src/ufunc.rs), [`crates/core/src/ndarray.rs`](crates/core/src/ndarray.rs), [`crates/core/src/pool.rs`](crates/core/src/pool.rs), and dtype/cast core owners. | Same-shape/broadcast/strided/aliasing/integer/Wasm tests; protect the strong 1M add canary and the bounded-memory check. |
+| Concatenate | Measure pair snapshot, list marshalling, allocation, lock order, and copies; consider an internal two-source adapter only if marshalling dominates, always delegating to the same core operation. | `js/stable-api.ts`, `src/lib.rs`, `crates/wasm/src/lib.rs`, [`crates/core/src/concat.rs`](crates/core/src/concat.rs). | Axis/promotion/strided/empty/aliasing/multi-input tests; stable bulk >= matched JavaScript baseline and >=95% of experimental. |
+| Sort | Separate finite scan, copy, comparator, parallel sort, storage construction, and wrapping; retain NaN-last/signed-zero semantics before a finite fast path or dependency. | [`crates/core/src/sort.rs`](crates/core/src/sort.rs), `ndarray.rs`, `pool.rs`. | Exact ordering/membership/axis/dtype/allocation tests; 1K canary and memory remain protected. Keep it experimental until it earns a contract decision. |
+| Indexing | First build fair `take` cases with the same source/index/allocation contract; only consider a typed-index binding when marshalling demonstrably dominates. | `js/stable-api.ts`, `src/lib.rs`, `crates/wasm/src/lib.rs`, and the relevant core indexing path. | Negative-index/bounds/axis/snapshot tests; no public `Int32Array`/`BigInt64Array` shortcut solely for a benchmark. |
+| Wasm fallback | Measure each scalar/SIMD/relaxed-SIMD flavor separately and separate conversion/wrapping from core execution; prefer shared-core or SIMD compilation before a Wasm-only kernel. | `crates/wasm/src/lib.rs`, shared core kernels, [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs), `js/loader.ts`, [`benchmarks/wasm-report.mjs`](benchmarks/wasm-report.mjs), [`benchmarks/wasm-report-worker.mjs`](benchmarks/wasm-report-worker.mjs). | All shipped flavors pass the full root contract and package smoke; improve add/take/matmul without hurting reductions, memory, scalar fallback, or loading. |
+
+For the indexing row, first add the matched `take` workload to
+[`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json),
+[`benchmarks/comparison-schema.mjs`](benchmarks/comparison-schema.mjs),
+[`benchmarks/comparison-report.mjs`](benchmarks/comparison-report.mjs), and
+[`benchmarks/numpy-baseline.py`](benchmarks/numpy-baseline.py), with schema failures in both
+benchmark schema tests. Preserve public behavior with
+[`tests/spec/advanced-indexing.test.ts`](tests/spec/advanced-indexing.test.ts),
+[`tests/spec/public-array-contract.test.ts`](tests/spec/public-array-contract.test.ts), and
+cross-validation before profiling the gather/output core path. For every accepted workstream
+change, run the focused Rust/TypeScript tests, native and forced-Wasm contract suites, the full
+canonical comparison report, the protected regression comparison, and the memory guard from the
+same built candidate; a fast benchmark alone is not acceptance evidence.
+
+**Done when:** the exact release artifact has repeatable, source-matched, operation-aligned
+native and per-flavor Wasm reports; protected baselines fail closed on regression; and only
+measured general policies, never literal benchmark tricks, enter the codebase. The complete
+matmul-backend selection is a beta gate, not a prerequisite for an honest alpha.
+
+### R6 — Operate an alpha, then earn beta scope from evidence (P0/P1; Phase 7 and M6–M8)
+
+**Status: OPEN.** These are operational milestones, so some owners are external systems rather
+than source files. Repository changes must not pretend that a protected environment, npm
+publisher, archive installation, or external user report has happened.
+
+#### R6.1 — `0.1.0-alpha.1`
+
+1. After R1–R4 satisfy their alpha gates, update the synchronized version owners described in
+   R2, add a factual alpha section to [`CHANGELOG.md`](CHANGELOG.md), and complete
+   [`docs/alpha-release-checklist.md`](docs/alpha-release-checklist.md). Keep known limitations
+   in [`docs/alpha-limitations.md`](docs/alpha-limitations.md), not in a vague release note.
+2. Give the retained archives to two independent users on different environments. Their reports
+   use [`.github/ISSUE_TEMPLATE/alpha-canary.yml`](.github/ISSUE_TEMPLATE/alpha-canary.yml) and
+   must cite the archive-manifest digest, empty-project install, documented preprocessing example,
+   diagnostics, backend, Node/OS/libc, and whether they used natural native or Wasm fallback.
+3. Resolve every severity-0/1 report on a new SHA and newly retained archives. Only then tag the
+   candidate and run the protected `next` publication path in `release.yml`; after publication,
+   run [`scripts/verify-published-release.mjs`](scripts/verify-published-release.mjs) and activate
+   the public install wording in [`README.md`](README.md) and
+   [`docs/getting-started.md`](docs/getting-started.md).
+4. Treat the protected GitHub `npm-publication` environment, all eight npm package names, the one
+   approved `alpha.1` bootstrap credential, `NDARX_PROVENANCE_MODE`, and trusted-publisher/OIDC
+   configuration as external-only evidence. After the first publication, configure the publisher
+   for every package, revoke the bootstrap credential, and retain the post-publish JSON report;
+   `latest` must never move during alpha.
+
+#### R6.2 — Alpha operation (M7)
+
+Ship at least `alpha.2` and later focused corrections through the trusted publisher only. Track
+reports by contract cell/backend/platform/severity in the issue tracker; keep the user-facing
+process in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md),
+[`docs/releasing.md`](docs/releasing.md), and the checklist. Re-run the controlled comparison and
+memory report from the exact published artifact, conduct one withdrawal/forward-fix drill with
+the release scripts, and use real canary workload/interchange requests to decide beta work. Do
+not expand the root merely because an experimental analogue has a familiar NumPy name.
+
+#### R6.3 — Beta hardening (M8; starts only after the M7 exit)
+
+1. Freeze the supported-root, dtype, error, Node/OS, and SemVer/deprecation policy in
+   [`PRODUCT.md`](PRODUCT.md), [`ROADMAP.md`](ROADMAP.md),
+   [`docs/public-api-contract.json`](docs/public-api-contract.json),
+   [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json),
+   [`docs/versioning.md`](docs/versioning.md), and [`docs/releasing.md`](docs/releasing.md).
+   Update [`scripts/release-policy.mjs`](scripts/release-policy.mjs) and `release.yml` so beta
+   prereleases are accepted only after that reviewed policy change.
+2. Complete or deliberately narrow the final nine-real-dtype matrix at its true owners:
+   `crates/core/src/dtype.rs`, `crates/core/src/codec.rs`, `ufunc.rs`, `reduce.rs`, indexing and
+   linalg modules, both adapters, `js/dtypes.ts`, stable declarations, and the manifest/fixture
+   suites. Every promoted dtype needs exact scalar, cast/promotion, overflow, reduction,
+   indexing, and round-trip behavior on all claimed backends.
+3. Choose exactly one real interoperability path from alpha evidence. For `.npy`/`.npz`, create a
+   dedicated checked core parser/writer module (new `crates/core/src/npy.rs` or `npz.rs`) with
+   registration in the core/adapters and stable `js/interop.ts` wiring; for Arrow, promote the
+   currently optional [`js/interop.ts`](js/interop.ts) path with explicit dtype/copy/error rules.
+   In either case add malformed-input, size-limit, security, round-trip, native/Wasm policy, and
+   NumPy/Arrow fixture tests before adding it to the root contract. Do not ship both shallowly.
+4. Complete R3 architecture exit, R5 controlled performance/memory gates, release notices/SBOM
+   and attestations, exact-package conformance on every declared platform, and the public
+   withdrawal/forward-fix rehearsal. Beta requires at least three alpha releases, five external
+   applications across three OS families and both Node majors, and a 30-day window with no open
+   severity-0/1 issue.
+
+**Done when:** alpha and beta are earned by retained evidence and external use, not by a version
+string. `0.1.0-beta.1` remains blocked until every M8 exit in [`ROADMAP.md`](ROADMAP.md) is
+attached to the exact candidate.
 
 The key strategic change is to stop asking “How much of NumPy has a matching name?” and start asking “Which numerical Node workflows can users depend on without knowing which backend executed them?”
 
-No repository files were changed during the original audit that produced this plan. The later
-implementation is recorded in [`CHANGELOG.md`](CHANGELOG.md) and the canonical developer docs.
+No repository files were changed during the original audit that produced this plan. This
+historical plan was status-reconciled on 2026-08-03; later implementation is recorded in
+[`CHANGELOG.md`](CHANGELOG.md), [`ROADMAP.md`](ROADMAP.md), and the canonical developer docs.

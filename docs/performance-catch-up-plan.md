@@ -1,0 +1,500 @@
+# Native and Wasm performance catch-up plan
+
+This document turns the July 2026 benchmark evidence into an execution plan.
+It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
+uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
+replace the historical recovery audit in [`../plan.md`](../plan.md).
+
+The objective is not to manufacture one library-wide speed percentage. The
+objective is to bring each important, operation-aligned case to its declared
+floor while preserving correctness, memory safety, stable API semantics, and
+the cases that are already competitive or faster than NumPy.
+
+## Evidence status
+
+The directional baseline was captured on 2026-07-14 with:
+
+- Intel Core Ultra 5 245KF, 14 logical CPUs, and 63.5 GiB RAM;
+- Node.js 22.22.3 and Rust 1.95.0;
+- CPython 3.12.10, NumPy 2.2.6, and scipy-openblas 0.3.29; and
+- separate fixed-one-thread and inherited-thread policies.
+
+All 23 comparison cases passed dtype, shape, value, allocation, and input
+immutability validation. The report was produced from a dirty checkout and the
+complete source/artifact match was not established, so the numbers below are
+diagnostic priorities, not publishable release claims. Phase 0 replaces them
+with an immutable controlled-host baseline before performance gates are
+enabled.
+
+### Current deficits
+
+Percentages are throughput relative to NumPy in the fixed-one-thread report
+unless the row says otherwise. Stable and experimental surfaces remain
+separate.
+
+The causes in the next table are leading hypotheses derived from the size and
+surface ratios. Phase 0 must confirm them with layer-level measurements before
+implementation begins.
+
+| Family | Current evidence | Leading hypothesis | Beta relevance |
+|---|---:|---|---|
+| Allocating add, 1K | stable 7.9%; experimental 12.9% | Fixed call, validation, wrapping, and allocation costs dominate | Diagnostic boundary case; protect it, but do not make it a NumPy floor |
+| Allocating add, 100K | stable 16.6%; experimental 17.3% | Stable overhead is small here; the remaining deficit is below the facade | Supported bulk case and the largest current add blocker |
+| Allocating add, 1M | stable 204.8%; experimental 212.0% | Bulk kernel is already strong | Must not regress |
+| Concatenate, 2x1K | stable 11.2%; experimental 15.1% | Pair validation, JS-to-native list marshalling, allocation, and two small copies dominate | Diagnostic boundary case |
+| Concatenate, 2x100K | stable 92.0%; experimental 93.1% | The contiguous core path is close to NumPy | Supported bulk case; close the remaining gap without harming small or strided paths |
+| Matmul, 64x64 | stable 45.8%; experimental 48.0% | Small GEMM/backend overhead | Diagnostic size, but useful for backend crossover tuning |
+| Matmul, 256x256 | stable 71.7%; experimental 72.3% | Portable GEMM misses the proposed 80% bulk floor | Beta blocker if used for a performance claim |
+| Matmul, 512x512 | stable 78.2%; experimental 79.3% | Just below the proposed floor | Beta blocker if used for a performance claim |
+| Inherited matmul, 256x256 | stable 16.4%; experimental 16.2%; MAD about 18% | Current outer-Rayon/backend policy is unstable and likely partitions this size badly | Must be diagnosed before inherited-thread results can guide a release |
+| Sort, 100K and 1M | experimental 55.3% and 53.5% | Comparator, scan, copy, and algorithm costs remain | Experimental optimization; becomes a gate only if sort enters the beta contract |
+| Wasm add, 100K and 1M | 8.6x and 3.6x slower than native | Scalar Wasm and boundary/storage costs dominate | Fallback-quality work, separate from native-vs-NumPy claims |
+| Wasm matmul, 128 and 256 | 26.1x and 7.8x slower than native | Scalar portable GEMM is not competitive | Fallback-quality work; selected Wasm flavor needs its own target |
+| Wasm sum, 1M and 10M | about 1.1x slower than native | Large contiguous reduction is already healthy | Must not regress |
+
+The standalone regression suite also shows that `shape` access and `take` are
+far behind direct JavaScript property/loop baselines. Those rows are not yet
+operation-aligned: direct JavaScript reuses output storage while ndarx returns
+a validated array result. They are profiling signals, not proof that the core
+gather kernel is equally far behind. Workstream 5 adds fair cases before
+changing the indexing API or implementation.
+
+### 2026-07-15 execution result
+
+The first Workstream 1 candidate was rebuilt and rerun from the current dirty
+checkout. The portable GEMM outer-task minimum was raised from 16 to 128 output
+rows. This is a general task-granularity change, not a shape-specific branch.
+The reports are diagnostic because source/artifact provenance is still
+ineligible until the checkout is clean.
+
+- Focused inherited-thread 256x256 matmul improved from the pre-change
+  17.8%-of-NumPy run to 34.4%, while MAD fell from about 22-23% to 2.1-5.0%.
+  The complete inherited comparison measured 26.4% with MAD below 5%.
+- The complete fixed-thread comparison measured 39.8%, 68.5%, and 81.1% of
+  NumPy at 64x64, 256x256, and 512x512. The 512x512 fixed case is now above
+  the 80% floor; 256x256 still needs backend or crossover work.
+- The inherited 1000x1000 linalg canary still uses useful parallelism, but it
+  is not yet a release decision row: isolated post-change runs ranged from
+  79.9 to 104.8 ops/s for 7-14 workers (each run's MAD was at most 3.3%).
+  That cross-run spread is larger than the permitted change, so the accepted
+  controlled baseline must be repeated before declaring a large-matrix win or
+  regression.
+- `cargo test --locked -p ndarx-core` passed (722 unit, 10 checked-shape, and
+  7 storage-safety tests); `npm run test:ci` passed all 3,058 tests; public API,
+  typecheck, comparison-schema, memory-alpha, and native regression checks also
+  passed. The refreshed Wasm report preserved near-parity reductions but still
+  shows the known add/take/matmul fallback gaps.
+
+Decision: keep the 128-row policy and continue Workstream 1. It removes the
+medium-size inherited collapse without a protected-canary or large-matrix
+regression, but it does not yet satisfy the inherited 80% floor or the fixed
+256x256 floor. The next matmul work must profile backend/core/task layers and
+evaluate a packageable tuned backend or a calibrated crossover; do not add
+more threshold constants from this run alone. Once that evidence is captured,
+resume Workstream 2 (allocating add at 100K) while retaining the current add,
+reduction, concatenate, cumsum, sort, memory, and Wasm reduction canaries.
+
+### Performance that must be preserved
+
+The protected canary set starts with:
+
+- fixed-thread stable allocating add at 1M, currently about 205% of NumPy;
+- stable sum at 1M and 10M, currently about 150% and 322% of NumPy;
+- experimental preallocated add at 100K and 1M, currently about 102% and 107%;
+- experimental cumsum at 100K and 1M, including the much faster preallocated path;
+- stable concatenate at 2x100K, currently about 92% and already close to target;
+- experimental sort at 1K, currently about 121%;
+- native/Wasm large-reduction parity; and
+- the current memory contract, correctness matrix, aliasing behavior, dtype
+  rules, and stable-facade identity.
+
+An optimization does not pass merely because its target case improves. It must
+also keep this canary set, the relevant layout/dtype siblings, and the memory
+contract inside their declared gates.
+
+## Quantitative destination
+
+The canonical beta policy remains the policy in the roadmap:
+
+| Gate | Required result |
+|---|---:|
+| Controlled-baseline regression | Every protected case at least 90% of its accepted baseline after the declared noise adjustment |
+| Stable-facade overhead | Stable at least 95% of experimental for exact shared-kernel cases |
+| Matched JavaScript bulk baseline | Stable at least 100% for supported matched cases at 100K elements or larger |
+| NumPy bulk floor | Stable at least 80%; 100% is the optimization target |
+| Measurement stability | MAD at most 5% for every result used in a beta decision |
+| Repeat-workload memory | No more than 10% above the accepted steady-state and peak-RSS budgets |
+
+The NumPy bulk floor applies to supported add, reduction, join, and matmul
+cases at 100K elements or 256x256 and larger under fixed-one-thread execution.
+Small boundary cases remain protected against regression but are not required
+to match NumPy. Experimental sort and cumsum ratios are not product gates until
+those operations are deliberately promoted.
+
+Wasm needs a separately reviewed target after scalar, SIMD, and relaxed-SIMD
+release artifacts are measured on the same host. Until then, the plan uses
+native/Wasm ratios only to prioritize work and protects the already-good large
+reduction cases.
+
+## Non-negotiable operating rules
+
+1. Optimize an operation family, not a benchmark literal. No size, slice, or
+   shape special case is accepted unless it represents a documented general
+   dispatch class with neighboring-size and neighboring-layout evidence.
+2. Keep fixed-one-thread and inherited-thread reports separate. A win in one
+   policy cannot compensate for a regression in the other.
+3. Profile before changing architecture. First separate facade, adapter,
+   allocation, core-kernel, and result-wrapping time.
+4. Change one semantic owner at a time. Core kernel work belongs in
+   `crates/core`; adapters translate; the stable facade validates and
+   normalizes public inputs.
+5. Preserve exact allocation contracts. An allocating operation cannot be
+   compared with or silently converted into an `out=` operation.
+6. Preserve dtype, layout, aliasing, NaN, signed-zero, overflow, and error
+   semantics. Fast paths must fall back to the characterized general path.
+7. Run correctness, safety, memory, and benchmark canaries from the same built
+   candidate. Do not accept checkout-only binaries or stale ignored artifacts.
+8. Reject unstable evidence. Rerun MAD-over-5% cases; do not average them into
+   a pass or tune thresholds from a noisy result.
+9. Keep dependency and binary-size costs visible. A tuned BLAS or sorting
+   dependency must be licensed, packaged, and tested on every claimed target.
+10. Document every accepted threshold and backend decision in the owning
+    developer documentation and runtime diagnostics.
+
+## Phase 0 - Establish trustworthy before/after evidence
+
+Priority: P0. Estimated size: medium.
+
+### Work
+
+- Finish and commit the current candidate, then build native, scalar Wasm,
+  SIMD Wasm, relaxed-SIMD Wasm, and TypeScript artifacts from that exact clean
+  revision.
+- Add complete native and JavaScript build identities so the comparison report
+  can establish source/artifact equality instead of reporting it as unknown.
+- Select a controlled host profile: performance power mode, stable background
+  load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and
+  thermal procedure.
+- Capture three complete fixed-one-thread reports and three inherited-thread
+  reports. Require every decision case to meet the 5% MAD rule.
+- Accept the first protected native and memory baselines in a separate reviewed
+  change. Keep Wasm baselines per flavor rather than merging them.
+- Add a small diagnostic harness that measures the same operation at four
+  layers where available: stable facade, experimental entry point, raw native
+  adapter, and Rust core. Record allocation count/bytes and output wrapping
+  separately from kernel time.
+- Add neighboring diagnostic sizes around existing thresholds. These are
+  investigation reports, not extra canonical comparison cases until their
+  long-term value is demonstrated.
+
+### Exit
+
+- The source/artifact prerequisite is true for every retained report.
+- Repeated results are stable enough to distinguish a 5-10% change.
+- Every priority gap has an attributed dominant layer rather than a guess.
+- The protected canary and memory baselines are reviewable and reproducible.
+
+## Workstream 1 - Matmul backend and thread policy
+
+Priority: P1. Estimated size: large. Current 256x256 and 512x512 results miss
+the proposed native bulk floor, and inherited 256x256 is both slow and
+unstable.
+
+Owning seams:
+
+- `crates/core/src/blas.rs` for GEMM dispatch and data flow;
+- `crates/core/src/tuning.rs` for portable-backend crossover thresholds;
+- Cargo feature/package assembly for the selected production backend; and
+- runtime diagnostics for reporting the backend actually used.
+
+### Investigation matrix
+
+- Backends: portable `matrixmultiply`, faer, and the packageable tuned BLAS
+  candidate.
+- Thread counts: 1, 2, 4, physical-core count, and inherited environment.
+- Shapes: square 64/128/256/512/1024 plus representative tall, wide, and
+  batched shapes.
+- Inputs: C-contiguous first, followed by characterized copy/conversion cases.
+- Measurements: complete call, core GEMM only, output allocation, input
+  conversion/copy, task count, chunk rows, and variability.
+
+### Changes to evaluate
+
+- Disable outer Rayon splitting for sizes where repeated small GEMM calls lose
+  to one serial portable GEMM. The current 4,000,000-work threshold and
+  16-rows-per-task rule are hypotheses, not permanent constants.
+- Calibrate portable crossover from a grid, then encode one general policy with
+  boundary tests. Do not tune only 256x256.
+- The first implementation candidate is to raise the portable GEMM minimum
+  task size from 16 to 128 output rows. This is a general task-granularity
+  policy, not a 256x256 special case; it must be validated against 256, 512,
+  and 1000-sized matrices before acceptance.
+- Prefer a tuned backend that owns its own threading for release matmul, and
+  never wrap it in outer Rayon. Enabling the existing `mkl` feature alone does
+  not satisfy this because it does not currently own matmul.
+- Remove any remaining avoidable input or output conversion after core-only
+  profiling proves it is material.
+- Package and smoke-test the chosen backend on every native target included in
+  a performance claim. Record license, binary-size, load, and ABI effects.
+
+### Acceptance
+
+- Fixed-thread stable matmul reaches at least 80% of NumPy at 256x256 and
+  512x512; 100% remains the target.
+- Inherited 256x256 and 512x512 have MAD at most 5% and no unexplained collapse
+  relative to the selected backend's thread policy.
+- Stable remains at least 95% of experimental.
+- No protected add, reduction, join, memory, or correctness canary regresses.
+
+## Workstream 2 - Allocating add and stable-boundary overhead
+
+Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
+
+Owning seams:
+
+- `js/stable-api.ts` for stable validation and result wrapping;
+- `src/lib.rs` for N-API translation;
+- `crates/core/src/ufunc.rs` for same-shape contiguous output; and
+- `crates/core/src/ndarray.rs` and `pool.rs` for final storage allocation.
+
+### Work
+
+- Decompose stable, experimental, raw-adapter, and core throughput at 1K,
+  100K, and 1M. The stable/experimental ratio is already about 96% at 100K and
+  1M, so do not attribute the 100K deficit to the facade without evidence.
+- Count stable metadata-cache lookups, proxy crossings, raw receiver lookups,
+  N-API object construction, storage allocations, and full-buffer writes per
+  call.
+- If stable validation is material, obtain each operand's cached metadata once
+  and pass it through validation rather than repeating WeakMap/proxy work.
+- If output construction is material, add a sound typed-final-storage path or
+  direct initialized byte-storage path that avoids a second full copy. Keep
+  allocation layout ownership explicit; never reintroduce cross-layout `Vec`
+  ownership transfers.
+- Recheck the ufunc parallel crossover around 100K-1M. Preserve the strong 1M
+  result and avoid spawning work below the measured crossover.
+- Keep `out=` experimental unless the product contract deliberately promotes
+  it. Do not claim an allocating improvement from a preallocated result.
+
+### Acceptance
+
+- Stable allocating add at 100K reaches the 80% NumPy floor first, then the
+  100% target, without reducing the current 1M canary below its protected
+  baseline.
+- Stable is at least 95% of experimental for 100K and 1M.
+- The 1K case improves only through a general reduction in fixed overhead; it
+  is not blocked on NumPy parity.
+- Same-shape, broadcast, strided, aliasing, integer, and Wasm correctness cases
+  remain unchanged.
+
+## Workstream 3 - Concatenate copies and pair marshalling
+
+Priority: P1 for closing the 2x100K bulk gap; P2 for the 2x1K boundary case.
+Estimated size: medium.
+
+Owning seams:
+
+- `js/stable-api.ts` for pair snapshot and shape validation;
+- `src/lib.rs` and `crates/wasm/src/lib.rs` for list translation; and
+- `crates/core/src/concat.rs` for ordered source guards and contiguous copies.
+
+### Work
+
+- Measure stable pair validation, JS array creation (`pair.map`), adapter list
+  conversion, core lock acquisition, output allocation, and memcpy separately.
+- Preserve the current general contiguous implementation first. For axis 0,
+  same dtype, and C-contiguous inputs, verify that exactly one output
+  allocation and one copy per source occur.
+- If adapter list marshalling dominates two-input joins, consider an internal
+  two-source binding used by the stable pair contract. It must delegate to the
+  same core semantic owner and must not add a new public API.
+- Reuse one captured metadata record per input in the stable facade if repeated
+  shape/dtype/layout queries are measurable.
+- Keep the ordered distinct-storage guard model and all alias/overlapping-view
+  tests. A faster lock order that can deadlock or observe mutation is rejected.
+- Add neighboring two-source and multi-source diagnostics so a pair fast path
+  cannot regress general concatenate.
+
+### Acceptance
+
+- Stable 2x100K concatenate reaches at least 100% of its matched JavaScript
+  bulk baseline and targets 100% of NumPy.
+- Stable remains at least 95% of experimental at bulk size.
+- The 2x1K case improves through general fixed-cost removal, with no special
+  NumPy parity requirement.
+- Axis, promotion, strided, empty, aliasing, and multi-input behavior passes.
+
+## Workstream 4 - Sorting algorithm and output storage
+
+Priority: P2 while sort remains experimental. Estimated size: medium to large.
+
+Owning seam: `crates/core/src/sort.rs`, with storage construction in
+`crates/core/src/ndarray.rs` and pool behavior in `crates/core/src/pool.rs`.
+
+### Work
+
+- Split the measurement into finite-value scan, input copy, comparator sort,
+  parallel sort, output-storage construction, and result wrapping.
+- Benchmark candidate algorithms on deterministic finite, duplicate-heavy,
+  already-sorted, reverse-sorted, signed-zero, infinity, and NaN fixtures.
+- Preserve NumPy-compatible NaN-last and signed-zero behavior explicitly. A
+  finite fast path may use a cheaper comparator only after characterization
+  proves equivalent ordering for the contracted cases.
+- Avoid converting a completed `Vec<f64>` into byte storage through another
+  full copy if a sound typed final-storage constructor can own it directly.
+  The constructor must retain the original allocation layout.
+- Calibrate serial/parallel crossover across neighboring sizes. Keep the 1K
+  canary and do not let a 500K threshold become an unreviewed magic number.
+- Add a dependency only if it wins across fixtures and its maintenance,
+  licensing, binary-size, and Wasm implications are acceptable.
+
+### Acceptance
+
+- Experimental 100K and 1M sort target 100% of NumPy and must first cross 80%
+  before promotion is considered.
+- MAD is at most 5%, and 1K sort stays inside its protected baseline.
+- Exact membership, NaN placement, signed-zero policy, axis sorting, dtype,
+  and allocation tests pass.
+
+## Workstream 5 - Fair indexing and metadata evidence
+
+Priority: P2. Estimated size: medium. Do not optimize from the current
+unmatched direct-JS ratios.
+
+Owning seams:
+
+- `js/stable-api.ts` for index snapshot and public contract;
+- `src/lib.rs` and `crates/wasm/src/lib.rs` for number-to-index conversion; and
+- core indexing for the gather loop and output construction.
+
+### Work
+
+- Add operation-aligned `take` cases: same input/index fixture, dtype, axis,
+  allocation contract, and result shape for ndarx, NumPy, and JavaScript.
+- Add a separate preallocated JavaScript diagnostic rather than mixing it with
+  allocating ndarx results.
+- Measure JS index snapshot, `Vec<f64>` N-API marshalling, validation and
+  conversion to `isize`, core address calculation, gather copy, and output
+  wrapping.
+- Evaluate a typed-index adapter path only if marshalling dominates. Any public
+  `Int32Array`/`BigInt64Array` support is a contract decision, not a hidden
+  benchmark shortcut.
+- Measure cached metadata access against an ordinary non-Proxy object and the
+  experimental/raw layers. Treat shape access as fixed API overhead, not a
+  bulk-kernel target.
+
+### Acceptance
+
+- A fair report identifies the real take bottleneck and becomes the only basis
+  for an indexing speed claim.
+- Stable facade semantics, index bounds/errors, negative indices, axis rules,
+  and caller-input snapshotting remain intact.
+- No public API expansion occurs solely to win a microbenchmark.
+
+## Workstream 6 - Wasm fallback performance
+
+Priority: P2 after native semantic and storage paths stabilize. Estimated size:
+large.
+
+Owning seams:
+
+- `crates/wasm/src/lib.rs` for translation;
+- shared core kernels for algorithmic work;
+- Wasm build/loader selection for scalar, SIMD, and relaxed-SIMD flavors; and
+- the native/Wasm diagnostic worker for matched evidence.
+
+### Work
+
+- Run the same four-sample alternating-order diagnostic for every shipped Wasm
+  flavor. Record actual selected flavor and artifact digest.
+- Separate boundary conversion and result wrapping from core Wasm execution.
+- Confirm whether add/indexing gaps come from memory copies, scalar codegen,
+  allocator behavior, or adapter conversion before adding Wasm-specific code.
+- Prefer shared core improvements and SIMD-enabled compilation. Add a
+  Wasm-specific kernel only where target constraints genuinely differ and it
+  remains covered by shared semantic tests.
+- Evaluate a tiled Wasm GEMM suited to available SIMD rather than assuming the
+  native portable backend is optimal under `wasm32`.
+- Protect large reductions, which are already within about 14% of native, and
+  keep scalar Wasm as a correctness fallback even if SIMD becomes the normal
+  performance flavor.
+- After flavor baselines are stable, propose per-family Wasm floors for add,
+  reduction, indexing, and matmul in a reviewed roadmap change.
+
+### Acceptance
+
+- Every Wasm flavor passes the complete supported contract and reports its
+  identity truthfully.
+- Selected-flavor add, take, and matmul improve materially without regressing
+  large reductions, memory, scalar fallback correctness, or package loading.
+- No native-vs-NumPy release claim includes Wasm results.
+
+## Phase 7 - Convert accepted gains into protected product evidence
+
+Priority: P0 before beta. Estimated size: medium.
+
+### Work
+
+- Build the exact packed release artifact with the selected native backend and
+  Wasm flavors, then run all performance and correctness checks through a clean
+  consumer installation.
+- Run at least three fixed-thread and inherited-thread repetitions on the
+  controlled host. Reject or investigate every decision row above 5% MAD.
+- Compare against the reviewed protected native, memory, and per-flavor Wasm
+  baselines. Missing or incomparable evidence fails closed.
+- Promote only stable supported cases into beta gates. Keep experimental
+  results visible without treating them as product guarantees.
+- Record compiler flags, target features, backend, package digest, source/build
+  identity, CPU/OS/power profile, thread pools, and memory lifecycle.
+- Update runtime, benchmarking, architecture, release, and changelog documents
+  with the actual selected policies and remaining limitations.
+
+### Exit
+
+- All current supported bulk cases meet the 80% NumPy floor and target 100%.
+- Matched stable JavaScript bulk cases meet or exceed 100%.
+- Stable facade throughput is at least 95% of experimental on shared kernels.
+- Every protected case remains at least 90% of its accepted baseline, all
+  decision rows meet the 5% MAD requirement, and memory stays within budget.
+- The exact package—not a checkout-only build—reproduces the evidence.
+
+## Execution order and review gates
+
+| Order | Deliverable | Review gate before continuing |
+|---:|---|---|
+| 1 | Clean controlled baseline and layer-decomposition harness | Source/artifact match true; repeated reports stable |
+| 2 | Matmul backend/thread decision | 256/512 floors met; inherited variance understood; packaging cost accepted |
+| 3 | Allocating add 100K | Bulk floor met; 1M add and reductions protected |
+| 4 | Concatenate 2x100K | Matched-JS gate met; alias/general paths protected |
+| 5 | Fair take/metadata evidence | Operation-aligned bottleneck established before API changes |
+| 6 | Sort work, if beta scope warrants it | 100K/1M cross 80%; semantic fixtures green |
+| 7 | Wasm flavor and kernel work | Selected flavor improves; scalar correctness and reductions protected |
+| 8 | Exact-package controlled gate | All beta performance, stability, memory, and provenance gates pass |
+
+Each optimization change should contain one hypothesis, one owning seam, one
+focused benchmark report, and the full relevant canary result. If a hypothesis
+is disproved, revert the experimental complexity rather than retaining a new
+abstraction with no measured benefit.
+
+## Standard verification for every accepted optimization
+
+Use the exact commands and controlled variants documented in
+[`benchmarking.md`](benchmarking.md). At minimum:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --workspace -- -D warnings
+cargo test --locked -p ndarx-core
+npm run test:ci
+npm run typecheck:public
+npm run api:check
+npm run memory:alpha
+npm run bench:comparisons:test
+npm run bench
+npm run bench:comparisons
+npm run bench:wasm:report
+```
+
+Use `npm run bench:parallel` and a separately named inherited-thread comparison
+for threading work. All Vitest benchmarks remain one-shot; never use plain
+watch-mode `vitest bench` in automation.

@@ -19,11 +19,18 @@ use crate::ndarray::NdArray;
 use crate::pool;
 use crate::pool::{vec_f32_into_bytes, vec_f64_into_bytes, vec_i32_into_bytes};
 use crate::shape::{allocation_error, checked_byte_offset, checked_nbytes, checked_shape_size};
+use std::mem::MaybeUninit;
 
 #[cfg(feature = "parallel")]
 use crate::tuning::{
     PARALLEL_UFUNC_CHUNK_ELEMS, PARALLEL_UFUNC_MIN_ELEMS_CHEAP, PARALLEL_UFUNC_MIN_ELEMS_HEAVY,
 };
+
+// Direct binary kernels touch three memory streams and scale profitably below
+// the general unary/FMA cutoff once input snapshots and the final copy are
+// removed. Keep this local so unrelated kernels retain their tuned threshold.
+#[cfg(feature = "parallel")]
+const PARALLEL_BINARY_UFUNC_MIN_ELEMS_CHEAP: usize = 250_000;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline(always)]
@@ -685,93 +692,259 @@ fn apply_binary_op_f32_fast(op: BinaryOp, a: f32, b: f32) -> f32 {
     }
 }
 
+/// Run a closure while holding immutable input buffers in stable address order.
+///
+/// Views of the same array share one non-reentrant mutex, so they must reuse a
+/// single guard. Distinct buffers are always locked by storage identity. This
+/// is the common synchronization primitive for fresh-output binary kernels and
+/// prevents both full-buffer snapshots and lock-order cycles.
+#[inline]
+fn with_ordered_binary_reads<R>(a: &NdArray, b: &NdArray, f: impl FnOnce(&[u8], &[u8]) -> R) -> R {
+    if a.shares_storage(b) {
+        let buffer = a.read_buffer();
+        f(&buffer, &buffer)
+    } else if a.storage_id() < b.storage_id() {
+        let a_buffer = a.read_buffer();
+        let b_buffer = b.read_buffer();
+        f(&a_buffer, &b_buffer)
+    } else {
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        f(&a_buffer, &b_buffer)
+    }
+}
+
+/// Run an `out=` kernel with three distinct backing allocations locked in
+/// stable address order. The inputs may share one allocation with each other,
+/// but the output must not share storage with either input.
+#[inline]
+fn with_ordered_binary_reads_and_write<R>(
+    a: &NdArray,
+    b: &NdArray,
+    out: &NdArray,
+    f: impl FnOnce(&[u8], &[u8], &mut [u8]) -> R,
+) -> R {
+    debug_assert!(!a.shares_storage(out));
+    debug_assert!(!b.shares_storage(out));
+
+    let a_id = a.storage_id();
+    let b_id = b.storage_id();
+    let out_id = out.storage_id();
+
+    if a.shares_storage(b) {
+        if a_id < out_id {
+            let input = a.read_buffer();
+            let mut output = out.write_buffer();
+            return f(&input, &input, &mut output);
+        }
+        let mut output = out.write_buffer();
+        let input = a.read_buffer();
+        return f(&input, &input, &mut output);
+    }
+
+    if a_id < b_id {
+        if out_id < a_id {
+            let mut output = out.write_buffer();
+            let a_buffer = a.read_buffer();
+            let b_buffer = b.read_buffer();
+            f(&a_buffer, &b_buffer, &mut output)
+        } else if out_id < b_id {
+            let a_buffer = a.read_buffer();
+            let mut output = out.write_buffer();
+            let b_buffer = b.read_buffer();
+            f(&a_buffer, &b_buffer, &mut output)
+        } else {
+            let a_buffer = a.read_buffer();
+            let b_buffer = b.read_buffer();
+            let mut output = out.write_buffer();
+            f(&a_buffer, &b_buffer, &mut output)
+        }
+    } else if out_id < b_id {
+        let mut output = out.write_buffer();
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        f(&a_buffer, &b_buffer, &mut output)
+    } else if out_id < a_id {
+        let b_buffer = b.read_buffer();
+        let mut output = out.write_buffer();
+        let a_buffer = a.read_buffer();
+        f(&a_buffer, &b_buffer, &mut output)
+    } else {
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        let mut output = out.write_buffer();
+        f(&a_buffer, &b_buffer, &mut output)
+    }
+}
+
+#[inline]
+fn with_ordered_read_and_write<R>(
+    input: &NdArray,
+    out: &NdArray,
+    f: impl FnOnce(&[u8], &mut [u8]) -> R,
+) -> R {
+    debug_assert!(!input.shares_storage(out));
+    if input.storage_id() < out.storage_id() {
+        let input_buffer = input.read_buffer();
+        let mut output_buffer = out.write_buffer();
+        f(&input_buffer, &mut output_buffer)
+    } else {
+        let mut output_buffer = out.write_buffer();
+        let input_buffer = input.read_buffer();
+        f(&input_buffer, &mut output_buffer)
+    }
+}
+
+#[inline(always)]
+fn binary_f64_into_uninit_bytes(
+    op: BinaryOp,
+    lhs: &[f64],
+    rhs: &[f64],
+    dst: &mut [MaybeUninit<u8>],
+) {
+    assert_eq!(lhs.len(), rhs.len(), "ufunc input length mismatch");
+    assert_eq!(
+        dst.len(),
+        std::mem::size_of_val(lhs),
+        "ufunc byte-output length mismatch"
+    );
+
+    let dst_ptr = dst.as_mut_ptr().cast::<u8>();
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if avx2_available() && !matches!(op, BinaryOp::Power) {
+        // SAFETY: AVX2 availability is checked above. The destination spans
+        // exactly lhs.len() f64 values and the kernel uses unaligned stores.
+        unsafe {
+            binary_f64_into_uninit_bytes_avx2(op, lhs, rhs, dst_ptr);
+        }
+        return;
+    }
+
+    for i in 0..lhs.len() {
+        let value = apply_binary_op_f64_fast(op, lhs[i], rhs[i]);
+        // SAFETY: each iteration initializes one disjoint native-endian f64
+        // within the MaybeUninit<u8> destination. Unaligned writes are valid
+        // for the byte-owned allocation.
+        unsafe {
+            std::ptr::write_unaligned(dst_ptr.add(i * 8).cast::<f64>(), value);
+        }
+    }
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[target_feature(enable = "avx2")]
+unsafe fn binary_f64_into_uninit_bytes_avx2(op: BinaryOp, lhs: &[f64], rhs: &[f64], dst: *mut u8) {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::{
+        _mm256_add_pd, _mm256_div_pd, _mm256_loadu_pd, _mm256_mul_pd, _mm256_storeu_pd,
+        _mm256_sub_pd,
+    };
+    #[cfg(target_arch = "x86_64")]
+    use std::arch::x86_64::{
+        _mm256_add_pd, _mm256_div_pd, _mm256_loadu_pd, _mm256_mul_pd, _mm256_storeu_pd,
+        _mm256_sub_pd,
+    };
+
+    let mut i = 0usize;
+    while i + 4 <= lhs.len() {
+        let a = unsafe { _mm256_loadu_pd(lhs.as_ptr().add(i)) };
+        let b = unsafe { _mm256_loadu_pd(rhs.as_ptr().add(i)) };
+        let value = match op {
+            BinaryOp::Add => _mm256_add_pd(a, b),
+            BinaryOp::Subtract => _mm256_sub_pd(a, b),
+            BinaryOp::Multiply => _mm256_mul_pd(a, b),
+            BinaryOp::Divide => _mm256_div_pd(a, b),
+            BinaryOp::Power => unreachable!("power is handled by the scalar kernel"),
+        };
+        unsafe {
+            _mm256_storeu_pd(dst.add(i * 8).cast::<f64>(), value);
+        }
+        i += 4;
+    }
+    while i < lhs.len() {
+        let value = apply_binary_op_f64_fast(op, lhs[i], rhs[i]);
+        unsafe {
+            std::ptr::write_unaligned(dst.add(i * 8).cast::<f64>(), value);
+        }
+        i += 1;
+    }
+}
+
+#[inline(always)]
+fn binary_f32_into_uninit_bytes(
+    op: BinaryOp,
+    lhs: &[f32],
+    rhs: &[f32],
+    dst: &mut [MaybeUninit<u8>],
+) {
+    assert_eq!(lhs.len(), rhs.len(), "ufunc input length mismatch");
+    assert_eq!(
+        dst.len(),
+        std::mem::size_of_val(lhs),
+        "ufunc byte-output length mismatch"
+    );
+
+    let dst_ptr = dst.as_mut_ptr().cast::<u8>();
+    for i in 0..lhs.len() {
+        let value = apply_binary_op_f32_fast(op, lhs[i], rhs[i]);
+        // SAFETY: see binary_f64_into_uninit_bytes; the same argument applies
+        // to native-endian f32 values.
+        unsafe {
+            std::ptr::write_unaligned(dst_ptr.add(i * 4).cast::<f32>(), value);
+        }
+    }
+}
+
 /// Apply a binary op to two contiguous f64 slices, producing an f64 result buffer.
 fn binary_f64_contiguous(op: BinaryOp, a: &[f64], b: &[f64]) -> Vec<u8> {
+    #[cfg(feature = "parallel")]
     let len = a.len();
-    let mut result = pool::take_f64_buffer_uninit(len);
+    let nbytes = std::mem::size_of_val(a);
+    let mut result = pool::take_buffer(nbytes);
 
     #[cfg(feature = "parallel")]
     {
         let parallel_min = if matches!(op, BinaryOp::Power) {
             PARALLEL_UFUNC_MIN_ELEMS_HEAVY
         } else {
-            PARALLEL_UFUNC_MIN_ELEMS_CHEAP
+            PARALLEL_BINARY_UFUNC_MIN_ELEMS_CHEAP
         };
         if len >= parallel_min && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
-            result
-                .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
+            result.spare_capacity_mut()[..nbytes]
+                .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS * std::mem::size_of::<f64>())
                 .zip(a.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
                 .zip(b.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
-                .for_each(|((dst, lhs), rhs)| match op {
-                    BinaryOp::Add => binary_f64_add_into(lhs, rhs, dst),
-                    BinaryOp::Subtract => binary_f64_subtract_into(lhs, rhs, dst),
-                    BinaryOp::Multiply => binary_f64_multiply_into(lhs, rhs, dst),
-                    BinaryOp::Divide => binary_f64_divide_into(lhs, rhs, dst),
-                    BinaryOp::Power => {
-                        for i in 0..dst.len() {
-                            dst[i] = lhs[i].powf(rhs[i]);
-                        }
-                    }
+                .for_each(|((dst, lhs), rhs)| {
+                    binary_f64_into_uninit_bytes(op, lhs, rhs, dst);
                 });
-            return vec_f64_into_bytes(result);
+            // SAFETY: every spare-capacity byte in 0..nbytes was initialized
+            // exactly once by the disjoint parallel chunks above.
+            unsafe {
+                result.set_len(nbytes);
+            }
+            return result;
         }
     }
 
-    match op {
-        BinaryOp::Add => {
-            binary_f64_add_into(a, b, &mut result);
-        }
-        BinaryOp::Subtract => {
-            binary_f64_subtract_into(a, b, &mut result);
-        }
-        BinaryOp::Multiply => {
-            binary_f64_multiply_into(a, b, &mut result);
-        }
-        BinaryOp::Divide => {
-            binary_f64_divide_into(a, b, &mut result);
-        }
-        BinaryOp::Power => {
-            for i in 0..len {
-                result[i] = a[i].powf(b[i]);
-            }
-        }
+    binary_f64_into_uninit_bytes(op, a, b, &mut result.spare_capacity_mut()[..nbytes]);
+    // SAFETY: the kernel initialized every byte in 0..nbytes.
+    unsafe {
+        result.set_len(nbytes);
     }
-    vec_f64_into_bytes(result)
+    result
 }
 
 /// Apply a binary op to two contiguous f32 slices, producing an f32 result buffer.
 fn binary_f32_contiguous(op: BinaryOp, a: &[f32], b: &[f32]) -> Vec<u8> {
-    let len = a.len();
-    let mut result = pool::take_f32_buffer_uninit(len);
-    match op {
-        BinaryOp::Add => {
-            for i in 0..len {
-                result[i] = a[i] + b[i];
-            }
-        }
-        BinaryOp::Subtract => {
-            for i in 0..len {
-                result[i] = a[i] - b[i];
-            }
-        }
-        BinaryOp::Multiply => {
-            for i in 0..len {
-                result[i] = a[i] * b[i];
-            }
-        }
-        BinaryOp::Divide => {
-            for i in 0..len {
-                result[i] = a[i] / b[i];
-            }
-        }
-        BinaryOp::Power => {
-            for i in 0..len {
-                result[i] = a[i].powf(b[i]);
-            }
-        }
+    let nbytes = std::mem::size_of_val(a);
+    let mut result = pool::take_buffer(nbytes);
+    binary_f32_into_uninit_bytes(op, a, b, &mut result.spare_capacity_mut()[..nbytes]);
+    // SAFETY: the kernel initialized every byte in 0..nbytes.
+    unsafe {
+        result.set_len(nbytes);
     }
-    vec_f32_into_bytes(result)
+    result
 }
 
 /// Try the contiguous fast path for binary ufuncs.
@@ -795,24 +968,22 @@ fn try_binary_contiguous(
         return None; // Let the generic path handle empty arrays
     }
 
-    let a_buf = a.snapshot_buffer();
-    let b_buf = b.snapshot_buffer();
     let a_off = a.offset();
     let b_off = b.offset();
 
-    let out_buffer = match result_dtype {
+    let out_buffer = with_ordered_binary_reads(a, b, |a_buf, b_buf| match result_dtype {
         DType::Float64 => {
-            let a_slice = try_as_f64(&a_buf, a_off, size)?;
-            let b_slice = try_as_f64(&b_buf, b_off, size)?;
-            binary_f64_contiguous(op, a_slice, b_slice)
+            let a_slice = try_as_f64(a_buf, a_off, size)?;
+            let b_slice = try_as_f64(b_buf, b_off, size)?;
+            Some(binary_f64_contiguous(op, a_slice, b_slice))
         }
         DType::Float32 => {
-            let a_slice = try_as_f32(&a_buf, a_off, size)?;
-            let b_slice = try_as_f32(&b_buf, b_off, size)?;
-            binary_f32_contiguous(op, a_slice, b_slice)
+            let a_slice = try_as_f32(a_buf, a_off, size)?;
+            let b_slice = try_as_f32(b_buf, b_off, size)?;
+            Some(binary_f32_contiguous(op, a_slice, b_slice))
         }
-        _ => return None,
-    };
+        _ => None,
+    })?;
 
     Some(Ok(NdArray::from_contiguous_output(
         out_buffer,
@@ -1676,6 +1847,18 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
             promoted
         };
 
+    // The dominant elementwise case does not need broadcasting metadata.
+    // Validate its complete output bound, then dispatch while the equal-shape
+    // fact is still explicit. This removes several temporary shape/stride
+    // vectors from every contiguous array-array call.
+    let equal_shape = a.shape() == b.shape();
+    if equal_shape && !result_dtype.is_integer() {
+        checked_nbytes(a.shape(), result_dtype.itemsize(), "binary ufunc")?;
+        if let Some(result) = try_binary_contiguous(op, a, b, result_dtype) {
+            return result;
+        }
+    }
+
     // Establish the complete output bound before an optimized path can
     // allocate. Broadcast fast paths can produce an output much larger than
     // either operand individually.
@@ -1698,13 +1881,6 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
     // once the intermediate exceeds 2^53. One exact kernel owns every layout.
     if result_dtype.is_integer() {
         return binary_integer_ufunc(op, a, b, &br, result_dtype, out_nbytes);
-    }
-
-    // --- Contiguous fast path (P0-C) ---
-    // For same-dtype, same-shape, C-contiguous arrays, bypass the strided
-    // decode/encode loop and operate directly on typed slices.
-    if let Some(result) = try_binary_contiguous(op, a, b, result_dtype) {
-        return result;
     }
 
     // --- Non-contiguous 2-D fast path (P1-C) ---
@@ -1766,36 +1942,33 @@ pub fn binary_ufunc(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResult<NdArr
     let mut out_buffer = pool::try_take_buffer(out_nbytes)
         .map_err(|error| allocation_error("binary ufunc", out_nbytes, error))?;
 
-    // Snapshot both inputs before evaluating. They may be the same allocation
-    // (or overlapping views of it), in which case holding two read guards
-    // would recursively lock the same non-reentrant mutex.
-    let a_buf = a.snapshot_buffer();
-    let b_buf = b.snapshot_buffer();
     let a_offset = a.offset();
     let b_offset = b.offset();
     let a_dtype = a.dtype();
     let b_dtype = b.dtype();
 
-    if out_shape.is_empty() {
-        // 0-d: single element
-        let va = read_element(&a_buf, a_offset, a_dtype);
-        let vb = read_element(&b_buf, b_offset, b_dtype);
-        encode_element(apply_binary_op(op, va, vb), result_dtype, &mut out_buffer);
-    } else {
-        let (iter_shape, iter_strides_a, iter_strides_b) =
-            collapse_broadcast_dims(out_shape, &br.strides_a, &br.strides_b);
-        let ndim = iter_shape.len();
-        let mut indices = vec![0usize; ndim];
-
-        for _ in 0..out_size {
-            let off_a = strided_offset(&indices, &iter_strides_a, a_offset);
-            let off_b = strided_offset(&indices, &iter_strides_b, b_offset);
-            let va = read_element(&a_buf, off_a, a_dtype);
-            let vb = read_element(&b_buf, off_b, b_dtype);
+    with_ordered_binary_reads(a, b, |a_buf, b_buf| {
+        if out_shape.is_empty() {
+            // 0-d: single element
+            let va = read_element(a_buf, a_offset, a_dtype);
+            let vb = read_element(b_buf, b_offset, b_dtype);
             encode_element(apply_binary_op(op, va, vb), result_dtype, &mut out_buffer);
-            increment_indices(&mut indices, &iter_shape);
+        } else {
+            let (iter_shape, iter_strides_a, iter_strides_b) =
+                collapse_broadcast_dims(out_shape, &br.strides_a, &br.strides_b);
+            let ndim = iter_shape.len();
+            let mut indices = vec![0usize; ndim];
+
+            for _ in 0..out_size {
+                let off_a = strided_offset(&indices, &iter_strides_a, a_offset);
+                let off_b = strided_offset(&indices, &iter_strides_b, b_offset);
+                let va = read_element(a_buf, off_a, a_dtype);
+                let vb = read_element(b_buf, off_b, b_dtype);
+                encode_element(apply_binary_op(op, va, vb), result_dtype, &mut out_buffer);
+                increment_indices(&mut indices, &iter_shape);
+            }
         }
-    }
+    });
 
     Ok(NdArray::from_contiguous_output(
         out_buffer,
@@ -2875,6 +3048,149 @@ pub fn binary_ufunc_scalar_inplace(op: BinaryOp, a: &NdArray, scalar: f64) -> Nd
     Ok(())
 }
 
+fn fill_binary_ufunc_into_locked(
+    op: BinaryOp,
+    a: &NdArray,
+    b: &NdArray,
+    out: &NdArray,
+    br: &crate::broadcast::BroadcastResult,
+    result_dtype: DType,
+    a_buf: &[u8],
+    b_buf: &[u8],
+    out_buf: &mut [u8],
+) -> NdarxResult<()> {
+    // Same-shape contiguous arrays use typed kernels. The caller has already
+    // established a safe guard/snapshot arrangement for all three buffers.
+    if a.shape() == b.shape()
+        && a.shape() == out.shape()
+        && a.is_c_contiguous()
+        && b.is_c_contiguous()
+        && out.is_c_contiguous()
+        && a.dtype() == result_dtype
+        && b.dtype() == result_dtype
+    {
+        let size = out.size();
+        if size > 0 {
+            let a_off = a.offset();
+            let b_off = b.offset();
+            let o_off = out.offset();
+            match result_dtype {
+                DType::Float64 => {
+                    if let (Some(a_s), Some(b_s)) = (
+                        try_as_f64(a_buf, a_off, size),
+                        try_as_f64(b_buf, b_off, size),
+                    ) {
+                        let end = o_off + size * std::mem::size_of::<f64>();
+                        if end <= out_buf.len() {
+                            if let Ok(out_s) =
+                                bytemuck::try_cast_slice_mut::<u8, f64>(&mut out_buf[o_off..end])
+                            {
+                                #[cfg(feature = "parallel")]
+                                {
+                                    let parallel_min = if matches!(op, BinaryOp::Power) {
+                                        PARALLEL_UFUNC_MIN_ELEMS_HEAVY
+                                    } else {
+                                        PARALLEL_BINARY_UFUNC_MIN_ELEMS_CHEAP
+                                    };
+                                    if size >= parallel_min && rayon::current_num_threads() > 1 {
+                                        use rayon::prelude::*;
+                                        out_s
+                                            .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
+                                            .zip(a_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
+                                            .zip(b_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
+                                            .for_each(|((dst, lhs), rhs)| match op {
+                                                BinaryOp::Add => binary_f64_add_into(lhs, rhs, dst),
+                                                BinaryOp::Subtract => {
+                                                    binary_f64_subtract_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Multiply => {
+                                                    binary_f64_multiply_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Divide => {
+                                                    binary_f64_divide_into(lhs, rhs, dst)
+                                                }
+                                                BinaryOp::Power => {
+                                                    for i in 0..dst.len() {
+                                                        dst[i] = lhs[i].powf(rhs[i]);
+                                                    }
+                                                }
+                                            });
+                                        return Ok(());
+                                    }
+                                }
+                                match op {
+                                    BinaryOp::Add => binary_f64_add_into(a_s, b_s, out_s),
+                                    BinaryOp::Subtract => binary_f64_subtract_into(a_s, b_s, out_s),
+                                    BinaryOp::Multiply => binary_f64_multiply_into(a_s, b_s, out_s),
+                                    BinaryOp::Divide => binary_f64_divide_into(a_s, b_s, out_s),
+                                    BinaryOp::Power => {
+                                        for i in 0..size {
+                                            out_s[i] = a_s[i].powf(b_s[i]);
+                                        }
+                                    }
+                                }
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                DType::Float32 => {
+                    if let (Some(a_s), Some(b_s)) = (
+                        try_as_f32(a_buf, a_off, size),
+                        try_as_f32(b_buf, b_off, size),
+                    ) {
+                        let end = o_off + size * std::mem::size_of::<f32>();
+                        if end <= out_buf.len() {
+                            if let Ok(out_s) =
+                                bytemuck::try_cast_slice_mut::<u8, f32>(&mut out_buf[o_off..end])
+                            {
+                                for i in 0..size {
+                                    out_s[i] = apply_binary_op_f32_fast(op, a_s[i], b_s[i]);
+                                }
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let a_offset = a.offset();
+    let b_offset = b.offset();
+    let a_dtype = a.dtype();
+    let b_dtype = b.dtype();
+    let out_offset = out.offset();
+    let out_strides = out.strides_bytes();
+    let out_shape = &br.shape;
+    let out_size = checked_shape_size(out_shape, "binary ufunc output")?;
+    let itemsize = result_dtype.itemsize();
+    let mut encoded = Vec::with_capacity(itemsize);
+
+    if out_shape.is_empty() {
+        let va = read_element(a_buf, a_offset, a_dtype);
+        let vb = read_element(b_buf, b_offset, b_dtype);
+        encode_element(apply_binary_op(op, va, vb), result_dtype, &mut encoded);
+        out_buf[out_offset..out_offset + itemsize].copy_from_slice(&encoded);
+    } else {
+        let mut indices = vec![0usize; out_shape.len()];
+        for _ in 0..out_size {
+            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
+            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
+            let off_out = strided_offset(&indices, out_strides, out_offset);
+            let va = read_element(a_buf, off_a, a_dtype);
+            let vb = read_element(b_buf, off_b, b_dtype);
+            encoded.clear();
+            encode_element(apply_binary_op(op, va, vb), result_dtype, &mut encoded);
+            out_buf[off_out..off_out + itemsize].copy_from_slice(&encoded);
+            increment_indices(&mut indices, out_shape);
+        }
+    }
+
+    Ok(())
+}
+
 /// Execute a binary ufunc writing into a pre-allocated output array.
 ///
 /// The `out` array must have the correct shape and a compatible dtype.
@@ -2936,185 +3252,76 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
         return copy_fresh_array_bytes(&result, out, "integer ufunc out");
     }
 
-    // Snapshot before locking the destination. The inputs may be the output
-    // itself, overlapping views of it, or views of the same shared allocation.
-    let a_snapshot = a.snapshot_buffer();
+    let a_shares_out = a.shares_storage(out);
+    let b_shares_out = b.shares_storage(out);
+
+    if !a_shares_out && !b_shares_out {
+        return with_ordered_binary_reads_and_write(a, b, out, |a_buf, b_buf, out_buf| {
+            fill_binary_ufunc_into_locked(op, a, b, out, &br, result_dtype, a_buf, b_buf, out_buf)
+        });
+    }
+
+    // An overlapping source must be captured before mutation to preserve
+    // NumPy-style out semantics. Disjoint views of the same allocation are
+    // also captured because SharedBuffer deliberately has one mutex for the
+    // complete allocation; borrowing it simultaneously for read and write
+    // would violate both the lock and Rust aliasing boundaries.
+    debug_assert!(
+        !out.may_share_memory(a) || a_shares_out,
+        "overlap requires shared storage"
+    );
+    debug_assert!(
+        !out.may_share_memory(b) || b_shares_out,
+        "overlap requires shared storage"
+    );
+
+    if a_shares_out && b_shares_out {
+        let input_snapshot = out.snapshot_buffer();
+        let mut out_buf = out.write_buffer();
+        return fill_binary_ufunc_into_locked(
+            op,
+            a,
+            b,
+            out,
+            &br,
+            result_dtype,
+            &input_snapshot,
+            &input_snapshot,
+            &mut out_buf,
+        );
+    }
+
+    if a_shares_out {
+        let a_snapshot = a.snapshot_buffer();
+        return with_ordered_read_and_write(b, out, |b_buf, out_buf| {
+            fill_binary_ufunc_into_locked(
+                op,
+                a,
+                b,
+                out,
+                &br,
+                result_dtype,
+                &a_snapshot,
+                b_buf,
+                out_buf,
+            )
+        });
+    }
+
     let b_snapshot = b.snapshot_buffer();
-
-    // --- Contiguous fast path for binary_ufunc_into ---
-    // When both inputs and output are C-contiguous, same shape, same dtype,
-    // operate directly on typed snapshots and the destination slice.
-    if a.shape() == b.shape()
-        && a.shape() == out.shape()
-        && a.is_c_contiguous()
-        && b.is_c_contiguous()
-        && out.is_c_contiguous()
-        && a.dtype() == result_dtype
-        && b.dtype() == result_dtype
-    {
-        let size = out.size();
-        if size > 0 {
-            let mut out_buf = out.write_buffer();
-            let a_off = a.offset();
-            let b_off = b.offset();
-            let o_off = out.offset();
-            match result_dtype {
-                DType::Float64 => {
-                    if let (Some(a_s), Some(b_s)) = (
-                        try_as_f64(&a_snapshot, a_off, size),
-                        try_as_f64(&b_snapshot, b_off, size),
-                    ) {
-                        let end = o_off + size * 8;
-                        if end <= out_buf.len() {
-                            if let Ok(out_s) =
-                                bytemuck::try_cast_slice_mut::<u8, f64>(&mut out_buf[o_off..end])
-                            {
-                                #[cfg(feature = "parallel")]
-                                {
-                                    let parallel_min = if matches!(op, BinaryOp::Power) {
-                                        PARALLEL_UFUNC_MIN_ELEMS_HEAVY
-                                    } else {
-                                        PARALLEL_UFUNC_MIN_ELEMS_CHEAP
-                                    };
-                                    if size >= parallel_min {
-                                        use rayon::prelude::*;
-                                        out_s
-                                            .par_chunks_mut(PARALLEL_UFUNC_CHUNK_ELEMS)
-                                            .zip(a_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
-                                            .zip(b_s.par_chunks(PARALLEL_UFUNC_CHUNK_ELEMS))
-                                            .for_each(|((dst, lhs), rhs)| match op {
-                                                BinaryOp::Add => binary_f64_add_into(lhs, rhs, dst),
-                                                BinaryOp::Subtract => {
-                                                    binary_f64_subtract_into(lhs, rhs, dst)
-                                                }
-                                                BinaryOp::Multiply => {
-                                                    binary_f64_multiply_into(lhs, rhs, dst)
-                                                }
-                                                BinaryOp::Divide => {
-                                                    binary_f64_divide_into(lhs, rhs, dst)
-                                                }
-                                                BinaryOp::Power => {
-                                                    for i in 0..dst.len() {
-                                                        dst[i] = lhs[i].powf(rhs[i]);
-                                                    }
-                                                }
-                                            });
-                                        return Ok(());
-                                    }
-                                }
-                                match op {
-                                    BinaryOp::Add => {
-                                        binary_f64_add_into(a_s, b_s, out_s);
-                                    }
-                                    BinaryOp::Subtract => {
-                                        binary_f64_subtract_into(a_s, b_s, out_s);
-                                    }
-                                    BinaryOp::Multiply => {
-                                        binary_f64_multiply_into(a_s, b_s, out_s);
-                                    }
-                                    BinaryOp::Divide => {
-                                        binary_f64_divide_into(a_s, b_s, out_s);
-                                    }
-                                    BinaryOp::Power => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i].powf(b_s[i]);
-                                        }
-                                    }
-                                }
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                DType::Float32 => {
-                    if let (Some(a_s), Some(b_s)) = (
-                        try_as_f32(&a_snapshot, a_off, size),
-                        try_as_f32(&b_snapshot, b_off, size),
-                    ) {
-                        let end = o_off + size * 4;
-                        if end <= out_buf.len() {
-                            if let Ok(out_s) =
-                                bytemuck::try_cast_slice_mut::<u8, f32>(&mut out_buf[o_off..end])
-                            {
-                                match op {
-                                    BinaryOp::Add => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] + b_s[i];
-                                        }
-                                    }
-                                    BinaryOp::Subtract => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] - b_s[i];
-                                        }
-                                    }
-                                    BinaryOp::Multiply => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] * b_s[i];
-                                        }
-                                    }
-                                    BinaryOp::Divide => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i] / b_s[i];
-                                        }
-                                    }
-                                    BinaryOp::Power => {
-                                        for i in 0..size {
-                                            out_s[i] = a_s[i].powf(b_s[i]);
-                                        }
-                                    }
-                                }
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    let a_buf: &[u8] = &a_snapshot;
-    let b_buf: &[u8] = &b_snapshot;
-    let a_offset = a.offset();
-    let b_offset = b.offset();
-    let a_dtype = a.dtype();
-    let b_dtype = b.dtype();
-    let out_offset = out.offset();
-    let out_strides = out.strides_bytes().to_vec();
-    let out_shape = br.shape.clone();
-
-    let out_size = checked_shape_size(&out_shape, "binary ufunc output")?;
-
-    let mut out_buf = out.write_buffer();
-
-    let itemsize = result_dtype.itemsize();
-    let mut encoded = Vec::with_capacity(itemsize);
-
-    if out_shape.is_empty() {
-        let va = read_element(a_buf, a_offset, a_dtype);
-        let vb = read_element(b_buf, b_offset, b_dtype);
-        let result = apply_binary_op(op, va, vb);
-        encode_element(result, result_dtype, &mut encoded);
-        out_buf[out_offset..out_offset + itemsize].copy_from_slice(&encoded);
-    } else {
-        let ndim = out_shape.len();
-        let mut indices = vec![0usize; ndim];
-
-        for _ in 0..out_size {
-            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
-            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
-            let off_out = strided_offset(&indices, &out_strides, out_offset);
-            let va = read_element(a_buf, off_a, a_dtype);
-            let vb = read_element(b_buf, off_b, b_dtype);
-            let result = apply_binary_op(op, va, vb);
-            encoded.clear();
-            encode_element(result, result_dtype, &mut encoded);
-            out_buf[off_out..off_out + itemsize].copy_from_slice(&encoded);
-            increment_indices(&mut indices, &out_shape);
-        }
-    }
-
-    Ok(())
+    with_ordered_read_and_write(a, out, |a_buf, out_buf| {
+        fill_binary_ufunc_into_locked(
+            op,
+            a,
+            b,
+            out,
+            &br,
+            result_dtype,
+            a_buf,
+            &b_snapshot,
+            out_buf,
+        )
+    })
 }
 
 /// FMA on contiguous f64 slices with parallel dispatch for large arrays.
@@ -3975,12 +4182,106 @@ mod tests {
     #[test]
     fn test_binary_ufunc_same_array_and_view_aliases() {
         let base = arr_1d(&[1.0, 2.0, 3.0]);
+        NdArray::reset_snapshot_count_for_test();
         let same = binary_ufunc(BinaryOp::Add, &base, &base).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
         assert_eq!(arr_items(&same), vec![2.0, 4.0, 6.0]);
 
         let view = base.view();
+        NdArray::reset_snapshot_count_for_test();
         let mixed = binary_ufunc(BinaryOp::Add, &base, &view).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
         assert_eq!(arr_items(&mixed), vec![2.0, 4.0, 6.0]);
+    }
+
+    #[test]
+    fn test_contiguous_float_outputs_initialize_final_byte_storage_directly() {
+        let lhs_values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        let rhs_values = [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0];
+
+        for (op, expected) in [
+            (BinaryOp::Add, vec![3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]),
+            (BinaryOp::Subtract, vec![-1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0]),
+            (
+                BinaryOp::Multiply,
+                vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0],
+            ),
+            (BinaryOp::Divide, vec![0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]),
+            (BinaryOp::Power, vec![1.0, 4.0, 9.0, 16.0, 25.0, 36.0, 49.0]),
+        ] {
+            let lhs = NdArray::from_f64_vec(&lhs_values, &[7], DType::Float64).unwrap();
+            let rhs = NdArray::from_f64_vec(&rhs_values, &[7], DType::Float64).unwrap();
+            NdArray::reset_snapshot_count_for_test();
+            let result = binary_ufunc(op, &lhs, &rhs).unwrap();
+            assert_eq!(NdArray::snapshot_count_for_test(), 0, "operation {op:?}");
+            assert_eq!(arr_items(&result), expected, "operation {op:?}");
+            assert_eq!(result.snapshot_buffer().len(), 7 * 8);
+        }
+
+        let lhs = NdArray::from_f64_vec(&lhs_values, &[7], DType::Float32).unwrap();
+        let rhs = NdArray::from_f64_vec(&rhs_values, &[7], DType::Float32).unwrap();
+        NdArray::reset_snapshot_count_for_test();
+        let result = binary_ufunc(BinaryOp::Multiply, &lhs, &rhs).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(
+            arr_items(&result),
+            vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]
+        );
+        assert_eq!(result.snapshot_buffer().len(), 7 * 4);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn test_parallel_contiguous_output_initializes_every_byte_including_tail() {
+        let size = PARALLEL_BINARY_UFUNC_MIN_ELEMS_CHEAP + 3;
+        let lhs = NdArray::arange(0.0, size as f64, 1.0, DType::Float64).unwrap();
+        let rhs = NdArray::from_f64_vec_owned(vec![2.0; size], &[size], DType::Float64).unwrap();
+
+        NdArray::reset_snapshot_count_for_test();
+        let result = binary_ufunc(BinaryOp::Multiply, &lhs, &rhs).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(result.item(&[0]).unwrap(), 0.0);
+        assert_eq!(
+            result.item(&[PARALLEL_UFUNC_CHUNK_ELEMS]).unwrap(),
+            131_072.0
+        );
+        assert_eq!(result.item(&[size - 1]).unwrap(), 2.0 * (size - 1) as f64);
+        assert_eq!(result.snapshot_buffer().len(), size * 8);
+    }
+
+    #[test]
+    fn test_binary_ufunc_into_snapshots_only_shared_output_storage() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        let b = arr_1d(&[10.0, 20.0, 30.0]);
+        let out = NdArray::zeros(&[3], DType::Float64);
+
+        NdArray::reset_snapshot_count_for_test();
+        binary_ufunc_into(BinaryOp::Add, &a, &b, &out).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(arr_items(&out), vec![11.0, 22.0, 33.0]);
+
+        let alias = arr_1d(&[1.0, 2.0, 3.0]);
+        let alias_view = alias.view();
+        NdArray::reset_snapshot_count_for_test();
+        binary_ufunc_into(BinaryOp::Add, &alias_view, &b, &alias).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 1);
+        assert_eq!(arr_items(&alias), vec![11.0, 22.0, 33.0]);
+    }
+
+    #[test]
+    fn test_binary_ufunc_into_disjoint_views_of_one_storage_remain_correct() {
+        let owner = arr_1d(&[1.0, 2.0, 3.0, 99.0, 99.0, 99.0]);
+        let input = owner.slice_axis(0, Some(0), Some(3), 1).unwrap();
+        let out = owner.slice_axis(0, Some(3), Some(6), 1).unwrap();
+        let rhs = arr_1d(&[10.0, 20.0, 30.0]);
+        assert!(!input.may_share_memory(&out));
+
+        NdArray::reset_snapshot_count_for_test();
+        binary_ufunc_into(BinaryOp::Add, &input, &rhs, &out).unwrap();
+        // SharedBuffer has allocation-wide locking, so one source snapshot is
+        // still required even though touched byte bounds are disjoint.
+        assert_eq!(NdArray::snapshot_count_for_test(), 1);
+        assert_eq!(arr_items(&owner), vec![1.0, 2.0, 3.0, 11.0, 22.0, 33.0]);
     }
 
     #[test]
@@ -4006,8 +4307,8 @@ mod tests {
         use std::sync::{mpsc, Arc};
         use std::time::Duration;
 
-        let a = Arc::new(NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Int32).unwrap());
-        let b = Arc::new(NdArray::from_f64_vec(&[10.0, 20.0, 30.0], &[3], DType::Int32).unwrap());
+        let a = Arc::new(arr_1d(&[1.0, 2.0, 3.0]));
+        let b = Arc::new(arr_1d(&[10.0, 20.0, 30.0]));
         let (tx, rx) = mpsc::channel();
 
         for reverse in [false, true] {
@@ -4031,6 +4332,48 @@ mod tests {
                 .expect("opposite-order ufunc should not deadlock")
                 .unwrap();
             assert_eq!(values, vec![11.0, 22.0, 33.0]);
+        }
+    }
+
+    #[test]
+    fn test_opposite_read_write_roles_complete_without_lock_cycle() {
+        use std::sync::{mpsc, Arc, Barrier};
+        use std::time::Duration;
+
+        let a = Arc::new(
+            NdArray::from_f64_vec(&vec![1.0; 100_000], &[100_000], DType::Float64).unwrap(),
+        );
+        let b = Arc::new(
+            NdArray::from_f64_vec(&vec![2.0; 100_000], &[100_000], DType::Float64).unwrap(),
+        );
+        let c = Arc::new(NdArray::zeros(&[100_000], DType::Float64));
+        let barrier = Arc::new(Barrier::new(2));
+        let (tx, rx) = mpsc::channel();
+
+        {
+            let (a, b, c) = (Arc::clone(&a), Arc::clone(&b), Arc::clone(&c));
+            let barrier = Arc::clone(&barrier);
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                let _ = tx.send(binary_ufunc_into(BinaryOp::Add, &a, &b, &c));
+            });
+        }
+        {
+            let (a, b, c) = (Arc::clone(&a), Arc::clone(&b), Arc::clone(&c));
+            let barrier = Arc::clone(&barrier);
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                let _ = tx.send(binary_ufunc_into(BinaryOp::Add, &c, &b, &a));
+            });
+        }
+        drop(tx);
+
+        for _ in 0..2 {
+            rx.recv_timeout(Duration::from_secs(2))
+                .expect("opposite read/write roles should not deadlock")
+                .unwrap();
         }
     }
 

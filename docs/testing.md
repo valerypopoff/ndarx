@@ -198,9 +198,28 @@ cargo +nightly-2026-07-01 fuzz run raw_parts_metadata -- -max_total_time=30 -tim
 cargo +nightly-2026-07-01 fuzz run tier1_numeric_layouts -- -max_total_time=30 -timeout=10 -max_len=64 -rss_limit_mb=2048
 ```
 
-For a longer manual campaign, increase `-max_total_time` deliberately. Do not remove the targets' allocation and operation bounds. Crashes are written below `fuzz/artifacts/`; evolving corpus files live below `fuzz/corpus/`. Both are local artifacts and ignored. Small, human-reviewed starting inputs live in `fuzz/seed-corpus/` and are copied into the local corpus by CI. A minimized failure must become a deterministic regression before its generated artifact is discarded.
+For a longer manual campaign, use the reusable workflow's `extended` input or increase
+`-max_total_time` deliberately. The candidate workflow uses the exact 15-minute bounded campaign
+for each target:
 
-`cargo-fuzz` uses libFuzzer and sanitizer instrumentation. It needs nightly Rust and a supported compiler/host; the CI job is the canonical Linux environment. Pull requests and pushes use 30-second target smokes. The weekly scheduled workflow gives each target a 15-minute bounded campaign. A smoke run proves only that the harness builds and reaches operations; the scheduled campaign and promoted regressions are the stronger evidence.
+```bash
+cargo +nightly-2026-07-01 fuzz run bounded_ndarray_ops -- -max_total_time=900 -timeout=10 -max_len=256 -rss_limit_mb=2048
+cargo +nightly-2026-07-01 fuzz run raw_parts_metadata -- -max_total_time=900 -timeout=10 -max_len=128 -rss_limit_mb=2048
+cargo +nightly-2026-07-01 fuzz run tier1_numeric_layouts -- -max_total_time=900 -timeout=10 -max_len=64 -rss_limit_mb=2048
+```
+
+Do not remove the targets' allocation and operation bounds. Crashes are written below
+`fuzz/artifacts/`; evolving corpus files live below `fuzz/corpus/`. Both are local artifacts and
+ignored. Small, human-reviewed starting inputs live in `fuzz/seed-corpus/` and are copied into the
+local corpus by CI. A minimized failure must become a deterministic regression before its
+generated artifact is discarded.
+
+`cargo-fuzz` uses libFuzzer and sanitizer instrumentation. It needs nightly Rust and a supported
+compiler/host; the CI job is the canonical Linux environment. Pull requests and pushes use
+30-second target smokes. The scheduled workflow and the release workflow's reusable
+`fuzz_campaign: extended` call give each target a 15-minute bounded campaign. A smoke run proves
+only that the harness builds and reaches operations; the extended campaign and promoted
+regressions are the stronger candidate evidence.
 
 ## Bounded alpha memory contract
 
@@ -247,10 +266,10 @@ matrix validator.
 
 ## CI ownership
 
-`.github/workflows/safety.yml` is independent from the main CI workflow and runs when the Rust core, its lock/toolchain inputs, the fuzz workspace, or the safety workflow changes. It also runs a weekly bounded campaign. Its non-interactive jobs are:
+`.github/workflows/safety.yml` is independent from the main CI workflow and runs when the Rust core, its lock/toolchain inputs, the fuzz workspace, or the safety workflow changes. It also runs a weekly bounded campaign. Its reusable `fuzz_campaign` input accepts `smoke` or `extended`; pull requests default to the 30-second smoke, while the release rehearsal passes `extended` and requires the 15-minute campaign. Its non-interactive jobs are:
 
 1. Miri interprets the focused storage and checked-shape/metadata contracts.
 2. Linux AddressSanitizer and rustc's best-effort UB checks run the full no-default-features core suite with an instrumented standard library.
-3. A fail-independent matrix builds all three fuzz targets and runs each with its reviewed seed corpus and a 2 GiB RSS limit.
+3. A fail-independent matrix builds all three fuzz targets and runs each with its reviewed seed corpus, selected campaign duration, and a 2 GiB RSS limit.
 
 The workflow pins the nightly date, cargo-fuzz version, Linux runner generation, and checkout/upload action commits. When updating any pin, run the local commands above and record why the version moved.

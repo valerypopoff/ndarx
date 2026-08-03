@@ -1,9 +1,0 @@
-{
-  "name": "ones_f32",
-  "dtype": "float32",
-  "shape": [
-    3
-  ],
-  "is_fortran": true,
-  "size": 3
-}

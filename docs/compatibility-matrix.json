@@ -1,13 +1,23 @@
 {
-  "generated": "2026-07-14T07:44:47.085Z",
+  "generated": "2026-07-14T09:26:30.682Z",
   "totalTracked": 467,
   "implemented": 438,
   "partial": 6,
   "unsupported": 23,
   "unsupportedOnly": 3,
   "intentionallyOmitted": 20,
-  "totalTests": 1725,
+  "totalTests": 1731,
   "benchmarkEnv": "win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=local, trimmed-mean across up to 5 Latin-square rounds (5 timed samples per metric per round; micro/1K-style metrics use per-sample median across 5 timed sub-runs), local profile downshifts heavy metrics (>=1,000,000 elements cap reps<=2, max samples=2, adaptive resampling off for heavy metrics), per-harness subprocess isolation for all harnesses (--max-old-space-size=4096), stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence off in isolated mode, min timed window 50ms, adaptive per-metric resampling to RSD <= 6.0% up to 9 samples within 400ms extra budget), adaptive stop on (min rounds 3, p90 RSD <= 6.0%, streak 2).",
+  "benchmarkApiSurface": "experimental",
+  "benchmarkTally": {
+    "methodology": "explicit operation/dtype/input/allocation comparison groups; unweighted",
+    "wins": 0,
+    "losses": 0,
+    "ties": 0,
+    "comparable": 0,
+    "byCompetitor": [],
+    "cases": []
+  },
   "benchmarks": {
     "Array Manipulation": {
       "description": "View/copy throughput with explicit cross-library comparability status.",
@@ -56,7 +66,8 @@
               "159,686"
             ]
           ],
-          "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons."
+          "notes": "This section auto-populates cross-library values from local benchmark probes; unsupported APIs remain explicit N/A with reasons.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -97,7 +108,8 @@
               "5,534,813"
             ]
           ],
-          "notes": "Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons."
+          "notes": "Indexing APIs differ substantially across JS ndarray libraries; N/A is used instead of synthetic mappings to avoid misleading comparisons.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -158,7 +170,8 @@
               "782"
             ]
           ],
-          "notes": "ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers."
+          "notes": "ndarx supports both alloc and preallocated out= paths; TensorFlow.js and numjs rows allocate output each call. ndarray-ops and Float64Array use pre-allocated buffers.",
+          "comparisonGroups": []
         },
         {
           "title": "Elementwise multiply — float64, array × array (cross-library)",
@@ -189,7 +202,8 @@
               "388"
             ]
           ],
-          "notes": "All libraries allocate output each call."
+          "notes": "All libraries allocate output each call.",
+          "comparisonGroups": []
         },
         {
           "title": "Elementwise exp — float64, unary (cross-library)",
@@ -220,7 +234,8 @@
               "19"
             ]
           ],
-          "notes": "Transcendental functions are compute-bound; allocation overhead is secondary."
+          "notes": "Transcendental functions are compute-bound; allocation overhead is secondary.",
+          "comparisonGroups": []
         },
         {
           "title": "Elementwise sin — float64, unary (cross-library)",
@@ -251,7 +266,8 @@
               "113"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Fused multiply-add (`a*b + c`) — float64",
@@ -277,7 +293,8 @@
               "198"
             ]
           ],
-          "notes": "Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`."
+          "notes": "Compares chained expression vs fused ndarx fma kernel. NumPy row uses the equivalent expression `a*b+c`.",
+          "comparisonGroups": []
         },
         {
           "title": "Elementwise operations — ndarx only (float64)",
@@ -313,7 +330,8 @@
               "34"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Broadcasting throughput — ndarx (common shape patterns)",
@@ -344,7 +362,8 @@
               "6,463"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         }
       ]
     },
@@ -403,7 +422,8 @@
               "1,398"
             ]
           ],
-          "notes": "ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries."
+          "notes": "ndarx uses parallel reduction (Rayon) for large arrays. NumPy/JS rows are measured as configured by their local runtime/backends; this script does not force thread pinning across libraries.",
+          "comparisonGroups": []
         },
         {
           "title": "Mean reduction — float64, all elements (cross-library)",
@@ -439,7 +459,8 @@
               "1,247"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Min reduction — float64, all elements (cross-library)",
@@ -475,7 +496,8 @@
               "3,304"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Max reduction — float64, all elements (cross-library)",
@@ -511,7 +533,8 @@
               "3,211"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Std reduction — float64, all elements (cross-library)",
@@ -547,7 +570,8 @@
               "209"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Variance reduction — float64, all elements (cross-library)",
@@ -583,7 +607,8 @@
               "206"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Reductions — ndarx only (float64)",
@@ -624,7 +649,8 @@
               "861"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         },
         {
           "title": "Cumulative sum — float64 (cross-library)",
@@ -660,7 +686,8 @@
               "282"
             ]
           ],
-          "notes": "Cumsum is inherently sequential. At 1M: ndarx 307 ops/s (allocates output each call) vs Float64Array loop 407 ops/s (pre-allocated) vs NumPy 282 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call."
+          "notes": "Cumsum is inherently sequential. At 1M: ndarx 307 ops/s (allocates output each call) vs Float64Array loop 407 ops/s (pre-allocated) vs NumPy 282 ops/s (allocates). ndarx pays FFI + Rust allocation overhead per call.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -701,7 +728,8 @@
               "65"
             ]
           ],
-          "notes": "All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort."
+          "notes": "Historical harnesses independently randomize same-sized inputs, so these rows are excluded from the operation-aligned tally. Use the canonical comparison report for matched sort inputs. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -736,7 +764,8 @@
               "2,374"
             ]
           ],
-          "notes": "Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible."
+          "notes": "Concatenation is allocation-dominated. Float64Array set() is a raw memory copy with no FFI overhead. At 2×100K, ndarx overhead from Rust allocation + FFI round-trip is visible.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -801,7 +830,8 @@
               "173"
             ]
           ],
-          "notes": "ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output."
+          "notes": "ndarx uses matrixmultiply crate (cache-oblivious); NumPy uses OpenBLAS/MKL. TensorFlow.js uses its CPU backend. ml-matrix is pure JS. ndarray-gemm and Float64Array triple-loop use pre-allocated output.",
+          "comparisonGroups": []
         },
         {
           "title": "Decompositions — float64, square matrices (cross-library)",
@@ -887,7 +917,8 @@
               "8,753"
             ]
           ],
-          "notes": "ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level."
+          "notes": "ml-matrix is the most popular pure-JS linear algebra library (~270K weekly npm downloads). TensorFlow.js does not expose direct SVD/inv/solve APIs at the JS level.",
+          "comparisonGroups": []
         },
         {
           "title": "Dot product and matmul — ndarx only",
@@ -933,7 +964,8 @@
               "N/A (ndarx benchmark did not produce a value)"
             ]
           ],
-          "notes": ""
+          "notes": "",
+          "comparisonGroups": []
         }
       ]
     },
@@ -989,7 +1021,8 @@
               "261"
             ]
           ],
-          "notes": "ndarx uses xorshift PRNG; NumPy uses PCG64. TensorFlow.js uses its own PRNG. ndarray-ops/numjs have no built-in random generation APIs."
+          "notes": "ndarx uses xorshift PRNG; NumPy uses PCG64. TensorFlow.js uses its own PRNG. ndarray-ops/numjs have no built-in random generation APIs.",
+          "comparisonGroups": []
         }
       ]
     },
@@ -1042,7 +1075,8 @@
               "22,508"
             ]
           ],
-          "notes": "ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input."
+          "notes": "ndarx FFT uses fft.js as a JS-side fast path for power-of-2 sizes (≤8192), with Rust rustfft fallback for larger/non-power-of-2 sizes. fft.js is a popular pure-JS FFT implementation. NumPy uses pocketfft (C). ndarray-ops, numjs, and TensorFlow.js CPU backend do not expose direct FFT APIs for 1-D real input.",
+          "comparisonGroups": []
         }
       ]
     }

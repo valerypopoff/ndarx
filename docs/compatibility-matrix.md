@@ -18,15 +18,15 @@
 | 🚫 Intentionally omitted / out of scope | 20 | 4.3% |
 | **Total tracked** | **467** | |
 
-**Repository test inventory:** 1725 static test definitions across 55 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
+**Repository test inventory:** 1731 static test definitions across 56 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
 
 **NumPy reference baseline:** evidence-backed Tier-1 records use the checked-in NumPy 2.2.6 fixtures. Entries in this broad inventory may have no NumPy fixture evidence.
 
 **Benchmark snapshot:** preserved from the previously committed matrix; inventory-only generation did not execute benchmarks. Recorded environment: win32 x64, Node v18.20.8, Python bin python, ndarx 0.0.1 native release build, Vitest bench v2.1.9, profile=local, trimmed-mean across up to 5 Latin-square rounds (5 timed samples per metric per round; micro/1K-style metrics use per-sample median across 5 timed sub-runs), local profile downshifts heavy metrics (>=1,000,000 elements cap reps<=2, max samples=2, adaptive resampling off for heavy metrics), per-harness subprocess isolation for all harnesses (--max-old-space-size=4096), stable mode (threads pinned: OMP/MKL/OPENBLAS/NUMEXPR/RAYON=1, GC cadence off in isolated mode, min timed window 50ms, adaptive per-metric resampling to RSD <= 6.0% up to 9 samples within 400ms extra budget), adaptive stop on (min rounds 3, p90 RSD <= 6.0%, streak 2).
-All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; thread counts are not pinned by this script.
+All performance sections include ndarx, NumPy, and JS ndarray-ecosystem rows. `N/A` means no direct equivalent API exists, a required runtime dependency is unavailable, or benchmark execution failed (reason shown inline). The compatibility-matrix benchmark harness imports `dist/experimental.js`; its ndarx rows are experimental-surface observations, not measurements of the supported root facade. Dtype/runtime parity caveat: ndarx/NumPy/Float64Array/ndarray-ops rows use float64-oriented paths where applicable, while TensorFlow.js CPU benchmarks use float32 kernels (tfjs core does not provide float64 kernels). Threading caveat: ndarx and NumPy may use multi-threaded kernels depending on backend/environment; thread counts are not pinned by this script.
 
-**Benchmark head-to-head summary (ops/s, higher is better, excludes 1K microbenchmark columns):** ndarx wins 153 comparable cells and loses 34 across 187 comparable cross-library measurements.
-Against competitors: NumPy: 37W/29L; mathjs: 35W/0L; TensorFlow.js: 33W/0L; numjs: 15W/0L; Float64Array loop: 11W/2L; ml-matrix: 11W/0L; fft.js: 3W/3L; ndarray-ops: 5W/0L; ndarray-gemm: 3W/0L.
+**Operation-aligned benchmark tally (ops/s, higher is better):** ndarx wins 0 explicitly matched cells and loses 0 across 0 measurements. This is an unweighted inventory tally, not an overall performance score; tables without explicit operation/dtype/input/allocation alignment are excluded.
+No explicitly operation-aligned cross-library cells were available in this snapshot.
 
 ---
 
@@ -583,7 +583,7 @@ Against competitors: NumPy: 37W/29L; mathjs: 35W/0L; TensorFlow.js: 33W/0L; numj
 | Float64Array slice().sort() | 93 | 8 |
 | NumPy `np.sort` | 961 | 65 |
 
-> All competitors sort a shuffled copy of the same size. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.
+> Historical harnesses independently randomize same-sized inputs, so these rows are excluded from the operation-aligned tally. Use the canonical comparison report for matched sort inputs. ndarx uses Rust pdqsort, Float64Array uses V8 TimSort, NumPy uses C introsort.
 
 ## Concatenation
 

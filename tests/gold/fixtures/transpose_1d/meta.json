@@ -1,9 +1,0 @@
-{
-  "name": "transpose_1d",
-  "dtype": "float64",
-  "shape": [
-    5
-  ],
-  "is_fortran": true,
-  "size": 5
-}

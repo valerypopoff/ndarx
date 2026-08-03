@@ -536,7 +536,7 @@ export function std(a: NdArrayLike, opts?: StatsOptions): number | NdArrayLike {
   return a.stdAll(opts?.ddof ?? 0);
 }
 
-type CumOpts = { axis?: number; out?: NdArrayLike; pooled?: boolean };
+type CumOpts = { axis?: number | null; out?: NdArrayLike; pooled?: boolean };
 
 function sameShape(a: readonly number[], b: readonly number[]): boolean {
   if (a.length !== b.length) return false;
@@ -565,6 +565,23 @@ function cumulativeOp(
   // cumulative operations use the active backend and prioritize stable public
   // identity over JS-owned pooled buffers.
   const backendArray = promote(a);
+
+  if (opts?.out && !isNdArrayLite(opts.out)) {
+    const backendOut = promote(opts.out);
+    const directMethod = nativeMethod === 'cumsum'
+      ? backendArray.cumsumInto
+      : backendArray.cumprodInto;
+
+    // Facade and Lite outputs must keep their own identity and storage. Only
+    // use the direct writer when promotion leaves the output object unchanged.
+    if (backendOut === opts.out && typeof directMethod === 'function') {
+      const wroteDirectly = axis === undefined || axis === null
+        ? directMethod.call(backendArray, backendOut)
+        : directMethod.call(backendArray, backendOut, axis);
+      if (wroteDirectly) return opts.out;
+    }
+  }
+
   const computed = axis === undefined || axis === null
     ? backendArray[nativeMethod]()
     : backendArray[nativeMethod](axis);

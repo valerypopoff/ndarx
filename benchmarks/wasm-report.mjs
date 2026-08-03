@@ -1,116 +1,281 @@
 #!/usr/bin/env node
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { spawnSync } from 'child_process';
+/** Counterbalanced, repeated native-versus-Wasm diagnostic report. */
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const workerPath = join(__dirname, 'wasm-report-worker.mjs');
-const defaultOutPath = join(__dirname, 'reports', 'wasm-slowdown.md');
-const defaultJsonPath = join(__dirname, 'reports', 'wasm-slowdown.json');
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const args = process.argv.slice(2);
-const outIdx = args.indexOf('--out');
-const jsonIdx = args.indexOf('--json');
-const outPath = outIdx >= 0 && args[outIdx + 1] ? args[outIdx + 1] : defaultOutPath;
-const jsonPath = jsonIdx >= 0 && args[jsonIdx + 1] ? args[jsonIdx + 1] : defaultJsonPath;
+import {
+  beginComparisonOutputAttempt,
+  commitComparisonOutput,
+  failComparisonOutputAttempt,
+  recoverInterruptedComparisonOutput,
+} from './comparison-output.mjs';
+import {
+  BENCHMARK_THREAD_ENV_KEYS,
+  captureBenchmarkEnvironment,
+} from './environment.mjs';
 
-function runTier(tier) {
-  const proc = spawnSync(process.execPath, [workerPath, tier], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (proc.status !== 0) {
-    const err = (proc.stderr || proc.stdout || '').trim();
-    throw new Error(`Failed ${tier} worker:\n${err}`);
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, '..');
+const WORKER = join(HERE, 'wasm-report-worker.mjs');
+const DEFAULT_OUT = join(HERE, 'reports', 'wasm-slowdown.md');
+const DEFAULT_JSON = join(HERE, 'reports', 'wasm-slowdown.json');
+
+function usage() {
+  return `Usage: node benchmarks/wasm-report.mjs [options]
+
+Options:
+  --samples <n>            Counterbalanced native/Wasm pairs; even (default: 4)
+  --threads <n|inherited>  Pin Rayon/BLAS thread variables (default: 1)
+  --out <path>             Markdown report path
+  --json <path>            JSON report path
+  --help                   Show this message
+`;
+}
+
+function valueAfter(args, index, flag) {
+  const value = args[index + 1];
+  if (!value || value.startsWith('--')) throw new Error(`missing value after ${flag}`);
+  return value;
+}
+
+function parseArgs(args) {
+  const options = { samples: 4, threads: '1', outPath: DEFAULT_OUT, jsonPath: DEFAULT_JSON };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--help' || arg === '-h') options.help = true;
+    else if (arg === '--samples') {
+      options.samples = Number(valueAfter(args, index, arg));
+      index += 1;
+    } else if (arg === '--threads') {
+      options.threads = valueAfter(args, index, arg);
+      index += 1;
+    } else if (arg === '--out') {
+      options.outPath = valueAfter(args, index, arg);
+      index += 1;
+    } else if (arg === '--json') {
+      options.jsonPath = valueAfter(args, index, arg);
+      index += 1;
+    } else throw new Error(`unknown option ${arg}`);
   }
-  try {
-    return JSON.parse(proc.stdout.trim());
-  } catch (error) {
-    throw new Error(`Failed to parse ${tier} worker JSON: ${String(error)}`);
+  if (!options.help && (!Number.isInteger(options.samples) || options.samples < 2 || options.samples % 2 !== 0)) {
+    throw new Error('--samples must be an even integer of at least 2');
   }
-}
-
-function safeRatio(numerator, denominator) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator === 0) {
-    return Number.NaN;
+  if (!options.help && options.threads !== 'inherited'
+      && (!/^\d+$/.test(options.threads) || Number(options.threads) < 1)) {
+    throw new Error(`--threads must be a positive integer or inherited (received ${options.threads})`);
   }
-  return numerator / denominator;
+  if (resolve(ROOT, options.outPath) === resolve(ROOT, options.jsonPath)) {
+    throw new Error('--out and --json must be different paths');
+  }
+  return options;
 }
 
-if (!existsSync(workerPath)) {
-  console.error(`Missing worker script: ${workerPath}`);
-  process.exit(2);
+function median(values) {
+  const sorted = values.slice().sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
 }
 
-const nativeRun = runTier('native');
-const wasmRun = runTier('wasm');
-
-const nativeNames = Object.keys(nativeRun.results).sort();
-const wasmNames = Object.keys(wasmRun.results).sort();
-if (nativeNames.length !== wasmNames.length || nativeNames.some((name, i) => name !== wasmNames[i])) {
-  throw new Error(
-    `Mismatched result keys between native and wasm workers.\n` +
-    `native: ${nativeNames.join(', ')}\n` +
-    `wasm: ${wasmNames.join(', ')}`,
-  );
+function madPercent(values) {
+  const middle = median(values);
+  if (!Number.isFinite(middle) || middle === 0) return 0;
+  return median(values.map((value) => Math.abs(value - middle))) / Math.abs(middle) * 100;
 }
 
-const names = nativeNames;
-const rows = names.map((name) => {
-  const n = nativeRun.results[name];
-  const w = wasmRun.results[name];
-  const slowdown = safeRatio(w.meanMs, n.meanMs);
-  const opsRatio = safeRatio(n.opsPerSec, w.opsPerSec);
+function fingerprint(path) {
+  const absolute = resolve(path);
+  if (!existsSync(absolute)) return { path: relative(ROOT, absolute).replaceAll('\\', '/'), status: 'missing' };
+  const stat = statSync(absolute);
   return {
-    name,
-    size: n.size,
-    nativeOps: n.opsPerSec,
-    wasmOps: w.opsPerSec,
-    nativeMean: n.meanMs,
-    wasmMean: w.meanMs,
-    slowdown,
-    opsRatio,
+    path: relative(ROOT, absolute).replaceAll('\\', '/'),
+    status: 'present',
+    sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex'),
+    sizeBytes: stat.size,
+    modifiedAt: stat.mtime.toISOString(),
   };
+}
+
+function commandOutput(command, args) {
+  const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  return result.status === 0 ? String(result.stdout || '').trim() : 'unavailable';
+}
+
+function applyThreadPolicy(threads) {
+  if (threads !== 'inherited') {
+    for (const key of BENCHMARK_THREAD_ENV_KEYS) process.env[key] = threads;
+  }
+  const environment = Object.fromEntries(
+    BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, process.env[key] ?? 'unset']),
+  );
+  return {
+    mode: threads,
+    policy: threads === 'inherited'
+      ? `inherited:${BENCHMARK_THREAD_ENV_KEYS.map((key) => `${key}=${environment[key]}`).join(';')}`
+      : `fixed:${threads}`,
+    environment,
+  };
+}
+
+function runTier(tier, sample, order) {
+  const result = spawnSync(process.execPath, [WORKER, tier], {
+    cwd: ROOT,
+    env: process.env,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 120_000,
+  });
+  if (result.status !== 0) {
+    throw new Error(`failed ${tier} worker for sample ${sample} (${order}): ${(result.stderr || result.stdout || '').trim()}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(result.stdout.trim());
+  } catch (error) {
+    throw new Error(`failed to parse ${tier} worker JSON: ${String(error)}`);
+  }
+  if (parsed.loadedTier !== tier || parsed.correctness?.status !== 'pass') {
+    throw new Error(`${tier} worker did not load the requested validated tier`);
+  }
+  return parsed;
+}
+
+function assertMatchingCases(nativeRun, wasmRun) {
+  const nativeNames = Object.keys(nativeRun.results || {}).sort();
+  const wasmNames = Object.keys(wasmRun.results || {}).sort();
+  if (JSON.stringify(nativeNames) !== JSON.stringify(wasmNames)) {
+    throw new Error(`native/Wasm result keys differ: native=${nativeNames.join(',')} wasm=${wasmNames.join(',')}`);
+  }
+  return nativeNames;
+}
+
+function markdown(report) {
+  return [
+    '# Wasm Slowdown Report',
+    '',
+    `Generated: ${report.generatedAt}`,
+    `Host: ${report.environment.cpuModel}; ${report.environment.logicalCpuCount} logical CPUs; ${(report.environment.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB RAM`,
+    `Node: ${report.environment.node}; thread policy: ${report.policy.threadPolicy}; paired samples: ${report.policy.samples}`,
+    `Source: ${report.source.gitRevision}${report.source.worktreeDirty ? ' (dirty)' : ''}`,
+    '',
+    '| Operation | Size | Native ops/s (MAD) | Wasm ops/s (MAD) | Wasm/native slowdown (MAD) |',
+    '|---|---:|---:|---:|---:|',
+    ...report.rows.map((row) => (
+      `| ${row.name} | ${row.size} | ${row.native.opsPerSec.toFixed(2)} (${row.native.madPercent.toFixed(2)}%) | `
+      + `${row.wasm.opsPerSec.toFixed(2)} (${row.wasm.madPercent.toFixed(2)}%) | `
+      + `${row.wasmSlowdown.toFixed(2)}x (${row.wasmSlowdownMadPercent.toFixed(2)}%) |`
+    )),
+    '',
+    'Notes:',
+    '- Each row is the median of counterbalanced native/Wasm worker pairs; odd pairs run native first and even pairs run Wasm first.',
+    '- Workers validate shapes and representative values before timing, retain the final timed result, and exit after one tier observation.',
+    '- This is diagnostic tier evidence, not a cross-library or release-performance claim.',
+    '',
+  ].join('\n');
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    process.stdout.write(usage());
+    return;
+  }
+  if (!existsSync(WORKER)) throw new Error(`missing worker script: ${WORKER}`);
+  const thread = applyThreadPolicy(options.threads);
+  const outPath = resolve(ROOT, options.outPath);
+  const jsonPath = resolve(ROOT, options.jsonPath);
+  recoverInterruptedComparisonOutput(outPath);
+  recoverInterruptedComparisonOutput(jsonPath);
+  const markdownAttempt = beginComparisonOutputAttempt(outPath, { suite: 'ndarx-native-wasm-slowdown' });
+  const jsonAttempt = beginComparisonOutputAttempt(jsonPath, { suite: 'ndarx-native-wasm-slowdown' });
+
+  try {
+    const samples = [];
+    for (let index = 0; index < options.samples; index += 1) {
+      const order = index % 2 === 0 ? ['native', 'wasm'] : ['wasm', 'native'];
+      const pair = { sample: index + 1, order: order.join('->') };
+      for (const tier of order) pair[tier] = runTier(tier, index + 1, pair.order);
+      assertMatchingCases(pair.native, pair.wasm);
+      samples.push(pair);
+    }
+    const names = assertMatchingCases(samples[0].native, samples[0].wasm);
+    const rows = names.map((name) => {
+      const nativeOps = samples.map((sample) => sample.native.results[name].opsPerSec);
+      const nativeMeans = samples.map((sample) => sample.native.results[name].meanMs);
+      const wasmOps = samples.map((sample) => sample.wasm.results[name].opsPerSec);
+      const wasmMeans = samples.map((sample) => sample.wasm.results[name].meanMs);
+      const slowdowns = samples.map((sample) => sample.wasm.results[name].meanMs / sample.native.results[name].meanMs);
+      return {
+        name,
+        size: samples[0].native.results[name].size,
+        native: { opsPerSec: median(nativeOps), meanMs: median(nativeMeans), madPercent: madPercent(nativeOps) },
+        wasm: { opsPerSec: median(wasmOps), meanMs: median(wasmMeans), madPercent: madPercent(wasmOps) },
+        wasmSlowdown: median(slowdowns),
+        wasmSlowdownMadPercent: madPercent(slowdowns),
+      };
+    });
+    const source = {
+      gitRevision: commandOutput('git', ['rev-parse', 'HEAD']),
+      worktreeDirty: (() => {
+        const status = commandOutput('git', ['status', '--porcelain=v1']);
+        return status !== 'unavailable' && status !== '';
+      })(),
+    };
+    const runtime = {
+      native: samples[0].native.runtime,
+      wasm: samples[0].wasm.runtime,
+    };
+    const nativeTarget = runtime.native?.platform?.target;
+    const report = {
+      schemaVersion: 2,
+      suite: 'ndarx-native-wasm-slowdown',
+      generatedAt: new Date().toISOString(),
+      source,
+      environment: captureBenchmarkEnvironment({
+        tier: 'native-versus-wasm diagnostic',
+        suite: 'ndarx-native-wasm-slowdown',
+        policy: {
+          samples: options.samples,
+          sampleOrder: 'alternating native->wasm and wasm->native worker pairs',
+          threadMode: thread.mode,
+          threadPolicy: thread.policy,
+          threadEnvironment: thread.environment,
+          statistic: 'median with median absolute deviation percentage',
+        },
+      }),
+      policy: {
+        samples: options.samples,
+        threadMode: thread.mode,
+        threadPolicy: thread.policy,
+        threadEnvironment: thread.environment,
+      },
+      runtime,
+      artifacts: [
+        ...(nativeTarget ? [fingerprint(join(ROOT, `ndarx.${nativeTarget}.node`))] : []),
+        fingerprint(join(ROOT, 'dist', 'index.js')),
+        fingerprint(join(ROOT, 'wasm-dist', 'ndarx_wasm_bg.wasm')),
+      ],
+      samples,
+      rows,
+    };
+    commitComparisonOutput(markdownAttempt, markdown(report));
+    commitComparisonOutput(jsonAttempt, `${JSON.stringify(report, null, 2)}\n`);
+    process.stdout.write(`Wasm slowdown report written to ${relative(ROOT, outPath)}\n`);
+    process.stdout.write(`Raw JSON written to ${relative(ROOT, jsonPath)}\n`);
+  } catch (error) {
+    const details = { error: error instanceof Error ? error.message : String(error) };
+    failComparisonOutputAttempt(markdownAttempt, details);
+    failComparisonOutputAttempt(jsonAttempt, details);
+    throw error;
+  }
+}
+
+main().catch((error) => {
+  console.error(`Wasm benchmark report failed: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
 });
-
-const report = {
-  generatedAt: new Date().toISOString(),
-  env: {
-    node: nativeRun.node,
-    platform: nativeRun.platform,
-    arch: nativeRun.arch,
-  },
-  native: nativeRun,
-  wasm: wasmRun,
-  rows,
-};
-
-const markdown = [
-  '# Wasm Slowdown Report',
-  '',
-  `Generated: ${report.generatedAt}`,
-  `Node: ${report.env.node}`,
-  `Platform: ${report.env.platform}/${report.env.arch}`,
-  '',
-  '| Operation | Size | Native ops/s | Wasm ops/s | Slowdown (mean) | Slowdown (ops) |',
-  '|---|---:|---:|---:|---:|---:|',
-  ...rows.map((r) => (
-    `| ${r.name} | ${r.size} | ${r.nativeOps.toFixed(2)} | ${r.wasmOps.toFixed(2)} | ` +
-    `${r.slowdown.toFixed(2)}x | ${r.opsRatio.toFixed(2)}x |`
-  )),
-  '',
-  'Notes:',
-  '- `Slowdown (mean)` is `wasm_mean_ms / native_mean_ms`.',
-  '- `Slowdown (ops)` is `native_ops_per_sec / wasm_ops_per_sec`.',
-  '- Re-run with `npm run bench:wasm:report` after rebuilding native/wasm artifacts.',
-  '',
-].join('\n');
-
-mkdirSync(dirname(outPath), { recursive: true });
-mkdirSync(dirname(jsonPath), { recursive: true });
-writeFileSync(outPath, `${markdown}`);
-writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);
-
-console.log(`Wasm slowdown report written to ${outPath}`);
-console.log(`Raw JSON written to ${jsonPath}`);

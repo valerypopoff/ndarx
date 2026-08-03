@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   supported calls.
 - Native and forced-Wasm conformance fixtures for the alpha workflow, with
   NumPy 2.2.6 pinned for reproducible fixture generation.
+- A manifest-driven, operation-aligned ndarx/NumPy/JavaScript comparison
+  report with exact dtype, fixture, allocation, thread, lifecycle, API-surface,
+  backend, and source provenance. It emits per-case ratios without inventing a
+  global performance score.
 - Canonical development, getting-started, architecture, compatibility, testing, storage, benchmarking, and release documentation.
 - A machine-validated Tier-1 compatibility manifest that separates export inventory from direct parity evidence.
 - Reproducible Rust toolchain and dependency resolution files.
@@ -51,6 +55,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   join inputs exactly once; uses shared receiver-sensitive method wrappers; and
   accepts raw backend arrays only through loader-owned trusted identities.
   Hostile thrown values are normalized without invoking unsafe error accessors.
+- Supported arrays now cache their complete immutable metadata from one
+  captured native/Wasm call. Validated binary ufuncs, comparisons, `dot`, and
+  `matmul` dispatch directly through captured trusted raw kernels, avoiding
+  repeated metadata and generic promotion/wrapping crossings.
 - Reduction and statistics option types now reject variables that may carry
   the other family's defined keys, matching the runtime allowlists; explicit
   `undefined` remains equivalent to omitting an optional key.
@@ -63,6 +71,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   JavaScript safe-integer interval, while integer scalar extraction still fails
   closed. Exact integer kernels use ordered scoped guards and atomic fresh-result
   copies instead of cloning complete inputs.
+- Updated same-shape contiguous and general fresh binary-ufunc paths use
+  ordered scoped input guards; the same-shape contiguous float kernels write
+  final byte storage directly. Concatenate, cumulative, and contiguous
+  `float64` matmul paths likewise avoid the copies removed in this tranche,
+  while specialized broadcast/strided fallbacks may still snapshot or stage.
+  Strided cumulative fallbacks keep `float64`, `float32`, `int32`, and `int64`
+  on one guarded typed traversal; this retains Float32 step rounding and exact
+  wrapping integer arithmetic instead of routing those values through a
+  layout-dependent `float64` accumulator.
+  Compatible experimental cumulative `out` calls write through native/Wasm
+  `cumsumInto` and `cumprodInto`; aliases and unsupported layouts retain the
+  compute-before-copy fallback.
+- Completed `Vec<f64>` matmul outputs can remain typed final storage rather than
+  being copied into `Vec<u8>`. The byte pool continues to accept
+  byte-owned allocations only, and typed storage drops with its original
+  allocation layout.
+- Matmul backend diagnostics and dispatch now report the kernel actually used:
+  OpenBLAS first, faer second, and portable `matrixmultiply` otherwise. The MKL
+  feature alone no longer implies an MKL matmul path, and outer Rayon splitting
+  is limited to the portable backend to avoid nested threading.
+- Portable matmul task sizing now keeps at least 128 output rows per outer
+  Rayon task, reducing tiny-task overhead for medium matrices while retaining
+  parallelism for larger products.
+- Compatibility benchmark summaries now compare only explicit
+  operation-aligned groups. Historical unweighted win/loss tallies can no
+  longer select an unrelated best ndarx row or masquerade as one speed score.
+- Vitest benchmark inventories now run once, serially, with an explicit native
+  or Wasm preflight and recorded thread policy. Comparison and diagnostic
+  reports capture the loaded artifacts and are replaced atomically, preserving
+  the previous report when an interrupted run cannot produce new evidence. The
+  regression runner applies and records its thread policy before it loads the
+  backend, so a fixed-thread snapshot can be compared back to the same mode.
 - JavaScript typed-array construction at the native boundary copies into Rust-owned storage rather than retaining external backing memory.
 - Build and CI commands use the committed Rust and Cargo dependency resolution.
 - Every third-party workflow action, including the report-only benchmark job,
@@ -105,10 +145,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
-- Replaced cross-type raw `Vec` ownership transfers in pooled core allocations with layout-preserving byte ownership and typed copies.
+- Replaced cross-type raw `Vec` ownership transfers with layout-preserving
+  `Storage::Bytes`/`Storage::F64` ownership; only byte-created allocations enter
+  the byte pool.
 - Capped byte-pool retention at 8 MiB per buffer so completed large-array workloads cannot leave multi-gigabyte thread-local pools resident.
 - Removed persistent external JavaScript buffer ownership from the native core boundary.
 - Added deterministic snapshot semantics for aliased input/output and overlapping-view mutation paths.
+- Added storage-ID lock ordering to the updated guarded multi-array paths,
+  including binary `out=`. Those paths reuse one guard for shared read-only
+  storage and limit source snapshots to output aliases; specialized
+  broadcast/strided fresh-output paths retain their documented snapshots.
 - Prevented forged or prototype-mutated backend objects from being promoted to
   trusted supported arrays, and hardened retained archives against manifest
   entry-point backdoors and install-time lifecycle execution.

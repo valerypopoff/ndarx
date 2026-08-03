@@ -91,6 +91,8 @@ jobs:
     name: Detector and fuzz contract
     needs: validate
     uses: ./.github/workflows/safety.yml
+    with:
+      fuzz_campaign: extended
 
   build-native:
     name: Build native - ${{ matrix.settings.target }}

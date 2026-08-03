@@ -76,6 +76,14 @@ pub struct NdArrayMetadata {
     pub ndim: u32,
     pub size: i64,
     pub nbytes: i64,
+    #[napi(js_name = "itemSize")]
+    pub item_size: u32,
+    #[napi(js_name = "isView")]
+    pub is_view: bool,
+    #[napi(js_name = "isCContiguous")]
+    pub is_c_contiguous: bool,
+    #[napi(js_name = "isFContiguous")]
+    pub is_f_contiguous: bool,
 }
 
 #[napi(object)]
@@ -185,6 +193,10 @@ impl NdArray {
             ndim: self.ndim(),
             size: self.size(),
             nbytes: self.nbytes(),
+            item_size: self.item_size(),
+            is_view: self.is_view(),
+            is_c_contiguous: self.is_c_contiguous(),
+            is_f_contiguous: self.is_f_contiguous(),
         })
     }
 
@@ -963,6 +975,20 @@ impl NdArray {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
+    /// Try to write a cumulative sum directly into a compatible output array.
+    #[napi(js_name = "cumsumInto")]
+    pub fn cumsum_into_js(&self, output: &NdArray, axis: Option<f64>) -> Result<bool> {
+        let ax = match axis {
+            Some(a) => {
+                let a_isize = parse_js_integer(a, "axis")?;
+                Some(normalize_axis(a_isize, self.inner.ndim())?)
+            }
+            None => None,
+        };
+        stats::cumsum_into(&self.inner, &output.inner, ax)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Cumulative product (flattened or along an axis).
     #[napi(js_name = "cumprod")]
     pub fn cumprod_js(&self, axis: Option<f64>) -> Result<NdArray> {
@@ -976,6 +1002,20 @@ impl NdArray {
         };
         stats::cumprod(&self.inner, ax)
             .map(|arr| NdArray { inner: arr })
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Try to write a cumulative product directly into a compatible output array.
+    #[napi(js_name = "cumprodInto")]
+    pub fn cumprod_into_js(&self, output: &NdArray, axis: Option<f64>) -> Result<bool> {
+        let ax = match axis {
+            Some(a) => {
+                let a_isize = parse_js_integer(a, "axis")?;
+                Some(normalize_axis(a_isize, self.inner.ndim())?)
+            }
+            None => None,
+        };
+        stats::cumprod_into(&self.inner, &output.inner, ax)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 

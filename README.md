@@ -83,7 +83,8 @@ The platform package manifests under `npm/` describe the intended release matrix
 
 - Node.js 22.x or 24.x and npm
 - Rust toolchain
-- Python with NumPy 2.2.6 only when regenerating reference fixtures
+- Python with NumPy 2.2.6 for reference fixtures; canonical comparison reports
+  additionally use the pinned `threadpoolctl` dependency
 - `wasm-pack` only when building the Node.js Wasm fallback
 
 ### Build and test
@@ -122,7 +123,7 @@ npm run bench:elementwise
 ```
 
 Use `npm run bench:watch` only when watch mode is explicitly wanted.
-Cross-library comparisons use a separate legacy dependency lockfile; see [docs/benchmarking.md](https://github.com/valerypopoff/ndarx/blob/main/docs/benchmarking.md) before installing or running them. No performance baseline is currently enforced in main CI.
+Cross-library comparisons use a separate legacy dependency lockfile; see [docs/benchmarking.md](https://github.com/valerypopoff/ndarx/blob/main/docs/benchmarking.md) before installing or running them. The staged optimization work is tracked in [docs/performance-catch-up-plan.md](https://github.com/valerypopoff/ndarx/blob/main/docs/performance-catch-up-plan.md). No performance baseline is currently enforced in main CI.
 
 One logical array or newly allocated result is temporarily limited to 1 GiB.
 Shape-derived public allocations and JavaScript-number staging reject overflow

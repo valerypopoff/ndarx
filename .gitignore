@@ -42,6 +42,10 @@ benchmarks/**/*.bench.js
 benchmarks/**/*.bench.js.map
 benchmarks/**/*.bench.d.ts.map
 
+# Python benchmark/test caches
+__pycache__/
+*.py[cod]
+
 # Build
 *.tsbuildinfo
 release-packages/

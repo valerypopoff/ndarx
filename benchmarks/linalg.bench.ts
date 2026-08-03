@@ -9,6 +9,7 @@ import { arange, dot, matmul } from '../js/index.js';
 
 // 1D vectors
 const vec100 = arange(100);
+const vec500 = arange(500);
 const vec1000 = arange(1000);
 const vec10000 = arange(10000);
 
@@ -57,7 +58,6 @@ describe('dot — 2D × 1D (matrix-vector)', () => {
     dot(mat100, vec100);
   });
   bench('500×500 · 500', () => {
-    const v = arange(500);
-    dot(mat500, v);
+    dot(mat500, vec500);
   });
 });
