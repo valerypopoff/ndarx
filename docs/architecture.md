@@ -181,7 +181,7 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Broadcasting | `crates/core/src/broadcast.rs` | ufunc/indexing callers and native/Wasm tests |
 | Kernels and reductions | matching module under `crates/core/src/` | both adapters, facade dispatch, direct evidence |
 | Matmul backend selection and threading | `crates/core/src/blas.rs`, Cargo features | runtime diagnostics, feature-matrix checks, controlled comparison report |
-| Experimental entry and long-tail behavior | `js/experimental.ts`, matching `js/p2*.ts` or domain module | experimental tests; do not silently promote it to Tier-1 |
+| Experimental entry and long-tail behavior | `js/experimental.ts`, `js/p2-internal.ts`, and matching `js/p2*.ts` or domain module | experimental tests; do not silently promote it to Tier-1 |
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
 | Stable NumPy fixture execution and backend observations | `tests/crossval/alpha-fixture-runner.ts` | root-only Vitest oracle, fresh-process native/Wasm snapshot, Tier-1 manifest |
 | Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
@@ -194,6 +194,13 @@ graph. `js/p2-core.ts` exposes the historical `promote_types` compatibility name
 delegate; it must not grow a second order/index/table copy. Stable root APIs load only the
 lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-role contract in
 `js/stable-api.ts`, and do not initialize or expose the experimental matrix.
+
+`js/p2-internal.ts` is the lower-level seam for the experimental graph. It owns the shared raw
+array type guards, active-backend promotion (`toActiveBackend`), flat-data access, array
+construction, and shape/axis/index helpers. It imports only low-level loader/core utilities and
+must not import a domain module. `js/p2-core.ts` consumes those helpers while it remains the
+deep-import compatibility owner; domain moves can therefore replace one section at a time
+without duplicating conversion semantics or changing the supported root.
 
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does

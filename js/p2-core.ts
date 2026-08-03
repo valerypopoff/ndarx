@@ -7,12 +7,34 @@
 
 import { promoteTypes } from './experimental-dtype-policy.js';
 import type { DTypeLike } from './dtypes.js';
-import type { INdArray } from './ndarray.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { inferShapeAndFlatten, linalg as baseLinalg } from './api.js';
-import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
+import { linalg as baseLinalg } from './api.js';
+import { NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
 import { LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS } from './dispatch-policy.js';
+import type {
+  DenseF64Data,
+  DLPackCapsuleLike,
+  MaybeNdArray,
+  NdArrayLike,
+} from './p2-internal.js';
+import {
+  asDenseF64Data,
+  asNdArray,
+  asNumberArray,
+  cStrides,
+  flatData,
+  flatIndex,
+  isNdArrayLike,
+  makeArray,
+  makeF64Array,
+  normalizeAxis,
+  normalizeInsertAxis,
+  product,
+  toActiveBackend,
+  toActiveBackendAll,
+  unflattenIndex,
+} from './p2-internal.js';
 import {
   INT32_MAX,
   MAX_ARRAY_BYTES,
@@ -23,7 +45,6 @@ import {
 } from './allocation-guards.js';
 import {
   NdArray,
-  array as nativeArray,
   tier as bindingTier,
   wasmTierFlavor as bindingWasmTierFlavor,
   diag as nativeDiag,
@@ -66,46 +87,14 @@ import {
   __rawKernelRfftInto,
 } from './loader.js';
 
-type NdArrayLike = INdArray & {
-  readonly shape: readonly number[];
-  readonly ndim: number;
-  readonly dtype: DTypeLike | string;
-  item(indices: number[]): number;
-  toF64Array(): number[] | Float64Array;
-  toF64View?(): Float64Array | null;
-  reshape(shape: number[]): NdArrayLike;
-  transposeAxes?(axes: number[]): NdArrayLike;
-  swapAxes?(axis1: number, axis2: number): NdArrayLike;
-  moveAxis?(source: number | number[], destination: number | number[]): NdArrayLike;
-  broadcastTo?(shape: number[]): NdArrayLike;
-  indexAxis?(axis: number, index: number): NdArrayLike;
-  sumAxis(axis: number | number[], keepdims?: boolean): NdArrayLike;
-  setItemScalar(indices: number[], value: number): void;
-};
-
-export type DLPackCapsuleLike = {
-  __ndarx_dlpack__: true;
-  version: 1;
-  dtype: string;
-  shape: number[];
-  data: number[];
-  device: [1, 0];
-};
-
-type MaybeNdArray = NdArrayLike | number[];
-
-function isNdArrayLike(value: unknown): value is NdArrayLike {
-  if (value instanceof (NdArray as unknown as new (...args: unknown[]) => object)) return true;
-  if (isNdArrayLite(value)) return true;
-  return false;
-}
+export type { DLPackCapsuleLike, NdArrayLike } from './p2-internal.js';
 
 function getNativeFftIntoCache(n: number): NativeFftIntoCache {
   const cached = fftNativeIntoCache.get(n);
   if (cached) return cached;
   const entry: NativeFftIntoCache = {
-    outReal: ensureNative(makeF64Array(new Float64Array(n), [n])),
-    outImag: ensureNative(makeF64Array(new Float64Array(n), [n])),
+    outReal: toActiveBackend(makeF64Array(new Float64Array(n), [n])),
+    outImag: toActiveBackend(makeF64Array(new Float64Array(n), [n])),
   };
   fftNativeIntoCache.set(n, entry);
   return entry;
@@ -116,51 +105,20 @@ function getNativeRfftIntoCache(n: number): NativeRfftIntoCache {
   if (cached) return cached;
   const outLen = Math.floor(n / 2) + 1;
   const entry: NativeRfftIntoCache = {
-    outReal: ensureNative(makeF64Array(new Float64Array(outLen), [outLen])),
-    outImag: ensureNative(makeF64Array(new Float64Array(outLen), [outLen])),
+    outReal: toActiveBackend(makeF64Array(new Float64Array(outLen), [outLen])),
+    outImag: toActiveBackend(makeF64Array(new Float64Array(outLen), [outLen])),
   };
   rfftNativeIntoCache.set(n, entry);
   return entry;
-}
-
-/** Promote NdArrayLite to native NdArray for passing to native binding functions. */
-function ensureNative(a: NdArrayLike): NdArrayLike {
-  return promote(a);
 }
 
 function getBenchNativeInput(a: NdArrayLike): NdArrayLike {
   const srcObj = a as unknown as object;
   const cached = fftBenchNativeInputCache.get(srcObj);
   if (cached) return cached;
-  const promoted = ensureNative(a);
+  const promoted = toActiveBackend(a);
   fftBenchNativeInputCache.set(srcObj, promoted);
   return promoted;
-}
-
-/** Promote an array of NdArrayLike to native NdArray for passing to native binding functions. */
-function ensureNativeAll(arrays: NdArrayLike[]): NdArrayLike[] {
-  return promoteAll(arrays);
-}
-
-function asNumberArray(v: number[] | Float64Array): number[] {
-  return Array.isArray(v) ? v : Array.from(v);
-}
-
-type DenseF64Data = number[] | Float64Array;
-
-function asDenseF64Data(a: NdArrayLike): DenseF64Data {
-  if (isNdArrayLite(a)) {
-    return (a as NdArrayLite).toF64TypedArray();
-  }
-  if (typeof a.toF64View === 'function') {
-    const view = a.toF64View();
-    if (view instanceof Float64Array && view.length === a.size) return view;
-  }
-  return a.toF64Array();
-}
-
-function flatData(a: NdArrayLike): number[] {
-  return asNumberArray(a.toF64Array());
 }
 
 function binaryTofileBuffer(a: NdArrayLike): Buffer {
@@ -258,63 +216,6 @@ function installNdArrayInteropMethods(): void {
 }
 
 installNdArrayInteropMethods();
-
-function product(shape: readonly number[]): number {
-  if (shape.length === 0) return 1;
-  return shape.reduce((acc, d) => acc * d, 1);
-}
-
-function normalizeAxis(axis: number, ndim: number): number {
-  if (!Number.isSafeInteger(axis)) {
-    throw new Error(`axis must be a safe integer, got ${axis}`);
-  }
-  const n = axis < 0 ? axis + ndim : axis;
-  if (n < 0 || n >= ndim) {
-    throw new Error(`axis ${axis} is out of bounds for array of dimension ${ndim}`);
-  }
-  return n;
-}
-
-function normalizeInsertAxis(axis: number, ndimPlusOne: number): number {
-  if (!Number.isSafeInteger(axis)) {
-    throw new Error(`axis must be a safe integer, got ${axis}`);
-  }
-  const n = axis < 0 ? axis + ndimPlusOne : axis;
-  if (n < 0 || n > ndimPlusOne - 1) {
-    throw new Error(`axis ${axis} is out of bounds for array insertion of dimension ${ndimPlusOne}`);
-  }
-  return n;
-}
-
-function cStrides(shape: readonly number[]): number[] {
-  if (shape.length === 0) return [];
-  const strides = new Array<number>(shape.length);
-  let stride = 1;
-  for (let i = shape.length - 1; i >= 0; i--) {
-    strides[i] = stride;
-    stride *= shape[i];
-  }
-  return strides;
-}
-
-function unflattenIndex(flat: number, shape: readonly number[]): number[] {
-  if (shape.length === 0) return [];
-  const out = new Array<number>(shape.length);
-  let rem = flat;
-  for (let i = shape.length - 1; i >= 0; i--) {
-    const dim = shape[i];
-    out[i] = dim === 0 ? 0 : rem % dim;
-    rem = dim === 0 ? 0 : Math.floor(rem / dim);
-  }
-  return out;
-}
-
-function flatIndex(indices: readonly number[], shape: readonly number[]): number {
-  const strides = cStrides(shape);
-  let out = 0;
-  for (let i = 0; i < shape.length; i++) out += indices[i] * strides[i];
-  return out;
-}
 
 export class FlatIter implements IterableIterator<number> {
   private readonly data: number[];
@@ -603,14 +504,6 @@ export function broadcast(...arrays: NdArrayLike[]): Broadcast {
   return new Broadcast(...arrays);
 }
 
-function makeArray(
-  data: readonly number[],
-  shape: readonly number[],
-  dtype?: DTypeLike | string,
-): NdArrayLike {
-  return nativeArray(Array.from(data), Array.from(shape), dtype ?? null) as unknown as NdArrayLike;
-}
-
 function minMaxNumbers(
   values: readonly number[],
   emptyMin: number,
@@ -625,14 +518,6 @@ function minMaxNumbers(
     if (value > max) max = value;
   }
   return [min, max];
-}
-
-/** Create an active-backend array from Float64Array data. */
-function makeF64Array(
-  data: Float64Array | number[],
-  shape: readonly number[],
-): NdArrayLike {
-  return nativeArray(Array.from(data), Array.from(shape), 'float64') as unknown as NdArrayLike;
 }
 
 function tryFastUnaryF64(
@@ -668,16 +553,6 @@ function numKey(v: number): string {
   if (Number.isNaN(v)) return 'NaN';
   if (Object.is(v, -0)) return '-0';
   return `${v}`;
-}
-
-function asNdArray(input: unknown, dtype?: DTypeLike | string): NdArrayLike {
-  if (isNdArrayLike(input)) {
-    const active = promote(input as NdArrayLike);
-    if (dtype === undefined || String(active.dtype) === String(dtype)) return active;
-    return active.astype(String(dtype) as DTypeLike);
-  }
-  const { flat, shape } = inferShapeAndFlatten(input);
-  return makeArray(flat, shape, dtype ?? 'float64');
 }
 
 function normalizeIndexMode(mode: 'raise' | 'wrap' | 'clip' | undefined): 'raise' | 'wrap' | 'clip' {
@@ -1133,7 +1008,7 @@ function quantile1d(values: readonly number[], q: number): number {
 
 function quantileAxis(a: NdArrayLike, qVals: readonly number[], axis: number): NdArrayLike {
   if (typeof nativeKernelQuantileAxis === 'function') {
-    const nativeOut = nativeKernelQuantileAxis(ensureNative(a), Array.from(qVals), axis, false) as NdArrayLike;
+    const nativeOut = nativeKernelQuantileAxis(toActiveBackend(a), Array.from(qVals), axis, false) as NdArrayLike;
     if (qVals.length === 1) {
       const ax = normalizeAxis(axis, a.ndim);
       const shape = Array.from(a.shape);
@@ -1184,7 +1059,7 @@ export function quantile(
 ): number | NdArrayLike {
   const qVals = Array.isArray(q) ? q.slice() : [q];
   if (typeof nativeKernelQuantileAll === 'function' && axis === undefined) {
-    const nativeOut = nativeKernelQuantileAll(ensureNative(a), qVals, false) as NdArrayLike;
+    const nativeOut = nativeKernelQuantileAll(toActiveBackend(a), qVals, false) as NdArrayLike;
     if (Array.isArray(q)) return nativeOut;
     return nativeOut.item([0]);
   }
@@ -1284,12 +1159,12 @@ export function nanquantile(
 ): number | NdArrayLike {
   const qVals = Array.isArray(q) ? q.slice() : [q];
   if (typeof nativeKernelQuantileAll === 'function' && axis === undefined) {
-    const nativeOut = nativeKernelQuantileAll(ensureNative(a), qVals, true) as NdArrayLike;
+    const nativeOut = nativeKernelQuantileAll(toActiveBackend(a), qVals, true) as NdArrayLike;
     if (Array.isArray(q)) return nativeOut;
     return nativeOut.item([0]);
   }
   if (typeof nativeKernelQuantileAxis === 'function' && axis !== undefined) {
-    const nativeOut = nativeKernelQuantileAxis(ensureNative(a), qVals, axis, true) as NdArrayLike;
+    const nativeOut = nativeKernelQuantileAxis(toActiveBackend(a), qVals, axis, true) as NdArrayLike;
     if (qVals.length === 1) {
       const ax = normalizeAxis(axis, a.ndim);
       const shape = Array.from(a.shape);
@@ -1488,7 +1363,7 @@ export function histogram(
 
   if (typeof nativeKernelHistogramFromEdges === 'function') {
     return {
-      hist: nativeKernelHistogramFromEdges(ensureNative(a), edges.slice()) as NdArrayLike,
+      hist: nativeKernelHistogramFromEdges(toActiveBackend(a), edges.slice()) as NdArrayLike,
       edges: makeArray(edges, [edges.length], 'float64'),
     };
   }
@@ -1655,7 +1530,7 @@ export function corrcoef(
 export function diagflat(a: NdArrayLike, k = 0): NdArrayLike {
   const flat = flatData(a);
   const v = makeArray(flat, [flat.length], a.dtype);
-  return nativeDiag(ensureNative(v) as unknown as InstanceType<typeof NdArray>, k) as unknown as NdArrayLike;
+  return nativeDiag(toActiveBackend(v) as unknown as InstanceType<typeof NdArray>, k) as unknown as NdArrayLike;
 }
 
 export function tri(
@@ -1920,13 +1795,13 @@ export function append(a: NdArrayLike, values: unknown, axis?: number): NdArrayL
   const vvCopy = vv.copy();
   if (axis === undefined) {
     return nativeConcatenate(
-      ensureNativeAll([ravel(aaCopy), ravel(vvCopy)]) as unknown as InstanceType<typeof NdArray>[],
+      toActiveBackendAll([ravel(aaCopy), ravel(vvCopy)]) as unknown as InstanceType<typeof NdArray>[],
       0,
     ) as unknown as NdArrayLike;
   }
   const ax = normalizeAxis(axis, aaCopy.ndim);
   return nativeConcatenate(
-    ensureNativeAll([aaCopy, vvCopy]) as unknown as InstanceType<typeof NdArray>[],
+      toActiveBackendAll([aaCopy, vvCopy]) as unknown as InstanceType<typeof NdArray>[],
     ax,
   ) as unknown as NdArrayLike;
 }
@@ -2021,7 +1896,7 @@ export function insert(
     }
   }
 
-  return nativeConcatenate(ensureNativeAll(parts) as unknown as InstanceType<typeof NdArray>[], ax) as unknown as NdArrayLike;
+  return nativeConcatenate(toActiveBackendAll(parts) as unknown as InstanceType<typeof NdArray>[], ax) as unknown as NdArrayLike;
 }
 
 export function resize(a: NdArrayLike, newShape: number[]): NdArrayLike {
@@ -2866,7 +2741,7 @@ function nativeUnary(
   dtype: DTypeLike | string = 'float64',
 ): NdArrayLike {
   if (kernel) {
-    try { return kernel(ensureNative(a)) as NdArrayLike; } catch { /* fall through to JS */ }
+    try { return kernel(toActiveBackend(a)) as NdArrayLike; } catch { /* fall through to JS */ }
   }
   return unaryMap(a, jsFallback, dtype);
 }
@@ -3579,7 +3454,7 @@ export function block(arrays: unknown): NdArrayLike {
     // Concatenate along the axis = depth
     const axis = depth;
     return nativeConcatenate(
-      ensureNativeAll(processed) as unknown as InstanceType<typeof NdArray>[],
+      toActiveBackendAll(processed) as unknown as InstanceType<typeof NdArray>[],
       axis,
     ) as unknown as NdArrayLike;
   }
@@ -3600,7 +3475,7 @@ function atLeast3d(a: NdArrayLike): NdArrayLike {
 export function dstack(arrays: NdArrayLike[]): NdArrayLike {
   if (arrays.length === 0) throw new Error('need at least one array to dstack');
   const prepared = arrays.map(atLeast3d);
-  return nativeConcatenate(ensureNativeAll(prepared) as unknown as InstanceType<typeof NdArray>[], 2) as unknown as NdArrayLike;
+  return nativeConcatenate(toActiveBackendAll(prepared) as unknown as InstanceType<typeof NdArray>[], 2) as unknown as NdArrayLike;
 }
 
 export function columnStack(arrays: NdArrayLike[]): NdArrayLike {
@@ -3610,11 +3485,11 @@ export function columnStack(arrays: NdArrayLike[]): NdArrayLike {
     if (a.ndim === 2) return a;
     throw new Error(`columnStack expects 1-D or 2-D inputs, got ${a.ndim}-D`);
   });
-  return nativeHstack(ensureNativeAll(prepared) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
+  return nativeHstack(toActiveBackendAll(prepared) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
 }
 
 export function rowStack(arrays: NdArrayLike[]): NdArrayLike {
-  return nativeVstack(ensureNativeAll(arrays) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
+  return nativeVstack(toActiveBackendAll(arrays) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
 }
 
 export function vsplit(
@@ -3624,13 +3499,13 @@ export function vsplit(
   if (a.ndim < 2) throw new Error('vsplit only works on arrays of 2 or more dimensions');
   if (typeof indicesOrSections === 'number') {
     return nativeSplitEqual(
-      ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
       indicesOrSections,
       0,
     ) as unknown as NdArrayLike[];
   }
   return nativeSplit(
-    ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
     indicesOrSections,
     0,
   ) as unknown as NdArrayLike[];
@@ -3643,13 +3518,13 @@ export function hsplit(
   const axis = a.ndim === 1 ? 0 : 1;
   if (typeof indicesOrSections === 'number') {
     return nativeSplitEqual(
-      ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
       indicesOrSections,
       axis,
     ) as unknown as NdArrayLike[];
   }
   return nativeSplit(
-    ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
     indicesOrSections,
     axis,
   ) as unknown as NdArrayLike[];
@@ -3662,13 +3537,13 @@ export function dsplit(
   if (a.ndim < 3) throw new Error('dsplit only works on arrays of 3 or more dimensions');
   if (typeof indicesOrSections === 'number') {
     return nativeSplitEqual(
-      ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
       indicesOrSections,
       2,
     ) as unknown as NdArrayLike[];
   }
   return nativeSplit(
-    ensureNative(a) as unknown as InstanceType<typeof NdArray>,
+    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
     indicesOrSections,
     2,
   ) as unknown as NdArrayLike[];
@@ -4095,7 +3970,7 @@ export function multiDot(arrays: NdArrayLike[]): NdArrayLike {
   if (arrays.length === 1) return arrays[0];
   let result = arrays[0];
   for (let i = 1; i < arrays.length; i++) {
-    result = nativeMatmul(ensureNative(result), ensureNative(arrays[i])) as unknown as NdArrayLike;
+    result = nativeMatmul(toActiveBackend(result), toActiveBackend(arrays[i])) as unknown as NdArrayLike;
   }
   return result;
 }
@@ -4134,7 +4009,7 @@ export function eigvalsh(a: NdArrayLike): NdArrayLike {
 
 export function vdot(a: NdArrayLike, b: NdArrayLike): number {
   if (typeof nativeKernelVdot === 'function') {
-    return nativeKernelVdot(ensureNative(a), ensureNative(b)) as number;
+    return nativeKernelVdot(toActiveBackend(a), toActiveBackend(b)) as number;
   }
   const av = flatData(ravel(a));
   const bv = flatData(ravel(b));
@@ -4160,7 +4035,7 @@ export function vecdot(
   axis = -1,
 ): number | NdArrayLike {
   if (typeof nativeKernelVecdot === 'function') {
-    const out = nativeKernelVecdot(ensureNative(a), ensureNative(b), axis) as NdArrayLike;
+    const out = nativeKernelVecdot(toActiveBackend(a), toActiveBackend(b), axis) as NdArrayLike;
     return out.ndim === 0 ? out.item([]) : out;
   }
   const axA = normalizeAxis(axis, a.ndim);
@@ -4193,11 +4068,11 @@ export function vecdot(
 }
 
 export function matvec(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
-  return nativeMatmul(ensureNative(a), ensureNative(b)) as unknown as NdArrayLike;
+  return nativeMatmul(toActiveBackend(a), toActiveBackend(b)) as unknown as NdArrayLike;
 }
 
 export function vecmat(a: NdArrayLike, b: NdArrayLike): NdArrayLike {
-  return nativeMatmul(ensureNative(a), ensureNative(b)) as unknown as NdArrayLike;
+  return nativeMatmul(toActiveBackend(a), toActiveBackend(b)) as unknown as NdArrayLike;
 }
 
 export function einsum_path(
@@ -4233,9 +4108,9 @@ export function matrix_power(a: NdArrayLike, n: number): NdArrayLike {
   let exp = n;
   let result = matrix_power(a, 0);
   while (exp > 0) {
-    if ((exp & 1) === 1) result = nativeMatmul(ensureNative(result), ensureNative(base)) as unknown as NdArrayLike;
+    if ((exp & 1) === 1) result = nativeMatmul(toActiveBackend(result), toActiveBackend(base)) as unknown as NdArrayLike;
     exp >>= 1;
-    if (exp > 0) base = nativeMatmul(ensureNative(base), ensureNative(base)) as unknown as NdArrayLike;
+    if (exp > 0) base = nativeMatmul(toActiveBackend(base), toActiveBackend(base)) as unknown as NdArrayLike;
   }
   return result;
 }
@@ -5048,8 +4923,8 @@ export const random = {
 
     if (typeof nativeKernelRandomMultivariateNormal === 'function') {
       const [nativeOut, state] = nativeKernelRandomMultivariateNormal(
-        ensureNative(meanArr),
-        ensureNative(covArr),
+        toActiveBackend(meanArr),
+        toActiveBackend(covArr),
         samples,
         rngState,
         spareGaussian,
@@ -5152,7 +5027,7 @@ const perfNow = (): number => {
 function getNativeZeroImag(n: number): NdArrayLike {
   let cached = fftNativeZeroImagCache.get(n);
   if (cached) return cached;
-  cached = ensureNative(makeF64Array(new Float64Array(n), [n]));
+  cached = toActiveBackend(makeF64Array(new Float64Array(n), [n]));
   fftNativeZeroImagCache.set(n, cached);
   return cached;
 }
@@ -5465,7 +5340,7 @@ function shouldUseNativeFftReal(n: number): boolean {
     const signal = new Float64Array(n);
     for (let i = 0; i < n; i++) signal[i] = Math.sin(i * 0.017);
     const reps = n <= 256 ? 256 : n <= 1024 ? 128 : 48;
-    const nativeIn = ensureNative(makeF64Array(signal, [n]));
+    const nativeIn = toActiveBackend(makeF64Array(signal, [n]));
     const nativeImag = getNativeZeroImag(n);
 
     let t0 = perfNow();
@@ -5509,8 +5384,8 @@ function shouldUseNativeIfft(n: number): boolean {
       imag[i] = Math.cos(i * 0.019) * 0.25;
     }
     const reps = n <= 256 ? 256 : n <= 1024 ? 128 : 48;
-    const nativeReal = ensureNative(makeF64Array(real, [n]));
-    const nativeImag = ensureNative(makeF64Array(imag, [n]));
+    const nativeReal = toActiveBackend(makeF64Array(real, [n]));
+    const nativeImag = toActiveBackend(makeF64Array(imag, [n]));
 
     let t0 = perfNow();
     for (let i = 0; i < reps; i++) {
@@ -5873,8 +5748,8 @@ function fftLastAxis(
       try {
         const rowRNum = Array.from(rowR);
         const rowINum = Array.from(rowI);
-        const realArr = ensureNative(makeArray(rowRNum, [n], 'float64'));
-        const imagArr = ensureNative(makeArray(rowINum, [n], 'float64'));
+        const realArr = toActiveBackend(makeArray(rowRNum, [n], 'float64'));
+        const imagArr = toActiveBackend(makeArray(rowINum, [n], 'float64'));
         const [outRealArr, outImagArr] = fftKernel(realArr, imagArr) as [NdArrayLike, NdArrayLike];
         transformed = {
           real: flatData(outRealArr),
@@ -5928,7 +5803,7 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
 
       if (shouldUseNativeFftReal(n)) {
         try {
-          const nativeReal = ensureNative(a);
+          const nativeReal = toActiveBackend(a);
           const [outRealArr, outImagArr] = kernelFft(nativeReal, getNativeZeroImag(n)) as [NdArrayLike, NdArrayLike];
           return { real: outRealArr, imag: outImagArr };
         } catch {
@@ -5967,7 +5842,7 @@ export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
     if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0 && realView && imagView && realView.length === n && imagView.length === n) {
       if (shouldUseNativeIfft(n)) {
         try {
-          const [outRealArr, outImagArr] = kernelIfft(ensureNative(a.real), ensureNative(a.imag)) as [NdArrayLike, NdArrayLike];
+          const [outRealArr, outImagArr] = kernelIfft(toActiveBackend(a.real), toActiveBackend(a.imag)) as [NdArrayLike, NdArrayLike];
           return { real: outRealArr, imag: outImagArr };
         } catch {
           // Fall through to JS fast path.
@@ -6024,7 +5899,7 @@ export function rfft(a: NdArrayLike): ComplexArray {
 
     if (FFT_ENABLE_CANDIDATE_PATHS && outer === 1 && typeof kernelRfft === 'function') {
       try {
-        const nativeIn = ensureNative(a);
+        const nativeIn = toActiveBackend(a);
         const [outRealArr, outImagArr] = kernelRfft(nativeIn) as [NdArrayLike, NdArrayLike];
         return {
           real: outRealArr,
@@ -6078,7 +5953,7 @@ export function rfft(a: NdArrayLike): ComplexArray {
       for (let outerIdx = 0; outerIdx < outer; outerIdx++) {
         const offset = outerIdx * n;
         const row = src.slice(offset, offset + n);
-        const rowArr = ensureNative(makeArray(row, [n], 'float64'));
+        const rowArr = toActiveBackend(makeArray(row, [n], 'float64'));
         const [outRealArr, outImagArr] = kernelRfft(rowArr) as [NdArrayLike, NdArrayLike];
         const rr = flatData(outRealArr);
         const ri = flatData(outImagArr);
@@ -6170,8 +6045,8 @@ export function irfft(a: NdArrayLike | ComplexArray, n?: number): NdArrayLike {
         const rowI = imag.slice(offset, offset + inputLen);
         const rowRNum = Array.from(rowR);
         const rowINum = Array.from(rowI);
-        const rowRealArr = ensureNative(makeArray(rowRNum, [inputLen], 'float64'));
-        const rowImagArr = ensureNative(makeArray(rowINum, [inputLen], 'float64'));
+        const rowRealArr = toActiveBackend(makeArray(rowRNum, [inputLen], 'float64'));
+        const rowImagArr = toActiveBackend(makeArray(rowINum, [inputLen], 'float64'));
         const out = kernelIrfft(rowRealArr, rowImagArr, outLen) as NdArrayLike;
         const vals = flatData(out);
         for (let k = 0; k < outLen; k++) {

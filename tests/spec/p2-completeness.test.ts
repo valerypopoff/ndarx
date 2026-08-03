@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { cStrides } from '../../js/p2-internal.js';
 import {
   NdArray,
   array,
@@ -194,6 +195,20 @@ describe('P2 completeness: sorting/statistics', () => {
     expect(r.shape).toEqual([2, 2]);
     expect(r.item([0, 0])).toBeCloseTo(1, 10);
     expect(r.item([1, 1])).toBeCloseTo(1, 10);
+  });
+});
+
+describe('P2 internal shape guards', () => {
+  it('rejects overflowing iteration shapes before entering the loop', () => {
+    expect(() => Array.from(ndindex([0x7fff_ffff, 0x7fff_ffff]))).toThrow(/shape product overflow/i);
+  });
+
+  it('rejects overflowing C strides before flat-index arithmetic loses precision', () => {
+    expect(() => cStrides([0x7fff_ffff, 0x7fff_ffff])).toThrow(/shape product overflow/i);
+  });
+
+  it('checks stride metadata length before allocating a stride vector', () => {
+    expect(() => cStrides(new Array(65).fill(1))).toThrow(/metadata length 65 exceeds the limit/i);
   });
 });
 

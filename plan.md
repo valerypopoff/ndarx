@@ -592,6 +592,9 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
 
 #### R3.3 — Split the long tail only after it is characterized
 
+**Status: PARTIAL.** The lower-level internal seam in item 2 is **DONE locally**; domain-owner
+moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
+
 1. First pin the current experimental behavior with focused tests in
    [`tests/spec/public-array-contract.test.ts`](tests/spec/public-array-contract.test.ts),
    [`tests/spec/experimental-entrypoint.test.ts`](tests/spec/experimental-entrypoint.test.ts),
@@ -602,11 +605,15 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
    broad cross-validation suites. Add a regression before moving any discovered behavior. Record
    the current raw files as a baseline: `js/p2-core.ts` is about 8,293 lines while the existing
    `p2-*` files are re-export veneers, so a file rename alone is not a split.
-2. First add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
+ 2. **DONE locally:** Add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
    necessary). It owns experimental raw-array types, checked shape/axis helpers, `makeArray`,
    `asNdArray`, flat-data access, and conversion to the active backend. Rename misleading
    `ensureNative` helpers to `toActiveBackend` so forced Wasm never appears to be native. This
    internal module imports only loader/core utilities; it must not import a domain module.
+   **DONE locally:** `js/p2-internal.ts` now owns those shared seams, including checked shape
+   products and C-stride arithmetic; `p2-core.ts` consumes them through a compatibility import,
+   and the focused experimental suites plus entrypoint isolation remain green without widening
+   the supported root.
 3. Turn the current veneer files into real domain owners, one namespace per change:
    [`js/p2-array.ts`](js/p2-array.ts) (construction/array helpers),
    [`js/p2-indexing.ts`](js/p2-indexing.ts), [`js/p2-ufunc.ts`](js/p2-ufunc.ts),

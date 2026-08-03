@@ -95,6 +95,15 @@ The remaining broad JavaScript suites, including
 `js/experimental.ts`. Their thousands of cases protect implementation behavior
 but do not promote a root export, dtype cell, option, or NumPy claim.
 
+The experimental long-tail refactor is checked in layers. `js/p2-internal.ts` is a dependency
+seam, not a public entrypoint: focused experimental and p2-completeness suites exercise its
+conversion and shape/index callers through the compatibility barrel, while
+`npm run api:check` keeps the supported root isolated from the entire experimental graph. A
+domain module may import the seam, but the seam must not import a domain module; this prevents a
+partial p2-core split from introducing a cycle or changing root initialization. The p2-completeness
+suite also keeps oversized `ndindex` shapes and C-stride calculations fail-closed before iteration
+or flat-index arithmetic begins, including an over-limit stride metadata vector before allocation.
+
 ## Focused storage and view contract
 
 `crates/core/tests/storage_safety.rs` is deliberately small and public-API-only. It covers shared writes through reshape, transpose, and negative-stride views; overlapping assignment snapshot semantics; read-only broadcast views; copy isolation; and a final view that outlives the original owner.

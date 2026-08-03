@@ -115,6 +115,18 @@ prototype member cannot appear without an explicit category, and a `required` ca
 exist on both adapters. Raw capability presence is not public support: only the supported facade
 and its contract manifest promote a method or operation.
 
+The experimental long tail now has a lower-level seam in [`js/p2-internal.ts`](../js/p2-internal.ts).
+That module owns raw-array type guards, active-backend promotion, flat-data access, array
+construction, and shared shape/axis/index helpers. It may depend on the loader and other core
+utilities, but it must not import a domain module. [`js/p2-core.ts`](../js/p2-core.ts) remains the
+deep-import compatibility owner and consumes this seam until individual `p2-*` veneers become
+real domain owners. Name backend-neutral promotion helpers `toActiveBackend` so forced Wasm is
+never described as native. The shared `product` helper delegates to the checked shape-product
+guard, so oversized experimental iteration shapes fail before an imprecise loop bound or staging
+allocation can be created. `cStrides` applies the same dimension and safe-product checks before
+flat-index arithmetic can lose precision, and checks metadata rank before allocating its stride
+vector.
+
 The promoted optional accelerator wave keeps binary `addInto`, `subtractInto`, `multiplyInto`,
 and `divideInto`, plus unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`,
 available in both raw adapters. Their thin Wasm bindings delegate to the same core
