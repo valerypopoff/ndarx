@@ -71,10 +71,15 @@ describe('release supply-chain metadata', () => {
     ]);
   });
 
+  // This is an artifact-generation integration test: each invocation runs
+  // cargo metadata and scans dependency license files. Under the full suite
+  // those child processes can be scheduled behind other workers, so the test
+  // owns an explicit budget instead of relying on Vitest's 5-second default.
   it('generates deterministic SPDX and notice inventories from locked metadata', async () => {
     const firstRoot = await mkdtemp(join(tmpdir(), 'ndarx-sbom-first-'));
+    temporaryDirectories.push(firstRoot);
     const secondRoot = await mkdtemp(join(tmpdir(), 'ndarx-sbom-second-'));
-    temporaryDirectories.push(firstRoot, secondRoot);
+    temporaryDirectories.push(secondRoot);
 
     const first = await generateSupplyChainArtifacts({
       root: process.cwd(),
@@ -135,5 +140,5 @@ describe('release supply-chain metadata', () => {
     expect(firstNotices).toContain('Apache License');
     expect(firstNotices).toContain('UNICODE LICENSE V3');
     expect(firstNotices).toContain(`cargo:wide@${wide.versionInfo}:LICENSE-ZLIB`);
-  });
+  }, 30_000);
 });

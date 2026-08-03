@@ -117,12 +117,14 @@
     "__dlpack__",
     "__dlpack_device__",
     "bufferPtr",
+    "toF64View",
     "tofile"
   ],
   "forbiddenStableRuntimeMembers": [
     "__dlpack__",
     "__dlpack_device__",
     "bufferPtr",
+    "toF64View",
     "tofile"
   ],
   "forbiddenStableModules": [

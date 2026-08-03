@@ -532,8 +532,8 @@ boundaries before deleting the JavaScript copy.
 
 #### R3.2 — Make adapter differences intentional and testable
 
-**Status: PARTIAL.** Item 1 is **DONE locally**; raw adapter capability classification and
-promotion in items 2–4 remain open.
+**Status: PARTIAL.** Items 1–3 are **DONE locally**; optional raw-capability promotion in item 4
+remains open.
 
 1. **DONE locally:** Keep the generated alpha capability boundary as the source of truth for root behavior:
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
@@ -549,20 +549,26 @@ promotion in items 2–4 remain open.
    suite and fresh native/Wasm processes both use that runner; the old nine-case snapshot copy is
    gone. The shared selector also rejects stale corpus counts and mismatched manifest fixture
    source/version metadata, so the parity boundary cannot silently move underneath the evidence.
-2. Add `docs/adapter-capabilities.json` and
+2. **DONE locally:** Add `docs/adapter-capabilities.json` and
    `scripts/check-adapter-capabilities.mjs`. Load raw
    bindings in fresh native and forced-Wasm processes using the approach in
    [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs), then
    classify every raw export/raw `NdArray` method as `required`, `optional-accelerator`, or
    `native-only-diagnostic`. Make CI run this checker after both artifacts build, and document the
-   raw-versus-supported distinction in [`docs/architecture.md`](docs/architecture.md).
-3. Do **not** require raw export counts to match merely to make a count look tidy. The current
+   raw-versus-supported distinction in [`docs/architecture.md`](docs/architecture.md),
+   [`docs/development.md`](docs/development.md), and [`docs/testing.md`](docs/testing.md). **DONE
+   locally:** the checker validates the checked-in category descriptions, rejects stale or
+   ambiguous names, and verifies that the snapshot process loads the direct raw surfaces.
+3. **DONE locally:** Do **not** require raw export counts to match merely to make a count look tidy. The current
    native binding exposes roughly 124 raw exports versus Wasm's 59; its remaining native-only
    top-level `*Into`,
    in-place, paired-index, raw-view, arena, and `kernel*` paths need an explicit classification,
    not automatic promotion. `toF64View` must remain an internal observation (or return `null` on
    both tiers), never a live Rust-storage exposure. The checker fails on an unclassified
-   discrepancy or a missing required capability.
+   discrepancy or a missing required capability; focused tests cover both fail-closed cases. **DONE
+   locally:** required descriptor kinds must be callable/accessor-compatible and match across
+   adapters; the raw prototype walk preserves property-key identity; and `toF64View` is probed on
+   base and transposed arrays, including non-function properties, with non-null results rejected.
 4. Promote a raw capability only after the same thin core delegation exists in `src/lib.rs` and
    `crates/wasm/src/lib.rs`, the stable facade/type wiring and manifest record exist, and
    native/Wasm tests pass. The first optional experimental parity wave, only if real use warrants

@@ -39,6 +39,7 @@ facade, types, compatibility records, or fixtures:
 ```bash
 npm run build:ts
 npm run api:check
+npm run adapter:check
 npm run typecheck:public
 npm run typecheck:harness
 node scripts/validate-tier1-compatibility.mjs
@@ -59,6 +60,16 @@ oracle in both processes; native/Wasm metadata and facade observations compare
 exactly, while numeric values use the same float32/float64 tolerances as the
 oracle. This deliberately permits backend-level transcendental rounding noise
 that remains inside the documented parity tolerance.
+
+`adapter:check` is a separate raw-boundary gate. It snapshots the direct native and forced-Wasm
+bindings before any TypeScript facade or experimental prototype code runs, walks the complete raw
+`NdArray` prototype chain, and checks every top-level export/member against
+[`adapter-capabilities.json`](adapter-capabilities.json).
+Required capabilities must be present on both tiers; optional accelerators may differ; diagnostic
+and raw-storage exposures remain outside the supported contract, required descriptor kinds must
+match, and any present `toF64View` must resolve to `null` on both base and transposed raw arrays.
+Run it only after building both artifacts, so a missing Wasm directory cannot be mistaken for a
+classified capability gap.
 Integer overflow and long-tail regression snapshots live in experimental or
 core-focused suites instead.
 
@@ -284,7 +295,10 @@ binary so a platform archive remains self-contained when downloaded directly.
 
 `tests/spec/supply-chain.test.ts` proves that the SBOM walks resolved non-dev
 Cargo edges, omits dev-only crates, and applies reviewed package-specific
-license conclusions. `tests/spec/release-policy.test.ts` covers credential
+license conclusions. Its deterministic artifact-generation case has an
+explicit 30-second test budget because it invokes `cargo metadata` twice and
+scans dependency license files; this is intentional integration-test
+headroom, not a relaxed assertion timeout. `tests/spec/release-policy.test.ts` covers credential
 classification, the isolated OIDC npm environment, and the five-minute child
 command timeout. `tests/spec/runtime-support.test.ts` mutates a real release
 workflow matrix and proves that deleting one required tuple fails the exact

@@ -210,6 +210,9 @@ jobs:
           NDARX_FORCE_WASM: "1"
         run: npm run api:check
 
+      - name: Verify raw native/Wasm adapter capability contract
+        run: npm run adapter:check
+
       - name: Run full public facade through Wasm
         run: npm run test:ci:wasm:all
 

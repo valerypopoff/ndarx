@@ -52,6 +52,16 @@ npm run build:wasm
 npm run build:ts
 ```
 
+To run the raw adapter boundary check locally, build both artifacts before
+running the shared TypeScript and contract checks:
+
+```bash
+npm run build:rs:debug
+npm run build:wasm
+npm run build:ts
+npm run adapter:check
+```
+
 The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
 
 `dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes.
@@ -71,6 +81,7 @@ cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 npm run build:ts
 npm run api:check
+npm run adapter:check
 npm run typecheck:public
 npm run typecheck:harness
 npm run runtime:check
@@ -96,6 +107,13 @@ Node/platform matrix rows and the owned runtime-assertion steps; missing, duplic
 comment-spoofed coverage fails. Run the API
 checks after `build:ts`; they inspect the generated package declarations and
 runtime modules.
+
+`adapter:check` must run after both the native addon and Node-targeted Wasm artifacts are built.
+It loads each raw binding in a fresh process and validates the reviewed
+[`docs/adapter-capabilities.json`](adapter-capabilities.json) classification. A raw export or
+prototype member cannot appear without an explicit category, and a `required` capability must
+exist on both adapters. Raw capability presence is not public support: only the supported facade
+and its contract manifest promote a method or operation.
 
 The 50 `parity-tested` compatibility records must cite
 `tests/crossval/alpha-crossval.test.ts`. That runner imports only the supported

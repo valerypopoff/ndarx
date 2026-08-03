@@ -100,6 +100,29 @@ negative cases live under `tests/types/`.
 
 The owning release target list is `scripts/package-contract.mjs`. Loader generation, optional dependencies, platform manifests, artifact assembly, and publication must derive from that contract rather than growing separate target lists.
 
+### Raw adapter capability boundary
+
+The raw binding surfaces are intentionally not a symmetric public API. The reviewed
+[`adapter-capabilities.json`](adapter-capabilities.json) manifest classifies every raw top-level
+export and `NdArray` prototype member observed in the native and Node-targeted Wasm artifacts:
+
+- `required` capabilities are needed by the supported facade and must exist on both adapters;
+- `optional-accelerator` capabilities are fallback hooks, experimental operations, or backend
+  lifecycle helpers that may be absent on either adapter; and
+- `native-only-diagnostic` capabilities are raw implementation/diagnostic exposures that never
+  promote a method into the supported root.
+
+[`scripts/check-adapter-capabilities.mjs`](../scripts/check-adapter-capabilities.mjs) captures the
+direct raw bindings in separate native and forced-Wasm processes, walks the complete raw
+`NdArray` prototype chain, and probes `toF64View` on both a base array and a transposed view.
+It fails closed on an unclassified discrepancy, an ambiguous raw member name, a stale manifest
+entry, a missing required capability, a required descriptor-kind mismatch, or a non-null
+raw-storage result. This keeps
+native-only `*Into`, in-place, paired-index, arena, kernel, and raw-view paths explicit without
+requiring raw export counts to match. In particular, `bufferPtr` and `toF64View` remain outside
+the supported facade; they are not evidence of a safe live storage view. Run
+`npm run adapter:check` after both artifacts have been built.
+
 ### Creating and operating on an array
 
 1. `js/stable-api.ts` snapshots caller-controlled containers once, reads each

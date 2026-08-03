@@ -79,6 +79,7 @@
     "compat:matrix:bench": "node --expose-gc scripts/generate-compat-matrix.mjs",
     "compat:drift": "node scripts/check-compat-drift.mjs",
     "api:check": "node scripts/check-public-api.mjs && node scripts/check-entrypoint-isolation.mjs",
+    "adapter:check": "node scripts/check-adapter-capabilities.mjs",
     "runtime:check": "node scripts/validate-runtime-support.mjs",
     "docs:api": "node scripts/generate-api-reference.mjs",
     "typecheck:public": "tsc -p tests/types/tsconfig.json",
