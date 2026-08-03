@@ -70,6 +70,13 @@ and raw-storage exposures remain outside the supported contract, required descri
 match, and any present `toF64View` must resolve to `null` on both base and transposed raw arrays.
 Run it only after building both artifacts, so a missing Wasm directory cannot be mistaken for a
 classified capability gap.
+The in-place arithmetic methods are present in both fresh raw bindings: array operands
+(`addInPlace`, `subtractInPlace`, `multiplyInPlace`, `divideInPlace`) and scalar operands
+(`addScalarInPlace`, `subtractScalarInPlace`, `multiplyScalarInPlace`, `divideScalarInPlace`).
+The raw adapter check confirms only that capability presence. The focused ufunc suite runs these
+methods through the experimental facade in native and forced-Wasm processes, validating the shared
+core semantics with Lite-to-raw operand promotion, broadcasted operands, scalar operations, alias
+snapshots, read-only views, and dtype-change rejection.
 Integer overflow and long-tail regression snapshots live in experimental or
 core-focused suites instead.
 
@@ -270,13 +277,13 @@ The command exposes explicit GC, warms the loader, JIT, Rust byte pool, and fina
 
 The 256 MiB peak-growth and 96 MiB post-GC-growth limits are deliberately coarse catastrophe guards. RSS is allocator- and runner-sensitive, so this check is not a performance comparison and does not establish a general process-memory guarantee. Tightening the limits requires retained measurements from a controlled runner; a failure must be investigated rather than hidden by raising a threshold.
 
-The packed-Wasm smoke temporarily removes higher-priority flavor files inside its throwaway consumer and executes the compact alpha workflow once through each shipped relaxed-SIMD, SIMD, and scalar artifact. It restores each file before the next case. This checks actual loader selection and numerical execution, not merely that optional files were packed.
+The packed-Wasm smoke temporarily removes higher-priority flavor files inside its throwaway consumer and executes the compact alpha workflow once through each shipped relaxed-SIMD, SIMD, and scalar artifact. It restores each file before the next case. The workflow also exercises experimental in-place array and scalar arithmetic, so newly promoted raw methods are checked after packing rather than only in the source-tree Vitest processes. This checks actual loader selection and numerical execution, not merely that optional files were packed.
 
 The packed native smoke also requires the independently installed platform
 package to contain its full notice and SBOM files. Both packed smokes import
-`ndarx/experimental` at runtime in addition to compiling its declarations, so
-the optional broad entry point cannot disappear while the supported root still
-passes.
+`ndarx/experimental` at runtime and typecheck its array/scalar in-place methods,
+so the optional broad entry point and its promoted adapter signatures cannot
+disappear while the supported root still passes.
 
 Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on both Node 22 and 24. After a real publication, `npm run release:verify-published -- --release-directory release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
 

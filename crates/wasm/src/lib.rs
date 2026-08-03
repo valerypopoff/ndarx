@@ -14,8 +14,9 @@ use ndarx_core::shape::{checked_nbytes, checked_shape_size, MAX_CROSS_BACKEND_DI
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
-    binary_ufunc, binary_ufunc_into, binary_ufunc_scalar, clip as core_clip, compare_ufunc,
-    unary_ufunc, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
+    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
+    where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -823,6 +824,48 @@ impl NdArray {
             None => None,
         };
         stats::cumprod_into(&self.inner, &output.inner, ax).map_err(to_js_err)
+    }
+
+    // -- Binary ufuncs in-place --
+
+    #[wasm_bindgen(js_name = "addInPlace")]
+    pub fn add_in_place(&self, other: &NdArray) -> Result<(), JsError> {
+        binary_ufunc_inplace(BinaryOp::Add, &self.inner, &other.inner).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "subtractInPlace")]
+    pub fn subtract_in_place(&self, other: &NdArray) -> Result<(), JsError> {
+        binary_ufunc_inplace(BinaryOp::Subtract, &self.inner, &other.inner).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "multiplyInPlace")]
+    pub fn multiply_in_place(&self, other: &NdArray) -> Result<(), JsError> {
+        binary_ufunc_inplace(BinaryOp::Multiply, &self.inner, &other.inner).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "divideInPlace")]
+    pub fn divide_in_place(&self, other: &NdArray) -> Result<(), JsError> {
+        binary_ufunc_inplace(BinaryOp::Divide, &self.inner, &other.inner).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "addScalarInPlace")]
+    pub fn add_scalar_in_place(&self, scalar: f64) -> Result<(), JsError> {
+        binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "subtractScalarInPlace")]
+    pub fn subtract_scalar_in_place(&self, scalar: f64) -> Result<(), JsError> {
+        binary_ufunc_scalar_inplace(BinaryOp::Subtract, &self.inner, scalar).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "multiplyScalarInPlace")]
+    pub fn multiply_scalar_in_place(&self, scalar: f64) -> Result<(), JsError> {
+        binary_ufunc_scalar_inplace(BinaryOp::Multiply, &self.inner, scalar).map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "divideScalarInPlace")]
+    pub fn divide_scalar_in_place(&self, scalar: f64) -> Result<(), JsError> {
+        binary_ufunc_scalar_inplace(BinaryOp::Divide, &self.inner, scalar).map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "medianAll")]

@@ -42,4 +42,9 @@ assert.deepEqual(np.tolist(roundtrip), [[1.5, 2.5], [3.5, 4.5]]);
 
 const experimental = require('ndarx/experimental');
 assert.equal(typeof experimental.empty, 'function');
+const inPlace = experimental.array([1, 2, 3], [3], 'float64');
+const inPlaceSource = experimental.array([10], [1], 'float64');
+inPlace.addInPlace(inPlaceSource);
+inPlace.multiplyScalarInPlace(2);
+assert.deepEqual(Array.from(inPlace.toF64Array()), [22, 24, 26]);
 `;

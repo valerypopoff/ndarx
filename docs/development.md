@@ -120,6 +120,13 @@ The first promoted optional accelerator wave keeps binary `addInto`, `subtractIn
 to the same core `binary_ufunc_into` owner as native; [`js/loader.ts`](../js/loader.ts) still
 retains capability checks and a snapshot-safe fallback for older or partial artifacts. The
 experimental API therefore gains no new semantic branch when an adapter is missing a writer.
+The follow-on in-place arithmetic wave now exposes `addInPlace`, `subtractInPlace`,
+`multiplyInPlace`, `divideInPlace`, and their four scalar counterparts on both adapters. The Wasm
+methods are thin delegations to the shared `binary_ufunc_inplace` and
+`binary_ufunc_scalar_inplace` core owners, so broadcasting, dtype-change rejection, writeability,
+and alias/snapshot behavior remain adapter-independent. The focused ufunc suite exercises every
+method under native and forced-Wasm loading; unary `*Into` writers remain a separate, deferred
+wave.
 The JS-only `NdArrayLite` write shortcuts are deliberately narrower: they handle only same-shape,
 contiguous arrays with disjoint backing storage, including distinct typed views over one buffer.
 Shape mismatches and overlapping views fall through to the validated core path (or snapshot their

@@ -213,12 +213,19 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
   await writeFile(
     typeSmokePath,
     `import { tier, zeros, type INdArray } from 'ndarx';
-import type { DTypeLike } from 'ndarx/experimental';
+import {
+  array as experimentalArray,
+  type DTypeLike,
+  type INdArray as ExperimentalNdArray,
+} from 'ndarx/experimental';
 
 const selectedTier: 'native' | 'wasm' = tier;
 const value: INdArray = zeros([2, 3]);
 const shape: readonly number[] = value.shape;
 const experimentalDtype: DTypeLike = 'int64';
+const experimentalValue: ExperimentalNdArray = experimentalArray([1, 2, 3], [3], 'float64');
+experimentalValue.addInPlace(experimentalValue);
+experimentalValue.divideScalarInPlace(2);
 void selectedTier;
 void shape;
 void experimentalDtype;

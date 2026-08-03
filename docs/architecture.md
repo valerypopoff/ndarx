@@ -235,7 +235,11 @@ The target architecture is simple: the Rust core defines each Tier-1 operation o
   API; aliases, unsupported dtypes, or incompatible layouts deliberately fall
   back to compute-then-copy.
 
-Do not resolve those differences by documenting them as permanent public behavior. Phase 5 still needs the remaining adapter method parity, especially the in-place arithmetic methods, before the full `INdArray` surface is genuinely backend-independent. Until then, compatibility evidence must name the backends and cases actually tested.
+Do not resolve those differences by documenting them as permanent public behavior. In-place
+arithmetic methods now have thin native/Wasm translations over the shared core owners and are
+covered by the adapter contract. The remaining adapter gap is the deferred unary `*Into` wave
+and other optional raw methods; compatibility evidence must name the backends and cases actually
+tested until those capabilities are promoted.
 
 ## Adding or changing Tier-1 behavior
 

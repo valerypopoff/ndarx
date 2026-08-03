@@ -414,6 +414,81 @@ describe('Binary ufuncs', () => {
   });
 });
 
+describe('adapter in-place arithmetic', () => {
+  it('exposes broadcastable array in-place methods on both adapters', () => {
+    const cases: Array<[
+      'addInPlace' | 'subtractInPlace' | 'multiplyInPlace' | 'divideInPlace',
+      number[],
+    ]> = [
+      ['addInPlace', [11, 22, 33, 14, 25, 36]],
+      ['subtractInPlace', [-9, -18, -27, -6, -15, -24]],
+      ['multiplyInPlace', [10, 40, 90, 40, 100, 180]],
+      ['divideInPlace', [0.1, 0.1, 0.1, 0.4, 0.25, 0.2]],
+    ];
+
+    for (const [method, expected] of cases) {
+      const target = array([1, 2, 3, 4, 5, 6], [2, 3], 'float64');
+      const source = array([10, 20, 30], [3], 'float64');
+
+      expect(typeof target[method]).toBe('function');
+      target[method](source);
+      expect(Array.from(target.toF64Array())).toEqual(expected);
+    }
+  });
+
+  it('exposes scalar in-place methods on both adapters', () => {
+    const cases: Array<[
+      'addScalarInPlace' | 'subtractScalarInPlace' | 'multiplyScalarInPlace' | 'divideScalarInPlace',
+      number[],
+    ]> = [
+      ['addScalarInPlace', [3, 4, 5]],
+      ['subtractScalarInPlace', [-1, 0, 1]],
+      ['multiplyScalarInPlace', [2, 4, 6]],
+      ['divideScalarInPlace', [0.5, 1, 1.5]],
+    ];
+
+    for (const [method, expected] of cases) {
+      const target = array([1, 2, 3], [3], 'float64');
+
+      expect(typeof target[method]).toBe('function');
+      target[method](2);
+      expect(Array.from(target.toF64Array())).toEqual(expected);
+    }
+  });
+
+  it('promotes Lite array operands through raw in-place methods', () => {
+    const target = array([1, 2, 3, 4, 5, 6], [2, 3], 'float64');
+    const source = new NdArrayLite(new Float64Array([10, 20, 30]), [3]);
+
+    target.addInPlace(source);
+
+    expect(Array.from(target.toF64Array())).toEqual([11, 22, 33, 14, 25, 36]);
+  });
+
+  it('rejects in-place dtype changes without mutating the destination', () => {
+    const target = array([1, 2, 3], [3], 'int32');
+    const source = array([0.5, 1.5, 2.5], [3], 'float64');
+
+    expect(() => target.addInPlace(source)).toThrow(/dtype|type/i);
+    expect(() => target.divideScalarInPlace(2)).toThrow(/dtype|type/i);
+    expect(Array.from(target.toF64Array())).toEqual([1, 2, 3]);
+  });
+
+  it('preserves alias snapshots and read-only broadcast errors', () => {
+    const storage = array([1, 2, 3, 4], [4], 'float64');
+    const target = storage.sliceAxis(0, 1, 4);
+    const source = storage.sliceAxis(0, 0, 3);
+
+    target.addInPlace(source);
+    expect(Array.from(storage.toF64Array())).toEqual([1, 3, 5, 7]);
+
+    const scalarSource = array([2], [1], 'float64');
+    const broadcast = scalarSource.broadcastTo([3]);
+    expect(() => broadcast.addScalarInPlace(1)).toThrow(/writeable|read-only/i);
+    expect(Array.from(scalarSource.toF64Array())).toEqual([2]);
+  });
+});
+
 describe('Unary ufuncs', () => {
   describe('negative', () => {
     it('should negate element-wise', () => {
