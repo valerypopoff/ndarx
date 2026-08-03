@@ -73,10 +73,19 @@ classified capability gap.
 The in-place arithmetic methods are present in both fresh raw bindings: array operands
 (`addInPlace`, `subtractInPlace`, `multiplyInPlace`, `divideInPlace`) and scalar operands
 (`addScalarInPlace`, `subtractScalarInPlace`, `multiplyScalarInPlace`, `divideScalarInPlace`).
-The raw adapter check confirms only that capability presence. The focused ufunc suite runs these
-methods through the experimental facade in native and forced-Wasm processes, validating the shared
-core semantics with Lite-to-raw operand promotion, broadcasted operands, scalar operations, alias
-snapshots, read-only views, and dtype-change rejection.
+The five unary writers (`negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`) are also
+present in both raw bindings. The raw adapter check confirms only that capability presence. The
+focused ufunc suite runs the in-place methods through the experimental facade in native and
+forced-Wasm processes, validating the shared core semantics with Lite-to-raw operand promotion,
+broadcasted operands, scalar operations, alias snapshots, read-only views, and dtype-change
+rejection; it also calls every unary writer through both the active raw adapter and the facade.
+Capability checks and facade fallbacks remain in place for older or partial artifacts. The Wasm
+`exp`/`log` raw paths also cover the libm-backed target-safe implementation, guarding against the
+historical wasm32-transcendental trap. The edge-value case covers the native SIMD boundary so
+overflow, underflow, infinities, subnormals, and invalid logarithm inputs cannot regress silently;
+the companion safe-domain case exercises the native SIMD path near its high-`exp` and low-`log`
+limits. The Rust ufunc tests also assert that unary writers avoid snapshots for distinct storage,
+but retain one for same-allocation views even when their byte ranges are disjoint.
 Integer overflow and long-tail regression snapshots live in experimental or
 core-focused suites instead.
 

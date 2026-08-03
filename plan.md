@@ -532,8 +532,9 @@ boundaries before deleting the JavaScript copy.
 
 #### R3.2 — Make adapter differences intentional and testable
 
-**Status: PARTIAL.** Items 1–3, the binary-writer wave, and the in-place arithmetic wave in item 4
-are **DONE locally**; unary `*Into` promotion remains open.
+**Status: PARTIAL.** Items 1–3 and the binary-writer, in-place arithmetic, and unary `*Into` waves
+in item 4 are **DONE locally**. The final reassessment, cross-layer validation, and documentation
+sync for those waves are also **DONE locally**; the remaining optional raw methods stay deferred.
 
 1. **DONE locally:** Keep the generated alpha capability boundary as the source of truth for root behavior:
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
@@ -569,7 +570,7 @@ are **DONE locally**; unary `*Into` promotion remains open.
    locally:** required descriptor kinds must be callable/accessor-compatible and match across
    adapters; the raw prototype walk preserves property-key identity; and `toF64View` is probed on
    base and transposed arrays, including non-function properties, with non-null results rejected.
-4. **DONE locally — binary-writer and in-place arithmetic waves:** Promote optional raw writers only after
+4. **DONE locally — binary-writer, in-place arithmetic, and unary `*Into` waves:** Promote optional raw writers only after
    the same thin core delegation exists in `src/lib.rs` and `crates/wasm/src/lib.rs`, the stable
    facade/type wiring and manifest records exist, and native/Wasm tests pass. `addInto`,
    `subtractInto`, `multiplyInto`, and `divideInto` now have Wasm delegations to the shared
@@ -580,9 +581,12 @@ are **DONE locally**; unary `*Into` promotion remains open.
    delegations to `binary_ufunc_inplace` and `binary_ufunc_scalar_inplace`, with broadcast,
    scalar, dtype-rejection, and no-mutation-on-error coverage in the same focused suite. The
    packed native/Wasm runtime smokes and declaration-consumer checks also exercise the promoted
-   experimental methods after packaging. **DONE locally:** the binary-writer and in-place
-   arithmetic waves are complete; only the explicitly deferred unary `*Into` writers remain
-   open for a later workload-backed wave. Paired-index,
+   experimental methods after packaging. The focused unary coverage now checks both the raw
+   adapter writers and the facade `out=` dispatch for all five operations. **DONE locally:** the
+   binary-writer and in-place arithmetic waves are complete, including the five unary writers
+   (`negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`); the shared core now guards
+   native SIMD/scalar `exp`/`log` semantics and uses a Wasm `libm` target-safe path instead of
+   trapping or mis-handling transcendental edge values. Paired-index,
    raw scalar-reduction, arena, and
    backend-control methods stay deferred until a workload justifies them.
 

@@ -1415,6 +1415,7 @@ dependencies = [
  "cblas-sys",
  "faer",
  "half",
+ "libm",
  "matrixmultiply",
  "nalgebra",
  "ndarray-linalg",

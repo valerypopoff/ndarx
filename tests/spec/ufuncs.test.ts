@@ -32,12 +32,25 @@ import {
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 import {
   add as addWithOpts,
+  abs as absWithOpts,
+  exp as expWithOpts,
+  log as logWithOpts,
   multiply as multiplyWithOpts,
   negative as negativeWithOpts,
   sqrt as sqrtWithOpts,
 } from '../../js/ufunc.js';
+import {
+  __rawAbsInto,
+  __rawExpInto,
+  __rawLogInto,
+  __rawNegativeInto,
+  __rawSqrtInto,
+} from '../../js/loader.js';
 
 const addWithOptsAny = addWithOpts as any;
+const absWithOptsAny = absWithOpts as any;
+const expWithOptsAny = expWithOpts as any;
+const logWithOptsAny = logWithOpts as any;
 const multiplyWithOptsAny = multiplyWithOpts as any;
 const negativeWithOptsAny = negativeWithOpts as any;
 const sqrtWithOptsAny = sqrtWithOpts as any;
@@ -490,6 +503,108 @@ describe('adapter in-place arithmetic', () => {
 });
 
 describe('Unary ufuncs', () => {
+  it('exposes all unary Into writers through the active adapter', () => {
+    const input = array([1, 4, 9], [3], 'float64');
+    const cases = [
+      {
+        name: 'negativeInto', raw: __rawNegativeInto, facade: negativeWithOptsAny,
+        expected: (value: number) => -value,
+      },
+      {
+        name: 'absInto', raw: __rawAbsInto, facade: absWithOptsAny,
+        expected: (value: number) => Math.abs(value),
+      },
+      {
+        name: 'sqrtInto', raw: __rawSqrtInto, facade: sqrtWithOptsAny,
+        expected: (value: number) => Math.sqrt(value),
+      },
+      {
+        name: 'expInto', raw: __rawExpInto, facade: expWithOptsAny,
+        expected: (value: number) => Math.exp(value),
+      },
+      {
+        name: 'logInto', raw: __rawLogInto, facade: logWithOptsAny,
+        expected: (value: number) => Math.log(value),
+      },
+    ];
+
+    for (const { name, raw, facade, expected } of cases) {
+      expect(raw, `${name} should be exported by the active adapter`).toBeTypeOf('function');
+      const rawOut = zeros([3], 'float64');
+      raw!(input, rawOut);
+      const facadeOut = zeros([3], 'float64');
+      expect(facade(input, { out: facadeOut })).toBe(facadeOut);
+      const rawValues = items(rawOut);
+      const facadeValues = items(facadeOut);
+      for (let index = 0; index < rawValues.length; index += 1) {
+        const expectedValue = expected([1, 4, 9][index]);
+        expect(rawValues[index]).toBeCloseTo(expectedValue, 12);
+        expect(facadeValues[index]).toBeCloseTo(expectedValue, 12);
+      }
+    }
+  });
+
+  it('preserves exp/log edge-value semantics across adapters', () => {
+    const values = [709, -709, Infinity, -Infinity, 1e-40, -1, 0];
+    const input = array(values, [values.length], 'float64');
+    const assertClose = (actual: number, expected: number): void => {
+      if (Number.isNaN(expected)) {
+        expect(actual).toBeNaN();
+      } else if (!Number.isFinite(expected)) {
+        expect(actual).toBe(expected);
+      } else if (expected === 0) {
+        expect(actual).toBe(expected);
+      } else {
+        expect(actual / expected).toBeCloseTo(1, 12);
+      }
+    };
+
+    const expValues = items(exp(input));
+    const logValues = items(log(input));
+    const expOut = zeros([values.length], 'float64');
+    const logOut = zeros([values.length], 'float64');
+    expWithOptsAny(input, { out: expOut });
+    logWithOptsAny(input, { out: logOut });
+    const expOutValues = items(expOut);
+    const logOutValues = items(logOut);
+    for (let index = 0; index < values.length; index += 1) {
+      assertClose(expValues[index], Math.exp(values[index]));
+      assertClose(logValues[index], Math.log(values[index]));
+      assertClose(expOutValues[index], Math.exp(values[index]));
+      assertClose(logOutValues[index], Math.log(values[index]));
+    }
+  });
+
+  it('exercises the guarded native SIMD domain for exp/log', () => {
+    const expInput = array([-700, -100, -1, 0, 1, 100, 700, 700], [8], 'float64');
+    const logInput = array([1e-30, 1e-20, 1e-10, 0.5, 1, 2, 10, 1e30], [8], 'float64');
+    const expExpected = [-700, -100, -1, 0, 1, 100, 700, 700].map(Math.exp);
+    const logExpected = [1e-30, 1e-20, 1e-10, 0.5, 1, 2, 10, 1e30].map(Math.log);
+
+    const expValues = items(exp(expInput));
+    const logValues = items(log(logInput));
+    const expOut = zeros([8], 'float64');
+    const logOut = zeros([8], 'float64');
+    expWithOptsAny(expInput, { out: expOut });
+    logWithOptsAny(logInput, { out: logOut });
+    const expOutValues = items(expOut);
+    const logOutValues = items(logOut);
+    const assertRelative = (actual: number, expected: number): void => {
+      if (expected === 0) {
+        expect(actual).toBe(expected);
+      } else {
+        expect(actual / expected).toBeCloseTo(1, 12);
+      }
+    };
+
+    for (let index = 0; index < 8; index += 1) {
+      assertRelative(expValues[index], expExpected[index]);
+      assertRelative(logValues[index], logExpected[index]);
+      assertRelative(expOutValues[index], expExpected[index]);
+      assertRelative(logOutValues[index], logExpected[index]);
+    }
+  });
+
   describe('negative', () => {
     it('should negate element-wise', () => {
       const a = array([1, -2, 3, 0], [4]);

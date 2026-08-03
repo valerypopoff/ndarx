@@ -115,18 +115,28 @@ prototype member cannot appear without an explicit category, and a `required` ca
 exist on both adapters. Raw capability presence is not public support: only the supported facade
 and its contract manifest promote a method or operation.
 
-The first promoted optional accelerator wave keeps binary `addInto`, `subtractInto`,
-`multiplyInto`, and `divideInto` available in both raw adapters. Their thin Wasm bindings delegate
-to the same core `binary_ufunc_into` owner as native; [`js/loader.ts`](../js/loader.ts) still
-retains capability checks and a snapshot-safe fallback for older or partial artifacts. The
+The promoted optional accelerator wave keeps binary `addInto`, `subtractInto`, `multiplyInto`,
+and `divideInto`, plus unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`,
+available in both raw adapters. Their thin Wasm bindings delegate to the same core
+`binary_ufunc_into` or `unary_ufunc_into` owner as native; [`js/loader.ts`](../js/loader.ts) still
+retains capability checks and snapshot-safe fallbacks for older or partial artifacts. The
 experimental API therefore gains no new semantic branch when an adapter is missing a writer.
+The shared core uses guarded native SIMD for `exp`/`log` only inside the range implemented
+correctly by `wide`, and scalar f64 math for edge values. Wasm selects `libm` scalar
+implementations because wasm32 floating-point transcendental intrinsics can trap. The native
+guard is evaluated per four-element chunk, so one edge value does not demote neighboring safe
+chunks or require a redundant whole-slice pre-scan.
+`unary_ufunc_into` likewise takes ordered read/write guards for distinct input and output
+allocations; it snapshots only same-allocation views, where the allocation-wide lock and `out=`
+alias semantics require an immutable input copy.
 The follow-on in-place arithmetic wave now exposes `addInPlace`, `subtractInPlace`,
 `multiplyInPlace`, `divideInPlace`, and their four scalar counterparts on both adapters. The Wasm
 methods are thin delegations to the shared `binary_ufunc_inplace` and
 `binary_ufunc_scalar_inplace` core owners, so broadcasting, dtype-change rejection, writeability,
 and alias/snapshot behavior remain adapter-independent. The focused ufunc suite exercises every
-method under native and forced-Wasm loading; unary `*Into` writers remain a separate, deferred
-wave.
+method under native and forced-Wasm loading, including direct raw and facade `out=` coverage for
+all five unary writers. The remaining optional raw methods stay deferred until a workload
+justifies promoting them.
 The JS-only `NdArrayLite` write shortcuts are deliberately narrower: they handle only same-shape,
 contiguous arrays with disjoint backing storage, including distinct typed views over one buffer.
 Shape mismatches and overlapping views fall through to the validated core path (or snapshot their

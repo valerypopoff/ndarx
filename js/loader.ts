@@ -1485,7 +1485,9 @@ export const __rawMinAllScalar = _rawMinAllScalar;
 export const __rawMaxAllScalar = _rawMaxAllScalar;
 
 export const exp = (a: UnaryFallbackInput): INdArray => {
-  if (bindingTier === 'wasm') return unaryFallbackCompute(a, 'exp');
+  if (bindingTier === 'wasm' && typeof expBinding !== 'function') {
+    return unaryFallbackCompute(a, 'exp');
+  }
   try {
     return expBinding(promote(a));
   } catch (error) {
@@ -1497,7 +1499,9 @@ export const exp = (a: UnaryFallbackInput): INdArray => {
 };
 
 export const log = (a: UnaryFallbackInput): INdArray => {
-  if (bindingTier === 'wasm') return unaryFallbackCompute(a, 'log');
+  if (bindingTier === 'wasm' && typeof logBinding !== 'function') {
+    return unaryFallbackCompute(a, 'log');
+  }
   try {
     return logBinding(promote(a));
   } catch (error) {

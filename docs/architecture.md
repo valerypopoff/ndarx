@@ -227,19 +227,20 @@ The target architecture is simple: the Rust core defines each Tier-1 operation o
 - `NdArrayLite` remains a directly testable internal implementation but is quarantined from public results; public conversions and view helpers promote deep-imported Lite inputs at the facade boundary;
 - `js/p2*.ts` contains broad JavaScript implementations and analogues reachable only through the experimental entry or deep imports;
 - native and Wasm adapters expose different-sized surfaces; and
-- the facade temporarily supplies correctness fallbacks for the remaining
-  Wasm `*Into` kernels and Wasm `exp`/`log`, and copies Wasm list operands
-  before owned-array conversion so concatenate/stack calls do not consume
-  caller objects. Native and Wasm now expose best-effort
+- the facade temporarily supplies correctness fallbacks for optional raw
+  kernels that are not present in every artifact, and copies Wasm list
+  operands before owned-array conversion so concatenate/stack calls do not
+  consume caller objects. Native and Wasm now expose best-effort
   `cumsumInto`/`cumprodInto` methods for the experimental cumulative `out`
   API; aliases, unsupported dtypes, or incompatible layouts deliberately fall
   back to compute-then-copy.
 
 Do not resolve those differences by documenting them as permanent public behavior. In-place
-arithmetic methods now have thin native/Wasm translations over the shared core owners and are
-covered by the adapter contract. The remaining adapter gap is the deferred unary `*Into` wave
-and other optional raw methods; compatibility evidence must name the backends and cases actually
-tested until those capabilities are promoted.
+arithmetic methods and the five unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and
+`logInto` writers now have thin native/Wasm translations over the shared core owners and are
+covered by the adapter contract. Other optional raw methods remain intentionally deferred;
+compatibility evidence must name the backends and cases actually tested until those capabilities
+are promoted.
 
 ## Adding or changing Tier-1 behavior
 

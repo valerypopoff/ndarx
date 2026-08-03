@@ -15,7 +15,7 @@ use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
-    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc,
+    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, unary_ufunc, unary_ufunc_into,
     where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
@@ -1072,6 +1072,33 @@ pub fn multiply_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsEr
 #[wasm_bindgen(js_name = "divideInto")]
 pub fn divide_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsError> {
     binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &out.inner).map_err(to_js_err)
+}
+
+// -- Unary ufuncs with pre-allocated output --
+
+#[wasm_bindgen(js_name = "negativeInto")]
+pub fn negative_into(a: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    unary_ufunc_into(UnaryOp::Negative, &a.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "absInto")]
+pub fn abs_into(a: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    unary_ufunc_into(UnaryOp::Abs, &a.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "sqrtInto")]
+pub fn sqrt_into(a: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "expInto")]
+pub fn exp_into(a: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    unary_ufunc_into(UnaryOp::Exp, &a.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "logInto")]
+pub fn log_into(a: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    unary_ufunc_into(UnaryOp::Log, &a.inner, &out.inner).map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "divideScalar")]

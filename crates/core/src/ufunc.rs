@@ -267,8 +267,11 @@ fn can_collapse_operand_dim(outer_stride: isize, inner_stride: isize, inner_exte
     }
 }
 
-/// Apply a `wide::f64x4` transcendental function across a contiguous slice,
-/// processing 4 elements at a time with scalar cleanup for the tail.
+/// Apply a contiguous f64 transcendental function. Native builds use the wide
+/// SIMD path for the range it implements correctly; edge values use scalar
+/// math so infinities, subnormals, and overflow/underflow boundaries retain
+/// the standard f64 edge semantics. Wasm `exp`/`log` always use target-safe
+/// scalar math.
 #[inline]
 fn simd_unary_f64x4(
     src: &[f64],
@@ -298,6 +301,42 @@ fn simd_unary_f64x4(
     }
 }
 
+/// Apply a guarded SIMD unary function, falling back per four-lane chunk when
+/// any lane is outside the SIMD implementation's valid domain.
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn guarded_simd_unary_f64x4(
+    src: &[f64],
+    dst: &mut [f64],
+    simd_fn: fn(wide::f64x4) -> wide::f64x4,
+    scalar_fn: fn(f64) -> f64,
+    lane_is_safe: fn(f64) -> bool,
+) {
+    assert_eq!(src.len(), dst.len(), "ufunc source/output length mismatch");
+    let chunks = src.len() / 4;
+
+    for chunk in 0..chunks {
+        let base = chunk * 4;
+        if src[base..base + 4].iter().copied().all(lane_is_safe) {
+            let v = wide::f64x4::new([src[base], src[base + 1], src[base + 2], src[base + 3]]);
+            let arr = simd_fn(v).to_array();
+            dst[base] = arr[0];
+            dst[base + 1] = arr[1];
+            dst[base + 2] = arr[2];
+            dst[base + 3] = arr[3];
+        } else {
+            for lane in 0..4 {
+                dst[base + lane] = scalar_fn(src[base + lane]);
+            }
+        }
+    }
+
+    let tail_base = chunks * 4;
+    for i in tail_base..src.len() {
+        dst[i] = scalar_fn(src[i]);
+    }
+}
+
 fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
     match op {
         UnaryOp::Negative => {
@@ -316,10 +355,20 @@ fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
             }
         }
         UnaryOp::Exp => {
-            simd_unary_f64x4(src, dst, wide::f64x4::exp, f64::exp);
+            #[cfg(target_arch = "wasm32")]
+            for i in 0..dst.len() {
+                dst[i] = exp_f64(src[i]);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::exp, exp_f64, is_wide_exp_safe);
         }
         UnaryOp::Log => {
-            simd_unary_f64x4(src, dst, wide::f64x4::ln, f64::ln);
+            #[cfg(target_arch = "wasm32")]
+            for i in 0..dst.len() {
+                dst[i] = log_f64(src[i]);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            guarded_simd_unary_f64x4(src, dst, wide::f64x4::ln, log_f64, is_wide_log_safe);
         }
         UnaryOp::Sin => {
             simd_unary_f64x4(src, dst, wide::f64x4::sin, f64::sin);
@@ -341,6 +390,51 @@ fn apply_unary_op_f64_slice(op: UnaryOp, src: &[f64], dst: &mut [f64]) {
                 dst[i] = apply_unary_op(op, src[i]);
             }
         }
+    }
+}
+
+// `wide`'s f64 exp/ln implementations intentionally use narrower domains:
+// exp clamps outside +/- 708.39 and ln treats values below the smallest f32
+// normal as an underflow case. Guard those domains and use scalar f64 math at
+// the boundaries instead of inheriting their incorrect special-value results.
+#[cfg(not(target_arch = "wasm32"))]
+const WIDE_EXP_MAX: f64 = 708.39;
+#[cfg(not(target_arch = "wasm32"))]
+const WIDE_LOG_MIN: f64 = 1.175_494_35e-38;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn is_wide_exp_safe(value: f64) -> bool {
+    value.is_finite() && value.abs() < WIDE_EXP_MAX
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline]
+fn is_wide_log_safe(value: f64) -> bool {
+    value.is_finite() && value >= WIDE_LOG_MIN
+}
+
+#[inline]
+fn exp_f64(value: f64) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        libm::exp(value)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        value.exp()
+    }
+}
+
+#[inline]
+fn log_f64(value: f64) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        libm::log(value)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        value.ln()
     }
 }
 
@@ -2114,8 +2208,8 @@ fn apply_unary_op(op: UnaryOp, val: f64) -> f64 {
         UnaryOp::Negative => -val,
         UnaryOp::Abs => val.abs(),
         UnaryOp::Sqrt => val.sqrt(),
-        UnaryOp::Exp => val.exp(),
-        UnaryOp::Log => val.ln(),
+        UnaryOp::Exp => exp_f64(val),
+        UnaryOp::Log => log_f64(val),
         UnaryOp::Sin => val.sin(),
         UnaryOp::Cos => val.cos(),
         UnaryOp::Tan => val.tan(),
@@ -2348,50 +2442,24 @@ pub fn unary_ufunc(op: UnaryOp, a: &NdArray) -> NdarxResult<NdArray> {
     ))
 }
 
-/// Execute a unary ufunc writing into a pre-allocated output array.
-pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<()> {
-    let result_dtype = unary_result_dtype(op, a.dtype());
-
-    if result_dtype != out.dtype() {
-        return Err(NdarxError::TypeError(format!(
-            "output array dtype {} does not match computed result dtype {}\n  out shape: {}\n  a: shape {}, dtype {}",
-            out.dtype(),
-            result_dtype,
-            format_shape(out.shape()),
-            format_shape(a.shape()),
-            a.dtype(),
-        )));
-    }
-
-    if !out.is_writeable() {
-        return Err(NdarxError::ReadOnlyError);
-    }
-
-    if a.shape() != out.shape() {
-        return Err(NdarxError::ValueError(format!(
-            "output array shape {} does not match input shape {}\n  out: dtype {}\n  a: dtype {}\n  result dtype would be: {}",
-            format_shape(out.shape()),
-            format_shape(a.shape()),
-            out.dtype(),
-            a.dtype(),
-            result_dtype,
-        )));
-    }
-
-    // The output may be the input itself or an overlapping view. Capture the
-    // complete input before acquiring the output's write lock.
-    let a_snapshot = a.snapshot_buffer();
-
+/// Fill a validated unary `out=` destination while its required buffers are locked.
+fn fill_unary_ufunc_into_locked(
+    op: UnaryOp,
+    a: &NdArray,
+    out: &NdArray,
+    result_dtype: DType,
+    a_buf: &[u8],
+    out_buf: &mut [u8],
+) -> NdarxResult<()> {
     // --- Contiguous fast path for unary_ufunc_into ---
     if a.is_c_contiguous() && out.is_c_contiguous() && a.dtype() == result_dtype {
         let size = out.size();
         if size > 0 {
-            let mut out_buf = out.write_buffer();
             let a_off = a.offset();
             let o_off = out.offset();
             match result_dtype {
                 DType::Float64 => {
-                    if let Some(a_s) = try_as_f64(&a_snapshot, a_off, size) {
+                    if let Some(a_s) = try_as_f64(a_buf, a_off, size) {
                         let end = o_off + size * 8;
                         if end <= out_buf.len() {
                             if let Ok(out_s) =
@@ -2422,7 +2490,7 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
                     }
                 }
                 DType::Float32 => {
-                    if let Some(a_s) = try_as_f32(&a_snapshot, a_off, size) {
+                    if let Some(a_s) = try_as_f32(a_buf, a_off, size) {
                         let end = o_off + size * 4;
                         if end <= out_buf.len() {
                             if let Ok(out_s) =
@@ -2437,7 +2505,7 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
                     }
                 }
                 DType::Int32 => {
-                    if let Some(a_s) = try_as_i32(&a_snapshot, a_off, size) {
+                    if let Some(a_s) = try_as_i32(a_buf, a_off, size) {
                         let end = o_off + size * 4;
                         if end <= out_buf.len() {
                             if let Ok(out_s) =
@@ -2475,7 +2543,6 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
         }
     }
 
-    let a_buf = &a_snapshot;
     let a_offset = a.offset();
     let a_dtype = a.dtype();
     let a_strides = a.strides_bytes();
@@ -2486,7 +2553,6 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
     let out_size = checked_shape_size(&out_shape, "unary ufunc output")?;
     let itemsize = result_dtype.itemsize();
 
-    let mut out_buf = out.write_buffer();
     let mut encoded = Vec::with_capacity(itemsize);
 
     if out_shape.is_empty() {
@@ -2510,6 +2576,50 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
     }
 
     Ok(())
+}
+
+/// Execute a unary ufunc writing into a pre-allocated output array.
+pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<()> {
+    let result_dtype = unary_result_dtype(op, a.dtype());
+
+    if result_dtype != out.dtype() {
+        return Err(NdarxError::TypeError(format!(
+            "output array dtype {} does not match computed result dtype {}\n  out shape: {}\n  a: shape {}, dtype {}",
+            out.dtype(),
+            result_dtype,
+            format_shape(out.shape()),
+            format_shape(a.shape()),
+            a.dtype(),
+        )));
+    }
+
+    if !out.is_writeable() {
+        return Err(NdarxError::ReadOnlyError);
+    }
+
+    if a.shape() != out.shape() {
+        return Err(NdarxError::ValueError(format!(
+            "output array shape {} does not match input shape {}\n  out: dtype {}\n  a: dtype {}\n  result dtype would be: {}",
+            format_shape(out.shape()),
+            format_shape(a.shape()),
+            out.dtype(),
+            a.dtype(),
+            result_dtype,
+        )));
+    }
+
+    if !a.shares_storage(out) {
+        return with_ordered_read_and_write(a, out, |a_buf, out_buf| {
+            fill_unary_ufunc_into_locked(op, a, out, result_dtype, a_buf, out_buf)
+        });
+    }
+
+    // Same-allocation views need a complete input snapshot: their shared,
+    // non-reentrant lock cannot be borrowed for both reading and writing, and
+    // the snapshot preserves NumPy-style alias semantics.
+    let a_snapshot = a.snapshot_buffer();
+    let mut out_buf = out.write_buffer();
+    fill_unary_ufunc_into_locked(op, a, out, result_dtype, &a_snapshot, &mut out_buf)
 }
 
 /// Determine the result dtype for a unary op.
@@ -4266,6 +4376,32 @@ mod tests {
         binary_ufunc_into(BinaryOp::Add, &alias_view, &b, &alias).unwrap();
         assert_eq!(NdArray::snapshot_count_for_test(), 1);
         assert_eq!(arr_items(&alias), vec![11.0, 22.0, 33.0]);
+    }
+
+    #[test]
+    fn test_unary_ufunc_into_snapshots_only_shared_output_storage() {
+        let input = arr_1d(&[1.0, 2.0, 3.0]);
+        let out = NdArray::zeros(&[3], DType::Float64);
+
+        NdArray::reset_snapshot_count_for_test();
+        unary_ufunc_into(UnaryOp::Exp, &input, &out).unwrap();
+        assert_eq!(NdArray::snapshot_count_for_test(), 0);
+        assert_eq!(
+            arr_items(&out),
+            vec![1.0_f64.exp(), 2.0_f64.exp(), 3.0_f64.exp()]
+        );
+
+        let owner = arr_1d(&[1.0, 2.0, 3.0, 99.0, 99.0, 99.0]);
+        let input = owner.slice_axis(0, Some(0), Some(3), 1).unwrap();
+        let out = owner.slice_axis(0, Some(3), Some(6), 1).unwrap();
+        assert!(!input.may_share_memory(&out));
+
+        NdArray::reset_snapshot_count_for_test();
+        unary_ufunc_into(UnaryOp::Negative, &input, &out).unwrap();
+        // SharedBuffer locks at allocation scope, so disjoint views still need
+        // one input snapshot before the output can be mutated.
+        assert_eq!(NdArray::snapshot_count_for_test(), 1);
+        assert_eq!(arr_items(&owner), vec![1.0, 2.0, 3.0, -1.0, -2.0, -3.0]);
     }
 
     #[test]

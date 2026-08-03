@@ -22,6 +22,9 @@ cblas-sys = { version = "0.1", optional = true }
 openblas-src = { version = "0.10", optional = true, features = ["cblas", "system"] }
 wide = "0.7"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+libm = "0.2"
+
 [features]
 default = ["parallel"]
 parallel = ["rayon"]
