@@ -14,6 +14,24 @@ normalized hostile errors, and explicit rank-zero result deviations.
 only `js/index.ts` and executes every NumPy fixture ID referenced by the 50
 `parity-tested` manifest records. The manifest validator requires that stable
 runner and rejects experimental imports as parity evidence.
+`tests/crossval/alpha-fixture-runner.ts` owns fixture selection, root-operation
+execution, special-number serialization, dtype-aware NumPy tolerances, and the
+array metadata/facade observation schema. It has no backend or test-runner side
+effects: Vitest injects `js/index.ts`, while `scripts/alpha-backend-snapshot.mjs`
+injects `dist/index.js` in fresh native and forced-Wasm processes. The snapshot
+therefore covers the same manifest-selected fixtures as the oracle instead of a
+second hand-written workload. It also uses the shared alias/view, read-only
+facade, normalized-error, and immutable diagnostics observations.
+The manifest validator and both consumers verify `numpyReference.fixtureFile`,
+its NumPy version, and the corpus count before selecting cases, so a regenerated
+fixture file cannot silently drift away from the compatibility record. The
+legacy cross-validation suite also checks the fixture corpus count metadata
+against the records it actually loaded. Runtime diagnostic sanitization checks
+compare JSON-escaped values, including Windows paths, so platform-specific
+escaping cannot hide a path leak.
+The parity driver bounds each fresh worker to two minutes and a 16 MiB JSON
+result, and rejects both missing and unexpected fixture keys so a hung or
+truncated worker cannot look like a partial pass.
 
 Run the focused contract through both backends after changing the supported
 facade, types, compatibility records, or fixtures:
@@ -22,6 +40,7 @@ facade, types, compatibility records, or fixtures:
 npm run build:ts
 npm run api:check
 npm run typecheck:public
+npm run typecheck:harness
 node scripts/validate-tier1-compatibility.mjs
 npx vitest run tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
 node scripts/run-vitest.mjs --force-wasm tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
@@ -35,7 +54,11 @@ the broad prototype installer belongs to the experimental import. CI runs this
 probe through both its native matrix and the forced-Wasm job, including the
 assertion that the supported root does not initialize experimental-only dtype
 policy. The backend parity snapshot covers only contracted root behavior and
-facade invariants.
+facade invariants. Every selected fixture must independently satisfy the NumPy
+oracle in both processes; native/Wasm metadata and facade observations compare
+exactly, while numeric values use the same float32/float64 tolerances as the
+oracle. This deliberately permits backend-level transcendental rounding noise
+that remains inside the documented parity tolerance.
 Integer overflow and long-tail regression snapshots live in experimental or
 core-focused suites instead.
 

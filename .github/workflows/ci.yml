@@ -157,6 +157,7 @@ jobs:
         run: |
           npm run api:check
           npm run typecheck:public
+          npm run typecheck:harness
           npm run runtime:check
 
       - name: Run JS tests

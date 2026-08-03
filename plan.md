@@ -532,14 +532,23 @@ boundaries before deleting the JavaScript copy.
 
 #### R3.2 — Make adapter differences intentional and testable
 
-1. Keep the generated alpha capability boundary as the source of truth for root behavior:
+**Status: PARTIAL.** Item 1 is **DONE locally**; raw adapter capability classification and
+promotion in items 2–4 remain open.
+
+1. **DONE locally:** Keep the generated alpha capability boundary as the source of truth for root behavior:
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
    [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs), and the
    public contract tests must fail if a contracted root method is missing or behaves differently
    under forced Wasm. Extract the shared fixture operation/serialization path into a pure new
    `tests/crossval/alpha-fixture-runner.ts` so the Vitest oracle and process-isolated snapshot
    cannot drift in what they compare: dtype, shape, logical values/tolerance, read-only/view/alias
-   behavior, normalized error code, facade invariants, and diagnostics.
+   behavior, normalized error code, facade invariants, and diagnostics. **DONE locally:** the
+   injected-API runner now owns manifest selection, all 170 referenced fixture IDs,
+   special-number serialization, NumPy/backend tolerance checks, exact metadata/facade checks,
+   and the supplemental ownership, error, and diagnostics observations. The root-only Vitest
+   suite and fresh native/Wasm processes both use that runner; the old nine-case snapshot copy is
+   gone. The shared selector also rejects stale corpus counts and mismatched manifest fixture
+   source/version metadata, so the parity boundary cannot silently move underneath the evidence.
 2. Add `docs/adapter-capabilities.json` and
    `scripts/check-adapter-capabilities.mjs`. Load raw
    bindings in fresh native and forced-Wasm processes using the approach in
@@ -626,23 +635,39 @@ deterministic release suite into an unbounded fuzz job.
 
 #### R4.1 — Deepen contract-selected native/Wasm evidence
 
-1. Extract the operation dispatch and result serialization currently embedded in
+  **Status: DONE locally.** The direct alpha evidence, shared runner, process-isolated native/Wasm
+  comparison, and associated manifest/fixture integrity checks are implemented and locally verified.
+
+  1. Extract the operation dispatch and result serialization currently embedded in
    [`tests/crossval/alpha-crossval.test.ts`](tests/crossval/alpha-crossval.test.ts) into a pure
    new `tests/crossval/alpha-fixture-runner.ts`. It receives a selected fixture and returns only
    contracted observations: dtype, shape, logical values with documented tolerance, read-only/
-   view/alias behavior, normalized error code, facade invariants, and diagnostics.
+   view/alias behavior, normalized error code, facade invariants, and diagnostics. **DONE
+   locally:** the injected-API runner owns this operation and observation policy and is compiled
+   by `npm run typecheck:harness` in CI.
 2. Reuse that helper from the Vitest oracle and
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs). Extend
    [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs) from its
    compact hand-picked snapshot to contract-selected fixture families plus direct evidence; it
    must fail if either fresh native or forced-Wasm process cannot execute a selected case.
+   **DONE locally:** both fresh processes execute and validate all 170 manifest-selected fixture
+   IDs, compare exact metadata/facade/ownership/error/diagnostic observations, and use the shared
+   dtype-aware numeric tolerance.
 3. Keep the direct alpha evidence in [`docs/public-api-contract.json`](docs/public-api-contract.json),
    [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json),
    [`tests/spec/alpha-public-api.test.ts`](tests/spec/alpha-public-api.test.ts),
    [`tests/spec/alpha-direct-evidence.test.ts`](tests/spec/alpha-direct-evidence.test.ts), and
    [`tests/spec/numeric-contract.test.ts`](tests/spec/numeric-contract.test.ts). Run the shared
    suite through native and forced Wasm in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
-   from the same candidate artifacts.
+   from the same candidate artifacts. **DONE locally:** the existing native matrix and full-Wasm
+   jobs build their candidate artifacts before the root suite, and the Wasm job runs the
+     process-isolated comparison after both artifacts exist. The diagnostics probe compares
+     JSON-escaped values so Windows path separators cannot hide a leaked working directory.
+
+     The worker is bounded by a two-minute timeout and 16 MiB output limit, rejects
+     missing/unexpected fixture keys, and validates the authoritative manifest fixture path,
+     NumPy version, and corpus count. The manifest validator and legacy cross-validation suite
+     also enforce fixture-source and `total_cases` integrity.
 
 #### R4.2 — Add deterministic, manifest-bounded randomized NumPy differential coverage
 

@@ -82,6 +82,7 @@
     "runtime:check": "node scripts/validate-runtime-support.mjs",
     "docs:api": "node scripts/generate-api-reference.mjs",
     "typecheck:public": "tsc -p tests/types/tsconfig.json",
+    "typecheck:harness": "tsc -p tests/crossval/tsconfig.json",
     "perf:report": "node scripts/generate-perf-report.mjs",
     "memory:alpha": "node --expose-gc benchmarks/memory-check.mjs",
     "lint": "cargo clippy --locked --workspace -- -D warnings",

@@ -160,6 +160,7 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Matmul backend selection and threading | `crates/core/src/blas.rs`, Cargo features | runtime diagnostics, feature-matrix checks, controlled comparison report |
 | Experimental entry and long-tail behavior | `js/experimental.ts`, matching `js/p2*.ts` or domain module | experimental tests; do not silently promote it to Tier-1 |
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
+| Stable NumPy fixture execution and backend observations | `tests/crossval/alpha-fixture-runner.ts` | root-only Vitest oracle, fresh-process native/Wasm snapshot, Tier-1 manifest |
 | Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
@@ -170,6 +171,15 @@ graph. `js/p2-core.ts` exposes the historical `promote_types` compatibility name
 delegate; it must not grow a second order/index/table copy. Stable root APIs load only the
 lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-role contract in
 `js/stable-api.ts`, and do not initialize or expose the experimental matrix.
+
+The stable NumPy fixture operation and observation policy is owned by
+`tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
+not load a backend, the filesystem, the environment, or Vitest. Both the root-only
+`alpha-crossval.test.ts` oracle and the fresh-process `alpha-backend-snapshot.mjs` worker use it
+to select manifest-referenced fixtures, execute operations, encode special numbers, apply the
+same dtype-aware tolerance, and observe array metadata/facade invariants. The same module owns
+the supplemental alias/view, read-only facade, normalized-error, and sanitized-diagnostics
+observations. Do not add a second hand-written backend snapshot workload.
 
 ## Core array and storage model
 

@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../..",
+    "types": ["node", "vitest"]
+  },
+  "include": [
+    "alpha-fixture-runner.ts",
+    "alpha-fixture-runner.test.ts",
+    "alpha-crossval.test.ts"
+  ]
+}

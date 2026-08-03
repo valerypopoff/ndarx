@@ -105,6 +105,22 @@ describe('Tier-1 compatibility manifest validator', () => {
     expect(errors.some((error) => error.includes('is required for parity-tested operations'))).toBe(true);
   });
 
+  it('requires a valid authoritative NumPy fixture source', () => {
+    const missingSourceErrors = errorsFor((manifest) => {
+      delete manifest.numpyReference.fixtureFile;
+    });
+    expect(
+      missingSourceErrors.some((error) => error.includes('numpyReference.fixtureFile: must be a non-empty repository-relative path')),
+    ).toBe(true);
+
+    const driftErrors = errorsFor((manifest) => {
+      manifest.operations[0].evidence.numpyFixtures.file = 'tests/crossval/phase_b_fixtures.json';
+    });
+    expect(
+      driftErrors.some((error) => error.includes('must match numpyReference.fixtureFile')),
+    ).toBe(true);
+  });
+
   it('requires parity-tested records to cite the stable-root fixture runner', () => {
     const errors = errorsFor((manifest) => {
       manifest.operations[0].evidence.tests = [{

@@ -72,6 +72,7 @@ cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 npm run build:ts
 npm run api:check
 npm run typecheck:public
+npm run typecheck:harness
 npm run runtime:check
 npm run test:ci
 npm run compat:drift
@@ -87,9 +88,11 @@ direct raw binding before loading the root in both import orders, so eager
 loader/prototype mutations cannot hide behind a post-loader baseline. The root-first
 probe also verifies that experimental-only modules, including the long-tail dtype
 promotion policy, are not initialized by the supported entry point.
-`typecheck:public` runs positive and negative consumer-signature cases, while
-`runtime:check` parses and validates the exact declared Node/platform matrix
-rows and the owned runtime-assertion steps; missing, duplicate, extra, or
+`typecheck:public` runs positive and negative consumer-signature cases.
+`typecheck:harness` compiles the shared stable-alpha fixture runner and its
+root-only consumers so the process snapshot cannot rely on Vitest transpilation
+to hide a type error. `runtime:check` parses and validates the exact declared
+Node/platform matrix rows and the owned runtime-assertion steps; missing, duplicate, extra, or
 comment-spoofed coverage fails. Run the API
 checks after `build:ts`; they inspect the generated package declarations and
 runtime modules.

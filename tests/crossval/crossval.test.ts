@@ -762,6 +762,10 @@ for (const c of fixtures.cases) {
 }
 
 describe(`Cross-validation vs NumPy ${fixtures.numpy_version} (${fixtures.total_cases} cases)`, () => {
+  it('fixture metadata matches the loaded corpus', () => {
+    expect(fixtures.total_cases).toBe(fixtures.cases.length);
+  });
+
   for (const [groupName, cases] of groups) {
     describe(groupName, () => {
       for (const c of cases) {

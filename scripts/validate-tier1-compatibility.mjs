@@ -305,6 +305,7 @@ function validateNumpyFixtures({
   errors,
   jsonCache,
   testFiles,
+  numpyReferenceFixtureFile,
   numpyReferenceVersion,
 }) {
   if (!isRecord(fixtureEvidence)) {
@@ -316,6 +317,15 @@ function validateNumpyFixtures({
   const ids = validateStringArray(fixtureEvidence.ids, `${location}.ids`, errors);
   const groups = validateStringArray(fixtureEvidence.groups, `${location}.groups`, errors);
   const ops = validateStringArray(fixtureEvidence.ops, `${location}.ops`, errors);
+  if (typeof numpyReferenceFixtureFile === 'string'
+      && isNonEmptyString(fixtureEvidence.file)
+      && fixtureEvidence.file !== numpyReferenceFixtureFile) {
+    pushError(
+      errors,
+      `${location}.file`,
+      `must match numpyReference.fixtureFile ${JSON.stringify(numpyReferenceFixtureFile)}.`,
+    );
+  }
   if (!fixturePath) return;
 
   const fixtureData = readCachedJson(fixturePath, jsonCache, errors, `${location}.file`);
@@ -400,6 +410,57 @@ function validateNumpyFixtures({
   }
 }
 
+function validateNumpyReference(manifest, root, errors, jsonCache) {
+  if (!isRecord(manifest.numpyReference)) {
+    pushError(errors, 'numpyReference.version', 'must be a non-empty string.');
+    pushError(
+      errors,
+      'numpyReference.fixtureFile',
+      'must be a non-empty repository-relative path.',
+    );
+    return null;
+  }
+
+  const { version, fixtureFile } = manifest.numpyReference;
+  if (!isNonEmptyString(version)) {
+    pushError(errors, 'numpyReference.version', 'must be a non-empty string.');
+  }
+  const fixturePath = resolveRepoFile(
+    root,
+    fixtureFile,
+    'numpyReference.fixtureFile',
+    errors,
+  );
+  if (!fixturePath) return null;
+
+  const fixtureData = readCachedJson(
+    fixturePath,
+    jsonCache,
+    errors,
+    'numpyReference.fixtureFile',
+  );
+  if (!isRecord(fixtureData)) return null;
+  if (fixtureData.numpy_version !== version) {
+    pushError(
+      errors,
+      'numpyReference.fixtureFile',
+      `NumPy version ${JSON.stringify(fixtureData.numpy_version)} does not match reference ${JSON.stringify(version)}.`,
+    );
+  }
+  if (!Array.isArray(fixtureData.cases)) {
+    pushError(errors, 'numpyReference.fixtureFile', 'fixture JSON must contain a cases array.');
+  } else if (!Number.isSafeInteger(fixtureData.total_cases)
+      || fixtureData.total_cases !== fixtureData.cases.length) {
+    pushError(
+      errors,
+      'numpyReference.fixtureFile',
+      `total_cases must equal the loaded case count (metadata=${JSON.stringify(fixtureData.total_cases)}, loaded=${fixtureData.cases.length}).`,
+    );
+  }
+
+  return isNonEmptyString(fixtureFile) ? fixtureFile : null;
+}
+
 export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
   const errors = [];
   const textCache = new Map();
@@ -414,9 +475,15 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
   if (!isNonEmptyString(manifest.contract) || manifest.contract !== 'PRODUCT.md#tier-1-operation-families') {
     pushError(errors, 'contract', 'must point to PRODUCT.md#tier-1-operation-families.');
   }
-  if (!isRecord(manifest.numpyReference) || !isNonEmptyString(manifest.numpyReference.version)) {
-    pushError(errors, 'numpyReference.version', 'must be a non-empty string.');
-  }
+  const numpyReferenceFixtureFile = validateNumpyReference(
+    manifest,
+    root,
+    errors,
+    jsonCache,
+  );
+  const numpyReferenceVersion = isRecord(manifest.numpyReference)
+    ? manifest.numpyReference.version
+    : undefined;
 
   const publicExports = readPublicExportInventory(root, errors, textCache);
   const backendNames = validateBackendRunners(manifest, root, errors, textCache);
@@ -548,7 +615,8 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
         errors,
         jsonCache,
         testFiles,
-        numpyReferenceVersion: manifest.numpyReference?.version,
+        numpyReferenceFixtureFile,
+        numpyReferenceVersion,
       });
     }
   }
