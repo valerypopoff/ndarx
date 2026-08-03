@@ -20,10 +20,13 @@ import {
 import {
   addInto,
   addScalar,
-  subtractScalar,
-  multiplyScalar,
+  divideInto,
   divideScalar,
+  multiplyInto,
+  multiplyScalar,
   powerScalar,
+  subtractInto,
+  subtractScalar,
   Arena,
 } from '../../js/experimental.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
@@ -289,6 +292,124 @@ describe('Binary ufuncs', () => {
 
       addInto(a, b, out);
       expect(items(out)).toEqual([11, 22, 33, 44, 55, 66]);
+    });
+  });
+
+  describe('binary *Into writers', () => {
+    const cases: Array<[string, typeof addInto, number[]]> = [
+      ['addInto', addInto, [11, 22, 33]],
+      ['subtractInto', subtractInto, [-9, -18, -27]],
+      ['multiplyInto', multiplyInto, [10, 40, 90]],
+      ['divideInto', divideInto, [0.1, 0.1, 0.1]],
+    ];
+
+    for (const [name, operation, expected] of cases) {
+      it(`${name} writes through the experimental facade`, () => {
+        const a = array([1, 2, 3], [3], 'float64');
+        const b = array([10, 20, 30], [3], 'float64');
+        const out = zeros([3], 'float64');
+        expect(operation(a, b, out)).toBeUndefined();
+        expect(items(out)).toEqual(expected);
+      });
+    }
+
+    it('preserves shape validation for NdArrayLite inputs', () => {
+      const a = new NdArrayLite(new Float64Array([1, 2, 3, 4, 5, 6]), [2, 3]);
+      const b = new NdArrayLite(new Float64Array([10, 20, 30, 40, 50, 60]), [6]);
+      const out = new NdArrayLite(new Float64Array(6), [2, 3]);
+
+      expect(() => addInto(a, b, out)).toThrow(/broadcast|shape/i);
+    });
+
+    it('preserves snapshot semantics for overlapping NdArrayLite views', () => {
+      const storage = new Float64Array([1, 2, 3, 4]);
+      const a = new NdArrayLite(storage, [3], [1], 0, true);
+      const b = new NdArrayLite(new Float64Array([10, 10, 10]), [3]);
+      const out = new NdArrayLite(storage, [3], [1], 1, true);
+
+      addInto(a, b, out);
+
+      expect(Array.from(storage)).toEqual([1, 11, 12, 13]);
+    });
+
+    it('detects overlap across distinct typed views of one buffer', () => {
+      const storage = new Float64Array([1, 2, 3, 4]);
+      const a = new NdArrayLite(new Float64Array(storage.buffer, 0, 3), [3]);
+      const b = new NdArrayLite(new Float64Array([10, 10, 10]), [3]);
+      const out = new NdArrayLite(new Float64Array(storage.buffer, 8, 3), [3]);
+
+      addInto(a, b, out);
+
+      expect(Array.from(storage)).toEqual([1, 11, 12, 13]);
+    });
+
+    it('preserves overlap semantics for the ufunc options out path', () => {
+      const storage = new Float64Array([1, 2, 3, 4]);
+      const a = new NdArrayLite(new Float64Array(storage.buffer, 0, 3), [3]);
+      const b = new NdArrayLite(new Float64Array([10, 10, 10]), [3]);
+      const out = new NdArrayLite(new Float64Array(storage.buffer, 8, 3), [3]);
+
+      addWithOptsAny(a, b, { out });
+
+      expect(Array.from(storage)).toEqual([1, 11, 12, 13]);
+    });
+
+    it('preserves overlap semantics for unary options out', () => {
+      const storage = new Float64Array([1, 2, 3, 4]);
+      const a = new NdArrayLite(new Float64Array(storage.buffer, 0, 3), [3]);
+      const out = new NdArrayLite(new Float64Array(storage.buffer, 8, 3), [3]);
+
+      negativeWithOptsAny(a, { out });
+
+      expect(Array.from(storage)).toEqual([1, -1, -2, -3]);
+    });
+
+    it('preserves overlap semantics for Lite in-place arithmetic', () => {
+      const storage = new Float64Array([1, 2, 3, 4]);
+      const target = new NdArrayLite(new Float64Array(storage.buffer, 8, 3), [3]);
+      const source = new NdArrayLite(new Float64Array(storage.buffer, 0, 3), [3]);
+
+      target.addInPlace(source);
+
+      expect(Array.from(storage)).toEqual([1, 3, 5, 7]);
+    });
+
+    it('snapshots reversed strided source views before in-place mutation', () => {
+      const storage = new Float64Array([1, 2, 3, 4, 5, 6]);
+      const target = new NdArrayLite(storage, [3], [1], 1, true);
+      const source = new NdArrayLite(storage, [3], [-2], 5, true);
+
+      target.addInPlace(source);
+
+      expect(Array.from(storage)).toEqual([1, 8, 7, 6, 5, 6]);
+    });
+
+    it('rejects scalar and array in-place writes to Lite broadcast views', () => {
+      const source = new NdArrayLite(new Float64Array([2]), [1]);
+      const target = source.broadcastTo([3]);
+      const rhs = new NdArrayLite(new Float64Array([1, 1, 1]), [3]);
+
+      expect(() => target.addScalarInPlace(1)).toThrow(/writeable|read-only/i);
+      expect(() => target.addInPlace(rhs)).toThrow(/writeable|read-only/i);
+      expect(() => target.setSliceScalar('...', 9)).toThrow(/writeable|read-only/i);
+      expect(Array.from(source.data)).toEqual([2]);
+      expect(Array.from(target.toNative().toF64Array())).toEqual([2, 2, 2]);
+    });
+
+    it('supports broadcastable Lite in-place operands', () => {
+      const target = new NdArrayLite(new Float64Array([1, 2, 3, 4, 5, 6]), [2, 3]);
+      const source = new NdArrayLite(new Float64Array([10, 20, 30]), [1, 3]);
+
+      target.addInPlace(source);
+
+      expect(Array.from(target.data)).toEqual([11, 22, 33, 14, 25, 36]);
+    });
+
+    it('rejects same-size but non-broadcastable Lite shapes', () => {
+      const target = new NdArrayLite(new Float64Array(6), [2, 3]);
+      const source = new NdArrayLite(new Float64Array(6), [6]);
+
+      expect(() => target.addInPlace(source)).toThrow(/broadcast|shape/i);
     });
   });
 });

@@ -14,8 +14,8 @@ use ndarx_core::shape::{checked_nbytes, checked_shape_size, MAX_CROSS_BACKEND_DI
 use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
-    binary_ufunc, binary_ufunc_scalar, clip as core_clip, compare_ufunc, unary_ufunc,
-    where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc, binary_ufunc_into, binary_ufunc_scalar, clip as core_clip, compare_ufunc,
+    unary_ufunc, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -1007,6 +1007,28 @@ pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray, JsError> {
     binary_ufunc(BinaryOp::Divide, &a.inner, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(to_js_err)
+}
+
+// -- Binary ufuncs with pre-allocated output --
+
+#[wasm_bindgen(js_name = "addInto")]
+pub fn add_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "subtractInto")]
+pub fn subtract_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "multiplyInto")]
+pub fn multiply_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &out.inner).map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "divideInto")]
+pub fn divide_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<(), JsError> {
+    binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &out.inner).map_err(to_js_err)
 }
 
 #[wasm_bindgen(js_name = "divideScalar")]

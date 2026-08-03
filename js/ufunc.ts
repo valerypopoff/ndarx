@@ -11,6 +11,7 @@ import { currentArena, activeArenaDepth } from './arena.js';
 import {
   NdArrayLite,
   isNdArrayLite,
+  liteStorageOverlaps,
   promote,
 } from './ndarray-lite.js';
 import {
@@ -398,6 +399,8 @@ function tryBinaryIntoLite(
   const bv = getContiguousF64View(b);
   const lite = out as unknown as NdArrayLite;
   if (!av || !bv || av.length !== bv.length || !lite.isCContiguous || lite.size !== av.length) return false;
+  if ((isNdArrayLite(a) && liteStorageOverlaps(a, lite))
+    || (isNdArrayLite(b) && liteStorageOverlaps(b, lite))) return false;
   const dst = lite.data;
   const off = lite.offset;
   for (let i = 0; i < av.length; i++) dst[off + i] = fn(av[i], bv[i]);
@@ -760,7 +763,8 @@ function unaryWithOptions(
   if (jsFastFn && isNdArrayLite(opts.out) && (a as any).__ndarx_NdArrayLite__) {
     const al = a as unknown as NdArrayLite;
     const lite = opts.out as unknown as NdArrayLite;
-    if (al.isCContiguous && lite.isCContiguous && lite.size === al.size) {
+    if (al.isCContiguous && lite.isCContiguous && lite.size === al.size
+      && !liteStorageOverlaps(al, lite)) {
       const av = al.toF64View();
       if (av) {
         const dst = lite.data;

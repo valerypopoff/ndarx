@@ -15,7 +15,13 @@ import type { INdArray } from './ndarray.js';
 import type { NativeFallbackReason } from './diagnostics.js';
 import { normalizeNdarxError } from './errors.js';
 import { __setNativeArenaHooks, currentArena, activeArenaDepth } from './arena.js';
-import { __setNativePromoter, NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
+import {
+  __setNativePromoter,
+  NdArrayLite,
+  isNdArrayLite,
+  liteStorageOverlaps,
+  promote,
+} from './ndarray-lite.js';
 import {
   MAX_ARRAY_RANK,
   MAX_JS_NUMBER_STAGING_ELEMENTS,
@@ -1187,11 +1193,6 @@ export const {
   divide: divideBinding,
   divideScalar,
   powerScalar,
-  // Binary ufuncs with `out` parameter (P0-A)
-  addInto: _addIntoBinding,
-  subtractInto: _subtractIntoBinding,
-  multiplyInto: _multiplyIntoBinding,
-  divideInto: _divideIntoBinding,
   // Unary ufuncs
   negative,
   abs,
@@ -1321,6 +1322,11 @@ export const invokeStableBinaryKernel = (
 };
 
 // JS fast-path *Into functions: avoid triple NdArrayLite→native promotion
+function _sameLiteShape(left: NdArrayLite, right: NdArrayLite): boolean {
+  return left.shape.length === right.shape.length
+    && left.shape.every((dimension, index) => dimension === right.shape[index]);
+}
+
 function _tryBinaryIntoLite(
   a: unknown, b: unknown, out: unknown,
   fn: (x: number, y: number) => number,
@@ -1328,7 +1334,10 @@ function _tryBinaryIntoLite(
   if (!isNdArrayLite(a) || !isNdArrayLite(b) || !isNdArrayLite(out)) return false;
   const al = a as NdArrayLite, bl = b as NdArrayLite, ol = out as NdArrayLite;
   if (!al.isCContiguous || !bl.isCContiguous || !ol.isCContiguous) return false;
-  if (al.size !== bl.size || ol.size !== al.size) return false;
+  if (!_sameLiteShape(al, bl) || !_sameLiteShape(al, ol)) return false;
+  // A direct loop is only safe when output storage cannot overlap either input.
+  // Aliased or overlapping views must go through the core snapshot-safe path.
+  if (liteStorageOverlaps(al, ol) || liteStorageOverlaps(bl, ol)) return false;
   const ad = al.data, bd = bl.data, od = ol.data;
   const aOff = al.offset, bOff = bl.offset, oOff = ol.offset;
   const n = al.size;
@@ -1353,6 +1362,10 @@ function _runBinaryIntoFallback(
 
 export const addInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x + y)) return;
+  if (isNdArrayLite(out)) {
+    _runBinaryIntoFallback(a, b, out, addBinding);
+    return;
+  }
   if (typeof _rawAddInto === 'function') {
     _rawAddInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
@@ -1361,6 +1374,10 @@ export const addInto = (a: unknown, b: unknown, out: unknown): void => {
 };
 export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x - y)) return;
+  if (isNdArrayLite(out)) {
+    _runBinaryIntoFallback(a, b, out, subtractBinding);
+    return;
+  }
   if (typeof _rawSubtractInto === 'function') {
     _rawSubtractInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
@@ -1369,6 +1386,10 @@ export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
 };
 export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x * y)) return;
+  if (isNdArrayLite(out)) {
+    _runBinaryIntoFallback(a, b, out, multiplyBinding);
+    return;
+  }
   if (typeof _rawMultiplyInto === 'function') {
     _rawMultiplyInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;
@@ -1377,6 +1398,10 @@ export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
 };
 export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
   if (_tryBinaryIntoLite(a, b, out, (x, y) => x / y)) return;
+  if (isNdArrayLite(out)) {
+    _runBinaryIntoFallback(a, b, out, divideBinding);
+    return;
+  }
   if (typeof _rawDivideInto === 'function') {
     _rawDivideInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
     return;

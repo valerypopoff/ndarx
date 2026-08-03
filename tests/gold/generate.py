@@ -156,6 +156,37 @@ def generate_reshape_fixtures():
     save_fixture("transpose_1d", np.arange(5, dtype=np.float64).T)
 
 
+def recover_interrupted_fixture_swap(target_dir: Path) -> None:
+    """Recover an old corpus left aside by an interrupted directory swap."""
+    parent = target_dir.parent
+    backups = sorted(
+        (
+            path for path in parent.glob(".fixtures-backup-*")
+            if path.is_dir() and not path.is_symlink()
+        ),
+        key=lambda path: path.stat().st_mtime_ns,
+    )
+    if not backups:
+        return
+
+    target_is_empty = (
+        target_dir.is_dir()
+        and not target_dir.is_symlink()
+        and not any(target_dir.iterdir())
+    )
+    if not target_dir.exists() or target_is_empty:
+        latest = backups.pop()
+        if target_dir.exists():
+            target_dir.rmdir()
+        os.replace(latest, target_dir)
+        print(f"Recovered interrupted fixture swap from {latest.name}")
+
+    # Any remaining backup is stale after a successful replacement. Remove only
+    # directories created by this generator, never arbitrary sibling paths.
+    for backup in backups:
+        shutil.rmtree(backup)
+
+
 def main():
     global FIXTURES_DIR
     ensure_numpy_version()
@@ -163,6 +194,9 @@ def main():
     target_dir = (Path(__file__).resolve().parent / "fixtures").resolve()
     if target_dir.name != "fixtures" or target_dir.parent != Path(__file__).resolve().parent:
         raise RuntimeError(f"Refusing to replace unexpected fixture path: {target_dir}")
+    if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+        raise RuntimeError(f"Refusing to replace non-directory fixture path: {target_dir}")
+    recover_interrupted_fixture_swap(target_dir)
     staging_dir = Path(
         tempfile.mkdtemp(prefix=".fixtures-generate-", dir=target_dir.parent)
     ).resolve()

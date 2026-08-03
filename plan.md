@@ -532,8 +532,8 @@ boundaries before deleting the JavaScript copy.
 
 #### R3.2 — Make adapter differences intentional and testable
 
-**Status: PARTIAL.** Items 1–3 are **DONE locally**; optional raw-capability promotion in item 4
-remains open.
+**Status: PARTIAL.** Items 1–3 and the binary-writer wave in item 4 are **DONE locally**;
+in-place arithmetic and unary `*Into` promotion remain open.
 
 1. **DONE locally:** Keep the generated alpha capability boundary as the source of truth for root behavior:
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
@@ -560,7 +560,7 @@ remains open.
    locally:** the checker validates the checked-in category descriptions, rejects stale or
    ambiguous names, and verifies that the snapshot process loads the direct raw surfaces.
 3. **DONE locally:** Do **not** require raw export counts to match merely to make a count look tidy. The current
-   native binding exposes roughly 124 raw exports versus Wasm's 59; its remaining native-only
+   native binding exposes roughly 124 raw exports versus Wasm's 63; its remaining native-only
    top-level `*Into`,
    in-place, paired-index, raw-view, arena, and `kernel*` paths need an explicit classification,
    not automatic promotion. `toF64View` must remain an internal observation (or return `null` on
@@ -569,14 +569,16 @@ remains open.
    locally:** required descriptor kinds must be callable/accessor-compatible and match across
    adapters; the raw prototype walk preserves property-key identity; and `toF64View` is probed on
    base and transposed arrays, including non-function properties, with non-null results rejected.
-4. Promote a raw capability only after the same thin core delegation exists in `src/lib.rs` and
-   `crates/wasm/src/lib.rs`, the stable facade/type wiring and manifest record exist, and
-   native/Wasm tests pass. The first optional experimental parity wave, only if real use warrants
-   it, is the in-place arithmetic and the nine `*Into` writers; put the binding work in those two
-   adapters, type the capability checks in `js/loader.ts`/`js/ufunc.ts`, and exercise aliases,
-   views, `out=`, and non-contiguous outputs in `tests/spec/ufuncs.test.ts` and
-   `tests/spec/api.test.ts`. Paired-index, raw scalar-reduction, arena, and backend-control
-   methods stay deferred until a workload justifies them.
+4. **DONE locally — binary writer wave:** Promote the first four optional raw writers only after
+   the same thin core delegation exists in `src/lib.rs` and `crates/wasm/src/lib.rs`, the stable
+   facade/type wiring and manifest records exist, and native/Wasm tests pass. `addInto`,
+   `subtractInto`, `multiplyInto`, and `divideInto` now have Wasm delegations to the shared
+   `binary_ufunc_into` owner; [`js/loader.ts`](js/loader.ts) retains typed capability checks and
+   snapshot-safe fallback behavior. Existing aliases, broadcasts, views, dtype errors, and
+   non-contiguous output coverage in [`tests/spec/ufuncs.test.ts`](tests/spec/ufuncs.test.ts)
+   protects the shared semantics. The remaining in-place arithmetic and unary `*Into` writers
+   stay open for later workload-backed waves. Paired-index, raw scalar-reduction, arena, and
+   backend-control methods stay deferred until a workload justifies them.
 
 #### R3.3 — Split the long tail only after it is characterized
 

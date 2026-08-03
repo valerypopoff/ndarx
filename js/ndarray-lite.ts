@@ -42,6 +42,18 @@ function shapeSize(shape: readonly number[]): number {
   return n;
 }
 
+/** Whether a source shape can broadcast to a target shape. */
+function isBroadcastableTo(source: readonly number[], target: readonly number[]): boolean {
+  if (source.length > target.length) return false;
+  const offset = target.length - source.length;
+  for (let i = 0; i < source.length; i++) {
+    const sourceDim = source[i];
+    const targetDim = target[offset + i];
+    if (sourceDim !== 1 && sourceDim !== targetDim) return false;
+  }
+  return true;
+}
+
 function normalizeAxis(axis: number, ndim: number): number {
   const ax = axis < 0 ? axis + ndim : axis;
   if (ax < 0 || ax >= ndim) throw new Error(`axis ${axis} out of range for ${ndim}-D array`);
@@ -889,15 +901,20 @@ export class NdArrayLite implements INdArray {
 
   // -- Mutation --
 
+  /** Reject writes through a read-only broadcast view. */
+  private _assertWriteable(): void {
+    if (this.strides.some((stride) => stride === 0)) {
+      throw new Error('assignment destination is read-only (broadcast view)');
+    }
+  }
+
   setItemScalar(indices: number[], value: number): void {
+    this._assertWriteable();
     let idx = this.offset;
     for (let i = 0; i < indices.length; i++) {
       let ix = indices[i];
       if (!Number.isInteger(ix)) {
         throw new Error(`index ${ix} is not an integer`);
-      }
-      if (this.strides[i] === 0) {
-        throw new Error('assignment destination is read-only (broadcast view)');
       }
       if (ix < 0) ix += this.shape[i];
       idx += ix * this.strides[i];
@@ -907,16 +924,12 @@ export class NdArrayLite implements INdArray {
   }
 
   private syncFromNativeResult(native: INdArray): void {
+    this._assertWriteable();
     const src = typeof (native as { toF64View?: () => Float64Array | null }).toF64View === 'function'
       ? (native as { toF64View: () => Float64Array | null }).toF64View() ?? native.toF64Array()
       : native.toF64Array();
     if (src.length !== this.size) {
       throw new Error(`assignment source size ${src.length} does not match target size ${this.size}`);
-    }
-    for (let i = 0; i < this.ndim; i++) {
-      if (this.shape[i] > 1 && this.strides[i] === 0) {
-        throw new Error('assignment destination is read-only (broadcast view)');
-      }
     }
     if (this.isCContiguous) {
       for (let i = 0; i < this.size; i++) this.data[this.offset + i] = src[i];
@@ -935,18 +948,21 @@ export class NdArrayLite implements INdArray {
   }
 
   setSliceScalar(indexStr: string, value: number): void {
+    this._assertWriteable();
     const native = this.toNative();
     native.setSliceScalar(indexStr, value);
     this.syncFromNativeResult(native);
   }
 
   setSliceArray(indexStr: string, source: INdArray): void {
+    this._assertWriteable();
     const native = this.toNative();
     native.setSliceArray(indexStr, isNdArrayLite(source) ? (source as NdArrayLite).toNative() : source);
     this.syncFromNativeResult(native);
   }
 
   setBooleanMaskScalar(mask: INdArray, value: number): void {
+    this._assertWriteable();
     const native = this.toNative();
     native.setBooleanMaskScalar(mask, value);
     this.syncFromNativeResult(native);
@@ -956,6 +972,7 @@ export class NdArrayLite implements INdArray {
     index: string | number[] | [number[], number[]],
     value: number | number[] | INdArray,
   ): void {
+    this._assertWriteable();
     const native = this.toNative();
     const v = isNdArrayLite(value) ? (value as unknown as NdArrayLite).toNative() : value;
     native.setItem(index, v);
@@ -1311,6 +1328,7 @@ export class NdArrayLite implements INdArray {
   /** @internal Apply a scalar operation in-place using strided iteration. */
   private _scalarInPlace(fn: (val: number, scalar: number) => number, scalar: number): void {
     const { data, shape, strides, offset, size, ndim } = this;
+    this._assertWriteable();
     if (size === 0) return;
     if (this.isCContiguous) {
       for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], scalar);
@@ -1333,16 +1351,33 @@ export class NdArrayLite implements INdArray {
   /** @internal Apply an elementwise binary operation in-place from another array. */
   private _arrayInPlace(fn: (a: number, b: number) => number, other: INdArray): void {
     const { data, shape, strides, offset, size, ndim } = this;
-    if (size === 0) return;
-    const otherData = other instanceof NdArrayLite
-      ? (other as NdArrayLite).toF64TypedArray()
-      : (typeof other.toF64View === 'function' && other.toF64View() instanceof Float64Array
-        ? other.toF64View()!
-        : new Float64Array(other.toF64Array() as number[]));
-    if (otherData.length !== size) {
-      throw new Error(`operands could not be broadcast together with shapes (${shape}) and (${other.shape})`);
+    this._assertWriteable();
+    const otherInternal = unwrapSupportedArray(other) as INdArray;
+    const otherLite = isNdArrayLite(otherInternal) ? otherInternal as NdArrayLite : null;
+    if (!isBroadcastableTo(otherInternal.shape, shape)) {
+      throw new Error(`operands could not be broadcast together with shapes (${shape}) and (${otherInternal.shape})`);
     }
-    if (this.isCContiguous) {
+    if (size === 0) return;
+    let otherData: Float64Array;
+    if (otherLite) {
+      otherData = liteStorageOverlaps(this, otherLite)
+        ? otherLite.toF64TypedArray().slice()
+        : otherLite.toF64TypedArray();
+    } else {
+      const view = typeof otherInternal.toF64View === 'function'
+        ? otherInternal.toF64View()
+        : null;
+      otherData = view instanceof Float64Array
+        ? view
+        : new Float64Array(otherInternal.toF64Array() as number[]);
+    }
+    if (otherData.length !== otherInternal.size) {
+      throw new Error(`operand data length ${otherData.length} does not match shape (${otherInternal.shape})`);
+    }
+    const otherShape = otherInternal.shape;
+    const otherStrides = cStrides(otherShape);
+    const shapeOffset = ndim - otherShape.length;
+    if (this.isCContiguous && shapeOffset === 0 && otherShape.every((dimension, index) => dimension === shape[index])) {
       for (let i = 0; i < size; i++) data[offset + i] = fn(data[offset + i], otherData[i]);
       this._nativeCache = null;
       return;
@@ -1351,7 +1386,12 @@ export class NdArrayLite implements INdArray {
     for (let flat = 0; flat < size; flat++) {
       let srcIdx = offset;
       for (let d = 0; d < ndim; d++) srcIdx += idx[d] * strides[d];
-      data[srcIdx] = fn(data[srcIdx], otherData[flat]);
+      let otherFlat = 0;
+      for (let d = 0; d < otherShape.length; d++) {
+        const sourceDim = otherShape[d];
+        if (sourceDim !== 1) otherFlat += idx[shapeOffset + d] * otherStrides[d];
+      }
+      data[srcIdx] = fn(data[srcIdx], otherData[otherFlat]);
       for (let d = ndim - 1; d >= 0; d--) {
         if (++idx[d] < shape[d]) break;
         idx[d] = 0;
@@ -1505,6 +1545,20 @@ export class NdArrayLite implements INdArray {
     this._nativeCache = _nativeFromFloat64Array(contiguous, Array.from(this.shape)) as unknown as INdArray;
     return this._nativeCache;
   }
+}
+
+/** Return whether two Lite views may address overlapping backing bytes. */
+export function liteStorageOverlaps(left: NdArrayLite, right: NdArrayLite): boolean {
+  if (left.size === 0 || right.size === 0 || left.data.buffer !== right.data.buffer) return false;
+  // Strided and reversed views do not have a single monotonic span that can
+  // be checked with one interval. Conservatively snapshot any shared-buffer
+  // pair involving a non-contiguous view rather than risk a false negative.
+  if (!left.isCContiguous || !right.isCContiguous) return true;
+  const leftStart = left.data.byteOffset + left.offset * left.data.BYTES_PER_ELEMENT;
+  const rightStart = right.data.byteOffset + right.offset * right.data.BYTES_PER_ELEMENT;
+  const leftEnd = leftStart + left.size * left.data.BYTES_PER_ELEMENT;
+  const rightEnd = rightStart + right.size * right.data.BYTES_PER_ELEMENT;
+  return leftStart < rightEnd && rightStart < leftEnd;
 }
 
 /** Fast type guard for NdArrayLite instances. */
