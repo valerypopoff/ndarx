@@ -148,13 +148,13 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Supported dtype-role enforcement | `js/stable-api.ts` | matching `docs/tier1-compatibility.json` record, native/forced-Wasm facade tests |
 | Supported error and runtime diagnostics | `js/errors.ts`, `js/diagnostics.ts` | backend adapter messages, alpha facade tests |
 | Broad constructor and reduction implementation | `js/api.ts` | core/adapter behavior and experimental spec tests |
-| Elementwise dispatch, promotion, and `out` | `js/ufunc.ts` | stable facade allowlist, `js/dtypes.ts`, Rust dtype rules, native/Wasm differential tests |
+| Elementwise dispatch, promotion, and `out` | `js/ufunc.ts`, `js/experimental-dtype-policy.ts` | stable facade allowlist, Rust dtype rules, native/Wasm differential tests |
 | Small-array quarantine and future selection thresholds | `js/dispatch-policy.ts` | `js/ndarray-lite.ts`, public identity/mutability/bounds tests, native/Wasm facade tests |
 | Native backend loading and fallback order | `js/loader.ts`, `js/loader-strategy.ts` | generated root loader and packed-consumer tests |
 | Native JavaScript conversion and exposed methods | `src/lib.rs` | Rust core contract and native API tests |
 | Wasm conversion and exposed methods | `crates/wasm/src/lib.rs` | Rust core contract and forced-Wasm tests |
 | Array metadata, views, indexing, and shared storage | `crates/core/src/ndarray.rs` | [`storage-invariants.md`](storage-invariants.md) and focused safety tests |
-| Dtype representation and scalar encoding | `crates/core/src/dtype.rs`, `crates/core/src/codec.rs` | `js/dtypes.ts`, promotion tests, compatibility evidence |
+| Dtype representation and scalar encoding | `crates/core/src/dtype.rs`, `crates/core/src/codec.rs` | `js/dtypes.ts`, `js/experimental-dtype-policy.ts`, promotion tests, compatibility evidence |
 | Broadcasting | `crates/core/src/broadcast.rs` | ufunc/indexing callers and native/Wasm tests |
 | Kernels and reductions | matching module under `crates/core/src/` | both adapters, facade dispatch, direct evidence |
 | Matmul backend selection and threading | `crates/core/src/blas.rs`, Cargo features | runtime diagnostics, feature-matrix checks, controlled comparison report |
@@ -163,6 +163,13 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
+
+The complete experimental NEP-50 promotion matrix is owned by
+`js/experimental-dtype-policy.ts`, which is imported only through the experimental compatibility
+graph. `js/p2-core.ts` exposes the historical `promote_types` compatibility name as a thin
+delegate; it must not grow a second order/index/table copy. Stable root APIs load only the
+lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-role contract in
+`js/stable-api.ts`, and do not initialize or expose the experimental matrix.
 
 ## Core array and storage model
 

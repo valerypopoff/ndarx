@@ -1,0 +1,9 @@
+{
+  "name": "zeros_bool",
+  "dtype": "bool",
+  "shape": [
+    3
+  ],
+  "is_fortran": true,
+  "size": 3
+}

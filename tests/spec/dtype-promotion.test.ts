@@ -14,7 +14,7 @@ import {
   array,
   add, subtract, multiply, divide, power,
   equal, notEqual, less, lessEqual, greater, greaterEqual,
-  NdArray,
+  NdArray, promote_types,
 } from '../../js/experimental.js';
 import {
   addScalar,
@@ -23,6 +23,48 @@ import {
   powerScalar,
   subtractScalar,
 } from '../../js/experimental.js';
+import { promoteTypes } from '../../js/experimental-dtype-policy.js';
+
+const PROMOTION_DTYPES = [
+  'bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64',
+  'float16', 'float32', 'float64', 'complex64', 'complex128',
+] as const;
+
+const EXPECTED_PROMOTION_MATRIX: readonly (readonly string[])[] = [
+  ['bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int8', 'int8', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int16', 'int16', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['int32', 'int32', 'int32', 'int32', 'int64', 'int32', 'int32', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['uint8', 'int16', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['uint16', 'int32', 'int32', 'int32', 'int64', 'uint16', 'uint16', 'uint32', 'uint64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['uint32', 'int64', 'int64', 'int64', 'int64', 'uint32', 'uint32', 'uint32', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['uint64', 'float64', 'float64', 'float64', 'float64', 'uint64', 'uint64', 'uint64', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['float16', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
+  ['float32', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
+  ['float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
+  ['complex64', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex64', 'complex128'],
+  ['complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128'],
+];
+
+describe('centralized NEP-50 promotion matrix', () => {
+  for (let row = 0; row < PROMOTION_DTYPES.length; row += 1) {
+    for (let column = 0; column < PROMOTION_DTYPES.length; column += 1) {
+      const left = PROMOTION_DTYPES[row];
+      const right = PROMOTION_DTYPES[column];
+      const expected = EXPECTED_PROMOTION_MATRIX[row][column];
+      it(`${left} + ${right} → ${expected}`, () => {
+        expect(promoteTypes(left, right)).toBe(expected);
+        expect(promote_types(left, right)).toBe(expected);
+      });
+    }
+  }
+
+  it('rejects unknown dtype labels at the centralized owner', () => {
+    expect(() => promoteTypes('not-a-dtype', 'float64')).toThrow("unknown dtype 'not-a-dtype'");
+    expect(() => promoteTypes('float64', 'not-a-dtype')).toThrow("unknown dtype 'not-a-dtype'");
+  });
+});
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

@@ -1,0 +1,9 @@
+{
+  "name": "arange_i32",
+  "dtype": "int32",
+  "shape": [
+    5
+  ],
+  "is_fortran": true,
+  "size": 5
+}

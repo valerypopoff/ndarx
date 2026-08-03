@@ -503,12 +503,14 @@ it must not delay R1/R2 or change the supported contract accidentally.
    adapters ([`src/lib.rs`](src/lib.rs) and [`crates/wasm/src/lib.rs`](crates/wasm/src/lib.rs)).
 2. Keep root validation, argument snapshots, public type narrowing, and error normalization in
    `stable-api.ts` / [`js/errors.ts`](js/errors.ts). `crates/core/src/dtype.rs` is already the
-   authoritative NEP-50 promotion/weak-scalar owner; retain it as the sole matrix. Expose a thin
-   common adapter call only where needed, add a small experimental wrapper (new
-   `js/experimental-dtype-policy.ts`), and remove `DTYPE_ORDER`, `DTYPE_INDEX`, and
-   `DTYPE_PROMOTION_TABLE` from the experimental long tail instead of keeping a second matrix.
-   Keep Lite conversion to the active backend separate from dtype promotion, and route any future
-   Lite selection only through `dispatch-policy.ts`.
+   authoritative NEP-50 promotion/weak-scalar owner; retain it as the sole semantic matrix.
+   **DONE locally:** the complete experimental 14×14 promotion registry now lives in the
+   experimental-only [`js/experimental-dtype-policy.ts`](js/experimental-dtype-policy.ts),
+   while `js/p2-core.ts` retains only a thin `promote_types` compatibility delegate and the
+   supported root does not initialize the matrix. Native and forced-Wasm CI both run the
+   root-first/experimental-first isolation probe; focused tests cover every matrix cell and the
+   unknown-label errors. Keep Lite conversion to the active backend separate from dtype
+   promotion, and route any future Lite selection only through `dispatch-policy.ts`.
 3. Do not create a third hand-maintained registry: root membership remains in
    [`docs/public-api-contract.json`](docs/public-api-contract.json) and operation scope/evidence
    remains in [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json). Delete a duplicate

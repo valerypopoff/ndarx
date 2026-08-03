@@ -5,6 +5,7 @@
  * primitives and keep behavior deterministic across native and wasm tiers.
  */
 
+import { promoteTypes } from './experimental-dtype-policy.js';
 import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -90,45 +91,6 @@ export type DLPackCapsuleLike = {
   data: number[];
   device: [1, 0];
 };
-
-const DTYPE_ORDER = [
-  'bool',
-  'int8',
-  'int16',
-  'int32',
-  'int64',
-  'uint8',
-  'uint16',
-  'uint32',
-  'uint64',
-  'float16',
-  'float32',
-  'float64',
-  'complex64',
-  'complex128',
-] as const;
-
-const DTYPE_INDEX: Record<string, number> = Object.fromEntries(
-  DTYPE_ORDER.map((dt, i) => [dt, i]),
-) as Record<string, number>;
-
-// NumPy NEP50 promotion table (matches crates/core/src/dtype.rs).
-const DTYPE_PROMOTION_TABLE: string[][] = [
-  ['bool', 'int8', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
-  ['int8', 'int8', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
-  ['int16', 'int16', 'int16', 'int32', 'int64', 'int16', 'int32', 'int64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
-  ['int32', 'int32', 'int32', 'int32', 'int64', 'int32', 'int32', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
-  ['int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'int64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
-  ['uint8', 'int16', 'int16', 'int32', 'int64', 'uint8', 'uint16', 'uint32', 'uint64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
-  ['uint16', 'int32', 'int32', 'int32', 'int64', 'uint16', 'uint16', 'uint32', 'uint64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
-  ['uint32', 'int64', 'int64', 'int64', 'int64', 'uint32', 'uint32', 'uint32', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
-  ['uint64', 'float64', 'float64', 'float64', 'float64', 'uint64', 'uint64', 'uint64', 'uint64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
-  ['float16', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'float64', 'float16', 'float32', 'float64', 'complex64', 'complex128'],
-  ['float32', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'float64', 'float32', 'float32', 'float64', 'complex64', 'complex128'],
-  ['float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'float64', 'complex128', 'complex128'],
-  ['complex64', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex128', 'complex64', 'complex64', 'complex128', 'complex64', 'complex128'],
-  ['complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128', 'complex128'],
-];
 
 type MaybeNdArray = NdArrayLike | number[];
 
@@ -6467,11 +6429,7 @@ function dtypeKindOrd(kind: string): number {
 }
 
 export function promote_types(type1: string, type2: string): string {
-  const i1 = DTYPE_INDEX[type1];
-  if (i1 === undefined) throw new Error(`unknown dtype '${type1}'`);
-  const i2 = DTYPE_INDEX[type2];
-  if (i2 === undefined) throw new Error(`unknown dtype '${type2}'`);
-  return DTYPE_PROMOTION_TABLE[i1][i2];
+  return promoteTypes(type1, type2);
 }
 
 export function result_type(...args: (string | NdArrayLike)[]): string {

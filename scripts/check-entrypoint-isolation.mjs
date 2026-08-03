@@ -46,6 +46,13 @@ const assertDescriptorsUnchanged = (target, before, label) => {
     assert.equal(current?.configurable, previous?.configurable, label + ' ' + String(key) + ' configurable changed');
   }
 };
+const assertExperimentalPolicyNotLoaded = () => {
+  assert.equal(
+    Object.keys(require.cache).some((file) => file.endsWith('experimental-dtype-policy.js')),
+    false,
+    'stable root loaded the experimental dtype policy',
+  );
+};
 
 if (order === 'root-first') {
   // Snapshot the binding before any module from the stable import graph loads.
@@ -57,6 +64,7 @@ if (order === 'root-first') {
   const rawPrototypeBefore = snapshotDescriptors(rawPrototype);
 
   const root = require('./dist/index.js');
+  assertExperimentalPolicyNotLoaded();
   const stable = root.array([1, 2, 3]);
   assertDescriptorsUnchanged(raw, rawExportsBefore, 'raw binding export');
   assertDescriptorsUnchanged(rawPrototype, rawPrototypeBefore, 'raw NdArray prototype');

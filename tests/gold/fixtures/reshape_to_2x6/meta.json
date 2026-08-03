@@ -1,0 +1,10 @@
+{
+  "name": "reshape_to_2x6",
+  "dtype": "float64",
+  "shape": [
+    2,
+    6
+  ],
+  "is_fortran": false,
+  "size": 12
+}

@@ -1,0 +1,9 @@
+{
+  "name": "arange_step2",
+  "dtype": "float64",
+  "shape": [
+    5
+  ],
+  "is_fortran": true,
+  "size": 5
+}

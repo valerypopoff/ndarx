@@ -84,7 +84,9 @@ cargo audit
 array method/property, forbidden members, and the supported source graph with
 `docs/public-api-contract.json`. Its fresh-process isolation probe snapshots the
 direct raw binding before loading the root in both import orders, so eager
-loader/prototype mutations cannot hide behind a post-loader baseline.
+loader/prototype mutations cannot hide behind a post-loader baseline. The root-first
+probe also verifies that experimental-only modules, including the long-tail dtype
+promotion policy, are not initialized by the supported entry point.
 `typecheck:public` runs positive and negative consumer-signature cases, while
 `runtime:check` parses and validates the exact declared Node/platform matrix
 rows and the owned runtime-assertion steps; missing, duplicate, extra, or

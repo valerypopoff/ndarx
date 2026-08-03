@@ -31,8 +31,11 @@ node scripts/check-alpha-backend-parity.mjs
 `api:check` includes fresh-process root-first and experimental-first probes. It
 snapshots the direct raw native or Wasm binding before loading the root, proving
 that a supported import does not alter raw exports or prototype descriptors;
-the broad prototype installer belongs to the experimental import. The backend
-parity snapshot covers only contracted root behavior and facade invariants.
+the broad prototype installer belongs to the experimental import. CI runs this
+probe through both its native matrix and the forced-Wasm job, including the
+assertion that the supported root does not initialize experimental-only dtype
+policy. The backend parity snapshot covers only contracted root behavior and
+facade invariants.
 Integer overflow and long-tail regression snapshots live in experimental or
 core-focused suites instead.
 

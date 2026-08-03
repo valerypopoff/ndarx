@@ -1,5 +1,5 @@
 /**
- * DType constants and promotion helpers for ndarx.
+ * DType constants and supported-dtype helpers for ndarx.
  *
  * Matches NumPy 2.x dtype system with NEP 50 promotion rules.
  */

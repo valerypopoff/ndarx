@@ -1,0 +1,13 @@
+{
+  "name": "promote_i32_u8",
+  "dtype": "int32",
+  "shape": [
+    3
+  ],
+  "is_fortran": true,
+  "size": 3,
+  "input_dtypes": [
+    "int32",
+    "uint8"
+  ]
+}

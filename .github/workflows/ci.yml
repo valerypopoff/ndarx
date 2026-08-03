@@ -204,6 +204,11 @@ jobs:
           npm run build:wasm
           npm run build:ts
 
+      - name: Verify public API and entrypoint isolation through Wasm
+        env:
+          NDARX_FORCE_WASM: "1"
+        run: npm run api:check
+
       - name: Run full public facade through Wasm
         run: npm run test:ci:wasm:all
 

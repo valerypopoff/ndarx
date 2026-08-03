@@ -1,0 +1,10 @@
+{
+  "name": "zeros_f32",
+  "dtype": "float32",
+  "shape": [
+    3,
+    4
+  ],
+  "is_fortran": false,
+  "size": 12
+}

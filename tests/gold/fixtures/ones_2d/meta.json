@@ -1,0 +1,10 @@
+{
+  "name": "ones_2d",
+  "dtype": "float64",
+  "shape": [
+    3,
+    4
+  ],
+  "is_fortran": false,
+  "size": 12
+}

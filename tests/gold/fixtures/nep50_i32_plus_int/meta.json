@@ -1,0 +1,10 @@
+{
+  "name": "nep50_i32_plus_int",
+  "dtype": "int32",
+  "shape": [
+    3
+  ],
+  "is_fortran": true,
+  "size": 3,
+  "note": "int scalar + int32 array -> int32 (NEP 50)"
+}
