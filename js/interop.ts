@@ -58,6 +58,32 @@ export interface FromBufferOptions {
   offset?: number;
 }
 
+type DynamicImport = (specifier: string) => Promise<unknown>;
+type UnknownCallable = (...args: unknown[]) => unknown;
+
+/**
+ * Read an optional callback from an opaque integration object without trusting
+ * its declared shape. Binding preserves the receiver expected by Arrow table
+ * methods; a hostile getter is treated as an unavailable optional capability.
+ */
+function optionalMethod(value: unknown, key: string): UnknownCallable | undefined {
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) {
+    return undefined;
+  }
+  try {
+    const candidate = Reflect.get(value, key);
+    return typeof candidate === 'function'
+      ? (candidate as UnknownCallable).bind(value)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function callOptionalMethod(value: unknown, key: string, ...args: unknown[]): unknown {
+  return optionalMethod(value, key)?.(...args);
+}
+
 function parseStreamMode(mode: StreamReadOptions['mode'] | StreamWriteOptions['mode']): 'text' | 'binary' {
   const finalMode = mode ?? 'text';
   if (finalMode !== 'text' && finalMode !== 'binary') {
@@ -646,12 +672,12 @@ export async function toArrowTable(
   a: NdArrayLike,
   columnName = 'values',
 ): Promise<unknown> {
-  let arrow: any;
+  let arrow: unknown;
   try {
     const dynamicImport = new Function(
       'specifier',
       'return import(specifier)',
-    ) as (specifier: string) => Promise<any>;
+    ) as DynamicImport;
     arrow = await dynamicImport('apache-arrow');
   } catch {
     throw new Error(
@@ -660,10 +686,11 @@ export async function toArrowTable(
   }
 
   const typed = toTypedArray(a);
-  if (typeof arrow.tableFromArrays !== 'function') {
+  const tableFromArrays = optionalMethod(arrow, 'tableFromArrays');
+  if (tableFromArrays === undefined) {
     throw new Error('apache-arrow does not expose tableFromArrays() in this environment');
   }
-  return arrow.tableFromArrays({ [columnName]: typed });
+  return tableFromArrays({ [columnName]: typed });
 }
 
 /**
@@ -672,7 +699,7 @@ export async function toArrowTable(
  * Requires optional dependency `apache-arrow` for robust runtime objects.
  */
 export async function fromArrowTable(
-  table: any,
+  table: unknown,
   opts: { columnName?: string; shape?: number[]; dtype?: DTypeLike } = {},
 ): Promise<NdArrayLike> {
   const { columnName: colName, shape: shapeOption, dtype: requestedDtype } = opts;
@@ -688,21 +715,22 @@ export async function fromArrowTable(
       }
     }
   }
-  const column =
-    colName != null
-      ? table?.getChild?.(colName) ?? table?.getColumn?.(colName)
-      : table?.getChildAt?.(0) ?? table?.getColumnAt?.(0);
+  const column = colName != null
+    ? callOptionalMethod(table, 'getChild', colName)
+      ?? callOptionalMethod(table, 'getColumn', colName)
+    : callOptionalMethod(table, 'getChildAt', 0)
+      ?? callOptionalMethod(table, 'getColumnAt', 0);
 
   if (!column) {
     throw new Error('fromArrowTable: could not resolve Arrow column');
   }
 
-  const values =
-    typeof column.toArray === 'function'
-      ? column.toArray()
-      : Array.isArray(column)
-        ? column
-        : null;
+  const toArray = optionalMethod(column, 'toArray');
+  const values = toArray !== undefined
+    ? toArray()
+    : Array.isArray(column)
+      ? column
+      : null;
 
   if (!values) {
     throw new Error('fromArrowTable: unsupported Arrow column representation');

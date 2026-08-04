@@ -99,7 +99,10 @@ direct raw binding before loading the root in both import orders, so eager
 loader/prototype mutations cannot hide behind a post-loader baseline. The root-first
 probe also verifies that experimental-only modules, including the long-tail dtype
 promotion policy, are not initialized by the supported entry point.
-`typecheck:public` runs positive and negative consumer-signature cases.
+It also compiles the stable and experimental consumer cases against generated
+`dist` declarations, so source-only path aliases cannot hide a stale package
+type barrel. `typecheck:public` runs the same positive and negative cases
+against source modules.
 `typecheck:harness` compiles the shared stable-alpha fixture runner and its
 root-only consumers so the process snapshot cannot rely on Vitest transpilation
 to hide a type error. `runtime:check` parses and validates the exact declared
@@ -118,7 +121,8 @@ and its contract manifest promote a method or operation.
 The experimental long tail now has a lower-level seam in [`js/p2-internal.ts`](../js/p2-internal.ts).
 That module owns raw-array type guards, active-backend promotion, flat-data access, array
 construction, and shared shape/axis/index helpers. It may depend on the loader and other core
-utilities, but it must not import a domain module. [`js/p2-core.ts`](../js/p2-core.ts) remains the
+utilities, including [`js/nested-array.ts`](../js/nested-array.ts) for checked nested-number
+normalization, but it must not import a domain module. [`js/p2-core.ts`](../js/p2-core.ts) remains the
 deep-import compatibility owner and consumes this seam until individual `p2-*` veneers become
 real domain owners. Name backend-neutral promotion helpers `toActiveBackend` so forced Wasm is
 never described as native. The shared `product` helper delegates to the checked shape-product
@@ -131,6 +135,11 @@ The first domain extraction is complete for set operations: [`js/p2-setops.ts`](
 now owns membership and one-dimensional set routines. Keep `p2-core.ts` as the compatibility
 re-export for existing deep imports, and add future implementation changes to the domain module so
 the compatibility barrel does not become a second owner.
+
+The broad backend-facing array contract is explicitly experimental. [`js/ndarray.ts`](../js/ndarray.ts)
+defines `ExperimentalNdArray` and its `RawNdArray` alias; `INdArray` remains only as a documented
+experimental compatibility alias. [`js/experimental.ts`](../js/experimental.ts) exports all three
+names, while the supported root continues to expose its separate `SupportedNdArray` facade.
 
 The promoted optional accelerator wave keeps binary `addInto`, `subtractInto`, `multiplyInto`,
 and `divideInto`, plus unary `negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`,
@@ -336,7 +345,10 @@ that a native-loader failure falls through to the packaged Node.js Wasm
 implementation. Both packed-consumer smokes compile public declarations with
 strict checking and without `skipLibCheck`; because those declarations expose
 `Buffer`, streams, and `NodeJS` types, `@types/node` is a shipped dependency
-rather than a development-only assumption.
+rather than a development-only assumption. Their experimental consumer also
+checks the canonical `ExperimentalNdArray`/`RawNdArray` names and the broad
+`NDArray` alias alongside the deprecated experimental `INdArray` spelling,
+while proving the supported-root `INdArray` has no raw storage member.
 
 The native and Wasm consumer smokes also resolve the
 `ndarx/experimental` runtime and declaration subpath. That check establishes

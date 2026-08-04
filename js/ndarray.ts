@@ -1,9 +1,9 @@
 /**
- * NdArray TypeScript wrapper.
+ * Experimental backend-facing ndarray contract.
  *
- * This module provides the high-level NdArray interface that wraps
- * the native Rust NdArray exposed via napi-rs. It caches metadata
- * (shape, strides, dtype) on the JS side to avoid FFI round-trips.
+ * This module describes the broad array shape implemented by the native and
+ * JS-lite backends. The supported root exposes a separate, narrower
+ * `SupportedNdArray` facade over this contract.
  */
 
 import type { DTypeLike } from './dtypes.js';
@@ -27,12 +27,14 @@ export interface AxisReduceOptions {
 export type ReduceOptions = ScalarReduceOptions | AxisReduceOptions;
 
 /**
- * NdArray interface — the public contract for ndarx arrays.
+ * Broad backend-facing array contract used by the experimental API.
  *
- * This is the backend-independent contract implemented by public array values.
+ * This is the backend-independent contract implemented by experimental array values.
+ * It is intentionally distinct from the supported-root `SupportedNdArray` facade.
  * Individual operations document their supported NumPy-inspired semantics.
+ * `INdArray` remains below as an experimental compatibility alias.
  */
-export interface INdArray {
+export interface ExperimentalNdArray {
   // -- Properties --
 
   /** Shape of the array. Empty array for 0-d (scalar) arrays. */
@@ -50,7 +52,7 @@ export interface INdArray {
   /** Element size in bytes for the current dtype. */
   readonly itemSize: number;
   /** Transpose view (reversed axes). */
-  readonly T: INdArray;
+  readonly T: ExperimentalNdArray;
   /** Flat iterator over array elements in C-order. */
   readonly flat: IterableIterator<number>;
   /** Whether this array is a view of another array's data. */
@@ -63,17 +65,17 @@ export interface INdArray {
   // -- Core methods --
 
   /** Reshape the array. Returns a view if possible. */
-  reshape(shape: number[]): INdArray;
+  reshape(shape: number[]): ExperimentalNdArray;
   /** Transpose using an explicit axis permutation. Returns a view. */
-  transposeAxes(axes: number[]): INdArray;
+  transposeAxes(axes: number[]): ExperimentalNdArray;
   /** Swap two axes. Returns a view. */
-  swapAxes(axis1: number, axis2: number): INdArray;
+  swapAxes(axis1: number, axis2: number): ExperimentalNdArray;
   /** Move source axis/axes to destination position(s). Returns a view. */
-  moveAxis(source: number | number[], destination: number | number[]): INdArray;
+  moveAxis(source: number | number[], destination: number | number[]): ExperimentalNdArray;
   /** Broadcast to a target shape as a read-only view. */
-  broadcastTo(shape: number[]): INdArray;
+  broadcastTo(shape: number[]): ExperimentalNdArray;
   /** Create a deep copy. */
-  copy(): INdArray;
+  copy(): ExperimentalNdArray;
   /** NumPy-style string representation. */
   toString(): string;
   /** Formatted shape string, e.g. "(3, 4)". */
@@ -96,31 +98,31 @@ export interface INdArray {
   /** Convert array contents to nested JS arrays (NumPy-style). */
   tolist(): unknown;
   /** Flatten to 1-D copy. */
-  flatten(): INdArray;
+  flatten(): ExperimentalNdArray;
 
   // -- Type casting --
 
   /** Cast to a new dtype. Returns a new owned copy. */
-  astype(dtype: DTypeLike): INdArray;
+  astype(dtype: DTypeLike): ExperimentalNdArray;
 
   // -- Slicing & indexing --
 
   /** Slice along a single axis, returning a view. */
-  sliceAxis(axis: number, start?: number | null, stop?: number | null, step?: number | null): INdArray;
+  sliceAxis(axis: number, start?: number | null, stop?: number | null, step?: number | null): ExperimentalNdArray;
   /** Integer index along a single axis, reducing that dimension. */
-  indexAxis(axis: number, index: number): INdArray;
+  indexAxis(axis: number, index: number): ExperimentalNdArray;
   /** Multi-dimensional basic indexing from a string like "1:3, :, 0". */
-  getItem(indexStr: string): INdArray;
+  getItem(indexStr: string): ExperimentalNdArray;
   /** 1-D fancy indexing along axis 0. */
-  getItem(indices: number[]): INdArray;
+  getItem(indices: number[]): ExperimentalNdArray;
   /** 2-D paired fancy indexing (rows, cols). */
-  getItem(indices: [number[], number[]]): INdArray;
+  getItem(indices: [number[], number[]]): ExperimentalNdArray;
   /** Multi-dimensional basic indexing from structured specs. */
-  getItemSpecs(specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>): INdArray;
+  getItemSpecs(specs: Array<{ type: string; value?: number; start?: number; stop?: number; step?: number }>): ExperimentalNdArray;
   /** Boolean mask indexing — select elements where mask is True. */
-  booleanMask(mask: INdArray): INdArray;
+  booleanMask(mask: ExperimentalNdArray): ExperimentalNdArray;
   /** Take elements along an axis using integer indices. */
-  take(indices: number[], axis: number): INdArray;
+  take(indices: number[], axis: number): ExperimentalNdArray;
 
   // -- Mutation --
 
@@ -129,9 +131,9 @@ export interface INdArray {
   /** Assign a scalar value to a slice region. */
   setSliceScalar(indexStr: string, value: number): void;
   /** Assign values from a source array to a slice region. */
-  setSliceArray(indexStr: string, source: INdArray): void;
+  setSliceArray(indexStr: string, source: ExperimentalNdArray): void;
   /** Set elements selected by a boolean mask to a scalar value. */
-  setBooleanMaskScalar(mask: INdArray, value: number): void;
+  setBooleanMaskScalar(mask: ExperimentalNdArray, value: number): void;
   /**
    * Unified assignment helper for basic and fancy indexing.
    * Supports:
@@ -141,22 +143,22 @@ export interface INdArray {
    */
   setItem(
     index: string | number[] | [number[], number[]],
-    value: number | number[] | INdArray,
+    value: number | number[] | ExperimentalNdArray,
   ): void;
 
   // -- Clipping --
 
   /** Clamp every element to [aMin, aMax]. */
-  clip(aMin?: number | null, aMax?: number | null): INdArray;
+  clip(aMin?: number | null, aMax?: number | null): ExperimentalNdArray;
 
   // -- Memory --
 
   /** Experimental backend-specific storage token. */
   bufferPtr(): number;
   /** Check if two arrays share the same underlying buffer. */
-  sharesMemory(other: INdArray): boolean;
+  sharesMemory(other: ExperimentalNdArray): boolean;
   /** Conservative overlap probe (true means overlap is possible). */
-  mayShareMemory(other: INdArray): boolean;
+  mayShareMemory(other: ExperimentalNdArray): boolean;
   /** Experimental private capsule; this is not a real DLPack protocol. */
   __dlpack__(): unknown;
   /** Experimental private device marker; this is not a real DLPack protocol. */
@@ -165,41 +167,41 @@ export interface INdArray {
   // -- Reduction methods (low-level) --
 
   sumAll(): number;
-  sumAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  sumAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   meanAll(): number;
-  meanAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  meanAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   minAll(): number;
-  minAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  minAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   maxAll(): number;
-  maxAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  maxAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   argminAll(): number;
-  argminAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  argminAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   argmaxAll(): number;
-  argmaxAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  argmaxAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   prodAll(): number;
-  prodAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  prodAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
 
   // -- NaN-aware reductions (low-level) --
 
   nansumAll(): number;
-  nansumAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  nansumAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   nanmeanAll(): number;
-  nanmeanAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  nanmeanAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   nanminAll(): number;
-  nanminAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  nanminAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
   nanmaxAll(): number;
-  nanmaxAxis(axis: number | number[], keepdims?: boolean): INdArray;
+  nanmaxAxis(axis: number | number[], keepdims?: boolean): ExperimentalNdArray;
 
   // -- In-place arithmetic (P0-A) --
 
   /** In-place addition: `this += other`. */
-  addInPlace(other: INdArray): void;
+  addInPlace(other: ExperimentalNdArray): void;
   /** In-place subtraction: `this -= other`. */
-  subtractInPlace(other: INdArray): void;
+  subtractInPlace(other: ExperimentalNdArray): void;
   /** In-place multiplication: `this *= other`. */
-  multiplyInPlace(other: INdArray): void;
+  multiplyInPlace(other: ExperimentalNdArray): void;
   /** In-place division: `this /= other`. Only works for float dtypes. */
-  divideInPlace(other: INdArray): void;
+  divideInPlace(other: ExperimentalNdArray): void;
   /** In-place scalar addition: `this += scalar`. */
   addScalarInPlace(scalar: number): void;
   /** In-place scalar subtraction: `this -= scalar`. */
@@ -214,19 +216,25 @@ export interface INdArray {
   /** Variance of all elements. ddof = degrees of freedom correction. */
   varAll(ddof?: number): number;
   /** Variance along an axis. */
-  varAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray;
+  varAxis(axis: number, ddof?: number, keepdims?: boolean): ExperimentalNdArray;
   /** Standard deviation of all elements. */
   stdAll(ddof?: number): number;
   /** Standard deviation along an axis. */
-  stdAxis(axis: number, ddof?: number, keepdims?: boolean): INdArray;
+  stdAxis(axis: number, ddof?: number, keepdims?: boolean): ExperimentalNdArray;
   /** Cumulative sum (flattened or along an axis). */
-  cumsum(axis?: number | null): INdArray;
+  cumsum(axis?: number | null): ExperimentalNdArray;
   /** @internal Best-effort direct cumulative sum writer for the experimental API. */
-  cumsumInto?(out: INdArray, axis?: number | null): boolean;
+  cumsumInto?(out: ExperimentalNdArray, axis?: number | null): boolean;
   /** Cumulative product (flattened or along an axis). */
-  cumprod(axis?: number | null): INdArray;
+  cumprod(axis?: number | null): ExperimentalNdArray;
   /** @internal Best-effort direct cumulative product writer for the experimental API. */
-  cumprodInto?(out: INdArray, axis?: number | null): boolean;
+  cumprodInto?(out: ExperimentalNdArray, axis?: number | null): boolean;
   /** Median of all elements. */
   medianAll(): number;
 }
+
+/** Explicit raw-array name for experimental consumers. */
+export type RawNdArray = ExperimentalNdArray;
+
+/** @deprecated Use `ExperimentalNdArray` or `RawNdArray` from `ndarx/experimental`. */
+export type INdArray = ExperimentalNdArray;

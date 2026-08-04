@@ -56,6 +56,7 @@ const bufferOptions: FromBufferOptions = { dtype: 'uint8', count: -1, offset: 0 
 const variableReduction: number | INdArray = sum(arrayValue, reduceOptions);
 const variableStatistic: number | INdArray = std(arrayValue, statsOptions);
 const variableBufferArray: INdArray = frombuffer(Buffer.alloc(1), bufferOptions);
+const stableAlias: INdArray = arrayValue;
 
 void supportedDtype;
 void scalarSum;
@@ -75,6 +76,7 @@ void joined;
 void variableReduction;
 void variableStatistic;
 void variableBufferArray;
+void stableAlias;
 
 // @ts-expect-error axis reductions return an array, not a scalar
 const invalidAxisResult: number = sum(arrayValue, { axis: 0 });
@@ -82,6 +84,8 @@ const invalidAxisResult: number = sum(arrayValue, { axis: 0 });
 sum(arrayValue, { keepdims: true });
 // @ts-expect-error stable construction does not advertise experimental dtypes
 array([1], [1], 'int64');
+// @ts-expect-error the supported-root array alias must not expose raw storage
+stableAlias.bufferPtr();
 // @ts-expect-error array() is the float64 construction role; use another contracted constructor for other dtypes
 array([1], [1], 'int32');
 // @ts-expect-error ufunc options are experimental-only

@@ -216,7 +216,10 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
 import {
   array as experimentalArray,
   type DTypeLike,
-  type INdArray as ExperimentalNdArray,
+  type ExperimentalNdArray,
+  type INdArray as ExperimentalCompatibilityNdArray,
+  type NDArray,
+  type RawNdArray,
 } from 'ndarx/experimental';
 
 const selectedTier: 'native' | 'wasm' = tier;
@@ -224,11 +227,20 @@ const value: INdArray = zeros([2, 3]);
 const shape: readonly number[] = value.shape;
 const experimentalDtype: DTypeLike = 'int64';
 const experimentalValue: ExperimentalNdArray = experimentalArray([1, 2, 3], [3], 'float64');
+const rawValue: RawNdArray = experimentalValue;
+const numpyValue: NDArray = rawValue;
+const compatibilityValue: ExperimentalCompatibilityNdArray = rawValue;
 experimentalValue.addInPlace(experimentalValue);
 experimentalValue.divideScalarInPlace(2);
+const rawToken: number = numpyValue.bufferPtr();
+const compatibilityToken: number = compatibilityValue.bufferPtr();
+// @ts-expect-error supported-root aliases must not expose raw storage
+value.bufferPtr();
 void selectedTier;
 void shape;
 void experimentalDtype;
+void rawToken;
+void compatibilityToken;
 `,
     'utf8',
   );

@@ -25,11 +25,12 @@ import type {
 } from './ndarray.js';
 import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import {
-  MAX_ARRAY_RANK,
   checkedJsNumberStagingSize,
   checkedShapeProduct,
   validateShapeVector,
 } from './allocation-guards.js';
+export { inferShapeAndFlatten } from './nested-array.js';
+import { inferShapeAndFlatten } from './nested-array.js';
 
 // Import creation functions from the binding loader (native or Wasm).
 // This import targets js/loader.ts, NOT js/index.ts, so there is no
@@ -410,82 +411,6 @@ export function copy(a: NdArrayLike): NdArrayLike {
 /** Type cast (free function). Returns an array owned by the active backend. */
 export function astype(a: NdArrayLike, dtype: DTypeLike): NdArrayLike {
   return promote(a).astype(dtype);
-}
-
-// ---------------------------------------------------------------------------
-// Nested array creation helper
-// ---------------------------------------------------------------------------
-
-/**
- * Infer shape from a nested JS array and flatten to a 1-D number[].
- *
- * Supports:
- * - `[1, 2, 3]` → shape [3]
- * - `[[1, 2], [3, 4]]` → shape [2, 2]
- * - `[[[1], [2]], [[3], [4]]]` → shape [2, 2, 1]
- */
-export function inferShapeAndFlatten(data: unknown): {
-  flat: number[];
-  shape: number[];
-} {
-  if (typeof data === 'number') {
-    return { flat: [data], shape: [] };
-  }
-  if (!Array.isArray(data)) {
-    throw new Error('array(): data must be a number or nested array of numbers');
-  }
-  const shape: number[] = [];
-  let current: unknown = data;
-
-  // Walk down the first element to infer shape
-  while (Array.isArray(current)) {
-    if (shape.length === MAX_ARRAY_RANK) {
-      throw new Error(`array input rank exceeds the cross-backend limit of ${MAX_ARRAY_RANK}`);
-    }
-    const length = current.length;
-    shape.push(length);
-    if (length === 0) break;
-    current = current[0];
-  }
-
-  // Validate metadata and allocation before recursively traversing the input.
-  const totalSize = checkedJsNumberStagingSize(shape, 'array input');
-  const flat = new Array<number>(totalSize);
-  const ref = { idx: 0 };
-  flattenRecursiveInto(data, shape, 0, flat, ref);
-  return { flat, shape };
-}
-
-function flattenRecursiveInto(
-  data: unknown,
-  shape: number[],
-  depth: number,
-  out: number[],
-  ref: { idx: number },
-): void {
-  if (depth === shape.length) {
-    if (typeof data !== 'number') {
-      throw new Error(
-        `array(): expected number at depth ${depth}, got ${typeof data}`,
-      );
-    }
-    out[ref.idx++] = data;
-    return;
-  }
-  if (!Array.isArray(data)) {
-    throw new Error(
-      `array(): expected array at depth ${depth}, got ${typeof data}`,
-    );
-  }
-  const actualLength = data.length;
-  if (actualLength !== shape[depth]) {
-    throw new Error(
-      `array(): inconsistent array size at depth ${depth}: expected ${shape[depth]}, got ${actualLength}`,
-    );
-  }
-  for (let i = 0; i < shape[depth]; i++) {
-    flattenRecursiveInto(data[i], shape, depth + 1, out, ref);
-  }
 }
 
 /**

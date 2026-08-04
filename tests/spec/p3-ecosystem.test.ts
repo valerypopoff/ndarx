@@ -504,6 +504,60 @@ describe('P3-D: Arrow adapter exports', () => {
     ).rejects.toThrow(/temporary per-array limit/);
     expect(called).toBe(false);
   });
+
+  it('preserves table callback receivers while accepting an opaque Arrow-shaped value', async () => {
+    let receivedExpectedThis = false;
+    let fallbackGetterRead = false;
+    const table = {
+      getChildAt() {
+        receivedExpectedThis = this === table;
+        return {
+          toArray() {
+            return new Int32Array([4, 5, 6]);
+          },
+        };
+      },
+      get getColumnAt() {
+        fallbackGetterRead = true;
+        throw new Error('unused fallback getter must not run');
+      },
+    };
+
+    const value = await fromArrowTable(table);
+
+    expect(receivedExpectedThis).toBe(true);
+    expect(fallbackGetterRead).toBe(false);
+    expect(value.dtype).toBe('int32');
+    expect(value.shape).toEqual([3]);
+    expect(Array.from(value.toF64Array())).toEqual([4, 5, 6]);
+  });
+
+  it('rejects malformed Arrow-shaped values without invoking hostile getters', async () => {
+    const malformedTable = { getChildAt: 42 };
+    await expect(fromArrowTable(malformedTable)).rejects.toThrow(
+      /could not resolve Arrow column/i,
+    );
+
+    const hostileTable = {
+      get getChildAt() {
+        throw new Error('hostile table getter');
+      },
+    };
+    await expect(fromArrowTable(hostileTable)).rejects.toThrow(
+      /could not resolve Arrow column/i,
+    );
+
+    const tableWithHostileColumn = {
+      getChildAt: () => ({
+        get toArray() {
+          throw new Error('hostile column getter');
+        },
+      }),
+    };
+    await expect(fromArrowTable(tableWithHostileColumn)).rejects.toThrow(
+      /unsupported Arrow column representation/i,
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

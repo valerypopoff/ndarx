@@ -1,8 +1,9 @@
 import type { DTypeLike } from './dtypes.js';
-import type { INdArray } from './ndarray.js';
+import type { ExperimentalNdArray } from './ndarray.js';
+export type { ExperimentalNdArray, RawNdArray } from './ndarray.js';
 
 /** NumPy-like ndarray typing alias for TypeScript users. */
-export type NDArray = INdArray;
+export type NDArray = ExperimentalNdArray;
 
 /** NumPy-like dtype typing alias for TypeScript users. */
 export type DTypeLikeT = DTypeLike;

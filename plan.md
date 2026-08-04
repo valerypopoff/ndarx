@@ -13,6 +13,11 @@
 > source of truth for those remaining alpha/beta gates is [`ROADMAP.md`](ROADMAP.md), not this
 > historical audit.
 
+> **Local reassessment (2026-08-05):** completed local claims were rechecked against their
+> source seams, generated package declarations, native and forced-Wasm suites, retained-package
+> consumers, manifests, and current dependency audits. The remaining `PARTIAL`/`OPEN` statuses
+> continue to require the external evidence named in their exit criteria.
+
 ### Critical-findings reconciliation
 
 1. **DONE locally:** storage now uses layout-preserving owned storage plus guarded shared views;
@@ -561,7 +566,7 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
    locally:** the checker validates the checked-in category descriptions, rejects stale or
    ambiguous names, and verifies that the snapshot process loads the direct raw surfaces.
 3. **DONE locally:** Do **not** require raw export counts to match merely to make a count look tidy. The current
-   native binding exposes roughly 124 raw exports versus Wasm's 63; its remaining native-only
+   native binding exposes roughly 124 raw exports versus Wasm's 68; its remaining native-only
    top-level `*Into`,
    in-place, paired-index, raw-view, arena, and `kernel*` paths need an explicit classification,
    not automatic promotion. `toF64View` must remain an internal observation (or return `null` on
@@ -603,7 +608,7 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    [`tests/spec/phase-b-parity.test.ts`](tests/spec/phase-b-parity.test.ts),
    [`tests/spec/phase-h-j-parity.test.ts`](tests/spec/phase-h-j-parity.test.ts), and the existing
    broad cross-validation suites. Add a regression before moving any discovered behavior. Record
-   the current raw files as a baseline: `js/p2-core.ts` is about 8,293 lines while the existing
+   the current raw files as a baseline: `js/p2-core.ts` is about 7,383 lines while the existing
    `p2-*` files are re-export veneers, so a file rename alone is not a split.
  2. **DONE locally:** Add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
    necessary). It owns experimental raw-array types, checked shape/axis helpers, `makeArray`,
@@ -611,7 +616,9 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    `ensureNative` helpers to `toActiveBackend` so forced Wasm never appears to be native. This
    internal module imports only loader/core utilities; it must not import a domain module.
    **DONE locally:** `js/p2-internal.ts` now owns those shared seams, including checked shape
-   products and C-stride arithmetic; `p2-core.ts` consumes them through a compatibility import,
+   products and C-stride arithmetic, and shares checked nested-number normalization through the
+   low-level `js/nested-array.ts` utility rather than importing the broad API; `p2-core.ts`
+   consumes them through a compatibility import,
    and the focused experimental suites plus entrypoint isolation remain green without widening
    the supported root.
 3. Turn the current veneer files into real domain owners, one namespace per change:
@@ -641,6 +648,10 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    `ExperimentalNdArray`/`RawNdArray`; it is not the stable public `INdArray`. Export explicit
    experimental names from [`js/typing.ts`](js/typing.ts) and [`js/experimental.ts`](js/experimental.ts),
    retaining old aliases only as documented experimental compatibility aliases.
+   **DONE locally:** `ExperimentalNdArray` is now the named raw interface, `RawNdArray` is its
+   explicit alias, and `INdArray`/`NDArray` remain documented compatibility aliases under the
+   experimental entrypoint. Dedicated experimental type cases compile alongside the supported
+   consumer cases.
 2. Replace `_wrappedBinding as any` in [`js/loader.ts`](js/loader.ts) with the typed raw-binding
    capability interface from R3.2. At dynamic boundaries in [`js/ndarray-lite.ts`](js/ndarray-lite.ts),
    [`js/ufunc.ts`](js/ufunc.ts), [`js/interop.ts`](js/interop.ts), and the `p2-*` modules, use
@@ -652,6 +663,14 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    signatures, then run `npm run typecheck:public` and `npm run api:check`. Update
    [`docs/development.md`](docs/development.md) and generated API reference only if exported
    names change; pure internal moves do not need a user-facing changelog entry.
+   **DONE:** The optional Arrow interop portion is complete: `js/interop.ts` now keeps optional Arrow
+   modules and tables as `unknown`, resolves methods through a guarded receiver-preserving
+   capability helper, and reads fallback methods only when needed. Native and forced-Wasm
+   ecosystem cases cover malformed and hostile accessors. The loader, lite, ufunc, and remaining
+   `p2-*` dynamic-boundary cleanup is still open.
+   **DONE locally:** `experimental-api.ts` now compiles with the supported consumer cases,
+   rejects the raw names from the supported root, exercises the broad experimental `NDArray`
+   alias, and the requested type/API checks pass against regenerated declarations.
 
 **Done when:** beta work can add a Tier-1 operation by touching its contract, facade, one core
 owner, thin adapters, and focused evidence without editing an unrelated monolith. Full cleanup

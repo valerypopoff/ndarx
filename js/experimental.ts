@@ -71,7 +71,12 @@ export * from './interop.js';
 export * from './indexing.js';
 export * from './constants.js';
 
-export type { INdArray, ReduceOptions } from './ndarray.js';
+export type {
+  ExperimentalNdArray,
+  RawNdArray,
+  INdArray,
+  ReduceOptions,
+} from './ndarray.js';
 export type { NDArray } from './typing.js';
 export type {
   AxisStatsOptions,

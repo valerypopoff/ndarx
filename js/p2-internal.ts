@@ -7,7 +7,6 @@
  * re-export instead of another owner of array conversion semantics.
  */
 
-import { inferShapeAndFlatten } from './api.js';
 import {
   INT32_MAX,
   checkedShapeProduct,
@@ -17,6 +16,7 @@ import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
 import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import { NdArray, array as activeArray } from './loader.js';
+import { inferShapeAndFlatten } from './nested-array.js';
 
 export type NdArrayLike = INdArray & {
   readonly shape: readonly number[];

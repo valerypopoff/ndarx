@@ -1635,9 +1635,12 @@ linalg.matrix_rank(A);     // numerical rank → number
 
 All `linalg` functions accept float64 2-D arrays. SVD returns `[U, S, Vh]` as a 3-element array; QR returns `[Q, R]`.
 
-### Complete `INdArray` Interface
+### Experimental `ExperimentalNdArray` Interface
 
-The `INdArray` TypeScript interface (`js/ndarray.ts`) documents the full public contract for ndarx arrays, including:
+The broad `ExperimentalNdArray` TypeScript interface (`js/ndarray.ts`) documents the raw backend-facing
+contract available from `ndarx/experimental`. `RawNdArray` is an explicit alias for new consumers;
+`INdArray` remains only as a compatibility alias in that experimental entrypoint. The supported root
+instead exposes the narrower `SupportedNdArray` facade. The experimental contract includes:
 
 - All properties: `shape`, `strides`, `dtype`, `ndim`, `size`, `nbytes`, `T`, `isView`, `isCContiguous`, `isFContiguous`
 - Core methods: `reshape`, `copy`, `toString`, `shapeStr`, `item`, `toF64Array`, `flatten`, `astype`
@@ -2017,7 +2020,9 @@ P3 introduced Arena tracking, chunked processing, and stream/buffer interop. The
   misaligned `Buffer` slice to aligned storage.
 - Typed-array inputs use intrinsic brand/length checks; shared backing buffers are snapshotted
   before the native boundary. Arrow options and unconditional allocation limits are checked before
-  invoking table callbacks.
+  invoking table callbacks. Optional Arrow module/table methods are treated as guarded opaque
+  capabilities: receiver binding is preserved, unused fallbacks are not read, and hostile getters
+  fail as an unsupported integration shape rather than escaping through the shared adapter.
 
 ---
 

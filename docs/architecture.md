@@ -171,6 +171,7 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Supported dtype-role enforcement | `js/stable-api.ts` | matching `docs/tier1-compatibility.json` record, native/forced-Wasm facade tests |
 | Supported error and runtime diagnostics | `js/errors.ts`, `js/diagnostics.ts` | backend adapter messages, alpha facade tests |
 | Broad constructor and reduction implementation | `js/api.ts` | core/adapter behavior and experimental spec tests |
+| Buffer, stream, and optional Arrow interop | `js/interop.ts` | `p3-ecosystem` tests; keep Arrow modules/tables as guarded opaque inputs and do not widen the supported root |
 | Elementwise dispatch, promotion, and `out` | `js/ufunc.ts`, `js/experimental-dtype-policy.ts` | stable facade allowlist, Rust dtype rules, native/Wasm differential tests |
 | Small-array quarantine and future selection thresholds | `js/dispatch-policy.ts` | `js/ndarray-lite.ts`, public identity/mutability/bounds tests, native/Wasm facade tests |
 | Native backend loading and fallback order | `js/loader.ts`, `js/loader-strategy.ts` | generated root loader and packed-consumer tests |
@@ -198,7 +199,10 @@ lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-rol
 `js/p2-internal.ts` is the lower-level seam for the experimental graph. It owns the shared raw
 array type guards, active-backend promotion (`toActiveBackend`), flat-data access, array
 construction, and shape/axis/index helpers. It imports only low-level loader/core utilities and
-must not import a domain module. `js/p2-core.ts` consumes those helpers while it remains the
+must not import a domain module. [`js/nested-array.ts`](../js/nested-array.ts) is one such
+utility: it owns checked nested-number normalization for both `js/api.ts` and this seam, so
+`p2-internal` does not depend on the broad experimental API merely to construct an array.
+`js/p2-core.ts` consumes those helpers while it remains the
 deep-import compatibility owner; domain moves can therefore replace one section at a time
 without duplicating conversion semantics or changing the supported root.
 
