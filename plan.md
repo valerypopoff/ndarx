@@ -666,8 +666,15 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    **DONE:** The optional Arrow interop portion is complete: `js/interop.ts` now keeps optional Arrow
    modules and tables as `unknown`, resolves methods through a guarded receiver-preserving
    capability helper, and reads fallback methods only when needed. Native and forced-Wasm
-   ecosystem cases cover malformed and hostile accessors. The loader, lite, ufunc, and remaining
-   `p2-*` dynamic-boundary cleanup is still open.
+   ecosystem cases cover malformed and hostile accessors. The raw loader binding and remaining
+   `p2-*` dynamic-boundary cleanup remain open; the Lite/ufunc consumer slice is complete below.
+   **DONE:** The Lite/ufunc, loader `*Into`, and Phase 2 consumer slice is complete:
+   `js/ndarray-lite.ts` and `js/ufunc.ts` now use `isNdArrayLite` with module-private identity
+   plus an `unknown`-narrowed record for brand and fast-factory boundaries; loader `*Into` and
+   Phase 2 consumers use its narrowing, and dead Lite pooled-output state was removed. Native
+   and forced-Wasm ufunc/public-contract cases cover the preserved fast paths and reject forged
+   marker-only values; the loader raw-binding cast and remaining `p2-*` boundary cleanup remain
+   open.
    **DONE locally:** `experimental-api.ts` now compiles with the supported consumer cases,
    rejects the raw names from the supported root, exercises the broad experimental `NDArray`
    alias, and the requested type/API checks pass against regenerated declarations.

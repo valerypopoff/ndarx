@@ -16,8 +16,8 @@ import { unwrapSupportedArray } from './supported-facade-internal.js';
 
 /** Sentinel key for NdArrayLite type checking. */
 const LITE_BRAND = '__ndarx_NdArrayLite__' as const;
-/** Internal flag for lite arrays backed by recyclable output pools. */
-export const LITE_POOLED_OUTPUT_FLAG = '__ndarx_pooled_output__' as const;
+/** Module-private identity for rejecting lookalike objects at dynamic seams. */
+const LITE_INSTANCES = new WeakSet<object>();
 
 /** Compute C-contiguous strides for a given shape. */
 function cStrides(shape: readonly number[]): number[] {
@@ -371,7 +371,7 @@ export function __setNativePromoter(fn: (data: Float64Array, shape: number[]) =>
 
 export class NdArrayLite implements INdArray {
   /** @internal Brand for fast type checking. */
-  readonly __ndarx_NdArrayLite__ = true as const;
+  readonly [LITE_BRAND] = true as const;
 
   /** The underlying Float64Array buffer. */
   readonly data: Float64Array;
@@ -404,6 +404,7 @@ export class NdArrayLite implements INdArray {
     offset?: number,
     isView?: boolean,
   ) {
+    LITE_INSTANCES.add(this);
     this.data = data;
     this.shape = Object.freeze(Array.isArray(shape) ? shape : Array.from(shape));
     this.strides = Object.freeze(strides ? (Array.isArray(strides) ? strides : Array.from(strides)) : cStrides(shape));
@@ -415,7 +416,6 @@ export class NdArrayLite implements INdArray {
     this._cContig = (!strides && !offset) ? 1 : -1;
     this._fContig = this.ndim <= 1 ? 1 : -1;
     this._nativeCache = null;
-    (this as any)[LITE_POOLED_OUTPUT_FLAG] = false;
   }
 
   /**
@@ -426,19 +426,21 @@ export class NdArrayLite implements INdArray {
    */
   static _fastCreate(data: Float64Array, shape: number[]): NdArrayLite {
     const lite = Object.create(NdArrayLite.prototype) as NdArrayLite;
-    (lite as any).__ndarx_NdArrayLite__ = true;
-    (lite as any).data = data;
-    (lite as any).shape = shape;
-    (lite as any).strides = shape.length === 1 ? STRIDES_1D : cStrides(shape);
-    (lite as any).offset = 0;
-    (lite as any).dtype = 'float64';
-    (lite as any).ndim = shape.length;
-    (lite as any).size = shapeSize(shape);
-    (lite as any).isView = false;
-    (lite as any)._cContig = 1;
-    (lite as any)._fContig = shape.length <= 1 ? 1 : -1;
-    (lite as any)._nativeCache = null;
-    (lite as any)[LITE_POOLED_OUTPUT_FLAG] = false;
+    LITE_INSTANCES.add(lite);
+    Object.assign(lite as unknown as Record<string, unknown>, {
+      [LITE_BRAND]: true,
+      data,
+      shape,
+      strides: shape.length === 1 ? STRIDES_1D : cStrides(shape),
+      offset: 0,
+      dtype: 'float64',
+      ndim: shape.length,
+      size: shapeSize(shape),
+      isView: false,
+      _cContig: 1,
+      _fContig: shape.length <= 1 ? 1 : -1,
+      _nativeCache: null,
+    });
     return lite;
   }
 
@@ -822,8 +824,8 @@ export class NdArrayLite implements INdArray {
     // Native bool masks have slow toF64Array (~130µs FFI), so we skip the JS path
     // for native masks and let Rust handle it (~10µs).
     if (this.ndim === 1 && this.isCContiguous && mask.dtype === 'bool'
-      && mask.size === this.size && (mask as any).__ndarx_NdArrayLite__) {
-      const ml = mask as unknown as NdArrayLite;
+      && mask.size === this.size && isNdArrayLite(mask)) {
+      const ml = mask;
       if (ml.isCContiguous) {
         const maskData = ml.toF64View();
         if (maskData) {
@@ -957,7 +959,7 @@ export class NdArrayLite implements INdArray {
   setSliceArray(indexStr: string, source: INdArray): void {
     this._assertWriteable();
     const native = this.toNative();
-    native.setSliceArray(indexStr, isNdArrayLite(source) ? (source as NdArrayLite).toNative() : source);
+    native.setSliceArray(indexStr, isNdArrayLite(source) ? source.toNative() : source);
     this.syncFromNativeResult(native);
   }
 
@@ -974,7 +976,7 @@ export class NdArrayLite implements INdArray {
   ): void {
     this._assertWriteable();
     const native = this.toNative();
-    const v = isNdArrayLite(value) ? (value as unknown as NdArrayLite).toNative() : value;
+    const v = isNdArrayLite(value) ? value.toNative() : value;
     native.setItem(index, v);
     this.syncFromNativeResult(native);
   }
@@ -1353,7 +1355,7 @@ export class NdArrayLite implements INdArray {
     const { data, shape, strides, offset, size, ndim } = this;
     this._assertWriteable();
     const otherInternal = unwrapSupportedArray(other) as INdArray;
-    const otherLite = isNdArrayLite(otherInternal) ? otherInternal as NdArrayLite : null;
+    const otherLite = isNdArrayLite(otherInternal) ? otherInternal : null;
     if (!isBroadcastableTo(otherInternal.shape, shape)) {
       throw new Error(`operands could not be broadcast together with shapes (${shape}) and (${otherInternal.shape})`);
     }
@@ -1536,9 +1538,8 @@ export class NdArrayLite implements INdArray {
       throw new Error('NdArrayLite: native promotion function not set (loader not initialized)');
     }
     if (this._nativeCache) return this._nativeCache;
-    const mustCopyForSafety = (this as any)[LITE_POOLED_OUTPUT_FLAG] === true;
     const contiguous = this.isCContiguous
-      ? ((this.offset === 0 && this.data.length === this.size && !mustCopyForSafety)
+      ? ((this.offset === 0 && this.data.length === this.size)
         ? this.data
         : this.data.slice(this.offset, this.offset + this.size))
       : copyStridedToContiguous(this.data, this.shape, this.strides, this.offset);
@@ -1563,14 +1564,14 @@ export function liteStorageOverlaps(left: NdArrayLite, right: NdArrayLite): bool
 
 /** Fast type guard for NdArrayLite instances. */
 export function isNdArrayLite(value: unknown): value is NdArrayLite {
-  return value != null && typeof value === 'object' && (value as Record<string, unknown>)[LITE_BRAND] === true;
+  return value != null && typeof value === 'object' && LITE_INSTANCES.has(value);
 }
 
 /** Promote a value to native NdArray if it is NdArrayLite, otherwise pass through. */
 export function promote<T>(a: T): T {
   const unwrapped = unwrapSupportedArray(a);
   if (isNdArrayLite(unwrapped)) {
-    return (unwrapped as unknown as NdArrayLite).toNative() as unknown as T;
+    return unwrapped.toNative() as unknown as T;
   }
   return unwrapped;
 }

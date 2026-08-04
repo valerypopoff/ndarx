@@ -93,7 +93,7 @@ function reduceA(
   if (opts?.axis !== undefined) {
     return promote(a)[axisMethod](opts.axis, opts.keepdims ?? false);
   }
-  if (isNdArrayLite(a)) return liteAll(a as NdArrayLite);
+  if (isNdArrayLite(a)) return liteAll(a);
   return nativeAll(promote(a));
 }
 

@@ -1332,7 +1332,7 @@ function _tryBinaryIntoLite(
   fn: (x: number, y: number) => number,
 ): boolean {
   if (!isNdArrayLite(a) || !isNdArrayLite(b) || !isNdArrayLite(out)) return false;
-  const al = a as NdArrayLite, bl = b as NdArrayLite, ol = out as NdArrayLite;
+  const al = a, bl = b, ol = out;
   if (!al.isCContiguous || !bl.isCContiguous || !ol.isCContiguous) return false;
   if (!_sameLiteShape(al, bl) || !_sameLiteShape(al, ol)) return false;
   // A direct loop is only safe when output storage cannot overlap either input.

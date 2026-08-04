@@ -109,6 +109,13 @@ deep-import compatibility, while `tests/spec/p2-completeness.test.ts` imports `p
 directly to prove the domain owner is executable without routing back through the compatibility
 barrel. The set-operation namespace remains experimental and is not added to the supported root.
 
+The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
+`tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
+construction, overlapping views, `out=` writes, promotion back to the active backend, and
+rejection of forged marker-only objects after the module-private identity check in
+`isNdArrayLite`, including real Lite values whose legacy marker was changed; they must remain
+green before changing Lite dispatch or internal fast factories.
+
 ## Focused storage and view contract
 
 `crates/core/tests/storage_safety.rs` is deliberately small and public-API-only. It covers shared writes through reshape, transpose, and negative-stride views; overlapping assignment snapshot semantics; read-only broadcast views; copy isolation; and a final view that outlives the original owner.

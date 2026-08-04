@@ -29,7 +29,7 @@ import {
   subtractScalar,
   Arena,
 } from '../../js/experimental.js';
-import { NdArrayLite } from '../../js/ndarray-lite.js';
+import { isNdArrayLite, NdArrayLite } from '../../js/ndarray-lite.js';
 import {
   add as addWithOpts,
   abs as absWithOpts,
@@ -54,6 +54,18 @@ const logWithOptsAny = logWithOpts as any;
 const multiplyWithOptsAny = multiplyWithOpts as any;
 const negativeWithOptsAny = negativeWithOpts as any;
 const sqrtWithOptsAny = sqrtWithOpts as any;
+
+describe('NdArrayLite identity guard', () => {
+  it('rejects lookalike objects while accepting fast-created Lite values', () => {
+    const lite = NdArrayLite._fastCreate(new Float64Array([1, 2]), [2]);
+    const lookalike = { __ndarx_NdArrayLite__: true };
+
+    expect(isNdArrayLite(lite)).toBe(true);
+    expect(isNdArrayLite(lookalike)).toBe(false);
+    Reflect.deleteProperty(lite, '__ndarx_NdArrayLite__');
+    expect(isNdArrayLite(lite)).toBe(true);
+  });
+});
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {

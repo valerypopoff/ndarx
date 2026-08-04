@@ -10,7 +10,7 @@ import type { DTypeLike } from './dtypes.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { linalg as baseLinalg } from './api.js';
-import { NdArrayLite, isNdArrayLite, promote } from './ndarray-lite.js';
+import { isNdArrayLite, promote } from './ndarray-lite.js';
 import { LITE_UNARY_TRANSCENDENTAL_MAX_ELEMENTS } from './dispatch-policy.js';
 import type {
   DenseF64Data,
@@ -530,7 +530,7 @@ function tryFastUnaryF64(
   if (!isNdArrayLite(a)) return null;
   if (a.dtype !== 'float64') return null;
   if (a.size > threshold) return null;
-  const lite = a as unknown as NdArrayLite;
+  const lite = a;
   const view = lite.toF64View();
   if (!view) return null; // non-contiguous
   const out = new Float64Array(view.length);

@@ -14,7 +14,7 @@ import {
 } from './allocation-guards.js';
 import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
-import { NdArrayLite, isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
+import { isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
 import { NdArray, array as activeArray } from './loader.js';
 import { inferShapeAndFlatten } from './nested-array.js';
 
@@ -70,7 +70,7 @@ export function asNumberArray(v: number[] | Float64Array): number[] {
 
 export function asDenseF64Data(a: NdArrayLike): DenseF64Data {
   if (isNdArrayLite(a)) {
-    return (a as NdArrayLite).toF64TypedArray();
+    return a.toF64TypedArray();
   }
   if (typeof a.toF64View === 'function') {
     const view = a.toF64View();

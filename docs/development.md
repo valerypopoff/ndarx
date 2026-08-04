@@ -136,6 +136,15 @@ now owns membership and one-dimensional set routines. Keep `p2-core.ts` as the c
 re-export for existing deep imports, and add future implementation changes to the domain module so
 the compatibility barrel does not become a second owner.
 
+The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
+paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on
+module-private `WeakSet` identity rather than the retained legacy marker, so arbitrary objects
+cannot enter the Lite path merely by copying that property. Internal fast-factory initialization
+uses an `unknown`-narrowed record instead of `any`, preserving the marker for compatibility while
+removing dead pooled-output state. The broader loader raw binding typing migration remains a
+separate task because the generated native declaration and experimental runtime contracts are not
+yet identical.
+
 The broad backend-facing array contract is explicitly experimental. [`js/ndarray.ts`](../js/ndarray.ts)
 defines `ExperimentalNdArray` and its `RawNdArray` alias; `INdArray` remains only as a documented
 experimental compatibility alias. [`js/experimental.ts`](../js/experimental.ts) exports all three

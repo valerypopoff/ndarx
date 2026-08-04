@@ -9,7 +9,6 @@ import type { INdArray } from './ndarray.js';
 import type { DTypeLike } from './dtypes.js';
 import { currentArena, activeArenaDepth } from './arena.js';
 import {
-  NdArrayLite,
   isNdArrayLite,
   liteStorageOverlaps,
   promote,
@@ -181,11 +180,8 @@ function ensureNativeArray(a: INdArray): NativeArray {
     try {
       return (maybeToNative as () => unknown).call(a) as NativeArray;
     } catch {
-      // Fall back to same-module lite promotion below.
+      // Let the eventual backend call report an incompatible receiver.
     }
-  }
-  if (isNdArrayLite(a)) {
-    return (a as unknown as NdArrayLite).toNative() as NativeArray;
   }
   return a as NativeArray;
 }
@@ -251,8 +247,8 @@ function tryFastBinaryLite(
   a: INdArray, b: INdArray,
   fn: (ad: Float64Array, bd: Float64Array, out: Float64Array, n: number) => void,
 ): NativeArray | null {
-  if (!(a as any).__ndarx_NdArrayLite__ || !(b as any).__ndarx_NdArrayLite__) return null;
-  const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite;
+  if (!isNdArrayLite(a) || !isNdArrayLite(b)) return null;
+  const al = a, bl = b;
   if (!sameShape(al.shape, bl.shape) || !al.isCContiguous || !bl.isCContiguous) return null;
   const n = al.size;
   const ad = al.toF64View();
@@ -397,7 +393,7 @@ function tryBinaryIntoLite(
   if (!sameShape(a.shape, b.shape) || !sameShape(a.shape, out.shape)) return false;
   const av = getContiguousF64View(a);
   const bv = getContiguousF64View(b);
-  const lite = out as unknown as NdArrayLite;
+  const lite = out;
   if (!av || !bv || av.length !== bv.length || !lite.isCContiguous || lite.size !== av.length) return false;
   if ((isNdArrayLite(a) && liteStorageOverlaps(a, lite))
     || (isNdArrayLite(b) && liteStorageOverlaps(b, lite))) return false;
@@ -660,10 +656,10 @@ export function fma(a: INdArray, b: INdArray, c: INdArray, opts?: UfuncOptions):
 
   // JS fast path: all three inputs are NdArrayLite, contiguous, same size
   if (a.size <= LITE_UNARY_CHEAP_MAX_ELEMENTS
-    && (a as any).__ndarx_NdArrayLite__
-    && (b as any).__ndarx_NdArrayLite__
-    && (c as any).__ndarx_NdArrayLite__) {
-    const al = a as unknown as NdArrayLite, bl = b as unknown as NdArrayLite, cl = c as unknown as NdArrayLite;
+    && isNdArrayLite(a)
+    && isNdArrayLite(b)
+    && isNdArrayLite(c)) {
+    const al = a, bl = b, cl = c;
     if (al.isCContiguous && bl.isCContiguous && cl.isCContiguous
       && sameShape(al.shape, bl.shape) && sameShape(al.shape, cl.shape)) {
       const av = al.toF64View();
@@ -736,8 +732,8 @@ function unaryWithOptions(
   if (!opts?.out) {
     // JS fast path: only for NdArrayLite inputs where data is already in JS heap.
     // Native arrays should always go to Rust (parallel processing for medium/large).
-    if (jsFastFn && a.size <= jsFastThreshold && (a as any).__ndarx_NdArrayLite__) {
-      const al = a as unknown as NdArrayLite;
+    if (jsFastFn && a.size <= jsFastThreshold && isNdArrayLite(a)) {
+      const al = a;
       if (al.isCContiguous) {
         const av = al.toF64View();
         if (av) {
@@ -760,9 +756,9 @@ function unaryWithOptions(
 
   // Fast path: opts.out is NdArrayLite with contiguous float64 data — use JS loop.
   // Only when input is also NdArrayLite (avoids stealing native data to JS heap).
-  if (jsFastFn && isNdArrayLite(opts.out) && (a as any).__ndarx_NdArrayLite__) {
-    const al = a as unknown as NdArrayLite;
-    const lite = opts.out as unknown as NdArrayLite;
+  if (jsFastFn && isNdArrayLite(opts.out) && isNdArrayLite(a)) {
+    const al = a;
+    const lite = opts.out;
     if (al.isCContiguous && lite.isCContiguous && lite.size === al.size
       && !liteStorageOverlaps(al, lite)) {
       const av = al.toF64View();
