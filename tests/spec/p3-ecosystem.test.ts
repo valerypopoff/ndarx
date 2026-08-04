@@ -532,6 +532,25 @@ describe('P3-D: Arrow adapter exports', () => {
     expect(Array.from(value.toF64Array())).toEqual([4, 5, 6]);
   });
 
+  it('uses the intrinsic bind when an opaque callback shadows Function.bind', async () => {
+    let receivedExpectedThis = false;
+    let expectedTable: unknown;
+    const getChildAt = function (this: unknown) {
+      receivedExpectedThis = this === expectedTable;
+      return { toArray: () => new Int32Array([7, 8]) };
+    };
+    Object.defineProperty(getChildAt, 'bind', {
+      value: () => () => undefined,
+    });
+    const table = { getChildAt };
+    expectedTable = table;
+
+    const value = await fromArrowTable(table);
+
+    expect(receivedExpectedThis).toBe(true);
+    expect(Array.from(value.toF64Array())).toEqual([7, 8]);
+  });
+
   it('rejects malformed Arrow-shaped values without invoking hostile getters', async () => {
     const malformedTable = { getChildAt: 42 };
     await expect(fromArrowTable(malformedTable)).rejects.toThrow(

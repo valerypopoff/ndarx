@@ -141,9 +141,24 @@ paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard r
 module-private `WeakSet` identity rather than the retained legacy marker, so arbitrary objects
 cannot enter the Lite path merely by copying that property. Internal fast-factory initialization
 uses an `unknown`-narrowed record instead of `any`, preserving the marker for compatibility while
-removing dead pooled-output state. The broader loader raw binding typing migration remains a
-separate task because the generated native declaration and experimental runtime contracts are not
-yet identical.
+removing dead pooled-output state. The loader's wrapped raw exports now use an explicit local
+capability interface with optional accelerator members, rather than an `as any` destructure. This
+interface intentionally targets the experimental `INdArray` contract instead of generated native
+declarations, whose backend-specific `NdArray` classes are not identical. Remaining per-export
+raw extraction casts and broader `p2-*` dynamic-boundary cleanup are separate tasks. Calls from
+the public adapter pass through one `promoteBindingArg` boundary helper, so the raw unary and
+binary contracts do not repeat unchecked promotion assertions. Every optional or diagnostic
+operation projected through that interface is marked optional; an absent direct experimental
+operation becomes one descriptive runtime error rather than an eventual attempt to invoke
+`undefined`. Diagnostic-only capabilities retain `undefined` when absent so callers can
+feature-detect them without converting the absence into a false capability. Optional exports that
+need distinct fallback or ownership behavior continue to use their specialized per-export paths
+until the remaining dynamic-boundary cleanup is complete.
+
+Optional Arrow integration follows the same fail-closed rule: `js/interop.ts` reads opaque
+callbacks through captured intrinsic `Reflect.apply`/`Function.prototype.bind` references, so a
+third-party callback cannot replace the receiver-preserving bind operation with an own property.
+Malformed getters remain unavailable capabilities rather than load-time failures.
 
 The broad backend-facing array contract is explicitly experimental. [`js/ndarray.ts`](../js/ndarray.ts)
 defines `ExperimentalNdArray` and its `RawNdArray` alias; `INdArray` remains only as a documented

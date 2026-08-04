@@ -5705,7 +5705,6 @@ function fftLastAxis(
   const outR = new Array<number>(outer * outAxis);
   const outI = new Array<number>(outer * outAxis);
   const fftKernel = inverse ? kernelIfft : kernelFft;
-  const canUseNativeKernel = typeof fftKernel === 'function';
 
   // Prefer JS Cooley-Tukey for power-of-2 sizes within threshold — zero FFI overhead
   const useJsFft = isPow2(n) && n <= JS_FFT_THRESHOLD;
@@ -5718,7 +5717,7 @@ function fftLastAxis(
 
     if (useJsFft) {
       transformed = fftJs1d(rowR, rowI, inverse) ?? fftCooleyTukey(rowR, rowI, inverse);
-    } else if (canUseNativeKernel) {
+    } else if (typeof fftKernel === 'function') {
       try {
         const rowRNum = Array.from(rowR);
         const rowINum = Array.from(rowI);
@@ -5775,7 +5774,7 @@ export function fft(a: NdArrayLike | ComplexArray): ComplexArray {
         }
       }
 
-      if (shouldUseNativeFftReal(n)) {
+      if (shouldUseNativeFftReal(n) && typeof kernelFft === 'function') {
         try {
           const nativeReal = toActiveBackend(a);
           const [outRealArr, outImagArr] = kernelFft(nativeReal, getNativeZeroImag(n)) as [NdArrayLike, NdArrayLike];
@@ -5814,7 +5813,7 @@ export function ifft(a: NdArrayLike | ComplexArray): ComplexArray {
     const realView = typeof a.real.toF64View === 'function' ? a.real.toF64View() : null;
     const imagView = typeof a.imag.toF64View === 'function' ? a.imag.toF64View() : null;
     if (isPow2(n) && n <= JS_FFT_THRESHOLD && n > 0 && realView && imagView && realView.length === n && imagView.length === n) {
-      if (shouldUseNativeIfft(n)) {
+      if (shouldUseNativeIfft(n) && typeof kernelIfft === 'function') {
         try {
           const [outRealArr, outImagArr] = kernelIfft(toActiveBackend(a.real), toActiveBackend(a.imag)) as [NdArrayLike, NdArrayLike];
           return { real: outRealArr, imag: outImagArr };

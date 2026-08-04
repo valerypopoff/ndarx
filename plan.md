@@ -18,6 +18,12 @@
 > consumers, manifests, and current dependency audits. The remaining `PARTIAL`/`OPEN` statuses
 > continue to require the external evidence named in their exit criteria.
 
+> **Latest verified completion (2026-08-05):** **DONE locally** for the current cleanup slice:
+> the loader capability projection and optional-capability behavior, intrinsic Arrow callback
+> binding, `searchsorted` forwarding, and optional FFT/fallback guards are implemented and covered
+> by native and forced-Wasm validation. The remaining raw per-export casts and broader
+> `p2-core.ts` ownership split remain intentionally open under R3.3/R3.4.
+
 ### Critical-findings reconciliation
 
 1. **DONE locally:** storage now uses layout-preserving owned storage plus guarded shared views;
@@ -657,6 +663,14 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    [`js/ufunc.ts`](js/ufunc.ts), [`js/interop.ts`](js/interop.ts), and the `p2-*` modules, use
    `unknown` plus guards rather than `any`; keep Arrow's optional dynamic integration isolated
    from shared supported-array helpers.
+   **DONE locally for the loader capability slice:** `js/loader.ts` now projects its wrapped
+   native/Wasm exports through the local `WrappedBindingCapabilities` interface via `unknown`,
+   with optional accelerator kernels represented explicitly. Raw unary/binary calls now share
+   one `promoteBindingArg` adapter boundary. Optional direct exports in that projection have
+   unavailable-capability wrappers, while the diagnostic export remains feature-detectable when
+   absent. The generated backend declarations remain intentionally separate from the experimental
+   `INdArray` contract; specialized per-export raw extraction casts, including their own fallback
+   or ownership rules, and broader `p2-*` dynamic-boundary cleanup stay open.
 3. Add `tests/types/experimental-api.ts` and extend
    [`tests/types/tsconfig.json`](tests/types/tsconfig.json) to compile it beside the existing
    supported-root positives/negatives. Prove experimental dtype/array types cannot widen root
@@ -665,15 +679,17 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    names change; pure internal moves do not need a user-facing changelog entry.
    **DONE:** The optional Arrow interop portion is complete: `js/interop.ts` now keeps optional Arrow
    modules and tables as `unknown`, resolves methods through a guarded receiver-preserving
-   capability helper, and reads fallback methods only when needed. Native and forced-Wasm
-   ecosystem cases cover malformed and hostile accessors. The raw loader binding and remaining
-   `p2-*` dynamic-boundary cleanup remain open; the Lite/ufunc consumer slice is complete below.
+   capability helper backed by captured intrinsic binding, and reads fallback methods only when
+   needed. Native and forced-Wasm
+   ecosystem cases cover malformed and hostile accessors. Remaining per-export raw extraction
+   casts and `p2-*` dynamic-boundary cleanup stay open; the Lite/ufunc consumer slice is complete
+   below.
    **DONE:** The Lite/ufunc, loader `*Into`, and Phase 2 consumer slice is complete:
    `js/ndarray-lite.ts` and `js/ufunc.ts` now use `isNdArrayLite` with module-private identity
    plus an `unknown`-narrowed record for brand and fast-factory boundaries; loader `*Into` and
    Phase 2 consumers use its narrowing, and dead Lite pooled-output state was removed. Native
    and forced-Wasm ufunc/public-contract cases cover the preserved fast paths and reject forged
-   marker-only values; the loader raw-binding cast and remaining `p2-*` boundary cleanup remain
+   marker-only values; remaining per-export raw extraction casts and `p2-*` boundary cleanup stay
    open.
    **DONE locally:** `experimental-api.ts` now compiles with the supported consumer cases,
    rejects the raw names from the supported root, exercises the broad experimental `NDArray`

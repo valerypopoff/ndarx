@@ -564,10 +564,10 @@ export function searchsorted(
   sorter?: number[] | null,
 ): NdArrayLike {
   if (sorter === undefined || sorter === null) {
-    return nativeSearchsorted(promote(a), promote(v), side ?? 'left', null);
+    return nativeSearchsorted(promote(a), promote(v), side ?? 'left');
   }
   const sorted = a.take(sorter, 0);
-  return nativeSearchsorted(promote(sorted), promote(v), side ?? 'left', null);
+  return nativeSearchsorted(promote(sorted), promote(v), side ?? 'left');
 }
 
 // ---------------------------------------------------------------------------

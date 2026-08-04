@@ -60,6 +60,8 @@ export interface FromBufferOptions {
 
 type DynamicImport = (specifier: string) => Promise<unknown>;
 type UnknownCallable = (...args: unknown[]) => unknown;
+const intrinsicApply = Reflect.apply;
+const intrinsicBind = Function.prototype.bind;
 
 /**
  * Read an optional callback from an opaque integration object without trusting
@@ -73,7 +75,7 @@ function optionalMethod(value: unknown, key: string): UnknownCallable | undefine
   try {
     const candidate = Reflect.get(value, key);
     return typeof candidate === 'function'
-      ? (candidate as UnknownCallable).bind(value)
+      ? intrinsicApply(intrinsicBind, candidate, [value]) as UnknownCallable
       : undefined;
   } catch {
     return undefined;

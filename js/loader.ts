@@ -1111,7 +1111,7 @@ export type NdArrayConstructor = abstract new (...args: never[]) => INdArray;
 export const NdArray = binding.NdArray as NdArrayConstructor;
 
 type ArrayFactoryBindings = {
-  empty(shape: number[], dtype?: string | null): INdArray;
+  empty?: (shape: number[], dtype?: string | null) => INdArray;
   fromFloat64Array(data: Float64Array, shape: number[]): INdArray;
   fromInt32Array(data: Int32Array, shape: number[]): INdArray;
   array(data: number[], shape: number[], dtype?: string | null): INdArray;
@@ -1119,8 +1119,15 @@ type ArrayFactoryBindings = {
 };
 
 const arrayFactoryBindings = _wrappedBinding as unknown as ArrayFactoryBindings;
+const requireOptionalBinding = <T>(name: string, binding: T | undefined): T => {
+  if (typeof binding === 'function') return binding as T;
+  return ((..._args: unknown[]) => {
+    throw new Error(`raw capability ${name} is unavailable on the active ${bindingTier} adapter`);
+  }) as unknown as T;
+};
+const emptyBinding = requireOptionalBinding('empty', arrayFactoryBindings.empty);
 export const empty = (shape: readonly number[], dtype?: string | null): INdArray =>
-  arrayFactoryBindings.empty(validateShapeVector(shape, 'empty shape'), dtype ?? null);
+  emptyBinding(validateShapeVector(shape, 'empty shape'), dtype ?? null);
 export const fromFloat64Array = (data: Float64Array, shape: readonly number[]): INdArray => {
   const normalizedShape = validateShapeVector(shape, 'fromFloat64Array shape');
   const expected = checkedArrayByteSize(normalizedShape, 8, 'fromFloat64Array output');
@@ -1172,6 +1179,190 @@ export const array = (
 };
 export const linspace = arrayFactoryBindings.linspace;
 
+type RawScalarBinaryBinding = (a: INdArray, scalar: number) => INdArray;
+type RawSvdBinding = (a: INdArray) => [INdArray, INdArray, INdArray];
+type RawQrBinding = (a: INdArray) => [INdArray, INdArray];
+type RawArrayListBinding = (arrays: INdArray[], axis?: number | null) => INdArray;
+type RawArrayListResultBinding = (arrays: INdArray[]) => INdArray;
+type RawSplitBinding = (a: INdArray, indices: number[], axis?: number | null) => INdArray[];
+type RawSplitEqualBinding = (a: INdArray, sections: number, axis?: number | null) => INdArray[];
+type RawLinalgConfig = { matmul: string; decomposition: string };
+type RawQuantileBinding = (
+  a: INdArray,
+  q: number[],
+  ignoreNan?: boolean | null,
+) => INdArray;
+type RawQuantileAxisBinding = (
+  a: INdArray,
+  q: number[],
+  axis: number,
+  ignoreNan?: boolean | null,
+) => INdArray;
+type RawRavelMultiIndexBinding = (
+  coords: number[][],
+  dims: number[],
+  mode?: string | null,
+  order?: string | null,
+) => INdArray;
+type RawUnravelIndexBinding = (
+  indices: number[],
+  dims: number[],
+  order?: string | null,
+) => INdArray[];
+type RawRandomArrayBinding = {
+  (size: number, seed: number, spareGaussian?: number | null): INdArray[];
+  (scaleOrDf: number, size: number, seed: number, spareGaussian?: number | null): INdArray[];
+};
+type RawRandomIntArrayBinding = (
+  low: number,
+  high: number,
+  size: number,
+  seed: number,
+  spareGaussian?: number | null,
+) => INdArray[];
+type RawRandomMultivariateNormalBinding = (
+  mean: INdArray,
+  cov: INdArray,
+  samples: number,
+  seed: number,
+  spareGaussian?: number | null,
+) => INdArray[];
+type RawFftBinding = (real: INdArray, imag: INdArray) => INdArray[];
+type RawFftIntoBinding = (
+  real: INdArray,
+  imag: INdArray,
+  outReal: INdArray,
+  outImag: INdArray,
+) => void;
+type RawFftRealIntoBinding = (real: INdArray, outReal: INdArray, outImag: INdArray) => void;
+type RawIrfftBinding = (real: INdArray, imag: INdArray, n: number) => INdArray;
+
+/**
+ * Local contract for the wrapped raw adapter surface.
+ *
+ * This is intentionally separate from generated native/Wasm declarations: those
+ * declarations expose backend-specific `NdArray` classes, while loader consumers
+ * operate on the experimental `INdArray` contract and optional capability probes.
+ */
+interface WrappedBindingCapabilities {
+  // Array creation
+  zeros: (shape: number[], dtype?: string | null) => INdArray;
+  ones: (shape: number[], dtype?: string | null) => INdArray;
+  arange: (startOrStop: number, stop?: number | null, step?: number | null, dtype?: string | null) => INdArray;
+  full: (shape: number[], fillValue: number, dtype?: string | null) => INdArray;
+  eye?: (n: number, m?: number | null, k?: number | null, dtype?: string | null) => INdArray;
+  diag?: (a: INdArray, k?: number | null) => INdArray;
+  tril?: (a: INdArray, k?: number | null) => INdArray;
+  triu?: (a: INdArray, k?: number | null) => INdArray;
+
+  // Elementwise operations
+  add: RawBinaryBinding;
+  addScalar?: RawScalarBinaryBinding;
+  subtract: RawBinaryBinding;
+  subtractScalar?: RawScalarBinaryBinding;
+  multiply: RawBinaryBinding;
+  multiplyScalar?: RawScalarBinaryBinding;
+  divide: RawBinaryBinding;
+  divideScalar?: RawScalarBinaryBinding;
+  powerScalar?: RawScalarBinaryBinding;
+  negative: RawUnaryBinding;
+  abs: RawUnaryBinding;
+  sqrt: RawUnaryBinding;
+  exp?: RawUnaryBinding;
+  log?: RawUnaryBinding;
+  negativeInto?: RawUnaryIntoBinding;
+  absInto?: RawUnaryIntoBinding;
+  sqrtInto?: RawUnaryIntoBinding;
+  expInto?: RawUnaryIntoBinding;
+  logInto?: RawUnaryIntoBinding;
+
+  // Backend capability groups
+  linalgBackendConfig?: () => RawLinalgConfig;
+  sort?: (a: INdArray, axis?: number | null) => INdArray;
+  argsort?: (a: INdArray, axis?: number | null) => INdArray;
+  searchsorted?: (a: INdArray, v: INdArray, side?: string | null) => INdArray;
+  concatenate: RawArrayListBinding;
+  stack: RawArrayListBinding;
+  vstack: RawArrayListResultBinding;
+  hstack: RawArrayListResultBinding;
+  split?: RawSplitBinding;
+  splitEqual?: RawSplitEqualBinding;
+  linalgSolve?: RawBinaryBinding;
+  linalgInv?: RawUnaryBinding;
+  linalgDet?: (a: INdArray) => number;
+  linalgNorm?: (a: INdArray, ord?: string | null) => number;
+  linalgSvd?: RawSvdBinding;
+  linalgQr?: RawQrBinding;
+  linalgCholesky?: RawUnaryBinding;
+  linalgLstsq?: RawBinaryBinding;
+  linalgMatrixRank?: (a: INdArray, tol?: number | null) => number;
+  linalgPinv?: RawUnaryBinding;
+  linalgEigvalsComplex?: (a: INdArray) => INdArray[];
+
+  // Optional native/Wasm hot-path capabilities
+  kernelQuantileAll?: RawQuantileBinding;
+  kernelQuantileAxis?: RawQuantileAxisBinding;
+  kernelHistogramFromEdges?: (a: INdArray, edges: number[]) => INdArray;
+  kernelRavelMultiIndex?: RawRavelMultiIndexBinding;
+  kernelUnravelIndex?: RawUnravelIndexBinding;
+  kernelVdot?: (a: INdArray, b: INdArray) => number;
+  kernelVecdot?: (a: INdArray, b: INdArray, axis: number) => INdArray;
+  kernelFma?: (a: INdArray, b: INdArray, c: INdArray) => INdArray;
+  kernelRandomRand?: RawRandomArrayBinding;
+  kernelRandomRandn?: RawRandomArrayBinding;
+  kernelRandomRandint?: RawRandomIntArrayBinding;
+  kernelRandomExponential?: RawRandomArrayBinding;
+  kernelRandomStandardT?: RawRandomArrayBinding;
+  kernelRandomMultivariateNormal?: RawRandomMultivariateNormalBinding;
+  kernelFft?: RawFftBinding;
+  kernelFftInto?: RawFftIntoBinding;
+  kernelFftRealInto?: RawFftRealIntoBinding;
+  kernelIfft?: RawFftBinding;
+  kernelIfftInto?: RawFftIntoBinding;
+  kernelRfft?: (real: INdArray) => INdArray[];
+  kernelRfftInto?: RawFftRealIntoBinding;
+  kernelIrfft?: RawIrfftBinding;
+  kernelSin?: RawUnaryBinding;
+  kernelCos?: RawUnaryBinding;
+  kernelTan?: RawUnaryBinding;
+  kernelAsin?: RawUnaryBinding;
+  kernelAcos?: RawUnaryBinding;
+  kernelAtan?: RawUnaryBinding;
+  kernelSinh?: RawUnaryBinding;
+  kernelCosh?: RawUnaryBinding;
+  kernelTanh?: RawUnaryBinding;
+  kernelAsinh?: RawUnaryBinding;
+  kernelAcosh?: RawUnaryBinding;
+  kernelAtanh?: RawUnaryBinding;
+  kernelExp2?: RawUnaryBinding;
+  kernelLog2?: RawUnaryBinding;
+  kernelLog10?: RawUnaryBinding;
+  kernelLog1p?: RawUnaryBinding;
+  kernelExpm1?: RawUnaryBinding;
+  kernelFloor?: RawUnaryBinding;
+  kernelCeil?: RawUnaryBinding;
+  kernelRound?: RawUnaryBinding;
+  kernelTrunc?: RawUnaryBinding;
+  kernelSign?: RawUnaryBinding;
+  kernelSquare?: RawUnaryBinding;
+  kernelReciprocal?: RawUnaryBinding;
+  kernelCbrt?: RawUnaryBinding;
+  where?: (condition: INdArray, x: INdArray, y: INdArray) => INdArray;
+  clipArray?: (a: INdArray, aMin?: number | null, aMax?: number | null) => INdArray;
+  sumAllScalar?: RawScalarReductionBinding;
+  meanAllScalar?: RawScalarReductionBinding;
+  minAllScalar?: RawScalarReductionBinding;
+  maxAllScalar?: RawScalarReductionBinding;
+}
+
+const wrappedBindingCapabilities = _wrappedBinding as unknown as WrappedBindingCapabilities;
+
+// The wrapped binding surface only accepts backend arrays. Keep this one
+// assertion at the promotion boundary instead of repeating it at every call
+// site; callers are promoted before the native/Wasm boundary, which remains
+// responsible for rejecting values that are not array-compatible.
+const promoteBindingArg = (value: unknown): INdArray => promote(value) as INdArray;
+
 export const {
   // Array creation
   zeros: zerosBinding,
@@ -1179,20 +1370,20 @@ export const {
   arange: arangeBinding,
   full: fullBinding,
   // Array creation P2-D
-  eye,
-  diag,
-  tril,
-  triu,
+  eye: eyeBinding,
+  diag: diagBinding,
+  tril: trilBinding,
+  triu: triuBinding,
   // Binary ufuncs
   add: addBinding,
-  addScalar,
+  addScalar: addScalarBinding,
   subtract: subtractBinding,
-  subtractScalar,
+  subtractScalar: subtractScalarBinding,
   multiply: multiplyBinding,
-  multiplyScalar,
+  multiplyScalar: multiplyScalarBinding,
   divide: divideBinding,
-  divideScalar,
-  powerScalar,
+  divideScalar: divideScalarBinding,
+  powerScalar: powerScalarBinding,
   // Unary ufuncs
   negative,
   abs,
@@ -1200,37 +1391,37 @@ export const {
   exp: expBinding,
   log: logBinding,
   // Unary ufuncs with `out` parameter (Phase 10.3)
-  negativeInto,
-  absInto,
-  sqrtInto,
+  negativeInto: negativeIntoBinding,
+  absInto: absIntoBinding,
+  sqrtInto: sqrtIntoBinding,
   expInto,
   logInto,
   // Comparison ufuncs
   // Linear algebra (basic)
   linalgBackendConfig,
   // Sorting & searching (P2-B)
-  sort,
-  argsort,
-  searchsorted,
+  sort: sortBinding,
+  argsort: argsortBinding,
+  searchsorted: searchsortedBinding,
   // Concatenation & stacking (P2-E)
   concatenate,
   stack,
   vstack,
   hstack,
-  split,
-  splitEqual,
+  split: splitBinding,
+  splitEqual: splitEqualBinding,
   // Linear algebra (P2-A)
-  linalgSolve,
-  linalgInv,
-  linalgDet,
-  linalgNorm,
-  linalgSvd,
-  linalgQr,
-  linalgCholesky,
-  linalgLstsq,
-  linalgMatrixRank,
-  linalgPinv,
-  linalgEigvalsComplex,
+  linalgSolve: linalgSolveBinding,
+  linalgInv: linalgInvBinding,
+  linalgDet: linalgDetBinding,
+  linalgNorm: linalgNormBinding,
+  linalgSvd: linalgSvdBinding,
+  linalgQr: linalgQrBinding,
+  linalgCholesky: linalgCholeskyBinding,
+  linalgLstsq: linalgLstsqBinding,
+  linalgMatrixRank: linalgMatrixRankBinding,
+  linalgPinv: linalgPinvBinding,
+  linalgEigvalsComplex: linalgEigvalsComplexBinding,
   // 5.1 native hot-path kernels (optional on wasm tier)
   kernelQuantileAll,
   kernelQuantileAxis,
@@ -1265,13 +1456,50 @@ export const {
   kernelSign, kernelSquare, kernelReciprocal, kernelCbrt,
   // Conditional & clipping
   where: whereBinding,
-  clipArray,
+  clipArray: clipArrayBinding,
   // Native scalar reduction kernels (Phase 4)
   sumAllScalar: sumAllScalarBinding,
   meanAllScalar: meanAllScalarBinding,
   minAllScalar: minAllScalarBinding,
   maxAllScalar: maxAllScalarBinding,
-} = _wrappedBinding as any;
+} = wrappedBindingCapabilities;
+
+// These raw operations are intentionally optional across native and Wasm
+// adapters. Preserve the experimental export shape while making a missing
+// capability deterministic and actionable instead of a late TypeError.
+export const eye = requireOptionalBinding('eye', eyeBinding);
+export const diag = requireOptionalBinding('diag', diagBinding);
+export const tril = requireOptionalBinding('tril', trilBinding);
+export const triu = requireOptionalBinding('triu', triuBinding);
+export const addScalar = requireOptionalBinding('addScalar', addScalarBinding);
+export const subtractScalar = requireOptionalBinding('subtractScalar', subtractScalarBinding);
+export const multiplyScalar = requireOptionalBinding('multiplyScalar', multiplyScalarBinding);
+export const divideScalar = requireOptionalBinding('divideScalar', divideScalarBinding);
+export const powerScalar = requireOptionalBinding('powerScalar', powerScalarBinding);
+export const negativeInto = requireOptionalBinding('negativeInto', negativeIntoBinding);
+export const absInto = requireOptionalBinding('absInto', absIntoBinding);
+export const sqrtInto = requireOptionalBinding('sqrtInto', sqrtIntoBinding);
+export const sort = requireOptionalBinding('sort', sortBinding);
+export const argsort = requireOptionalBinding('argsort', argsortBinding);
+export const searchsorted = requireOptionalBinding('searchsorted', searchsortedBinding);
+export const split = requireOptionalBinding('split', splitBinding);
+export const splitEqual = requireOptionalBinding('splitEqual', splitEqualBinding);
+export const linalgSolve = requireOptionalBinding('linalgSolve', linalgSolveBinding);
+export const linalgInv = requireOptionalBinding('linalgInv', linalgInvBinding);
+export const linalgDet = requireOptionalBinding('linalgDet', linalgDetBinding);
+export const linalgNorm = requireOptionalBinding('linalgNorm', linalgNormBinding);
+export const linalgSvd = requireOptionalBinding('linalgSvd', linalgSvdBinding);
+export const linalgQr = requireOptionalBinding('linalgQr', linalgQrBinding);
+export const linalgCholesky = requireOptionalBinding('linalgCholesky', linalgCholeskyBinding);
+export const linalgLstsq = requireOptionalBinding('linalgLstsq', linalgLstsqBinding);
+export const linalgMatrixRank = requireOptionalBinding('linalgMatrixRank', linalgMatrixRankBinding);
+export const linalgPinv = requireOptionalBinding('linalgPinv', linalgPinvBinding);
+export const linalgEigvalsComplex = requireOptionalBinding(
+  'linalgEigvalsComplex',
+  linalgEigvalsComplexBinding,
+);
+export const where_ = requireOptionalBinding('where', whereBinding);
+export const clipArray = requireOptionalBinding('clipArray', clipArrayBinding);
 
 interface SupportedKernelBindings {
   power(a: INdArray, b: INdArray): INdArray;
@@ -1349,11 +1577,11 @@ function _runBinaryIntoFallback(
   a: unknown,
   b: unknown,
   out: unknown,
-  op: (left: unknown, right: unknown) => INdArray,
+  op: RawBinaryBinding,
 ): void {
   // Compute before writing so aliased inputs/out and broadcasted views retain
   // NumPy-style snapshot semantics on backends without native *Into kernels.
-  const computed = op(promote(a), promote(b));
+  const computed = op(promoteBindingArg(a), promoteBindingArg(b));
   if (!isNdArrayLite(out) && !isNdArrayInstance(out)) {
     throw new TypeError('out must be an NdArray');
   }
@@ -1367,7 +1595,7 @@ export const addInto = (a: unknown, b: unknown, out: unknown): void => {
     return;
   }
   if (typeof _rawAddInto === 'function') {
-    _rawAddInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
+    _rawAddInto(promoteBindingArg(a), promoteBindingArg(b), promoteBindingArg(out));
     return;
   }
   _runBinaryIntoFallback(a, b, out, addBinding);
@@ -1379,7 +1607,7 @@ export const subtractInto = (a: unknown, b: unknown, out: unknown): void => {
     return;
   }
   if (typeof _rawSubtractInto === 'function') {
-    _rawSubtractInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
+    _rawSubtractInto(promoteBindingArg(a), promoteBindingArg(b), promoteBindingArg(out));
     return;
   }
   _runBinaryIntoFallback(a, b, out, subtractBinding);
@@ -1391,7 +1619,7 @@ export const multiplyInto = (a: unknown, b: unknown, out: unknown): void => {
     return;
   }
   if (typeof _rawMultiplyInto === 'function') {
-    _rawMultiplyInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
+    _rawMultiplyInto(promoteBindingArg(a), promoteBindingArg(b), promoteBindingArg(out));
     return;
   }
   _runBinaryIntoFallback(a, b, out, multiplyBinding);
@@ -1403,7 +1631,7 @@ export const divideInto = (a: unknown, b: unknown, out: unknown): void => {
     return;
   }
   if (typeof _rawDivideInto === 'function') {
-    _rawDivideInto(promote(a) as INdArray, promote(b) as INdArray, promote(out) as INdArray);
+    _rawDivideInto(promoteBindingArg(a), promoteBindingArg(b), promoteBindingArg(out));
     return;
   }
   _runBinaryIntoFallback(a, b, out, divideBinding);
@@ -1429,28 +1657,28 @@ export const full = (
 ): INdArray => fullBinding(validateShapeVector(shape, 'full shape'), fillValue, dtype ?? null);
 
 export const add = (a: unknown, b: unknown): INdArray =>
-  trackIfArenaActive(addBinding(promote(a), promote(b)));
+  trackIfArenaActive(addBinding(promoteBindingArg(a), promoteBindingArg(b)));
 
 export const subtract = (a: unknown, b: unknown): INdArray =>
-  trackIfArenaActive(subtractBinding(promote(a), promote(b)));
+  trackIfArenaActive(subtractBinding(promoteBindingArg(a), promoteBindingArg(b)));
 
 export const multiply = (a: unknown, b: unknown): INdArray =>
-  trackIfArenaActive(multiplyBinding(promote(a), promote(b)));
+  trackIfArenaActive(multiplyBinding(promoteBindingArg(a), promoteBindingArg(b)));
 
 export const divide = (a: unknown, b: unknown): INdArray =>
-  trackIfArenaActive(divideBinding(promote(a), promote(b)));
+  trackIfArenaActive(divideBinding(promoteBindingArg(a), promoteBindingArg(b)));
 
 export const sumAllScalar = (a: INdArray): number =>
-  typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(promote(a)) : a.sumAll();
+  typeof sumAllScalarBinding === 'function' ? sumAllScalarBinding(promoteBindingArg(a)) : a.sumAll();
 
 export const meanAllScalar = (a: INdArray): number =>
-  typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(promote(a)) : a.meanAll();
+  typeof meanAllScalarBinding === 'function' ? meanAllScalarBinding(promoteBindingArg(a)) : a.meanAll();
 
 export const minAllScalar = (a: INdArray): number =>
-  typeof minAllScalarBinding === 'function' ? minAllScalarBinding(promote(a)) : a.minAll();
+  typeof minAllScalarBinding === 'function' ? minAllScalarBinding(promoteBindingArg(a)) : a.minAll();
 
 export const maxAllScalar = (a: INdArray): number =>
-  typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(promote(a)) : a.maxAll();
+  typeof maxAllScalarBinding === 'function' ? maxAllScalarBinding(promoteBindingArg(a)) : a.maxAll();
 
 // Internal raw exports for hot paths that handle arena tracking separately.
 // These bypass the auto-promotion wrapper — callers must promote NdArrayLite themselves.
@@ -1485,11 +1713,11 @@ export const __rawMinAllScalar = _rawMinAllScalar;
 export const __rawMaxAllScalar = _rawMaxAllScalar;
 
 export const exp = (a: UnaryFallbackInput): INdArray => {
-  if (bindingTier === 'wasm' && typeof expBinding !== 'function') {
+  if (typeof expBinding !== 'function') {
     return unaryFallbackCompute(a, 'exp');
   }
   try {
-    return expBinding(promote(a));
+    return expBinding(promoteBindingArg(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'exp');
@@ -1499,11 +1727,11 @@ export const exp = (a: UnaryFallbackInput): INdArray => {
 };
 
 export const log = (a: UnaryFallbackInput): INdArray => {
-  if (bindingTier === 'wasm' && typeof logBinding !== 'function') {
+  if (typeof logBinding !== 'function') {
     return unaryFallbackCompute(a, 'log');
   }
   try {
-    return logBinding(promote(a));
+    return logBinding(promoteBindingArg(a));
   } catch (error) {
     if (isWasmUnreachableTrap(error)) {
       return unaryFallbackCompute(a, 'log');
@@ -1514,7 +1742,3 @@ export const log = (a: UnaryFallbackInput): INdArray => {
 
 /** Alias for clipArray to match NumPy's np.clip naming. */
 export const clip = clipArray;
-
-// Re-export `where` with its original name for internal use, and as `where_`
-// for public API (since `where` is a JS reserved word).
-export { whereBinding as where_ };
