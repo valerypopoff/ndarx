@@ -192,11 +192,19 @@ frequency, shift, and N-dimensional changes in that owner; `p2-core.ts` is only 
 re-export. Preserve its no-`p2-core` dependency boundary, keep optional native/JS fallback
 selection local to the domain, and run the direct FFT, barrel-identity, native, forced-Wasm, and
 Phase H/J parity checks when changing it. Keep FFT axis lists unique and validate every requested
-`irfftn` length before staging output; do not silently discard resize dimensions. I/O, random,
-and miscellaneous helpers remain deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
+`irfftn` length before staging output; do not silently discard resize dimensions. I/O and
+miscellaneous helpers remain deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
 fallbacks must use the same truncate/pad rule when an explicit output length differs from the
 supplied half-spectrum. Dispatch a resized `irfft` spectrum directly to that fallback; the native
 kernel is reserved for an already matching half-spectrum rather than being used for control flow.
+
+The random-generation extraction is complete for [`js/p2-random.ts`](../js/p2-random.ts). Keep
+seeded state, distribution fallbacks, optional native random kernels, and axis-aware sampling in
+that owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the
+no-`p2-core` dependency boundary and run the direct random, barrel-identity, native, and
+forced-Wasm checks when changing this domain. The module-level and per-instance APIs share
+probability validation and weighted-selection helpers while retaining separate random-state
+sources. I/O and miscellaneous helpers remain deferred.
 
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on

@@ -1824,6 +1824,7 @@ ndarx/
 │   ├── p2-stats.ts        # Extracted statistics/reduction experimental domain
 │   ├── p2-stats-internal.ts # Private statistics numeric helpers
 │   ├── p2-fft.ts          # Extracted FFT/frequency/shift experimental domain
+│   ├── p2-random.ts       # Extracted random/Generator experimental domain
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities

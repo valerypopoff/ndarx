@@ -144,6 +144,12 @@ describe('P0 4.1 sorting/random/indexing parity', () => {
     const picked = rng.choice(array([[1, 2], [3, 4], [5, 6]]), 2, false, undefined, 0, true);
     expect(picked.shape).toEqual([2, 2]);
   });
+
+  it('Generator.choice uses weighted sampling without replacement', () => {
+    const rng = default_rng(123);
+    const picked = rng.choice(array([10, 20, 30, 40]), 3, false, [0.7, 0.2, 0.1, 0]);
+    expect(vals(picked).sort((a, b) => a - b)).toEqual([10, 20, 30]);
+  });
 });
 
 describe('P0 4.1 indexing helpers', () => {

@@ -7,6 +7,7 @@ import { asNdArray } from '../../js/p2-internal.js';
 import * as arrayDomain from '../../js/p2-array.js';
 import * as fftDomain from '../../js/p2-fft.js';
 import * as indexing from '../../js/p2-indexing.js';
+import * as randomDomain from '../../js/p2-random.js';
 import * as statsDomain from '../../js/p2-stats.js';
 import * as ufuncDomain from '../../js/p2-ufunc.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
@@ -74,6 +75,18 @@ const P2_STATS_INTERNAL_SOURCE = readFileSync(
 const P2_STATS_INTERNAL_IMPORTS = Array.from(
   P2_STATS_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
+);
+const P2_RANDOM_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-random.ts'),
+  'utf8',
+);
+const P2_RANDOM_IMPORTS = Array.from(
+  P2_RANDOM_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_CORE_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-core.ts'),
+  'utf8',
 );
 
 describe('p2 ownership boundaries', () => {
@@ -261,6 +274,24 @@ describe('p2 ownership boundaries', () => {
         expect((core as Record<string, unknown>)[name]).toBe(implementation);
       }
     }
+  });
+
+  it('keeps the random domain independent and barrel-compatible', () => {
+    expect(P2_RANDOM_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_CORE_SOURCE).not.toMatch(/export const random\s*=/);
+    expect(P2_CORE_SOURCE).not.toMatch(/export class Generator\s*\{/);
+    expect(randomDomain.random).toBe(core.random);
+    expect(randomDomain.Generator).toBe(core.Generator);
+    expect(randomDomain.default_rng).toBe(core.default_rng);
+
+    const rng = randomDomain.default_rng(42);
+    expect(rng.random([2, 2]).shape).toEqual([2, 2]);
+    expect(randomDomain.random.rand(2).shape).toEqual([2]);
+
+    // Exercise the optional native random kernel path as well as the small-array fallback.
+    const large = randomDomain.random.rand(8193);
+    expect(large.shape).toEqual([8193]);
+    expect(Number.isFinite(large.item([8192]))).toBe(true);
   });
 
   it('validates coordinate mode and order before choosing an optional kernel', () => {

@@ -22,7 +22,7 @@
 > the loader capability projection and optional-capability behavior, intrinsic Arrow callback
 > binding, `searchsorted` forwarding, optional FFT/fallback guards, indexing-domain extraction,
 > construction/grid `p2-array` extraction, elementwise/logical/bitwise `p2-ufunc` extraction,
-> statistics/reduction `p2-stats` extraction, FFT-domain extraction, compatibility namespace preservation, generated
+> statistics/reduction `p2-stats` extraction, FFT-domain extraction, random-domain extraction, compatibility namespace preservation, generated
 > package freshness verification, and cross-backend coordinate mode/order validation are
 > implemented and covered by native and forced-Wasm validation. The remaining raw per-export casts and broader
 > `p2-core.ts` ownership split remain intentionally open under R3.3/R3.4.
@@ -335,7 +335,7 @@ Estimated: 2–4 weeks, potentially incremental.
 - **DONE:** Quarantine `NdArrayLite` from supported public results; it remains an internal/experimental optimization.
 - **PARTIAL:** Centralize promotion and dispatch rules for the supported facade. Remaining experimental-path duplication is a later architecture task.
 - **DONE:** Treat Rust as the Tier-1 semantic owner.
-- **PARTIAL:** Split `p2-core.ts` into characterized domain owners incrementally. The construction/grid, indexing, ufunc, statistics, FFT, and lower-level internal seams are **DONE locally**; the remaining array/indexing helpers, reductions, linalg, I/O, and long-tail compatibility ownership split stays OPEN until each seam is characterized.
+- **PARTIAL:** Split `p2-core.ts` into characterized domain owners incrementally. The construction/grid, indexing, ufunc, statistics, FFT, random, and lower-level internal seams are **DONE locally**; the remaining array/indexing helpers, reductions, linalg, I/O, miscellaneous, and long-tail compatibility ownership split stays OPEN until each seam is characterized.
 - **DONE — current alpha scope:** Generate and contract-test the native/Wasm adapter capability boundary. Full adapter parity beyond the alpha scope remains open.
 - **DONE — supported public boundary:** Replace `NdArrayLike = any` with precise input, dtype, shape, and result types. Long-tail experimental types remain out of the stable contract.
 - **DONE:** Define a stable error taxonomy.
@@ -607,7 +607,7 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
 #### R3.3 — Split the long tail only after it is characterized
 
 **Status: PARTIAL.** The lower-level internal seam and the characterized construction/grid,
-indexing, ufunc, statistics, and FFT domain-owner slices are **DONE locally**; the broader
+indexing, ufunc, statistics, FFT, and random domain-owner slices are **DONE locally**; the broader
 `p2-core.ts` ownership split and remaining long-tail domains stay OPEN.
 
 1. First pin the current experimental behavior with focused tests in
@@ -670,13 +670,20 @@ indexing, ufunc, statistics, and FFT domain-owner slices are **DONE locally**; t
   `p2-stats-internal.ts` keeps the private range helper used by still-unmoved compatibility code;
   `p2-core.ts` re-exports the moved statistics surface for deep-import compatibility. Direct-domain
   execution, no-`p2-core` dependency, private-helper isolation, and barrel-identity checks pass
-  under native and forced-Wasm validation. I/O, random, and miscellaneous helpers remain deferred
+  under native and forced-Wasm validation. I/O and miscellaneous helpers remain deferred
   until separately characterized.
   **DONE (FFT slice):** `js/p2-fft.ts` now owns one-dimensional, two-dimensional, N-dimensional,
   real/Hermitian, frequency, and shift helpers, including the JS fast paths and optional native
   kernels. `p2-core.ts` re-exports the moved surface for deep-import compatibility. Direct-domain
   execution, no-`p2-core` dependency, and barrel-identity checks pass under native and forced-Wasm
-  validation; I/O, random, and miscellaneous helpers remain deferred.
+  validation; I/O and miscellaneous helpers remain deferred.
+  **DONE (random-generation slice):** `js/p2-random.ts` now owns the experimental `random`
+  module and `Generator`/`default_rng` adapter, including seeded state, distribution fallbacks,
+  optional native kernels, axis-aware sampling, and shared categorical/weighted-selection helpers
+  used by both module-level and per-instance choice APIs. `p2-core.ts` only re-exports this
+  surface for deep-import compatibility. Direct-domain execution, no-`p2-core` dependency, and
+  barrel-identity checks pass under native and forced-Wasm validation; I/O and miscellaneous
+  helpers remain deferred.
  4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
     then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
     prove a root import still does not load or patch the experimental graph. Keep every moved API

@@ -254,6 +254,14 @@ including their JS fast paths, optional native kernels, and checked resize/shape
 only the low-level array seam and loader capabilities; it does not import `p2-core.ts` or widen
 the supported root.
 
+The random-generation domain is now owned by [`js/p2-random.ts`](../js/p2-random.ts). It contains
+the experimental `random` module and `Generator`/`default_rng` adapter, including seeded state,
+distribution fallbacks, optional native random kernels, and axis-aware sampling. `p2-core.ts`
+re-exports the random surface for deep-import compatibility; the domain imports the low-level
+array seam, indexing operations, linalg adapter, and loader capabilities directly, without
+depending on `p2-core.ts`. I/O and miscellaneous helpers remain deferred until their behavior is
+characterized as coherent slices.
+
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
 not load a backend, the filesystem, the environment, or Vitest. Both the root-only
