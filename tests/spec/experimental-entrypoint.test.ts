@@ -29,6 +29,13 @@ describe('experimental package entrypoint', () => {
     }
   });
 
+  it('routes p2Linalg through the extracted owner without exposing its fallback', () => {
+    expect(experimental.p2Linalg.linalg).toBe(experimental.linalg);
+    expect(experimental.p2Linalg.einsum).toBe(experimental.einsum);
+    expect(experimental.p2Linalg.linalg.diagonal).toBe(experimental.linalgDiagonal);
+    expect(experimental.p2Linalg).not.toHaveProperty('estimateEigenvaluesFallback');
+  });
+
   it('owns the private compatibility protocol patch', () => {
     const array = experimental.array([1, 2, 3]);
     expect(typeof (array as unknown as { __dlpack__?: unknown }).__dlpack__).toBe('function');

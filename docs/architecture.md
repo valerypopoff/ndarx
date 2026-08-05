@@ -254,6 +254,15 @@ including their JS fast paths, optional native kernels, and checked resize/shape
 only the low-level array seam and loader capabilities; it does not import `p2-core.ts` or widen
 the supported root.
 
+The linear-algebra domain is now owned by [`js/p2-linalg.ts`](../js/p2-linalg.ts). It contains the
+experimental LU/eigen, contraction, norm, matrix/tensor, `einsum`, and diagonal helpers, including
+their optional native kernels and JS fallbacks. `p2-core.ts` re-exports this surface for deep-import
+compatibility; the domain owns its local dtype-result and casting helpers, imports only the low-level
+array seam, indexing operations, loader capabilities, the base linalg adapter, and its private
+[`js/p2-linalg-internal.ts`](../js/p2-linalg-internal.ts) numerical fallback seam. It does not
+import `p2-core.ts`; compatibility callers use the same private fallback without changing the
+public linalg namespace.
+
 The random-generation domain is now owned by [`js/p2-random.ts`](../js/p2-random.ts). It contains
 the experimental `random` module and `Generator`/`default_rng` adapter, including seeded state,
 distribution fallbacks, optional native random kernels, and axis-aware sampling. `p2-core.ts`

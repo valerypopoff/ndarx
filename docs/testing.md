@@ -164,7 +164,15 @@ representative complex, real-spectrum, and frequency behavior, and proves every 
 function is identical to the compatibility-barrel export. Native and forced-Wasm runs retain the
 FFT fast-path/fallback, half-spectrum truncate/pad behavior, duplicate-axis, resize-shape,
 empty-axis copy behavior, native-compatible-spectrum dispatch, and Phase H/J parity coverage.
-The focused linalg coverage also exercises a zero-length outer `vecdot` result on both backends.
+The boundary test also imports `p2-linalg.ts` directly, rejects both the compatibility-barrel and
+private-domain dependency paths, verifies that its deterministic eigenvalue fallback stays private,
+and proves every moved linalg/einsum function (including the `linalg` namespace and diagonal
+helper) is identical to the compatibility-barrel export. Native and forced-Wasm runs retain the
+optional eig/vdot/vecdot kernel selection, JS fallback behavior, dtype promotion, contraction,
+matrix/tensor, and norm semantics. The focused linalg coverage also exercises a zero-length outer
+`vecdot` result on both backends. The experimental-entrypoint suite separately proves that the
+`p2Linalg` namespace preserves the same `linalg`, `einsum`, and diagonal identities without
+exposing the private fallback.
 
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output

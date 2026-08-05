@@ -7,6 +7,7 @@ import { asNdArray } from '../../js/p2-internal.js';
 import * as arrayDomain from '../../js/p2-array.js';
 import * as fftDomain from '../../js/p2-fft.js';
 import * as indexing from '../../js/p2-indexing.js';
+import * as linalgDomain from '../../js/p2-linalg.js';
 import * as randomDomain from '../../js/p2-random.js';
 import * as statsDomain from '../../js/p2-stats.js';
 import * as ufuncDomain from '../../js/p2-ufunc.js';
@@ -42,6 +43,22 @@ const P2_FFT_SOURCE = readFileSync(
 );
 const P2_FFT_IMPORTS = Array.from(
   P2_FFT_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_LINALG_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-linalg.ts'),
+  'utf8',
+);
+const P2_LINALG_IMPORTS = Array.from(
+  P2_LINALG_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_LINALG_INTERNAL_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-linalg-internal.ts'),
+  'utf8',
+);
+const P2_LINALG_INTERNAL_IMPORTS = Array.from(
+  P2_LINALG_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
 );
 const P2_UFUNC_SOURCE = readFileSync(
@@ -221,6 +238,30 @@ describe('p2 ownership boundaries', () => {
     expect(truncatedNd.item([0, 1])).toBeCloseTo(2.8452994616207485, 12);
 
     for (const [name, implementation] of Object.entries(fftDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the linalg domain independent and barrel-compatible', () => {
+    expect(P2_LINALG_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_LINALG_INTERNAL_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_LINALG_INTERNAL_IMPORTS.some(
+      (specifier) => /^\.\/p2-(?!internal\.js$)/.test(specifier),
+    )).toBe(false);
+    expect(linalgDomain).not.toHaveProperty('estimateEigenvaluesFallback');
+    expect(core).not.toHaveProperty('estimateEigenvaluesFallback');
+
+    const input = asNdArray([[1, 2], [3, 4]]);
+    expect(linalgDomain.trace(input)).toBe(5);
+    expect(Array.from(linalgDomain.einsum('ij,jk->ik', input, input).toF64Array())).toEqual([
+      7, 10, 15, 22,
+    ]);
+    expect(Array.from(linalgDomain.linalg.diagonal(input).toF64Array())).toEqual([1, 4]);
+
+    expect(linalgDomain.linalg).toBe(core.linalg);
+    for (const [name, implementation] of Object.entries(linalgDomain)) {
       if (typeof implementation === 'function') {
         expect((core as Record<string, unknown>)[name]).toBe(implementation);
       }

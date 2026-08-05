@@ -267,3 +267,11 @@ only the deep-import compatibility re-exports. This extraction covers one-dimens
 two-dimensional, N-dimensional, real/Hermitian, frequency, and shift helpers without promoting
 them into the supported root or changing their compatibility status. The owner keeps optional
 native-kernel selection and JS fallbacks behind the same experimental boundary.
+
+The characterized experimental linear-algebra and `einsum` surface now lives in
+`js/p2-linalg.ts`; `p2-core.ts` retains only the deep-import compatibility re-exports. This
+extraction covers LU/eigen, contractions, norms, matrix/tensor helpers, `einsum`, and the linalg
+diagonal helper without promoting them into the supported root or changing their compatibility
+status. The owner keeps optional eig/vdot/vecdot kernels and deterministic JavaScript fallbacks
+behind the same experimental boundary; the fallback shared with polynomial roots is private to
+`p2-linalg-internal.ts`.

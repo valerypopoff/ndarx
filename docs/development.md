@@ -198,6 +198,15 @@ fallbacks must use the same truncate/pad rule when an explicit output length dif
 supplied half-spectrum. Dispatch a resized `irfft` spectrum directly to that fallback; the native
 kernel is reserved for an already matching half-spectrum rather than being used for control flow.
 
+The linear-algebra extraction is complete for [`js/p2-linalg.ts`](../js/p2-linalg.ts). Keep LU/eigen,
+contraction, matrix/tensor, norm, `einsum`, and diagonal changes in that owner; `p2-core.ts` is only
+the deep-import compatibility re-export. Preserve the no-`p2-core` dependency boundary, keep
+dtype-result and casting helpers local to the domain, and keep the deterministic eigenvalue fallback
+in the private [`js/p2-linalg-internal.ts`](../js/p2-linalg-internal.ts) seam. Run direct-domain,
+barrel-identity, native, forced-Wasm, and linalg/einsum parity checks when changing it. The
+polynomial-root helper may consume that private fallback, but the linalg domain must not import the
+compatibility barrel or expose the fallback as a public experimental export.
+
 The random-generation extraction is complete for [`js/p2-random.ts`](../js/p2-random.ts). Keep
 seeded state, distribution fallbacks, optional native random kernels, and axis-aware sampling in
 that owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the
