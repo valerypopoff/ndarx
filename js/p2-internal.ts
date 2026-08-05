@@ -10,8 +10,11 @@
 import {
   INT32_MAX,
   checkedShapeProduct,
+  checkedJsNumberStagingSize,
   validateMetadataVectorLength,
+  validateShapeVector,
 } from './allocation-guards.js';
+import { promoteTypes } from './experimental-dtype-policy.js';
 import type { DTypeLike } from './dtypes.js';
 import type { INdArray } from './ndarray.js';
 import { isNdArrayLite, promote, promoteAll } from './ndarray-lite.js';
@@ -111,6 +114,133 @@ export function asNdArray(input: unknown, dtype?: DTypeLike | string): NdArrayLi
 
 export function product(shape: readonly number[]): number {
   return checkedShapeProduct(shape, 'shape product');
+}
+
+export function computeBroadcastShape(shapeA: readonly number[], shapeB: readonly number[]): number[] {
+  validateShapeVector(shapeA, 'shape');
+  validateShapeVector(shapeB, 'shape');
+  const ndim = Math.max(shapeA.length, shapeB.length);
+  const out = new Array<number>(ndim);
+  for (let i = 0; i < ndim; i++) {
+    const a = i < ndim - shapeA.length ? 1 : shapeA[i - (ndim - shapeA.length)];
+    const b = i < ndim - shapeB.length ? 1 : shapeB[i - (ndim - shapeB.length)];
+    if (a === b) out[i] = a;
+    else if (a === 1) out[i] = b;
+    else if (b === 1) out[i] = a;
+    else throw new Error(`shapes [${shapeA}] and [${shapeB}] cannot be broadcast together`);
+  }
+  return out;
+}
+
+export function transposeWithAxes(a: NdArrayLike, axes: number[]): NdArrayLike {
+  const shape = Array.from(a.shape);
+  if (axes.length !== shape.length) {
+    throw new Error(`transpose axes length ${axes.length} must match ndim ${shape.length}`);
+  }
+  const seen = new Set<number>();
+  for (const axRaw of axes) {
+    const ax = normalizeAxis(axRaw, shape.length);
+    if (seen.has(ax)) throw new Error('transpose axes must be a permutation');
+    seen.add(ax);
+  }
+  const normalized = axes.map((axRaw) => normalizeAxis(axRaw, shape.length));
+  if (typeof a.transposeAxes === 'function') {
+    return a.transposeAxes(normalized);
+  }
+
+  const outShape = normalized.map((ax) => shape[ax]);
+  const outSize = checkedJsNumberStagingSize(outShape, 'transpose output');
+  const src = flatData(a);
+  const out = new Array<number>(outSize);
+  for (let flat = 0; flat < outSize; flat++) {
+    const outIdx = unflattenIndex(flat, outShape);
+    const srcIdx = new Array<number>(shape.length);
+    for (let i = 0; i < normalized.length; i++) srcIdx[normalized[i]] = outIdx[i];
+    out[flat] = src[flatIndex(srcIdx, shape)] ?? 0;
+  }
+  return makeArray(out, outShape, a.dtype);
+}
+
+export function parseInteger(value: number, name: string): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${name} must be a safe integer, got ${value}`);
+  }
+  return value;
+}
+
+export function checkedNonnegativeIntegerSum(values: readonly number[], context: string): number {
+  let total = 0;
+  for (const value of values) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new Error(`${context}: counts must be non-negative safe integers`);
+    }
+    if (total > Number.MAX_SAFE_INTEGER - value) {
+      throw new Error(`${context}: count sum exceeds Number.MAX_SAFE_INTEGER`);
+    }
+    total += value;
+  }
+  checkedJsNumberStagingSize([total], context);
+  return total;
+}
+
+export function checkedIntegerSum(values: readonly number[], context: string): number {
+  let total = 0;
+  for (let i = 0; i < values.length; i++) {
+    const value = parseInteger(values[i], `${context}[${i}]`);
+    const next = total + value;
+    if (!Number.isSafeInteger(next)) {
+      throw new Error(`${context} sum exceeds the safe-integer range`);
+    }
+    total = next;
+  }
+  return total;
+}
+
+const DTYPE_RANK: Record<string, number> = {
+  bool: 0,
+  int8: 1, uint8: 2,
+  int16: 3, uint16: 4,
+  int32: 5, uint32: 6,
+  int64: 7, uint64: 8,
+  float16: 9, float32: 10, float64: 11,
+  complex64: 12, complex128: 13,
+};
+
+const DTYPE_KIND: Record<string, string> = {
+  bool: 'b',
+  int8: 'i', int16: 'i', int32: 'i', int64: 'i',
+  uint8: 'u', uint16: 'u', uint32: 'u', uint64: 'u',
+  float16: 'f', float32: 'f', float64: 'f',
+  complex64: 'c', complex128: 'c',
+};
+
+function dtypeKindOrd(kind: string): number {
+  switch (kind) {
+    case 'b': return 0;
+    case 'u': return 1;
+    case 'i': return 2;
+    case 'f': return 3;
+    case 'c': return 4;
+    default: return -1;
+  }
+}
+
+export function canCast(
+  from: string,
+  to: string,
+  casting: 'no' | 'equiv' | 'safe' | 'same_kind' | 'unsafe' = 'safe',
+): boolean {
+  if (!(from in DTYPE_RANK) || !(to in DTYPE_RANK)) return false;
+  if (casting === 'unsafe') return true;
+  if (casting === 'no' || casting === 'equiv') return from === to;
+  if (casting === 'same_kind') {
+    if (from === to) return true;
+    const kf = dtypeKindOrd(DTYPE_KIND[from]);
+    const kt = dtypeKindOrd(DTYPE_KIND[to]);
+    return kt >= kf && DTYPE_RANK[to] >= DTYPE_RANK[from];
+  }
+  if (from === to) return true;
+  return promoteTypes(from, to) === to;
 }
 
 export function normalizeAxis(axis: number, ndim: number): number {

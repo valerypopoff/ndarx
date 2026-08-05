@@ -198,10 +198,14 @@ lightweight dtype registry from `js/dtypes.ts`, enforce their narrower dtype-rol
 
 `js/p2-internal.ts` is the lower-level seam for the experimental graph. It owns the shared raw
 array type guards, active-backend promotion (`toActiveBackend`), flat-data access, array
-construction, and shape/axis/index helpers. It imports only low-level loader/core utilities and
+construction, checked shape/axis/index helpers, and the shared experimental dtype-casting
+predicate. It imports low-level loader/core utilities plus the experimental dtype-policy table, and
 must not import a domain module. [`js/nested-array.ts`](../js/nested-array.ts) is one such
 utility: it owns checked nested-number normalization for both `js/api.ts` and this seam, so
 `p2-internal` does not depend on the broad experimental API merely to construct an array.
+Its transpose fallback is also kept here as an internal helper; it is not part of the public
+`p2Indexing` namespace.
+
 `js/p2-core.ts` consumes those helpers while it remains the
 deep-import compatibility owner; domain moves can therefore replace one section at a time
 without duplicating conversion semantics or changing the supported root.
@@ -210,6 +214,13 @@ The first extracted domain owner is [`js/p2-setops.ts`](../js/p2-setops.ts). It 
 one-dimensional membership and set operations (`isin`, `in1d`, `intersect1d`, `union1d`,
 `setdiff1d`, and `setxor1d`). `p2-core.ts` re-exports those functions for deep-import compatibility;
 new experimental code should import the domain module directly.
+
+The indexing domain is now extracted into [`js/p2-indexing.ts`](../js/p2-indexing.ts). It owns
+axis transforms, broadcasting, copy/fill indexing, coordinate conversion, and index-selection
+helpers. `p2-core.ts` re-exports these names for deep-import compatibility and may consume them
+from its remaining domains, but does not implement them. The module imports the shared
+`p2-internal` seam and loader kernels directly, so the move does not create a domain cycle or
+widen the supported root.
 
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does

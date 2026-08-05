@@ -18,10 +18,11 @@
 > consumers, manifests, and current dependency audits. The remaining `PARTIAL`/`OPEN` statuses
 > continue to require the external evidence named in their exit criteria.
 
-> **Latest verified completion (2026-08-05):** **DONE locally** for the current cleanup slice:
+> **Latest verified completion (2026-08-05):** **DONE** for the current cleanup slice:
 > the loader capability projection and optional-capability behavior, intrinsic Arrow callback
-> binding, `searchsorted` forwarding, and optional FFT/fallback guards are implemented and covered
-> by native and forced-Wasm validation. The remaining raw per-export casts and broader
+> binding, `searchsorted` forwarding, optional FFT/fallback guards, indexing-domain extraction,
+> and cross-backend coordinate mode/order validation are implemented and covered by native and
+> forced-Wasm validation. The remaining raw per-export casts and broader
 > `p2-core.ts` ownership split remain intentionally open under R3.3/R3.4.
 
 ### Critical-findings reconciliation
@@ -603,7 +604,7 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
 
 #### R3.3 — Split the long tail only after it is characterized
 
-**Status: PARTIAL.** The lower-level internal seam in item 2 is **DONE locally**; domain-owner
+**Status: PARTIAL.** The lower-level internal seam in item 2 is **DONE**; domain-owner
 moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
 
 1. First pin the current experimental behavior with focused tests in
@@ -614,14 +615,17 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    [`tests/spec/phase-b-parity.test.ts`](tests/spec/phase-b-parity.test.ts),
    [`tests/spec/phase-h-j-parity.test.ts`](tests/spec/phase-h-j-parity.test.ts), and the existing
    broad cross-validation suites. Add a regression before moving any discovered behavior. Record
-   the current raw files as a baseline: `js/p2-core.ts` is about 7,383 lines while the existing
-   `p2-*` files are re-export veneers, so a file rename alone is not a split.
- 2. **DONE locally:** Add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
+   the current raw files as a baseline: after the set-operation and indexing slices,
+   `js/p2-core.ts` is still about 7,500 lines while several `p2-*` files remain re-export veneers,
+   so a file rename alone is not a split.
+ 2. **DONE:** Add a lower-level internal seam (new `js/p2-internal.ts`, and `js/p2-types.ts` only if
    necessary). It owns experimental raw-array types, checked shape/axis helpers, `makeArray`,
-   `asNdArray`, flat-data access, and conversion to the active backend. Rename misleading
+   `asNdArray`, flat-data access, conversion to the active backend, and shared checked broadcast,
+   integer, and dtype-casting helpers. Rename misleading
    `ensureNative` helpers to `toActiveBackend` so forced Wasm never appears to be native. This
-   internal module imports only loader/core utilities; it must not import a domain module.
-   **DONE locally:** `js/p2-internal.ts` now owns those shared seams, including checked shape
+   internal module imports low-level loader/core utilities plus the experimental dtype-policy
+   table; it must not import a domain module.
+   **DONE:** `js/p2-internal.ts` now owns those shared seams, including checked shape
    products and C-stride arithmetic, and shares checked nested-number normalization through the
    low-level `js/nested-array.ts` utility rather than importing the broad API; `p2-core.ts`
    consumes them through a compatibility import,
@@ -637,16 +641,25 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    compatibility/re-export layer, then remove it only after all experimental imports migrate.
    Preserve `p2-core.ts` as a deep-import compatibility barrel while it remains supported; move
    one domain with no semantic or performance change in the same commit.
-   **DONE locally for the first slice:** `js/p2-setops.ts` now owns the six membership and
+   **DONE:** `js/p2-setops.ts` now owns the six membership and
    one-dimensional set operations; `p2-core.ts` only re-exports them for deep-import compatibility.
+   **DONE:** `js/p2-indexing.ts` now owns axis transforms,
+   broadcasting, copy/fill indexing, coordinate conversion, and index-selection helpers;
+   `p2-core.ts` re-exports those functions for deep-import compatibility and may consume them from
+   remaining domains, but does not implement them. Its coordinate helpers validate mode/order before
+   optional kernel dispatch, so native and forced-Wasm calls reject malformed requests identically.
+   The moved module depends on the low-level seam and loader kernels directly, with no domain cycle.
  4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
     then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
     prove a root import still does not load or patch the experimental graph. Keep every moved API
     explicitly experimental in [`docs/architecture.md`](docs/architecture.md) and
     [`docs/compatibility.md`](docs/compatibility.md).
-    **DONE locally for the set-operation slice:** existing `p2.ts` and `experimental.ts` routing
+    **DONE:** existing `p2.ts` and `experimental.ts` routing
     already reaches the compatibility re-exports and the `p2Setops` namespace, so no entrypoint
     source change was required; isolation and experimental-boundary checks passed.
+    **DONE:** existing entrypoint routing continues through the
+    compatibility barrel and `p2Indexing` namespace; native and forced-Wasm focused suites plus
+    entrypoint isolation passed without widening the supported root.
 
 #### R3.4 — Finish raw/experimental type ownership without widening the root
 

@@ -118,7 +118,14 @@ or flat-index arithmetic begins, including an over-limit stride metadata vector 
 The set-operation extraction is covered at both seams: the existing compatibility-barrel calls verify
 deep-import compatibility, while `tests/spec/p2-completeness.test.ts` imports `p2-setops.ts`
 directly to prove the domain owner is executable without routing back through the compatibility
-barrel. The set-operation namespace remains experimental and is not added to the supported root.
+barrel. The indexing extraction has the same guard in `tests/spec/p2-internal-boundary.test.ts`:
+it imports `p2-indexing.ts` directly, verifies it does not import the compatibility barrel, and
+exercises direct axis/index helpers. It also asserts that low-level transpose, broadcast, and cast
+helpers do not leak into that namespace, and that coordinate mode/order validation happens before
+an optional native kernel can create backend-specific behavior. The test also proves every direct
+indexing function is the same function re-exported from `p2-core.ts`, preventing a second
+compatibility implementation. Both namespaces remain experimental and are not added to the
+supported root.
 
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output

@@ -120,7 +120,8 @@ and its contract manifest promote a method or operation.
 
 The experimental long tail now has a lower-level seam in [`js/p2-internal.ts`](../js/p2-internal.ts).
 That module owns raw-array type guards, active-backend promotion, flat-data access, array
-construction, and shared shape/axis/index helpers. It may depend on the loader and other core
+construction, checked shape/axis/index helpers, and the shared experimental dtype-casting
+predicate. It may depend on the loader and other core
 utilities, including [`js/nested-array.ts`](../js/nested-array.ts) for checked nested-number
 normalization, but it must not import a domain module. [`js/p2-core.ts`](../js/p2-core.ts) remains the
 deep-import compatibility owner and consumes this seam until individual `p2-*` veneers become
@@ -129,12 +130,20 @@ never described as native. The shared `product` helper delegates to the checked 
 guard, so oversized experimental iteration shapes fail before an imprecise loop bound or staging
 allocation can be created. `cStrides` applies the same dimension and safe-product checks before
 flat-index arithmetic can lose precision, and checks metadata rank before allocating its stride
-vector.
+vector. Keep fallback-only helpers such as `transposeWithAxes` in this seam; do not re-export them
+from a domain namespace merely because a domain operation uses them.
 
 The first domain extraction is complete for set operations: [`js/p2-setops.ts`](../js/p2-setops.ts)
 now owns membership and one-dimensional set routines. Keep `p2-core.ts` as the compatibility
 re-export for existing deep imports, and add future implementation changes to the domain module so
 the compatibility barrel does not become a second owner.
+
+The indexing extraction is also complete for [`js/p2-indexing.ts`](../js/p2-indexing.ts). That
+module owns axis transforms, broadcasting, copy/fill indexing, coordinate conversion, and
+index-selection helpers; `p2-core.ts` re-exports them for deep-import compatibility and may consume
+them from its remaining domains, but does not implement them. Keep implementation changes in the
+domain module and preserve the native/Wasm focused indexing and entrypoint-isolation checks when
+changing it.
 
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on

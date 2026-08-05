@@ -236,3 +236,7 @@ The generated broad inventory now records the following honestly:
 
 These names are experimental-only. Their presence under
 `ndarx/experimental` must not be converted into a compatibility claim.
+
+The experimental indexing helpers are implemented in `js/p2-indexing.ts`; the historical
+`js/p2-core.ts` path is retained only as a deep-import compatibility barrel. This ownership split
+does not promote any indexing helper into the supported root or change its compatibility status.
