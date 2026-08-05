@@ -137,6 +137,35 @@ remain experimental and are not added to the supported root. The experimental-en
 verifies that `p2Array` retains the complete historical namespace through its thin compatibility
 adapter.
 
+The boundary test also imports `p2-ufunc.ts` directly, rejects a `p2-core.ts` dependency, exercises
+representative unary, logical, and bitwise operations, and proves every moved function is the same
+function re-exported from `p2-core.ts`. Its private map helpers are kept in
+`p2-ufunc-internal.ts`, so they cannot become accidental experimental exports. The focused suite
+is run under native and forced-Wasm execution; the broad ufunc and Phase H/J parity suites retain
+the original value, broadcasting, special-number (including infinite log-add-exp), and error
+behavior while the owner moves, including signed-NaN sign-source handling for `copysign` and
+`signbit`, signed-zero tie handling for all extrema helpers, and the existing positive-distance
+`spacing` contract. The tests keep `round`'s documented JavaScript half-toward-positive-infinity
+contract separate from ties-to-even `rint` and verify divisor-signed zero remainders.
+They also verify that `modf` retains signed zeroes in both outputs.
+
+The same boundary test imports `p2-stats.ts` directly, rejects both `p2-core.ts` dependencies,
+checks that the private range helper is not public, exercises unique/quantile/axis/histogram/sort
+behavior, and proves every statistics function is identical to the compatibility-barrel export.
+Native and forced-Wasm focused suites plus the broad Phase H/J and completeness suites protect the
+existing special-number, shape, and optional-kernel behavior. Boundary cases also cover invalid
+quantiles, empty quantile-list output shapes, NaN/infinite log-add-exp combinations, finite-range validation, empty-axis NaN
+reductions, zero-length reduction outputs, NaN digitize placement, histogramdd range shape, and staging-size guards.
+The statistics boundary also checks total-order sorting of NaN and signed-zero values, signed-zero
+uniqueness, and descending explicit histogram edges.
+
+The boundary test also imports `p2-fft.ts` directly, rejects a `p2-core.ts` dependency, exercises
+representative complex, real-spectrum, and frequency behavior, and proves every moved FFT
+function is identical to the compatibility-barrel export. Native and forced-Wasm runs retain the
+FFT fast-path/fallback, half-spectrum truncate/pad behavior, duplicate-axis, resize-shape,
+empty-axis copy behavior, native-compatible-spectrum dispatch, and Phase H/J parity coverage.
+The focused linalg coverage also exercises a zero-length outer `vecdot` result on both backends.
+
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
 construction, overlapping views, `out=` writes, promotion back to the active backend, and

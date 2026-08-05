@@ -153,6 +153,51 @@ direct-domain plus barrel-identity checks in both native and forced-Wasm test pr
 experimental `p2Array` namespace is assembled by `p2-array-compat.ts`, which preserves the
 deferred helper names while the domain extraction proceeds incrementally.
 
+The elementwise/logical/comparison/bitwise ufunc slice is complete for
+[`js/p2-ufunc.ts`](../js/p2-ufunc.ts). Keep its private broadcast-map helpers in
+`p2-ufunc-internal.ts`; do not move them into `p2-core.ts` or expose them through the experimental
+namespace. `p2-core.ts` is only a compatibility re-export for the moved functions and the shared
+`ComplexArray` type. Preserve the no-`p2-core` dependency boundary and run the direct ufunc,
+barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting, I/O, and
+miscellaneous helpers remain intentionally deferred until their behavior is characterized as
+coherent slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
+`signbit`, and resolve signed-zero ties in all four extrema helpers consistently. The public `round`
+helper intentionally keeps its JavaScript-compatible half-toward-positive-infinity behavior;
+`rint` is the ties-to-even helper. The existing ndarx `spacing` contract intentionally returns a
+positive distance for finite inputs. Keep `nextafter` and sign-bit inspection on their shared
+module-local IEEE-754 buffer so elementwise calls do not allocate an `ArrayBuffer` per value. Keep
+zero-valued `mod`/`remainder` results signed like their divisor, including exact multiples, and
+keep `modf` fractional and integral zeroes signed like their input.
+
+The statistics extraction is complete for [`js/p2-stats.ts`](../js/p2-stats.ts). Keep unique,
+quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and
+`sortComplex` changes in that owner; `p2-core.ts` is only their compatibility re-export. The
+private `minMaxNumbers` helper belongs to `p2-stats-internal.ts` and must not leak through
+`p2Stats`. Preserve the no-`p2-core` boundary, direct-domain/function-identity checks, and native
+and forced-Wasm statistics suites when changing this domain. Validate quantiles before optional
+native dispatch, preserve an empty quantile list as a leading zero-length result axis, propagate
+ordinary quantile NaNs consistently, and keep histogramdd range and
+staging-size validation ahead of temporary edge/count allocations. Preserve NumPy's special-number
+identity rules in `unique` (signed zeros are one value) and reject descending explicit histogram
+edges before constructing output arrays; reject non-finite histogram ranges before edge generation.
+Keep `digitize`'s NaN placement at the outside of a monotonic bin sequence. For NaN reductions,
+distinguish an omitted axis (full reduction) from an explicitly empty axis list (element-wise
+identity reduction), and distinguish a
+rank-zero scalar from an output that retains a zero-length axis. Avoid speculative first-quantile
+work when a multi-quantile result is requested. Keep `sortComplex`
+on the same total-order special-number comparator as `unique`.
+
+The FFT extraction is complete for [`js/p2-fft.ts`](../js/p2-fft.ts). Keep FFT, real/Hermitian,
+frequency, shift, and N-dimensional changes in that owner; `p2-core.ts` is only the compatibility
+re-export. Preserve its no-`p2-core` dependency boundary, keep optional native/JS fallback
+selection local to the domain, and run the direct FFT, barrel-identity, native, forced-Wasm, and
+Phase H/J parity checks when changing it. Keep FFT axis lists unique and validate every requested
+`irfftn` length before staging output; do not silently discard resize dimensions. I/O, random,
+and miscellaneous helpers remain deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
+fallbacks must use the same truncate/pad rule when an explicit output length differs from the
+supplied half-spectrum. Dispatch a resized `irfft` spectrum directly to that fallback; the native
+kernel is reserved for an already matching half-spectrum rather than being used for control flow.
+
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on
 module-private `WeakSet` identity rather than the retained legacy marker, so arbitrary objects

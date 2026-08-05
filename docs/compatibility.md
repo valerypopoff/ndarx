@@ -248,3 +248,22 @@ not promote them into the supported root or change their compatibility status; t
 array helpers stay in `p2-core.ts` until separately characterized and extracted.
 The experimental `p2Array` namespace routes through `p2-array-compat.ts` so those deferred
 names remain available without adding a `p2-core.ts` dependency to the extracted domain.
+
+The characterized experimental elementwise, logical, comparison, and bitwise helpers now live
+in `js/p2-ufunc.ts`; `p2-core.ts` retains only the deep-import compatibility re-exports and the
+shared `ComplexArray` type. Their domain-local map helpers are private to
+`p2-ufunc-internal.ts`. This extraction does not promote any ufunc into the supported root or
+change its compatibility status; sorting, I/O, and miscellaneous long-tail helpers remain in the
+compatibility barrel until separately characterized.
+
+The characterized statistics surface now lives in `js/p2-stats.ts`; `p2-core.ts` keeps only the
+deep-import compatibility re-exports. This covers unique, quantiles and NaN reductions,
+histograms, covariance/correlation, axis reductions, counting helpers, and `sortComplex` without
+promoting any of them into the supported root. The private range helper in
+`p2-stats-internal.ts` is not an experimental namespace export.
+
+The characterized experimental FFT surface now lives in `js/p2-fft.ts`; `p2-core.ts` retains
+only the deep-import compatibility re-exports. This extraction covers one-dimensional,
+two-dimensional, N-dimensional, real/Hermitian, frequency, and shift helpers without promoting
+them into the supported root or changing their compatibility status. The owner keeps optional
+native-kernel selection and JS fallbacks behind the same experimental boundary.

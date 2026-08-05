@@ -5,7 +5,11 @@ import { describe, expect, it } from 'vitest';
 import * as core from '../../js/p2-core.js';
 import { asNdArray } from '../../js/p2-internal.js';
 import * as arrayDomain from '../../js/p2-array.js';
+import * as fftDomain from '../../js/p2-fft.js';
 import * as indexing from '../../js/p2-indexing.js';
+import * as statsDomain from '../../js/p2-stats.js';
+import * as ufuncDomain from '../../js/p2-ufunc.js';
+import { NdArrayLite } from '../../js/ndarray-lite.js';
 
 const P2_INTERNAL_SOURCE = readFileSync(
   join(process.cwd(), 'js', 'p2-internal.ts'),
@@ -29,6 +33,46 @@ const P2_ARRAY_SOURCE = readFileSync(
 );
 const P2_ARRAY_IMPORTS = Array.from(
   P2_ARRAY_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_FFT_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-fft.ts'),
+  'utf8',
+);
+const P2_FFT_IMPORTS = Array.from(
+  P2_FFT_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_UFUNC_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-ufunc.ts'),
+  'utf8',
+);
+const P2_UFUNC_IMPORTS = Array.from(
+  P2_UFUNC_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_UFUNC_INTERNAL_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-ufunc-internal.ts'),
+  'utf8',
+);
+const P2_UFUNC_INTERNAL_IMPORTS = Array.from(
+  P2_UFUNC_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_STATS_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-stats.ts'),
+  'utf8',
+);
+const P2_STATS_IMPORTS = Array.from(
+  P2_STATS_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_STATS_INTERNAL_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-stats-internal.ts'),
+  'utf8',
+);
+const P2_STATS_INTERNAL_IMPORTS = Array.from(
+  P2_STATS_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
 );
 
@@ -79,6 +123,140 @@ describe('p2 ownership boundaries', () => {
     ]);
 
     for (const [name, implementation] of Object.entries(arrayDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the ufunc domain independent and barrel-compatible', () => {
+    expect(P2_UFUNC_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_UFUNC_INTERNAL_IMPORTS).not.toContain('./p2-core.js');
+    expect(ufuncDomain).not.toHaveProperty('unaryMap');
+    expect(ufuncDomain).not.toHaveProperty('binaryMap');
+
+    const input = asNdArray([-2, 0, 2]);
+    expect(Array.from(ufuncDomain.square(input).toF64Array())).toEqual([4, 0, 4]);
+    expect(Array.from(ufuncDomain.logicalAnd(input, asNdArray([0, 1, 1])).toF64Array())).toEqual([0, 0, 1]);
+    expect(Array.from(ufuncDomain.bitwiseXor(asNdArray([1, 2]), asNdArray([3, 1])).toF64Array())).toEqual([2, 3]);
+    expect(ufuncDomain.logaddexp(asNdArray([Number.POSITIVE_INFINITY]), asNdArray([0])).item([0])).toBe(Infinity);
+    expect(ufuncDomain.logaddexp2(asNdArray([Number.POSITIVE_INFINITY]), asNdArray([0])).item([0])).toBe(Infinity);
+    expect(ufuncDomain.logaddexp(asNdArray([Number.POSITIVE_INFINITY]), asNdArray([Number.NaN])).item([0])).toBeNaN();
+    expect(ufuncDomain.logaddexp2(asNdArray([Number.POSITIVE_INFINITY]), asNdArray([Number.NaN])).item([0])).toBeNaN();
+    expect(ufuncDomain.copysign(asNdArray([1]), asNdArray([Number.NaN])).item([0])).toBe(1);
+    const signedNaNs = new NdArrayLite(new Float64Array([Number.NaN, -Number.NaN]), [2]);
+    const signedNaNInputs = new NdArrayLite(new Float64Array([1, 1]), [2]);
+    expect(ufuncDomain.copysign(signedNaNInputs, signedNaNs).item([1])).toBe(-1);
+    expect(Array.from(ufuncDomain.signbit(signedNaNs).toF64Array())).toEqual([0, 1]);
+    const mixedZeroMax = ufuncDomain.maximum(asNdArray([-0]), asNdArray([0])).item([0]);
+    const mixedZeroMin = ufuncDomain.minimum(asNdArray([-0]), asNdArray([0])).item([0]);
+    expect(Object.is(mixedZeroMax, 0)).toBe(true);
+    expect(Object.is(mixedZeroMin, 0)).toBe(true);
+    const fmaxZeros = Array.from(ufuncDomain.fmax(asNdArray([-0, 0]), asNdArray([0, -0])).toF64Array());
+    const fminZeros = Array.from(ufuncDomain.fmin(asNdArray([-0, 0]), asNdArray([0, -0])).toF64Array());
+    expect(fmaxZeros.every((value) => Object.is(value, 0))).toBe(true);
+    expect(fminZeros.every((value) => Object.is(value, -0))).toBe(true);
+    const remainderZeros = Array.from(ufuncDomain.remainder(asNdArray([-0, 0]), asNdArray([3, -3])).toF64Array());
+    expect(Object.is(remainderZeros[0], 0)).toBe(true);
+    expect(Object.is(remainderZeros[1], -0)).toBe(true);
+    const [fractional, integral] = ufuncDomain.modf(asNdArray([-2, -0, 2]));
+    expect(Object.is(fractional.item([0]), -0)).toBe(true);
+    expect(Object.is(fractional.item([1]), -0)).toBe(true);
+    expect(Object.is(integral.item([1]), -0)).toBe(true);
+
+    for (const [name, implementation] of Object.entries(ufuncDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the FFT domain independent and barrel-compatible', () => {
+    expect(P2_FFT_IMPORTS).not.toContain('./p2-core.js');
+
+    const input = asNdArray([1, 0, 0, 0]);
+    const transformed = fftDomain.fft(input);
+    expect(Array.from(transformed.real.toF64Array())).toEqual([1, 1, 1, 1]);
+    expect(Array.from(transformed.imag.toF64Array())).toEqual([0, 0, 0, 0]);
+
+    const realSpectrum = fftDomain.rfft(input);
+    expect(Array.from(realSpectrum.real.toF64Array())).toEqual([1, 1, 1]);
+    expect(Array.from(fftDomain.fftfreq(4).toF64Array())).toEqual([0, 0.25, 0.5, -0.25]);
+    const shiftedNoAxes = fftDomain.fftshift(input, []);
+    expect(shiftedNoAxes).not.toBe(input);
+    expect(Array.from(shiftedNoAxes.toF64Array())).toEqual([1, 0, 0, 0]);
+    expect(fftDomain.fftshift(asNdArray([]).reshape([0, 2]), 1).shape).toEqual([0, 2]);
+    const shortSpectrum = { real: asNdArray([1, 2]), imag: asNdArray([0, 0]) };
+    const paddedInverse = fftDomain.irfft(shortSpectrum, 8);
+    expect(paddedInverse.shape).toEqual([8]);
+    expect(paddedInverse.item([0])).toBeCloseTo(0.625, 12);
+    expect(paddedInverse.item([1])).toBeCloseTo(0.4785533905932738, 12);
+    const truncatedInverse = fftDomain.irfft(
+      { real: asNdArray([1, 2, 3]), imag: asNdArray([0, 0, 0]) },
+      3,
+    );
+    expect(truncatedInverse.item([0])).toBeCloseTo(1.6666666666666667, 12);
+    expect(truncatedInverse.item([1])).toBeCloseTo(-0.3333333333333333, 12);
+    expect(truncatedInverse.item([2])).toBeCloseTo(-0.3333333333333333, 12);
+    expect(() => fftDomain.fftn(asNdArray([[1, 2], [3, 4]]), [0, 0])).toThrow(/axes entries must be unique/i);
+    const spectrumNd = fftDomain.rfftn(asNdArray([[1, 2, 3], [4, 5, 6]]), [0, 1]);
+    expect(() => fftDomain.irfftn(spectrumNd, [3], [0, 1])).toThrow(/one length per axis/i);
+    expect(fftDomain.irfftn(spectrumNd, [3, 4], [0, 1]).shape).toEqual([3, 4]);
+    const wideSpectrum = fftDomain.rfftn(asNdArray([[1, 2, 3, 4], [5, 6, 7, 8]]), [0, 1]);
+    const truncatedNd = fftDomain.irfftn(wideSpectrum, [2, 3], [0, 1]);
+    expect(truncatedNd.item([0, 0])).toBeCloseTo(2, 12);
+    expect(truncatedNd.item([0, 1])).toBeCloseTo(2.8452994616207485, 12);
+
+    for (const [name, implementation] of Object.entries(fftDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the statistics domain independent and barrel-compatible', () => {
+    expect(P2_STATS_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_STATS_INTERNAL_IMPORTS).not.toContain('./p2-core.js');
+    expect(statsDomain).not.toHaveProperty('minMaxNumbers');
+
+    const input = asNdArray([1, 2, 1, 3]);
+    expect(Array.from(statsDomain.unique(input).toF64Array())).toEqual([1, 2, 3]);
+    expect(statsDomain.unique(asNdArray([-0, 0])).shape).toEqual([1]);
+    expect(statsDomain.quantile(input, 0.5)).toBe(1.5);
+    expect(statsDomain.quantile(asNdArray([1, Number.NaN]), 0)).toBeNaN();
+    expect(() => statsDomain.quantile(input, Number.NaN)).toThrow(/quantile q must be in \[0, 1\]/i);
+    expect(() => statsDomain.nanquantile(input, 2)).toThrow(/quantile q must be in \[0, 1\]/i);
+    expect((statsDomain.nanquantile(input, []) as typeof input).shape).toEqual([0]);
+    expect((statsDomain.nanquantile(asNdArray([[1, Number.NaN], [3, 4]]), [], 0) as typeof input).shape).toEqual([0, 2]);
+    const scalarAxes = asNdArray([1, Number.NaN]);
+    const noAxisVar = statsDomain.nanvar(scalarAxes, { axis: [] }) as typeof scalarAxes;
+    expect(noAxisVar.shape).toEqual([2]);
+    expect(noAxisVar.item([0])).toBe(0);
+    expect(noAxisVar.item([1])).toBeNaN();
+    expect(Array.from((statsDomain.nanprod(scalarAxes, { axis: [] }) as typeof scalarAxes).toF64Array())).toEqual([1, 1]);
+    const emptyColumn = asNdArray([[], []]);
+    expect((statsDomain.nanvar(emptyColumn, { axis: 0 }) as typeof input).shape).toEqual([0]);
+    expect((statsDomain.nanprod(emptyColumn, { axis: 0 }) as typeof input).shape).toEqual([0]);
+    expect((statsDomain.nanquantile(emptyColumn, 0.5, 0) as typeof input).shape).toEqual([0]);
+    expect((statsDomain.nanquantile(emptyColumn, [0.25, 0.75], 0) as typeof input).shape).toEqual([2, 0]);
+    expect(statsDomain.nancumsum(emptyColumn, { axis: 0 }).shape).toEqual([2, 0]);
+    expect(statsDomain.ptp(asNdArray([1, Number.NaN]))).toBeNaN();
+    expect(() => statsDomain.digitize(asNdArray([1]), asNdArray([0, 2, 1]))).toThrow(/monotonically/i);
+    expect(Array.from(statsDomain.digitize(asNdArray([Number.NaN]), asNdArray([0, 1])).toF64Array())).toEqual([2]);
+    expect(() => statsDomain.histogram_bin_edges(asNdArray([1, 2]), [0, 2, 1])).toThrow(/monotonically/i);
+    expect(() => statsDomain.histogram(input, 2, [0, Number.POSITIVE_INFINITY])).toThrow(/finite bounds/i);
+    expect(() => statsDomain.histogram_bin_edges(input, 2, [Number.NEGATIVE_INFINITY, 1])).toThrow(/finite bounds/i);
+    expect(() => statsDomain.histogramdd(asNdArray([[1, 2]]), [2.5, 2])).toThrow(/positive safe integer/i);
+    expect(() => statsDomain.histogramdd(asNdArray([[1, 2]]), [1_000_000, 1_000_000])).toThrow(/temporary per-array limit/i);
+    expect(() => statsDomain.histogramdd(asNdArray([[1, 2]]), 2, [[0, 1]])).toThrow(/one \[min, max\] pair per dimension/i);
+    expect(Array.from(statsDomain.anyWithAxis(asNdArray([[0, 1], [0, 0]]), { axis: 0 }).toF64Array())).toEqual([0, 1]);
+    expect(Array.from(statsDomain.histogram(input, 2).hist.toF64Array())).toEqual([2, 2]);
+    expect(Array.from(statsDomain.sortComplex(asNdArray([3, 1, 2])).toF64Array())).toEqual([1, 2, 3]);
+    const sortedSpecial = statsDomain.sortComplex(asNdArray([Number.NaN, 1, -0, 0]));
+    expect(Array.from(sortedSpecial.toF64Array()).slice(0, 3)).toEqual([-0, 0, 1]);
+    expect(sortedSpecial.item([3])).toBeNaN();
+
+    for (const [name, implementation] of Object.entries(statsDomain)) {
       if (typeof implementation === 'function') {
         expect((core as Record<string, unknown>)[name]).toBe(implementation);
       }

@@ -155,6 +155,8 @@ describe('P1 4.2 linalg', () => {
     expect(vdot(a, b)).toBe(32);
     expect((inner(a, b) as InstanceType<typeof NdArray>).item([])).toBe(32);
     expect(vecdot(a, b)).toBe(32);
+    const emptyRows = array([], [0]).reshape([0, 2]);
+    expect((vecdot(emptyRows, emptyRows, 1) as InstanceType<typeof NdArray>).shape).toEqual([0]);
 
     const m = array([1, 2, 3, 4, 5, 6], [2, 3]);
     const v = array([1, 1, 1], [3]);

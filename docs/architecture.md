@@ -231,6 +231,29 @@ guards, and dtype definitions, but never imports `p2-core.ts`. The experimental 
 namespace uses `js/p2-array-compat.ts` to combine this slice with the deferred barrel helpers
 without making the domain module depend on `p2-core.ts`.
 
+The elementwise/logical/comparison/bitwise slice is now owned by
+[`js/p2-ufunc.ts`](../js/p2-ufunc.ts). Its private broadcast-map helpers live in the
+domain-local [`js/p2-ufunc-internal.ts`](../js/p2-ufunc-internal.ts), while `p2-core.ts` only
+re-exports the moved functions and the shared `ComplexArray` type for deep-import compatibility.
+The ufunc owner imports the low-level seam, indexing broadcast, and loader kernels directly and
+does not import `p2-core.ts`; the remaining sorting, I/O, and miscellaneous helpers remain in
+the compatibility barrel until their own characterized moves.
+
+The statistics domain is now owned by [`js/p2-stats.ts`](../js/p2-stats.ts). It contains unique,
+quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and
+`sortComplex` helpers. Its private `minMaxNumbers` helper is isolated in
+[`js/p2-stats-internal.ts`](../js/p2-stats-internal.ts) because a few still-unmoved compatibility
+helpers use the same range calculation. `p2-core.ts` re-exports the statistics surface for
+deep-import compatibility and does not implement it; the moved domain imports the low-level seam,
+indexing operations, and optional loader kernels directly.
+
+The FFT domain is now owned by [`js/p2-fft.ts`](../js/p2-fft.ts). It contains the split-complex
+one-dimensional, two-dimensional, N-dimensional, real/Hermitian, frequency, and shift helpers,
+including their JS fast paths, optional native kernels, and checked resize/shape handling.
+`p2-core.ts` re-exports the FFT surface for deep-import compatibility, while the domain imports
+only the low-level array seam and loader capabilities; it does not import `p2-core.ts` or widen
+the supported root.
+
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
 not load a backend, the filesystem, the environment, or Vitest. Both the root-only

@@ -1819,6 +1819,11 @@ ndarx/
 │   ├── p2-core.ts         # Long-tail JS implementation and compatibility barrel
 │   ├── p2-array.ts        # Extracted construction/grid experimental domain
 │   ├── p2-array-compat.ts # Experimental p2Array namespace compatibility adapter
+│   ├── p2-ufunc.ts        # Extracted elementwise/logical/bitwise experimental domain
+│   ├── p2-ufunc-internal.ts # Private ufunc broadcast-map helpers
+│   ├── p2-stats.ts        # Extracted statistics/reduction experimental domain
+│   ├── p2-stats-internal.ts # Private statistics numeric helpers
+│   ├── p2-fft.ts          # Extracted FFT/frequency/shift experimental domain
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities
