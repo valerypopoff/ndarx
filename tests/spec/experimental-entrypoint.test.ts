@@ -4,6 +4,15 @@ import * as experimental from '../../js/experimental.js';
 import * as supported from '../../js/index.js';
 import contract from '../../docs/public-api-contract.json';
 
+const P2_ARRAY_NAMESPACE_EXPORTS = [
+  'asarray', 'asanyarray', 'asarray_chkfinite', 'ascontiguousarray',
+  'asfortranarray', 'requireArray', 'atleast_1d', 'atleast_2d', 'atleast_3d',
+  'logspace', 'geomspace', 'indices', 'ix_', 'ogrid', 'mgrid', 'vander',
+  'diagflat', 'tri', 'tile', 'repeat', 'append', 'delete_', 'insert', 'resize',
+  'trim_zeros', 'pad', 'choose', 'place', 'put', 'putmask', 'fill_diagonal',
+  'mask_indices',
+] as const;
+
 describe('experimental package entrypoint', () => {
   it('contains the supported surface plus the labelled long tail', () => {
     const names = new Set(Object.keys(experimental));
@@ -11,6 +20,13 @@ describe('experimental package entrypoint', () => {
     expect(names.size).toBeGreaterThan(contract.runtimeExports.length);
     expect(typeof experimental.memmap).toBe('function');
     expect(typeof experimental.fft).toBe('function');
+  });
+
+  it('preserves the complete p2Array namespace while domains are extracted incrementally', () => {
+    expect(Object.keys(experimental.p2Array).sort()).toEqual([...P2_ARRAY_NAMESPACE_EXPORTS].sort());
+    for (const name of P2_ARRAY_NAMESPACE_EXPORTS) {
+      expect(experimental.p2Array[name]).toBe((experimental as Record<string, unknown>)[name]);
+    }
   });
 
   it('owns the private compatibility protocol patch', () => {

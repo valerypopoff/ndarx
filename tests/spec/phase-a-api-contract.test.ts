@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -12,22 +12,31 @@ const REPO_ROOT = join(__dirname, '..', '..');
 const DIST_INDEX = join(__dirname, '..', '..', 'dist', 'index.js');
 const DIST_INDEX_URL = pathToFileURL(DIST_INDEX).href;
 const DIST_DECL = join(__dirname, '..', '..', 'dist', 'index.d.ts');
+const DIST_EXPERIMENTAL = join(__dirname, '..', '..', 'dist', 'experimental.js');
+const DIST_EXPERIMENTAL_URL = pathToFileURL(DIST_EXPERIMENTAL).href;
+const collectTypeScriptSources = (directory: string): string[] => readdirSync(
+  directory,
+  { withFileTypes: true },
+).flatMap((entry) => {
+  const path = join(directory, entry.name);
+  if (entry.isDirectory()) return collectTypeScriptSources(path);
+  return entry.isFile() && entry.name.endsWith('.ts') ? [path] : [];
+});
 const BUILD_INPUTS = [
   join(__dirname, '..', '..', 'tsconfig.json'),
-  join(__dirname, '..', '..', 'js', 'index.ts'),
-  join(__dirname, '..', '..', 'js', 'api.ts'),
-  join(__dirname, '..', '..', 'js', 'loader.ts'),
-  join(__dirname, '..', '..', 'js', 'ndarray.ts'),
+  join(__dirname, '..', '..', 'index.d.ts'),
+  ...collectTypeScriptSources(join(__dirname, '..', '..', 'js')),
 ];
 
 const needsTscBuild = (): boolean => {
-  if (!existsSync(DIST_INDEX) || !existsSync(DIST_DECL)) {
+  if (!existsSync(DIST_INDEX) || !existsSync(DIST_DECL) || !existsSync(DIST_EXPERIMENTAL)) {
     return true;
   }
 
   const distMtimeMs = Math.min(
     statSync(DIST_INDEX).mtimeMs,
     statSync(DIST_DECL).mtimeMs,
+    statSync(DIST_EXPERIMENTAL).mtimeMs,
   );
   for (const inputPath of BUILD_INPUTS) {
     if (statSync(inputPath).mtimeMs > distMtimeMs) {
@@ -151,6 +160,24 @@ describe('Phase A - import contract', () => {
       arrayFromFlat: 'function',
       shape: [2, 2],
       tolist: 'function',
+    });
+  });
+
+  it('ESM experimental namespace retains the complete p2Array compatibility surface', () => {
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import * as np from ${JSON.stringify(DIST_EXPERIMENTAL_URL)}; console.log(JSON.stringify({ construction: np.p2Array.asarray === np.asarray, deferred: np.p2Array.pad === np.pad, members: Object.keys(np.p2Array).length }));`,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+
+    expect(JSON.parse(out)).toEqual({
+      construction: true,
+      deferred: true,
+      members: 32,
     });
   });
 });

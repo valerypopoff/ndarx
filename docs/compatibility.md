@@ -240,3 +240,11 @@ These names are experimental-only. Their presence under
 The experimental indexing helpers are implemented in `js/p2-indexing.ts`; the historical
 `js/p2-core.ts` path is retained only as a deep-import compatibility barrel. This ownership split
 does not promote any indexing helper into the supported root or change its compatibility status.
+
+The first experimental construction/grid slice is implemented in `js/p2-array.ts`; `p2-core.ts`
+retains the deep-import compatibility barrel for those names. This ownership split covers
+conversion/layout, dimensionality, spacing, index/grid, and Vandermonde helpers only. It does
+not promote them into the supported root or change their compatibility status; the remaining
+array helpers stay in `p2-core.ts` until separately characterized and extracted.
+The experimental `p2Array` namespace routes through `p2-array-compat.ts` so those deferred
+names remain available without adding a `p2-core.ts` dependency to the extracted domain.

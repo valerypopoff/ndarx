@@ -222,6 +222,15 @@ from its remaining domains, but does not implement them. The module imports the 
 `p2-internal` seam and loader kernels directly, so the move does not create a domain cycle or
 widen the supported root.
 
+The first construction/grid slice is now extracted into [`js/p2-array.ts`](../js/p2-array.ts).
+It owns array conversion and layout helpers, dimensionality promotion, spacing, index/grid
+creation, and Vandermonde construction. `p2-core.ts` re-exports these names for deep-import
+compatibility; the remaining array helpers stay in the compatibility barrel until their own
+coherent slice is characterized. The domain depends on `p2-internal`, `p2-indexing`, allocation
+guards, and dtype definitions, but never imports `p2-core.ts`. The experimental `p2Array`
+namespace uses `js/p2-array-compat.ts` to combine this slice with the deferred barrel helpers
+without making the domain module depend on `p2-core.ts`.
+
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
 not load a backend, the filesystem, the environment, or Vitest. Both the root-only

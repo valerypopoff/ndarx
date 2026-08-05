@@ -1816,7 +1816,9 @@ ndarx/
 │   ├── index.ts           # Main entry point, re-exports
 │   ├── loader.ts          # Binding loader: native-first, Node-Wasm fallback
 │   ├── ndarray-lite.ts    # Internal small-float64 JS implementation
-│   ├── p2-core.ts         # Long-tail JS implementation and experimental surfaces
+│   ├── p2-core.ts         # Long-tail JS implementation and compatibility barrel
+│   ├── p2-array.ts        # Extracted construction/grid experimental domain
+│   ├── p2-array-compat.ts # Experimental p2Array namespace compatibility adapter
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities

@@ -21,8 +21,9 @@
 > **Latest verified completion (2026-08-05):** **DONE** for the current cleanup slice:
 > the loader capability projection and optional-capability behavior, intrinsic Arrow callback
 > binding, `searchsorted` forwarding, optional FFT/fallback guards, indexing-domain extraction,
-> and cross-backend coordinate mode/order validation are implemented and covered by native and
-> forced-Wasm validation. The remaining raw per-export casts and broader
+> construction/grid `p2-array` extraction, compatibility namespace preservation, generated
+> package freshness verification, and cross-backend coordinate mode/order validation are
+> implemented and covered by native and forced-Wasm validation. The remaining raw per-export casts and broader
 > `p2-core.ts` ownership split remain intentionally open under R3.3/R3.4.
 
 ### Critical-findings reconciliation
@@ -649,6 +650,12 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
    remaining domains, but does not implement them. Its coordinate helpers validate mode/order before
    optional kernel dispatch, so native and forced-Wasm calls reject malformed requests identically.
    The moved module depends on the low-level seam and loader kernels directly, with no domain cycle.
+   **DONE (construction/grid slice):** `js/p2-array.ts` now owns array conversion and layout
+   helpers, dimensionality promotion, spacing, index/grid creation, and Vandermonde construction.
+   `p2-core.ts` only re-exports these functions for deep-import compatibility; the remaining
+   array helpers stay deferred until their own coherent slice is characterized. Direct-domain
+   execution, no-`p2-core` dependency, and barrel-identity checks run in native and forced-Wasm
+   processes without widening the supported root.
  4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
     then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
     prove a root import still does not load or patch the experimental graph. Keep every moved API
@@ -660,6 +667,16 @@ moves and the final `p2-core.ts` compatibility-barrel cleanup remain open.
     **DONE:** existing entrypoint routing continues through the
     compatibility barrel and `p2Indexing` namespace; native and forced-Wasm focused suites plus
     entrypoint isolation passed without widening the supported root.
+    **DONE (construction/grid slice):** `p2.ts` now routes its `p2Array` namespace through the
+    thin `p2-array-compat.ts` adapter. The adapter preserves deferred array helpers from the
+    compatibility barrel while the moved construction/grid functions come directly from
+    `p2-array.ts`; the direct-domain boundary and experimental-entrypoint tests confirm the
+    moved functions remain experimental without reintroducing a domain-to-barrel dependency or
+    dropping a historical `p2Array` member.
+    **DONE (generated package verification):** `tests/spec/phase-a-api-contract.test.ts` now
+    watches every TypeScript source for stale generated output and probes the compiled
+    `dist/experimental.js` namespace, so a package smoke cannot pass against an outdated
+    experimental-domain build.
 
 #### R3.4 — Finish raw/experimental type ownership without widening the root
 

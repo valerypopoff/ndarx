@@ -145,6 +145,14 @@ them from its remaining domains, but does not implement them. Keep implementatio
 domain module and preserve the native/Wasm focused indexing and entrypoint-isolation checks when
 changing it.
 
+The first construction/grid slice is complete for [`js/p2-array.ts`](../js/p2-array.ts). It owns
+conversion/layout helpers, `atleast_*`, `logspace`/`geomspace`, `indices`/`ix_`/`ogrid`/`mgrid`,
+and `vander`; `p2-core.ts` is only their compatibility re-export. Keep changes to these
+implementations in `p2-array.ts`, preserve its no-`p2-core` dependency boundary, and run the
+direct-domain plus barrel-identity checks in both native and forced-Wasm test processes. The
+experimental `p2Array` namespace is assembled by `p2-array-compat.ts`, which preserves the
+deferred helper names while the domain extraction proceeds incrementally.
+
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on
 module-private `WeakSet` identity rather than the retained legacy marker, so arbitrary objects

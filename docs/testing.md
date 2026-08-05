@@ -61,6 +61,12 @@ exactly, while numeric values use the same float32/float64 tolerances as the
 oracle. This deliberately permits backend-level transcendental rounding noise
 that remains inside the documented parity tolerance.
 
+`tests/spec/phase-a-api-contract.test.ts` also imports generated `dist/` modules in fresh Node
+processes. Its build freshness check watches every TypeScript source file, so package-entrypoint
+tests cannot accidentally exercise a stale `dist/` after an experimental-domain move. The
+experimental probe verifies that the `p2Array` namespace retains its construction and deferred
+array helpers in the generated package.
+
 `adapter:check` is a separate raw-boundary gate. It snapshots the direct native and forced-Wasm
 bindings before any TypeScript facade or experimental prototype code runs, walks the complete raw
 `NdArray` prototype chain, and checks every top-level export/member against
@@ -124,8 +130,12 @@ exercises direct axis/index helpers. It also asserts that low-level transpose, b
 helpers do not leak into that namespace, and that coordinate mode/order validation happens before
 an optional native kernel can create backend-specific behavior. The test also proves every direct
 indexing function is the same function re-exported from `p2-core.ts`, preventing a second
-compatibility implementation. Both namespaces remain experimental and are not added to the
-supported root.
+compatibility implementation. The same boundary test imports `p2-array.ts` directly, exercises
+construction/grid behavior, verifies the domain has no `p2-core.ts` dependency, and proves every
+moved function is the same function re-exported from the compatibility barrel. Both namespaces
+remain experimental and are not added to the supported root. The experimental-entrypoint suite
+verifies that `p2Array` retains the complete historical namespace through its thin compatibility
+adapter.
 
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
