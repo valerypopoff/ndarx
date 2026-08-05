@@ -236,7 +236,7 @@ The elementwise/logical/comparison/bitwise slice is now owned by
 domain-local [`js/p2-ufunc-internal.ts`](../js/p2-ufunc-internal.ts), while `p2-core.ts` only
 re-exports the moved functions and the shared `ComplexArray` type for deep-import compatibility.
 The ufunc owner imports the low-level seam, indexing broadcast, and loader kernels directly and
-does not import `p2-core.ts`; the remaining sorting, I/O, and miscellaneous helpers remain in
+does not import `p2-core.ts`; the remaining sorting and miscellaneous helpers remain in
 the compatibility barrel until their own characterized moves.
 
 The statistics domain is now owned by [`js/p2-stats.ts`](../js/p2-stats.ts). It contains unique,
@@ -263,12 +263,19 @@ array seam, indexing operations, loader capabilities, the base linalg adapter, a
 import `p2-core.ts`; compatibility callers use the same private fallback without changing the
 public linalg namespace.
 
+The I/O domain is now owned by [`js/p2-io.ts`](../js/p2-io.ts). It contains the characterized
+JSON/gzip persistence, text parsing/writing, regex import, iterator/function/string construction,
+lazy archive, and intentional `memmap` stub helpers. `p2-core.ts` re-exports this surface for
+deep-import compatibility; the domain imports only Node's filesystem/compression primitives, the
+low-level array seam, and checked allocation/shape guards. It does not import `p2-core.ts` or
+promote private ndarx persistence formats to NumPy `.npy`/`.npz` interoperability.
+
 The random-generation domain is now owned by [`js/p2-random.ts`](../js/p2-random.ts). It contains
 the experimental `random` module and `Generator`/`default_rng` adapter, including seeded state,
 distribution fallbacks, optional native random kernels, and axis-aware sampling. `p2-core.ts`
 re-exports the random surface for deep-import compatibility; the domain imports the low-level
 array seam, indexing operations, linalg adapter, and loader capabilities directly, without
-depending on `p2-core.ts`. I/O and miscellaneous helpers remain deferred until their behavior is
+depending on `p2-core.ts`. Miscellaneous helpers remain deferred until their behavior is
 characterized as coherent slices.
 
 The stable NumPy fixture operation and observation policy is owned by

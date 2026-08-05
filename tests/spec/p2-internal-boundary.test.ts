@@ -7,6 +7,7 @@ import { asNdArray } from '../../js/p2-internal.js';
 import * as arrayDomain from '../../js/p2-array.js';
 import * as fftDomain from '../../js/p2-fft.js';
 import * as indexing from '../../js/p2-indexing.js';
+import * as ioDomain from '../../js/p2-io.js';
 import * as linalgDomain from '../../js/p2-linalg.js';
 import * as randomDomain from '../../js/p2-random.js';
 import * as statsDomain from '../../js/p2-stats.js';
@@ -59,6 +60,14 @@ const P2_LINALG_INTERNAL_SOURCE = readFileSync(
 );
 const P2_LINALG_INTERNAL_IMPORTS = Array.from(
   P2_LINALG_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_IO_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-io.ts'),
+  'utf8',
+);
+const P2_IO_IMPORTS = Array.from(
+  P2_IO_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
 );
 const P2_UFUNC_SOURCE = readFileSync(
@@ -262,6 +271,25 @@ describe('p2 ownership boundaries', () => {
 
     expect(linalgDomain.linalg).toBe(core.linalg);
     for (const [name, implementation] of Object.entries(linalgDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the I/O domain independent and barrel-compatible', () => {
+    expect(P2_IO_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_IO_IMPORTS.some(
+      (specifier) => /^\.\/p2-(?!internal\.js$)/.test(specifier),
+    )).toBe(false);
+
+    expect(Array.from(ioDomain.fromstring('1 2 3').toF64Array())).toEqual([1, 2, 3]);
+    expect(Array.from(ioDomain.fromiter([4, 5], 'int32').toF64Array())).toEqual([4, 5]);
+    expect(Array.from(ioDomain.fromfunction((i, j) => i * 10 + j, [2, 2]).toF64Array())).toEqual([
+      0, 1, 10, 11,
+    ]);
+
+    for (const [name, implementation] of Object.entries(ioDomain)) {
       if (typeof implementation === 'function') {
         expect((core as Record<string, unknown>)[name]).toBe(implementation);
       }

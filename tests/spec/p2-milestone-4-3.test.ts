@@ -6,6 +6,8 @@ import {
   array,
   copyto,
   savez,
+  savez_compressed,
+  loadz,
   npzfile,
   NpzFile,
   fromregex,
@@ -60,12 +62,38 @@ describe('Milestone 4.3: NpzFile lazy archive', () => {
       const z = npzfile(file);
       expect(z instanceof NpzFile).toBe(true);
       expect(z.keys().sort()).toEqual(['a', 'b']);
+      expect(z.has('toString')).toBe(false);
+      expect(() => z.get('toString')).toThrow(/does not exist/);
 
       const a1 = z.get('a');
       const a2 = z.get('a');
       expect(a1).toBe(a2);
       expect(f64(a1)).toEqual([1, 2, 3]);
       expect(f64(z.get('b'))).toEqual([4, 5, 6, 7]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves archive keys that collide with object prototype names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ndarx-p2-43-'));
+    try {
+      const file = join(dir, 'prototype-key.ndarx.npz');
+      const arrays = Object.create(null) as Record<string, NdArrayLike>;
+      arrays.__proto__ = array([8], 'int32');
+      savez(file, arrays);
+
+      const loaded = loadz(file);
+      expect(Object.getPrototypeOf(loaded)).toBe(Object.prototype);
+      expect(Object.keys(loaded)).toEqual(['__proto__']);
+      expect(Object.prototype.hasOwnProperty.call(loaded, '__proto__')).toBe(true);
+      expect(f64(loaded.__proto__)).toEqual([8]);
+
+      const compressedFile = join(dir, 'prototype-key.ndarx.npz.gz');
+      savez_compressed(compressedFile, arrays);
+      const compressed = loadz(compressedFile);
+      expect(Object.keys(compressed)).toEqual(['__proto__']);
+      expect(f64(compressed.__proto__)).toEqual([8]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

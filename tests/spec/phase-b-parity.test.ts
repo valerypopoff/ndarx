@@ -97,6 +97,37 @@ describe('Phase B parity gaps', () => {
     }
   });
 
+  it('load reports null and primitive payloads as malformed files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ndarx-phase-b-'));
+    try {
+      const nullFile = join(dir, 'null.ndarx');
+      writeFileSync(nullFile, 'null');
+      expect(() => load(nullFile)).toThrow('expected ndarx.save.v1 file');
+
+      const primitiveFile = join(dir, 'primitive.ndarx');
+      writeFileSync(primitiveFile, JSON.stringify('not-an-array'));
+      expect(() => load(primitiveFile)).toThrow('expected ndarx.save.v1 file');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('load rejects serialized shapes beyond the staging limit before constructing an array', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ndarx-phase-b-'));
+    try {
+      const file = join(dir, 'oversized.ndarx');
+      writeFileSync(file, JSON.stringify({
+        format: 'ndarx.save.v1',
+        shape: [134_217_729],
+        dtype: 'float64',
+        data: [],
+      }));
+      expect(() => load(file)).toThrow(/temporary per-array limit/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('save/load preserves NaN and infinities', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ndarx-phase-b-'));
     try {

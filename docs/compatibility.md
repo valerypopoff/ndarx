@@ -253,7 +253,7 @@ The characterized experimental elementwise, logical, comparison, and bitwise hel
 in `js/p2-ufunc.ts`; `p2-core.ts` retains only the deep-import compatibility re-exports and the
 shared `ComplexArray` type. Their domain-local map helpers are private to
 `p2-ufunc-internal.ts`. This extraction does not promote any ufunc into the supported root or
-change its compatibility status; sorting, I/O, and miscellaneous long-tail helpers remain in the
+change its compatibility status; sorting and miscellaneous long-tail helpers remain in the
 compatibility barrel until separately characterized.
 
 The characterized statistics surface now lives in `js/p2-stats.ts`; `p2-core.ts` keeps only the
@@ -275,3 +275,10 @@ diagonal helper without promoting them into the supported root or changing their
 status. The owner keeps optional eig/vdot/vecdot kernels and deterministic JavaScript fallbacks
 behind the same experimental boundary; the fallback shared with polynomial roots is private to
 `p2-linalg-internal.ts`.
+
+The characterized experimental persistence and text-I/O surface now lives in `js/p2-io.ts`;
+`p2-core.ts` retains only the deep-import compatibility re-exports. This extraction covers the
+private JSON/gzip save/load analogues, text/regex readers and writers, iterator/function/string
+construction helpers, lazy archive wrapper, and intentional `memmap` stub without promoting them
+into the supported root or changing their compatibility status. These formats remain ndarx-owned
+analogues and are not NumPy `.npy`/`.npz` interchange.

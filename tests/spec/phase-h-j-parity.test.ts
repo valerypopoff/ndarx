@@ -580,6 +580,36 @@ describe('Phase I: savez / loadz', () => {
     expect(() => loadz(badPath)).toThrow(/does not match shape/);
     if (existsSync(badPath)) unlinkSync(badPath);
   });
+
+  it('rejects null and array archive envelopes before iterating entries', () => {
+    const badPath = join(tmpdir(), `ndarx_test_savez_envelope_${Date.now()}.json`);
+    writeFileSync(badPath, 'null');
+    expect(() => loadz(badPath)).toThrow(/expected ndarx.savez.v1 file/);
+
+    writeFileSync(badPath, JSON.stringify({ format: 'ndarx.savez.v1', arrays: [] }));
+    expect(() => loadz(badPath)).toThrow(/expected ndarx.savez.v1 file/);
+    if (existsSync(badPath)) unlinkSync(badPath);
+  });
+
+  it('validates entry format and staging bounds before materializing an archive', () => {
+    const badPath = join(tmpdir(), `ndarx_test_savez_entry_${Date.now()}.json`);
+    writeFileSync(badPath, JSON.stringify({
+      format: 'ndarx.savez.v1',
+      arrays: {
+        wrongVersion: { format: 'ndarx.save.v2', shape: [1], dtype: 'float64', data: [1] },
+      },
+    }));
+    expect(() => loadz(badPath)).toThrow(/expected ndarx.save.v1 entry/);
+
+    writeFileSync(badPath, JSON.stringify({
+      format: 'ndarx.savez.v1',
+      arrays: {
+        oversized: { format: 'ndarx.save.v1', shape: [134_217_729], dtype: 'float64', data: [] },
+      },
+    }));
+    expect(() => loadz(badPath)).toThrow(/temporary per-array limit/);
+    if (existsSync(badPath)) unlinkSync(badPath);
+  });
 });
 
 describe('Phase I: savetxt / loadtxt', () => {

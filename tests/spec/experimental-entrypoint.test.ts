@@ -36,6 +36,17 @@ describe('experimental package entrypoint', () => {
     expect(experimental.p2Linalg).not.toHaveProperty('estimateEigenvaluesFallback');
   });
 
+  it('routes p2Io through the extracted owner without exposing serialization internals', () => {
+    expect(experimental.p2Io.save).toBe(experimental.save);
+    expect(experimental.p2Io.fromstring).toBe(experimental.fromstring);
+    expect(experimental.p2Io.NpzFile).toBe(experimental.NpzFile);
+    for (const [name, implementation] of Object.entries(experimental.p2Io)) {
+      expect((experimental as Record<string, unknown>)[name]).toBe(implementation);
+    }
+    expect(experimental.p2Io).not.toHaveProperty('SavePayloadV1');
+    expect(experimental.p2Io).not.toHaveProperty('parseSavezFile');
+  });
+
   it('owns the private compatibility protocol patch', () => {
     const array = experimental.array([1, 2, 3]);
     expect(typeof (array as unknown as { __dlpack__?: unknown }).__dlpack__).toBe('function');

@@ -77,7 +77,9 @@ Internal/legacy deep imports only: `js/ndarray-lite.ts`
 - **`src/lib.rs`** — napi-rs binding layer for the native addon. It is a substantial adapter and dispatch surface, not only type conversion.
 - **`crates/wasm/`** — wasm-bindgen adapter built specifically for the Node.js target.
 - **`js/ndarray-lite.ts`** — quarantined JavaScript/Float64Array implementation retained for internal tests and legacy deep imports; public calls do not return it.
-- **`js/p2-core.ts` and related modules** — long-tail JavaScript implementations, fallback algorithms, I/O helpers, and experimental compatibility stubs.
+- **`js/p2-core.ts` and related modules** — long-tail JavaScript implementations, fallback
+  algorithms, and experimental compatibility stubs; characterized domains such as I/O live in
+  their dedicated `p2-*` owners while `p2-core.ts` preserves deep-import compatibility.
 - **`js/loader.ts`** — native-first loader with a Node.js Wasm fallback.
 
 ### Key Design Decisions
@@ -1826,6 +1828,7 @@ ndarx/
 │   ├── p2-fft.ts          # Extracted FFT/frequency/shift experimental domain
 │   ├── p2-linalg.ts       # Extracted linear-algebra/einsum experimental domain
 │   ├── p2-linalg-internal.ts # Private linalg numerical fallback helpers
+│   ├── p2-io.ts           # Extracted persistence/text-I/O experimental domain
 │   ├── p2-random.ts       # Extracted random/Generator experimental domain
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace

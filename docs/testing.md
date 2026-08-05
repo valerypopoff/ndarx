@@ -174,6 +174,19 @@ matrix/tensor, and norm semantics. The focused linalg coverage also exercises a 
 `p2Linalg` namespace preserves the same `linalg`, `einsum`, and diagonal identities without
 exposing the private fallback.
 
+The boundary test also imports `p2-io.ts` directly, rejects a `p2-core.ts` dependency, exercises
+the string/iterator/function constructors, and proves every moved I/O function and `NpzFile`
+class is identical to the compatibility-barrel export. Native and forced-Wasm suites retain the
+private JSON/gzip persistence, text parsing/writing, regex import, checked staging, archive, and
+intentional `memmap`-stub behavior; these are experimental analogues and are not NumPy `.npy`/`.npz`
+interchange. The archive cases also cover inherited-name lookups, `__proto__` keys, and null,
+primitive, or array envelope rejection while preserving ordinary result-record compatibility.
+They also require the per-entry format marker, rank/dimension constraints, and staging limit before
+any backend array is constructed.
+
+The experimental-entrypoint suite also verifies that the public `p2Io` namespace preserves these
+identities without leaking the private save-payload type or archive parser.
+
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
 construction, overlapping views, `out=` writes, promotion back to the active backend, and

@@ -158,7 +158,7 @@ The elementwise/logical/comparison/bitwise ufunc slice is complete for
 `p2-ufunc-internal.ts`; do not move them into `p2-core.ts` or expose them through the experimental
 namespace. `p2-core.ts` is only a compatibility re-export for the moved functions and the shared
 `ComplexArray` type. Preserve the no-`p2-core` dependency boundary and run the direct ufunc,
-barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting, I/O, and
+barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting and
 miscellaneous helpers remain intentionally deferred until their behavior is characterized as
 coherent slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
 `signbit`, and resolve signed-zero ties in all four extrema helpers consistently. The public `round`
@@ -207,13 +207,29 @@ barrel-identity, native, forced-Wasm, and linalg/einsum parity checks when chang
 polynomial-root helper may consume that private fallback, but the linalg domain must not import the
 compatibility barrel or expose the fallback as a public experimental export.
 
+The I/O extraction is complete for [`js/p2-io.ts`](../js/p2-io.ts). Keep persistence, text,
+regex, iterator/function/string construction, archive, and intentional `memmap` behavior in that
+owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the private ndarx
+JSON/gzip format contract, checked staging/shape guards, and no-`p2-core` dependency boundary.
+Archive writers use null-prototype payload records, and loaders define own enumerable result
+properties, so filenames such as `__proto__` cannot be dropped or interpreted through
+`Object.prototype` while the historical ordinary-record result shape is preserved. Retain that
+behavior when changing the archive format. The single-array and archive readers also reject null,
+primitive, and array envelopes before reading fields or iterating entries.
+Validate each persisted entry's format, rank/dimensions, and one-GiB JavaScript staging bound before
+decoding its values or constructing an active-backend array; do not rely on a backend-specific
+allocation failure for malformed private-format files.
+Run direct-domain, barrel-identity, native, forced-Wasm, and file-roundtrip checks when changing
+it. This is an experimental analogue, not NumPy `.npy`/`.npz` interoperability; miscellaneous
+helpers remain deferred.
+
 The random-generation extraction is complete for [`js/p2-random.ts`](../js/p2-random.ts). Keep
 seeded state, distribution fallbacks, optional native random kernels, and axis-aware sampling in
 that owner; `p2-core.ts` is only the deep-import compatibility re-export. Preserve the
 no-`p2-core` dependency boundary and run the direct random, barrel-identity, native, and
 forced-Wasm checks when changing this domain. The module-level and per-instance APIs share
 probability validation and weighted-selection helpers while retaining separate random-state
-sources. I/O and miscellaneous helpers remain deferred.
+sources. Miscellaneous helpers remain deferred.
 
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on
