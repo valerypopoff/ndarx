@@ -180,4 +180,39 @@ describe('Phase A - import contract', () => {
       members: 32,
     });
   });
+
+  it('ESM experimental namespace retains the complete p2Misc compatibility surface', () => {
+    const out = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import * as np from ${JSON.stringify(DIST_EXPERIMENTAL_URL)}; console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, deferred: np.p2Misc.partition === np.partition, members: Object.keys(np.p2Misc).length }));`,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+
+    expect(JSON.parse(out)).toEqual({
+      iteration: true,
+      deferred: true,
+      members: 76,
+    });
+  });
+
+  it('CommonJS experimental namespace retains the complete p2Misc compatibility surface', () => {
+    const out = execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `const np = require(${JSON.stringify(DIST_EXPERIMENTAL)}); console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, deferred: np.p2Misc.partition === np.partition, members: Object.keys(np.p2Misc).length }));`,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+
+    expect(JSON.parse(out)).toEqual({
+      iteration: true,
+      deferred: true,
+      members: 76,
+    });
+  });
 });

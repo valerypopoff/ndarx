@@ -9,6 +9,7 @@ import * as fftDomain from '../../js/p2-fft.js';
 import * as indexing from '../../js/p2-indexing.js';
 import * as ioDomain from '../../js/p2-io.js';
 import * as linalgDomain from '../../js/p2-linalg.js';
+import * as miscDomain from '../../js/p2-misc.js';
 import * as randomDomain from '../../js/p2-random.js';
 import * as statsDomain from '../../js/p2-stats.js';
 import * as ufuncDomain from '../../js/p2-ufunc.js';
@@ -108,6 +109,22 @@ const P2_RANDOM_SOURCE = readFileSync(
 );
 const P2_RANDOM_IMPORTS = Array.from(
   P2_RANDOM_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_MISC_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-misc.ts'),
+  'utf8',
+);
+const P2_MISC_IMPORTS = Array.from(
+  P2_MISC_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_MISC_INTERNAL_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-misc-internal.ts'),
+  'utf8',
+);
+const P2_MISC_INTERNAL_IMPORTS = Array.from(
+  P2_MISC_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
 );
 const P2_CORE_SOURCE = readFileSync(
@@ -290,6 +307,47 @@ describe('p2 ownership boundaries', () => {
     ]);
 
     for (const [name, implementation] of Object.entries(ioDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
+  it('keeps the characterized miscellaneous domain independent and barrel-compatible', () => {
+    expect(P2_MISC_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_MISC_IMPORTS.some(
+      (specifier) => /^\.\/p2-(?!internal\.js$|indexing\.js$|misc-internal\.js$)/.test(specifier),
+    )).toBe(false);
+    expect(P2_MISC_INTERNAL_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_MISC_INTERNAL_IMPORTS.some(
+      (specifier) => /^\.\/p2-/.test(specifier),
+    )).toBe(false);
+    expect(miscDomain).not.toHaveProperty('partition');
+    expect(miscDomain).not.toHaveProperty('packbits');
+    expect(miscDomain).not.toHaveProperty('i0Scalar');
+    expect(miscDomain.flatiter(asNdArray([[1, 2], [3, 4]])).toArray()).toEqual([1, 2, 3, 4]);
+    expect(Array.from(miscDomain.ndindex([2, 2]))).toEqual([
+      [0, 0], [0, 1], [1, 0], [1, 1],
+    ]);
+    expect(Array.from(miscDomain.ndenumerate(asNdArray([[1, 2], [3, 4]])))).toEqual([
+      [[0, 0], 1], [[0, 1], 2], [[1, 0], 3], [[1, 1], 4],
+    ]);
+    expect(miscDomain.broadcast_shapes([2, 1], [1, 3])).toEqual([2, 3]);
+    expect(Array.from(miscDomain.broadcast(asNdArray([1, 2]), asNdArray([[10], [20]])))).toEqual([
+      [1, 10], [2, 10], [1, 20], [2, 20],
+    ]);
+    expect(Array.from(miscDomain.nditer([
+      asNdArray([1, 2]),
+      asNdArray([[10], [20]]),
+    ]))).toEqual([[1, 10], [2, 10], [1, 20], [2, 20]]);
+    expect(Array.from(miscDomain.nditer(asNdArray([[1, 2], [3, 4]]), { order: 'F' }))).toEqual([1, 3, 2, 4]);
+    expect(miscDomain.i0(asNdArray([0])).item([0])).toBe(1);
+    const previousBufferSize = miscDomain.setbufsize(1024);
+    expect(miscDomain.getbufsize()).toBe(1024);
+    miscDomain.setbufsize(previousBufferSize);
+    expect(miscDomain.show_runtime().runtime.engine).toBe('node');
+
+    for (const [name, implementation] of Object.entries(miscDomain)) {
       if (typeof implementation === 'function') {
         expect((core as Record<string, unknown>)[name]).toBe(implementation);
       }

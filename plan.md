@@ -37,6 +37,15 @@
 > the remaining `PARTIAL`/`OPEN` items below are unchanged and still require their stated external
 > evidence.
 
+> **Fresh reassessment (2026-08-06):** **DONE locally** for the first miscellaneous domain-owner
+> slice: `p2-misc.ts` now owns flat iteration, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`,
+> broadcast shape/iterator helpers, `i0`, buffer-size controls, and `show_runtime`; `p2-core.ts`
+> re-exports the moved identities and `p2-misc-compat.ts` preserves the complete experimental
+> namespace for deferred helpers. The shared `i0Scalar` approximation is private to
+> `p2-misc-internal.ts`. Direct-domain, barrel-identity, experimental-entrypoint,
+> native, forced-Wasm, TypeScript, and documentation-link validation passed. Remaining array,
+> miscellaneous, and long-tail helpers stay OPEN until separately characterized.
+
 ### Critical-findings reconciliation
 
 1. **DONE locally:** storage now uses layout-preserving owned storage plus guarded shared views;
@@ -617,7 +626,8 @@ sync for those waves are also **DONE locally**; the remaining optional raw metho
 #### R3.3 — Split the long tail only after it is characterized
 
 **Status: PARTIAL.** The lower-level internal seam and the characterized construction/grid,
-indexing, ufunc, statistics, FFT, linalg, I/O, and random domain-owner slices are **DONE locally**; the broader
+indexing, ufunc, statistics, FFT, linalg, I/O, random, and first miscellaneous iteration/runtime
+domain-owner slices are **DONE locally**; the broader
 `p2-core.ts` ownership split and remaining miscellaneous/long-tail domains stay OPEN.
 
 1. First pin the current experimental behavior with focused tests in
@@ -673,26 +683,26 @@ indexing, ufunc, statistics, FFT, linalg, I/O, and random domain-owner slices ar
   in `js/p2-ufunc-internal.ts`; `p2-core.ts` re-exports the moved functions and shared
   `ComplexArray` type for deep-import compatibility. Direct-domain execution, no-`p2-core`
   dependency, and barrel-identity checks preserve the existing experimental namespace under
-  native and forced-Wasm validation. Sorting and miscellaneous helpers remain deferred
+  native and forced-Wasm validation. Sorting and the remaining miscellaneous helpers remain deferred
   until their own coherent slices are characterized.
   **DONE (statistics/reduction slice):** `js/p2-stats.ts` now owns unique, quantile/NaN-reduction,
   histogram, covariance/correlation, axis-reduction, counting, and `sortComplex` helpers.
   `p2-stats-internal.ts` keeps the private range helper used by still-unmoved compatibility code;
   `p2-core.ts` re-exports the moved statistics surface for deep-import compatibility. Direct-domain
   execution, no-`p2-core` dependency, private-helper isolation, and barrel-identity checks pass
-  under native and forced-Wasm validation. Miscellaneous helpers remain deferred
+  under native and forced-Wasm validation. Remaining miscellaneous helpers remain deferred
   until separately characterized.
   **DONE (FFT slice):** `js/p2-fft.ts` now owns one-dimensional, two-dimensional, N-dimensional,
   real/Hermitian, frequency, and shift helpers, including the JS fast paths and optional native
   kernels. `p2-core.ts` re-exports the moved surface for deep-import compatibility. Direct-domain
   execution, no-`p2-core` dependency, and barrel-identity checks pass under native and forced-Wasm
-  validation; miscellaneous helpers remain deferred.
+  validation; remaining miscellaneous helpers remain deferred.
   **DONE (random-generation slice):** `js/p2-random.ts` now owns the experimental `random`
   module and `Generator`/`default_rng` adapter, including seeded state, distribution fallbacks,
   optional native kernels, axis-aware sampling, and shared categorical/weighted-selection helpers
   used by both module-level and per-instance choice APIs. `p2-core.ts` only re-exports this
   surface for deep-import compatibility. Direct-domain execution, no-`p2-core` dependency, and
-  barrel-identity checks pass under native and forced-Wasm validation; miscellaneous helpers remain
+  barrel-identity checks pass under native and forced-Wasm validation; remaining miscellaneous helpers remain
   deferred.
   **DONE (linear-algebra/einsum slice):** `js/p2-linalg.ts` now owns the experimental LU/eigen,
   contraction, norm, matrix/tensor, `einsum`, and diagonal helpers, including their optional
@@ -700,13 +710,21 @@ indexing, ufunc, statistics, FFT, linalg, I/O, and random domain-owner slices ar
   compatibility; the extracted owner keeps dtype-result/casting helpers local, while the private
   `js/p2-linalg-internal.ts` seam preserves the deterministic eigenvalue fallback for polynomial
   roots without exporting a new experimental helper. Direct-domain, no-`p2-core` dependency,
-  barrel-identity, native, forced-Wasm, and linalg/einsum parity checks pass; miscellaneous helpers
+  barrel-identity, native, forced-Wasm, and linalg/einsum parity checks pass; remaining miscellaneous helpers
   remain deferred.
   **DONE (I/O slice):** `js/p2-io.ts` now owns the experimental persistence, text/regex, iterator/
   function/string construction, archive, and intentional `memmap` stub helpers. `p2-core.ts` only
   re-exports this surface for deep-import compatibility; private JSON/gzip formats, checked staging,
   no-`p2-core` dependency, direct-domain behavior, barrel identity, and native/forced-Wasm checks
-  are preserved. Miscellaneous helpers remain deferred.
+  are preserved. Remaining miscellaneous helpers stay deferred.
+  **DONE (miscellaneous iteration/runtime slice):** `js/p2-misc.ts` now owns `FlatIter`/`flatiter`,
+  `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcast shape and iterator helpers, `i0`,
+  buffer-size controls, and `show_runtime`. `p2-core.ts` only re-exports this characterized
+  surface; `p2-misc-internal.ts` keeps the shared scalar approximation private, while
+  `p2-misc-compat.ts` combines it with deferred partition, stacking, datetime,
+  polynomial, window, error-state, and testing helpers. Direct-domain, no-`p2-core`,
+  barrel-identity, experimental-entrypoint, native, and forced-Wasm checks pass. Remaining
+  miscellaneous and long-tail helpers stay OPEN for later characterization.
 4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
     then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
     prove a root import still does not load or patch the experimental graph. Keep every moved API
@@ -740,6 +758,11 @@ indexing, ufunc, statistics, FFT, linalg, I/O, and random domain-owner slices ar
     **DONE (I/O slice):** the existing `p2Io` namespace now routes directly through `p2-io.ts`;
     `p2-core.ts` remains its deep-import compatibility barrel. Boundary, identity, file-roundtrip,
     and native/forced-Wasm checks preserve the experimental-only status.
+    **DONE (miscellaneous iteration/runtime slice):** `p2.ts` now routes `p2Misc` through the
+    `p2-misc-compat.ts` adapter. The adapter exposes the extracted owner identities alongside
+    deferred miscellaneous names without reintroducing a domain-to-barrel dependency; boundary,
+    identity, experimental-entrypoint, native, and forced-Wasm checks preserve the complete
+    experimental namespace.
     **DONE (generated package verification):** `tests/spec/phase-a-api-contract.test.ts` now
     watches every TypeScript source for stale generated output and probes the compiled
     `dist/experimental.js` namespace, so a package smoke cannot pass against an outdated

@@ -10,4 +10,4 @@ export * as p2Fft from './p2-fft.js';
 export * as p2Random from './p2-random.js';
 export * as p2Io from './p2-io.js';
 export * as p2Setops from './p2-setops.js';
-export * as p2Misc from './p2-misc.js';
+export * as p2Misc from './p2-misc-compat.js';

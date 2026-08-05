@@ -13,6 +13,20 @@ const P2_ARRAY_NAMESPACE_EXPORTS = [
   'mask_indices',
 ] as const;
 
+const P2_MISC_NAMESPACE_EXPORTS = [
+  'FlatIter', 'flatiter', 'iterable', 'nditer', 'ndindex', 'ndenumerate', 'nested_iters',
+  'broadcast_shapes', 'broadcast', 'i0', 'setbufsize', 'getbufsize', 'show_runtime',
+  'partition', 'argpartition', 'lexsort', 'nanToNum', 'applyAlongAxis', 'vectorize', 'select',
+  'convolve', 'correlate', 'interp', 'block', 'dstack', 'columnStack', 'rowStack', 'vsplit',
+  'hsplit', 'dsplit', 'unstack', 'piecewise', 'apply_over_axes', 'info', 'source', 'lookfor',
+  'Nditer', 'Broadcast', 'finfo', 'iinfo', 'promote_types', 'result_type', 'can_cast', 'intp',
+  'uintp', 'NumpyError', 'AxisError', 'DTypePromotionError', 'exceptions', 'to_dlpack',
+  'from_dlpack', 'array_api', 'unwrap', 'angle', 'real_if_close', 'meshgrid', 'frompyfunc',
+  'delete', 'char', 'datetime_as_string', 'busday_offset', 'busday_count', 'is_busday',
+  'polynomial', 'bartlett', 'hanning', 'hamming', 'blackman', 'kaiser', 'emath', 'seterr',
+  'geterr', 'errstate', 'packbits', 'unpackbits', 'testing',
+] as const;
+
 describe('experimental package entrypoint', () => {
   it('contains the supported surface plus the labelled long tail', () => {
     const names = new Set(Object.keys(experimental));
@@ -45,6 +59,19 @@ describe('experimental package entrypoint', () => {
     }
     expect(experimental.p2Io).not.toHaveProperty('SavePayloadV1');
     expect(experimental.p2Io).not.toHaveProperty('parseSavezFile');
+  });
+
+  it('routes p2Misc through the extracted owner while preserving the full namespace', () => {
+    expect(Object.keys(experimental.p2Misc).sort()).toEqual([...P2_MISC_NAMESPACE_EXPORTS].sort());
+    expect(experimental.p2Misc.flatiter).toBe(experimental.flatiter);
+    expect(experimental.p2Misc.nditer).toBe(experimental.nditer);
+    expect(experimental.p2Misc.broadcast_shapes).toBe(experimental.broadcast_shapes);
+    expect(experimental.p2Misc.i0).toBe(experimental.i0);
+    expect(typeof experimental.p2Misc.partition).toBe('function');
+    expect(typeof experimental.p2Misc.packbits).toBe('function');
+    for (const [name, implementation] of Object.entries(experimental.p2Misc)) {
+      expect((experimental as Record<string, unknown>)[name]).toBe(implementation);
+    }
   });
 
   it('owns the private compatibility protocol patch', () => {

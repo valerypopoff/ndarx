@@ -187,6 +187,17 @@ any backend array is constructed.
 The experimental-entrypoint suite also verifies that the public `p2Io` namespace preserves these
 identities without leaking the private save-payload type or archive parser.
 
+The boundary test also imports `p2-misc.ts` directly, rejects a `p2-core.ts` dependency, exercises
+flat iteration, index enumeration, C/F-order `nditer`, broadcasting, `i0`, buffer-size controls,
+and runtime reporting, and proves every characterized helper is identical to its compatibility
+barrel export. The experimental-entrypoint suite checks that `p2Misc` keeps those identities while
+the compatibility adapter retains deferred miscellaneous names. The boundary also verifies that
+`p2-misc-internal.ts` has no broad/domain dependency and that `i0Scalar` is not exposed. Native
+and forced-Wasm runs keep the iterator order, broadcast shape, and runtime-tier behavior aligned
+across backends. The generated-package API contract loads `dist/experimental.js` in fresh ESM and
+CommonJS processes and checks the complete 76-member `p2Misc` namespace, covering both extracted
+and deferred identities.
+
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output
 construction, overlapping views, `out=` writes, promotion back to the active backend, and

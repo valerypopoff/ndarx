@@ -282,3 +282,10 @@ private JSON/gzip save/load analogues, text/regex readers and writers, iterator/
 construction helpers, lazy archive wrapper, and intentional `memmap` stub without promoting them
 into the supported root or changing their compatibility status. These formats remain ndarx-owned
 analogues and are not NumPy `.npy`/`.npz` interchange.
+
+The first characterized miscellaneous iteration/runtime surface now lives in `js/p2-misc.ts`;
+`p2-core.ts` retains only deep-import compatibility re-exports for `FlatIter`, `nditer`,
+`ndindex`, broadcast iterators, `i0`, buffer-size controls, and `show_runtime`. The experimental
+`p2Misc` namespace routes through `js/p2-misc-compat.ts`, preserving the remaining long-tail
+helpers while this incremental extraction continues. This ownership split does not promote any
+miscellaneous helper into the supported root or change its experimental compatibility status.

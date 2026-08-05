@@ -1830,6 +1830,9 @@ ndarx/
 │   ├── p2-linalg-internal.ts # Private linalg numerical fallback helpers
 │   ├── p2-io.ts           # Extracted persistence/text-I/O experimental domain
 │   ├── p2-random.ts       # Extracted random/Generator experimental domain
+│   ├── p2-misc.ts         # Extracted iteration/broadcast/runtime experimental domain
+│   ├── p2-misc-internal.ts # Private miscellaneous scalar helpers
+│   ├── p2-misc-compat.ts  # Experimental p2Misc compatibility adapter
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities

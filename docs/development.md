@@ -158,9 +158,9 @@ The elementwise/logical/comparison/bitwise ufunc slice is complete for
 `p2-ufunc-internal.ts`; do not move them into `p2-core.ts` or expose them through the experimental
 namespace. `p2-core.ts` is only a compatibility re-export for the moved functions and the shared
 `ComplexArray` type. Preserve the no-`p2-core` dependency boundary and run the direct ufunc,
-barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting and
-miscellaneous helpers remain intentionally deferred until their behavior is characterized as
-coherent slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
+barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting and the
+remaining miscellaneous helpers stay deferred until their behavior is characterized as coherent
+slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
 `signbit`, and resolve signed-zero ties in all four extrema helpers consistently. The public `round`
 helper intentionally keeps its JavaScript-compatible half-toward-positive-infinity behavior;
 `rint` is the ties-to-even helper. The existing ndarx `spacing` contract intentionally returns a
@@ -192,8 +192,8 @@ frequency, shift, and N-dimensional changes in that owner; `p2-core.ts` is only 
 re-export. Preserve its no-`p2-core` dependency boundary, keep optional native/JS fallback
 selection local to the domain, and run the direct FFT, barrel-identity, native, forced-Wasm, and
 Phase H/J parity checks when changing it. Keep FFT axis lists unique and validate every requested
-`irfftn` length before staging output; do not silently discard resize dimensions. I/O and
-miscellaneous helpers remain deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
+`irfftn` length before staging output; do not silently discard resize dimensions. I/O and the
+remaining miscellaneous helpers stay deferred. The one-dimensional `irfft` and N-dimensional `irfftn`
 fallbacks must use the same truncate/pad rule when an explicit output length differs from the
 supplied half-spectrum. Dispatch a resized `irfft` spectrum directly to that fallback; the native
 kernel is reserved for an already matching half-spectrum rather than being used for control flow.
@@ -220,8 +220,8 @@ Validate each persisted entry's format, rank/dimensions, and one-GiB JavaScript 
 decoding its values or constructing an active-backend array; do not rely on a backend-specific
 allocation failure for malformed private-format files.
 Run direct-domain, barrel-identity, native, forced-Wasm, and file-roundtrip checks when changing
-it. This is an experimental analogue, not NumPy `.npy`/`.npz` interoperability; miscellaneous
-helpers remain deferred.
+it. This is an experimental analogue, not NumPy `.npy`/`.npz` interoperability; the remaining
+miscellaneous helpers are still deferred.
 
 The random-generation extraction is complete for [`js/p2-random.ts`](../js/p2-random.ts). Keep
 seeded state, distribution fallbacks, optional native random kernels, and axis-aware sampling in
@@ -229,7 +229,18 @@ that owner; `p2-core.ts` is only the deep-import compatibility re-export. Preser
 no-`p2-core` dependency boundary and run the direct random, barrel-identity, native, and
 forced-Wasm checks when changing this domain. The module-level and per-instance APIs share
 probability validation and weighted-selection helpers while retaining separate random-state
-sources. Miscellaneous helpers remain deferred.
+sources. Remaining miscellaneous helpers stay deferred.
+
+The first miscellaneous extraction is complete for [`js/p2-misc.ts`](../js/p2-misc.ts). Keep
+flat iteration, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcast iterators and shape
+validation, `i0`, buffer-size controls, and `show_runtime` in that owner; `p2-core.ts` is only
+the deep-import compatibility re-export. The `p2Misc` namespace is assembled by
+[`p2-misc-compat.ts`](../js/p2-misc-compat.ts), which retains deferred partition, stacking,
+datetime, polynomial, window, error-state, and testing helpers without making the owner depend
+on the broad barrel. Keep the shared `i0Scalar` approximation in the private
+`p2-misc-internal.ts` seam; do not expose it through `p2Misc`. Preserve the no-`p2-core` boundary,
+direct-domain/function-identity checks, and native/forced-Wasm iteration and runtime coverage when
+changing this slice.
 
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on

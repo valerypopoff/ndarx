@@ -236,8 +236,8 @@ The elementwise/logical/comparison/bitwise slice is now owned by
 domain-local [`js/p2-ufunc-internal.ts`](../js/p2-ufunc-internal.ts), while `p2-core.ts` only
 re-exports the moved functions and the shared `ComplexArray` type for deep-import compatibility.
 The ufunc owner imports the low-level seam, indexing broadcast, and loader kernels directly and
-does not import `p2-core.ts`; the remaining sorting and miscellaneous helpers remain in
-the compatibility barrel until their own characterized moves.
+does not import `p2-core.ts`; sorting and the remaining miscellaneous helpers remain in the
+compatibility barrel until their own characterized moves.
 
 The statistics domain is now owned by [`js/p2-stats.ts`](../js/p2-stats.ts). It contains unique,
 quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and
@@ -275,8 +275,17 @@ the experimental `random` module and `Generator`/`default_rng` adapter, includin
 distribution fallbacks, optional native random kernels, and axis-aware sampling. `p2-core.ts`
 re-exports the random surface for deep-import compatibility; the domain imports the low-level
 array seam, indexing operations, linalg adapter, and loader capabilities directly, without
-depending on `p2-core.ts`. Miscellaneous helpers remain deferred until their behavior is
-characterized as coherent slices.
+depending on `p2-core.ts`.
+
+The first miscellaneous iteration/runtime slice is now owned by [`js/p2-misc.ts`](../js/p2-misc.ts).
+It contains `FlatIter`/`flatiter`, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcasting
+shape and iterator helpers, `i0`, buffer-size controls, and `show_runtime`. `p2-core.ts` only
+re-exports that characterized slice for deep-import compatibility. The experimental `p2Misc`
+namespace uses [`js/p2-misc-compat.ts`](../js/p2-misc-compat.ts) to combine the owner with the
+remaining deferred miscellaneous helpers. The shared scalar approximation is private to
+[`js/p2-misc-internal.ts`](../js/p2-misc-internal.ts), so deferred window helpers and `i0` cannot
+drift. The owner imports low-level seams and `p2-indexing.ts` directly and never imports
+`p2-core.ts`.
 
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does
