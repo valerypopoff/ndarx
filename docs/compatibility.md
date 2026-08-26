@@ -253,14 +253,17 @@ The characterized experimental elementwise, logical, comparison, and bitwise hel
 in `js/p2-ufunc.ts`; `p2-core.ts` retains only the deep-import compatibility re-exports and the
 shared `ComplexArray` type. Their domain-local map helpers are private to
 `p2-ufunc-internal.ts`. This extraction does not promote any ufunc into the supported root or
-change its compatibility status; sorting and miscellaneous long-tail helpers remain in the
-compatibility barrel until separately characterized.
+change its compatibility status; the remaining sorting and miscellaneous long-tail helpers remain
+in the compatibility barrel until separately characterized.
 
 The characterized statistics surface now lives in `js/p2-stats.ts`; `p2-core.ts` keeps only the
 deep-import compatibility re-exports. This covers unique, quantiles and NaN reductions,
-histograms, covariance/correlation, axis reductions, counting helpers, and `sortComplex` without
-promoting any of them into the supported root. The private range helper in
-`p2-stats-internal.ts` is not an experimental namespace export.
+histograms, covariance/correlation, axis reductions, counting helpers, `sortComplex`, and the
+experimental flattened `partition`/`argpartition`/`lexsort` helpers without promoting any of them
+into the supported root. The private range helper in
+`p2-stats-internal.ts` is not an experimental namespace export. The flattened partition helpers
+reject non-safe-integer `kth` values and use the same total order as the domain's other numerical
+sorting helpers: finite values first, `-0` before `+0`, and NaN last.
 
 The characterized experimental FFT surface now lives in `js/p2-fft.ts`; `p2-core.ts` retains
 only the deep-import compatibility re-exports. This extraction covers one-dimensional,
@@ -287,5 +290,13 @@ The first characterized miscellaneous iteration/runtime surface now lives in `js
 `p2-core.ts` retains only deep-import compatibility re-exports for `FlatIter`, `nditer`,
 `ndindex`, broadcast iterators, `i0`, buffer-size controls, and `show_runtime`. The experimental
 `p2Misc` namespace routes through `js/p2-misc-compat.ts`, preserving the remaining long-tail
+helpers and re-exporting the sorting-owner partition helpers and stacking-owner composition
 helpers while this incremental extraction continues. This ownership split does not promote any
 miscellaneous helper into the supported root or change its experimental compatibility status.
+
+The experimental `block`, `dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and
+`unstack` helpers are owned by `js/p2-stack.ts`. The compatibility barrel and `p2Misc` preserve
+their historical function identities, including recursive `block` assembly, dimensional stack
+normalization, split rank guards, and `unstack`'s index-axis fallback. They do not imply a new
+supported API or a public `p2Stack` namespace; supported `concatenate` and `stack` keep their
+existing ownership.

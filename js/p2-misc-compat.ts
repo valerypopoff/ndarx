@@ -2,22 +2,13 @@
  * Compatibility namespace for miscellaneous helpers.
  *
  * The characterized iteration/broadcast/runtime slice lives in `p2-misc.ts`.
- * The remaining long-tail helpers are still implemented by `p2-core.ts` and
- * are re-exported here until their behavior has a focused owner and tests.
+ * This adapter combines focused owners with the remaining `p2-core.ts` long
+ * tail until each helper has its own characterized domain and tests.
  */
 
 export * from './p2-misc.js';
+export { partition, argpartition, lexsort } from './p2-stats.js';
 export {
-  partition,
-  argpartition,
-  lexsort,
-  nanToNum,
-  applyAlongAxis,
-  vectorize,
-  select,
-  convolve,
-  correlate,
-  interp,
   block,
   dstack,
   columnStack,
@@ -26,6 +17,15 @@ export {
   hsplit,
   dsplit,
   unstack,
+} from './p2-stack.js';
+export {
+  nanToNum,
+  applyAlongAxis,
+  vectorize,
+  select,
+  convolve,
+  correlate,
+  interp,
   piecewise,
   apply_over_axes,
   info,

@@ -43,17 +43,12 @@ import {
   NdArray,
   diag as nativeDiag,
   concatenate as nativeConcatenate,
-  vstack as nativeVstack,
-  hstack as nativeHstack,
-  split as nativeSplit,
-  splitEqual as nativeSplitEqual,
   kernelRavelMultiIndex as nativeKernelRavelMultiIndex,
   kernelUnravelIndex as nativeKernelUnravelIndex,
 } from './loader.js';
 import {
   moveaxis,
   ravel,
-  squeeze,
   broadcastTo,
   broadcastArrays,
   copyto,
@@ -967,69 +962,22 @@ export {
   setxor1d,
 } from './p2-setops.js';
 
-// ---------------------------------------------------------------------------
-// Sorting gaps: partition, argpartition, lexsort
-// ---------------------------------------------------------------------------
+// The flattened experimental partitioning helpers share p2-stats' existing
+// sorting owner; retain this barrel for historical deep imports.
+export { partition, argpartition, lexsort } from './p2-stats.js';
 
-export function partition(a: NdArrayLike, kth: number): NdArrayLike {
-  const data = flatData(a).slice();
-  const n = data.length;
-  const k = kth < 0 ? kth + n : kth;
-  if (k < 0 || k >= n) throw new Error(`kth(=${kth}) out of bounds`);
-  // Simple approach: full sort then verify kth invariant (nth_element semantics)
-  const sorted = data.slice().sort((x, y) => x - y);
-  // Build partitioned output: elements < sorted[k] go left, == go middle, > go right
-  const pivot = sorted[k];
-  const left: number[] = [];
-  const mid: number[] = [];
-  const right: number[] = [];
-  for (const v of data) {
-    if (v < pivot) left.push(v);
-    else if (v > pivot) right.push(v);
-    else mid.push(v);
-  }
-  const out = [...left, ...mid, ...right];
-  return makeArray(out, [n], a.dtype);
-}
-
-export function argpartition(a: NdArrayLike, kth: number): NdArrayLike {
-  const data = flatData(a);
-  const n = data.length;
-  const k = kth < 0 ? kth + n : kth;
-  if (k < 0 || k >= n) throw new Error(`kth(=${kth}) out of bounds`);
-  const indices = Array.from({ length: n }, (_, i) => i);
-  const sorted = indices.slice().sort((i, j) => data[i] - data[j]);
-  const pivot = data[sorted[k]];
-  const left: number[] = [];
-  const mid: number[] = [];
-  const right: number[] = [];
-  for (const idx of indices) {
-    if (data[idx] < pivot) left.push(idx);
-    else if (data[idx] > pivot) right.push(idx);
-    else mid.push(idx);
-  }
-  const out = [...left, ...mid, ...right];
-  return makeArray(out, [n], 'int32');
-}
-
-export function lexsort(keys: NdArrayLike[]): NdArrayLike {
-  if (keys.length === 0) return makeArray([], [0], 'int32');
-  const n = flatData(keys[0]).length;
-  const keyData = keys.map(flatData);
-  for (const kd of keyData) {
-    if (kd.length !== n) throw new Error('all keys must have the same length');
-  }
-  const indices = Array.from({ length: n }, (_, i) => i);
-  // NumPy lexsort: last key is primary
-  indices.sort((a0, b0) => {
-    for (let k = keyData.length - 1; k >= 0; k--) {
-      const diff = keyData[k][a0] - keyData[k][b0];
-      if (diff !== 0) return diff;
-    }
-    return 0;
-  });
-  return makeArray(indices, [n], 'int32');
-}
+// The experimental composition helpers share a focused owner; retain this
+// barrel for historical deep imports.
+export {
+  block,
+  dstack,
+  columnStack,
+  rowStack,
+  vsplit,
+  hsplit,
+  dsplit,
+  unstack,
+} from './p2-stack.js';
 
 // ---------------------------------------------------------------------------
 // Miscellaneous helpers
@@ -1176,125 +1124,6 @@ export function interp(x: NdArrayLike, xp: NdArrayLike, fp: NdArrayLike): NdArra
     return fpData[lo] + t * (fpData[hi] - fpData[lo]);
   });
   return makeArray(out, Array.from(x.shape), 'float64');
-}
-
-export function block(arrays: unknown): NdArrayLike {
-  // Recursive block assembly: handles nested lists of arrays
-  function processBlock(input: unknown, depth: number): NdArrayLike {
-    if (isNdArrayLike(input)) return input;
-    if (!Array.isArray(input)) throw new Error('block input must be arrays or nested lists of arrays');
-    if (input.length === 0) throw new Error('block requires non-empty arrays');
-    const processed = input.map((item) => processBlock(item, depth + 1));
-    // Concatenate along the axis = depth
-    const axis = depth;
-    return nativeConcatenate(
-      toActiveBackendAll(processed) as unknown as InstanceType<typeof NdArray>[],
-      axis,
-    ) as unknown as NdArrayLike;
-  }
-  return processBlock(arrays, 0);
-}
-
-// ---------------------------------------------------------------------------
-// Concatenation completeness
-// ---------------------------------------------------------------------------
-
-function atLeast3d(a: NdArrayLike): NdArrayLike {
-  if (a.ndim === 0) return a.reshape([1, 1, 1]);
-  if (a.ndim === 1) return a.reshape([1, a.shape[0], 1]);
-  if (a.ndim === 2) return a.reshape([a.shape[0], a.shape[1], 1]);
-  return a;
-}
-
-export function dstack(arrays: NdArrayLike[]): NdArrayLike {
-  if (arrays.length === 0) throw new Error('need at least one array to dstack');
-  const prepared = arrays.map(atLeast3d);
-  return nativeConcatenate(toActiveBackendAll(prepared) as unknown as InstanceType<typeof NdArray>[], 2) as unknown as NdArrayLike;
-}
-
-export function columnStack(arrays: NdArrayLike[]): NdArrayLike {
-  if (arrays.length === 0) throw new Error('need at least one array to columnStack');
-  const prepared = arrays.map((a) => {
-    if (a.ndim === 1) return a.reshape([a.shape[0], 1]);
-    if (a.ndim === 2) return a;
-    throw new Error(`columnStack expects 1-D or 2-D inputs, got ${a.ndim}-D`);
-  });
-  return nativeHstack(toActiveBackendAll(prepared) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
-}
-
-export function rowStack(arrays: NdArrayLike[]): NdArrayLike {
-  return nativeVstack(toActiveBackendAll(arrays) as unknown as InstanceType<typeof NdArray>[]) as unknown as NdArrayLike;
-}
-
-export function vsplit(
-  a: NdArrayLike,
-  indicesOrSections: number | number[],
-): NdArrayLike[] {
-  if (a.ndim < 2) throw new Error('vsplit only works on arrays of 2 or more dimensions');
-  if (typeof indicesOrSections === 'number') {
-    return nativeSplitEqual(
-      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-      indicesOrSections,
-      0,
-    ) as unknown as NdArrayLike[];
-  }
-  return nativeSplit(
-    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-    indicesOrSections,
-    0,
-  ) as unknown as NdArrayLike[];
-}
-
-export function hsplit(
-  a: NdArrayLike,
-  indicesOrSections: number | number[],
-): NdArrayLike[] {
-  const axis = a.ndim === 1 ? 0 : 1;
-  if (typeof indicesOrSections === 'number') {
-    return nativeSplitEqual(
-      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-      indicesOrSections,
-      axis,
-    ) as unknown as NdArrayLike[];
-  }
-  return nativeSplit(
-    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-    indicesOrSections,
-    axis,
-  ) as unknown as NdArrayLike[];
-}
-
-export function dsplit(
-  a: NdArrayLike,
-  indicesOrSections: number | number[],
-): NdArrayLike[] {
-  if (a.ndim < 3) throw new Error('dsplit only works on arrays of 3 or more dimensions');
-  if (typeof indicesOrSections === 'number') {
-    return nativeSplitEqual(
-      toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-      indicesOrSections,
-      2,
-    ) as unknown as NdArrayLike[];
-  }
-  return nativeSplit(
-    toActiveBackend(a) as unknown as InstanceType<typeof NdArray>,
-    indicesOrSections,
-    2,
-  ) as unknown as NdArrayLike[];
-}
-
-export function unstack(a: NdArrayLike, axis = 0): NdArrayLike[] {
-  const ax = normalizeAxis(axis, a.ndim);
-  const out: NdArrayLike[] = [];
-  for (let i = 0; i < a.shape[ax]; i++) {
-    if (typeof a.indexAxis === 'function') {
-      out.push(a.indexAxis(ax, i));
-      continue;
-    }
-    const picked = a.take([i], ax);
-    out.push(squeeze(picked, ax));
-  }
-  return out;
 }
 
 // ---------------------------------------------------------------------------

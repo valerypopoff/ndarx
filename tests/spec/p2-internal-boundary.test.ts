@@ -11,6 +11,7 @@ import * as ioDomain from '../../js/p2-io.js';
 import * as linalgDomain from '../../js/p2-linalg.js';
 import * as miscDomain from '../../js/p2-misc.js';
 import * as randomDomain from '../../js/p2-random.js';
+import * as stackDomain from '../../js/p2-stack.js';
 import * as statsDomain from '../../js/p2-stats.js';
 import * as ufuncDomain from '../../js/p2-ufunc.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
@@ -125,6 +126,14 @@ const P2_MISC_INTERNAL_SOURCE = readFileSync(
 );
 const P2_MISC_INTERNAL_IMPORTS = Array.from(
   P2_MISC_INTERNAL_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
+  (match) => match[1],
+);
+const P2_STACK_SOURCE = readFileSync(
+  join(process.cwd(), 'js', 'p2-stack.ts'),
+  'utf8',
+);
+const P2_STACK_IMPORTS = Array.from(
+  P2_STACK_SOURCE.matchAll(/from\s+['"]([^'"]+)['"]/g),
   (match) => match[1],
 );
 const P2_CORE_SOURCE = readFileSync(
@@ -354,6 +363,85 @@ describe('p2 ownership boundaries', () => {
     }
   });
 
+  it('keeps the composition/stacking domain independent and barrel-compatible', () => {
+    expect(P2_STACK_IMPORTS).not.toContain('./p2-core.js');
+    expect(P2_STACK_IMPORTS).not.toContain('./p2-misc-compat.js');
+    expect(P2_STACK_IMPORTS.some(
+      (specifier) => /^\.\/p2-(?!internal\.js$|indexing\.js$)/.test(specifier),
+    )).toBe(false);
+    expect(stackDomain).not.toHaveProperty('atLeast3d');
+    expect(stackDomain).not.toHaveProperty('splitOnAxis');
+
+    const nested = stackDomain.block([
+      [asNdArray([[1]]), asNdArray([[2]])],
+      [asNdArray([[3]]), asNdArray([[4]])],
+    ]);
+    expect(nested.shape).toEqual([2, 2]);
+    expect(Array.from(nested.toF64Array())).toEqual([1, 2, 3, 4]);
+    expect(() => stackDomain.block([])).toThrow(/block requires non-empty arrays/i);
+
+    const left = asNdArray([1, 2]);
+    const right = asNdArray([3, 4]);
+    const depthStacked = stackDomain.dstack([left, right]);
+    expect(depthStacked.shape).toEqual([1, 2, 2]);
+    expect(Array.from(depthStacked.toF64Array())).toEqual([1, 3, 2, 4]);
+    const scalarDepthStacked = stackDomain.dstack([asNdArray(1), asNdArray(2)]);
+    expect(scalarDepthStacked.shape).toEqual([1, 1, 2]);
+    expect(Array.from(scalarDepthStacked.toF64Array())).toEqual([1, 2]);
+    expect(stackDomain.dstack([asNdArray([[1], [2]]), asNdArray([[3], [4]])]).shape).toEqual([2, 1, 2]);
+    expect(() => stackDomain.dstack([])).toThrow(/need at least one array/i);
+
+    const columns = stackDomain.columnStack([left, right]);
+    expect(columns.shape).toEqual([2, 2]);
+    expect(Array.from(columns.toF64Array())).toEqual([1, 3, 2, 4]);
+    expect(Array.from(stackDomain.columnStack([
+      asNdArray([[1], [2]]), asNdArray([[3], [4]]),
+    ]).toF64Array())).toEqual([1, 3, 2, 4]);
+    expect(() => stackDomain.columnStack([])).toThrow(/need at least one array/i);
+    expect(() => stackDomain.columnStack([asNdArray([[[1]]])])).toThrow(/1-D or 2-D/i);
+
+    const rows = stackDomain.rowStack([left, right]);
+    expect(rows.shape).toEqual([2, 2]);
+    expect(Array.from(rows.toF64Array())).toEqual([1, 2, 3, 4]);
+
+    const matrix = asNdArray([[1, 2], [3, 4]]);
+    const verticalByIndex = stackDomain.vsplit(matrix, [1]);
+    expect(verticalByIndex.map((part) => Array.from(part.toF64Array()))).toEqual([[1, 2], [3, 4]]);
+    expect(stackDomain.vsplit(matrix, 2).map((part) => part.shape)).toEqual([[1, 2], [1, 2]]);
+    expect(() => stackDomain.vsplit(asNdArray([1]), 1)).toThrow(/2 or more dimensions/i);
+
+    const horizontalByIndex = stackDomain.hsplit(matrix, [1]);
+    expect(horizontalByIndex.map((part) => Array.from(part.toF64Array()))).toEqual([[1, 3], [2, 4]]);
+    expect(stackDomain.hsplit(asNdArray([1, 2, 3, 4]), 2).map((part) => Array.from(part.toF64Array()))).toEqual([
+      [1, 2], [3, 4],
+    ]);
+
+    const cube = asNdArray([[[1, 2, 3, 4]], [[5, 6, 7, 8]]]);
+    const depthByIndex = stackDomain.dsplit(cube, [2]);
+    expect(depthByIndex.map((part) => Array.from(part.toF64Array()))).toEqual([
+      [1, 2, 5, 6], [3, 4, 7, 8],
+    ]);
+    expect(stackDomain.dsplit(cube, 2).map((part) => part.shape)).toEqual([[2, 1, 2], [2, 1, 2]]);
+    expect(() => stackDomain.dsplit(matrix, 1)).toThrow(/3 or more dimensions/i);
+
+    const unstacked = stackDomain.unstack(matrix, -1);
+    expect(unstacked.map((part) => Array.from(part.toF64Array()))).toEqual([[1, 3], [2, 4]]);
+    const withoutIndexAxis = {
+      ndim: matrix.ndim,
+      shape: matrix.shape,
+      take: matrix.take.bind(matrix),
+    } as unknown as import('../../js/p2-internal.js').NdArrayLike;
+    expect(stackDomain.unstack(withoutIndexAxis, 1).map((part) => Array.from(part.toF64Array()))).toEqual([
+      [1, 3], [2, 4],
+    ]);
+
+    for (const [name, implementation] of Object.entries(stackDomain)) {
+      if (typeof implementation === 'function') {
+        expect((core as Record<string, unknown>)[name]).toBe(implementation);
+      }
+    }
+  });
+
   it('keeps the statistics domain independent and barrel-compatible', () => {
     expect(P2_STATS_IMPORTS).not.toContain('./p2-core.js');
     expect(P2_STATS_INTERNAL_IMPORTS).not.toContain('./p2-core.js');
@@ -391,6 +479,29 @@ describe('p2 ownership boundaries', () => {
     expect(() => statsDomain.histogramdd(asNdArray([[1, 2]]), 2, [[0, 1]])).toThrow(/one \[min, max\] pair per dimension/i);
     expect(Array.from(statsDomain.anyWithAxis(asNdArray([[0, 1], [0, 0]]), { axis: 0 }).toF64Array())).toEqual([0, 1]);
     expect(Array.from(statsDomain.histogram(input, 2).hist.toF64Array())).toEqual([2, 2]);
+    const partitioned = statsDomain.partition(asNdArray([[3, 1], [4, 1]]), -2);
+    expect(Array.from(partitioned.toF64Array())).toEqual([1, 1, 3, 4]);
+    expect(partitioned.shape).toEqual([4]);
+    expect(Array.from(statsDomain.argpartition(asNdArray([3, 1, 4, 1]), 1).toF64Array())).toEqual([1, 3, 0, 2]);
+    expect(Array.from(statsDomain.lexsort([
+      asNdArray([2, 1, 2, 1]),
+      asNdArray([1, 1, 0, 0]),
+    ]).toF64Array())).toEqual([3, 2, 1, 0]);
+    expect(statsDomain.lexsort([]).shape).toEqual([0]);
+    expect(() => statsDomain.partition(asNdArray([]), 0)).toThrow(/kth\(=0\) out of bounds/i);
+    expect(() => statsDomain.lexsort([asNdArray([1]), asNdArray([1, 2])])).toThrow(/same length/i);
+    expect(() => statsDomain.partition(input, 1.5)).toThrow(/kth must be a safe integer/i);
+    expect(() => statsDomain.argpartition(input, Number.NaN)).toThrow(/kth must be a safe integer/i);
+    const specialSort = asNdArray([Number.NaN, 1, -0, 0, -1]);
+    expect(Array.from(statsDomain.partition(specialSort, 1).toF64Array())).toEqual([
+      -1, -0, Number.NaN, 1, 0,
+    ]);
+    expect(Array.from(statsDomain.argpartition(specialSort, 1).toF64Array())).toEqual([4, 2, 0, 1, 3]);
+    expect(Array.from(statsDomain.lexsort([specialSort]).toF64Array())).toEqual([4, 2, 3, 1, 0]);
+    expect(Array.from(statsDomain.lexsort([
+      asNdArray([2, Number.NaN, 1]),
+      asNdArray([0, 0, 0]),
+    ]).toF64Array())).toEqual([2, 0, 1]);
     expect(Array.from(statsDomain.sortComplex(asNdArray([3, 1, 2])).toF64Array())).toEqual([1, 2, 3]);
     const sortedSpecial = statsDomain.sortComplex(asNdArray([Number.NaN, 1, -0, 0]));
     expect(Array.from(sortedSpecial.toF64Array()).slice(0, 3)).toEqual([-0, 0, 1]);

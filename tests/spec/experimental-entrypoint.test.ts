@@ -63,11 +63,17 @@ describe('experimental package entrypoint', () => {
 
   it('routes p2Misc through the extracted owner while preserving the full namespace', () => {
     expect(Object.keys(experimental.p2Misc).sort()).toEqual([...P2_MISC_NAMESPACE_EXPORTS].sort());
+    expect(experimental.p2Stats.partition).toBe(experimental.partition);
+    expect(experimental.p2Stats.argpartition).toBe(experimental.argpartition);
+    expect(experimental.p2Stats.lexsort).toBe(experimental.lexsort);
     expect(experimental.p2Misc.flatiter).toBe(experimental.flatiter);
     expect(experimental.p2Misc.nditer).toBe(experimental.nditer);
     expect(experimental.p2Misc.broadcast_shapes).toBe(experimental.broadcast_shapes);
     expect(experimental.p2Misc.i0).toBe(experimental.i0);
-    expect(typeof experimental.p2Misc.partition).toBe('function');
+    expect(experimental.p2Misc.partition).toBe(experimental.partition);
+    expect(experimental.p2Misc.block).toBe(experimental.block);
+    expect(experimental.p2Misc.dstack).toBe(experimental.dstack);
+    expect(experimental.p2Misc.unstack).toBe(experimental.unstack);
     expect(typeof experimental.p2Misc.packbits).toBe('function');
     for (const [name, implementation] of Object.entries(experimental.p2Misc)) {
       expect((experimental as Record<string, unknown>)[name]).toBe(implementation);

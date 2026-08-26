@@ -1833,6 +1833,7 @@ ndarx/
 │   ├── p2-misc.ts         # Extracted iteration/broadcast/runtime experimental domain
 │   ├── p2-misc-internal.ts # Private miscellaneous scalar helpers
 │   ├── p2-misc-compat.ts  # Experimental p2Misc compatibility adapter
+│   ├── p2-stack.ts        # Extracted experimental stacking/splitting/composition domain
 │   ├── ndarray.ts         # Current array interface and wrappers
 │   ├── api.ts             # Free functions: reductions, stats, sort, concat, creation, linalg namespace
 │   ├── dtypes.ts          # Dtype utilities

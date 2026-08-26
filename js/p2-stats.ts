@@ -11,6 +11,7 @@ import {
   flatIndex,
   makeArray,
   normalizeAxis,
+  parseInteger,
   product,
   toActiveBackend,
   unflattenIndex,
@@ -1136,8 +1137,72 @@ export function histogramdd(
 }
 
 // ---------------------------------------------------------------------------
-// Phase I: Sorting вЂ” sort_complex
+// Experimental sorting helpers
 // ---------------------------------------------------------------------------
+
+function partitionPivot(data: readonly number[], kth: number): number {
+  const requested = parseInteger(kth, 'kth');
+  const index = requested < 0 ? requested + data.length : requested;
+  if (index < 0 || index >= data.length) throw new Error(`kth(=${kth}) out of bounds`);
+  return data.slice().sort(totalCmp)[index];
+}
+
+/**
+ * Experimental flattened-data partition. Preserve this long-standing
+ * one-dimensional result contract while the broader NumPy axis API remains
+ * outside the supported root.
+ */
+export function partition(a: NdArrayLike, kth: number): NdArrayLike {
+  const data = flatData(a);
+  const pivot = partitionPivot(data, kth);
+  const left: number[] = [];
+  const mid: number[] = [];
+  const right: number[] = [];
+  for (const value of data) {
+    const comparison = totalCmp(value, pivot);
+    if (comparison < 0) left.push(value);
+    else if (comparison > 0) right.push(value);
+    else mid.push(value);
+  }
+  return makeArray([...left, ...mid, ...right], [data.length], a.dtype);
+}
+
+/** Experimental flattened-data counterpart that returns source indices. */
+export function argpartition(a: NdArrayLike, kth: number): NdArrayLike {
+  const data = flatData(a);
+  const pivot = partitionPivot(data, kth);
+  const indices = Array.from({ length: data.length }, (_, i) => i);
+  const before: number[] = [];
+  const equal: number[] = [];
+  const after: number[] = [];
+  for (const index of indices) {
+    const comparison = totalCmp(data[index], pivot);
+    if (comparison < 0) before.push(index);
+    else if (comparison > 0) after.push(index);
+    else equal.push(index);
+  }
+  return makeArray([...before, ...equal, ...after], [data.length], 'int32');
+}
+
+/** Experimental lexicographic indirect sort with the last key as primary. */
+export function lexsort(keys: NdArrayLike[]): NdArrayLike {
+  if (keys.length === 0) return makeArray([], [0], 'int32');
+  const n = flatData(keys[0]).length;
+  const keyData = keys.map(flatData);
+  for (const key of keyData) {
+    if (key.length !== n) throw new Error('all keys must have the same length');
+  }
+  const indices = Array.from({ length: n }, (_, i) => i);
+  // NumPy lexsort: last key is primary.
+  indices.sort((left, right) => {
+    for (let keyIndex = keyData.length - 1; keyIndex >= 0; keyIndex--) {
+      const comparison = totalCmp(keyData[keyIndex][left], keyData[keyIndex][right]);
+      if (comparison !== 0) return comparison;
+    }
+    return 0;
+  });
+  return makeArray(indices, [n], 'int32');
+}
 
 export function sortComplex(a: NdArrayLike): NdArrayLike {
   const data = flatData(a);

@@ -236,12 +236,13 @@ The elementwise/logical/comparison/bitwise slice is now owned by
 domain-local [`js/p2-ufunc-internal.ts`](../js/p2-ufunc-internal.ts), while `p2-core.ts` only
 re-exports the moved functions and the shared `ComplexArray` type for deep-import compatibility.
 The ufunc owner imports the low-level seam, indexing broadcast, and loader kernels directly and
-does not import `p2-core.ts`; sorting and the remaining miscellaneous helpers remain in the
+does not import `p2-core.ts`; the remaining sorting and miscellaneous helpers remain in the
 compatibility barrel until their own characterized moves.
 
 The statistics domain is now owned by [`js/p2-stats.ts`](../js/p2-stats.ts). It contains unique,
-quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and
-`sortComplex` helpers. Its private `minMaxNumbers` helper is isolated in
+quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and sorting
+helpers (`sortComplex` plus the experimental flattened `partition`, `argpartition`, and `lexsort`
+surface). Its private `minMaxNumbers` helper is isolated in
 [`js/p2-stats-internal.ts`](../js/p2-stats-internal.ts) because a few still-unmoved compatibility
 helpers use the same range calculation. `p2-core.ts` re-exports the statistics surface for
 deep-import compatibility and does not implement it; the moved domain imports the low-level seam,
@@ -282,10 +283,20 @@ It contains `FlatIter`/`flatiter`, `nditer`/`ndindex`/`ndenumerate`/`nested_iter
 shape and iterator helpers, `i0`, buffer-size controls, and `show_runtime`. `p2-core.ts` only
 re-exports that characterized slice for deep-import compatibility. The experimental `p2Misc`
 namespace uses [`js/p2-misc-compat.ts`](../js/p2-misc-compat.ts) to combine the owner with the
-remaining deferred miscellaneous helpers. The shared scalar approximation is private to
-[`js/p2-misc-internal.ts`](../js/p2-misc-internal.ts), so deferred window helpers and `i0` cannot
-drift. The owner imports low-level seams and `p2-indexing.ts` directly and never imports
-`p2-core.ts`.
+remaining deferred miscellaneous helpers; its partitioning names are re-exported from the
+statistics owner and its composition names from the stacking owner rather than reimplemented by
+the adapter. The shared scalar approximation is
+private to [`js/p2-misc-internal.ts`](../js/p2-misc-internal.ts), so deferred window helpers and
+`i0` cannot drift. The owner imports low-level seams and `p2-indexing.ts` directly and never
+imports `p2-core.ts`.
+
+The eight experimental composition helpers now live in [`js/p2-stack.ts`](../js/p2-stack.ts):
+`block`, `dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack`.
+The owner imports the low-level conversion/axis seam, loader concatenate/stack/split primitives,
+and indexing's `squeeze` fallback directly; it must not depend on `p2-core.ts` or the
+`p2Misc` adapter. `p2-core.ts` preserves the same function identities for historical deep imports
+and the adapter forwards the names directly. This remains an experimental ownership split: it
+does not create a `p2Stack` namespace or move supported `concatenate`/`stack` into the long tail.
 
 The stable NumPy fixture operation and observation policy is owned by
 `tests/crossval/alpha-fixture-runner.ts`. It is a side-effect-free injected-API module: it does

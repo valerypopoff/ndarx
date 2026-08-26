@@ -151,13 +151,15 @@ They also verify that `modf` retains signed zeroes in both outputs.
 
 The same boundary test imports `p2-stats.ts` directly, rejects both `p2-core.ts` dependencies,
 checks that the private range helper is not public, exercises unique/quantile/axis/histogram/sort
-behavior, and proves every statistics function is identical to the compatibility-barrel export.
+behavior (including the flattened partition, argpartition, and lexsort contract), and proves every
+statistics function is identical to the compatibility-barrel export.
 Native and forced-Wasm focused suites plus the broad Phase H/J and completeness suites protect the
 existing special-number, shape, and optional-kernel behavior. Boundary cases also cover invalid
 quantiles, empty quantile-list output shapes, NaN/infinite log-add-exp combinations, finite-range validation, empty-axis NaN
 reductions, zero-length reduction outputs, NaN digitize placement, histogramdd range shape, and staging-size guards.
-The statistics boundary also checks total-order sorting of NaN and signed-zero values, signed-zero
-uniqueness, and descending explicit histogram edges.
+The statistics boundary also checks safe-integer `kth` validation and total-order partitioning,
+argpartitioning, and lexsorting of NaN and signed-zero values, signed-zero uniqueness, and
+descending explicit histogram edges.
 
 The boundary test also imports `p2-fft.ts` directly, rejects a `p2-core.ts` dependency, exercises
 representative complex, real-spectrum, and frequency behavior, and proves every moved FFT
@@ -190,13 +192,22 @@ identities without leaking the private save-payload type or archive parser.
 The boundary test also imports `p2-misc.ts` directly, rejects a `p2-core.ts` dependency, exercises
 flat iteration, index enumeration, C/F-order `nditer`, broadcasting, `i0`, buffer-size controls,
 and runtime reporting, and proves every characterized helper is identical to its compatibility
-barrel export. The experimental-entrypoint suite checks that `p2Misc` keeps those identities while
-the compatibility adapter retains deferred miscellaneous names. The boundary also verifies that
+barrel export. The experimental-entrypoint suite checks that `p2Misc` keeps those identities and
+re-exports the statistics-owned partition helpers and stacking-owner composition helpers while the
+compatibility adapter retains deferred miscellaneous names. The boundary also verifies that
 `p2-misc-internal.ts` has no broad/domain dependency and that `i0Scalar` is not exposed. Native
 and forced-Wasm runs keep the iterator order, broadcast shape, and runtime-tier behavior aligned
 across backends. The generated-package API contract loads `dist/experimental.js` in fresh ESM and
 CommonJS processes and checks the complete 76-member `p2Misc` namespace, covering both extracted
 and deferred identities.
+
+The same boundary suite imports `p2-stack.ts` directly and rejects both `p2-core.ts` and the
+`p2Misc` compatibility adapter as dependencies. It exercises nested `block` assembly; each
+stacking shape normalization; numeric and explicit-index vertical, horizontal, and depth splits;
+rank and empty-input errors; and both `unstack` execution paths. It then proves every public
+composition function is identical to the compatibility barrel. The experimental-entrypoint and
+fresh ESM/CommonJS package probes additionally verify that `p2Misc` retains those same identities
+without changing its 76-member namespace.
 
 The Lite/ufunc boundary is covered by the native and forced-Wasm `tests/spec/ufuncs.test.ts` and
 `tests/spec/public-array-contract.test.ts` cases. These exercise Lite fast paths, pooled-output

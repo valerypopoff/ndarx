@@ -158,8 +158,8 @@ The elementwise/logical/comparison/bitwise ufunc slice is complete for
 `p2-ufunc-internal.ts`; do not move them into `p2-core.ts` or expose them through the experimental
 namespace. `p2-core.ts` is only a compatibility re-export for the moved functions and the shared
 `ComplexArray` type. Preserve the no-`p2-core` dependency boundary and run the direct ufunc,
-barrel-identity, native, and forced-Wasm checks when changing this domain. Sorting and the
-remaining miscellaneous helpers stay deferred until their behavior is characterized as coherent
+barrel-identity, native, and forced-Wasm checks when changing this domain. The remaining sorting
+and miscellaneous helpers stay deferred until their behavior is characterized as coherent
 slices. Preserve NumPy's special-number rules for signed NaN sources in `copysign` and
 `signbit`, and resolve signed-zero ties in all four extrema helpers consistently. The public `round`
 helper intentionally keeps its JavaScript-compatible half-toward-positive-infinity behavior;
@@ -170,8 +170,9 @@ zero-valued `mod`/`remainder` results signed like their divisor, including exact
 keep `modf` fractional and integral zeroes signed like their input.
 
 The statistics extraction is complete for [`js/p2-stats.ts`](../js/p2-stats.ts). Keep unique,
-quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and
-`sortComplex` changes in that owner; `p2-core.ts` is only their compatibility re-export. The
+quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting, and sorting
+(`sortComplex` plus flattened experimental `partition`/`argpartition`/`lexsort`) changes in that
+owner; `p2-core.ts` is only their compatibility re-export. The
 private `minMaxNumbers` helper belongs to `p2-stats-internal.ts` and must not leak through
 `p2Stats`. Preserve the no-`p2-core` boundary, direct-domain/function-identity checks, and native
 and forced-Wasm statistics suites when changing this domain. Validate quantiles before optional
@@ -184,8 +185,9 @@ Keep `digitize`'s NaN placement at the outside of a monotonic bin sequence. For 
 distinguish an omitted axis (full reduction) from an explicitly empty axis list (element-wise
 identity reduction), and distinguish a
 rank-zero scalar from an output that retains a zero-length axis. Avoid speculative first-quantile
-work when a multi-quantile result is requested. Keep `sortComplex`
-on the same total-order special-number comparator as `unique`.
+work when a multi-quantile result is requested. Validate experimental `partition` and
+`argpartition` `kth` values as safe integers before selecting their pivot, and keep them plus
+`lexsort` and `sortComplex` on the same total-order special-number comparator as `unique`.
 
 The FFT extraction is complete for [`js/p2-fft.ts`](../js/p2-fft.ts). Keep FFT, real/Hermitian,
 frequency, shift, and N-dimensional changes in that owner; `p2-core.ts` is only the compatibility
@@ -235,12 +237,26 @@ The first miscellaneous extraction is complete for [`js/p2-misc.ts`](../js/p2-mi
 flat iteration, `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcast iterators and shape
 validation, `i0`, buffer-size controls, and `show_runtime` in that owner; `p2-core.ts` is only
 the deep-import compatibility re-export. The `p2Misc` namespace is assembled by
-[`p2-misc-compat.ts`](../js/p2-misc-compat.ts), which retains deferred partition, stacking,
-datetime, polynomial, window, error-state, and testing helpers without making the owner depend
+[`p2-misc-compat.ts`](../js/p2-misc-compat.ts), which re-exports the statistics-owned partition
+helpers, the stacking-owner composition helpers, and deferred datetime, polynomial, window,
+error-state, and testing helpers without making the owner depend
 on the broad barrel. Keep the shared `i0Scalar` approximation in the private
 `p2-misc-internal.ts` seam; do not expose it through `p2Misc`. Preserve the no-`p2-core` boundary,
 direct-domain/function-identity checks, and native/forced-Wasm iteration and runtime coverage when
 changing this slice.
+
+The experimental composition owner is [`js/p2-stack.ts`](../js/p2-stack.ts). Keep `block`,
+`dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack` there and leave
+`p2-core.ts` as their deep-import compatibility re-export. The owner may use only the low-level
+array/axis conversion seam, loader concatenate/stack/split primitives, and indexing's `squeeze`
+fallback; it must not import `p2-core.ts` or `p2-misc-compat.ts`. Preserve the existing recursive
+`block` depth-to-axis rule, scalar/1-D/2-D stack normalization, rank guards, numeric versus
+explicit-index splitting, and `indexAxis`/`take` plus `squeeze` unstack fallback. The adapter must
+re-export the owner directly, retain the exact 76-member `p2Misc` namespace, and neither introduce
+`p2Stack` nor pull supported `concatenate`/`stack` into this experimental owner. Run direct-domain,
+barrel-identity, generated ESM/CommonJS package, native, and forced-Wasm checks whenever this
+surface changes. Keep numeric-section and explicit-index split dispatch in the private shared
+helper so each public split path promotes the input exactly once.
 
 The Lite optimization boundary now uses the exported `isNdArrayLite` guard in the array fast
 paths, ufunc dispatch, loader `*Into` adapters, and Phase 2 helpers. The guard relies on

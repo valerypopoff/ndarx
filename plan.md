@@ -46,6 +46,19 @@
 > native, forced-Wasm, TypeScript, and documentation-link validation passed. Remaining array,
 > miscellaneous, and long-tail helpers stay OPEN until separately characterized.
 
+> **Latest verified completion (2026-08-26):** **DONE locally** for the next R3.3 sorting and
+> stacking/composition sub-slices. `p2-stats.ts` owns the existing experimental flattened
+> `partition`, `argpartition`, and `lexsort` helpers alongside `sortComplex`; `p2-stack.ts` owns
+> `block`, `dstack`, `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack`.
+> `p2-core.ts` preserves every deep-import identity, while `p2Misc` re-exports those functions
+> directly from their focused owners without gaining a new namespace or member. Direct-domain
+> behavior, p2Stats/p2Misc identity, generated ESM/CommonJS package loading, native and
+> forced-Wasm suites, API/type/adapter checks, and documentation-link validation passed. The
+> unrelated miscellaneous and long-tail helpers remain OPEN.
+> A final cleanup review centralized the stacking owner's active-backend casts, removed duplicated
+> split dispatch, and hardened flattened sorting `kth` and special-number handling without widening
+> the experimental namespace.
+
 ### Critical-findings reconciliation
 
 1. **DONE locally:** storage now uses layout-preserving owned storage plus guarded shared views;
@@ -683,15 +696,19 @@ domain-owner slices are **DONE locally**; the broader
   in `js/p2-ufunc-internal.ts`; `p2-core.ts` re-exports the moved functions and shared
   `ComplexArray` type for deep-import compatibility. Direct-domain execution, no-`p2-core`
   dependency, and barrel-identity checks preserve the existing experimental namespace under
-  native and forced-Wasm validation. Sorting and the remaining miscellaneous helpers remain deferred
-  until their own coherent slices are characterized.
-  **DONE (statistics/reduction slice):** `js/p2-stats.ts` now owns unique, quantile/NaN-reduction,
-  histogram, covariance/correlation, axis-reduction, counting, and `sortComplex` helpers.
+  native and forced-Wasm validation. The remaining sorting and miscellaneous helpers remain
+  deferred until their own coherent slices are characterized.
+  **DONE (statistics/reduction and sorting slice):** `js/p2-stats.ts` now owns unique,
+  quantile/NaN-reduction, histogram, covariance/correlation, axis-reduction, counting,
+  `sortComplex`, and the experimental flattened `partition`/`argpartition`/`lexsort` helpers.
   `p2-stats-internal.ts` keeps the private range helper used by still-unmoved compatibility code;
   `p2-core.ts` re-exports the moved statistics surface for deep-import compatibility. Direct-domain
   execution, no-`p2-core` dependency, private-helper isolation, and barrel-identity checks pass
   under native and forced-Wasm validation. Remaining miscellaneous helpers remain deferred
-  until separately characterized.
+  until separately characterized. **Follow-up hardening:** a private shared pivot helper now
+  rejects non-safe-integer `kth` values before partitioning, and partition/argpartition/lexsort
+  reuse the domain's total numeric comparator so NaN and signed-zero ordering cannot drift from
+  `sortComplex`.
   **DONE (FFT slice):** `js/p2-fft.ts` now owns one-dimensional, two-dimensional, N-dimensional,
   real/Hermitian, frequency, and shift helpers, including the JS fast paths and optional native
   kernels. `p2-core.ts` re-exports the moved surface for deep-import compatibility. Direct-domain
@@ -721,10 +738,30 @@ domain-owner slices are **DONE locally**; the broader
   `nditer`/`ndindex`/`ndenumerate`/`nested_iters`, broadcast shape and iterator helpers, `i0`,
   buffer-size controls, and `show_runtime`. `p2-core.ts` only re-exports this characterized
   surface; `p2-misc-internal.ts` keeps the shared scalar approximation private, while
-  `p2-misc-compat.ts` combines it with deferred partition, stacking, datetime,
-  polynomial, window, error-state, and testing helpers. Direct-domain, no-`p2-core`,
+  `p2-misc-compat.ts` re-exports the statistics-owned partition helpers and combines it with
+  deferred datetime, polynomial, window, error-state, and testing helpers. Direct-domain, no-`p2-core`,
   barrel-identity, experimental-entrypoint, native, and forced-Wasm checks pass. Remaining
   miscellaneous and long-tail helpers stay OPEN for later characterization.
+  **DONE (stacking/composition slice — 8 APIs):** `js/p2-stack.ts` now owns `block`, `dstack`,
+  `columnStack`, `rowStack`, `vsplit`, `hsplit`, `dsplit`, and `unstack` as one coherent
+  array-composition wave. It imports only `p2-internal.ts` for active-backend conversion, shape/
+  axis normalization, and raw-array identification; `loader.ts` for concatenate/stack/split
+  kernels; and `p2-indexing.ts` for the `unstack` fallback squeeze. It imports neither
+  `p2-core.ts` nor `p2-misc-compat.ts`.
+  `p2-core.ts` is a re-export-only compatibility barrel for all eight functions, and
+  `p2-misc-compat.ts` forwards them directly from `p2-stack.ts`. The exact 76-member `p2Misc`
+  namespace, root identities, and experimental-only status remain intact: no `p2Stack` namespace
+  was added, and `append`/`insert`/`resize` plus supported `concatenate`/`stack` retain their
+  existing ownership. The historical recursive `block` depth-to-axis rule, scalar/1-D/2-D stack
+  normalization, rank guards, numeric versus explicit-index split paths, and the
+  `indexAxis`/`take` plus `squeeze` `unstack` fallback are preserved.
+  The three public split entrypoints now share one private dispatch helper, removing duplicated
+  active-backend conversion without changing rank or split-index behavior.
+  Direct-domain tests now cover nested assembly, normal and error paths, scalar/1-D/2-D stack
+  preparation, both split forms, and both unstack paths; entrypoint and fresh ESM/CommonJS probes
+  prove the compatibility identities. `npm run build:ts`, focused native and forced-Wasm tests,
+  complete native and forced-Wasm suites (3,334 tests each), `api:check`, `typecheck:public`,
+  `adapter:check`, documentation-link validation, and `git diff --check` all passed.
 4. Update [`js/p2.ts`](js/p2.ts) and [`js/experimental.ts`](js/experimental.ts) for each move,
     then run [`scripts/check-entrypoint-isolation.mjs`](scripts/check-entrypoint-isolation.mjs) to
     prove a root import still does not load or patch the experimental graph. Keep every moved API
@@ -746,9 +783,10 @@ domain-owner slices are **DONE locally**; the broader
     routes directly through `p2-ufunc.ts`; `p2-core.ts` remains its deep-import compatibility
     barrel. The direct-domain boundary and barrel-identity checks confirm that every moved ufunc
     remains experimental and no root entrypoint is widened.
-    **DONE (statistics/reduction slice):** the existing `p2Stats` namespace now routes directly
-    through `p2-stats.ts`; `p2-core.ts` remains the deep-import compatibility barrel. Boundary,
-    identity, and entrypoint-isolation checks preserve the experimental-only status.
+    **DONE (statistics/reduction and sorting slice):** the existing `p2Stats` namespace now routes
+    directly through `p2-stats.ts`, including the flattened partition/argpartition/lexsort
+    identities; `p2-core.ts` remains the deep-import compatibility barrel. Boundary, identity,
+    and entrypoint-isolation checks preserve the experimental-only status.
     **DONE (FFT slice):** the existing `p2Fft` namespace now routes directly through `p2-fft.ts`;
     `p2-core.ts` remains the deep-import compatibility barrel. Boundary, identity, and
     entrypoint-isolation checks preserve the experimental-only status.
@@ -760,9 +798,16 @@ domain-owner slices are **DONE locally**; the broader
     and native/forced-Wasm checks preserve the experimental-only status.
     **DONE (miscellaneous iteration/runtime slice):** `p2.ts` now routes `p2Misc` through the
     `p2-misc-compat.ts` adapter. The adapter exposes the extracted owner identities alongside
-    deferred miscellaneous names without reintroducing a domain-to-barrel dependency; boundary,
+    statistics-owned partition helpers, stacking-owner composition helpers, and deferred
+    miscellaneous names without reintroducing a
+    domain-to-barrel dependency; boundary,
     identity, experimental-entrypoint, native, and forced-Wasm checks preserve the complete
     experimental namespace.
+    **DONE (stacking/composition slice):** existing `p2.ts` and `experimental.ts` routing through
+    `p2-misc-compat.ts` required no entrypoint source change. The adapter now forwards the eight
+    composition functions directly from `p2-stack.ts`; boundary, identity, generated-package,
+    native, forced-Wasm, and entrypoint-isolation checks preserve the experimental-only status and
+    exact 76-member `p2Misc` namespace.
     **DONE (generated package verification):** `tests/spec/phase-a-api-contract.test.ts` now
     watches every TypeScript source for stale generated output and probes the compiled
     `dist/experimental.js` namespace, so a package smoke cannot pass against an outdated

@@ -187,14 +187,16 @@ describe('Phase A - import contract', () => {
       [
         '--input-type=module',
         '-e',
-        `import * as np from ${JSON.stringify(DIST_EXPERIMENTAL_URL)}; console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, deferred: np.p2Misc.partition === np.partition, members: Object.keys(np.p2Misc).length }));`,
+        `import * as np from ${JSON.stringify(DIST_EXPERIMENTAL_URL)}; console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, sorting: np.p2Stats.partition === np.partition, misc: np.p2Misc.partition === np.partition, composition: np.p2Misc.block === np.block && np.p2Misc.unstack === np.unstack, members: Object.keys(np.p2Misc).length }));`,
       ],
       { encoding: 'utf8' },
     ).trim();
 
     expect(JSON.parse(out)).toEqual({
       iteration: true,
-      deferred: true,
+      sorting: true,
+      misc: true,
+      composition: true,
       members: 76,
     });
   });
@@ -204,14 +206,16 @@ describe('Phase A - import contract', () => {
       process.execPath,
       [
         '-e',
-        `const np = require(${JSON.stringify(DIST_EXPERIMENTAL)}); console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, deferred: np.p2Misc.partition === np.partition, members: Object.keys(np.p2Misc).length }));`,
+        `const np = require(${JSON.stringify(DIST_EXPERIMENTAL)}); console.log(JSON.stringify({ iteration: np.p2Misc.flatiter === np.flatiter, sorting: np.p2Stats.partition === np.partition, misc: np.p2Misc.partition === np.partition, composition: np.p2Misc.block === np.block && np.p2Misc.unstack === np.unstack, members: Object.keys(np.p2Misc).length }));`,
       ],
       { encoding: 'utf8' },
     ).trim();
 
     expect(JSON.parse(out)).toEqual({
       iteration: true,
-      deferred: true,
+      sorting: true,
+      misc: true,
+      composition: true,
       members: 76,
     });
   });
