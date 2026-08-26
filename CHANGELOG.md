@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+## [0.1.0-alpha.1] - 2026-08-26
+
+### Added
+
+- A source-controlled alpha candidate version across npm, Cargo, the lockfiles,
+  and all generated platform package manifests.
+- A non-publishing 30-day `candidate-evidence` artifact that binds the retained
+  release archives, clean JavaScript build identity, SHA, workflow run/attempt,
+  reviewed toolchain, and prerequisite results.
+- A separate manually dispatched promotion workflow that validates the exact
+  prior artifact, tag, run attempt, and manifest digest before protected npm
+  publication, then never rebuilds or repacks the candidate.
+
+### Known limitations
+
+This source version has not completed hosted rehearsal, protected promotion,
+canary, publication, or soak gates. See [alpha limitations](docs/alpha-limitations.md).
+
 ### Added
 
 - A narrow pre-alpha product contract and recovery roadmap for a Node.js-first dense numerical-array library.

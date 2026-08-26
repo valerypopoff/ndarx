@@ -2,7 +2,7 @@
 
 > Dense CPU numerical arrays for Node.js, with familiar NumPy semantics and no Python runtime.
 
-`ndarx` is implementing an alpha-candidate numerical array library with TypeScript, Rust, napi-rs, and a Node-targeted WebAssembly fallback. Its narrow root API is mechanically separated from a broad experimental entry point and backed by native, Wasm, and NumPy fixtures, but this working tree is not yet an immutable alpha candidate, a production-ready package, or a published NumPy replacement.
+`ndarx` is an `0.1.0-alpha.1` source candidate numerical array library with TypeScript, Rust, napi-rs, and a Node-targeted WebAssembly fallback. Its narrow root API is mechanically separated from a broad experimental entry point and backed by native, Wasm, and NumPy fixtures, but this working tree is not yet a hosted immutable alpha candidate, a production-ready package, or a published NumPy replacement.
 
 ## Status
 
@@ -19,7 +19,7 @@ remaining release gates require hosted and external evidence:
 2. validate the immutable retained archives with two independent canary users;
 3. configure and protect the one-time npm bootstrap authority and subsequent
    OIDC trusted publishers; and
-4. publish and post-verify
+4. promote the retained candidate and post-verify a real publication of
    <!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
 
 The generated compatibility matrix is a useful inventory of API analogues. It is not a statement that ndarx implements a percentage of NumPy with semantic parity. An API becomes supported only after its documented argument, dtype, layout, error, and backend behavior has direct evidence.

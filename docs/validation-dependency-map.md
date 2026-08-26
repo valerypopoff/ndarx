@@ -92,10 +92,13 @@ stable-root parity evidence.
   - Recompute the closure they loaded and record package-root/backend identity.
     They can reach an established source/artifact match only in retained-package
     mode with the shared release record and matching clean source identities.
-- `scripts/benchmark-retained-package.mjs` and `scripts/release-archives.mjs`
+- `scripts/benchmark-retained-package.mjs`, `scripts/release-archives.mjs`, and
+  `scripts/candidate-record.mjs`
   - Validate the immutable root/platform archive set before npm, create the
-    disposable consumer, and pass the package-root and archive-digest record to
-    benchmark tooling. Retained archives are inputs, never mutable workspaces.
+    disposable consumer, and bind the package-root/archive identities to the
+    30-day candidate record. Retained archives are inputs, never mutable
+    workspaces, and protected promotion must consume the named record rather
+    than rebuild an equivalent tree.
 - `tests/spec/build-identity.test.ts`, `crates/core/tests/build_identity.rs`,
   `tests/spec/wasm-build-identity.test.ts`,
   `tests/spec/retained-benchmark-provenance.test.ts`, and

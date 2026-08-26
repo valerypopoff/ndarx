@@ -35,12 +35,15 @@ detector evidence, protected release authority, independent canaries,
 publication, and time-based soak gates cannot be manufactured in a source
 checkout.
 
-All package and Cargo manifests intentionally remain at <!-- ndarx-claim: checkout-package-version -->`0.0.1`<!-- /ndarx-claim -->, and the
-release-channel guard rejects that version. Synchronizing
-<!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim --> is the first M6 release-candidate change, performed only after
-this implementation is clean, reviewed, and fixed to an exact SHA; the
-`contractVersion` in the public manifest names the intended contract, not the
-currently publishable package version.
+All package and Cargo manifests are now synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->. That is a
+source-controlled candidate version, not evidence that an immutable candidate
+exists or that any package is publishable. The release-channel guard still
+rejects `0.0.1` and every invalid channel. The first actual candidate must be
+created by a reviewed `release.yml` rehearsal at one exact SHA and then be
+promoted only through its retained evidence record; the `contractVersion` in
+the public manifest names the intended contract, not a completed external
+release. The intended first external candidate remains
+<!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
 
 | Area | Implemented in this checkout | Evidence still required outside this checkout |
 |---|---|---|
@@ -50,7 +53,7 @@ currently publishable package version.
 | Types and errors | Supported declarations are separately generated and checked for `any`, invalid overloads have negative compile tests, and supported calls normalize failures to documented `NdarxError` codes. | Verify declarations and error codes again from the exact retained archives and public registry installs. |
 | Safety and memory | Miri/ASan/fuzz workflows, three bounded targets with reviewed seed corpora, checked metadata arithmetic, the temporary 1 GiB per-array limit, and a repeat-workload RSS/allocation-failure check are wired into release prerequisites. | Hosted pinned Miri, full scalar ASan, pull-request fuzz smokes, the longer scheduled campaigns, and review of any detector artifacts must be green on one immutable SHA. |
 | Distribution | One seven-target contract owns platform manifests, Node <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
-| Release authority | Quality and extended safety workflows are hard prerequisites; local policy, archive validation, temporary-registry, bootstrap/OIDC, root-last, post-publish, and containment machinery exists. | Close the candidate-promotion gap: the manual rehearsal and tag paths currently build separate archive bundles. Add protected publication of the exact approved rehearsal manifest without rebuilding, set explicit artifact retention, then configure the GitHub/npm authority and perform the real bootstrap. |
+| Release authority | Quality and extended safety workflows are hard prerequisites; local policy, archive validation, temporary-registry, bootstrap/OIDC, root-last, post-publish, containment machinery, and a 30-day candidate-record/promotion firewall exist. `release.yml` now rehearses only, while `publish-candidate.yml` consumes the named prior-run artifact without rebuilding. | Run and retain the first hosted candidate, configure protected GitHub/npm authority, have reviewers approve the exact run/attempt/tag/digest tuple, and perform the real bootstrap. |
 | Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
 | Performance and users | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Clean build identities, emitted-JavaScript closure digests, installed package-root isolation, shared retained comparison/Wasm/memory provenance, and retained-runner isolation tests are implemented. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened. No current ratio is a release claim. | Measure one immutable candidate under fixed-one-thread and inherited-thread policies on a controlled host, then protect reviewed baselines before further kernel selection and complete the M7 adoption/30-day beta gates. |
 
@@ -314,11 +317,10 @@ Work:
 
 - make ordinary format, lint, Rust, JS, compatibility, docs, audit, and safety results a hard prerequisite of publication;
 - add an explicitly non-publishable manual rehearsal mode that accepts the synchronized pre-alpha version, builds the full matrix, and can never reach npm or GitHub release jobs; this removes the need to weaken the real alpha channel guard;
-- add a protected promotion mode that accepts the approved rehearsal run ID, candidate SHA, and
-  manifest SHA-256, downloads that exact retained bundle, verifies its source/package/archive
-  identities, and cannot invoke compilation or packing. The current tag path rebuilds and is not
-  sufficient evidence that canary-tested bytes are the published bytes;
-- set explicit artifact `retention-days` long enough for independent canaries and release review;
+- use the implemented protected promotion mode: it accepts the approved rehearsal run ID and
+  attempt, tag, and manifest SHA-256, downloads that exact retained bundle, verifies its
+  source/package/archive identities, and cannot invoke compilation or packing. Its 30-day
+  `candidate-evidence` artifact is source-owned evidence only until a hosted rehearsal exists;
 - use a protected GitHub environment with explicit approval for npm publication;
 - make alpha/beta GitHub releases explicitly prereleases and never `latest`;
 - update and SHA-pin required release actions after reviewing their current runtime and behavior; and
@@ -392,9 +394,9 @@ inside this milestone after step 1 freezes the candidate.
 
 Work:
 
-1. Create and review a release-candidate change that synchronizes `0.1.0-alpha.1` in every
-   version owner and contains every required workflow, changelog, limitation, checklist, and
-   candidate-evidence change. Freeze its full SHA.
+1. Review and commit the implemented release-candidate change that synchronizes `0.1.0-alpha.1`
+   in every version owner and contains the rehearsal/promotion firewall, changelog, limitation,
+   checklist, and candidate-evidence contract. Freeze its full SHA only after that review.
 2. Dispatch the non-publishing release rehearsal against that exact SHA. It reruns quality and
    extended safety, builds the root plus seven platform archives once, validates them, and retains
    one candidate record, manifest, and archive bundle with explicit retention.

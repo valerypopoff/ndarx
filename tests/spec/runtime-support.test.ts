@@ -35,6 +35,10 @@ describe('runtime support contract', () => {
       join(process.cwd(), '.github', 'workflows', 'release.yml'),
       'utf8',
     );
+    const promotionWorkflow = readFileSync(
+      join(process.cwd(), '.github', 'workflows', 'publish-candidate.yml'),
+      'utf8',
+    );
     const ciWorkflow = readFileSync(
       join(process.cwd(), '.github', 'workflows', 'ci.yml'),
       'utf8',
@@ -42,6 +46,7 @@ describe('runtime support contract', () => {
     expect(validateRuntimeSupportSources({
       packageJson,
       releaseWorkflow,
+      promotionWorkflow,
       ciWorkflow,
     })).toEqual([]);
 
@@ -67,6 +72,7 @@ describe('runtime support contract', () => {
     expect(validateRuntimeSupportSources({
       packageJson,
       releaseWorkflow: incompleteReleaseWorkflow,
+      promotionWorkflow,
       ciWorkflow,
     })).toContain(
       'release.yml test-native-linux-runtime matrix does not match the exact supported runtime tuples',
@@ -80,12 +86,25 @@ describe('runtime support contract', () => {
     expect(validateRuntimeSupportSources({
       packageJson,
       releaseWorkflow: commentedAssertions,
+      promotionWorkflow,
       ciWorkflow,
     })).toEqual(expect.arrayContaining([
       'release.yml test-native must execute exactly one reviewed runtime-environment assertion',
       'release.yml test-native-linux-runtime must execute exactly one reviewed runtime-environment assertion',
-      'release.yml verify-published must execute exactly one reviewed runtime-environment assertion',
-      'release.yml verify-published-linux-runtime must execute exactly one reviewed runtime-environment assertion',
+    ]));
+
+    const commentedPromotionAssertions = promotionWorkflow.replaceAll(
+      'node scripts/assert-runtime-environment.mjs',
+      'echo assertion-removed # node scripts/assert-runtime-environment.mjs',
+    );
+    expect(validateRuntimeSupportSources({
+      packageJson,
+      releaseWorkflow,
+      promotionWorkflow: commentedPromotionAssertions,
+      ciWorkflow,
+    })).toEqual(expect.arrayContaining([
+      'publish-candidate.yml verify-published must execute exactly one reviewed runtime-environment assertion',
+      'publish-candidate.yml verify-published-linux-runtime must execute exactly one reviewed runtime-environment assertion',
     ]));
   });
 

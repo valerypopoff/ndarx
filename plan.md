@@ -535,6 +535,119 @@ may the corresponding Phase 1/2/4 hosted evidence be marked `DONE`.
 one retained candidate. R2.1 runs before final R1 proof; R1 and R2.2-R2.4 then run on the same
 frozen SHA. It is the prerequisite for an alpha canary, not permission to publish.
 
+#### R2.1-A — Candidate-evidence chain and promotion firewall (source implementation DONE; hosted evidence OPEN)
+
+**Why this is next.** R5.1-B is correctly blocked on a controlled host, whereas this is the
+largest remaining source-owned alpha gate. It converts the current rehearsal from a successful
+but ephemeral build matrix into one immutable candidate bundle that a later protected promotion
+can consume without rebuilding. That directly advances the `0.1.0-alpha.1` path and removes the
+most dangerous release-path ambiguity: a tag-triggered publication currently builds fresh bytes
+instead of promoting the reviewed bytes.
+
+**Completion status.** The source-owned producer, candidate-record contract, promotion firewall,
+policy tests, alpha-version synchronization, and developer documentation are **DONE locally**.
+The retained seven-platform candidate artifact, its hosted rehearsal, protected-environment
+approval, real publication, public verification, canaries, and soak observations remain **OPEN**
+external evidence. This status does not claim that `ndarx@next` has been published.
+
+**Outcome contract.** One reviewed source commit at `0.1.0-alpha.1` produces exactly one
+30-day retained candidate artifact containing a versioned record plus the unchanged root and
+seven platform archives. The record binds the repository, full candidate SHA, package version,
+release-workflow run ID and attempt, reviewed toolchain inputs, every required job's successful
+result and URL, manifest SHA-256, archive identities, and the root archive's clean JavaScript
+build identity. A separate manually dispatched, protected workflow may publish only that artifact
+after an exact tag/SHA/digest/age match; it has no source-build, assembly, pack, or current-run
+fallback path. A reproducible rebuild is deliberately rejected as a different candidate.
+
+**Not in this packet.** Do not publish to npm, create/tag a GitHub release, configure the
+protected `npm-publication` environment or npm trusted publishers, contact canaries, activate
+public-install wording, generate controlled-host performance baselines, or mark any external
+R1/R2/R5.1-B/R6 evidence complete. Those require the named authority or observed external state
+after this source-owned packet is reviewed and committed.
+
+**Implementation map.**
+
+| Boundary | Primary files | Required result |
+|---|---|---|
+| Candidate-record contract | New `scripts/candidate-record.mjs`; extend `scripts/npm-archive.mjs` only with a bounded root-archive metadata reader; reuse `scripts/release-archives.mjs` | Parse/create/verify schema v1 with no unchecked paths, no abbreviated SHA, no ambiguous package set, and no identity detached from the retained root archive. |
+| Non-publishing evidence producer | `.github/workflows/release.yml` | Manual rehearsal only; after every quality, safety, archive, native, Wasm, Linux-runtime, and temporary-registry job succeeds, produce `candidate-evidence` containing `candidate-record.json` and `release-packages/`, each retained for 30 days. |
+| Promotion consumer | New `.github/workflows/publish-candidate.yml`; `scripts/publish-release.mjs`; `scripts/verify-published-release.mjs` | Manual dispatch with candidate run ID, run attempt, tag, and manifest digest; download/revalidate the named prior-run artifact, publish platform-first/root-last, then run the current public-install and GitHub-prerelease sequence without compiling or repacking. |
+| Version and user-facing candidate source | `package.json`, `package-lock.json`, `Cargo.toml`, `crates/core/Cargo.toml`, `crates/wasm/Cargo.toml`, generated `npm/*/package.json`, `CHANGELOG.md`, `README.md`, `PRODUCT.md`, `ROADMAP.md`, `docs/alpha-limitations.md`, `docs/alpha-release-checklist.md`, `docs/releasing.md`, `docs/development.md`, `docs/runtime-support.md` | Move every source-controlled version owner to `0.1.0-alpha.1`, add a dated factual changelog section and limitations link, keep every external checklist item unchecked, and keep `npm install ndarx@next` labelled inactive until post-publication verification. |
+| Validation and policy tests | New `tests/spec/candidate-record.test.ts` and `tests/spec/release-workflow-policy.test.ts`; extend `tests/spec/release-policy.test.ts`, `tests/spec/temporary-registry-rehearsal.test.ts`, `tests/spec/runtime-support.test.ts`, and `scripts/validate-runtime-support.mjs` | Prove the record and workflow policies fail closed, and move the public runtime-matrix owner from the rehearsal workflow to the promotion workflow without weakening the exact tuple validation. |
+
+**Detailed implementation order.**
+
+1. Define `CANDIDATE_RECORD_SCHEMA = 1` in `scripts/candidate-record.mjs` with a library API and
+   CLI subcommands for `create` and `verify`. Require canonical lower-case 40-character Git SHAs,
+   a repository `owner/name`, positive safe run/attempt numbers, the exact `release.yml` workflow
+   identity, a 30-day `createdAt`/`expiresAt` window, exact `0.1.0-alpha.1` package identity,
+   sorted unique eight-archive entries, lowercase SHA-256 values, and an explicit required-job
+   list. Treat unknown fields, duplicate job names, missing URLs, non-success conclusions, future
+   timestamps, expired evidence, and cross-repository/run references as errors.
+2. Make record creation call `loadReleaseArchives` rather than duplicate archive checks. Extend
+   the bounded npm-archive reader only enough to read
+   `dist/release-metadata/build-identity.json` from the retained root tarball; verify schema,
+   complete clean source revision, and all recorded JavaScript closures before recording that its
+   source revision equals the candidate SHA. Never extract an archive to the checkout or trust a
+   caller-supplied sidecar path.
+3. Create fixture-backed `candidate-record` tests before wiring CI. Cover the valid exact record;
+   changed root/platform archive bytes; manifest/package/version mismatch; missing/extra archive;
+   stale/invalid root build identity; dirty/null identity; abbreviated SHA; duplicate/failed/missing
+   required job; wrong repository/workflow/run/attempt; stale/future record; traversal or link
+   attempts; and a record whose valid JSON names a different retained artifact. Reuse the existing
+   release-archive fixtures instead of manufacturing a second tar parser.
+4. Refactor `release.yml` into a non-publishing rehearsal. Remove `push`/tag invocation and all
+   npm-publication, public-registry verification, and GitHub-release jobs. Keep its existing
+   quality/safety/native/Wasm/temporary-registry matrix unchanged, add explicit `retention-days: 30`
+   to the retained release artifact, and add a final `candidate-evidence` job that needs every
+   required aggregate job. Grant that job only the read permission required to retrieve the current
+   run's completed-job metadata, serialize the exact successful job URLs/results into the record,
+   download only the current-attempt `release-packages-<run-id>-<run-attempt>` artifact, verify it,
+   and upload one `candidate-evidence-<run-id>-<run-attempt>` artifact containing both record and
+   unchanged archive tree. Give every intermediate native/Wasm/release artifact the same
+   run/attempt suffix so a retry fails instead of selecting prior-attempt bytes.
+5. Add `publish-candidate.yml` as the sole promotion authority. It accepts only `candidate_run_id`,
+   `candidate_run_attempt`, `tag`, and `manifest_sha256`; validates each before the protected
+   environment is entered; checks out the exact tag with full history; proves the tag commit and
+   package version equal the record; reads GitHub's run metadata to prove that the cited run is the
+   completed manual `release.yml` rehearsal at that SHA and attempt; downloads the attempt-qualified
+   `candidate-evidence` from that specified repository run; and invokes `candidate-record verify`
+   with all dispatch expectations. The promotion job
+   must not contain `napi`, `cargo build`, `wasm-pack`, `tsc`, `package:assemble-native`,
+   `release:pack`, `npm pack`, or a fallback to artifacts from its own run.
+6. Move the existing publish, credential-free native/Wasm/Linux registry verification, and GitHub
+   prerelease steps from `release.yml` into the new promotion workflow. Preserve their Node 22/24
+   and platform matrices, timeout limits, credential stripping, runtime-floor assertions, and
+   platform-first/root-last release order. Update `scripts/validate-runtime-support.mjs` and its
+   tests to validate post-publication jobs in `publish-candidate.yml`, while rehearsal checks stay
+   attached to `release.yml`.
+7. Synchronize `0.1.0-alpha.1` only after the producer/consumer contract and its tests pass:
+   update the root npm/Cargo manifests and lockfile, the core/Wasm Cargo manifests, and regenerate
+   platform manifests through `npm run package:sync-platforms`. Add the dated alpha section to
+   `CHANGELOG.md`, make source-controlled checklist/version wording factual, and update every
+   marked current-document value until `npm run docs:claims` passes. Do not tick hosted, canary,
+   registry, publication, or soak checkboxes merely because the source change exists.
+8. Add workflow-policy tests that inspect both workflow scopes rather than relying on comments:
+   rehearsal must be dispatch-only and incapable of publishing; promotion must be dispatch-only,
+   protected, exact-artifact-only, and build-free; every required prerequisite must be recorded;
+   artifact retention must be 30 days; and tag/SHA/run/attempt/digest mismatches must stop before
+   npm receives credentials. Update release documentation to describe the two workflows and the
+   one-way artifact handoff, replacing the current single-distribution-path wording.
+
+**Source-implementation evidence (DONE).** The record/workflow-policy tests, full native and
+forced-Wasm suites, `cargo test --locked -p ndarx-core`,
+`cargo clippy --locked --workspace -- -D warnings`, all three Wasm builds, `npm run build:rs`,
+`npm run build:ts`, `npm run api:check`, `npm run typecheck:public`, `npm run adapter:check`,
+`npm run runtime:check`, local package verification, `npm run docs:api -- --check`,
+`npm run docs:claims`, local-link validation, and `git diff --check` have passed for this packet.
+
+**Hosted-evidence gate (OPEN).** `npm run package:verify:release`, packed native/Wasm smokes
+against the retained seven-platform candidate, and
+`npm run registry:rehearse -- --release-directory release-packages` require the first hosted
+`release-packages` artifact; they must run before promotion. The hosted rehearsal, protected
+promotion, canaries, real npm verification, and soak remain later R1/R2.2-R2.4/R6 evidence and
+are not implied by the source implementation.
+
 1. In the release-candidate change, synchronize `0.1.0-alpha.1` across the root manifests
    ([`package.json`](package.json), [`package-lock.json`](package-lock.json), and
    [`Cargo.toml`](Cargo.toml)), the core/Wasm manifests
@@ -551,15 +664,13 @@ frozen SHA. It is the prerequisite for an alpha canary, not permission to publis
    [`scripts/generate-native-loader.mjs`](scripts/generate-native-loader.mjs),
    [`scripts/verify-package-layout.mjs`](scripts/verify-package-layout.mjs), and
    [`scripts/pack-release.mjs`](scripts/pack-release.mjs). Retain `release-packages/manifest.json`
-   and the archive hashes; never rebuild after a canary has started. **OPEN gap:** uploads in
-   [`release.yml`](.github/workflows/release.yml) have no explicit `retention-days`, and the tag
-   path currently rebuilds instead of consuming the approved rehearsal artifact. Add a 30-day
-   explicit retention window and a final `candidate-evidence` job after every rehearsal test job.
-   Add a small versioned record owner in new `scripts/candidate-record.mjs`; it must bind the
-   candidate SHA, release workflow/run/attempt, manifest SHA-256, archive identities, required job
-   results/URLs, and reviewed toolchain inputs. Upload that record and the unchanged
-   `release-packages/` tree as one named candidate artifact. Add fail-closed record tests in new
-   `tests/spec/candidate-record.test.ts`.
+   and the archive hashes; never rebuild after a canary has started. **DONE in R2.1-A source:**
+   [`release.yml`](.github/workflows/release.yml) retains the rehearsal package artifact for 30
+   days and emits a final `candidate-evidence` artifact after every required rehearsal job.
+   [`scripts/candidate-record.mjs`](scripts/candidate-record.mjs) binds the candidate SHA,
+   release workflow/run/attempt, manifest SHA-256, archive identities, required job results/URLs,
+   reviewed toolchain inputs, and root-archive build identity; fail-closed record tests cover the
+   retained-artifact contract. Producing the first hosted artifact is still open.
 3. Run the exact-archive matrix, not source-tree imports: package-platform validation,
    [`scripts/smoke-packed-native.mjs`](scripts/smoke-packed-native.mjs),
    [`scripts/smoke-packed-wasm.mjs`](scripts/smoke-packed-wasm.mjs), and the temporary-registry

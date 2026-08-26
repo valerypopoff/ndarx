@@ -24,6 +24,17 @@ const rootPackage = JSON.parse(
   await readFile(join(root, 'package.json'), 'utf8'),
 );
 const npmTag = npmTagForReleaseVersion(rootPackage.version);
+const expectedTag = `v${rootPackage.version}`;
+const releaseTag = process.env.NDARX_RELEASE_TAG;
+
+// A manually dispatched workflow retains its own dispatch ref in GITHUB_REF.
+// The promotion workflow therefore passes the tag it checked out explicitly;
+// never infer release authority from the workflow's ambient ref variables.
+if (releaseTag !== expectedTag) {
+  throw new Error(
+    `NDARX_RELEASE_TAG must be ${expectedTag}, got ${releaseTag ?? '(unset)'}`,
+  );
+}
 
 if (process.env.NDARX_RELEASE_CONFIRMED !== '1') {
   throw new Error('Refusing to publish without NDARX_RELEASE_CONFIRMED=1');
@@ -65,16 +76,9 @@ if (!approvedManifestSha256 || approvedManifestSha256 !== retainedManifestSha256
   );
 }
 
-const expectedTag = `v${rootPackage.version}`;
-if (process.env.GITHUB_REF_NAME !== expectedTag) {
-  throw new Error(
-    `GITHUB_REF_NAME must be ${expectedTag}, got ${process.env.GITHUB_REF_NAME ?? '(unset)'}`,
-  );
-}
-
 const contractCheck = spawnSync(
   process.execPath,
-  [join(root, 'scripts', 'check-release-tag.mjs'), process.env.GITHUB_REF_NAME],
+  [join(root, 'scripts', 'check-release-tag.mjs'), releaseTag],
   { cwd: root, env: process.env, stdio: 'inherit' },
 );
 if (contractCheck.error) throw contractCheck.error;

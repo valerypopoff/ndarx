@@ -137,9 +137,13 @@ The same ephemeral registry rehearses recovery without altering retained archive
 
 ## CI release sequence
 
-`.github/workflows/release.yml` has one distribution path:
+Release evidence is deliberately split into two workflows. The dispatch-only
+producer, `.github/workflows/release.yml`, cannot publish. The separately
+dispatched promotion authority, `.github/workflows/publish-candidate.yml`, can
+only consume the exact candidate artifact produced by a prior rehearsal.
 
-1. validate synchronized versions and, for tag runs, the exact git tag;
+1. `release.yml` validates synchronized versions and runs the complete quality,
+   safety, build, archive, and retained-package rehearsal matrix;
 2. call the complete main-CI and safety workflows as hard prerequisites;
 3. build seven native artifacts with Rust 1.95.0 and locked dependencies and build scalar, SIMD, and relaxed-SIMD Node.js Wasm artifacts;
 4. download those build artifacts into one assembly job, verify the source layouts, generate the license allowlist report, SPDX SBOM, and notices, create the eight release archives once, write their checksum manifest, and upload the entire retained staging directory as one CI artifact;
@@ -147,8 +151,9 @@ The same ephemeral registry rehearses recovery without altering retained archive
 6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for both Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;
 7. install the retained root archive on Node 22 and 24, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor;
 8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
-9. require every prerequisite result to be `success`, then download the already-tested staging artifact into the protected publish job, re-read its manifest, and re-hash all eight archives;
-10. publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, then attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`.
+9. after every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact: the unchanged eight-archive tree plus `candidate-record.json`, both retained for 30 days. The versioned record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, and the root archive's clean JavaScript build identity. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
+10. `publish-candidate.yml` first validates a manually supplied prior run ID, run attempt, tag, and manifest digest before it enters the protected environment. It derives the SHA from the checked-out tag—not the workflow-dispatch ref—proves that SHA resolves to the record, reads GitHub's run metadata to prove that the artifact came from the completed manual `release.yml` rehearsal, downloads only the attempt-qualified prior-run artifact, and revalidates it without compiling or packing. The protected job checks that same tag SHA again after approval;
+11. only then does its protected job publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, and attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
 
 The macOS matrix deliberately uses `macos-15-intel` for
 `x86_64-apple-darwin` and `macos-15` for `aarch64-apple-darwin`. Do not restore
@@ -156,27 +161,19 @@ the retired `macos-13` label or the deprecating `macos-14` arm64 image; when
 GitHub changes hosted-runner labels, update both the build and packed-native
 test matrices together.
 
-Manual workflow dispatch performs builds, assembly, and tests but does not publish, even when the
-dispatch selects a tag ref. Both npm publication and GitHub release creation require a `push`
-event for a `v*` tag whose version matches every manifest.
-
-**Current pre-alpha blocker:** a manual rehearsal and a later tag push are separate workflow
-runs, and the tag run currently rebuilds the archive bundle. The tag run is internally consistent,
-but it is not proof that independent canaries tested the exact bytes later published. Before
-<!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->, add the protected no-rebuild promotion flow specified in
-[`plan.md`](../plan.md#r2--produce-exact-release-archives-and-exercise-release-authority-p0-phases-3-and-6):
-retain the rehearsal bundle for 30 days, finalize it only after every candidate test job passes,
-and bind a versioned candidate record to its workflow run ID/attempt, candidate SHA, job results,
-and manifest SHA-256. A separate protected `publish-candidate.yml` workflow must download and
-revalidate that artifact after the tag points to the same SHA and must be incapable of compiling
-or packing. Remove tag-triggered rebuilding/publication from `release.yml` when that promotion
-path lands. A reproducible second build is still a different candidate artifact.
+The rehearsal accepts only its explicit `rehearsal` dispatch mode and has no
+publication environment, npm credentials, public-registry verification, or
+GitHub-release step. Promotion accepts no current-run archive, rebuild, pack,
+or source-artifact fallback. A reproducible rebuild is still a different
+candidate and must start a new rehearsal; it cannot replace the retained bytes
+named by an existing record. This source-owned flow is the prerequisite for,
+not evidence of, a published <!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
 
 Every direct-host native job calls `scripts/assert-runtime-environment.mjs` with the package target before exercising an archive. Linux container jobs also name a structured floor from `scripts/package-contract.mjs`; the assertion reads `/etc/os-release` (falling back to `/usr/lib/os-release`), glibc from Node's runtime report, and musl from `ldd --version`. Target, distro ID, and libc family match exactly. Version claims use dot-segment prefixes, so `12.1` satisfies Debian `12`, while `120` and Debian `13` do not; the same boundary rule applies to glibc `2.36` and musl `1.2.6`. An empty or target-inconsistent matrix floor fails before package installation. The assertion is repeated in post-publication host and Linux jobs so labels cannot drift between retained-archive and registry evidence.
 
 The release, reusable main-CI, and reusable safety workflows use distinct concurrency prefixes. Do not collapse them to the same `${{ github.workflow }}-${{ github.ref }}` value: reusable workflows inherit caller context, and a called workflow with `cancel-in-progress` could otherwise cancel its own release run.
 
-Workflow permissions default to read-only repository access. The reusable main-CI quality job alone receives `checks: write`; the npm publish job alone receives `id-token: write`, and the GitHub-release job alone receives `contents: write`. Validation and publication scripts use Node built-ins and retained archives, so those two jobs do not install the repository dependency tree.
+Workflow permissions default to read-only repository access. The reusable main-CI quality job alone receives `checks: write`; the producer's finalizer has only `actions: read` in addition to repository read access; the protected promotion publish job alone receives `id-token: write`; and the GitHub-prerelease job alone receives `contents: write`. Candidate validation occurs before the protected environment and revalidates again after approval, so neither state transition can turn a rebuilt archive into a promotion input.
 
 The publish command requires the retained staging directory,
 `NDARX_RELEASE_CONFIRMED=1`, an explicit authority mode, and the exact approved
@@ -223,7 +220,7 @@ packages=(
 
 for package in "${packages[@]}"; do
   npm trust github "$package" \
-    --file release.yml \
+    --file publish-candidate.yml \
     --repo valerypopoff/ndarx \
     --environment npm-publication \
     --allow-publish \
@@ -240,7 +237,7 @@ The first trust request opens the browser/2FA flow. npm can grant a five-minute
 2FA skip window for the remaining bulk commands; do not assume that window is
 active, and keep the two-second spacing to avoid rate limits. Review every
 `npm trust list` result for GitHub repository `valerypopoff/ndarx`, workflow
-`release.yml`, environment `npm-publication`, and publish permission. Only
+`publish-candidate.yml`, environment `npm-publication`, and publish permission. Only
 after all eight records are verified may the bootstrap repository secret be
 removed and the credential revoked.
 
@@ -300,13 +297,13 @@ Before executing against npm, print and peer-review the exact eight package name
 
 ## Prerelease and stable-release gate
 
-The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the intended first publication is `0.1.0-alpha.1` with npm tag `next`. The repository stays at its current version until all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) are satisfied and a release change deliberately synchronizes every version owner. In particular, the current stable-form <!-- ndarx-claim: checkout-package-version -->`0.0.1`<!-- /ndarx-claim --> version is rejected before release builds and is not publishable through the normal workflow. `release:check-channel` and `release:publish` share the same strict policy implementation.
+The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the checked-out source is synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->, but that source version is not proof of a hosted candidate, a protected promotion, or a published package. Only a tag at the exact recorded SHA and all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) may enter `publish-candidate.yml`. `release:check-channel` and `release:publish` share the same strict policy implementation.
 
 `0.1.0-beta.N` is intentionally rejected by the current policy. Enabling beta
 is a reviewed product and release-policy change after the alpha operation gates
 in `ROADMAP.md` M7 pass; it is not an alternate tag that can bypass them.
 
-`release:publish` rejects every version without a SemVer prerelease suffix unless `NDARX_STABLE_RELEASE_CONFIRMED` exactly equals that package version. The release workflow does not set that variable. Enabling it for a future stable release requires a reviewed workflow change after the product posture and release gates explicitly permit stable publication; do not configure it as a persistent repository secret. Prereleases use npm tag `next`; a version-specific stable approval uses `latest`.
+`release:publish` requires `NDARX_RELEASE_TAG` to equal the checked-out package version's exact tag; the promotion workflow supplies that dispatch input after it has checked out and resolved the tag. It rejects every version without a SemVer prerelease suffix unless `NDARX_STABLE_RELEASE_CONFIRMED` exactly equals that package version. The release workflow does not set that variable. Enabling it for a future stable release requires a reviewed workflow change after the product posture and release gates explicitly permit stable publication; do not configure it as a persistent repository secret. Prereleases use npm tag `next`; a version-specific stable approval uses `latest`.
 
 ## Commands not used for releases
 
@@ -322,4 +319,5 @@ The supported explicit stages are:
 - `release:pack` for creating and checksumming the one retained set of release archives;
 - `test:package:wasm` for clean-consumer CommonJS, ESM, declaration, raw-loader diagnostic, and natural/forced fallback verification;
 - `test:package:native` for clean current-platform CommonJS, ESM, and declaration consumers; and
-- `release:publish -- release-packages` only inside the authenticated tag workflow, after every retained-archive smoke succeeds.
+- `release:publish -- candidate-evidence/release-packages` only inside the authenticated
+  `publish-candidate.yml` workflow, after its exact tag/run/attempt/digest record verification succeeds.

@@ -459,7 +459,7 @@ package to contain its full notice and SBOM files. Both packed smokes import
 so the optional broad entry point and its promoted adapter signatures cannot
 disappear while the supported root still passes.
 
-Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on both Node 22 and 24. After a real publication, `npm run release:verify-published -- --release-directory release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
+Release-only distribution checks are intentionally separate from source tests. `npm run registry:rehearse -- --release-directory release-packages` uses authenticated mutation and anonymous reads against isolated Verdaccio, installs the retained root through every declared npm `os`/`cpu`/`libc` selector, and rehearses withdrawal plus a synthetic forward-fix retarget while proving a seeded `latest` never moves. Release CI runs it on both Node 22 and 24. A successful rehearsal then creates a 30-day `candidate-evidence-<run-id>-<run-attempt>` artifact; `candidate-record.json` binds its run/attempt, full source SHA, toolchain, prerequisite results, manifest, all eight archives, and packaged JavaScript identity. The separate promotion workflow confirms the cited GitHub run is the completed manual rehearsal, verifies that exact tuple before npm credentials are available and again after approval, without compiling or repacking. After a real publication, `npm run release:verify-published -- --release-directory candidate-evidence/release-packages --provenance public` compares registry and downloaded bytes with the retained manifest, audits npm signatures, and runs credential-free CommonJS, ESM, declaration, and diagnostic consumers. See [`releasing.md`](releasing.md) for authority, private-provenance, and matrix rules.
 
 `tests/spec/release-archives.test.ts` builds minimal real tar/gzip fixtures for
 the full root-plus-seven-platform set. Its negative cases cover traversal and
@@ -474,16 +474,23 @@ npm or making any registry query. The valid platform fixtures also require the
 project license, full third-party notices, and release SBOM beside each native
 binary so a platform archive remains self-contained when downloaded directly.
 
+`tests/spec/candidate-record.test.ts` proves that candidate evidence accepts
+only the exact alpha package/run/attempt/repository/toolchain contract, detects
+changed archive bytes, stale or future records, incomplete prerequisite jobs,
+unsafe release paths, and null or mismatched packaged build identities.
+`tests/spec/release-workflow-policy.test.ts` proves the rehearsal remains
+dispatch-only and non-publishing, while promotion can consume only a named
+prior-run candidate and contains no source-build or pack path.
 `tests/spec/supply-chain.test.ts` proves that the SBOM walks resolved non-dev
 Cargo edges, omits dev-only crates, and applies reviewed package-specific
 license conclusions. Its deterministic artifact-generation case has an
 explicit 30-second test budget because it invokes `cargo metadata` twice and
 scans dependency license files; this is intentional integration-test
-headroom, not a relaxed assertion timeout. `tests/spec/release-policy.test.ts` covers credential
-classification, the isolated OIDC npm environment, and the five-minute child
-command timeout. `tests/spec/runtime-support.test.ts` mutates a real release
-workflow matrix and proves that deleting one required tuple fails the exact
-matrix validator.
+headroom, not a relaxed assertion timeout. `tests/spec/release-policy.test.ts`
+covers credential classification, the isolated OIDC npm environment, and the
+five-minute child command timeout. `tests/spec/runtime-support.test.ts` mutates
+the real rehearsal and promotion workflow matrices and proves that deleting one
+required tuple fails the exact matrix validator.
 
 ## CI ownership
 

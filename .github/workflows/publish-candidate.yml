@@ -1,0 +1,509 @@
+name: Publish retained candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Release rehearsal workflow run ID that owns candidate-evidence
+        required: true
+        type: string
+      candidate_run_attempt:
+        description: Exact rehearsal run attempt recorded in candidate-evidence
+        required: true
+        type: string
+      tag:
+        description: Immutable v0.1.0-alpha.N tag pointing at the candidate SHA
+        required: true
+        type: string
+      manifest_sha256:
+        description: SHA-256 of the retained candidate release-packages/manifest.json
+        required: true
+        type: string
+
+concurrency:
+  group: ndarx-promotion-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate-candidate:
+    name: Validate exact candidate before promotion approval
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      package_version: ${{ steps.candidate.outputs.package_version }}
+      auth_mode: ${{ steps.candidate.outputs.auth_mode }}
+      source_revision: ${{ steps.candidate.outputs.source_revision }}
+    steps:
+      - name: Reject malformed promotion inputs
+        env:
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          CANDIDATE_TAG: ${{ inputs.tag }}
+          CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          node --input-type=module <<'NODE'
+          const inputs = {
+            runId: process.env.CANDIDATE_RUN_ID,
+            runAttempt: process.env.CANDIDATE_RUN_ATTEMPT,
+            tag: process.env.CANDIDATE_TAG,
+            manifestSha256: process.env.CANDIDATE_MANIFEST_SHA256,
+          };
+          if (!/^[1-9]\d*$/.test(inputs.runId) || !/^[1-9]\d*$/.test(inputs.runAttempt)) {
+            throw new Error('candidate run ID and attempt must be positive decimal integers');
+          }
+          if (!/^v0\.1\.0-alpha\.[1-9]\d*$/.test(inputs.tag)) {
+            throw new Error('candidate tag must be an immutable alpha recovery tag');
+          }
+          if (!/^[a-f0-9]{64}$/.test(inputs.manifestSha256)) {
+            throw new Error('candidate manifest SHA-256 must be lowercase hexadecimal');
+          }
+          NODE
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Verify exact tag and source-controlled release metadata
+        id: candidate
+        shell: bash
+        env:
+          CANDIDATE_TAG: ${{ inputs.tag }}
+        run: |
+          node scripts/check-release-tag.mjs "$CANDIDATE_TAG"
+          npm run release:check-channel
+          source_revision="$(git rev-parse HEAD)"
+          package_version="$(node -p "require('./package.json').version")"
+          auth_mode="$(node --input-type=module -e "import { publishAuthorityForVersion } from './scripts/release-policy.mjs'; console.log(publishAuthorityForVersion(process.argv[1]));" "$package_version")"
+          echo "source_revision=$source_revision" >> "$GITHUB_OUTPUT"
+          echo "package_version=$package_version" >> "$GITHUB_OUTPUT"
+          echo "auth_mode=$auth_mode" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the cited artifact's rehearsal workflow run
+        env:
+          CANDIDATE_API_URL: ${{ github.api_url }}
+          CANDIDATE_REPOSITORY: ${{ github.repository }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          CANDIDATE_SOURCE_REVISION: ${{ steps.candidate.outputs.source_revision }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { validateCandidateWorkflowRun } from './scripts/candidate-record.mjs';
+
+          const {
+            CANDIDATE_API_URL: apiUrl,
+            CANDIDATE_REPOSITORY: repository,
+            CANDIDATE_RUN_ID: runId,
+            CANDIDATE_RUN_ATTEMPT: runAttempt,
+            CANDIDATE_SOURCE_REVISION: sourceRevision,
+            GITHUB_TOKEN: token,
+          } = process.env;
+          const response = await fetch(`${apiUrl}/repos/${repository}/actions/runs/${runId}`, {
+            headers: {
+              Accept: 'application/vnd.github+json',
+              Authorization: `Bearer ${token}`,
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+          });
+          if (!response.ok) {
+            throw new Error(`Could not read requested candidate workflow run: HTTP ${response.status}`);
+          }
+          validateCandidateWorkflowRun(await response.json(), {
+            repository,
+            runId: Number(runId),
+            runAttempt: Number(runAttempt),
+            sourceRevision,
+          });
+          NODE
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify the artifact-to-tag promotion tuple
+        env:
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          CANDIDATE_SOURCE_REVISION: ${{ steps.candidate.outputs.source_revision }}
+        run: |
+          node scripts/candidate-record.mjs verify \
+            --record candidate-evidence/candidate-record.json \
+            --release-directory candidate-evidence/release-packages \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-revision "$CANDIDATE_SOURCE_REVISION" \
+            --run-id "$CANDIDATE_RUN_ID" \
+            --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+
+  publish:
+    name: Publish exact retained archives
+    needs: validate-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm-publication
+    concurrency:
+      group: ndarx-npm-publication
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install the trusted-publishing npm CLI
+        run: npm install --global npm@11.15.0
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Revalidate exact candidate evidence after approval
+        env:
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          CANDIDATE_SOURCE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE_REVISION"
+          node scripts/candidate-record.mjs verify \
+            --record candidate-evidence/candidate-record.json \
+            --release-directory candidate-evidence/release-packages \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-revision "$CANDIDATE_SOURCE_REVISION" \
+            --run-id "$CANDIDATE_RUN_ID" \
+            --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+
+      - name: Publish platform packages, then root package
+        run: npm run release:publish -- candidate-evidence/release-packages
+        env:
+          NODE_AUTH_TOKEN: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}
+          NDARX_RELEASE_CONFIRMED: '1'
+          NDARX_RELEASE_TAG: ${{ inputs.tag }}
+          NDARX_PUBLISH_AUTH_MODE: ${{ needs.validate-candidate.outputs.auth_mode }}
+          NDARX_BOOTSTRAP_SESSION: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && vars.NDARX_BOOTSTRAP_SESSION || '' }}
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+          NDARX_APPROVED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+
+  verify-published:
+    name: Verify public install - ${{ matrix.settings.target }} - Node ${{ matrix.node }}
+    needs: [publish, validate-candidate]
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        settings:
+          - target: linux-x64-gnu
+            host: ubuntu-24.04
+          - target: win32-x64-msvc
+            host: windows-2025
+          - target: darwin-x64
+            host: macos-15-intel
+          - target: darwin-arm64
+            host: macos-15
+    runs-on: ${{ matrix.settings.host }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+          registry-url: https://registry.npmjs.org
+
+      - name: Assert post-publication runtime target
+        run: node scripts/assert-runtime-environment.mjs --target "${{ matrix.settings.target }}"
+
+      - name: Install verification tools
+        run: |
+          npm install --global npm@11.15.0
+          npm ci --ignore-scripts
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify registry state and credential-free root-only install
+        run: >-
+          node scripts/verify-published-release.mjs
+          --release-directory candidate-evidence/release-packages
+          > post-publish-report.json
+        env:
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-host-${{ matrix.settings.target }}-node${{ matrix.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
+
+  verify-published-wasm:
+    name: Verify public forced-Wasm install - Node ${{ matrix.node }}
+    needs: [publish, validate-candidate]
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node }}
+          registry-url: https://registry.npmjs.org
+
+      - name: Install verification tools
+        run: |
+          npm install --global npm@11.15.0
+          npm ci --ignore-scripts
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify registry state and credential-free Wasm fallback
+        run: >-
+          node scripts/verify-published-release.mjs
+          --release-directory candidate-evidence/release-packages
+          --force-wasm
+          > post-publish-report.json
+        env:
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-wasm-node${{ matrix.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
+
+  verify-published-linux-runtime:
+    name: Verify public Linux install - ${{ matrix.settings.target }} - Node ${{ matrix.settings.node }}
+    needs: [publish, validate-candidate]
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - target: linux-x64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-gnu
+            floor: glibc
+            node: 24
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-x64-musl
+            floor: musl
+            node: 24
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/amd64
+            qemu: false
+          - target: linux-arm64-gnu
+            floor: glibc
+            node: 22
+            image: node:22-bookworm@sha256:a25c9934ff6382cd4f08b6bc26c82bf4ea69b1e6f8dabfb2ead457374127c365
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-gnu
+            floor: glibc
+            node: 24
+            image: node:24-bookworm@sha256:392e1e23f34da768d8d1f4e502b64f200d3be3465934d4b7930f57d7e2fc1989
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-musl
+            floor: musl
+            node: 22
+            image: node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2
+            runtime_platform: linux/arm64
+            qemu: true
+          - target: linux-arm64-musl
+            floor: musl
+            node: 24
+            image: node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd
+            runtime_platform: linux/arm64
+            qemu: true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Enable arm64 execution through QEMU
+        if: matrix.settings.qemu
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify registry state and root-only install in the declared libc runtime
+        env:
+          NDARX_EXPECTED_TARGET: ${{ matrix.settings.target }}
+          NDARX_RUNTIME_FLOOR: ${{ matrix.settings.floor }}
+          NDARX_RUNTIME_IMAGE: ${{ matrix.settings.image }}
+          NDARX_RUNTIME_PLATFORM: ${{ matrix.settings.runtime_platform }}
+          NDARX_PROVENANCE_MODE: ${{ vars.NDARX_PROVENANCE_MODE }}
+        run: |
+          docker run --rm --interactive \
+            --platform "$NDARX_RUNTIME_PLATFORM" \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env EXPECTED_TARGET="$NDARX_EXPECTED_TARGET" \
+            --env EXPECTED_FLOOR="$NDARX_RUNTIME_FLOOR" \
+            --env NDARX_PROVENANCE_MODE="$NDARX_PROVENANCE_MODE" \
+            "$NDARX_RUNTIME_IMAGE" sh -s > post-publish-report.json <<'NDARX_RUNTIME'
+          set -eu
+          node scripts/assert-runtime-environment.mjs \
+            --target "$EXPECTED_TARGET" \
+            --floor "$EXPECTED_FLOOR" >&2
+          npm install --global npm@11.15.0 >&2
+          npm ci --ignore-scripts >&2
+          node scripts/verify-published-release.mjs \
+            --release-directory candidate-evidence/release-packages \
+            --provenance "$NDARX_PROVENANCE_MODE"
+          NDARX_RUNTIME
+
+      - name: Upload verification report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: post-publish-runtime-${{ matrix.settings.target }}-node${{ matrix.settings.node }}
+          path: post-publish-report.json
+          if-no-files-found: error
+
+  github-release:
+    name: Create GitHub prerelease with retained archives
+    runs-on: ubuntu-latest
+    needs: [publish, verify-published, verify-published-wasm, verify-published-linux-runtime]
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Download only the named prior-run candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-evidence-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
+          path: candidate-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Revalidate the tag and retained evidence before creating the prerelease
+        env:
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+          CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+          CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+        run: |
+          source_revision="$(git rev-parse HEAD)"
+          node scripts/candidate-record.mjs verify \
+            --record candidate-evidence/candidate-record.json \
+            --release-directory candidate-evidence/release-packages \
+            --repository "$GITHUB_REPOSITORY" \
+            --source-revision "$source_revision" \
+            --run-id "$CANDIDATE_RUN_ID" \
+            --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+
+      - name: Extract signed-off supply-chain metadata
+        shell: bash
+        run: |
+          root_archive="$(node -e "const m=require('./candidate-evidence/release-packages/manifest.json'); process.stdout.write(m.root.file)")"
+          mkdir release-metadata
+          tar -xzf "candidate-evidence/release-packages/$root_archive" \
+            -C release-metadata \
+            --strip-components=3 \
+            package/dist/release-metadata/THIRD_PARTY_NOTICES.md \
+            package/dist/release-metadata/sbom.spdx.json
+          sha256sum \
+            candidate-evidence/release-packages/manifest.json \
+            candidate-evidence/release-packages/*.tgz \
+            release-metadata/THIRD_PARTY_NOTICES.md \
+            release-metadata/sbom.spdx.json \
+            > release-metadata/SHA256SUMS
+
+      - name: Create GitHub prerelease
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          generate_release_notes: true
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            candidate-evidence/release-packages/manifest.json
+            candidate-evidence/release-packages/*.tgz
+            release-metadata/THIRD_PARTY_NOTICES.md
+            release-metadata/sbom.spdx.json
+            release-metadata/SHA256SUMS

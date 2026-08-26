@@ -472,6 +472,36 @@ describe('retained release archive validation', () => {
     })).rejects.toThrow(/must not define install lifecycle scripts: postinstall/);
   });
 
+  it('requires an explicit checked-out promotion tag before inspecting archives or npm', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-publish-tag-'));
+    temporaryDirectories.push(root);
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'ndarx',
+      version: '0.1.0-alpha.1',
+    }));
+    const marker = join(root, 'npm-was-invoked');
+    const npmProbe = join(root, 'npm-probe.mjs');
+    await writeFile(npmProbe, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'called');`);
+
+    const result = spawnSync(
+      process.execPath,
+      [resolve('scripts/publish-release.mjs')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          // The ambient workflow-dispatch ref must never authorize a promotion.
+          GITHUB_REF_NAME: 'v0.1.0-alpha.1',
+          npm_execpath: npmProbe,
+        },
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/NDARX_RELEASE_TAG must be v0\.1\.0-alpha\.1/);
+    await expect(readFile(marker)).rejects.toThrow();
+  });
+
   it('validates retained archives before invoking npm or querying the registry', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ndarx-publish-order-'));
     temporaryDirectories.push(root);
@@ -495,6 +525,7 @@ describe('retained release archive validation', () => {
         env: {
           ...process.env,
           NDARX_RELEASE_CONFIRMED: '1',
+          NDARX_RELEASE_TAG: 'v0.1.0-alpha.1',
           NDARX_PUBLISH_AUTH_MODE: 'bootstrap',
           NDARX_BOOTSTRAP_SESSION: 'start',
           NDARX_PROVENANCE_MODE: 'private',

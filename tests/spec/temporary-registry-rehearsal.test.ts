@@ -86,7 +86,7 @@ describe('temporary registry selector matrix', () => {
       'utf8',
     );
     const start = workflow.indexOf('  test-temporary-registry:');
-    const end = workflow.indexOf('\n  publish:', start);
+    const end = workflow.indexOf('\n  candidate-evidence:', start);
     const job = workflow.slice(start, end);
 
     expect(start).toBeGreaterThanOrEqual(0);
@@ -96,7 +96,7 @@ describe('temporary registry selector matrix', () => {
     expect(job).toContain('npm install --global npm@11.15.0');
   });
 
-  it('grants checks write only to the reusable quality job and bounds publication', () => {
+  it('grants checks write only to the reusable quality job and bounds promotion authority', () => {
     const releaseWorkflow = readFileSync(
       resolve(repositoryRoot, '.github', 'workflows', 'release.yml'),
       'utf8',
@@ -104,15 +104,23 @@ describe('temporary registry selector matrix', () => {
     const releaseHeader = releaseWorkflow.slice(0, releaseWorkflow.indexOf('\njobs:'));
     const qualityStart = releaseWorkflow.indexOf('  quality:');
     const qualityEnd = releaseWorkflow.indexOf('\n  safety:', qualityStart);
-    const publishStart = releaseWorkflow.indexOf('  publish:');
-    const publishEnd = releaseWorkflow.indexOf('\n  verify-published:', publishStart);
     const qualityJob = releaseWorkflow.slice(qualityStart, qualityEnd);
-    const publishJob = releaseWorkflow.slice(publishStart, publishEnd);
 
     expect(releaseHeader).toContain('permissions:\n  contents: read');
     expect(releaseHeader).not.toContain('checks: write');
     expect(qualityJob).toContain('checks: write');
+    expect(releaseWorkflow).not.toContain('environment: npm-publication');
+
+    const promotionWorkflow = readFileSync(
+      resolve(repositoryRoot, '.github', 'workflows', 'publish-candidate.yml'),
+      'utf8',
+    ).replace(/\r\n/g, '\n');
+    const publishStart = promotionWorkflow.indexOf('  publish:');
+    const publishEnd = promotionWorkflow.indexOf('\n  verify-published:', publishStart);
+    const publishJob = promotionWorkflow.slice(publishStart, publishEnd);
     expect(publishJob).toContain('timeout-minutes: 30');
+    expect(publishJob).toContain('environment: npm-publication');
+    expect(publishJob).toContain('id-token: write');
 
     const ciWorkflow = readFileSync(
       resolve(repositoryRoot, '.github', 'workflows', 'ci.yml'),

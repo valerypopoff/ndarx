@@ -1,5 +1,5 @@
 const RECOVERY_ALPHA_VERSION = /^0\.1\.0-alpha\.[1-9]\d*$/;
-const BOOTSTRAP_ALPHA_VERSION = '0.1.0-alpha.1';
+export const BOOTSTRAP_ALPHA_VERSION = '0.1.0-alpha.1';
 const STABLE_SEMVER_VERSION =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const SEMVER_VERSION =

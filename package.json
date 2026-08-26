@@ -1,6 +1,6 @@
 {
   "name": "ndarx",
-  "version": "0.0.1",
+  "version": "0.1.0-alpha.1",
   "description": "NumPy-inspired dense numerical arrays for Node.js, powered by Rust",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -107,7 +107,7 @@
     "registry:rehearse": "node scripts/rehearse-temporary-registry.mjs",
     "release:publish": "node scripts/publish-release.mjs",
     "release:verify-published": "node scripts/verify-published-release.mjs",
-    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.'); process.exit(1)\""
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.'); process.exit(1)\""
   },
   "keywords": [
     "numpy",
@@ -132,13 +132,13 @@
     "url": "https://github.com/valerypopoff/ndarx/issues"
   },
   "optionalDependencies": {
-    "ndarx-darwin-arm64": "0.0.1",
-    "ndarx-darwin-x64": "0.0.1",
-    "ndarx-linux-arm64-gnu": "0.0.1",
-    "ndarx-linux-arm64-musl": "0.0.1",
-    "ndarx-linux-x64-gnu": "0.0.1",
-    "ndarx-linux-x64-musl": "0.0.1",
-    "ndarx-win32-x64-msvc": "0.0.1"
+    "ndarx-darwin-arm64": "0.1.0-alpha.1",
+    "ndarx-darwin-x64": "0.1.0-alpha.1",
+    "ndarx-linux-arm64-gnu": "0.1.0-alpha.1",
+    "ndarx-linux-arm64-musl": "0.1.0-alpha.1",
+    "ndarx-linux-x64-gnu": "0.1.0-alpha.1",
+    "ndarx-linux-x64-musl": "0.1.0-alpha.1",
+    "ndarx-win32-x64-msvc": "0.1.0-alpha.1"
   },
   "dependencies": {
     "@types/node": "^22.19.0",

@@ -1409,7 +1409,7 @@ dependencies = [
 
 [[package]]
 name = "ndarx-core"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytemuck",
  "cblas-sys",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "ndarx-node"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "bytemuck",
  "half",
@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "ndarx-wasm"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 dependencies = [
  "half",
  "js-sys",

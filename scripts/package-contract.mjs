@@ -46,7 +46,7 @@ export const RUNTIME_FLOORS = Object.freeze({
 });
 
 export const DIRECT_PUBLISH_GUARD =
-  'node -e "console.error(\'Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.\'); process.exit(1)"';
+  'node -e "console.error(\'Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.\'); process.exit(1)"';
 
 export const FORBIDDEN_INSTALL_LIFECYCLE_SCRIPTS = Object.freeze([
   'preinstall',

@@ -1,6 +1,6 @@
 {
   "name": "ndarx-linux-x64-gnu",
-  "version": "0.0.1",
+  "version": "0.1.0-alpha.1",
   "os": [
     "linux"
   ],
@@ -31,6 +31,6 @@
     "url": "https://github.com/valerypopoff/ndarx/issues"
   },
   "scripts": {
-    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Use npm run release:publish -- release-packages so only validated retained archives are published.'); process.exit(1)\""
+    "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.'); process.exit(1)\""
   }
 }

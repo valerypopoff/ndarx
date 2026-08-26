@@ -12,6 +12,8 @@ import {
 
 const TAR_BLOCK_SIZE = 512;
 const MAX_UNPACKED_ARCHIVE_BYTES = 512 * 1024 * 1024;
+const MAX_BUILD_IDENTITY_BYTES = 64 * 1024;
+const ROOT_BUILD_IDENTITY_PATH = 'dist/release-metadata/build-identity.json';
 
 const readString = (buffer, start, length) => {
   const field = buffer.subarray(start, start + length);
@@ -109,7 +111,13 @@ const normalizePackagePath = (path) => {
   return relativePath;
 };
 
-export const inspectNpmArchive = async (path) => {
+/**
+ * Inspect an npm tarball without extracting it. `includeBuildIdentity` is a
+ * deliberately narrow metadata escape hatch for release evidence: callers may
+ * read only the root package's packaged build-identity sidecar, never an
+ * arbitrary archive path supplied by a workflow input.
+ */
+export const inspectNpmArchive = async (path, { includeBuildIdentity = false } = {}) => {
   const compressed = await readFile(path);
   const tar = gunzipSync(compressed, {
     maxOutputLength: MAX_UNPACKED_ARCHIVE_BYTES,
@@ -120,6 +128,7 @@ export const inspectNpmArchive = async (path) => {
   let pendingExtension;
   let sawTerminator = false;
   const seenPaths = new Set();
+  let buildIdentity;
 
   while (offset + TAR_BLOCK_SIZE <= tar.length) {
     const header = tar.subarray(offset, offset + TAR_BLOCK_SIZE);
@@ -194,6 +203,16 @@ export const inspectNpmArchive = async (path) => {
           throw new Error(`Invalid archived package.json: ${error.message}`);
         }
       }
+      if (type === '0' && includeBuildIdentity && packagePath === ROOT_BUILD_IDENTITY_PATH) {
+        if (data.length > MAX_BUILD_IDENTITY_BYTES) {
+          throw new Error('Archived build identity exceeds the 64 KiB metadata limit');
+        }
+        try {
+          buildIdentity = JSON.parse(data.toString('utf8'));
+        } catch (error) {
+          throw new Error(`Invalid archived build identity: ${error.message}`);
+        }
+      }
     } else {
       throw new Error(`Unsupported tar entry type ${JSON.stringify(type)}`);
     }
@@ -225,7 +244,16 @@ export const inspectNpmArchive = async (path) => {
       throw new Error(`Unexpected empty tar directory ${directory}`);
     }
   }
-  return { files, packageManifest };
+  return { files, packageManifest, ...(includeBuildIdentity ? { buildIdentity } : {}) };
+};
+
+/** Read only the root archive's packaged JavaScript build-identity sidecar. */
+export const readRootArchiveBuildIdentity = async (path) => {
+  const inspected = await inspectNpmArchive(path, { includeBuildIdentity: true });
+  if (!inspected.files.has(ROOT_BUILD_IDENTITY_PATH) || inspected.buildIdentity === undefined) {
+    throw new Error(`Root archive is missing ${ROOT_BUILD_IDENTITY_PATH}`);
+  }
+  return inspected.buildIdentity;
 };
 
 export const assertRootArchiveContents = (

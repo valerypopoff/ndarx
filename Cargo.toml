@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "ndarx-node"
-version = "0.0.1"
+version = "0.1.0-alpha.1"
 edition = "2021"
 description = "NumPy-inspired dense numerical arrays for Node.js"
 license = "MIT"

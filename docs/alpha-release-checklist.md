@@ -7,6 +7,8 @@ This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../RO
 - [ ] Package, Cargo, platform-package, changelog, and tag versions all equal `0.1.0-alpha.1`.
 - [ ] The candidate commit is immutable and its full SHA is recorded.
 - [ ] `release-packages/manifest.json` and its SHA-256 are recorded before publication approval.
+- [ ] `candidate-evidence/candidate-record.json` binds the repository, full SHA, rehearsal run ID/attempt, reviewed toolchain, every required successful prerequisite, manifest SHA-256, all eight archive identities, and the root JavaScript build identity.
+- [ ] The candidate-evidence artifact and unchanged archive tree are retained for 30 days.
 - [ ] Any code change after artifact creation invalidates the archives and all prior canary results.
 
 ## Contract and correctness
@@ -51,6 +53,7 @@ This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../RO
 
 - [ ] All eight npm names are rechecked immediately before bootstrap.
 - [ ] The protected `npm-publication` environment has explicit reviewers.
+- [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
 - [ ] `NDARX_PROVENANCE_MODE` truthfully reflects repository visibility.
 - [ ] The granular bootstrap credential is time-limited and scoped only to the eight packages.
 - [ ] A fresh bootstrap starts only while all eight names are absent; a resumed bootstrap uses the same version and retained manifest and verifies every existing integrity.

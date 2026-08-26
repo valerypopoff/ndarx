@@ -1861,7 +1861,8 @@ ndarx/
 │       └── npy-reader.ts  # .npy binary format parser
 ├── .github/workflows/     # CI/CD pipelines
 │   ├── ci.yml             # PR checks
-│   └── release.yml        # Pre-alpha release workflow under recovery
+│   ├── release.yml        # Non-publishing retained-artifact rehearsal
+│   └── publish-candidate.yml # Exact-artifact protected promotion
 ├── Cargo.toml             # Rust workspace config
 ├── package.json           # Node.js project config
 ├── PRODUCT.md             # Product contract and alpha gates

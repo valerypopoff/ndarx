@@ -172,13 +172,13 @@ const requireExactRows = (errors, label, actual, expected) => {
   }
 };
 
-const requireRuntimeAssertion = (errors, source, jobName, expectedCommand) => {
+const requireRuntimeAssertion = (errors, workflowName, source, jobName, expectedCommand) => {
   const assertionPrefix = 'node scripts/assert-runtime-environment.mjs';
   const assertions = parseWorkflowRunCommands(source, jobName)
     .filter((command) => command.startsWith(assertionPrefix));
   if (assertions.length !== 1 || !expectedCommand.test(assertions[0])) {
     errors.push(
-      `release.yml ${jobName} must execute exactly one reviewed runtime-environment assertion`,
+      `${workflowName} ${jobName} must execute exactly one reviewed runtime-environment assertion`,
     );
   }
 };
@@ -229,7 +229,12 @@ const expectedLinuxRuntimeRows = (includeRustTarget) => PLATFORM_PACKAGES
   }));
 
 /** Validate package metadata and exact source/retained runtime matrix tuples. */
-export const validateRuntimeSupportSources = ({ packageJson, releaseWorkflow, ciWorkflow }) => {
+export const validateRuntimeSupportSources = ({
+  packageJson,
+  releaseWorkflow,
+  promotionWorkflow,
+  ciWorkflow,
+}) => {
   const errors = [];
 
   if (packageJson.engines?.node !== NODE_ENGINE_RANGE) {
@@ -286,8 +291,8 @@ export const validateRuntimeSupportSources = ({ packageJson, releaseWorkflow, ci
     );
     requireExactRows(
       errors,
-      'release.yml verify-published host matrix',
-      parseWorkflowMatrixRows(releaseWorkflow, 'verify-published', 'settings'),
+      'publish-candidate.yml verify-published host matrix',
+      parseWorkflowMatrixRows(promotionWorkflow, 'verify-published', 'settings'),
       releaseHostRows.map(({ package_target, host }) => ({
         target: package_target,
         host: host === 'ubuntu-latest' ? 'ubuntu-24.04' : host,
@@ -301,8 +306,8 @@ export const validateRuntimeSupportSources = ({ packageJson, releaseWorkflow, ci
     );
     requireExactRows(
       errors,
-      'release.yml verify-published-linux-runtime matrix',
-      parseWorkflowMatrixRows(releaseWorkflow, 'verify-published-linux-runtime', 'settings'),
+      'publish-candidate.yml verify-published-linux-runtime matrix',
+      parseWorkflowMatrixRows(promotionWorkflow, 'verify-published-linux-runtime', 'settings'),
       expectedLinuxRuntimeRows(false),
     );
 
@@ -311,47 +316,55 @@ export const validateRuntimeSupportSources = ({ packageJson, releaseWorkflow, ci
       'test-native',
       'test-packed-wasm',
       'test-temporary-registry',
-      'verify-published',
-      'verify-published-wasm',
     ]) {
       const actual = parseWorkflowMatrixValues(releaseWorkflow, job, 'node');
       if (JSON.stringify(actual) !== JSON.stringify(expectedNodeMajors)) {
         errors.push(`release.yml ${job} must test exactly Node ${expectedNodeMajors.join(' and ')}`);
       }
     }
+    for (const job of ['verify-published', 'verify-published-wasm']) {
+      const actual = parseWorkflowMatrixValues(promotionWorkflow, job, 'node');
+      if (JSON.stringify(actual) !== JSON.stringify(expectedNodeMajors)) {
+        errors.push(`publish-candidate.yml ${job} must test exactly Node ${expectedNodeMajors.join(' and ')}`);
+      }
+    }
 
     requireRuntimeAssertion(
       errors,
+      'release.yml',
       releaseWorkflow,
       'test-native',
       /^node scripts\/assert-runtime-environment\.mjs --target "\$\{\{ matrix\.settings\.package_target \}\}"$/,
     );
     requireRuntimeAssertion(
       errors,
+      'release.yml',
       releaseWorkflow,
       'test-native-linux-runtime',
       /^node scripts\/assert-runtime-environment\.mjs --target "\$EXPECTED_TARGET" --floor "\$EXPECTED_FLOOR"$/,
     );
     requireRuntimeAssertion(
       errors,
-      releaseWorkflow,
+      'publish-candidate.yml',
+      promotionWorkflow,
       'verify-published',
       /^node scripts\/assert-runtime-environment\.mjs --target "\$\{\{ matrix\.settings\.target \}\}"$/,
     );
     requireRuntimeAssertion(
       errors,
-      releaseWorkflow,
+      'publish-candidate.yml',
+      promotionWorkflow,
       'verify-published-linux-runtime',
       /^node scripts\/assert-runtime-environment\.mjs --target "\$EXPECTED_TARGET" --floor "\$EXPECTED_FLOOR" >&2$/,
     );
   } catch (error) {
     errors.push(error instanceof Error ? error.message : String(error));
   }
-  if (/node-version:\s*(?:25|latest)/.test(`${releaseWorkflow}\n${ciWorkflow}`)) {
+  if (/node-version:\s*(?:25|latest)/.test(`${releaseWorkflow}\n${promotionWorkflow}\n${ciWorkflow}`)) {
     errors.push('workflows must not test or imply an uncontracted future Node major');
   }
-  if (/\b(?:windows|macos)-latest\b/.test(releaseWorkflow)) {
-    errors.push('release.yml must use explicit Windows and macOS runner floors');
+  if (/\b(?:windows|macos)-latest\b/.test(`${releaseWorkflow}\n${promotionWorkflow}`)) {
+    errors.push('release workflows must use explicit Windows and macOS runner floors');
   }
 
   return errors;
@@ -362,6 +375,7 @@ const run = () => {
   const errors = validateRuntimeSupportSources({
     packageJson: JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')),
     releaseWorkflow: readFileSync(resolve(root, '.github/workflows/release.yml'), 'utf8'),
+    promotionWorkflow: readFileSync(resolve(root, '.github/workflows/publish-candidate.yml'), 'utf8'),
     ciWorkflow: readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8'),
   });
   if (errors.length > 0) {

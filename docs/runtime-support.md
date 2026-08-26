@@ -1,6 +1,6 @@
 # Runtime support contract
 
-This page owns the deliberately narrow `0.1.0-alpha.N` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package workflow from drifting away from them. The validator parses the release workflow's concrete matrix rows and requires the exact reviewed tuple sets and Node-major lists; missing, duplicate, or extra rows fail instead of passing because a required string happens to occur elsewhere in the YAML. It also parses executable `run` blocks in each pre- and post-publication native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
+This page owns the deliberately narrow `0.1.0-alpha.N` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package rehearsal or public-promotion workflows from drifting away from them. The validator parses `.github/workflows/release.yml` for concrete retained-package rows and `.github/workflows/publish-candidate.yml` for the public-install rows; missing, duplicate, or extra tuples fail instead of passing because a required string happens to occur elsewhere in YAML. It also parses executable `run` blocks in each native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
 
 Until the first alpha candidate passes the complete retained-artifact workflow and canary gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
 
@@ -41,7 +41,7 @@ This does not establish browser, Deno, Bun, edge-worker, or WASI support.
 Changing a runtime claim requires one coordinated change:
 
 1. update `NODE_ENGINE_RANGE`, `SUPPORTED_NODE_MAJORS`, `RUNTIME_FLOORS`, and `PLATFORM_PACKAGES` in [`scripts/package-contract.mjs`](../scripts/package-contract.mjs), including the structured Linux family, distro, and version-prefix fields;
-2. update the retained-package jobs in `.github/workflows/release.yml` with the complete exact matrix tuple sets, explicit runners or digest-pinned runtime images, and the matching runtime-floor assertion;
+2. update the retained-package jobs in `.github/workflows/release.yml` and the public-install jobs in `.github/workflows/publish-candidate.yml` with the complete exact matrix tuple sets, explicit runners or digest-pinned runtime images, and the matching runtime-floor assertion;
 3. synchronize platform manifests and the npm lockfile;
 4. update this page, [`PRODUCT.md`](../PRODUCT.md), and the alpha limitations/checklist; and
 5. run `npm run runtime:check`, package verification, and the complete release rehearsal.
