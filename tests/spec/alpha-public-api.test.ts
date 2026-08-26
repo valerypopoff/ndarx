@@ -379,6 +379,8 @@ describe('supported alpha package root', () => {
     expect(ndarx.show_runtime()).toEqual(info);
     expect(info.package.name).toBe('ndarx');
     expect(info.package.version).toMatch(/^\d+\.\d+\.\d+/);
+    expect(info.package.buildIdentity === null || /^[a-f0-9]{40}$/.test(info.package.buildIdentity))
+      .toBe(true);
     expect(info.backend.tier).toBe(ndarx.tier);
     expect(info.backend.wasmFlavor).toBe(ndarx.wasmTierFlavor);
     expect(info.platform.target).toContain(process.arch);

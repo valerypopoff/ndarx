@@ -245,6 +245,7 @@ export const assertRootArchiveContents = (
     'dist/experimental.d.ts',
     'dist/release-metadata/THIRD_PARTY_NOTICES.md',
     'dist/release-metadata/sbom.spdx.json',
+    'dist/release-metadata/build-identity.json',
     'wasm-dist/ndarx_wasm.js',
     'wasm-dist/ndarx_wasm_bg.wasm',
     'wasm-dist/ndarx_wasm.d.ts',

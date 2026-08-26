@@ -26,6 +26,25 @@ use ndarx_core::ufunc::{
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
+const BUILD_IDENTITY: Option<&str> = option_env!("NDARX_BUILD_IDENTITY");
+
+fn clean_build_identity() -> Option<String> {
+    BUILD_IDENTITY
+        .filter(|identity| {
+            identity.len() == 40 && identity.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .map(|identity| identity.to_ascii_lowercase())
+}
+
+/// Internal provenance diagnostic consumed by the TypeScript loader.
+///
+/// It is intentionally not re-exported by the supported facade: an absent
+/// value means that this binding was not built from a provably clean source.
+#[napi(js_name = "__ndarxBuildIdentity")]
+pub fn ndarx_build_identity() -> Option<String> {
+    clean_build_identity()
+}
+
 fn try_vec_with_capacity<T>(count: usize, context: &str) -> Result<Vec<T>> {
     let nbytes = checked_nbytes(&[count], std::mem::size_of::<T>(), context)
         .map_err(|e| Error::from_reason(e.to_string()))?;

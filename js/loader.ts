@@ -11,6 +11,7 @@
  */
 
 import { join } from 'path';
+import { generatedBuildIdentity } from './build-identity.js';
 import type { INdArray } from './ndarray.js';
 import type { NativeFallbackReason } from './diagnostics.js';
 import { normalizeNdarxError } from './errors.js';
@@ -42,6 +43,7 @@ import {
 } from './loader-strategy.js';
 
 type RawBinding = Record<string, unknown> & {
+  __ndarxBuildIdentity?: unknown;
   NdArray?: new (...args: unknown[]) => object;
   arenaEnter?: () => void;
   arenaExit?: () => void;
@@ -1001,6 +1003,12 @@ export interface LoaderRuntimeMetadata {
   readonly nativeFallbackReason: NativeFallbackReason | null;
 }
 
+export interface LoaderArtifactProvenance {
+  readonly bindingBuildIdentity: string | null;
+  readonly javascriptBuildIdentity: string | null;
+  readonly bindingMatchesJavaScript: boolean;
+}
+
 const detectPlatformTarget = (): string => {
   if (process.platform === 'darwin') return `darwin-${process.arch}`;
   if (process.platform === 'win32') return `win32-${process.arch}-msvc`;
@@ -1040,7 +1048,33 @@ const supportedPlatformTarget = /^(darwin-(arm64|x64)|linux-(arm64|x64)-(gnu|mus
 const packageMetadata = require(join(_projectRoot, 'package.json')) as {
   version?: unknown;
 };
-const rawBuildIdentity = binding.__ndarxBuildIdentity;
+const fullGitSha = (value: unknown): string | null => (
+  typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value)
+    ? value.toLowerCase()
+    : null
+);
+const readBindingBuildIdentity = (): string | null => {
+  const candidate = binding.__ndarxBuildIdentity;
+  try {
+    return fullGitSha(
+      typeof candidate === 'function'
+        ? candidate.call(binding)
+        : candidate,
+    );
+  } catch {
+    return null;
+  }
+};
+const bindingBuildIdentity = readBindingBuildIdentity();
+const javascriptBuildIdentity = fullGitSha(generatedBuildIdentity.sourceRevision);
+
+/** Internal artifact metadata for benchmark/report tooling; not a root API export. */
+export const loaderArtifactProvenance: LoaderArtifactProvenance = Object.freeze({
+  bindingBuildIdentity,
+  javascriptBuildIdentity,
+  bindingMatchesJavaScript: bindingBuildIdentity !== null
+    && bindingBuildIdentity === javascriptBuildIdentity,
+});
 
 /** Sanitized, immutable metadata for public runtime diagnostics. */
 export const loaderRuntimeMetadata: LoaderRuntimeMetadata = Object.freeze({
@@ -1051,7 +1085,7 @@ export const loaderRuntimeMetadata: LoaderRuntimeMetadata = Object.freeze({
   platformPackage: bindingTier === 'native' && supportedPlatformTarget
     ? `ndarx-${platformTarget}`
     : null,
-  buildIdentity: typeof rawBuildIdentity === 'string' ? rawBuildIdentity : null,
+  buildIdentity: bindingBuildIdentity,
   nativeFallbackReason: fallbackReason(),
 });
 

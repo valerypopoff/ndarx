@@ -17,6 +17,10 @@ import {
   BENCHMARK_THREAD_ENV_KEYS,
   captureBenchmarkEnvironment,
 } from './environment.mjs';
+import {
+  isFullGitSha,
+  resolveNdarxPackageRoot,
+} from '../scripts/artifact-provenance.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -32,6 +36,7 @@ Options:
   --threads <n|inherited>  Pin Rayon/BLAS thread variables (default: 1)
   --out <path>             Markdown report path
   --json <path>            JSON report path
+  --package-root <path>    Load bindings only from this installed package root
   --help                   Show this message
 `;
 }
@@ -43,7 +48,13 @@ function valueAfter(args, index, flag) {
 }
 
 function parseArgs(args) {
-  const options = { samples: 4, threads: '1', outPath: DEFAULT_OUT, jsonPath: DEFAULT_JSON };
+  const options = {
+    samples: 4,
+    threads: '1',
+    outPath: DEFAULT_OUT,
+    jsonPath: DEFAULT_JSON,
+    packageRoot: null,
+  };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--help' || arg === '-h') options.help = true;
@@ -58,6 +69,9 @@ function parseArgs(args) {
       index += 1;
     } else if (arg === '--json') {
       options.jsonPath = valueAfter(args, index, arg);
+      index += 1;
+    } else if (arg === '--package-root') {
+      options.packageRoot = valueAfter(args, index, arg);
       index += 1;
     } else throw new Error(`unknown option ${arg}`);
   }
@@ -122,9 +136,12 @@ function applyThreadPolicy(threads) {
   };
 }
 
-function runTier(tier, sample, order) {
-  const result = spawnSync(process.execPath, [WORKER, tier], {
-    cwd: ROOT,
+function runTier(tier, sample, order, packageRoot, packageRootExplicit) {
+  const workerArgs = packageRootExplicit
+    ? [WORKER, tier, '--package-root', packageRoot]
+    : [WORKER, tier];
+  const result = spawnSync(process.execPath, workerArgs, {
+    cwd: packageRoot,
     env: process.env,
     encoding: 'utf8',
     windowsHide: true,
@@ -143,6 +160,45 @@ function runTier(tier, sample, order) {
     throw new Error(`${tier} worker did not load the requested validated tier`);
   }
   return parsed;
+}
+
+function assertMatchingProvenance(nativeRun, wasmRun) {
+  const native = nativeRun.artifactProvenance;
+  const wasm = wasmRun.artifactProvenance;
+  if (!native || !wasm) throw new Error('native/Wasm workers did not record artifact provenance');
+  if (native.packageRoot !== wasm.packageRoot
+      || native.packageIdentity?.name !== wasm.packageIdentity?.name
+      || native.packageIdentity?.version !== wasm.packageIdentity?.version) {
+    throw new Error('native/Wasm workers did not load the same package root');
+  }
+  if (native.javascriptIdentityReason !== wasm.javascriptIdentityReason
+      || native.javascriptBuildIdentity !== wasm.javascriptBuildIdentity) {
+    throw new Error('native/Wasm workers disagree about the compiled JavaScript identity');
+  }
+  if (!Array.isArray(native.loadedWasmArtifacts) || native.loadedWasmArtifacts.length !== 0) {
+    throw new Error('native worker unexpectedly recorded Wasm artifacts');
+  }
+  if (!Array.isArray(wasm.loadedWasmArtifacts) || wasm.loadedWasmArtifacts.length !== 2) {
+    throw new Error('Wasm worker did not record its selected module and binary');
+  }
+  const identities = [native.bindingBuildIdentity, wasm.bindingBuildIdentity];
+  if (identities.some((identity) => identity !== null && !isFullGitSha(identity))) {
+    throw new Error('native/Wasm worker reported an invalid binding build identity');
+  }
+  if (new Set(identities).size > 1) {
+    throw new Error('native and Wasm bindings have different build identities');
+  }
+  return Object.freeze({
+    packageMode: native.packageMode,
+    packageRoot: native.packageRoot,
+    packageIdentity: native.packageIdentity,
+    javascriptBuildIdentity: native.javascriptBuildIdentity,
+    javascriptIdentityReason: native.javascriptIdentityReason,
+    nativeBuildIdentity: native.bindingBuildIdentity,
+    wasmBuildIdentity: wasm.bindingBuildIdentity,
+    bindingIdentityMatches: identities[0] === identities[1],
+    wasmArtifacts: wasm.loadedWasmArtifacts,
+  });
 }
 
 function assertMatchingCases(nativeRun, wasmRun) {
@@ -186,6 +242,14 @@ async function main() {
     return;
   }
   if (!existsSync(WORKER)) throw new Error(`missing worker script: ${WORKER}`);
+  const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
+    requireWasm: true,
+  });
+  const packageRoot = packageSource.root;
+  const packageRootExplicit = Boolean(options.packageRoot);
+  if (options.packageRoot && resolve(packageRoot) === resolve(ROOT)) {
+    throw new Error('--package-root must name an installed package, not this benchmark checkout');
+  }
   const thread = applyThreadPolicy(options.threads);
   const outPath = resolve(ROOT, options.outPath);
   const jsonPath = resolve(ROOT, options.jsonPath);
@@ -199,8 +263,17 @@ async function main() {
     for (let index = 0; index < options.samples; index += 1) {
       const order = index % 2 === 0 ? ['native', 'wasm'] : ['wasm', 'native'];
       const pair = { sample: index + 1, order: order.join('->') };
-      for (const tier of order) pair[tier] = runTier(tier, index + 1, pair.order);
+      for (const tier of order) {
+        pair[tier] = runTier(
+          tier,
+          index + 1,
+          pair.order,
+          packageRoot,
+          packageRootExplicit,
+        );
+      }
       assertMatchingCases(pair.native, pair.wasm);
+      assertMatchingProvenance(pair.native, pair.wasm);
       samples.push(pair);
     }
     const names = assertMatchingCases(samples[0].native, samples[0].wasm);
@@ -220,9 +293,11 @@ async function main() {
       };
     });
     const source = {
-      gitRevision: commandOutput('git', ['rev-parse', 'HEAD']),
-      worktreeDirty: (() => {
-        const status = commandOutput('git', ['status', '--porcelain=v1']);
+      gitRevision: isFullGitSha(samples[0].native.artifactProvenance.javascriptBuildIdentity)
+        ? samples[0].native.artifactProvenance.javascriptBuildIdentity
+        : commandOutput('git', ['rev-parse', 'HEAD']),
+      worktreeDirty: options.packageRoot ? false : (() => {
+        const status = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
         return status !== 'unavailable' && status !== '';
       })(),
     };
@@ -230,12 +305,14 @@ async function main() {
       native: samples[0].native.runtime,
       wasm: samples[0].wasm.runtime,
     };
+    const artifactProvenance = assertMatchingProvenance(samples[0].native, samples[0].wasm);
     const nativeTarget = runtime.native?.platform?.target;
     const report = {
       schemaVersion: 2,
       suite: 'ndarx-native-wasm-slowdown',
       generatedAt: new Date().toISOString(),
       source,
+      artifactProvenance,
       environment: captureBenchmarkEnvironment({
         tier: 'native-versus-wasm diagnostic',
         suite: 'ndarx-native-wasm-slowdown',
@@ -256,9 +333,9 @@ async function main() {
       },
       runtime,
       artifacts: [
-        ...(nativeTarget ? [fingerprint(join(ROOT, `ndarx.${nativeTarget}.node`))] : []),
-        fingerprint(join(ROOT, 'dist', 'index.js')),
-        fingerprint(join(ROOT, 'wasm-dist', 'ndarx_wasm_bg.wasm')),
+        ...(nativeTarget ? [fingerprint(join(packageRoot, `ndarx.${nativeTarget}.node`))] : []),
+        fingerprint(join(packageRoot, 'dist', 'index.js')),
+        ...artifactProvenance.wasmArtifacts.map(({ path }) => fingerprint(path)),
       ],
       samples,
       rows,

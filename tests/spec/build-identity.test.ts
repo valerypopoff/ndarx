@@ -1,0 +1,139 @@
+import { spawnSync } from 'node:child_process';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  assertCleanCompiledJavaScriptBuildIdentity,
+  collectCompiledJavaScriptArtifacts,
+  readJavaScriptBuildIdentity,
+  resolveNdarxPackageRoot,
+  verifyJavaScriptBuildIdentity,
+} from '../../scripts/artifact-provenance.mjs';
+import {
+  cleanGitBuildIdentity,
+  finalizeCompiledBuildIdentity,
+  writeGeneratedBuildIdentity,
+} from '../../scripts/write-build-identity.mjs';
+
+const temporaryDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map((directory) =>
+    rm(directory, { recursive: true, force: true })));
+});
+
+const runGit = (root: string, args: string[]): string => {
+  const result = spawnSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (result.status !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr || result.stdout}`);
+  }
+  return String(result.stdout || '').trim();
+};
+
+const cleanRepository = async (): Promise<string> => {
+  const root = await mkdtemp(join(tmpdir(), 'ndarx-build-identity-'));
+  temporaryDirectories.push(root);
+  await mkdir(join(root, 'js'));
+  await writeFile(join(root, '.gitignore'), 'dist/\njs/build-identity.ts\n');
+  await writeFile(join(root, 'tracked.txt'), 'tracked\n');
+  runGit(root, ['init', '--quiet']);
+  runGit(root, ['config', 'user.email', 'tests@example.invalid']);
+  runGit(root, ['config', 'user.name', 'ndarx test']);
+  runGit(root, ['add', '.']);
+  runGit(root, ['commit', '--quiet', '-m', 'initial']);
+  return root;
+};
+
+describe('build identity generation', () => {
+  it('only returns a full revision for a clean Git worktree', async () => {
+    const root = await cleanRepository();
+    const revision = runGit(root, ['rev-parse', 'HEAD']);
+    expect(cleanGitBuildIdentity(root)).toBe(revision);
+
+    await writeFile(join(root, 'untracked.txt'), 'dirty\n');
+    expect(cleanGitBuildIdentity(root)).toBeNull();
+    await rm(join(root, 'untracked.txt'));
+    expect(cleanGitBuildIdentity(root)).toBe(revision);
+  });
+
+  it('writes an explicit no-identity value outside Git instead of guessing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-build-identity-no-git-'));
+    temporaryDirectories.push(root);
+    await mkdir(join(root, 'js'));
+    expect(cleanGitBuildIdentity(root)).toBeNull();
+    const generated = await writeGeneratedBuildIdentity({ root });
+    expect(generated.sourceRevision).toBeNull();
+    expect(await readFile(generated.output, 'utf8')).toContain('sourceRevision: null');
+  });
+
+  it('rewrites the generated source identity and rejects a stale compiled closure', async () => {
+    const root = await cleanRepository();
+    const revision = runGit(root, ['rev-parse', 'HEAD']);
+    const generated = await writeGeneratedBuildIdentity({ root });
+    expect(generated.sourceRevision).toBe(revision);
+    expect(await readFile(generated.output, 'utf8')).toContain(JSON.stringify(revision));
+
+    await mkdir(join(root, 'dist'), { recursive: true });
+    await writeFile(join(root, 'dist', 'index.js'), "require('./loader.js');\n");
+    await writeFile(join(root, 'dist', 'loader.js'), "module.exports = {};\n");
+    await writeFile(join(root, 'dist', 'experimental.js'), "require('./loader.js');\n");
+    const finalized = await finalizeCompiledBuildIdentity({ root });
+    expect(finalized.sourceRevision).toBe(revision);
+
+    const artifacts = collectCompiledJavaScriptArtifacts(join(root, 'dist'));
+    const identity = readJavaScriptBuildIdentity(root);
+    expect(identity.status).toBe('valid');
+    expect(verifyJavaScriptBuildIdentity(root, artifacts)).toMatchObject({
+      established: true,
+      reason: null,
+    });
+    expect(verifyJavaScriptBuildIdentity(
+      root,
+      collectCompiledJavaScriptArtifacts(join(root, 'dist'), { entries: ['index.js'] }),
+      { closureKind: 'stable' },
+    )).toMatchObject({
+      established: true,
+      reason: null,
+    });
+    expect(assertCleanCompiledJavaScriptBuildIdentity(root)).toMatchObject({
+      sourceRevision: revision,
+    });
+
+    await writeFile(join(root, 'dist', 'loader.js'), "module.exports = { changed: true };\n");
+    expect(verifyJavaScriptBuildIdentity(root, collectCompiledJavaScriptArtifacts(join(root, 'dist'))))
+      .toMatchObject({
+        established: false,
+        reason: 'javascript-closure-digest-mismatch',
+      });
+    expect(() => assertCleanCompiledJavaScriptBuildIdentity(root))
+      .toThrow(/does not match the stable JavaScript closure/);
+  });
+
+  it('fails closed for incomplete package roots and forged sidecars', async () => {
+    const root = await cleanRepository();
+    await expect(Promise.resolve().then(() => resolveNdarxPackageRoot(root))).rejects
+      .toThrow(/incomplete package root/);
+
+    await mkdir(join(root, 'dist', 'release-metadata'), { recursive: true });
+    await mkdir(join(root, 'wasm-dist'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.0.1' }));
+    await writeFile(join(root, 'index.js'), 'module.exports = {};\n');
+    await writeFile(join(root, 'dist', 'index.js'), 'module.exports = {};\n');
+    await writeFile(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
+    await writeFile(join(root, 'dist', 'release-metadata', 'build-identity.json'), '{"schemaVersion":1}');
+    expect(readJavaScriptBuildIdentity(root)).toMatchObject({ status: 'invalid' });
+    expect(resolveNdarxPackageRoot(root)).toMatchObject({ root });
+  });
+});

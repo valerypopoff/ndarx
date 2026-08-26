@@ -12,15 +12,62 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
+import {
+  assertPathBelow,
+  resolveNdarxPackageRoot,
+  verifyJavaScriptBuildIdentity,
+} from '../scripts/artifact-provenance.mjs';
 
 if (typeof globalThis.gc !== 'function') {
   throw new Error('Run the alpha memory contract with --expose-gc');
 }
 
-const require = createRequire(import.meta.url);
-const np = require(resolve(import.meta.dirname, '..', 'dist', 'index.js'));
+const args = process.argv.slice(2);
+let packageRootArgument = null;
+for (let index = 0; index < args.length; index += 1) {
+  if (args[index] !== '--package-root') {
+    throw new Error(`unknown option ${args[index]}; use --package-root <path>`);
+  }
+  packageRootArgument = args[index + 1];
+  if (!packageRootArgument || packageRootArgument.startsWith('--')) {
+    throw new Error('--package-root requires a package directory');
+  }
+  index += 1;
+}
+const checkoutRoot = resolve(import.meta.dirname, '..');
+const packageSource = resolveNdarxPackageRoot(packageRootArgument ?? checkoutRoot, {
+  requireWasm: Boolean(packageRootArgument),
+});
+if (packageRootArgument && resolve(packageSource.root) === checkoutRoot) {
+  throw new Error('--package-root must name an installed package, not this benchmark checkout');
+}
+const packageRoot = packageSource.root;
+const entry = resolve(packageRoot, 'dist', 'index.js');
+const require = createRequire(entry);
+const np = require(entry);
+const loadedNativeArtifacts = Object.keys(require.cache)
+  .filter((path) => path.endsWith('.node'));
+for (const path of loadedNativeArtifacts) {
+  assertPathBelow(packageRoot, path, 'loaded native artifact');
+}
+const distRoot = resolve(packageRoot, 'dist');
+const loadedJavaScriptArtifacts = Object.keys(require.cache)
+  .map((path) => resolve(path))
+  .filter((path) => path.startsWith(`${distRoot}${sep}`) && path.endsWith('.js'))
+  .sort()
+  .map((path) => ({
+    path,
+    relativePath: path.slice(distRoot.length + 1).replaceAll(sep, '/'),
+    sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    sizeBytes: statSync(path).size,
+  }));
+const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts, {
+  closureKind: 'stable',
+});
 const MIB = 1024 * 1024;
 const ARRAY_ELEMENTS = 131_072; // 1 MiB of float64 payload.
 const MAX_STEADY_GROWTH = 96 * MIB;
@@ -82,7 +129,7 @@ assert.equal(allocationError.code, 'NDARX_E_VALUE');
 assert.deepEqual(np.tolist(np.ones([2], 'float64')), [1, 1]);
 
 const report = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   packageVersion: np.showRuntime().package.version,
   backend: np.tier,
   node: process.version,
@@ -103,6 +150,17 @@ const report = {
     maxSteadyGrowth: MAX_STEADY_GROWTH,
   },
   allocationFailureCode: allocationError.code,
+  artifactProvenance: {
+    packageMode: packageRootArgument ? 'package-root' : 'checkout',
+    packageRoot,
+    packageIdentity: packageSource.packageMetadata,
+    bindingBuildIdentity: np.showRuntime().package.buildIdentity,
+    javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
+    javascriptIdentityReason: javascriptIdentity.reason,
+    javascriptClosureKind: javascriptIdentity.closureKind,
+    loadedJavaScriptClosure: javascriptIdentity.observedClosure,
+    loadedNativeArtifacts,
+  },
 };
 
 console.log(JSON.stringify(report, null, 2));

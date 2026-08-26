@@ -31,8 +31,11 @@ describe('loader strategy helpers', () => {
         'scalar',
       ]);
       expect(candidates[0].modulePath).toMatch(/wasm-dist[\\/]ndarx_wasm_relaxed_simd\.js$/);
+      expect(candidates[0].binaryPath).toMatch(/wasm-dist[\\/]ndarx_wasm_relaxed_simd_bg\.wasm$/);
       expect(candidates[1].modulePath).toMatch(/wasm-dist[\\/]ndarx_wasm_simd\.js$/);
+      expect(candidates[1].binaryPath).toMatch(/wasm-dist[\\/]ndarx_wasm_simd_bg\.wasm$/);
       expect(candidates[2].modulePath).toMatch(/wasm-dist[\\/]ndarx_wasm\.js$/);
+      expect(candidates[2].binaryPath).toMatch(/wasm-dist[\\/]ndarx_wasm_bg\.wasm$/);
     });
   });
 });

@@ -20,6 +20,22 @@ use ndarx_core::ufunc::{
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
+const BUILD_IDENTITY: Option<&str> = option_env!("NDARX_BUILD_IDENTITY");
+
+fn clean_build_identity() -> Option<String> {
+    BUILD_IDENTITY
+        .filter(|identity| {
+            identity.len() == 40 && identity.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .map(|identity| identity.to_ascii_lowercase())
+}
+
+/// Internal provenance diagnostic consumed by the TypeScript loader.
+#[wasm_bindgen(js_name = __ndarxBuildIdentity)]
+pub fn ndarx_build_identity() -> Option<String> {
+    clean_build_identity()
+}
+
 // ---------------------------------------------------------------------------
 // Error conversion helper
 // ---------------------------------------------------------------------------

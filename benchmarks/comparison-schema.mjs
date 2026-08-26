@@ -1,4 +1,8 @@
-import { createHash } from 'node:crypto';
+import {
+  JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
+  isFullGitSha,
+  javascriptClosureDigest,
+} from '../scripts/artifact-provenance.mjs';
 
 /**
  * Shared schema helpers for benchmark evidence.
@@ -11,7 +15,7 @@ import { createHash } from 'node:crypto';
  */
 
 export const COMPARISON_MANIFEST_SCHEMA = 1;
-export const COMPARISON_REPORT_SCHEMA = 2;
+export const COMPARISON_REPORT_SCHEMA = 3;
 export const COMPARISON_IMPLEMENTATION_ORDER =
   'Williams counterbalanced order across Node implementations within each case; when included, NumPy uses the same round count independently';
 
@@ -194,19 +198,7 @@ export function expectedInputDescriptors(benchmarkCase) {
   }
 }
 
-export const JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM =
-  'sha256(relativePath-null-sha256-null-v1)';
-
-export function javascriptClosureDigest(artifacts) {
-  const hash = createHash('sha256');
-  for (const artifact of artifacts || []) {
-    hash.update(String(artifact?.relativePath || ''), 'utf8');
-    hash.update('\0', 'utf8');
-    hash.update(String(artifact?.sha256 || ''), 'utf8');
-    hash.update('\0', 'utf8');
-  }
-  return hash.digest('hex');
-}
+export { JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM, javascriptClosureDigest };
 
 export function parseThroughputCell(cell) {
   if (typeof cell === 'number' && Number.isFinite(cell) && cell >= 0) return cell;
@@ -520,10 +512,8 @@ export function validateComparisonEvidenceReport(report) {
   if (report.schemaVersion !== COMPARISON_REPORT_SCHEMA) {
     errors.push(`schemaVersion must be ${COMPARISON_REPORT_SCHEMA}`);
   }
-  if (typeof report.source?.gitRevision !== 'string'
-      || report.source.gitRevision.length === 0
-      || report.source.gitRevision === 'unavailable') {
-    errors.push('source.gitRevision must be recorded');
+  if (report.source?.gitRevision !== null && !isFullGitSha(report.source?.gitRevision)) {
+    errors.push('source.gitRevision must be a full clean Git SHA or null');
   }
   if (typeof report.source?.worktreeDirty !== 'boolean') {
     errors.push('source.worktreeDirty must be recorded');
@@ -625,6 +615,29 @@ export function validateComparisonEvidenceReport(report) {
   if (!report.source?.runtimeIdentity || typeof report.source.runtimeIdentity !== 'object') {
     errors.push('source.runtimeIdentity must be recorded');
   }
+  if (!['checkout', 'package-root', 'retained-package'].includes(report.source?.packageMode)) {
+    errors.push('source.packageMode must be checkout, package-root, or retained-package');
+  }
+  const releaseProvenance = report.source?.releaseProvenance;
+  if (report.source?.packageMode === 'retained-package') {
+    if (!releaseProvenance || typeof releaseProvenance !== 'object') {
+      errors.push('retained-package evidence must record release provenance');
+    } else {
+      if (typeof releaseProvenance.path !== 'string' || releaseProvenance.path.length === 0) {
+        errors.push('release provenance path must be recorded');
+      }
+      if (!sha256Pattern.test(releaseProvenance.sha256 || '')
+          || !sha256Pattern.test(releaseProvenance.manifestSha256 || '')) {
+        errors.push('release provenance digests must be recorded');
+      }
+      if (!Array.isArray(releaseProvenance.archives) || releaseProvenance.archives.length < 2
+          || releaseProvenance.archives.some((archive) => !sha256Pattern.test(archive?.sha256 || ''))) {
+        errors.push('release provenance must record the validated root and platform archives');
+      }
+    }
+  } else if (releaseProvenance !== null) {
+    errors.push('only retained-package evidence may record release provenance');
+  }
   if (!['established', 'not-established'].includes(report.source?.sourceArtifactMatch)) {
     errors.push('source.sourceArtifactMatch must be established or not-established');
   }
@@ -641,16 +654,51 @@ export function validateComparisonEvidenceReport(report) {
     if (matchComponents.nativeBuildIdentity !== report.source?.runtimeIdentity?.package?.buildIdentity) {
       errors.push('source native build identity does not match runtime identity');
     }
-    const derivedNativeMatch = typeof matchComponents.nativeBuildIdentity === 'string'
+    if (matchComponents.javascriptBuildIdentity !== null
+        && !isFullGitSha(matchComponents.javascriptBuildIdentity)) {
+      errors.push('source JavaScript build identity must be a full Git SHA or null');
+    }
+    for (const field of [
+      'javascriptBuildIdentityMatchesRevision',
+      'javascriptClosureMatchesSidecar',
+      'bindingMatchesJavaScript',
+    ]) {
+      if (typeof matchComponents[field] !== 'boolean') {
+        errors.push(`source.sourceArtifactMatchComponents.${field} must be recorded`);
+      }
+    }
+    if (matchComponents.javascriptClosureKind !== 'comparison') {
+      errors.push('source.sourceArtifactMatchComponents.javascriptClosureKind must be comparison');
+    }
+    const knownJavaScriptReasons = new Set([
+      'javascript-build-identity-missing',
+      'javascript-build-identity-invalid',
+      'javascript-build-identity-unavailable',
+      'javascript-closure-digest-mismatch',
+    ]);
+    if (matchComponents.javascriptIdentityReason !== null
+        && !knownJavaScriptReasons.has(matchComponents.javascriptIdentityReason)) {
+      errors.push('source.sourceArtifactMatchComponents.javascriptIdentityReason is unknown');
+    }
+    const derivedNativeMatch = isFullGitSha(matchComponents.nativeBuildIdentity)
       && matchComponents.nativeBuildIdentity === report.source?.gitRevision;
     if (matchComponents.nativeBuildIdentityMatchesRevision !== derivedNativeMatch) {
       errors.push('source native build identity match must be derived from the recorded revision');
     }
-    if (matchComponents.javascriptSourceMatch !== 'not-established') {
-      errors.push('JavaScript source/artifact match must remain not-established without a verifiable JS build identity');
+    const derivedJavaScriptMatch = isFullGitSha(matchComponents.javascriptBuildIdentity)
+      && matchComponents.javascriptBuildIdentity === report.source?.gitRevision
+      && matchComponents.javascriptClosureMatchesSidecar === true;
+    if (matchComponents.javascriptBuildIdentityMatchesRevision !== derivedJavaScriptMatch) {
+      errors.push('source JavaScript build identity match must be derived from the recorded revision and closure');
     }
-    const completeMatch = matchComponents.nativeBuildIdentityMatchesRevision === true
-      && matchComponents.javascriptSourceMatch === 'established';
+    if (matchComponents.javascriptSourceMatch
+        !== (derivedJavaScriptMatch ? 'established' : 'not-established')) {
+      errors.push('JavaScript source/artifact match must be derived from its recorded identity and closure');
+    }
+    const completeMatch = report.source?.packageMode === 'retained-package'
+      && matchComponents.nativeBuildIdentityMatchesRevision === true
+      && matchComponents.javascriptSourceMatch === 'established'
+      && matchComponents.bindingMatchesJavaScript === true;
     if (report.source?.sourceArtifactMatch !== (completeMatch ? 'established' : 'not-established')) {
       errors.push('source.sourceArtifactMatch is inconsistent with the complete loaded artifact set');
     }
@@ -706,6 +754,24 @@ export function validateComparisonEvidenceReport(report) {
     }
   }
   const eligibilityReasons = [];
+  const matchComponentsForEligibility = report.source?.sourceArtifactMatchComponents;
+  if (report.source?.packageMode !== 'retained-package') {
+    eligibilityReasons.push('not-retained-package');
+  }
+  if (report.source?.gitRevision === null) eligibilityReasons.push('source-revision-unavailable');
+  if (!isFullGitSha(matchComponentsForEligibility?.nativeBuildIdentity)) {
+    eligibilityReasons.push('native-build-identity-missing');
+  } else if (matchComponentsForEligibility?.nativeBuildIdentityMatchesRevision !== true) {
+    eligibilityReasons.push('native-build-identity-mismatch');
+  }
+  if (matchComponentsForEligibility?.javascriptIdentityReason) {
+    eligibilityReasons.push(matchComponentsForEligibility.javascriptIdentityReason);
+  } else if (matchComponentsForEligibility?.javascriptBuildIdentityMatchesRevision !== true) {
+    eligibilityReasons.push('javascript-build-identity-mismatch');
+  }
+  if (matchComponentsForEligibility?.bindingMatchesJavaScript !== true) {
+    eligibilityReasons.push('binding-javascript-identity-mismatch');
+  }
   if (report.source?.sourceArtifactMatch !== 'established') {
     eligibilityReasons.push('complete-source-artifact-match-not-established');
   }

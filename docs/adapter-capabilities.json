@@ -133,6 +133,7 @@
       "where"
     ],
     "native-only-diagnostic": [
+      "__ndarxBuildIdentity",
       "arenaEnter",
       "arenaExit",
       "linalgBackendConfig"

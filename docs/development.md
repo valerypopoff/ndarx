@@ -36,7 +36,13 @@ npm run build:rs:debug
 npm run build:ts
 ```
 
-`npm run build:ts` removes `dist/` before invoking TypeScript. This prevents stale test, benchmark, declaration, or source-map output from leaking into later builds and package inspection.
+`npm run build:ts` removes `dist/` before invoking TypeScript. It then writes an ignored
+`js/build-identity.ts` input from a clean full Git revision (or `null`), compiles, and writes
+`dist/release-metadata/build-identity.json`. The sidecar records deterministic static closures
+for the stable, experimental, and combined comparison entrypoints. This prevents stale test,
+benchmark, declaration, source-map, or provenance output from leaking into later builds and
+package inspection. Bare `tsc` is not a supported build entrypoint because it can bypass that
+generation boundary.
 
 For a native release build:
 
@@ -62,9 +68,9 @@ npm run build:ts
 npm run adapter:check
 ```
 
-The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
+The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. Each flavor exports the internal `__ndarxBuildIdentity` diagnostic and the builder rejects a mixed full-SHA/null or mismatched-SHA flavor set. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
 
-`dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes.
+`dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes. The native and Wasm identity build scripts explicitly watch source-controlled worktree paths plus focused Git `HEAD`/index/ref state instead of recursively watching the repository root: that preserves dirty-worktree and checkout detection while excluding `target/`, generated distributions, and dependency directories that would make every build invalidate itself on its own output.
 
 The native build scripts regenerate `index.js` from the same seven-platform contract that owns optional dependency names and `npm/*/package.json` manifests. Linux release containers compile the `cdylib` with pinned Cargo directly, so their cross-toolchain images' bundled Node versions are not used. Consumer and registry release evidence runs on Node 22 and 24; artifact assembly and the protected publisher use Node 24. Do not run `napi prepublish`: in the pinned CLI it publishes platform packages as a side effect. Release assembly and publication are separate, explicit commands documented in [`releasing.md`](releasing.md).
 
@@ -90,6 +96,18 @@ npm run compat:drift
 npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
 cargo audit
+```
+
+For a provenance-affecting build or benchmark change, also run the focused identity and report
+checks in native and forced-Wasm modes, then build every shipped Wasm flavor:
+
+```bash
+npm run test:ci -- tests/spec/build-identity.test.ts tests/spec/benchmark-comparison-schema.test.ts
+npm run test:ci -- --force-wasm tests/spec/build-identity.test.ts tests/spec/benchmark-comparison-schema.test.ts
+npm run bench:comparisons:test
+npm run build:wasm
+npm run build:wasm:simd
+npm run build:wasm:relaxed-simd
 ```
 
 `api:check` compares CommonJS, ESM, generated declarations, every supported

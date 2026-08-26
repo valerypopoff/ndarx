@@ -976,54 +976,133 @@ commands remain non-interactive: use existing `npm run bench...` scripts or `vit
 
 #### R5.1 — Establish a clean controlled benchmark baseline
 
-**Current blocker:** the comparison report intentionally hard-codes JavaScript source matching
-as `not-established`; its schema currently rejects an established JavaScript match, and
-`js/loader.ts` looks for `binding.__ndarxBuildIdentity` that `src/lib.rs` does not export. Both
-the comparison and memory scripts load checkout `dist/`, so they cannot prove an exact retained
-npm artifact. [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) correctly says
-there is no protected baseline yet.
+**R5.1-A resolved blocker:** native and Wasm bindings now expose a clean full-SHA-or-null raw
+identity; generated TypeScript records stable, experimental, and combined emitted-closure
+identities; and reports fail closed on stale/missing/mismatched provenance. Comparison, Wasm, and
+memory scripts accept an installed package root, while the retained-package runner validates the
+immutable archive manifest before installing a disposable consumer. Package-root resolution rejects
+linked runtime artifacts, `release:pack` verifies the clean sidecar against all emitted closures,
+and the Wasm report records the actual selected flavor files. This establishes trustworthy artifact
+evidence, but [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) remains correct:
+there is still no protected controlled-host baseline.
 
-1. Bind every build product to a clean source revision. Update root
-   [`build.rs`](build.rs) to embed only a provable clean Git SHA and expose it from
-   [`src/lib.rs`](src/lib.rs) as the raw `__ndarxBuildIdentity` property that `js/loader.ts`
-   already reads; missing/dirty/custom builds must report no usable identity, never a guess.
-   Add a Wasm equivalent (new `crates/wasm/build.rs`, exported by
-   [`crates/wasm/src/lib.rs`](crates/wasm/src/lib.rs)) and update
-   [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs) so scalar, SIMD, and relaxed-SIMD artifacts
-   retain that same identity.
-2. Add a small generated TypeScript identity owner (new
-   `scripts/write-build-identity.mjs` plus generated `js/build-identity.ts`, or an equivalent
-   tracked generation boundary), invoke it before `tsc` through [`package.json`](package.json),
-   and consume it in [`js/loader.ts`](js/loader.ts). The loaded `dist/` closure identity must
-   equal the native/Wasm identity; it must not be inferred from a checkout at report time.
-3. Replace the provisional report rule in
+**DONE (R5.1-A — artifact provenance and retained-package benchmark execution):** the first four
+R5.1 requirements now form one coupled provenance packet. It turns benchmark output from local
+diagnosis into falsifiable source/artifact evidence without choosing an optimization or claiming a
+performance win. Do not start R5.2 kernel work until R5.1-B has added controlled repetitions and
+accepted baselines: otherwise a faster number could still compare different host conditions.
+
+**Outcome contract.** A comparison or memory report may set `sourceArtifactMatch` to
+`established` only when all three loaded layers—the selected native or Wasm binding, the compiled
+JavaScript closure, and the package/archive metadata—prove the same full, clean Git revision.
+Any unavailable Git metadata, dirty source, stale generated identity, mismatched binding, modified
+compiled file, custom/subset run, or checkout-mode report must fail closed with a specific
+machine-readable reason. A retained-package run must never silently fall back to checkout `dist/`.
+
+**Workstream A — build identities at the Rust boundary.**
+
+1. Replace root [`build.rs`](build.rs)'s setup-only body with a small, testable provenance emitter.
+   It may emit `NDARX_BUILD_IDENTITY=<full SHA>` only when Git resolves `HEAD` and reports a clean
+   tracked/untracked worktree; detached heads are valid, absent Git/worktrees are not. Resolve a
+   worktree `.git` file as well as a `.git` directory, use an explicit source-input watch set (or
+   a similarly non-self-invalidating conservative rerun policy) that excludes generated build
+   outputs, and never reuse a prior identity after a dirty rebuild. An
+   unavailable or dirty source must compile with an explicit no-identity value, not a branch name,
+   timestamp, abbreviated SHA, environment override, or best-effort guess.
+2. Export that value from [`src/lib.rs`](src/lib.rs) as the raw
+   `__ndarxBuildIdentity` property expected by [`js/loader.ts`](js/loader.ts). Extend the local
+   raw-binding capability type with an optional, `unknown`-narrowed member before sanitizing it to
+   `string | null`; do not widen the stable root API merely for diagnostics.
+3. Add `crates/wasm/build.rs` with the same clean-SHA/no-identity contract,
+   expose the same name from [`crates/wasm/src/lib.rs`](crates/wasm/src/lib.rs), and make
+   [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs) retain/verify it for scalar, SIMD, and
+   relaxed-SIMD outputs. Native and every shipped Wasm flavor must report either the identical
+   full SHA or no identity; a flavor-specific fallback is an error, not a separate provenance.
+
+**Workstream B — compiled JavaScript closure identity.**
+
+4. Add `scripts/write-build-identity.mjs` plus an ignored,
+   atomically written `js/build-identity.ts` input. Before every `tsc`, the
+   script must overwrite—not preserve—the current clean full SHA or `null`; it must run after
+   `clean:ts` and before `tsc` from [`package.json`](package.json), and be invoked by
+   [`scripts/run-vitest.mjs`](scripts/run-vitest.mjs) so source-mode tests never import a stale or
+   missing module. Keep the generated source ignored, remove it on a clean failure path, and
+   document that direct bare `tsc` is not a supported build entrypoint.
+5. After TypeScript emits `dist/`, have the writer/finalizer record a versioned identity sidecar
+   for the loaded JavaScript closure: full source SHA plus a deterministic SHA-256 over the
+   relevant emitted `dist/**/*.js` graph, excluding the sidecar itself to avoid a self-reference.
+   [`js/loader.ts`](js/loader.ts) must consume the generated identity through a narrow internal
+   record and expose the binding/JavaScript comparison only to diagnostics and benchmark tooling.
+   The report must recompute the closure digest from the actual files it imports; it must never
+   trust timestamps, `process.cwd()`, or the sidecar alone. Preserve `showRuntime()`'s existing
+   supported diagnostic shape unless an additive, documented field is necessary.
+
+**Workstream C — fail-closed reports and exact-package execution.**
+
+6. Replace the hard-coded JavaScript verdict in
    [`benchmarks/comparison-report.mjs`](benchmarks/comparison-report.mjs),
-   [`benchmarks/comparison-schema.mjs`](benchmarks/comparison-schema.mjs),
-   [`benchmarks/environment.mjs`](benchmarks/environment.mjs),
-   [`benchmarks/run-vitest-benches.mjs`](benchmarks/run-vitest-benches.mjs),
    [`benchmarks/wasm-report.mjs`](benchmarks/wasm-report.mjs), and
-   [`benchmarks/wasm-report-worker.mjs`](benchmarks/wasm-report-worker.mjs). Permit
-   `javascriptSourceMatch: established` only when clean revision, native/Wasm identity, JS closure
-   digest, package/manifest digest, compiler/target features, Python/NumPy identity, thread
-   policy, CPU/OS/power profile, warmup, lifecycle, and full canonical case manifest agree.
-   A dirty tree, quick/custom/subset case set, missing field, or mismatch must leave
-   `claimEligibility.eligible=false` with an exact reason. Add matching failure cases in
-   [`benchmarks/comparison-schema.test.mjs`](benchmarks/comparison-schema.test.mjs) and
-   [`tests/spec/benchmark-comparison-schema.test.ts`](tests/spec/benchmark-comparison-schema.test.ts).
-4. Measure the package, not the checkout. Give `comparison-report.mjs`,
-   `wasm-report-worker.mjs`, and [`benchmarks/memory-check.mjs`](benchmarks/memory-check.mjs) a
-   package-root/release-directory mode, then add
-   `scripts/benchmark-retained-package.mjs` to create a clean consumer from
-   `release-packages/manifest.json` and execute reports there. That is the only release-decision
-   path; direct `dist/` reports remain useful local diagnostics.
-5. On a controlled host, retain three fixed-one-thread and three inherited-thread full reports
+   [`benchmarks/wasm-report-worker.mjs`](benchmarks/wasm-report-worker.mjs). Extend
+   [`benchmarks/comparison-schema.mjs`](benchmarks/comparison-schema.mjs) with explicit recorded
+   components for native/Wasm identity, JavaScript identity, observed closure digest, package
+   metadata/manifest digest, and report mode. Permit `javascriptSourceMatch: established` only
+   when every recorded value derives from the loaded artifact and agrees with the clean revision.
+   Retain a canonical ordered reasons list so missing identity, stale JS, dirty source, custom
+   manifest, subset, skipped NumPy, and quick mode remain independently visible. Update
+   [`benchmarks/environment.mjs`](benchmarks/environment.mjs) and the memory path to propagate the
+   same provenance rather than inventing a parallel policy.
+7. Give comparison, Wasm-worker, and memory entrypoints an explicit `--package-root <path>` mode.
+   Resolve package metadata, JavaScript closure, optional native package, and Wasm artifacts below
+   that root only; reject traversal, incomplete package roots, and any checkout fallback. Add
+   `scripts/benchmark-retained-package.mjs` that reads
+   the immutable `release-packages/manifest.json` through the
+   existing release-archive validator, installs the exact root/platform archives into a fresh
+   temporary consumer, and launches the reports there. It must record every archive SHA-256 and
+   leave retained archives untouched; this becomes the only mode eligible for a release decision.
+
+**Tests, documentation, and acceptance.**
+
+8. Add focused build-identity and report tests (new
+   `tests/spec/build-identity.test.ts` plus extensions to
+   [`tests/spec/loader-strategy.test.ts`](tests/spec/loader-strategy.test.ts),
+   [`tests/spec/runtime-support.test.ts`](tests/spec/runtime-support.test.ts),
+   [`benchmarks/comparison-schema.test.mjs`](benchmarks/comparison-schema.test.mjs), and
+   [`tests/spec/benchmark-comparison-schema.test.ts`](tests/spec/benchmark-comparison-schema.test.ts)).
+   Cover clean match; dirty/no-Git identity; stale generated JS; one mismatched native/Wasm flavor;
+   changed emitted closure; forged sidecar; malformed package root; and a retained package run
+   that proves its child process did not load checkout files. Use fixture directories and injected
+   child-process/file-system seams—never mutate the real checkout or retained artifacts during a
+   unit test.
+9. Update [`docs/benchmarking.md`](docs/benchmarking.md),
+   [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
+   [`docs/development.md`](docs/development.md), [`docs/releasing.md`](docs/releasing.md), and
+   [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md) to distinguish local
+   diagnostics from eligible retained-package evidence. Add the source files and CI hooks to the
+   source inventory and validation map. Required verification is native plus forced-Wasm focused
+   identity/report tests, the benchmark schema suite, `npm run build:rs`, all three Wasm builds,
+   `npm run build:ts`, package smoke in package-root mode, `npm run api:check`,
+   `npm run typecheck:public`, `npm run adapter:check`, documentation links, and `git diff --check`.
+
+**Non-goals for R5.1-A.** Do not tune kernels, publish a benchmark floor, auto-refresh any
+baseline, alter the stable public facade, make Lite a third production backend, or treat a clean
+checkout-mode report as retained-package evidence. Controlled-host repetitions, MAD gating, and
+accepted baselines remain R5.1-B; only after those gates are real should R5.2 optimize a measured
+hot path.
+
+#### R5.1-B — Controlled baseline and enforcement (OPEN)
+
+R5.1-A has established the required artifact boundary. R5.1-B must now collect controlled,
+retained-package evidence and turn reviewed results into explicit regression policy; it must not
+reuse checkout diagnostics or auto-accept a fresh machine as a baseline.
+
+1. On a controlled host, retain three fixed-one-thread and three inherited-thread full reports
    from the same package build, keeping the policies and Wasm flavors separate. Reject every
    decision row above 5% median absolute deviation. Bind reviewed native, per-flavor Wasm, and
    repeat-workload memory baselines under [`benchmarks/baselines/`](benchmarks/baselines/) to the
    exact host/tier/identity; never auto-refresh. Extend
    [`benchmarks/regression.mjs`](benchmarks/regression.mjs) and the memory guard only as needed to
    fail closed against those baselines, including the 10% steady-state/peak-RSS beta policy.
-6. Keep [`.github/workflows/bench-regression.yml`](.github/workflows/bench-regression.yml)
+2. Keep [`.github/workflows/bench-regression.yml`](.github/workflows/bench-regression.yml)
    trend-only. Once a dedicated stable host exists, add a separate
    `.github/workflows/benchmark-gate.yml` that takes explicit accepted baseline paths and fails on
    missing/incomparable evidence; it must never silently substitute `ubuntu-latest`. Add a
@@ -1031,7 +1110,7 @@ there is no protected baseline yet.
    threshold-adjacent sizes/layouts, promote a subset into
    [`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json) only by review, and do
    not turn random sizes into a noisy release gate.
-7. Record the actual selected host policy and thresholds in
+3. Record the actual selected host policy and thresholds in
    [`docs/benchmarking.md`](docs/benchmarking.md),
    [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
    [`docs/architecture.md`](docs/architecture.md), [`docs/releasing.md`](docs/releasing.md),

@@ -16,6 +16,12 @@ import { performance } from 'node:perf_hooks';
 
 import { captureBenchmarkEnvironment } from './environment.mjs';
 import {
+  assertPathBelow,
+  isFullGitSha,
+  resolveNdarxPackageRoot,
+  verifyJavaScriptBuildIdentity,
+} from '../scripts/artifact-provenance.mjs';
+import {
   COMPARISON_IMPLEMENTATION_ORDER,
   COMPARISON_MANIFEST_SCHEMA,
   COMPARISON_REPORT_SCHEMA,
@@ -77,6 +83,8 @@ Options:
   --python-arg <value>  Argument before the script; repeatable (for example -3.12)
   --case <id>           Run one case; repeat to select several
   --manifest <path>     Comparison manifest override
+  --package-root <path> Load ndarx only from this installed package root
+  --release-provenance <path>  Validated retained-archive record below --package-root
   --output <path>       Write the full JSON report
   --json                Print full JSON instead of the compact table
   --skip-python         Run only ndarx and matched JavaScript baselines
@@ -106,6 +114,8 @@ function parseArgs(argv) {
     pythonArgs: [],
     pythonExplicit: false,
     manifest: DEFAULT_MANIFEST,
+    packageRoot: null,
+    releaseProvenance: null,
     output: null,
     json: false,
     skipPython: false,
@@ -168,6 +178,12 @@ function parseArgs(argv) {
     } else if (arg === '--manifest') {
       options.manifest = takeValue(index, arg);
       index += 1;
+    } else if (arg === '--package-root') {
+      options.packageRoot = takeValue(index, arg);
+      index += 1;
+    } else if (arg === '--release-provenance') {
+      options.releaseProvenance = takeValue(index, arg);
+      index += 1;
     } else if (arg === '--output') {
       options.output = takeValue(index, arg);
       index += 1;
@@ -190,10 +206,63 @@ function parseArgs(argv) {
   if ((options.preflight || options.printPythonCommand) && options.output) {
     throw new Error('--preflight/--print-python-command do not write a benchmark report');
   }
+  if (options.releaseProvenance && !options.packageRoot) {
+    throw new Error('--release-provenance requires --package-root');
+  }
   return options;
 }
 
 const options = parseArgs(process.argv.slice(2));
+const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
+  requireWasm: Boolean(options.packageRoot),
+});
+const packageRoot = packageSource.root;
+const packageMode = options.releaseProvenance
+  ? 'retained-package'
+  : options.packageRoot ? 'package-root' : 'checkout';
+if (options.packageRoot && canonicalPathKey(packageRoot) === canonicalPathKey(ROOT)) {
+  throw new Error('--package-root must name an installed package, not this benchmark checkout');
+}
+
+function readReleaseProvenance(path) {
+  if (!path) return null;
+  const resolvedPath = assertPathBelow(packageRoot, path, 'release provenance');
+  let record;
+  try {
+    record = JSON.parse(readFileSync(resolvedPath, 'utf8'));
+  } catch {
+    throw new Error(`release provenance must be valid JSON: ${resolvedPath}`);
+  }
+  if (!record || typeof record !== 'object' || record.schemaVersion !== 1) {
+    throw new Error('release provenance schemaVersion must equal 1');
+  }
+  if (canonicalPathKey(record.packageRoot || '') !== canonicalPathKey(packageRoot)) {
+    throw new Error('release provenance packageRoot does not match --package-root');
+  }
+  if (record.packageIdentity?.name !== packageSource.packageMetadata.name
+      || record.packageIdentity?.version !== packageSource.packageMetadata.version) {
+    throw new Error('release provenance package identity does not match --package-root');
+  }
+  if (!/^[a-f0-9]{64}$/.test(record.manifestSha256 || '')) {
+    throw new Error('release provenance must record a manifest SHA-256');
+  }
+  if (!Array.isArray(record.archives) || record.archives.length < 2
+      || record.archives.some((archive) => !/^[a-f0-9]{64}$/.test(archive?.sha256 || ''))) {
+    throw new Error('release provenance must record validated root and platform archives');
+  }
+  return Object.freeze({
+    path: resolvedPath,
+    sha256: sha256File(resolvedPath),
+    manifestSha256: record.manifestSha256,
+    archives: record.archives.map((archive) => Object.freeze({
+      name: archive.name,
+      file: archive.file,
+      sha256: archive.sha256,
+    })),
+  });
+}
+
+const releaseProvenance = readReleaseProvenance(options.releaseProvenance);
 if (options.output) recoverInterruptedComparisonOutput(options.output);
 const outputAttempt = options.output
   ? beginComparisonOutputAttempt(options.output, {
@@ -478,8 +547,8 @@ function selectPythonCommand() {
 }
 
 const pythonPreflight = selectPythonCommand();
-const stableEntry = join(ROOT, 'dist', 'index.js');
-const experimentalEntry = join(ROOT, 'dist', 'experimental.js');
+const stableEntry = join(packageRoot, 'dist', 'index.js');
+const experimentalEntry = join(packageRoot, 'dist', 'experimental.js');
 for (const entry of [stableEntry, experimentalEntry]) {
   try {
     statSync(entry);
@@ -492,7 +561,7 @@ for (const entry of [stableEntry, experimentalEntry]) {
 const stable = await import(pathToFileURL(stableEntry).href);
 const experimental = await import(pathToFileURL(experimentalEntry).href);
 const benchmarkRequire = createRequire(join(HERE, 'package.json'));
-const rootPackage = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const rootPackage = packageSource.packageMetadata;
 const loadedNativeArtifacts = Object.keys(benchmarkRequire.cache)
   .filter((path) => path.endsWith('.node'));
 if (loadedNativeArtifacts.length !== 1) {
@@ -502,6 +571,7 @@ if (loadedNativeArtifacts.length !== 1) {
   );
 }
 const nativeArtifactPath = resolve(loadedNativeArtifacts[0]);
+assertPathBelow(packageRoot, nativeArtifactPath, 'loaded native artifact');
 const nativeArtifactStat = statSync(nativeArtifactPath);
 const nativeArtifact = {
   path: nativeArtifactPath,
@@ -509,7 +579,7 @@ const nativeArtifact = {
   sizeBytes: nativeArtifactStat.size,
   modifiedAt: nativeArtifactStat.mtime.toISOString(),
 };
-const distRoot = `${resolve(ROOT, 'dist')}${sep}`;
+const distRoot = `${resolve(packageRoot, 'dist')}${sep}`;
 const loadedJavaScriptArtifacts = Object.keys(benchmarkRequire.cache)
   .map((path) => resolve(path))
   .filter((path) => path.startsWith(distRoot) && path.endsWith('.js'))
@@ -529,13 +599,16 @@ if (!loadedJavaScriptArtifacts.some((artifact) => artifact.path === resolve(stab
   throw new Error('the recorded JavaScript artifact closure does not include both loaded entry points');
 }
 const loadedJavaScriptClosure = {
-  root: resolve(ROOT, 'dist'),
+  root: resolve(packageRoot, 'dist'),
   algorithm: JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
   fileCount: loadedJavaScriptArtifacts.length,
   totalSizeBytes: loadedJavaScriptArtifacts.reduce((total, artifact) => total + artifact.sizeBytes, 0),
   sha256: javascriptClosureDigest(loadedJavaScriptArtifacts),
 };
 const runtimeIdentity = stable.showRuntime();
+const loaderModule = await import(pathToFileURL(join(packageRoot, 'dist', 'loader.js')).href);
+const loaderArtifactProvenance = loaderModule.loaderArtifactProvenance;
+const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts);
 let ndarray;
 let ndarrayOps;
 try {
@@ -1314,19 +1387,44 @@ if (numpyReport) {
   mergeNumpyCases(nodeCases, numpyReport);
 }
 
-const gitRevision = commandOutput('git', ['rev-parse', 'HEAD']);
-const gitStatus = commandOutput('git', ['status', '--porcelain']);
-const worktreeDirty = gitStatus !== '' && gitStatus !== 'unavailable';
+const checkoutRevision = commandOutput('git', ['rev-parse', 'HEAD']);
+const checkoutStatus = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
+const checkoutWorktreeDirty = checkoutStatus !== '' && checkoutStatus !== 'unavailable';
+const sidecarRevision = javascriptIdentity.sidecar?.sourceRevision ?? null;
+const gitRevision = isFullGitSha(sidecarRevision)
+  ? sidecarRevision
+  : (!options.packageRoot && isFullGitSha(checkoutRevision) ? checkoutRevision : null);
+// Retained package builds encode clean-source eligibility in the generated
+// identity. The benchmark checkout may legitimately have unrelated edits.
+const worktreeDirty = options.packageRoot ? false : checkoutWorktreeDirty;
 const ndarxLinalgBackends = experimental.linalgBackendConfig();
-const buildIdentity = runtimeIdentity?.package?.buildIdentity;
-const nativeBuildIdentityMatchesRevision = typeof buildIdentity === 'string'
+const buildIdentity = loaderArtifactProvenance?.bindingBuildIdentity
+  ?? runtimeIdentity?.package?.buildIdentity
+  ?? null;
+const nativeBuildIdentityMatchesRevision = isFullGitSha(buildIdentity)
   && buildIdentity === gitRevision;
-const javascriptSourceMatch = 'not-established';
-const sourceArtifactMatch = nativeBuildIdentityMatchesRevision
+const javascriptBuildIdentityMatchesRevision = javascriptIdentity.established
+  && javascriptIdentity.sidecar?.sourceRevision === gitRevision;
+const javascriptSourceMatch = javascriptBuildIdentityMatchesRevision
+  ? 'established'
+  : 'not-established';
+const bindingMatchesJavaScript = loaderArtifactProvenance?.bindingMatchesJavaScript === true;
+const sourceArtifactMatch = packageMode === 'retained-package'
+  && nativeBuildIdentityMatchesRevision
   && javascriptSourceMatch === 'established'
+  && bindingMatchesJavaScript
   ? 'established'
   : 'not-established';
 const claimEligibilityReasons = [];
+if (packageMode !== 'retained-package') claimEligibilityReasons.push('not-retained-package');
+if (!gitRevision) claimEligibilityReasons.push('source-revision-unavailable');
+if (!isFullGitSha(buildIdentity)) claimEligibilityReasons.push('native-build-identity-missing');
+else if (!nativeBuildIdentityMatchesRevision) claimEligibilityReasons.push('native-build-identity-mismatch');
+if (javascriptIdentity.reason) claimEligibilityReasons.push(javascriptIdentity.reason);
+else if (!javascriptBuildIdentityMatchesRevision) {
+  claimEligibilityReasons.push('javascript-build-identity-mismatch');
+}
+if (!bindingMatchesJavaScript) claimEligibilityReasons.push('binding-javascript-identity-mismatch');
 if (sourceArtifactMatch !== 'established') {
   claimEligibilityReasons.push('complete-source-artifact-match-not-established');
 }
@@ -1366,15 +1464,23 @@ const report = {
     loadedJavaScriptClosure,
     runtimeIdentity,
     packageIdentity: { name: rootPackage.name, version: rootPackage.version },
+    packageMode,
+    releaseProvenance,
     sourceArtifactMatch,
     sourceArtifactMatchComponents: {
       nativeBuildIdentity: buildIdentity ?? null,
       nativeBuildIdentityMatchesRevision,
       javascriptSourceMatch,
+      javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
+      javascriptBuildIdentityMatchesRevision,
+      javascriptClosureMatchesSidecar: javascriptIdentity.reason === null,
+      javascriptClosureKind: javascriptIdentity.closureKind,
+      bindingMatchesJavaScript,
+      javascriptIdentityReason: javascriptIdentity.reason,
     },
     sourceArtifactMatchDetail: sourceArtifactMatch === 'established'
-      ? 'native and JavaScript build identities match the source revision'
-      : 'the complete loaded native plus JavaScript artifact set is not bound to the source revision',
+      ? 'the retained native package, compiled JavaScript closure, and release archives match one clean source revision'
+      : 'the loaded package does not satisfy every retained native plus JavaScript provenance requirement',
     stableEntry,
     experimentalEntry,
     stableEntryModifiedAt: statSync(stableEntry).mtime.toISOString(),

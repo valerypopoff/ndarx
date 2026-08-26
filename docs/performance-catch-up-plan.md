@@ -26,6 +26,12 @@ diagnostic priorities, not publishable release claims. Phase 0 replaces them
 with an immutable controlled-host baseline before performance gates are
 enabled.
 
+R5.1-A now provides the artifact boundary required for that replacement: clean native/Wasm
+identities, generated JavaScript closure identities, fail-closed report fields, and a
+retained-package runner. It does not validate the historical numbers retroactively and it does
+not create a protected baseline. The next evidence capture must use the retained archive runner
+on the controlled host; checkout reports remain diagnostic even when their timings are useful.
+
 ### Current deficits
 
 Percentages are throughput relative to NumPy in the fixed-one-thread report

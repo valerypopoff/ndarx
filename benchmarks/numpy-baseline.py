@@ -32,7 +32,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parent
 DEFAULT_MANIFEST = HERE / "comparison-cases.json"
 MANIFEST_SCHEMA_VERSION = 1
-REPORT_SCHEMA_VERSION = 2
+REPORT_SCHEMA_VERSION = 3
 
 
 def parse_args() -> argparse.Namespace:

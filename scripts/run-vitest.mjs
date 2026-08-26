@@ -16,6 +16,14 @@ if (forceWasm) {
   delete env.NDARX_FORCE_WASM;
 }
 
+const identityWriter = join(__dirname, 'write-build-identity.mjs');
+const identity = spawnSync(process.execPath, [identityWriter, '--source'], {
+  stdio: 'inherit',
+  env,
+});
+if (identity.error) throw identity.error;
+if (identity.status !== 0) process.exit(identity.status ?? 1);
+
 const result = spawnSync(process.execPath, [vitestCli, 'run', ...passthrough], {
   stdio: 'inherit',
   env,

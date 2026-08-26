@@ -20,6 +20,9 @@ import {
 } from 'node:path';
 import process from 'node:process';
 import {
+  assertCleanCompiledJavaScriptBuildIdentity,
+} from './artifact-provenance.mjs';
+import {
   PLATFORM_PACKAGES,
   PLATFORM_LEGAL_FILES,
   nativeBinaryName,
@@ -160,6 +163,7 @@ const validateRootFiles = (report) => {
     'dist/experimental.d.ts',
     'dist/release-metadata/THIRD_PARTY_NOTICES.md',
     'dist/release-metadata/sbom.spdx.json',
+    'dist/release-metadata/build-identity.json',
     'wasm-dist/ndarx_wasm.js',
     'wasm-dist/ndarx_wasm_bg.wasm',
     'wasm-dist/ndarx_wasm.d.ts',
@@ -258,6 +262,11 @@ const packAndRecord = async ({ cwd, expectedName, target = null }) => {
   };
 };
 
+// Validate this before replacing any retained archive directory. A release
+// candidate must contain the exact generated JavaScript closure that its
+// sidecar attributes to a clean source revision.
+const buildIdentity = assertCleanCompiledJavaScriptBuildIdentity(root);
+
 await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(stagingDirectory, { recursive: true });
 const supplyChain = await generateSupplyChainArtifacts({ root });
@@ -298,5 +307,5 @@ await writeFile(
 );
 
 console.log(
-  `Packed and inspected ${platforms.length + 1} retained release archives in ${stagingRelative}.`,
+  `Packed and inspected ${platforms.length + 1} retained release archives in ${stagingRelative} for ${buildIdentity.sourceRevision}.`,
 );

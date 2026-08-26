@@ -45,6 +45,33 @@ stable-root parity evidence.
   - Fixture IDs are stable evidence identifiers. The generator writes through
     a staging file so a failed run does not replace reviewed fixtures.
 
+## Benchmark provenance owners
+
+- `build-support/build_identity.rs`, root `build.rs`, and `crates/wasm/build.rs`
+  - Own the clean full-SHA-or-null compile-time identity contract for every
+    native and Wasm binding. Git metadata, dirty worktrees, and untracked files
+    are fail-closed inputs.
+- `scripts/write-build-identity.mjs` and `scripts/artifact-provenance.mjs`
+  - Generate `js/build-identity.ts`, bind emitted stable/experimental/comparison
+    JavaScript closures to a clean revision, validate the release sidecar, and
+    resolve an installed package root through regular, non-linked runtime files
+    without traversal or checkout fallback.
+- `js/loader.ts`
+  - Narrows the raw backend diagnostic and generated JavaScript identity into
+    benchmark-only loader provenance without widening the supported root API.
+- `benchmarks/comparison-report.mjs`, `benchmarks/wasm-report*.mjs`, and
+  `benchmarks/memory-check.mjs`
+  - Recompute the closure they loaded and record package-root/backend identity.
+    Only the comparison report can reach source/artifact eligibility, and only
+    through retained-package mode.
+- `scripts/benchmark-retained-package.mjs` and `scripts/release-archives.mjs`
+  - Validate the immutable root/platform archive set before npm, create the
+    disposable consumer, and pass the package-root and archive-digest record to
+    benchmark tooling. Retained archives are inputs, never mutable workspaces.
+- `tests/spec/build-identity.test.ts` and `benchmarks/comparison-schema.test.mjs`
+  - Cover clean/dirty source identity, stale and forged JavaScript sidecars,
+    malformed package roots, and report eligibility derivation.
+
 ## Evidence flow
 
 1. [`PRODUCT.md`](../PRODUCT.md) defines the supported product and vocabulary.

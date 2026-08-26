@@ -261,6 +261,17 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
     env: naturalFallbackEnvironment,
   });
 
+  const installedPackageRoot = join(consumerDirectory, 'node_modules', 'ndarx');
+  run(process.execPath, [
+    '--expose-gc',
+    join(root, 'benchmarks', 'memory-check.mjs'),
+    '--package-root', installedPackageRoot,
+  ], {
+    cwd: consumerDirectory,
+    env: forcedFallbackEnvironment,
+  });
+  console.log('Packed ndarx Wasm package-root memory smoke passed.');
+
   for (const example of ['preprocess.mjs', 'interop.mjs', 'matrix.mjs']) {
     const installedExample = join(consumerDirectory, example);
     await copyFile(join(root, 'examples', example), installedExample);

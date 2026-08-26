@@ -1,14 +1,44 @@
 #!/usr/bin/env node
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 
 import { captureBenchmarkEnvironment } from './environment.mjs';
+import {
+  assertPathBelow,
+  assertRealPathBelow,
+  resolveNdarxPackageRoot,
+  verifyJavaScriptBuildIdentity,
+} from '../scripts/artifact-provenance.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DIST_ENTRY = join(HERE, '..', 'dist', 'index.js');
+const CHECKOUT_ROOT = join(HERE, '..');
 const tierArg = process.argv[2];
+let packageRootArgument = null;
+for (let index = 3; index < process.argv.length; index += 1) {
+  if (process.argv[index] !== '--package-root') {
+    console.error(`Unknown option ${process.argv[index]}`);
+    process.exit(2);
+  }
+  packageRootArgument = process.argv[index + 1];
+  if (!packageRootArgument || packageRootArgument.startsWith('--')) {
+    console.error('--package-root requires a package directory');
+    process.exit(2);
+  }
+  index += 1;
+}
+const packageSource = resolveNdarxPackageRoot(packageRootArgument ?? CHECKOUT_ROOT, {
+  requireWasm: true,
+});
+const packageRoot = packageSource.root;
+if (packageRootArgument && resolve(packageRoot) === resolve(CHECKOUT_ROOT)) {
+  console.error('--package-root must name an installed package, not this benchmark checkout');
+  process.exit(2);
+}
+const DIST_ENTRY = join(packageRoot, 'dist', 'index.js');
 
 if (tierArg !== 'native' && tierArg !== 'wasm') {
   console.error('Usage: node benchmarks/wasm-report-worker.mjs <native|wasm>');
@@ -101,6 +131,51 @@ function validateCorrectness() {
 
 validateCorrectness();
 
+const loaderRequire = createRequire(DIST_ENTRY);
+const loadedNativeArtifacts = Object.keys(loaderRequire.cache)
+  .filter((path) => path.endsWith('.node'))
+  .map((path) => resolve(path));
+for (const path of loadedNativeArtifacts) {
+  assertPathBelow(packageRoot, path, 'loaded native artifact');
+}
+const distRoot = `${resolve(packageRoot, 'dist')}${sep}`;
+const loadedJavaScriptArtifacts = Object.keys(loaderRequire.cache)
+  .map((path) => resolve(path))
+  .filter((path) => path.startsWith(distRoot) && path.endsWith('.js'))
+  .sort((left, right) => relative(distRoot, left).localeCompare(relative(distRoot, right)))
+  .map((path) => ({
+    path,
+    relativePath: relative(distRoot, path).replaceAll(sep, '/'),
+    sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    sizeBytes: statSync(path).size,
+  }));
+const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts, {
+  closureKind: 'stable',
+});
+const runtime = showRuntime();
+const loadedWasmArtifacts = (() => {
+  if (tier !== 'wasm') return [];
+  const wasmFlavor = runtime.backend?.wasmFlavor;
+  const { wasmLoadCandidates } = loaderRequire(join(packageRoot, 'dist', 'loader-strategy.js'));
+  const candidate = wasmLoadCandidates(packageRoot)
+    .find((entry) => entry.flavor === wasmFlavor);
+  if (!candidate) {
+    throw new Error(`could not resolve the loaded Wasm flavor ${String(wasmFlavor)}`);
+  }
+  return [candidate.modulePath, candidate.binaryPath].map((path) => {
+    const resolvedPath = assertRealPathBelow(packageRoot, path, 'loaded Wasm artifact');
+    if (!existsSync(resolvedPath) || !lstatSync(resolvedPath).isFile()) {
+      throw new Error(`loaded Wasm artifact does not exist: ${resolvedPath}`);
+    }
+    return {
+      path: resolvedPath,
+      relativePath: relative(packageRoot, resolvedPath).replaceAll(sep, '/'),
+      sha256: createHash('sha256').update(readFileSync(resolvedPath)).digest('hex'),
+      sizeBytes: statSync(resolvedPath).size,
+    };
+  });
+})();
+
 const cases = [
   { name: 'add_100K', size: '100K', run: () => add(addA100k, addB100k), minTimeMs: 650 },
   { name: 'add_1M', size: '1M', run: () => add(addA1m, addB1m), minTimeMs: 700 },
@@ -122,7 +197,19 @@ for (const benchmarkCase of cases) {
 process.stdout.write(`${JSON.stringify({
   requestedTier: tierArg,
   loadedTier: tier,
-  runtime: showRuntime(),
+  artifactProvenance: {
+    packageMode: packageRootArgument ? 'package-root' : 'checkout',
+    packageRoot,
+    packageIdentity: packageSource.packageMetadata,
+    bindingBuildIdentity: showRuntime().package.buildIdentity,
+    javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
+    javascriptIdentityReason: javascriptIdentity.reason,
+    javascriptClosureKind: javascriptIdentity.closureKind,
+    loadedJavaScriptClosure: javascriptIdentity.observedClosure,
+    loadedNativeArtifacts,
+    loadedWasmArtifacts,
+  },
+  runtime,
   environment: captureBenchmarkEnvironment({
     tier,
     suite: 'native-wasm-slowdown-worker',

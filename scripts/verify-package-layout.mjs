@@ -51,6 +51,7 @@ const required = [
   'dist/index.d.ts',
   'dist/experimental.js',
   'dist/experimental.d.ts',
+  'dist/release-metadata/build-identity.json',
   'wasm-dist/ndarx_wasm.js',
   'wasm-dist/ndarx_wasm_bg.wasm',
   'wasm-dist/ndarx_wasm.d.ts',

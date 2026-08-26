@@ -2,7 +2,11 @@
 
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
+
+const FULL_GIT_SHA = /^[a-f0-9]{40}$/i;
+const require = createRequire(import.meta.url);
 
 const mode = process.argv[2] ?? 'default';
 const env = { ...process.env };
@@ -95,5 +99,26 @@ if (mode === 'default') {
   );
 }
 rmSync(temporaryDirectory, { recursive: true, force: true });
+
+const readBuildIdentity = (name) => {
+  const binding = require(join(wasmDist, `${name}.js`));
+  const candidate = binding.__ndarxBuildIdentity;
+  const identity = typeof candidate === 'function' ? candidate.call(binding) : candidate;
+  if (identity !== null && identity !== undefined
+      && (typeof identity !== 'string' || !FULL_GIT_SHA.test(identity))) {
+    throw new Error(`${name} exported an invalid __ndarxBuildIdentity value`);
+  }
+  return typeof identity === 'string' ? identity.toLowerCase() : null;
+};
+const builtIdentities = flavorNames
+  .filter((name) => existsSync(join(wasmDist, `${name}.js`)))
+  .map((name) => ({ name, identity: readBuildIdentity(name) }));
+if (new Set(builtIdentities.map(({ identity }) => identity)).size > 1) {
+  throw new Error(
+    `Wasm build identities disagree across shipped flavors: ${builtIdentities
+      .map(({ name, identity }) => `${name}=${identity ?? 'null'}`)
+      .join(', ')}`,
+  );
+}
 
 process.exit(0);

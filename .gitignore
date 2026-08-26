@@ -6,6 +6,7 @@ target/
 node_modules/
 dist/
 *.node
+js/build-identity.ts
 
 # napi-rs artifacts
 *.d.ts

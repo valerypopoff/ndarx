@@ -298,7 +298,7 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
   const valid = {
     schemaVersion: COMPARISON_REPORT_SCHEMA,
     source: {
-      gitRevision: 'abc123',
+      gitRevision: 'a'.repeat(40),
       worktreeDirty: true,
       manifest: { path: 'manifest.json', sha256: 'b'.repeat(64) },
       nativeArtifact: {
@@ -332,11 +332,19 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
       },
       packageIdentity: { name: 'ndarx', version: '0.0.1' },
       runtimeIdentity: { package: { name: 'ndarx', version: '0.0.1', buildIdentity: null } },
+      packageMode: 'checkout',
+      releaseProvenance: null,
       sourceArtifactMatch: 'not-established',
       sourceArtifactMatchComponents: {
         nativeBuildIdentity: null,
         nativeBuildIdentityMatchesRevision: false,
         javascriptSourceMatch: 'not-established',
+        javascriptBuildIdentity: null,
+        javascriptBuildIdentityMatchesRevision: false,
+        javascriptClosureMatchesSidecar: false,
+        javascriptClosureKind: 'comparison',
+        bindingMatchesJavaScript: false,
+        javascriptIdentityReason: 'javascript-build-identity-missing',
       },
       stableEntry: 'dist/index.js',
       experimentalEntry: 'dist/experimental.js',
@@ -344,7 +352,14 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
     claimEligibility: {
       eligible: false,
       scope: 'source/artifact/report provenance prerequisite; not sufficient for controlled performance or release claims',
-      reasons: ['complete-source-artifact-match-not-established', 'worktree-dirty'],
+      reasons: [
+        'not-retained-package',
+        'native-build-identity-missing',
+        'javascript-build-identity-missing',
+        'binding-javascript-identity-mismatch',
+        'complete-source-artifact-match-not-established',
+        'worktree-dirty',
+      ],
     },
     selection: {
       manifestPath: 'manifest.json',
@@ -413,19 +428,65 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
     (error) => error.includes('correctness hashes must agree'),
   ));
 
-  const forgedJavaScriptBinding = structuredClone(valid);
-  forgedJavaScriptBinding.source.worktreeDirty = false;
-  forgedJavaScriptBinding.source.runtimeIdentity.package.buildIdentity = 'abc123';
-  forgedJavaScriptBinding.source.sourceArtifactMatchComponents = {
-    nativeBuildIdentity: 'abc123',
+  const retainedPackage = structuredClone(valid);
+  retainedPackage.source.worktreeDirty = false;
+  retainedPackage.source.packageMode = 'retained-package';
+  retainedPackage.source.releaseProvenance = {
+    path: 'benchmark-release-provenance.json',
+    sha256: '1'.repeat(64),
+    manifestSha256: '2'.repeat(64),
+    archives: [
+      { name: 'ndarx', file: 'ndarx.tgz', sha256: '3'.repeat(64) },
+      { name: 'ndarx-win32-x64-msvc', file: 'platform.tgz', sha256: '4'.repeat(64) },
+    ],
+  };
+  retainedPackage.source.runtimeIdentity.package.buildIdentity = 'a'.repeat(40);
+  retainedPackage.source.sourceArtifactMatchComponents = {
+    nativeBuildIdentity: 'a'.repeat(40),
     nativeBuildIdentityMatchesRevision: true,
     javascriptSourceMatch: 'established',
+    javascriptBuildIdentity: 'a'.repeat(40),
+    javascriptBuildIdentityMatchesRevision: true,
+    javascriptClosureMatchesSidecar: true,
+    javascriptClosureKind: 'comparison',
+    bindingMatchesJavaScript: true,
+    javascriptIdentityReason: null,
+  };
+  retainedPackage.source.sourceArtifactMatch = 'established';
+  retainedPackage.claimEligibility.eligible = true;
+  retainedPackage.claimEligibility.reasons = [];
+  assert.deepEqual(validateComparisonEvidenceReport(retainedPackage), []);
+
+  const forgedJavaScriptBinding = structuredClone(valid);
+  forgedJavaScriptBinding.source.worktreeDirty = false;
+  forgedJavaScriptBinding.source.gitRevision = 'a'.repeat(40);
+  forgedJavaScriptBinding.source.packageMode = 'retained-package';
+  forgedJavaScriptBinding.source.releaseProvenance = {
+    path: 'benchmark-release-provenance.json',
+    sha256: '1'.repeat(64),
+    manifestSha256: '2'.repeat(64),
+    archives: [
+      { name: 'ndarx', file: 'ndarx.tgz', sha256: '3'.repeat(64) },
+      { name: 'ndarx-win32-x64-msvc', file: 'platform.tgz', sha256: '4'.repeat(64) },
+    ],
+  };
+  forgedJavaScriptBinding.source.runtimeIdentity.package.buildIdentity = 'a'.repeat(40);
+  forgedJavaScriptBinding.source.sourceArtifactMatchComponents = {
+    nativeBuildIdentity: 'a'.repeat(40),
+    nativeBuildIdentityMatchesRevision: true,
+    javascriptSourceMatch: 'established',
+    javascriptBuildIdentity: 'a'.repeat(40),
+    javascriptBuildIdentityMatchesRevision: true,
+    javascriptClosureMatchesSidecar: false,
+    javascriptClosureKind: 'comparison',
+    bindingMatchesJavaScript: true,
+    javascriptIdentityReason: null,
   };
   forgedJavaScriptBinding.source.sourceArtifactMatch = 'established';
   forgedJavaScriptBinding.claimEligibility.eligible = true;
   forgedJavaScriptBinding.claimEligibility.reasons = [];
   assert.ok(validateComparisonEvidenceReport(forgedJavaScriptBinding).some(
-    (error) => error.includes('verifiable JS build identity'),
+    (error) => error.includes('JavaScript build identity match must be derived'),
   ));
 
   const invalid = structuredClone(valid);

@@ -16,7 +16,7 @@ that must remain protected while those gaps are closed.
 | --- | --- | --- |
 | Main CI (`ci.yml`) | Builds, tests, lints, checks compatibility evidence, and audits root dependencies | Correctness and engineering health only; no performance claim |
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
-| `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios | Canonical cross-library evidence, but report-only until it is run on the controlled host described below |
+| `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Compares workload families with an explicitly selected schema-2 baseline | Enforced only when a reviewed, comparable baseline is supplied |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
 
@@ -148,6 +148,39 @@ node --expose-gc benchmarks/memory-check.mjs
 npm run bench:wasm:report
 ```
 
+### Artifact provenance and retained-package execution
+
+`build.rs` and `crates/wasm/build.rs` emit an internal identity only for a clean Git worktree:
+the complete lower-case `HEAD` SHA. Dirty trees, source exports, absent Git metadata, and
+untracked files emit no identity. `npm run build:ts` records the same clean revision (or `null`)
+and three deterministic JavaScript closure digests in
+`dist/release-metadata/build-identity.json`: stable root, experimental root, and their combined
+comparison closure. Reports recompute the closure actually loaded before timing; a modified
+compiled module or a forged/stale sidecar therefore fails closed.
+
+The native/Wasm slowdown worker also records the exact Wasm module and `.wasm` binary selected by
+the loader (scalar, SIMD, or relaxed SIMD), rather than assuming the scalar fallback. Its report
+is diagnostic tier evidence, not retained-package release evidence.
+
+Direct checkout reports remain useful local diagnostics, but always record
+`not-retained-package` among their eligibility reasons. To benchmark the exact immutable archive
+set, build and retain the release archives, then use the dedicated runner:
+
+```bash
+npm run bench:retained -- --release-directory release-packages --suite comparison
+npm run bench:retained -- --release-directory release-packages --suite wasm
+npm run bench:retained -- --release-directory release-packages --suite memory
+```
+
+The runner validates `release-packages/manifest.json` before it invokes npm, installs the root
+and current-platform archives into a disposable consumer, places a byte-identical native binary
+under the temporary root package, and removes the sibling optional package so every loaded native,
+Wasm, and `dist/` artifact is below `--package-root`. It records the validated manifest and archive
+digests in a temporary release-provenance record. It never falls back to checkout `dist/` or
+mutates retained archives. Only a full retained-package comparison with clean matching native and
+JavaScript identities may report `sourceArtifactMatch: "established"`; that remains a provenance
+prerequisite, not a controlled-host performance or release claim.
+
 The native/Wasm report defaults to four samples with alternating native-first
 and Wasm-first worker order, fixed one-thread execution, pre-timing value and
 shape checks, a retained result sink, median/MAD reporting, and full host and
@@ -223,12 +256,11 @@ available, its message is retained in the `failed` marker without suppressing
 the original non-zero exit. In both cases a failed rerun cannot masquerade as a
 new current report. A clean Git status does not bind
 those ignored build outputs to the source: the report
-sets `source.sourceArtifactMatch` to `not-established` unless a native
-compile-time build identity and a JavaScript build identity bind the complete
-loaded artifact set to the revision. The current JavaScript build has no such
-identity, so the prerequisite correctly remains unestablished even if the
-native identity later matches. When the complete match is not established, the
-report forces `claimEligibility.eligible` to `false`. This field is only a
+sets `source.sourceArtifactMatch` to `not-established` unless a retained package has matching
+native, JavaScript, closure, and archive identities for one clean revision. Missing source
+metadata, dirty local source, a changed closure, a custom manifest, a subset, skipped NumPy, or
+quick mode remain separate ordered eligibility reasons. When the complete match is not
+established, the report forces `claimEligibility.eligible` to `false`. This field is only a
 source/artifact/report provenance prerequisite. Controlled or release evidence
 must require it to be true *and* independently satisfy the controlled-host,
 tuned-backend, paired-thread-policy, and stability gates; it is never sufficient
