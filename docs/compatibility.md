@@ -12,22 +12,22 @@ The Tier-1 contract takes precedence whenever the two views appear to disagree.
 
 ## Current Tier-1 milestone
 
-The initial manifest contains 57 operation records:
+The initial manifest contains <!-- ndarx-claim: tier1-operation-count -->57<!-- /ndarx-claim --> operation records:
 
 | Status | Count | What the count establishes |
 |---|---:|---|
-| `parity-tested` | 50 | The record's narrow scope is backed by checked-in NumPy 2.2.6 fixtures and both native and forced-Wasm test paths. |
-| `supported subset` | 3 | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
-| `intentional analogue` | 4 | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
+| `parity-tested` | <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
+| `supported subset` | <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
+| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->4<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
 | `exists` | 0 | No root operation relies on export presence alone. |
 | `stub` | 0 | No Tier-1 operation is currently represented only by a placeholder. |
 | `unsupported` | 0 | Out-of-scope broad APIs are documented below rather than counted as Tier-1 operations. |
 
 This is an evidence milestone, not the completed `v0.1` dtype and option matrix. Most parity records currently cover float64 C-contiguous cases. The manifest deliberately exposes those limits instead of promoting a passing example into a whole-API claim.
 
-The supported `ndarx` root is now a separate enforcement boundary. Its 59
-runtime exports and 20 type-only exports are snapshot-checked across CommonJS,
-ESM, and generated declarations. The same contract records all 23 supported
+The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->59<!-- /ndarx-claim -->
+runtime exports and <!-- ndarx-claim: type-export-count -->20<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
+ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->23<!-- /ndarx-claim --> supported
 array properties and methods with their kind, scope, and compatibility link.
 Every operation maps to a compatibility record; the remaining values and
 members are explicit metadata, observations, types, errors, or diagnostics.
@@ -165,7 +165,7 @@ Every `parity-tested` record additionally maps to:
 
 The manifest's `randomizedReference` additionally maps every current
 `parity-tested` API exactly once into one of eight bounded randomized families.
-It owns the PCG64 seeds, 336-case total, per-API budgets, allowed scenarios,
+It owns the PCG64 seeds, <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case total, per-API budgets, allowed scenarios,
 rank-three and operand/record limits, generator, checked-in corpus, and stable-root test. The
 randomized cases reuse the same closed fixture group/operation vocabulary as
 the direct evidence. Each pair must occur on one of that API's selected direct

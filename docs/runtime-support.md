@@ -13,7 +13,7 @@ Until the first alpha candidate passes the complete retained-artifact workflow a
 | Node.js 23.x | Unsupported non-LTS line |
 | Node.js 25.x and later | Outside `engines` and unsupported; untested future majors are not implied |
 
-The package engine is exactly `>=22 <23 || >=24 <25`. The disjoint range intentionally declares only the two target LTS majors supported and leaves Node 23, Node 25, and later outside the contract. The internal workflow predicate accepts only complete stable numeric Node versions (optionally prefixed with `v`) before checking that major, so malformed suffixes cannot pass as runtime evidence. npm reports an engine mismatch as a warning by default and rejects installation only when `engine-strict` is enabled; ndarx does not add a surprise load-time major-version gate. Support is re-evaluated explicitly when the matrix changes.
+The package engine is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->. The disjoint range intentionally declares only the two target LTS majors supported and leaves Node 23, Node 25, and later outside the contract. The internal workflow predicate accepts only complete stable numeric Node versions (optionally prefixed with `v`) before checking that major, so malformed suffixes cannot pass as runtime evidence. npm reports an engine mismatch as a warning by default and rejects installation only when `engine-strict` is enabled; ndarx does not add a surprise load-time major-version gate. Support is re-evaluated explicitly when the matrix changes.
 
 ## Native targets and floors
 

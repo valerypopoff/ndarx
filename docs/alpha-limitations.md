@@ -21,7 +21,7 @@ The Rust core and `ndarx/experimental` integer arithmetic paths use fixed-width 
 
 ## Runtime and platform
 
-- Node.js 22.x and 24.x are the only alpha runtime majors. The `engines` range marks Node 23, Node 25, and later majors unsupported; npm warns by default and rejects them only when `engine-strict` is enabled.
+- Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> are the only alpha runtime majors. The `engines` range marks Node 23, Node 25, and later majors unsupported; npm warns by default and rejects them only when `engine-strict` is enabled.
 - Native napi-rs packages are primary; Node-targeted Wasm is the fallback.
 - Browsers, Deno, Bun, edge workers, GPU runtimes, Windows arm64, and mobile platforms are unsupported.
 - The candidate floors are glibc 2.36 (Debian 12), musl 1.2.6 (Alpine 3.24), macOS 15, and Windows 11 24H2/Windows Server 2025, as owned by [`runtime-support.md`](runtime-support.md). They become release claims only after the retained archive and canary gates pass.

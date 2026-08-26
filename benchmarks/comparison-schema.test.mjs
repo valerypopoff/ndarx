@@ -345,6 +345,7 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
         javascriptClosureKind: 'comparison',
         bindingMatchesJavaScript: false,
         javascriptIdentityReason: 'javascript-build-identity-missing',
+        retainedReleaseProvenanceMatchesPackage: null,
       },
       stableEntry: 'dist/index.js',
       experimentalEntry: 'dist/experimental.js',
@@ -451,11 +452,19 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
     javascriptClosureKind: 'comparison',
     bindingMatchesJavaScript: true,
     javascriptIdentityReason: null,
+    retainedReleaseProvenanceMatchesPackage: true,
   };
   retainedPackage.source.sourceArtifactMatch = 'established';
   retainedPackage.claimEligibility.eligible = true;
   retainedPackage.claimEligibility.reasons = [];
   assert.deepEqual(validateComparisonEvidenceReport(retainedPackage), []);
+
+  const retainedPackageWithoutRecordMatch = structuredClone(retainedPackage);
+  retainedPackageWithoutRecordMatch.source
+    .sourceArtifactMatchComponents.retainedReleaseProvenanceMatchesPackage = null;
+  assert.ok(validateComparisonEvidenceReport(retainedPackageWithoutRecordMatch).some(
+    (error) => error.includes('retainedReleaseProvenanceMatchesPackage must match package mode'),
+  ));
 
   const forgedJavaScriptBinding = structuredClone(valid);
   forgedJavaScriptBinding.source.worktreeDirty = false;
@@ -481,6 +490,7 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
     javascriptClosureKind: 'comparison',
     bindingMatchesJavaScript: true,
     javascriptIdentityReason: null,
+    retainedReleaseProvenanceMatchesPackage: true,
   };
   forgedJavaScriptBinding.source.sourceArtifactMatch = 'established';
   forgedJavaScriptBinding.claimEligibility.eligible = true;

@@ -86,6 +86,7 @@
     "adapter:check": "node scripts/check-adapter-capabilities.mjs",
     "runtime:check": "node scripts/validate-runtime-support.mjs",
     "docs:api": "node scripts/generate-api-reference.mjs",
+    "docs:claims": "node scripts/check-documentation-claims.mjs",
     "typecheck:public": "tsc -p tests/types/tsconfig.json",
     "typecheck:harness": "tsc -p tests/crossval/tsconfig.json",
     "perf:report": "node scripts/generate-perf-report.mjs",

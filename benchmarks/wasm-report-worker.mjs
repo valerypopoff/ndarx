@@ -137,6 +137,7 @@ const loadedNativeArtifacts = Object.keys(loaderRequire.cache)
   .map((path) => resolve(path));
 for (const path of loadedNativeArtifacts) {
   assertPathBelow(packageRoot, path, 'loaded native artifact');
+  assertRealPathBelow(packageRoot, path, 'loaded native artifact');
 }
 const distRoot = `${resolve(packageRoot, 'dist')}${sep}`;
 const loadedJavaScriptArtifacts = Object.keys(loaderRequire.cache)

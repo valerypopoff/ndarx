@@ -65,13 +65,13 @@
 > **Plan integrity reassessment (2026-08-26):** completed recovery, contract, storage,
 > packaging, adapter, and characterized domain-owner claims were traced to their current source
 > owners and validation seams. R4.1 remains **DONE locally** with 170 manifest-selected fixtures.
-> R5.1-A is corrected to **PARTIAL**: build identities, JavaScript closure identities, installed
-> package-root isolation, and comparison-report retained provenance are implemented, but Wasm and
-> memory reports are not yet bound to the retained archive manifest and the retained-runner
-> end-to-end negative tests promised by its acceptance section do not exist. R1/R2 are also
-> explicitly coupled below: the `0.1.0-alpha.1` candidate commit must exist before final hosted
-> proof, and the exact canary-tested archive manifest must be promoted to publication without a
-> second build.
+> R5.1-A was **PARTIAL** at that reassessment. It is now **DONE locally**: Wasm and memory consume
+> the same retained archive record as comparison, all three use the shared fail-closed eligibility
+> policy, and focused retained-runner boundary tests cover argument ownership, realpath isolation,
+> dispatch, and immutable archives. R5.1-B remains blocked by the explicitly named controlled-host
+> and reviewed-baseline evidence. R1/R2 are also explicitly coupled below: the
+> `0.1.0-alpha.1` candidate commit must exist before final hosted proof, and the exact
+> canary-tested archive manifest must be promoted to publication without a second build.
 
 ### Critical-findings reconciliation
 
@@ -467,12 +467,10 @@ not become current acceptance facts.
 
 ### Current completion order
 
-1. Finish the remaining local alpha-evidence gap in R4.3. R4.2's deterministic randomized
-   native/Wasm evidence is DONE locally. Close the open R5.1-A
-   provenance tests/seams before any controlled performance baseline or quantitative claim; it
-   may run alongside the alpha path, but its full exit is not an `alpha.1` blocker if the release
-   makes no retained performance claim. R3 cleanup may continue in bounded slices, but its full
-   exit is a beta maintainability gate and must not block the alpha candidate.
+1. R4.2, R4.3, and R5.1-A are DONE locally. The next performance prerequisite is R5.1-B:
+   collect controlled retained-package repetitions and review explicit baselines before making a
+   quantitative claim. R3 cleanup may continue in bounded slices, but its full exit is a beta
+   maintainability gate and must not block the alpha candidate.
 2. Make the single release-candidate change described in R2.1: synchronize
    `0.1.0-alpha.1`, the changelog, limitations, checklist, workflows, and any candidate-evidence
    schema. Review and freeze that commit before collecting final hosted evidence.
@@ -1164,9 +1162,10 @@ as native and Wasm; otherwise retain its isolated regression coverage only.
 
 #### R4.3 — Replace vague stale-doc checks with bounded contract-claim checks
 
-**Status: OPEN.** Link and generated-reference checks exist, but the declared claim file,
-claim-checking script, focused tests, package command, and CI gate named below do not. Complete
-this before candidate freeze so volatile release facts cannot drift during R1/R2.
+**Status: DONE locally.** The declaration, narrow checker, focused negative fixtures, package
+command, compatibility-freshness CI gate, and canonical-document markers below are implemented.
+The checker reports 35 declared current claims across all nine canonical documents without
+interpreting unmarked historical narrative as a contract.
 
 1. Keep [`scripts/check-doc-links.mjs`](scripts/check-doc-links.mjs) for links and
    [`scripts/generate-api-reference.mjs`](scripts/generate-api-reference.mjs) for generated API
@@ -1191,9 +1190,10 @@ this before candidate freeze so volatile release facts cannot drift during R1/R2
    dynamic counts/versions only where they are user-facing or release-relevant; narrative
    historical text remains historical.
 
-**Done when:** every `parity-tested` alpha cell has deterministic native/Wasm evidence from the
-immutable candidate; reproducible randomized families discover only reviewable regressions; and
-dynamic user-facing facts cannot silently drift from their named source.
+**Done when:** every declared marked current fact in the canonical documents is derived from its
+named source, stale/malformed markers fail a focused test and CI, and historical narrative stays
+outside the checker. **DONE locally**; immutable-candidate evidence remains owned by R1/R2/R4.2,
+not by this documentation guard.
 
 ### R5 — Turn performance diagnostics into protected, operation-specific evidence (P1; Phase 7)
 
@@ -1206,21 +1206,19 @@ commands remain non-interactive: use existing `npm run bench...` scripts or `vit
 **Status: PARTIAL.** Native and Wasm bindings now expose a clean full-SHA-or-null raw
 identity; generated TypeScript records stable, experimental, and combined emitted-closure
 identities; and the comparison report fails closed on stale/missing/mismatched provenance.
-Comparison, Wasm, and memory scripts accept an installed package root, while the retained-package
+Comparison, Wasm, and memory scripts accept an installed package root and the retained-package
 runner validates the immutable archive manifest before installing a disposable consumer.
 Package-root resolution rejects linked runtime artifacts, `release:pack` verifies the clean
 sidecar against all emitted closures, and the Wasm report records the actual selected flavor
-files. This establishes trustworthy artifact inputs. It does not yet establish equivalent
-retained-manifest eligibility for Wasm and memory reports, and the retained runner lacks the
-promised injected end-to-end isolation tests. In
-addition, [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) remains correct:
-there is no protected controlled-host baseline.
+files. All three report families now consume one versioned retained-manifest record and the same
+fail-closed eligibility components; the runner has an injected no-npm boundary test. This closes
+the R5.1-A artifact/provenance packet. [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md)
+remains correct: there is no protected controlled-host baseline.
 
-**PARTIAL (R5.1-A — artifact provenance and retained-package benchmark execution):** Workstreams
-A and B and the comparison-report portion of Workstream C are **DONE locally**. Close the
-remaining report/runner/test items below before starting R5.1-B. Do not start R5.2 kernel work
-until R5.1-B has controlled repetitions and accepted baselines: otherwise a faster number could
-still compare different host conditions.
+**DONE locally (R5.1-A — artifact provenance and retained-package benchmark execution):** all
+three workstreams and their focused report/runner tests below are complete. Do not start R5.2
+kernel work until R5.1-B has controlled repetitions and accepted baselines: otherwise a faster
+number could still compare different host conditions.
 
 **Outcome contract.** Any comparison, Wasm, or memory report used for a baseline or release
 decision may claim an established source/artifact match only when all three loaded layers—the
@@ -1230,12 +1228,11 @@ Any unavailable Git metadata, dirty source, stale generated identity, mismatched
 compiled file, custom/subset run, or checkout-mode report must fail closed with a specific
 machine-readable reason. A retained-package run must never silently fall back to checkout `dist/`.
 
-**Workstream A — build identities at the Rust boundary (PARTIAL acceptance).** The shared Rust
-emitter and both adapter exports are implemented and were manually exercised through clean/dirty
-rebuilds. The current `build-identity.test.ts` covers the JavaScript identity generator, not the
-Rust emitter. Add automated fixture coverage for clean, dirty, no-Git, detached-HEAD, linked
-worktree `.git` files, ref/index changes, and unchanged second-build freshness before marking this
-workstream fully DONE.
+**Workstream A — build identities at the Rust boundary (DONE locally).** The shared Rust emitter
+and both adapter exports are implemented. `crates/core/tests/build_identity.rs` now covers clean,
+dirty/staged, no-Git, detached-HEAD, linked-worktree `.git`, ref/index mutation, and unchanged
+second-observation behavior; `tests/spec/wasm-build-identity.test.ts` covers invalid and mixed
+shipped flavor diagnostics.
 
 1. Replace root [`build.rs`](build.rs)'s setup-only body with a small, testable provenance emitter.
    It may emit `NDARX_BUILD_IDENTITY=<full SHA>` only when Git resolves `HEAD` and reports a clean
@@ -1273,7 +1270,7 @@ workstream fully DONE.
    trust timestamps, `process.cwd()`, or the sidecar alone. Preserve `showRuntime()`'s existing
    supported diagnostic shape unless an additive, documented field is necessary.
 
-**Workstream C — fail-closed reports and exact-package execution (PARTIAL).**
+**Workstream C — fail-closed reports and exact-package execution (DONE locally).**
 
 6. Replace the hard-coded JavaScript verdict in
    [`benchmarks/comparison-report.mjs`](benchmarks/comparison-report.mjs),
@@ -1287,9 +1284,10 @@ workstream fully DONE.
    manifest, subset, skipped NumPy, and quick mode remain independently visible. Update
    [`benchmarks/environment.mjs`](benchmarks/environment.mjs) and the memory path to propagate the
    same provenance rather than inventing a parallel policy.
-   **DONE locally for comparison reports and the shared closure vocabulary. PARTIAL for Wasm and
-   memory:** both record useful package-root artifact facts, but neither consumes the retained
-   manifest record or emits the canonical eligibility verdict yet.
+   **DONE locally:** comparison, Wasm, and memory use
+   `scripts/artifact-provenance.mjs` for the retained-record parser and the ordered shared
+   source/artifact eligibility prerequisite. Wasm adds both selected binding identities; memory
+   adds its loaded native identity. Report-specific selection reasons remain comparison-owned.
 7. Give comparison, Wasm-worker, and memory entrypoints an explicit `--package-root <path>` mode.
    Resolve package metadata, JavaScript closure, optional native package, and Wasm artifacts below
    that root only; reject traversal, incomplete package roots, and any checkout fallback. Add
@@ -1300,13 +1298,11 @@ workstream fully DONE.
    leave retained archives untouched; this becomes the only mode eligible for a release decision.
 
    **DONE locally:** all three entrypoints load below an explicit installed package root, reject
-   the checkout as that root, and the comparison path validates a retained-manifest record.
-   **OPEN:** extend the same versioned release-provenance input and canonical eligibility reasons
-   to the Wasm and memory outputs. Bind their selected binding/closure/package identities and
-   archive digests to the retained manifest; a plain installed directory must remain diagnostic.
-   Keep one shared validator so the three report families cannot disagree about eligibility.
+   the checkout as that root, validate the same retained-manifest record, and retain the same
+   package/archive/loaded-artifact eligibility boundary. A plain installed directory remains
+   diagnostic.
 
-**Tests, documentation, and acceptance (PARTIAL).**
+**Tests, documentation, and acceptance (DONE locally).**
 
 8. Add focused build-identity and report tests (new
    `tests/spec/build-identity.test.ts` plus extensions to
@@ -1320,15 +1316,14 @@ workstream fully DONE.
    child-process/file-system seams—never mutate the real checkout or retained artifacts during a
    unit test.
    **DONE locally:** JavaScript clean/dirty/no-Git identity, stale closure, forged sidecar,
-   incomplete package root, comparison-schema mismatch, and selected Wasm flavor-file cases exist.
-   **OPEN:** add the Rust-emitter fixture matrix above, the promised mismatched-flavor case;
-   symlink/realpath escapes for every package-root artifact; and
-   an injected end-to-end retained-runner test proving its child loaded no checkout runtime file,
-   that Wasm/memory receive the validated manifest record, and that archives remain byte-identical.
-   Refactor the runner behind an importable main/dependency seam rather than spawning real npm in
-   a unit test. Extend `runtime-support.test.ts` and `benchmark-comparison-schema.test.ts` only
-   where the shared contract belongs; do not duplicate the schema suite's policy logic.
-9. Update [`docs/benchmarking.md`](docs/benchmarking.md),
+   incomplete and linked package roots, comparison-schema mismatch, selected/mismatched Wasm
+   flavors, Rust dirty/index/ref/detached/linked-worktree identity, and the injected retained
+   runner boundary all have focused tests. The runner test proves each launched suite receives
+   only its installed package root and validated release record, leaves the archive bytes
+   unchanged, rejects passthrough overrides of those runner-owned arguments, and never receives a
+   checkout runtime argument; package-root resolver tests cover link escapes independently. The
+   shared policy is unit-tested directly rather than copied into schema tests.
+9. **DONE locally.** Updated [`docs/benchmarking.md`](docs/benchmarking.md),
    [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
    [`docs/development.md`](docs/development.md), [`docs/releasing.md`](docs/releasing.md), and
    [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md) to distinguish local
@@ -1337,6 +1332,8 @@ workstream fully DONE.
    identity/report tests, the benchmark schema suite, `npm run build:rs`, all three Wasm builds,
    `npm run build:ts`, package smoke in package-root mode, `npm run api:check`,
    `npm run typecheck:public`, `npm run adapter:check`, documentation links, and `git diff --check`.
+   The focused command list now includes the Rust emitter, Wasm identity, retained-runner, and
+   claim-checker tests.
 
 **Non-goals for R5.1-A.** Do not tune kernels, publish a benchmark floor, auto-refresh any
 baseline, alter the stable public facade, make Lite a third production backend, or treat a clean
@@ -1346,9 +1343,10 @@ hot path.
 
 #### R5.1-B — Controlled baseline and enforcement (BLOCKED)
 
-**Status: BLOCKED by the open R5.1-A report and test seams.** After those close, R5.1-B must collect controlled,
-retained-package evidence and turn reviewed results into explicit regression policy; it must not
-reuse checkout diagnostics or auto-accept a fresh machine as a baseline.
+**Status: BLOCKED by the absence of a controlled host, retained repeated observations, and reviewed
+baselines.** R5.1-A is complete; R5.1-B must now collect controlled retained-package evidence and
+turn reviewed results into explicit regression policy. It must not reuse checkout diagnostics or
+auto-accept a fresh machine as a baseline.
 
 1. On a controlled host, retain three fixed-one-thread and three inherited-thread full reports
    from the same package build, keeping the policies and Wasm flavors separate. Reject every

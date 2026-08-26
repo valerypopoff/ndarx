@@ -487,6 +487,13 @@ matrix validator.
 
 ## CI ownership
 
+The compatibility-freshness job also runs `npm run docs:api -- --check` and
+`npm run docs:claims`. The latter validates only facts wrapped in an
+`ndarx-claim` marker in the canonical product/developer documents against their
+machine-readable owners; historical reports and ordinary narrative are not
+treated as claims. See [`validation-dependency-map.md`](validation-dependency-map.md)
+before adding or moving a marker.
+
 `.github/workflows/safety.yml` is independent from the main CI workflow and runs when the Rust core, its lock/toolchain inputs, the fuzz workspace, or the safety workflow changes. It also runs a weekly bounded campaign. Its reusable `fuzz_campaign` input accepts `smoke` or `extended`; pull requests default to the 30-second smoke, while the release rehearsal passes `extended` and requires the 15-minute campaign. Its non-interactive jobs are:
 
 1. Miri interprets the focused storage and checked-shape/metadata contracts.

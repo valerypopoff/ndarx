@@ -34,7 +34,7 @@ The scalar Wasm module is mandatory. SIMD and relaxed-SIMD pairs may also ship; 
 
 Release CI uses:
 
-- Rust `1.95.0` from `rust-toolchain.toml` for native and Wasm builds;
+- Rust <!-- ndarx-claim: rust-toolchain-version -->`1.95.0`<!-- /ndarx-claim --> from `rust-toolchain.toml` for native and Wasm builds;
 - `Cargo.lock` with every Cargo command using `--locked`;
 - Node.js 24 for every JavaScript-based build, assembly, and publication stage;
 - the supported Node.js consumer matrix of 22 and 24; and
@@ -117,7 +117,7 @@ npm run test:package:native -- --release-directory release-packages
 
 This validates every checksum in the retained manifest, reopens every `.tgz`, checks its internal file inventory and `package.json` identity/selectors/guard, selects the current host's platform archive, and installs that archive plus the retained root archive into an empty consumer with optional dependency resolution disabled. Archive filenames must also be unique. The retained archives are outside the temporary consumer and are not modified or deleted. The installed package must execute a numerical operation through the native tier from both CommonJS and an ESM named import. Its declarations are also compiled strictly from an `.mts` consumer with the checkout's lockfile-installed TypeScript CLI, without adding TypeScript to the consumer or suppressing declaration errors.
 
-For a performance evidence run, use `npm run bench:retained -- --release-directory release-packages --suite comparison`. It validates the same immutable archive set before npm runs and gives the report an installed package root plus the root/platform archive digests. A checkout comparison cannot substitute for this release-decision prerequisite.
+For performance evidence, use `npm run bench:retained -- --release-directory release-packages --suite comparison`, `--suite wasm`, or `--suite memory` as appropriate. The runner validates the same immutable archive set before npm runs and gives every report an installed package root plus one in-package root/platform archive-digest record. Each report applies the same fail-closed source/artifact eligibility policy; a checkout report or a plain installed directory cannot substitute for this release-decision prerequisite.
 
 Without `--release-directory`, the Wasm and native smoke commands still create temporary local tarballs for fast development checks. That mode is not release evidence. The release workflow and final local release review must always pass `--release-directory release-packages` so the exact retained bytes are exercised.
 
@@ -163,7 +163,7 @@ event for a `v*` tag whose version matches every manifest.
 **Current pre-alpha blocker:** a manual rehearsal and a later tag push are separate workflow
 runs, and the tag run currently rebuilds the archive bundle. The tag run is internally consistent,
 but it is not proof that independent canaries tested the exact bytes later published. Before
-`0.1.0-alpha.1`, add the protected no-rebuild promotion flow specified in
+<!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->, add the protected no-rebuild promotion flow specified in
 [`plan.md`](../plan.md#r2--produce-exact-release-archives-and-exercise-release-authority-p0-phases-3-and-6):
 retain the rehearsal bundle for 30 days, finalize it only after every candidate test job passes,
 and bind a versioned candidate record to its workflow run ID/attempt, candidate SHA, job results,
@@ -300,7 +300,7 @@ Before executing against npm, print and peer-review the exact eight package name
 
 ## Prerelease and stable-release gate
 
-The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the intended first publication is `0.1.0-alpha.1` with npm tag `next`. The repository stays at its current version until all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) are satisfied and a release change deliberately synchronizes every version owner. In particular, the current stable-form `0.0.1` version is rejected before release builds and is not publishable through the normal workflow. `release:check-channel` and `release:publish` share the same strict policy implementation.
+The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the intended first publication is `0.1.0-alpha.1` with npm tag `next`. The repository stays at its current version until all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) are satisfied and a release change deliberately synchronizes every version owner. In particular, the current stable-form <!-- ndarx-claim: checkout-package-version -->`0.0.1`<!-- /ndarx-claim --> version is rejected before release builds and is not publishable through the normal workflow. `release:check-channel` and `release:publish` share the same strict policy implementation.
 
 `0.1.0-beta.N` is intentionally rejected by the current policy. Enabling beta
 is a reviewed product and release-policy change after the alpha operation gates

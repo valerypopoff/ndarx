@@ -26,14 +26,14 @@ diagnostic priorities, not publishable release claims. Phase 0 replaces them
 with an immutable controlled-host baseline before performance gates are
 enabled.
 
-R5.1-A partially provides the artifact boundary required for that replacement: clean native/Wasm
-identities, generated JavaScript closure identities, fail-closed comparison-report fields, and an
-installed-package runner. The comparison suite can bind itself to the retained archive manifest;
-Wasm and memory outputs still need that binding and the runner still needs its planned
-end-to-end isolation tests. This work does not validate the historical numbers retroactively or
-create a protected baseline. After those seams close, the next evidence capture must use the
-retained archive runner on the controlled host; checkout reports remain diagnostic even when
-their timings are useful.
+R5.1-A now provides the artifact boundary required for that replacement: clean native/Wasm
+identities, generated JavaScript closure identities, a shared fail-closed eligibility policy for
+comparison/Wasm/memory reports, and an injected installed-package runner. All three retained
+report paths bind their loaded package to the retained archive record; the focused tests also
+cover runner arguments, archive immutability, and realpath escape rejection. This does not
+validate the historical numbers retroactively or create a protected baseline. The next evidence
+capture must use the retained archive runner on the controlled host; checkout reports remain
+diagnostic even when their timings are useful.
 
 ### Current deficits
 

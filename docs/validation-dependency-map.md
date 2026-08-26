@@ -38,6 +38,13 @@ stable-root parity evidence.
     selected by the owning API's direct fixtures, malformed expected results,
     tolerance widening, non-canonical ordering, undeclared scenarios, bad seed
     IDs, cyclic/shared injected containers, and rank/operand/record overflow.
+- `docs/documentation-claims.json` and `scripts/check-documentation-claims.mjs`
+  - Declare the small set of explicitly marked, current facts in canonical
+    product and developer documents. The checker derives their values only
+    from package metadata, the pinned Rust toolchain, the public contract,
+    the Tier-1 manifest, and the checked-in fixture corpora; it deliberately
+    does not scan historical benchmark prose or otherwise interpret prose as
+    a source of truth.
 - `tests/crossval/alpha-crossval.test.ts`
   - Imports only `js/index.js` and executes every fixture ID cited by a
     `parity-tested` record.
@@ -74,22 +81,28 @@ stable-root parity evidence.
   - Generate `js/build-identity.ts`, bind emitted stable/experimental/comparison
     JavaScript closures to a clean revision, validate the release sidecar, and
     resolve an installed package root through regular, non-linked runtime files
-    without traversal or checkout fallback.
+    without traversal or checkout fallback. They also own the shared
+    retained-release-record reader and fail-closed eligibility components used
+    by comparison, Wasm, and memory reports.
 - `js/loader.ts`
   - Narrows the raw backend diagnostic and generated JavaScript identity into
     benchmark-only loader provenance without widening the supported root API.
 - `benchmarks/comparison-report.mjs`, `benchmarks/wasm-report*.mjs`, and
   `benchmarks/memory-check.mjs`
   - Recompute the closure they loaded and record package-root/backend identity.
-    Only the comparison report can reach source/artifact eligibility, and only
-    through retained-package mode.
+    They can reach an established source/artifact match only in retained-package
+    mode with the shared release record and matching clean source identities.
 - `scripts/benchmark-retained-package.mjs` and `scripts/release-archives.mjs`
   - Validate the immutable root/platform archive set before npm, create the
     disposable consumer, and pass the package-root and archive-digest record to
     benchmark tooling. Retained archives are inputs, never mutable workspaces.
-- `tests/spec/build-identity.test.ts` and `benchmarks/comparison-schema.test.mjs`
-  - Cover clean/dirty source identity, stale and forged JavaScript sidecars,
-    malformed package roots, and report eligibility derivation.
+- `tests/spec/build-identity.test.ts`, `crates/core/tests/build_identity.rs`,
+  `tests/spec/wasm-build-identity.test.ts`,
+  `tests/spec/retained-benchmark-provenance.test.ts`, and
+  `benchmarks/comparison-schema.test.mjs`
+  - Cover clean/dirty/no-Git/detached/linked-worktree identity, stale and
+    forged JavaScript sidecars, flavor mismatches, realpath escapes, shared
+    report eligibility derivation, and the injected retained-runner boundary.
 
 ## Evidence flow
 
@@ -134,7 +147,11 @@ When supported behavior changes:
 6. Regenerate the reference with `npm run docs:api`, which emits deterministic
    content with one trailing newline, then require `npm run docs:api -- --check`
    to pass.
-7. If the broad experimental inventory changed, run `npm run compat:matrix`
+7. Run `npm run docs:claims` after the generated-reference freshness check.
+   Update an explicitly marked value only by changing its owning authority and
+   then its marked documentation occurrence in the same review; do not mark
+   historical evidence or forward-looking narrative as a current claim.
+8. If the broad experimental inventory changed, run `npm run compat:matrix`
    and review both generated matrix files.
 
 The fixture reproducibility job installs the hash-locked Linux CPython 3.12

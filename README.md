@@ -20,7 +20,7 @@ remaining release gates require hosted and external evidence:
 3. configure and protect the one-time npm bootstrap authority and subsequent
    OIDC trusted publishers; and
 4. publish and post-verify
-   `0.1.0-alpha.1`.
+   <!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
 
 The generated compatibility matrix is a useful inventory of API analogues. It is not a statement that ndarx implements a percentage of NumPy with semantic parity. An API becomes supported only after its documented argument, dtype, layout, error, and backend behavior has direct evidence.
 
@@ -33,7 +33,7 @@ The first dependable release is intentionally narrower than the API currently ex
 - **Primary user:** Node.js backend developers doing numerical or data preprocessing.
 - **Core operations:** construction, shapes and views, indexing, broadcasting, arithmetic, comparisons, reductions, common statistics, stacking, `dot`, and `matmul`.
 - **Final `v0.1` dtype target:** `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`. The first alpha is intentionally narrower and supports only the dtype roles backed by its manifest.
-- **NumPy reference:** checked-in cross-validation fixtures generated with NumPy 2.2.6.
+- **NumPy reference:** checked-in cross-validation fixtures generated with NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim -->.
 
 Complex arithmetic, exact `int64`/`uint64` JavaScript scalar round-tripping, structured/object/string/datetime dtypes, masked arrays, memory mapping, genuine DLPack, the Python Array API namespace, and browser support are not part of the initial support contract. Some similarly named prototype exports exist today; treat them as experimental unless the compatibility documentation links them to direct parity evidence.
 
@@ -70,7 +70,7 @@ evidence recorded in the Tier-1 manifest remains unsupported alpha-candidate wor
 
 | Environment | Current contract |
 |---|---|
-| Node.js 22.x or 24.x | Only target runtime majors; package metadata marks Node 23, 25, and later majors unsupported (npm warns by default and rejects when `engine-strict` is enabled) |
+| Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> | Only target runtime majors; package metadata marks Node 23, 25, and later majors unsupported (npm warns by default and rejects when `engine-strict` is enabled) |
 | Windows, Linux, macOS native builds | Seven explicit targets and narrow OS/libc floors; prebuilt npm packages are not released yet |
 | Node.js Wasm | Development fallback built from source with `wasm-pack` |
 | Browsers and non-Node JS runtimes | Unsupported |

@@ -25,8 +25,8 @@ Corrective API changes, including removing or relabelling misleading exports, ar
 
 ### Runtime and deployment
 
-- Node.js 22.x and 24.x are the only target JavaScript runtime majors for the
-  initial contract. `engines` is exactly `>=22 <23 || >=24 <25`, and source plus retained
+- Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> are the only target JavaScript runtime majors for the
+  initial contract. `engines` is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->, and source plus retained
   native/Wasm coverage exercise both LTS lines.
 - The napi-rs native addon is the primary execution backend.
 - WebAssembly is a Node.js fallback built with `wasm-pack --target nodejs`.
@@ -48,7 +48,7 @@ The implementation contains additional dtype labels, but their presence is not a
 - Structured, object, string, datetime, timedelta, and masked dtypes are out of scope for `v0.1`.
 
 The list above is the final `v0.1` target, not a blanket promise for
-`0.1.0-alpha.1`. The first alpha deliberately stages dtype support:
+<!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->. The first alpha deliberately stages dtype support:
 
 - `float64` is the primary arithmetic, reduction, joining, and linear-algebra
   dtype;
@@ -99,7 +99,7 @@ If migration from NumPy files is prioritized, real `.npy`/`.npz` interoperabilit
 
 ## Compatibility policy
 
-NumPy 2.2.6 is the initial behavioral reference because the checked-in cross-validation fixture set was generated with that version. This pins the test oracle; it does not imply whole-library compatibility with NumPy 2.2.6.
+NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> is the initial behavioral reference because the checked-in cross-validation fixture set was generated with that version. This pins the test oracle; it does not imply whole-library compatibility with NumPy 2.2.6.
 
 Compatibility records distinguish:
 

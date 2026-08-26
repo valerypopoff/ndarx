@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -135,5 +136,20 @@ describe('build identity generation', () => {
     await writeFile(join(root, 'dist', 'release-metadata', 'build-identity.json'), '{"schemaVersion":1}');
     expect(readJavaScriptBuildIdentity(root)).toMatchObject({ status: 'invalid' });
     expect(resolveNdarxPackageRoot(root)).toMatchObject({ root });
+  });
+
+  it('rejects a package runtime tree redirected through a filesystem link', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-package-root-link-'));
+    const outside = await mkdtemp(join(tmpdir(), 'ndarx-package-root-outside-'));
+    temporaryDirectories.push(root, outside);
+    await mkdir(join(outside, 'dist'), { recursive: true });
+    await mkdir(join(root, 'wasm-dist'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.0.1' }));
+    await writeFile(join(root, 'index.js'), 'module.exports = {};\n');
+    await writeFile(join(outside, 'dist', 'index.js'), 'module.exports = {};\n');
+    await writeFile(join(outside, 'dist', 'experimental.js'), 'module.exports = {};\n');
+    await symlink(join(outside, 'dist'), join(root, 'dist'), 'junction');
+
+    expect(() => resolveNdarxPackageRoot(root)).toThrow(/must resolve below/);
   });
 });

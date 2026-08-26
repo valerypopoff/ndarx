@@ -9,6 +9,7 @@ import {
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 export const BUILD_IDENTITY_SCHEMA = 2;
+export const RETAINED_RELEASE_PROVENANCE_SCHEMA = 1;
 export const JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM =
   'sha256(relativePath-null-sha256-null-v1)';
 export const JAVASCRIPT_BUILD_IDENTITY_SIDECAR =
@@ -16,6 +17,11 @@ export const JAVASCRIPT_BUILD_IDENTITY_SIDECAR =
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const FULL_GIT_SHA_PATTERN = /^[a-f0-9]{40}$/;
+
+const canonicalPathKey = (path) => {
+  const value = resolve(path);
+  return process.platform === 'win32' ? value.toLowerCase() : value;
+};
 
 const isRegularFile = (path) => {
   try {
@@ -251,6 +257,163 @@ export function resolveNdarxPackageRoot(packageRoot, { requireWasm = true } = {}
     packageJsonPath,
     distRoot,
     wasmRoot,
+  });
+}
+
+/**
+ * Read the short-lived record the retained-package runner writes beside the
+ * installed package. It is deliberately an input provenance record, not a
+ * release manifest replacement: its digests bind the disposable consumer to
+ * the already-validated immutable archive set.
+ */
+export function readRetainedReleaseProvenance(packageRoot, provenancePath, {
+  packageMetadata,
+} = {}) {
+  if (!provenancePath) return null;
+  const source = resolveNdarxPackageRoot(packageRoot, { requireWasm: false });
+  const expectedPackage = packageMetadata ?? source.packageMetadata;
+  const path = assertPathBelow(source.root, provenancePath, 'release provenance');
+  if (!isRegularFile(path)) {
+    throw new Error(`release provenance must be a regular file: ${path}`);
+  }
+  assertRealPathBelow(source.root, path, 'release provenance');
+
+  let record;
+  try {
+    record = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    throw new Error(`release provenance must be valid JSON: ${path}`);
+  }
+  if (!record || typeof record !== 'object'
+      || record.schemaVersion !== RETAINED_RELEASE_PROVENANCE_SCHEMA) {
+    throw new Error(`release provenance schemaVersion must equal ${RETAINED_RELEASE_PROVENANCE_SCHEMA}`);
+  }
+  if (canonicalPathKey(record.packageRoot || '') !== canonicalPathKey(source.root)) {
+    throw new Error('release provenance packageRoot does not match --package-root');
+  }
+  if (record.packageIdentity?.name !== expectedPackage.name
+      || record.packageIdentity?.version !== expectedPackage.version) {
+    throw new Error('release provenance package identity does not match --package-root');
+  }
+  if (!SHA256_PATTERN.test(record.manifestSha256 || '')) {
+    throw new Error('release provenance must record a manifest SHA-256');
+  }
+  if (!Array.isArray(record.archives) || record.archives.length < 2
+      || record.archives.some((archive) => typeof archive?.name !== 'string'
+        || archive.name.length === 0
+        || typeof archive.file !== 'string'
+        || archive.file.length === 0
+        || !SHA256_PATTERN.test(archive.sha256 || ''))) {
+    throw new Error('release provenance must record validated root and platform archives');
+  }
+  const archiveNames = record.archives.map((archive) => archive.name);
+  if (new Set(archiveNames).size !== archiveNames.length
+      || archiveNames.filter((name) => name === expectedPackage.name).length !== 1
+      || !archiveNames.some((name) => name !== expectedPackage.name)) {
+    throw new Error('release provenance must name one root archive and one distinct platform archive');
+  }
+  return Object.freeze({
+    path,
+    sha256: sha256File(path),
+    manifestSha256: record.manifestSha256,
+    archives: Object.freeze(record.archives.map((archive) => Object.freeze({
+      name: archive.name,
+      file: archive.file,
+      sha256: archive.sha256,
+    }))),
+  });
+}
+
+/**
+ * Compute the common provenance prerequisite for any retained benchmark
+ * report. Report-specific policy (case selection, NumPy availability, and
+ * sample settings) belongs to the caller and is appended to `reasons` there.
+ */
+export function assessArtifactClaimProvenance({
+  packageMode,
+  sourceRevision,
+  worktreeDirty = false,
+  releaseProvenance = null,
+  nativeBuildIdentity = null,
+  wasmBuildIdentity = undefined,
+  javascriptIdentity,
+  bindingMatchesJavaScript = false,
+} = {}) {
+  const nativeBuildIdentityMatchesRevision = isFullGitSha(nativeBuildIdentity)
+    && nativeBuildIdentity === sourceRevision;
+  const hasWasmBinding = wasmBuildIdentity !== undefined;
+  const wasmBuildIdentityMatchesRevision = hasWasmBinding
+    ? isFullGitSha(wasmBuildIdentity) && wasmBuildIdentity === sourceRevision
+    : null;
+  const bindingIdentitiesMatch = !hasWasmBinding
+    ? null
+    : (!isFullGitSha(nativeBuildIdentity) || !isFullGitSha(wasmBuildIdentity))
+      ? null
+      : nativeBuildIdentity === wasmBuildIdentity;
+  const javascriptBuildIdentity = javascriptIdentity?.sidecar?.sourceRevision ?? null;
+  const javascriptIdentityReason = javascriptIdentity?.reason === undefined
+    ? 'javascript-build-identity-missing'
+    : javascriptIdentity.reason;
+  const javascriptClosureMatchesSidecar = javascriptIdentity?.reason === null;
+  const javascriptBuildIdentityMatchesRevision = javascriptIdentity?.established === true
+    && javascriptBuildIdentity === sourceRevision;
+  const javascriptSourceMatch = javascriptBuildIdentityMatchesRevision
+    ? 'established'
+    : 'not-established';
+  const retainedReleaseProvenanceMatchesPackage = packageMode !== 'retained-package'
+    ? null
+    : releaseProvenance !== null;
+  const sourceArtifactMatch = packageMode === 'retained-package'
+    && retainedReleaseProvenanceMatchesPackage === true
+    && nativeBuildIdentityMatchesRevision
+    && (!hasWasmBinding || wasmBuildIdentityMatchesRevision === true)
+    && (!hasWasmBinding || bindingIdentitiesMatch === true)
+    && javascriptSourceMatch === 'established'
+    && bindingMatchesJavaScript === true
+    ? 'established'
+    : 'not-established';
+  const reasons = [];
+  if (packageMode !== 'retained-package') reasons.push('not-retained-package');
+  if (packageMode === 'retained-package' && retainedReleaseProvenanceMatchesPackage !== true) {
+    reasons.push('release-provenance-missing');
+  }
+  if (!isFullGitSha(sourceRevision)) reasons.push('source-revision-unavailable');
+  if (!isFullGitSha(nativeBuildIdentity)) reasons.push('native-build-identity-missing');
+  else if (!nativeBuildIdentityMatchesRevision) reasons.push('native-build-identity-mismatch');
+  if (hasWasmBinding) {
+    if (!isFullGitSha(wasmBuildIdentity)) reasons.push('wasm-build-identity-missing');
+    else if (!wasmBuildIdentityMatchesRevision) reasons.push('wasm-build-identity-mismatch');
+    if (bindingIdentitiesMatch === false) reasons.push('native-wasm-build-identity-mismatch');
+  }
+  if (javascriptIdentityReason) reasons.push(javascriptIdentityReason);
+  else if (!javascriptBuildIdentityMatchesRevision) reasons.push('javascript-build-identity-mismatch');
+  if (!bindingMatchesJavaScript) reasons.push('binding-javascript-identity-mismatch');
+  if (sourceArtifactMatch !== 'established') {
+    reasons.push('complete-source-artifact-match-not-established');
+  }
+  if (worktreeDirty) reasons.push('worktree-dirty');
+  return Object.freeze({
+    sourceArtifactMatch,
+    sourceArtifactMatchComponents: Object.freeze({
+      nativeBuildIdentity: nativeBuildIdentity ?? null,
+      nativeBuildIdentityMatchesRevision,
+      wasmBuildIdentity: hasWasmBinding ? wasmBuildIdentity ?? null : null,
+      wasmBuildIdentityMatchesRevision,
+      bindingIdentitiesMatch,
+      javascriptSourceMatch,
+      javascriptBuildIdentity,
+      javascriptBuildIdentityMatchesRevision,
+      javascriptClosureMatchesSidecar,
+      javascriptClosureKind: javascriptIdentity?.closureKind ?? null,
+      bindingMatchesJavaScript,
+      javascriptIdentityReason,
+      retainedReleaseProvenanceMatchesPackage,
+    }),
+    claimEligibility: Object.freeze({
+      eligible: reasons.length === 0,
+      scope: 'source/artifact/report provenance prerequisite; not sufficient for controlled performance or release claims',
+      reasons: Object.freeze(reasons),
+    }),
   });
 }
 

@@ -18,7 +18,9 @@ import {
   captureBenchmarkEnvironment,
 } from './environment.mjs';
 import {
+  assessArtifactClaimProvenance,
   isFullGitSha,
+  readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
 } from '../scripts/artifact-provenance.mjs';
 
@@ -37,6 +39,7 @@ Options:
   --out <path>             Markdown report path
   --json <path>            JSON report path
   --package-root <path>    Load bindings only from this installed package root
+  --release-provenance <path>  Validated retained-archive record below --package-root
   --help                   Show this message
 `;
 }
@@ -54,6 +57,7 @@ function parseArgs(args) {
     outPath: DEFAULT_OUT,
     jsonPath: DEFAULT_JSON,
     packageRoot: null,
+    releaseProvenance: null,
   };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -73,6 +77,9 @@ function parseArgs(args) {
     } else if (arg === '--package-root') {
       options.packageRoot = valueAfter(args, index, arg);
       index += 1;
+    } else if (arg === '--release-provenance') {
+      options.releaseProvenance = valueAfter(args, index, arg);
+      index += 1;
     } else throw new Error(`unknown option ${arg}`);
   }
   if (!options.help && (!Number.isInteger(options.samples) || options.samples < 2 || options.samples % 2 !== 0)) {
@@ -84,6 +91,9 @@ function parseArgs(args) {
   }
   if (resolve(ROOT, options.outPath) === resolve(ROOT, options.jsonPath)) {
     throw new Error('--out and --json must be different paths');
+  }
+  if (options.releaseProvenance && !options.packageRoot) {
+    throw new Error('--release-provenance requires --package-root');
   }
   return options;
 }
@@ -162,7 +172,7 @@ function runTier(tier, sample, order, packageRoot, packageRootExplicit) {
   return parsed;
 }
 
-function assertMatchingProvenance(nativeRun, wasmRun) {
+function assertMatchingProvenance(nativeRun, wasmRun, packageMode) {
   const native = nativeRun.artifactProvenance;
   const wasm = wasmRun.artifactProvenance;
   if (!native || !wasm) throw new Error('native/Wasm workers did not record artifact provenance');
@@ -188,15 +198,17 @@ function assertMatchingProvenance(nativeRun, wasmRun) {
   if (new Set(identities).size > 1) {
     throw new Error('native and Wasm bindings have different build identities');
   }
+  const bindingIdentityMatches = isFullGitSha(identities[0])
+    && identities[0] === identities[1];
   return Object.freeze({
-    packageMode: native.packageMode,
+    packageMode,
     packageRoot: native.packageRoot,
     packageIdentity: native.packageIdentity,
     javascriptBuildIdentity: native.javascriptBuildIdentity,
     javascriptIdentityReason: native.javascriptIdentityReason,
     nativeBuildIdentity: native.bindingBuildIdentity,
     wasmBuildIdentity: wasm.bindingBuildIdentity,
-    bindingIdentityMatches: identities[0] === identities[1],
+    bindingIdentityMatches,
     wasmArtifacts: wasm.loadedWasmArtifacts,
   });
 }
@@ -250,6 +262,11 @@ async function main() {
   if (options.packageRoot && resolve(packageRoot) === resolve(ROOT)) {
     throw new Error('--package-root must name an installed package, not this benchmark checkout');
   }
+  const releaseProvenance = readRetainedReleaseProvenance(packageRoot, options.releaseProvenance, {
+    packageMetadata: packageSource.packageMetadata,
+  });
+  const packageMode = releaseProvenance ? 'retained-package'
+    : packageRootExplicit ? 'package-root' : 'checkout';
   const thread = applyThreadPolicy(options.threads);
   const outPath = resolve(ROOT, options.outPath);
   const jsonPath = resolve(ROOT, options.jsonPath);
@@ -273,7 +290,7 @@ async function main() {
         );
       }
       assertMatchingCases(pair.native, pair.wasm);
-      assertMatchingProvenance(pair.native, pair.wasm);
+      assertMatchingProvenance(pair.native, pair.wasm, packageMode);
       samples.push(pair);
     }
     const names = assertMatchingCases(samples[0].native, samples[0].wasm);
@@ -292,10 +309,15 @@ async function main() {
         wasmSlowdownMadPercent: madPercent(slowdowns),
       };
     });
+    const checkoutRevision = options.packageRoot
+      ? null
+      : commandOutput('git', ['rev-parse', 'HEAD']);
     const source = {
       gitRevision: isFullGitSha(samples[0].native.artifactProvenance.javascriptBuildIdentity)
         ? samples[0].native.artifactProvenance.javascriptBuildIdentity
-        : commandOutput('git', ['rev-parse', 'HEAD']),
+        : (isFullGitSha(checkoutRevision)
+          ? checkoutRevision
+          : null),
       worktreeDirty: options.packageRoot ? false : (() => {
         const status = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
         return status !== 'unavailable' && status !== '';
@@ -305,14 +327,41 @@ async function main() {
       native: samples[0].native.runtime,
       wasm: samples[0].wasm.runtime,
     };
-    const artifactProvenance = assertMatchingProvenance(samples[0].native, samples[0].wasm);
+    const rawArtifactProvenance = assertMatchingProvenance(samples[0].native, samples[0].wasm, packageMode);
+    const javascriptIdentity = {
+      established: rawArtifactProvenance.javascriptIdentityReason === null
+        && isFullGitSha(rawArtifactProvenance.javascriptBuildIdentity),
+      reason: rawArtifactProvenance.javascriptIdentityReason,
+      closureKind: 'stable',
+      sidecar: { sourceRevision: rawArtifactProvenance.javascriptBuildIdentity },
+    };
+    const bindingMatchesJavaScript = isFullGitSha(rawArtifactProvenance.javascriptBuildIdentity)
+      && rawArtifactProvenance.nativeBuildIdentity === rawArtifactProvenance.javascriptBuildIdentity
+      && rawArtifactProvenance.wasmBuildIdentity === rawArtifactProvenance.javascriptBuildIdentity;
+    const provenanceAssessment = assessArtifactClaimProvenance({
+      packageMode,
+      sourceRevision: source.gitRevision,
+      worktreeDirty: source.worktreeDirty,
+      releaseProvenance,
+      nativeBuildIdentity: rawArtifactProvenance.nativeBuildIdentity,
+      wasmBuildIdentity: rawArtifactProvenance.wasmBuildIdentity,
+      javascriptIdentity,
+      bindingMatchesJavaScript,
+    });
+    const artifactProvenance = {
+      ...rawArtifactProvenance,
+      releaseProvenance,
+      sourceArtifactMatch: provenanceAssessment.sourceArtifactMatch,
+      sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
+    };
     const nativeTarget = runtime.native?.platform?.target;
     const report = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       suite: 'ndarx-native-wasm-slowdown',
       generatedAt: new Date().toISOString(),
       source,
       artifactProvenance,
+      claimEligibility: provenanceAssessment.claimEligibility,
       environment: captureBenchmarkEnvironment({
         tier: 'native-versus-wasm diagnostic',
         suite: 'ndarx-native-wasm-slowdown',

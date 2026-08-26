@@ -4,13 +4,13 @@ ndarx is currently a pre-alpha, source-checkout project. It is not published as 
 
 ## Prerequisites
 
-- Node.js 22.x or 24.x and npm.
-- rustup. The committed `rust-toolchain.toml` selects Rust 1.95.0, including the required formatter and linter components.
+- Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> and npm.
+- rustup. The committed `rust-toolchain.toml` selects Rust <!-- ndarx-claim: rust-toolchain-version -->`1.95.0`<!-- /ndarx-claim -->, including the required formatter and linter components.
 - A native build toolchain for your platform. napi-rs documents the platform prerequisites when a compiler or linker is missing.
 - `wasm-pack` only if you want to build and exercise the Node.js Wasm fallback.
 
 Python is not required for ordinary TypeScript/Rust development. It is used
-when regenerating the checked-in NumPy 2.2.6 reference fixtures and when
+when regenerating the checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> reference fixtures and when
 running the canonical NumPy comparison report. Fixture work uses
 `requirements-fixtures.txt`; comparison work uses the separate pinned
 `benchmarks/requirements-comparison.txt` (NumPy plus threadpoolctl). See

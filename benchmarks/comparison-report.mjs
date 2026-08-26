@@ -16,8 +16,10 @@ import { performance } from 'node:perf_hooks';
 
 import { captureBenchmarkEnvironment } from './environment.mjs';
 import {
+  assessArtifactClaimProvenance,
   assertPathBelow,
   isFullGitSha,
+  readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
@@ -224,45 +226,9 @@ if (options.packageRoot && canonicalPathKey(packageRoot) === canonicalPathKey(RO
   throw new Error('--package-root must name an installed package, not this benchmark checkout');
 }
 
-function readReleaseProvenance(path) {
-  if (!path) return null;
-  const resolvedPath = assertPathBelow(packageRoot, path, 'release provenance');
-  let record;
-  try {
-    record = JSON.parse(readFileSync(resolvedPath, 'utf8'));
-  } catch {
-    throw new Error(`release provenance must be valid JSON: ${resolvedPath}`);
-  }
-  if (!record || typeof record !== 'object' || record.schemaVersion !== 1) {
-    throw new Error('release provenance schemaVersion must equal 1');
-  }
-  if (canonicalPathKey(record.packageRoot || '') !== canonicalPathKey(packageRoot)) {
-    throw new Error('release provenance packageRoot does not match --package-root');
-  }
-  if (record.packageIdentity?.name !== packageSource.packageMetadata.name
-      || record.packageIdentity?.version !== packageSource.packageMetadata.version) {
-    throw new Error('release provenance package identity does not match --package-root');
-  }
-  if (!/^[a-f0-9]{64}$/.test(record.manifestSha256 || '')) {
-    throw new Error('release provenance must record a manifest SHA-256');
-  }
-  if (!Array.isArray(record.archives) || record.archives.length < 2
-      || record.archives.some((archive) => !/^[a-f0-9]{64}$/.test(archive?.sha256 || ''))) {
-    throw new Error('release provenance must record validated root and platform archives');
-  }
-  return Object.freeze({
-    path: resolvedPath,
-    sha256: sha256File(resolvedPath),
-    manifestSha256: record.manifestSha256,
-    archives: record.archives.map((archive) => Object.freeze({
-      name: archive.name,
-      file: archive.file,
-      sha256: archive.sha256,
-    })),
-  });
-}
-
-const releaseProvenance = readReleaseProvenance(options.releaseProvenance);
+const releaseProvenance = readRetainedReleaseProvenance(packageRoot, options.releaseProvenance, {
+  packageMetadata: packageSource.packageMetadata,
+});
 if (options.output) recoverInterruptedComparisonOutput(options.output);
 const outputAttempt = options.output
   ? beginComparisonOutputAttempt(options.output, {
@@ -1401,34 +1367,17 @@ const ndarxLinalgBackends = experimental.linalgBackendConfig();
 const buildIdentity = loaderArtifactProvenance?.bindingBuildIdentity
   ?? runtimeIdentity?.package?.buildIdentity
   ?? null;
-const nativeBuildIdentityMatchesRevision = isFullGitSha(buildIdentity)
-  && buildIdentity === gitRevision;
-const javascriptBuildIdentityMatchesRevision = javascriptIdentity.established
-  && javascriptIdentity.sidecar?.sourceRevision === gitRevision;
-const javascriptSourceMatch = javascriptBuildIdentityMatchesRevision
-  ? 'established'
-  : 'not-established';
 const bindingMatchesJavaScript = loaderArtifactProvenance?.bindingMatchesJavaScript === true;
-const sourceArtifactMatch = packageMode === 'retained-package'
-  && nativeBuildIdentityMatchesRevision
-  && javascriptSourceMatch === 'established'
-  && bindingMatchesJavaScript
-  ? 'established'
-  : 'not-established';
-const claimEligibilityReasons = [];
-if (packageMode !== 'retained-package') claimEligibilityReasons.push('not-retained-package');
-if (!gitRevision) claimEligibilityReasons.push('source-revision-unavailable');
-if (!isFullGitSha(buildIdentity)) claimEligibilityReasons.push('native-build-identity-missing');
-else if (!nativeBuildIdentityMatchesRevision) claimEligibilityReasons.push('native-build-identity-mismatch');
-if (javascriptIdentity.reason) claimEligibilityReasons.push(javascriptIdentity.reason);
-else if (!javascriptBuildIdentityMatchesRevision) {
-  claimEligibilityReasons.push('javascript-build-identity-mismatch');
-}
-if (!bindingMatchesJavaScript) claimEligibilityReasons.push('binding-javascript-identity-mismatch');
-if (sourceArtifactMatch !== 'established') {
-  claimEligibilityReasons.push('complete-source-artifact-match-not-established');
-}
-if (worktreeDirty) claimEligibilityReasons.push('worktree-dirty');
+const baseProvenance = assessArtifactClaimProvenance({
+  packageMode,
+  sourceRevision: gitRevision,
+  worktreeDirty,
+  releaseProvenance,
+  nativeBuildIdentity: buildIdentity,
+  javascriptIdentity,
+  bindingMatchesJavaScript,
+});
+const claimEligibilityReasons = [...baseProvenance.claimEligibility.reasons];
 if (manifest.provenance.manifestKind !== 'canonical') claimEligibilityReasons.push('custom-manifest');
 if (manifest.provenance.caseSet !== 'full') claimEligibilityReasons.push('case-subset');
 if (options.skipPython) claimEligibilityReasons.push('numpy-skipped');
@@ -1466,19 +1415,9 @@ const report = {
     packageIdentity: { name: rootPackage.name, version: rootPackage.version },
     packageMode,
     releaseProvenance,
-    sourceArtifactMatch,
-    sourceArtifactMatchComponents: {
-      nativeBuildIdentity: buildIdentity ?? null,
-      nativeBuildIdentityMatchesRevision,
-      javascriptSourceMatch,
-      javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
-      javascriptBuildIdentityMatchesRevision,
-      javascriptClosureMatchesSidecar: javascriptIdentity.reason === null,
-      javascriptClosureKind: javascriptIdentity.closureKind,
-      bindingMatchesJavaScript,
-      javascriptIdentityReason: javascriptIdentity.reason,
-    },
-    sourceArtifactMatchDetail: sourceArtifactMatch === 'established'
+    sourceArtifactMatch: baseProvenance.sourceArtifactMatch,
+    sourceArtifactMatchComponents: baseProvenance.sourceArtifactMatchComponents,
+    sourceArtifactMatchDetail: baseProvenance.sourceArtifactMatch === 'established'
       ? 'the retained native package, compiled JavaScript closure, and release archives match one clean source revision'
       : 'the loaded package does not satisfy every retained native plus JavaScript provenance requirement',
     stableEntry,
@@ -1488,7 +1427,7 @@ const report = {
   },
   claimEligibility: {
     eligible: claimEligibilityReasons.length === 0,
-    scope: 'source/artifact/report provenance prerequisite; not sufficient for controlled performance or release claims',
+    scope: baseProvenance.claimEligibility.scope,
     reasons: claimEligibilityReasons,
   },
   selection: {

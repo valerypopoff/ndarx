@@ -160,7 +160,8 @@ compiled module or a forged/stale sidecar therefore fails closed.
 
 The native/Wasm slowdown worker also records the exact Wasm module and `.wasm` binary selected by
 the loader (scalar, SIMD, or relaxed SIMD), rather than assuming the scalar fallback. Its report
-is diagnostic tier evidence, not retained-package release evidence.
+can reach the common provenance prerequisite only when its parent receives the same retained-package
+record as comparison and memory and every loaded identity matches; otherwise it remains diagnostic.
 
 Direct checkout reports remain useful local diagnostics, but always record
 `not-retained-package` among their eligibility reasons. To benchmark the exact immutable archive
@@ -176,14 +177,14 @@ The runner validates `release-packages/manifest.json` before it invokes npm, ins
 and current-platform archives into a disposable consumer, places a byte-identical native binary
 under the temporary root package, and removes the sibling optional package so every loaded native,
 Wasm, and `dist/` artifact is below `--package-root`. It writes the validated manifest and archive
-digests to a temporary release-provenance record. The comparison suite consumes and validates that
-record; Wasm and memory suites currently use the installed package root but do not bind their
-outputs to the archive manifest, so they remain diagnostic. The runner never falls back to
-checkout `dist/` or mutates retained archives. Only a full retained-package comparison with clean
-matching native and JavaScript identities may report `sourceArtifactMatch: "established"`; that
-remains a provenance prerequisite, not a controlled-host performance or release claim. R5.1-A in
-[`plan.md`](../plan.md#r51--establish-a-clean-controlled-benchmark-baseline) tracks the remaining
-Wasm/memory provenance and retained-runner isolation tests.
+digests to a temporary release-provenance record. Every report entrypoint consumes and validates
+that record below the installed package root, then uses the shared artifact-provenance policy:
+native (and, for the Wasm report, selected Wasm) binding identity, observed JavaScript closure,
+package identity, and retained archive record must agree on one clean full SHA. A plain installed
+directory and every checkout report remain diagnostic. The runner never falls back to checkout
+`dist/` or mutates retained archives, and rejects passthrough attempts to replace its
+`--package-root` or `--release-provenance` arguments. An established `sourceArtifactMatch` is still only a
+provenance prerequisite, not a controlled-host performance or release claim.
 
 The native/Wasm report defaults to four samples with alternating native-first
 and Wasm-first worker order, fixed one-thread execution, pre-timing value and

@@ -12,12 +12,17 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
 import {
+  assessArtifactClaimProvenance,
   assertPathBelow,
+  assertRealPathBelow,
+  isFullGitSha,
+  readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
@@ -28,15 +33,25 @@ if (typeof globalThis.gc !== 'function') {
 
 const args = process.argv.slice(2);
 let packageRootArgument = null;
+let releaseProvenanceArgument = null;
 for (let index = 0; index < args.length; index += 1) {
-  if (args[index] !== '--package-root') {
-    throw new Error(`unknown option ${args[index]}; use --package-root <path>`);
-  }
-  packageRootArgument = args[index + 1];
-  if (!packageRootArgument || packageRootArgument.startsWith('--')) {
-    throw new Error('--package-root requires a package directory');
+  if (args[index] === '--package-root') {
+    packageRootArgument = args[index + 1];
+    if (!packageRootArgument || packageRootArgument.startsWith('--')) {
+      throw new Error('--package-root requires a package directory');
+    }
+  } else if (args[index] === '--release-provenance') {
+    releaseProvenanceArgument = args[index + 1];
+    if (!releaseProvenanceArgument || releaseProvenanceArgument.startsWith('--')) {
+      throw new Error('--release-provenance requires a provenance record path');
+    }
+  } else {
+    throw new Error(`unknown option ${args[index]}; use --package-root <path> and optional --release-provenance <path>`);
   }
   index += 1;
+}
+if (releaseProvenanceArgument && !packageRootArgument) {
+  throw new Error('--release-provenance requires --package-root');
 }
 const checkoutRoot = resolve(import.meta.dirname, '..');
 const packageSource = resolveNdarxPackageRoot(packageRootArgument ?? checkoutRoot, {
@@ -46,6 +61,11 @@ if (packageRootArgument && resolve(packageSource.root) === checkoutRoot) {
   throw new Error('--package-root must name an installed package, not this benchmark checkout');
 }
 const packageRoot = packageSource.root;
+const releaseProvenance = readRetainedReleaseProvenance(packageRoot, releaseProvenanceArgument, {
+  packageMetadata: packageSource.packageMetadata,
+});
+const packageMode = releaseProvenance ? 'retained-package'
+  : packageRootArgument ? 'package-root' : 'checkout';
 const entry = resolve(packageRoot, 'dist', 'index.js');
 const require = createRequire(entry);
 const np = require(entry);
@@ -53,6 +73,7 @@ const loadedNativeArtifacts = Object.keys(require.cache)
   .filter((path) => path.endsWith('.node'));
 for (const path of loadedNativeArtifacts) {
   assertPathBelow(packageRoot, path, 'loaded native artifact');
+  assertRealPathBelow(packageRoot, path, 'loaded native artifact');
 }
 const distRoot = resolve(packageRoot, 'dist');
 const loadedJavaScriptArtifacts = Object.keys(require.cache)
@@ -67,6 +88,34 @@ const loadedJavaScriptArtifacts = Object.keys(require.cache)
   }));
 const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts, {
   closureKind: 'stable',
+});
+const runtime = np.showRuntime();
+const runtimeIdentity = runtime.package.buildIdentity;
+const commandOutput = (command, commandArgs) => {
+  const result = spawnSync(command, commandArgs, {
+    cwd: checkoutRoot,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  return result.status === 0 ? String(result.stdout || '').trim() : null;
+};
+const checkoutRevision = commandOutput('git', ['rev-parse', 'HEAD']);
+const sourceRevision = isFullGitSha(javascriptIdentity.sidecar?.sourceRevision)
+  ? javascriptIdentity.sidecar.sourceRevision
+  : (!packageRootArgument && isFullGitSha(checkoutRevision) ? checkoutRevision : null);
+const worktreeDirty = packageRootArgument ? false : (() => {
+  const status = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
+  return status !== null && status !== '';
+})();
+const provenanceAssessment = assessArtifactClaimProvenance({
+  packageMode,
+  sourceRevision,
+  worktreeDirty,
+  releaseProvenance,
+  nativeBuildIdentity: runtimeIdentity,
+  javascriptIdentity,
+  bindingMatchesJavaScript: isFullGitSha(runtimeIdentity)
+    && runtimeIdentity === javascriptIdentity.sidecar?.sourceRevision,
 });
 const MIB = 1024 * 1024;
 const ARRAY_ELEMENTS = 131_072; // 1 MiB of float64 payload.
@@ -129,10 +178,14 @@ assert.equal(allocationError.code, 'NDARX_E_VALUE');
 assert.deepEqual(np.tolist(np.ones([2], 'float64')), [1, 1]);
 
 const report = {
-  schemaVersion: 2,
-  packageVersion: np.showRuntime().package.version,
+  schemaVersion: 3,
+  packageVersion: runtime.package.version,
   backend: np.tier,
   node: process.version,
+  source: {
+    gitRevision: sourceRevision,
+    worktreeDirty,
+  },
   workload: {
     arrayElements: ARRAY_ELEMENTS,
     heldArrays: 24,
@@ -151,16 +204,20 @@ const report = {
   },
   allocationFailureCode: allocationError.code,
   artifactProvenance: {
-    packageMode: packageRootArgument ? 'package-root' : 'checkout',
+    packageMode,
     packageRoot,
     packageIdentity: packageSource.packageMetadata,
-    bindingBuildIdentity: np.showRuntime().package.buildIdentity,
+    bindingBuildIdentity: runtimeIdentity,
     javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
     javascriptIdentityReason: javascriptIdentity.reason,
     javascriptClosureKind: javascriptIdentity.closureKind,
     loadedJavaScriptClosure: javascriptIdentity.observedClosure,
     loadedNativeArtifacts,
+    releaseProvenance,
+    sourceArtifactMatch: provenanceAssessment.sourceArtifactMatch,
+    sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
   },
+  claimEligibility: provenanceAssessment.claimEligibility,
 };
 
 console.log(JSON.stringify(report, null, 2));

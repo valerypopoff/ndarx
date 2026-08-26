@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "path": "README.md",
+      "claims": ["planned-alpha-version", "numpy-oracle-version", "node-target-majors"]
+    },
+    {
+      "path": "PRODUCT.md",
+      "claims": ["node-target-majors", "node-engine-range", "planned-alpha-version", "numpy-oracle-version"]
+    },
+    {
+      "path": "ROADMAP.md",
+      "claims": ["planned-alpha-version", "checkout-package-version", "tier1-operation-count", "parity-tested-count", "supported-subset-count", "intentional-analogue-count", "direct-alpha-selection-count", "randomized-case-count", "randomized-family-count", "node-engine-range"]
+    },
+    {
+      "path": "docs/getting-started.md",
+      "claims": ["node-target-majors", "rust-toolchain-version", "numpy-oracle-version"]
+    },
+    {
+      "path": "docs/compatibility.md",
+      "claims": ["tier1-operation-count", "parity-tested-count", "supported-subset-count", "intentional-analogue-count", "numpy-oracle-version", "runtime-export-count", "type-export-count", "supported-array-member-count", "randomized-case-count"]
+    },
+    {
+      "path": "docs/runtime-support.md",
+      "claims": ["node-engine-range"]
+    },
+    {
+      "path": "docs/api-reference.md",
+      "claims": ["planned-alpha-version"]
+    },
+    {
+      "path": "docs/alpha-limitations.md",
+      "claims": ["node-target-majors"]
+    },
+    {
+      "path": "docs/releasing.md",
+      "claims": ["rust-toolchain-version", "checkout-package-version", "planned-alpha-version"]
+    }
+  ]
+}

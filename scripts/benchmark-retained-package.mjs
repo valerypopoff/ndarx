@@ -14,15 +14,18 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
+import {
+  assertRealPathBelow,
+  resolveNdarxPackageRoot,
+} from './artifact-provenance.mjs';
 import {
   currentPlatformTarget,
   nativeBinaryName,
   platformPackageName,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
-
-const root = process.cwd();
 
 function usage() {
   return `Usage: node scripts/benchmark-retained-package.mjs [options] [-- benchmark options]
@@ -38,7 +41,7 @@ installed ndarx directory through --package-root and cannot load checkout dist.
 `;
 }
 
-function parseArgs(args) {
+export function parseRetainedBenchmarkArgs(args) {
   const options = {
     releaseDirectory: 'release-packages',
     suite: 'comparison',
@@ -84,7 +87,7 @@ const resolveNpmCli = () => {
   return npmCli;
 };
 
-function run(command, args, { cwd = root, env = process.env } = {}) {
+function run(command, args, { cwd = process.cwd(), env = process.env } = {}) {
   const result = spawnSync(command, args, {
     cwd,
     env,
@@ -98,61 +101,99 @@ function run(command, args, { cwd = root, env = process.env } = {}) {
 const sha256 = async (path) =>
   createHash('sha256').update(await readFile(path)).digest('hex');
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
-  if (options.help) {
-    process.stdout.write(usage());
-    return;
+function validateRetainedBenchmarkOptions(options) {
+  if (!options || !['comparison', 'wasm', 'memory'].includes(options.suite)) {
+    throw new Error('retained benchmark suite must be comparison, wasm, or memory');
   }
-  const archives = await loadReleaseArchives(options.releaseDirectory, { root });
-  const target = currentPlatformTarget();
+  if (!Array.isArray(options.passthrough)) {
+    throw new Error('retained benchmark passthrough arguments must be an array');
+  }
+  for (const argument of options.passthrough) {
+    if (argument === '--package-root' || argument === '--release-provenance') {
+      throw new Error(`${argument} is owned by the retained-package runner and cannot be passed after --`);
+    }
+  }
+}
+
+async function prepareInstalledConsumer({
+  archives,
+  target,
+  temporaryRoot,
+  commandRunner = run,
+  npmCli = resolveNpmCli(),
+}) {
+  const consumer = join(temporaryRoot, 'consumer');
+  await mkdir(consumer);
+  await writeFile(
+    join(consumer, 'package.json'),
+    `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`,
+    'utf8',
+  );
+  const platformTarball = archives.platformTarballs.get(target);
+  commandRunner(process.execPath, [
+    npmCli,
+    'install',
+    '--ignore-scripts',
+    '--omit=optional',
+    '--no-audit',
+    '--no-fund',
+    '--no-package-lock',
+    archives.rootTarball,
+    platformTarball,
+  ], { cwd: consumer });
+
+  const packageRoot = join(consumer, 'node_modules', archives.rootPackage.name);
+  const platformPackage = platformPackageName(archives.rootPackage.name, target);
+  const binary = nativeBinaryName(target);
+  const installedPlatformBinary = join(consumer, 'node_modules', platformPackage, binary);
+  const localBinary = join(packageRoot, binary);
+  await copyFile(installedPlatformBinary, localBinary);
+  // The generated native loader prefers a colocated binary. Removing the
+  // sibling optional package means every loaded benchmark artifact remains
+  // below --package-root while retaining the exact validated bytes.
+  await rm(join(consumer, 'node_modules', platformPackage), { recursive: true, force: true });
+  return packageRoot;
+}
+
+export async function runRetainedBenchmark(options, {
+  root = process.cwd(),
+  loadArchives = loadReleaseArchives,
+  targetForHost = currentPlatformTarget,
+  createTemporaryRoot = (prefix) => mkdtemp(prefix),
+  prepareConsumer = prepareInstalledConsumer,
+  commandRunner = run,
+  hashFile = sha256,
+  remove = rm,
+  write = writeFile,
+} = {}) {
+  validateRetainedBenchmarkOptions(options);
+  const archives = await loadArchives(options.releaseDirectory, { root });
+  const target = targetForHost();
   const platformTarball = archives.platformTarballs.get(target);
   if (!platformTarball) throw new Error(`retained archives do not contain ${target}`);
   const platformEntry = archives.manifest.platforms.find((entry) => entry.target === target);
   if (!platformEntry) throw new Error(`retained manifest does not describe ${target}`);
 
-  const npmCli = resolveNpmCli();
-  const temporaryRoot = await mkdtemp(join(tmpdir(), 'ndarx-retained-benchmark-'));
+  const temporaryRoot = await createTemporaryRoot(join(tmpdir(), 'ndarx-retained-benchmark-'));
   try {
-    const consumer = join(temporaryRoot, 'consumer');
-    await mkdir(consumer);
-    await writeFile(
-      join(consumer, 'package.json'),
-      `${JSON.stringify({ private: true, type: 'commonjs' }, null, 2)}\n`,
-      'utf8',
-    );
-    run(process.execPath, [
-      npmCli,
-      'install',
-      '--ignore-scripts',
-      '--omit=optional',
-      '--no-audit',
-      '--no-fund',
-      '--no-package-lock',
-      archives.rootTarball,
-      platformTarball,
-    ], { cwd: consumer });
-
-    const packageRoot = join(consumer, 'node_modules', archives.rootPackage.name);
-    const platformPackage = platformPackageName(archives.rootPackage.name, target);
-    const binary = nativeBinaryName(target);
-    const installedPlatformBinary = join(consumer, 'node_modules', platformPackage, binary);
-    const localBinary = join(packageRoot, binary);
-    await copyFile(installedPlatformBinary, localBinary);
-    // The generated native loader prefers a colocated binary. Removing the
-    // sibling optional package means every loaded benchmark artifact remains
-    // below --package-root while retaining the exact validated bytes.
-    await rm(join(consumer, 'node_modules', platformPackage), { recursive: true, force: true });
+    const preparedPackageRoot = await prepareConsumer({ archives, target, temporaryRoot, commandRunner });
+    assertRealPathBelow(temporaryRoot, preparedPackageRoot, 'installed package root');
+    const packageSource = resolveNdarxPackageRoot(preparedPackageRoot, { requireWasm: true });
+    if (packageSource.packageMetadata.name !== archives.rootPackage.name
+        || packageSource.packageMetadata.version !== archives.rootPackage.version) {
+      throw new Error('installed package identity does not match the retained root archive');
+    }
+    const packageRoot = packageSource.root;
 
     const provenancePath = join(packageRoot, 'benchmark-release-provenance.json');
-    await writeFile(provenancePath, `${JSON.stringify({
+    await write(provenancePath, `${JSON.stringify({
       schemaVersion: 1,
       packageRoot,
       packageIdentity: {
         name: archives.rootPackage.name,
         version: archives.rootPackage.version,
       },
-      manifestSha256: await sha256(join(archives.stagingDirectory, 'manifest.json')),
+      manifestSha256: await hashFile(join(archives.stagingDirectory, 'manifest.json')),
       archives: [
         {
           name: archives.manifest.root.name,
@@ -167,23 +208,22 @@ async function main() {
       ],
     }, null, 2)}\n`, 'utf8');
 
-    const common = ['--package-root', packageRoot];
+    const common = ['--package-root', packageRoot, '--release-provenance', provenancePath];
     if (options.suite === 'comparison') {
-      run(process.execPath, [
+      commandRunner(process.execPath, [
         '--expose-gc',
         join(root, 'benchmarks', 'comparison-report.mjs'),
         ...common,
-        '--release-provenance', provenancePath,
         ...options.passthrough,
       ]);
     } else if (options.suite === 'wasm') {
-      run(process.execPath, [
+      commandRunner(process.execPath, [
         join(root, 'benchmarks', 'wasm-report.mjs'),
         ...common,
         ...options.passthrough,
       ]);
     } else {
-      run(process.execPath, [
+      commandRunner(process.execPath, [
         '--expose-gc',
         join(root, 'benchmarks', 'memory-check.mjs'),
         ...common,
@@ -191,11 +231,22 @@ async function main() {
       ]);
     }
   } finally {
-    await rm(temporaryRoot, { recursive: true, force: true });
+    await remove(temporaryRoot, { recursive: true, force: true });
   }
 }
 
-main().catch((error) => {
-  console.error(`Retained-package benchmark failed: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
-});
+async function main() {
+  const options = parseRetainedBenchmarkArgs(process.argv.slice(2));
+  if (options.help) {
+    process.stdout.write(usage());
+    return;
+  }
+  await runRetainedBenchmark(options);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(`Retained-package benchmark failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  });
+}

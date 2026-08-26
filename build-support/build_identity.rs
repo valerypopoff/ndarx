@@ -109,7 +109,7 @@ fn is_full_git_sha(value: &str) -> bool {
     value.len() == FULL_GIT_SHA_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn clean_git_identity(workspace_root: &Path) -> Option<String> {
+pub fn clean_git_identity(workspace_root: &Path) -> Option<String> {
     if git_output(workspace_root, &["rev-parse", "--is-inside-work-tree"]).as_deref()
         != Some("true")
     {

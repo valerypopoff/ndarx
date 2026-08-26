@@ -667,6 +667,12 @@ export function validateComparisonEvidenceReport(report) {
         errors.push(`source.sourceArtifactMatchComponents.${field} must be recorded`);
       }
     }
+    const retainedRecordMatchesPackage = report.source?.packageMode === 'retained-package'
+      ? true
+      : null;
+    if (matchComponents.retainedReleaseProvenanceMatchesPackage !== retainedRecordMatchesPackage) {
+      errors.push('source.sourceArtifactMatchComponents.retainedReleaseProvenanceMatchesPackage must match package mode');
+    }
     if (matchComponents.javascriptClosureKind !== 'comparison') {
       errors.push('source.sourceArtifactMatchComponents.javascriptClosureKind must be comparison');
     }
@@ -696,6 +702,7 @@ export function validateComparisonEvidenceReport(report) {
       errors.push('JavaScript source/artifact match must be derived from its recorded identity and closure');
     }
     const completeMatch = report.source?.packageMode === 'retained-package'
+      && matchComponents.retainedReleaseProvenanceMatchesPackage === true
       && matchComponents.nativeBuildIdentityMatchesRevision === true
       && matchComponents.javascriptSourceMatch === 'established'
       && matchComponents.bindingMatchesJavaScript === true;

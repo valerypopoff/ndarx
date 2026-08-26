@@ -269,6 +269,7 @@ jobs:
         run: |
           node scripts/validate-tier1-compatibility.mjs
           npm run docs:api -- --check
+          npm run docs:claims
 
       - name: Verify compatibility matrix is up-to-date
         run: |

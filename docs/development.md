@@ -92,6 +92,9 @@ npm run typecheck:public
 npm run typecheck:harness
 npm run runtime:check
 npm run compat:validate
+npm run docs:api -- --check
+npm run docs:claims
+node scripts/check-doc-links.mjs
 npm run test:ci
 npm run compat:drift
 npm audit --audit-level=high
@@ -103,8 +106,9 @@ For a provenance-affecting build or benchmark change, also run the focused ident
 checks in native and forced-Wasm modes, then build every shipped Wasm flavor:
 
 ```bash
-npm run test:ci -- tests/spec/build-identity.test.ts tests/spec/benchmark-comparison-schema.test.ts
-npm run test:ci -- --force-wasm tests/spec/build-identity.test.ts tests/spec/benchmark-comparison-schema.test.ts
+npm run test:ci -- tests/spec/build-identity.test.ts tests/spec/wasm-build-identity.test.ts tests/spec/retained-benchmark-provenance.test.ts tests/spec/benchmark-comparison-schema.test.ts
+npm run test:ci -- --force-wasm tests/spec/build-identity.test.ts tests/spec/wasm-build-identity.test.ts tests/spec/retained-benchmark-provenance.test.ts tests/spec/benchmark-comparison-schema.test.ts
+cargo test --locked -p ndarx-core --test build_identity
 npm run bench:comparisons:test
 npm run build:wasm
 npm run build:wasm:simd
@@ -487,7 +491,7 @@ The main workflow enforces:
 - A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
 - A from-scratch native and TypeScript build before compatibility generation.
 - Byte-for-byte direct and randomized NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, incomplete randomized API/family coverage, schema/seed/budget/order drift, oversized records, and Wasm evidence commands that do not actually force Wasm.
-- Local documentation-link validation and execution of the documented preprocessing example.
+- Generated API-reference freshness, explicit current-document claim integrity, local documentation-link validation, and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
 
 The release workflow reuses `safety.yml` with `fuzz_campaign: extended` during its
