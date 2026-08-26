@@ -14,6 +14,9 @@ normalized hostile errors, and explicit rank-zero result deviations.
 only `js/index.ts` and executes every NumPy fixture ID referenced by the 50
 `parity-tested` manifest records. The manifest validator requires that stable
 runner and rejects experimental imports as parity evidence.
+The direct suite derives its fixture path from `numpyReference` after checking
+that the resolved path stays inside the repository, then fails during module
+collection if the manifest cannot resolve every selected ID exactly once.
 `tests/crossval/alpha-fixture-runner.ts` owns fixture selection, root-operation
 execution, special-number serialization, dtype-aware NumPy tolerances, and the
 array metadata/facade observation schema. It has no backend or test-runner side
@@ -33,6 +36,34 @@ The parity driver bounds each fresh worker to two minutes and a 16 MiB JSON
 result, and rejects both missing and unexpected fixture keys so a hung or
 truncated worker cannot look like a partial pass.
 
+`tests/crossval/randomized-alpha-fixtures.json` adds 336 deterministic NumPy
+2.2.6 cases across all 50 `parity-tested` APIs. Its eight family maps, fixed
+PCG64 seed substreams, per-API budgets, scenario vocabulary, 256-element
+operand bound, rank-three bound, and 32 KiB record bound are owned by
+`randomizedReference` in `docs/tier1-compatibility.json`.
+`tests/crossval/alpha-randomized-crossval.test.ts` loads those checked-in
+records through the same stable runner, resolving both breadth and direct
+fixture paths from the manifest after rejecting paths outside the repository;
+it never invokes Python or chooses new inputs at test time. It validates the
+complete contract during module collection, before defining or executing
+per-case tests. The validator rejects
+missing/duplicate API ownership, stale metadata/counts, reused family seeds,
+group/operation pairs absent from the API's selected direct evidence, malformed
+expected-result records, undeclared scenarios, non-canonical ordering,
+rank/size overflow, and widened tolerances before the corpus is evidence.
+Its traversal is iterative and rejects cyclic or shared injected containers, so
+a malformed diagnostic input cannot consume the validator call stack.
+Nested `tolist` observations and integer/index results compare exactly. The
+direct 170-case snapshot keeps exact reviewed metadata comparison. Randomized
+native/Wasm comparison excludes allocator-specific physical stride values but
+still compares result kind, dtype, shape, logical values, facade invariants,
+view/contiguity flags, size, and byte metadata.
+The fresh-process checker also rejects unknown worker arguments and requires
+the selected IDs and per-family execution counts to match the checked-in
+corpus exactly, so two identically incomplete backend snapshots cannot pass.
+Both workers resolve the direct and randomized fixture paths from the validated
+manifest rather than maintaining parallel path constants.
+
 Run the focused contract through both backends after changing the supported
 facade, types, compatibility records, or fixtures:
 
@@ -42,11 +73,24 @@ npm run api:check
 npm run adapter:check
 npm run typecheck:public
 npm run typecheck:harness
-node scripts/validate-tier1-compatibility.mjs
+npm run compat:validate
+npm run test:crossval:randomized
+npm run test:crossval:randomized:wasm
 npx vitest run tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
 node scripts/run-vitest.mjs --force-wasm tests/spec/alpha-public-api.test.ts tests/crossval/alpha-crossval.test.ts
 node scripts/check-alpha-backend-parity.mjs
 ```
+
+To reproduce one randomized discrepancy through fresh native and forced-Wasm
+processes, use its stable checked-in ID:
+
+```bash
+node scripts/check-alpha-backend-parity.mjs --case rnd-v1-add-broadcast-02
+```
+
+Preserve a failing ID, minimize it into a named direct fixture or focused
+regression, and then fix the owning behavior. Do not delete a scenario, change
+its family seed, widen tolerance, or skip one backend to make the corpus green.
 
 `api:check` includes fresh-process root-first and experimental-first probes. It
 snapshots the direct raw native or Wasm binding before loading the root, proving

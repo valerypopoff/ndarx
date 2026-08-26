@@ -3,7 +3,7 @@
 This document turns the July 2026 benchmark evidence into an execution plan.
 It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
-replace the historical recovery audit in [`../plan.md`](../plan.md).
+replace the detailed status ledger in [`../plan.md`](../plan.md).
 
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
@@ -26,11 +26,14 @@ diagnostic priorities, not publishable release claims. Phase 0 replaces them
 with an immutable controlled-host baseline before performance gates are
 enabled.
 
-R5.1-A now provides the artifact boundary required for that replacement: clean native/Wasm
-identities, generated JavaScript closure identities, fail-closed report fields, and a
-retained-package runner. It does not validate the historical numbers retroactively and it does
-not create a protected baseline. The next evidence capture must use the retained archive runner
-on the controlled host; checkout reports remain diagnostic even when their timings are useful.
+R5.1-A partially provides the artifact boundary required for that replacement: clean native/Wasm
+identities, generated JavaScript closure identities, fail-closed comparison-report fields, and an
+installed-package runner. The comparison suite can bind itself to the retained archive manifest;
+Wasm and memory outputs still need that binding and the runner still needs its planned
+end-to-end isolation tests. This work does not validate the historical numbers retroactively or
+create a protected baseline. After those seams close, the next evidence capture must use the
+retained archive runner on the controlled host; checkout reports remain diagnostic even when
+their timings are useful.
 
 ### Current deficits
 

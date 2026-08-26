@@ -8,6 +8,9 @@
   "include": [
     "alpha-fixture-runner.ts",
     "alpha-fixture-runner.test.ts",
-    "alpha-crossval.test.ts"
+    "alpha-crossval.test.ts",
+    "alpha-randomized-crossval.test.ts",
+    "../spec/randomized-alpha-corpus.test.ts",
+    "../spec/tier1-compatibility-manifest.test.ts"
   ]
 }

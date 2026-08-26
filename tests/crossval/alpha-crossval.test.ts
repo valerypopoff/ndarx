@@ -7,7 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -25,22 +25,37 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', '..');
 const MANIFEST_FILE = join(ROOT, 'docs', 'tier1-compatibility.json');
-const EXPECTED_FIXTURE_FILE = 'tests/crossval/fixtures.json';
 
 const manifest = JSON.parse(
   readFileSync(MANIFEST_FILE, 'utf8'),
 ) as CompatibilityManifest;
+const expectedFixtureFile = manifest.numpyReference?.fixtureFile;
+if (typeof expectedFixtureFile !== 'string' || expectedFixtureFile.trim() === '') {
+  throw new Error('Stable alpha cross-validation requires numpyReference.fixtureFile.');
+}
+const expectedFixturePath = resolve(ROOT, expectedFixtureFile);
+const expectedFixtureRelativePath = relative(ROOT, expectedFixturePath);
+if (expectedFixtureRelativePath.startsWith('..') || isAbsolute(expectedFixtureRelativePath)) {
+  throw new Error('Stable alpha cross-validation requires a fixture path inside the repository.');
+}
 const fixtures = JSON.parse(
-  readFileSync(join(ROOT, EXPECTED_FIXTURE_FILE), 'utf8'),
+  readFileSync(expectedFixturePath, 'utf8'),
 ) as Fixtures;
-const selection = selectAlphaFixtureCases(fixtures, manifest, EXPECTED_FIXTURE_FILE);
+const selection = selectAlphaFixtureCases(fixtures, manifest, expectedFixtureFile);
+if (selection.errors.length > 0
+    || selection.referencedIds.length === 0
+    || selection.selectedCases.length !== selection.uniqueReferencedIds.length) {
+  const details = selection.errors.length > 0
+    ? selection.errors.join('\n')
+    : 'manifest did not resolve every parity-tested fixture ID exactly once';
+  throw new Error(`Stable alpha fixture selection failed before case definition:\n${details}`);
+}
 
 describe(
   `Stable alpha cross-validation vs NumPy ${fixtures.numpy_version}`,
   () => {
     it('resolves every parity-tested fixture ID exactly once', () => {
       expect(selection.referencedIds.length).toBeGreaterThan(0);
-      expect(selection.errors).toEqual([]);
       expect(selection.selectedCases).toHaveLength(selection.uniqueReferencedIds.length);
     });
 

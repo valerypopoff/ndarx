@@ -7,7 +7,7 @@ This document is the canonical setup and verification guide for ndarx contributo
 - Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
 - Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
 - npm with the committed `package-lock.json`.
-- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator flushes a same-directory temporary file with fixed LF newlines and atomically replaces `fixtures.json` only after the complete document has been written and synced. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
+- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 708-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -91,6 +91,7 @@ npm run adapter:check
 npm run typecheck:public
 npm run typecheck:harness
 npm run runtime:check
+npm run compat:validate
 npm run test:ci
 npm run compat:drift
 npm audit --audit-level=high
@@ -339,6 +340,20 @@ The 50 `parity-tested` compatibility records must cite
 `tests/crossval/alpha-crossval.test.ts`. That runner imports only the supported
 root and executes every selected fixture under native and forced-Wasm paths;
 the validator rejects broad `experimental` cross-validation as root evidence.
+The same manifest maps all 50 APIs exactly once into the bounded randomized
+corpus. Run `npm run test:crossval:randomized` and
+`npm run test:crossval:randomized:wasm` after changing a supported operation,
+fixture generation, comparison policy, or family budget. Use
+`node scripts/check-alpha-backend-parity.mjs --case <id>` for one fresh-process
+reproduction; a family seed or tolerance is evidence policy and must not be
+changed merely to hide a failure. `npm run typecheck:harness` also checks both
+manifest-validator specifications against the validator's `.d.mts` contract.
+The contract rejects reused family seeds, ranks above three, malformed expected
+results, widened tolerances, unused direct-evidence groups, and randomized
+group/operation combinations not present on the API's selected direct IDs.
+Both alpha suites validate their manifest-resolved fixture selection during
+module collection, before defining per-fixture execution tests; the direct
+suite additionally rejects a manifest path outside the repository.
 
 The default Rust feature set includes `parallel`. CI also compiles the scalar
 core without default features and the optional pure-Rust `faer-backend`.
@@ -403,7 +418,7 @@ families in the exact environment:
 ```bash
 python -m pip install -r requirements-fixtures.txt
 npm run fixtures:generate
-git diff -- tests/crossval/fixtures.json tests/gold/fixtures
+git diff -- tests/crossval/fixtures.json tests/crossval/randomized-alpha-fixtures.json tests/gold/fixtures
 ```
 
 Review every byte change. Main CI repeats this with CPython 3.12.10 and the
@@ -471,7 +486,7 @@ The main workflow enforces:
 - Exact supported-root CommonJS/ESM/declaration snapshots, public type cases, and runtime-matrix validation on every native JS row.
 - A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
 - A from-scratch native and TypeScript build before compatibility generation.
-- Byte-for-byte NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, and Wasm evidence commands that do not actually force Wasm.
+- Byte-for-byte direct and randomized NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, incomplete randomized API/family coverage, schema/seed/budget/order drift, oversized records, and Wasm evidence commands that do not actually force Wasm.
 - Local documentation-link validation and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
 

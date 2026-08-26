@@ -160,6 +160,18 @@ Manual workflow dispatch performs builds, assembly, and tests but does not publi
 dispatch selects a tag ref. Both npm publication and GitHub release creation require a `push`
 event for a `v*` tag whose version matches every manifest.
 
+**Current pre-alpha blocker:** a manual rehearsal and a later tag push are separate workflow
+runs, and the tag run currently rebuilds the archive bundle. The tag run is internally consistent,
+but it is not proof that independent canaries tested the exact bytes later published. Before
+`0.1.0-alpha.1`, add the protected no-rebuild promotion flow specified in
+[`plan.md`](../plan.md#r2--produce-exact-release-archives-and-exercise-release-authority-p0-phases-3-and-6):
+retain the rehearsal bundle for 30 days, finalize it only after every candidate test job passes,
+and bind a versioned candidate record to its workflow run ID/attempt, candidate SHA, job results,
+and manifest SHA-256. A separate protected `publish-candidate.yml` workflow must download and
+revalidate that artifact after the tag points to the same SHA and must be incapable of compiling
+or packing. Remove tag-triggered rebuilding/publication from `release.yml` when that promotion
+path lands. A reproducible second build is still a different candidate artifact.
+
 Every direct-host native job calls `scripts/assert-runtime-environment.mjs` with the package target before exercising an archive. Linux container jobs also name a structured floor from `scripts/package-contract.mjs`; the assertion reads `/etc/os-release` (falling back to `/usr/lib/os-release`), glibc from Node's runtime report, and musl from `ldd --version`. Target, distro ID, and libc family match exactly. Version claims use dot-segment prefixes, so `12.1` satisfies Debian `12`, while `120` and Debian `13` do not; the same boundary rule applies to glibc `2.36` and musl `1.2.6`. An empty or target-inconsistent matrix floor fails before package installation. The assertion is repeated in post-publication host and Linux jobs so labels cannot drift between retained-archive and registry evidence.
 
 The release, reusable main-CI, and reusable safety workflows use distinct concurrency prefixes. Do not collapse them to the same `${{ github.workflow }}-${{ github.ref }}` value: reusable workflows inherit caller context, and a called workflow with `cancel-in-progress` could otherwise cancel its own release run.

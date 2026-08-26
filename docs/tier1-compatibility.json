@@ -7,6 +7,85 @@
     "fixtureFile": "tests/crossval/fixtures.json",
     "generator": "tests/crossval/generate_crossval.py"
   },
+  "randomizedReference": {
+    "schemaVersion": 1,
+    "numpyVersion": "2.2.6",
+    "fixtureFile": "tests/crossval/randomized-alpha-fixtures.json",
+    "generator": "tests/crossval/generate_crossval.py",
+    "testFile": "tests/crossval/alpha-randomized-crossval.test.ts",
+    "rng": "PCG64",
+    "seedSet": "alpha-random-v1",
+    "totalCases": 336,
+    "maxOperandElements": 256,
+    "maxRank": 3,
+    "maxRecordBytes": 32768,
+    "families": [
+      {
+        "id": "construction",
+        "manifestFamily": "construction",
+        "seed": 71001,
+        "casesPerApi": 6,
+        "scenarios": ["dtype", "empty", "finite", "range", "shape"],
+        "operations": ["array", "zeros", "ones", "full", "arange", "linspace"]
+      },
+      {
+        "id": "shape-layout",
+        "manifestFamily": "shape-and-layout",
+        "seed": 71002,
+        "casesPerApi": 9,
+        "scenarios": ["finite", "identity", "shape", "transpose"],
+        "operations": ["NdArray.copy", "NdArray.reshape", "NdArray.transpose", "NdArray.flatten"]
+      },
+      {
+        "id": "indexing",
+        "manifestFamily": "indexing",
+        "seed": 71003,
+        "casesPerApi": 10,
+        "scenarios": ["duplicate-index", "mask", "negative-index", "reverse", "scalar", "slice"],
+        "operations": ["NdArray.getItem", "take", "NdArray.booleanMask"]
+      },
+      {
+        "id": "elementwise",
+        "manifestFamily": "elementwise",
+        "seed": 71004,
+        "casesPerApi": 7,
+        "scenarios": ["broadcast", "finite", "scalar", "special"],
+        "operations": ["add", "subtract", "multiply", "divide", "power", "negative", "abs", "sqrt", "exp", "log", "equal", "notEqual", "less", "lessEqual", "greater", "greaterEqual"]
+      },
+      {
+        "id": "reductions",
+        "manifestFamily": "reductions",
+        "seed": 71005,
+        "casesPerApi": 6,
+        "scenarios": ["all", "axis", "empty", "keepdims", "nan"],
+        "operations": ["sum", "mean", "min", "max", "prod", "argmin", "argmax", "nansum", "nanmean", "nanmin", "nanmax", "variance", "std"]
+      },
+      {
+        "id": "joining",
+        "manifestFamily": "joining",
+        "seed": 71006,
+        "casesPerApi": 4,
+        "scenarios": ["axis-0", "axis-1", "shape"],
+        "operations": ["concatenate", "stack", "vstack", "hstack"]
+      },
+      {
+        "id": "linear-algebra",
+        "manifestFamily": "linear-algebra",
+        "seed": 71007,
+        "casesPerApi": 8,
+        "scenarios": ["batched", "matrix-matrix", "matrix-vector", "scalar-vector", "vector-matrix", "vector-vector"],
+        "operations": ["dot", "matmul"]
+      },
+      {
+        "id": "conversion",
+        "manifestFamily": "conversion",
+        "seed": 71008,
+        "casesPerApi": 6,
+        "scenarios": ["dtype", "nested", "shape"],
+        "operations": ["NdArray.astype", "tolist"]
+      }
+    ]
+  },
   "backendRunners": {
     "native": {
       "command": "node scripts/run-vitest.mjs",
@@ -73,7 +152,7 @@
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["zeros_0d", "zeros_2d", "zeros_3d", "zeros_bool", "zeros_i32", "zeros_f32"],
-          "groups": ["creation", "all_dtypes_creation"],
+          "groups": ["creation"],
           "ops": ["zeros"]
         },
         "backends": ["native", "wasm"]
@@ -531,7 +610,7 @@
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4"],
-          "groups": ["binary_ufuncs", "broadcasting"],
+          "groups": ["binary_ufuncs"],
           "ops": ["add"]
         },
         "backends": ["native", "wasm"]
@@ -556,7 +635,7 @@
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d"],
-          "groups": ["binary_ufuncs", "broadcasting"],
+          "groups": ["binary_ufuncs"],
           "ops": ["subtract"]
         },
         "backends": ["native", "wasm"]
@@ -581,7 +660,7 @@
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d"],
-          "groups": ["binary_ufuncs", "broadcasting"],
+          "groups": ["binary_ufuncs"],
           "ops": ["multiply"]
         },
         "backends": ["native", "wasm"]
@@ -606,7 +685,7 @@
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
           "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero"],
-          "groups": ["binary_ufuncs", "broadcasting"],
+          "groups": ["binary_ufuncs"],
           "ops": ["divide"]
         },
         "backends": ["native", "wasm"]

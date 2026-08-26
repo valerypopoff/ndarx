@@ -106,7 +106,11 @@ jobs:
         run: npm run fixtures:generate
 
       - name: Require byte-for-byte fixture freshness
-        run: git diff --exit-code -- tests/crossval/fixtures.json tests/gold/fixtures
+        run: >-
+          git diff --exit-code --
+          tests/crossval/fixtures.json
+          tests/crossval/randomized-alpha-fixtures.json
+          tests/gold/fixtures
 
   js-test:
     name: JS Tests (${{ matrix.os }}, Node ${{ matrix.node }})

@@ -12,6 +12,8 @@ const PUBLIC_EXPORT_INVENTORY_PATH = 'js/index.ts';
 const PUBLIC_API_CONTRACT_PATH = 'docs/public-api-contract.json';
 const STABLE_PARITY_TEST_PATH = 'tests/crossval/alpha-crossval.test.ts';
 const STABLE_ENTRYPOINT_SPECIFIER = '../../js/index.js';
+const RANDOMIZED_SCHEMA_VERSION = 1;
+const RANDOMIZED_ID_VERSION = 'rnd-v1';
 
 export const ALLOWED_COMPATIBILITY_STATUSES = Object.freeze([
   'exists',
@@ -350,6 +352,7 @@ function validateNumpyFixtures({
     casesById.set(fixtureCase.id, matches);
   }
 
+  const selectedGroups = new Set();
   const selectedOps = new Set();
   for (const id of ids) {
     const matches = casesById.get(id) ?? [];
@@ -377,13 +380,23 @@ function validateNumpyFixtures({
         `fixture ${id} has ${actual}; expected a declared group and op.`,
       );
     } else {
-      for (const fixtureCase of declaredMatches) selectedOps.add(fixtureCase.op);
+      for (const fixtureCase of declaredMatches) {
+        selectedGroups.add(fixtureCase.group);
+        selectedOps.add(fixtureCase.op);
+      }
     }
   }
 
   for (const group of groups) {
     if (!fixtureData.cases.some((fixtureCase) => fixtureCase?.group === group)) {
       pushError(errors, `${location}.groups`, `fixture group not found: ${group}`);
+    }
+    if (!selectedGroups.has(group)) {
+      pushError(
+        errors,
+        `${location}.groups`,
+        `declared fixture group is not covered by selected fixture ids: ${group}`,
+      );
     }
   }
   for (const op of ops) {
@@ -400,12 +413,17 @@ function validateNumpyFixtures({
   }
 
   const fixtureBasename = basename(fixtureEvidence.file);
-  const linkedFromTest = testFiles.some(({ absolute }) => readFileSync(absolute, 'utf8').includes(fixtureBasename));
+  const linkedFromTest = testFiles.some(({ absolute }) => {
+    const source = readFileSync(absolute, 'utf8');
+    return source.includes(fixtureBasename)
+      || (fixtureEvidence.file === numpyReferenceFixtureFile
+        && /\bmanifest\.numpyReference\?\.fixtureFile\b/.test(source));
+  });
   if (!linkedFromTest) {
     pushError(
       errors,
       location,
-      `fixture file ${fixtureEvidence.file} is not referenced by any declared test file.`,
+      `fixture file ${fixtureEvidence.file} is not referenced or manifest-derived by any declared test file.`,
     );
   }
 }
@@ -461,13 +479,675 @@ function validateNumpyReference(manifest, root, errors, jsonCache) {
   return isNonEmptyString(fixtureFile) ? fixtureFile : null;
 }
 
+function slugifyRandomizedId(value) {
+  return String(value)
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase();
+}
+
+function numericLeafCount(value) {
+  let total = 0;
+  const pending = [value];
+  const seenContainers = new WeakSet();
+  while (pending.length > 0) {
+    const candidate = pending.pop();
+    if (Array.isArray(candidate)) {
+      if (seenContainers.has(candidate)) continue;
+      seenContainers.add(candidate);
+      for (const entry of candidate) pending.push(entry);
+    } else if (isRecord(candidate)) {
+      if (seenContainers.has(candidate)) continue;
+      seenContainers.add(candidate);
+      for (const entry of Object.values(candidate)) pending.push(entry);
+    } else if (typeof candidate === 'number' || typeof candidate === 'string') {
+      total += 1;
+    }
+  }
+  return total;
+}
+
+function maxOperandLeaves(args) {
+  let maximum = 0;
+  for (const value of Object.values(args)) {
+    maximum = Math.max(maximum, numericLeafCount(value));
+  }
+  return maximum;
+}
+
+function validateShape(shape, location, maxElements, maxRank, errors) {
+  if (!Array.isArray(shape)
+      || !shape.every((extent) => Number.isSafeInteger(extent) && extent >= 0)) {
+    pushError(errors, location, 'must contain only non-negative safe-integer extents.');
+    return null;
+  }
+  if (shape.length > maxRank) {
+    pushError(errors, location, `rank exceeds randomizedReference.maxRank (${maxRank}).`);
+  }
+  let elements = 1;
+  for (const extent of shape) {
+    elements *= extent;
+    if (!Number.isSafeInteger(elements) || elements > maxElements) break;
+  }
+  if (!Number.isSafeInteger(elements) || elements > maxElements) {
+    pushError(
+      errors,
+      location,
+      `shape exceeds randomizedReference.maxOperandElements (${maxElements}).`,
+    );
+  }
+  return elements;
+}
+
+function arrayRankExceeds(value, maxRank) {
+  const pending = [[value, 1]];
+  const seenArrays = new WeakSet();
+  while (pending.length > 0) {
+    const [candidate, rank] = pending.pop();
+    if (rank > maxRank) return true;
+    if (seenArrays.has(candidate)) return true;
+    seenArrays.add(candidate);
+    for (const entry of candidate) {
+      if (Array.isArray(entry)) pending.push([entry, rank + 1]);
+    }
+  }
+  return false;
+}
+
+function validateRandomizedShapes(value, location, maxElements, maxRank, errors) {
+  const pending = [[value, location]];
+  const seenContainers = new WeakSet();
+  while (pending.length > 0) {
+    const [candidate, candidateLocation] = pending.pop();
+    if ((Array.isArray(candidate) || isRecord(candidate)) && seenContainers.has(candidate)) {
+      pushError(errors, candidateLocation, 'must not contain cyclic or shared container references.');
+      continue;
+    }
+    if (Array.isArray(candidate) || isRecord(candidate)) seenContainers.add(candidate);
+    if (Array.isArray(candidate)) {
+      if (arrayRankExceeds(candidate, maxRank)) {
+        pushError(
+          errors,
+          candidateLocation,
+          `nested array rank exceeds randomizedReference.maxRank (${maxRank}).`,
+        );
+        continue;
+      }
+      for (let index = 0; index < candidate.length; index += 1) {
+        pending.push([candidate[index], `${candidateLocation}[${index}]`]);
+      }
+      continue;
+    }
+    if (!isRecord(candidate)) continue;
+    for (const [key, child] of Object.entries(candidate)) {
+      if (key === 'shape' || key.endsWith('_shape')) {
+        validateShape(child, `${candidateLocation}.${key}`, maxElements, maxRank, errors);
+      } else {
+        pending.push([child, `${candidateLocation}.${key}`]);
+      }
+    }
+  }
+}
+
+const RANDOMIZED_NUMBER_TOKENS = new Set([
+  'NaN',
+  'Inf',
+  '-Inf',
+  'Infinity',
+  '-Infinity',
+  '-0',
+]);
+
+function isFixtureNumber(value) {
+  return (typeof value === 'number' && Number.isFinite(value))
+    || (typeof value === 'string' && RANDOMIZED_NUMBER_TOKENS.has(value));
+}
+
+function validateRandomizedExpected(expected, location, maxElements, maxRank, errors) {
+  if (!isRecord(expected)) {
+    pushError(errors, location, 'must be an object.');
+    return;
+  }
+
+  const hasScalar = Object.hasOwn(expected, 'scalar');
+  const hasNested = Object.hasOwn(expected, 'nested');
+  const hasArrayField = ['shape', 'dtype', 'values'].some((field) => Object.hasOwn(expected, field));
+  const kindCount = Number(hasScalar) + Number(hasNested) + Number(hasArrayField);
+  if (kindCount !== 1) {
+    pushError(errors, location, 'must declare exactly one scalar, nested, or array result shape.');
+    return;
+  }
+
+  if (hasScalar) {
+    if (expected.scalar !== true) {
+      pushError(errors, `${location}.scalar`, 'must equal true.');
+    }
+    if (!isFixtureNumber(expected.value)) {
+      pushError(errors, `${location}.value`, 'must be a finite number or supported number token.');
+    }
+    return;
+  }
+  if (hasNested) {
+    validateRandomizedShapes(expected.nested, `${location}.nested`, maxElements, maxRank, errors);
+    return;
+  }
+
+  const elements = validateShape(
+    expected.shape,
+    `${location}.shape`,
+    maxElements,
+    maxRank,
+    errors,
+  );
+  if (!isNonEmptyString(expected.dtype)) {
+    pushError(errors, `${location}.dtype`, 'must be a non-empty string.');
+  }
+  if (!Array.isArray(expected.values)) {
+    pushError(errors, `${location}.values`, 'must be an array.');
+  } else {
+    for (let index = 0; index < expected.values.length; index += 1) {
+      if (!isFixtureNumber(expected.values[index])) {
+        pushError(
+          errors,
+          `${location}.values[${index}]`,
+          'must be a finite number or supported number token.',
+        );
+      }
+    }
+    if (elements !== null && elements !== expected.values.length) {
+      pushError(
+        errors,
+        `${location}.values`,
+        `length must match shape product ${elements} (found ${expected.values.length}).`,
+      );
+    }
+  }
+}
+
+function expectedRandomizedComparison(api, expected) {
+  if (api === 'argmin' || api === 'argmax') return { rtol: 0, atol: 0 };
+  if (isRecord(expected) && expected.dtype === 'float32') return { rtol: 1e-5, atol: 1e-6 };
+  if (isRecord(expected)
+      && (expected.dtype === 'float64'
+        || expected.dtype === 'float16'
+        || expected.scalar === true)) {
+    return { rtol: 1e-7, atol: 1e-14 };
+  }
+  return { rtol: 0, atol: 0 };
+}
+
+function serializedByteLength(value) {
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === 'string' ? Buffer.byteLength(serialized, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate the manifest-bounded randomized oracle without reading or writing files.
+ * Tests inject mutated manifest/corpus values through this boundary; the repository
+ * wrapper below owns path containment and source-import checks.
+ */
+export function validateRandomizedAlphaContractData(
+  manifest,
+  corpus,
+  { testSource = null, directCorpus = null } = {},
+) {
+  const errors = [];
+  const reference = isRecord(manifest) ? manifest.randomizedReference : null;
+  if (!isRecord(reference)) {
+    return {
+      errors: ['randomizedReference: must be an object.'],
+      caseCount: 0,
+      familyCount: 0,
+    };
+  }
+
+  if (reference.schemaVersion !== RANDOMIZED_SCHEMA_VERSION) {
+    pushError(errors, 'randomizedReference.schemaVersion', `must equal ${RANDOMIZED_SCHEMA_VERSION}.`);
+  }
+  if (!isNonEmptyString(reference.numpyVersion)
+      || reference.numpyVersion !== manifest.numpyReference?.version) {
+    pushError(
+      errors,
+      'randomizedReference.numpyVersion',
+      'must match numpyReference.version.',
+    );
+  }
+  for (const field of ['fixtureFile', 'generator', 'testFile', 'rng', 'seedSet']) {
+    if (!isNonEmptyString(reference[field])) {
+      pushError(errors, `randomizedReference.${field}`, 'must be a non-empty string.');
+    }
+  }
+  if (reference.rng !== 'PCG64') {
+    pushError(errors, 'randomizedReference.rng', 'must equal "PCG64".');
+  }
+  for (const field of ['totalCases', 'maxOperandElements', 'maxRank', 'maxRecordBytes']) {
+    if (!Number.isSafeInteger(reference[field]) || reference[field] <= 0) {
+      pushError(errors, `randomizedReference.${field}`, 'must be a positive safe integer.');
+    }
+  }
+
+  const manifestFamilies = new Set(Array.isArray(manifest.families) ? manifest.families : []);
+  const parityOperations = Array.isArray(manifest.operations)
+    ? manifest.operations.filter((operation) => operation?.status === 'parity-tested')
+    : [];
+  const parityByApi = new Map(parityOperations.map((operation) => [operation.api, operation]));
+  const families = Array.isArray(reference.families) ? reference.families : [];
+  if (!Array.isArray(reference.families) || families.length === 0) {
+    pushError(errors, 'randomizedReference.families', 'must contain at least one family.');
+  }
+
+  const familyById = new Map();
+  const familyByApi = new Map();
+  const familyBySeed = new Map();
+  let declaredTotal = 0;
+  for (let familyIndex = 0; familyIndex < families.length; familyIndex += 1) {
+    const family = families[familyIndex];
+    const location = `randomizedReference.families[${familyIndex}]`;
+    if (!isRecord(family)) {
+      pushError(errors, location, 'must be an object.');
+      continue;
+    }
+    let ownsFamilyId = false;
+    if (!isNonEmptyString(family.id)) {
+      pushError(errors, `${location}.id`, 'must be a non-empty string.');
+    } else if (familyById.has(family.id)) {
+      pushError(errors, `${location}.id`, `duplicate family ID ${JSON.stringify(family.id)}.`);
+    } else {
+      ownsFamilyId = true;
+    }
+    if (!isNonEmptyString(family.manifestFamily)
+        || !manifestFamilies.has(family.manifestFamily)) {
+      pushError(errors, `${location}.manifestFamily`, 'must name a declared Tier-1 family.');
+    }
+    if (!Number.isSafeInteger(family.seed) || family.seed < 0) {
+      pushError(errors, `${location}.seed`, 'must be a non-negative safe integer.');
+    } else if (familyBySeed.has(family.seed)) {
+      pushError(
+        errors,
+        `${location}.seed`,
+        `duplicates the seed owned by randomized family ${JSON.stringify(familyBySeed.get(family.seed))}.`,
+      );
+    } else {
+      familyBySeed.set(family.seed, family.id);
+    }
+    if (!Number.isSafeInteger(family.casesPerApi) || family.casesPerApi <= 0) {
+      pushError(errors, `${location}.casesPerApi`, 'must be a positive safe integer.');
+    }
+    const scenarios = validateStringArray(family.scenarios, `${location}.scenarios`, errors);
+    const operations = validateStringArray(family.operations, `${location}.operations`, errors);
+    if (ownsFamilyId) {
+      familyById.set(family.id, {
+        ...family,
+        index: familyIndex,
+        scenarios,
+        operations,
+      });
+    }
+    if (Number.isSafeInteger(family.casesPerApi) && family.casesPerApi > 0) {
+      declaredTotal += family.casesPerApi * operations.length;
+    }
+    for (const api of operations) {
+      const operation = parityByApi.get(api);
+      if (!operation) {
+        pushError(errors, `${location}.operations`, `API is not parity-tested: ${api}`);
+        continue;
+      }
+      if (operation.family !== family.manifestFamily) {
+        pushError(
+          errors,
+          `${location}.operations`,
+          `${api} belongs to manifest family ${JSON.stringify(operation.family)}, not ${JSON.stringify(family.manifestFamily)}.`,
+        );
+      }
+      if (familyByApi.has(api)) {
+        pushError(
+          errors,
+          `${location}.operations`,
+          `${api} is already mapped by randomized family ${JSON.stringify(familyByApi.get(api).id)}.`,
+        );
+      } else {
+        familyByApi.set(api, { ...family, index: familyIndex, scenarios, operations });
+      }
+    }
+  }
+
+  for (const operation of parityOperations) {
+    if (!familyByApi.has(operation.api)) {
+      pushError(
+        errors,
+        'randomizedReference.families',
+        `parity-tested API has no randomized family mapping: ${operation.api}`,
+      );
+    }
+  }
+  if (declaredTotal !== reference.totalCases) {
+    pushError(
+      errors,
+      'randomizedReference.totalCases',
+      `family budgets total ${declaredTotal}, expected ${JSON.stringify(reference.totalCases)}.`,
+    );
+  }
+
+  const directCases = isRecord(directCorpus) && Array.isArray(directCorpus.cases)
+    ? directCorpus.cases
+    : [];
+  if (!isRecord(directCorpus) || !Array.isArray(directCorpus.cases)) {
+    pushError(
+      errors,
+      'randomizedDirectCorpus',
+      'must provide the authoritative direct fixture cases used by the manifest.',
+    );
+  }
+  const directCasesById = new Map();
+  for (const fixtureCase of directCases) {
+    if (!isRecord(fixtureCase) || !isNonEmptyString(fixtureCase.id)) continue;
+    const matches = directCasesById.get(fixtureCase.id) ?? [];
+    matches.push(fixtureCase);
+    directCasesById.set(fixtureCase.id, matches);
+  }
+  const directPairsByApi = new Map();
+  for (const operation of parityOperations) {
+    const pairs = new Set();
+    const ids = operation.evidence?.numpyFixtures?.ids;
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        const matches = directCasesById.get(id) ?? [];
+        if (matches.length === 1) {
+          pairs.add(`${matches[0].group}\u0000${matches[0].op}`);
+        }
+      }
+    }
+    directPairsByApi.set(operation.api, pairs);
+  }
+
+  if (!isRecord(corpus)) {
+    pushError(errors, 'randomizedCorpus', 'must be an object.');
+    return { errors, caseCount: 0, familyCount: familyById.size };
+  }
+  const metadataChecks = [
+    ['schema_version', reference.schemaVersion],
+    ['numpy_version', reference.numpyVersion],
+    ['generator', reference.generator],
+    ['rng', reference.rng],
+    ['seed_set', reference.seedSet],
+    ['total_cases', reference.totalCases],
+  ];
+  for (const [field, expected] of metadataChecks) {
+    if (corpus[field] !== expected) {
+      pushError(
+        errors,
+        `randomizedCorpus.${field}`,
+        `must equal ${JSON.stringify(expected)} (got ${JSON.stringify(corpus[field])}).`,
+      );
+    }
+  }
+  const cases = Array.isArray(corpus.cases) ? corpus.cases : [];
+  if (!Array.isArray(corpus.cases)) {
+    pushError(errors, 'randomizedCorpus.cases', 'must be an array.');
+  }
+  if (cases.length !== reference.totalCases) {
+    pushError(
+      errors,
+      'randomizedCorpus.cases',
+      `must contain ${JSON.stringify(reference.totalCases)} cases (found ${cases.length}).`,
+    );
+  }
+
+  const seenIds = new Set();
+  const countsByApi = new Map();
+  const usedScenariosByFamily = new Map();
+  let previousOrderKey = null;
+  for (let caseIndex = 0; caseIndex < cases.length; caseIndex += 1) {
+    const fixtureCase = cases[caseIndex];
+    const location = `randomizedCorpus.cases[${caseIndex}]`;
+    if (!isRecord(fixtureCase)) {
+      pushError(errors, location, 'must be an object.');
+      continue;
+    }
+    const family = familyById.get(fixtureCase.family);
+    if (!family) {
+      pushError(errors, `${location}.family`, `unknown family ${JSON.stringify(fixtureCase.family)}.`);
+      continue;
+    }
+    const operation = parityByApi.get(fixtureCase.api);
+    const apiIndex = family.operations.indexOf(fixtureCase.api);
+    if (!operation || apiIndex < 0) {
+      pushError(
+        errors,
+        `${location}.api`,
+        `${JSON.stringify(fixtureCase.api)} is not owned by family ${JSON.stringify(family.id)}.`,
+      );
+      continue;
+    }
+    if (!isNonEmptyString(fixtureCase.scenario)
+        || !family.scenarios.includes(fixtureCase.scenario)) {
+      pushError(
+        errors,
+        `${location}.scenario`,
+        `${JSON.stringify(fixtureCase.scenario)} is not declared by family ${JSON.stringify(family.id)}.`,
+      );
+    } else {
+      const used = usedScenariosByFamily.get(family.id) ?? new Set();
+      used.add(fixtureCase.scenario);
+      usedScenariosByFamily.set(family.id, used);
+    }
+    if (!Number.isSafeInteger(fixtureCase.draw)
+        || fixtureCase.draw < 0
+        || fixtureCase.draw >= family.casesPerApi) {
+      pushError(errors, `${location}.draw`, `must be in [0, ${family.casesPerApi}).`);
+    }
+    const expectedSeedId = `${reference.seedSet}:${family.id}:${apiIndex}`;
+    if (fixtureCase.seed_id !== expectedSeedId) {
+      pushError(
+        errors,
+        `${location}.seed_id`,
+        `must equal ${JSON.stringify(expectedSeedId)}.`,
+      );
+    }
+    const expectedId = `${RANDOMIZED_ID_VERSION}-${slugifyRandomizedId(fixtureCase.api)}-${slugifyRandomizedId(fixtureCase.scenario)}-${String(fixtureCase.draw).padStart(2, '0')}`;
+    if (fixtureCase.id !== expectedId) {
+      pushError(errors, `${location}.id`, `must equal ${JSON.stringify(expectedId)}.`);
+    }
+    if (seenIds.has(fixtureCase.id)) {
+      pushError(errors, `${location}.id`, `duplicate case ID ${JSON.stringify(fixtureCase.id)}.`);
+    }
+    seenIds.add(fixtureCase.id);
+
+    const directPair = `${fixtureCase.group}\u0000${fixtureCase.op}`;
+    if (!directPairsByApi.get(fixtureCase.api)?.has(directPair)) {
+      pushError(
+        errors,
+        location,
+        `${fixtureCase.group}/${fixtureCase.op} is not a selected direct-evidence runner pair for ${fixtureCase.api}.`,
+      );
+    }
+    if (!isRecord(fixtureCase.args)) {
+      pushError(errors, `${location}.args`, 'must be an object.');
+    } else {
+      validateRandomizedShapes(
+        fixtureCase.args,
+        `${location}.args`,
+        reference.maxOperandElements,
+        reference.maxRank,
+        errors,
+      );
+      const leaves = maxOperandLeaves(fixtureCase.args);
+      if (leaves > reference.maxOperandElements) {
+        pushError(
+          errors,
+          `${location}.args`,
+          `contains an operand with ${leaves} values; maximum is ${reference.maxOperandElements}.`,
+        );
+      }
+    }
+    validateRandomizedExpected(
+      fixtureCase.expected,
+      `${location}.expected`,
+      reference.maxOperandElements,
+      reference.maxRank,
+      errors,
+    );
+    const comparison = fixtureCase.comparison;
+    if (!isRecord(comparison)) {
+      pushError(errors, `${location}.comparison`, 'must be an object.');
+    } else {
+      for (const field of ['rtol', 'atol']) {
+        if (typeof comparison[field] !== 'number'
+            || !Number.isFinite(comparison[field])
+            || comparison[field] < 0) {
+          pushError(errors, `${location}.comparison.${field}`, 'must be a finite non-negative number.');
+        }
+      }
+      const expectedComparison = expectedRandomizedComparison(
+        fixtureCase.api,
+        fixtureCase.expected,
+      );
+      for (const field of ['rtol', 'atol']) {
+        if (comparison[field] !== expectedComparison[field]) {
+          pushError(
+            errors,
+            `${location}.comparison.${field}`,
+            `must equal ${expectedComparison[field]} for this result policy.`,
+          );
+        }
+      }
+      if (comparison.signedZeroExact !== true) {
+        pushError(errors, `${location}.comparison.signedZeroExact`, 'must equal true.');
+      }
+      if (comparison.nanEqual !== true) {
+        pushError(errors, `${location}.comparison.nanEqual`, 'must equal true.');
+      }
+    }
+    const recordBytes = serializedByteLength(fixtureCase);
+    if (recordBytes === null) {
+      pushError(errors, location, 'must be JSON-serializable.');
+    } else if (recordBytes > reference.maxRecordBytes) {
+      pushError(
+        errors,
+        location,
+        `serialized record exceeds randomizedReference.maxRecordBytes (${reference.maxRecordBytes}).`,
+      );
+    }
+
+    const orderKey = [family.index, apiIndex, fixtureCase.scenario, fixtureCase.draw]
+      .map((part, index) => index < 2 ? String(part).padStart(3, '0') : String(part))
+      .join('\u0000');
+    if (previousOrderKey !== null && orderKey < previousOrderKey) {
+      pushError(errors, location, 'cases must be in canonical family/API/scenario/draw order.');
+    }
+    previousOrderKey = orderKey;
+    const apiDraws = countsByApi.get(fixtureCase.api) ?? new Set();
+    if (apiDraws.has(fixtureCase.draw)) {
+      pushError(errors, `${location}.draw`, `duplicate draw ${fixtureCase.draw} for ${fixtureCase.api}.`);
+    }
+    apiDraws.add(fixtureCase.draw);
+    countsByApi.set(fixtureCase.api, apiDraws);
+  }
+
+  for (const [api, family] of familyByApi) {
+    const count = countsByApi.get(api)?.size ?? 0;
+    if (count !== family.casesPerApi) {
+      pushError(
+        errors,
+        'randomizedCorpus.cases',
+        `${api} has ${count} cases; expected ${family.casesPerApi}.`,
+      );
+    }
+  }
+  for (const family of familyById.values()) {
+    const used = usedScenariosByFamily.get(family.id) ?? new Set();
+    for (const scenario of family.scenarios) {
+      if (!used.has(scenario)) {
+        pushError(
+          errors,
+          `randomizedReference.families[${family.index}].scenarios`,
+          `declared scenario is unused: ${scenario}`,
+        );
+      }
+    }
+  }
+  if (typeof testSource === 'string') {
+    const fixtureBasename = isNonEmptyString(reference.fixtureFile)
+      ? basename(reference.fixtureFile)
+      : null;
+    const usesManifestFixtureFile = /\bmanifest\.randomizedReference\?\.fixtureFile\b/.test(testSource);
+    if (fixtureBasename !== null && !testSource.includes(fixtureBasename) && !usesManifestFixtureFile) {
+      pushError(
+        errors,
+        'randomizedReference.testFile',
+        `must reference ${fixtureBasename} or derive it from randomizedReference.fixtureFile.`,
+      );
+    }
+    const moduleSpecifiers = importedModuleSpecifiers(testSource);
+    if (!moduleSpecifiers.includes(STABLE_ENTRYPOINT_SPECIFIER)) {
+      pushError(
+        errors,
+        'randomizedReference.testFile',
+        `must import the supported entry point ${JSON.stringify(STABLE_ENTRYPOINT_SPECIFIER)}.`,
+      );
+    }
+    if (moduleSpecifiers.some((specifier) => specifier.includes('experimental'))) {
+      pushError(errors, 'randomizedReference.testFile', 'must not import an experimental entry point.');
+    }
+  }
+
+  return { errors, caseCount: cases.length, familyCount: familyById.size };
+}
+
+function validateRandomizedReference(
+  manifest,
+  root,
+  errors,
+  jsonCache,
+  textCache,
+  directCorpus,
+) {
+  const reference = manifest.randomizedReference;
+  if (!isRecord(reference)) {
+    errors.push(...validateRandomizedAlphaContractData(manifest, null).errors);
+    return { caseCount: 0, familyCount: 0 };
+  }
+  const fixturePath = resolveRepoFile(
+    root,
+    reference.fixtureFile,
+    'randomizedReference.fixtureFile',
+    errors,
+  );
+  resolveRepoFile(root, reference.generator, 'randomizedReference.generator', errors);
+  const testPath = resolveRepoFile(
+    root,
+    reference.testFile,
+    'randomizedReference.testFile',
+    errors,
+  );
+  const corpus = fixturePath
+    ? readCachedJson(fixturePath, jsonCache, errors, 'randomizedReference.fixtureFile')
+    : null;
+  const report = validateRandomizedAlphaContractData(manifest, corpus, {
+    testSource: testPath ? readCachedText(testPath, textCache) : null,
+    directCorpus,
+  });
+  errors.push(...report.errors);
+  return report;
+}
+
 export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
   const errors = [];
   const textCache = new Map();
   const jsonCache = new Map();
 
   if (!isRecord(manifest)) {
-    return { errors: ['manifest: must be a JSON object.'], operationCount: 0, statusCounts: {} };
+    return {
+      errors: ['manifest: must be a JSON object.'],
+      operationCount: 0,
+      statusCounts: {},
+      randomizedCaseCount: 0,
+    };
   }
   if (manifest.schemaVersion !== 1) {
     pushError(errors, 'schemaVersion', 'must equal 1.');
@@ -484,6 +1164,9 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
   const numpyReferenceVersion = isRecord(manifest.numpyReference)
     ? manifest.numpyReference.version
     : undefined;
+  const directCorpus = numpyReferenceFixtureFile
+    ? jsonCache.get(resolve(root, numpyReferenceFixtureFile)) ?? null
+    : null;
 
   const publicExports = readPublicExportInventory(root, errors, textCache);
   const backendNames = validateBackendRunners(manifest, root, errors, textCache);
@@ -621,7 +1304,21 @@ export function validateTier1ManifestData(manifest, { root = ROOT } = {}) {
     }
   }
 
-  return { errors, operationCount: operations.length, statusCounts };
+  const randomizedReport = validateRandomizedReference(
+    manifest,
+    root,
+    errors,
+    jsonCache,
+    textCache,
+    directCorpus,
+  );
+
+  return {
+    errors,
+    operationCount: operations.length,
+    statusCounts,
+    randomizedCaseCount: randomizedReport.caseCount,
+  };
 }
 
 export function validateTier1Manifest({ root = ROOT, manifestPath = DEFAULT_MANIFEST_PATH } = {}) {
@@ -633,6 +1330,7 @@ export function validateTier1Manifest({ root = ROOT, manifestPath = DEFAULT_MANI
       errors: [`manifest: could not read or parse ${relative(root, manifestPath)}: ${error.message}`],
       operationCount: 0,
       statusCounts: {},
+      randomizedCaseCount: 0,
     };
   }
   return validateTier1ManifestData(manifest, { root });
@@ -651,7 +1349,10 @@ function main() {
     .filter((status) => report.statusCounts[status] > 0)
     .map((status) => `${status}=${report.statusCounts[status]}`)
     .join(', ');
-  console.log(`Tier-1 compatibility manifest passed (${report.operationCount} APIs; ${counts}).`);
+  console.log(
+    `Tier-1 compatibility manifest passed (${report.operationCount} APIs; ${counts}; `
+      + `${report.randomizedCaseCount} randomized cases).`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {

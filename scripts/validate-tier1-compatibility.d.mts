@@ -11,6 +11,13 @@ export interface Tier1ManifestValidationReport {
   errors: string[];
   operationCount: number;
   statusCounts: Record<string, number>;
+  randomizedCaseCount: number;
+}
+
+export interface RandomizedAlphaValidationReport {
+  errors: string[];
+  caseCount: number;
+  familyCount: number;
 }
 
 export function validateTier1ManifestData(
@@ -22,3 +29,12 @@ export function validateTier1Manifest(options?: {
   root?: string;
   manifestPath?: string;
 }): Tier1ManifestValidationReport;
+
+export function validateRandomizedAlphaContractData(
+  manifest: unknown,
+  corpus: unknown,
+  options?: {
+    testSource?: string | null;
+    directCorpus?: unknown;
+  },
+): RandomizedAlphaValidationReport;

@@ -20,7 +20,11 @@ from pathlib import Path
 
 import numpy as np
 
+from randomized_alpha import generate_randomized_alpha
+
 OUTPUT_FILE = Path(__file__).parent / "fixtures.json"
+RANDOMIZED_OUTPUT_FILE = Path(__file__).parent / "randomized-alpha-fixtures.json"
+MANIFEST_FILE = Path(__file__).parents[2] / "docs" / "tier1-compatibility.json"
 REQUIRED_NUMPY_VERSION = "2.2.6"
 
 # Suppress expected warnings (divide by zero, NaN in reductions, etc.)
@@ -78,6 +82,30 @@ def arr_result(arr):
 def scalar_result(val):
     """Build a fixture result dict from a scalar."""
     return {"scalar": True, "value": scalar_val(val)}
+
+
+def write_json_atomic(path, value):
+    """Serialize one complete fixture document and replace its target atomically."""
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(value, temporary, indent=2, allow_nan=False)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        temporary_path.replace(path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 # ============================================================================
@@ -1423,29 +1451,14 @@ def main():
         "cases": all_cases,
     }
 
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=OUTPUT_FILE.parent,
-            prefix=f".{OUTPUT_FILE.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            json.dump(output, temporary, indent=2)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        temporary_path.replace(OUTPUT_FILE)
-        temporary_path = None
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    randomized_output = generate_randomized_alpha(MANIFEST_FILE)
+    write_json_atomic(OUTPUT_FILE, output)
+    write_json_atomic(RANDOMIZED_OUTPUT_FILE, randomized_output)
 
     print(f"\nTotal: {len(all_cases)} cross-validation cases")
     print(f"Written to {OUTPUT_FILE}")
+    print(f"Randomized alpha: {randomized_output['total_cases']} cases")
+    print(f"Written to {RANDOMIZED_OUTPUT_FILE}")
 
 
 if __name__ == "__main__":

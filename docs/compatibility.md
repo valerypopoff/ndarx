@@ -163,6 +163,18 @@ Every `parity-tested` record additionally maps to:
 - the supported-root fixture runner in [`tests/crossval/alpha-crossval.test.ts`](../tests/crossval/alpha-crossval.test.ts), which imports only `js/index.ts`; and
 - both the native and forced-Wasm runners declared at the top of the manifest.
 
+The manifest's `randomizedReference` additionally maps every current
+`parity-tested` API exactly once into one of eight bounded randomized families.
+It owns the PCG64 seeds, 336-case total, per-API budgets, allowed scenarios,
+rank-three and operand/record limits, generator, checked-in corpus, and stable-root test. The
+randomized cases reuse the same closed fixture group/operation vocabulary as
+the direct evidence. Each pair must occur on one of that API's selected direct
+fixture IDs; declaring a group and operation separately does not authorize
+their Cartesian product. Fixed comparison policies reject tolerance widening,
+with nested, integer, and index results remaining exact. The cases broaden inputs inside the declared subset; they do
+not replace the named fixture IDs or expand an operation's dtype, rank, layout,
+option, or error contract.
+
 The fixture metadata pins NumPy 2.2.6 as the current oracle. That version applies to the checked scope only; it is not a claim of whole-library NumPy 2.2.6 compatibility.
 
 ## Validation
@@ -170,7 +182,7 @@ The fixture metadata pins NumPy 2.2.6 as the current oracle. That version applie
 Run the manifest validator directly:
 
 ```bash
-node scripts/validate-tier1-compatibility.mjs
+npm run compat:validate
 ```
 
 Check the supported export/declaration graph and public type cases:
@@ -184,7 +196,10 @@ npm run typecheck:public
 Run its negative-path tests in one-shot mode:
 
 ```bash
-npx vitest run tests/spec/tier1-compatibility-manifest.test.ts
+npm run test:ci -- tests/spec/tier1-compatibility-manifest.test.ts tests/spec/randomized-alpha-corpus.test.ts
+npm run test:crossval:randomized
+npm run test:crossval:randomized:wasm
+node scripts/check-alpha-backend-parity.mjs
 ```
 
 CI runs the validator in the compatibility job before checking the generated broad inventory and compatibility drift.
@@ -204,8 +219,13 @@ Validation fails when:
 - the initial manifest leaves the 40–60 operation range;
 - a referenced evidence file or test marker does not exist;
 - a fixture ID, group, or operation key is missing or mismatched;
-- a fixture file uses a different NumPy version from the manifest; or
-- a `parity-tested` record lacks NumPy fixtures or native/Wasm backend evidence.
+- a fixture file uses a different NumPy version from the manifest;
+- a `parity-tested` record lacks NumPy fixtures or native/Wasm backend evidence;
+- a parity API is missing or duplicated in the randomized family map;
+- randomized schema/seed/count/order/scenario or budget metadata drifts;
+- a family seed is reused, an expected-result record is malformed, a rank exceeds three,
+  a group/operation pair lacks selected direct evidence, or a comparison tolerance is widened;
+- either fresh backend omits or changes a randomized logical observation.
 
 Validation proves that evidence links are structurally live. It does not infer semantic parity from test names, global test counts, or export presence; reviewers must still judge whether the declared scope matches the assertions and fixtures.
 
@@ -214,7 +234,7 @@ Validation proves that evidence links are structurally live. It does not infer s
 When behavior changes:
 
 1. Update or add the relevant native/Wasm behavior test.
-2. Install `requirements-fixtures.txt`, then generate or review NumPy fixtures when making a parity claim. Both generators require exactly NumPy 2.2.6, and CI regenerates the snapshots with the hash-locked CPython 3.12 Linux environment in `requirements-fixtures-ci.txt` before accepting them.
+2. Install `requirements-fixtures.txt`, then generate or review NumPy fixtures when making a parity claim. `npm run fixtures:generate` emits the unchanged direct corpus and the manifest-bounded randomized corpus with exactly NumPy 2.2.6; CI regenerates both with the hash-locked CPython 3.12 Linux environment in `requirements-fixtures-ci.txt` before accepting them.
 3. Narrowly update the corresponding manifest record, including deviations and supported errors.
 4. Run the validator and focused tests.
 5. Run the full native and forced-Wasm suites when the change affects shared semantics.

@@ -40,6 +40,19 @@ export interface FixtureCase {
   group: string;
   args: Record<string, unknown>;
   expected: Expected;
+  api?: string;
+  family?: string;
+  scenario?: string;
+  seed_id?: string;
+  draw?: number;
+  comparison?: AlphaComparisonPolicy;
+}
+
+export interface AlphaComparisonPolicy {
+  rtol: number;
+  atol: number;
+  signedZeroExact: true;
+  nanEqual: true;
 }
 
 export interface Fixtures {
@@ -60,6 +73,9 @@ export interface CompatibilityOperation {
 export interface CompatibilityManifest {
   numpyReference?: {
     version?: string;
+    fixtureFile?: string;
+  };
+  randomizedReference?: {
     fixtureFile?: string;
   };
   operations: CompatibilityOperation[];
@@ -640,6 +656,16 @@ function valuesClose(
   return null;
 }
 
+function comparisonPolicy(fixtureCase: FixtureCase): Pick<AlphaComparisonPolicy, 'rtol' | 'atol'> {
+  if (fixtureCase.comparison !== undefined) {
+    return fixtureCase.comparison;
+  }
+  if ('shape' in fixtureCase.expected && fixtureCase.expected.dtype === 'float32') {
+    return { rtol: 1e-5, atol: 1e-6 };
+  }
+  return { rtol: 1e-7, atol: 1e-14 };
+}
+
 function nestedEqual(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (Array.isArray(left) && Array.isArray(right)) {
@@ -670,9 +696,10 @@ export function validateAlphaFixture(
 ): string[] {
   const errors: string[] = [];
   const { expected } = fixtureCase;
+  const policy = comparisonPolicy(fixtureCase);
   if ('scalar' in expected) {
     if (actual.kind !== 'scalar') return [`expected scalar, observed ${actual.kind}`];
-    const mismatch = valuesClose([actual.value], [expected.value], 1e-7, 1e-14);
+    const mismatch = valuesClose([actual.value], [expected.value], policy.rtol, policy.atol);
     if (mismatch !== null) errors.push(mismatch);
     return errors;
   }
@@ -695,8 +722,8 @@ export function validateAlphaFixture(
   const valueMismatch = valuesClose(
     actual.values,
     expected.values,
-    expected.dtype === 'float32' ? 1e-5 : 1e-7,
-    expected.dtype === 'float32' ? 1e-6 : 1e-14,
+    policy.rtol,
+    policy.atol,
   );
   if (valueMismatch !== null) errors.push(valueMismatch);
   for (const [name, pass] of Object.entries(actual.facade)) {
@@ -749,6 +776,66 @@ export function compareAlphaFixtureObservations(
     expected.values,
     expected.dtype === 'float32' ? 1e-5 : 1e-7,
     expected.dtype === 'float32' ? 1e-6 : 1e-14,
+  );
+  if (valueMismatch !== null) errors.push(valueMismatch);
+  return errors;
+}
+
+/**
+ * Compare the logical randomized contract across backends. Exact physical
+ * stride values are intentionally excluded: NumPy oracle evidence owns
+ * logical values while the direct alpha contract owns reviewed layout facts.
+ */
+export function compareRandomizedAlphaFixtureObservations(
+  fixtureCase: FixtureCase,
+  expected: AlphaFixtureObservation,
+  actual: AlphaFixtureObservation,
+): string[] {
+  if (actual.kind !== expected.kind) {
+    return [`result kind mismatch: actual=${actual.kind}, expected=${expected.kind}`];
+  }
+  const policy = comparisonPolicy(fixtureCase);
+  if (expected.kind === 'scalar' && actual.kind === 'scalar') {
+    const mismatch = valuesClose(
+      [actual.value],
+      [expected.value],
+      policy.rtol,
+      policy.atol,
+    );
+    return mismatch === null ? [] : [mismatch];
+  }
+  if (expected.kind === 'nested' && actual.kind === 'nested') {
+    return nestedEqual(actual.value, expected.value) ? [] : ['nested value mismatch'];
+  }
+  if (expected.kind !== 'array' || actual.kind !== 'array') {
+    return ['unreachable result kind mismatch'];
+  }
+
+  const errors: string[] = [];
+  const exactFields: Array<keyof Omit<AlphaArrayObservation, 'values' | 'strides'>> = [
+    'kind',
+    'dtype',
+    'shape',
+    'size',
+    'nbytes',
+    'itemSize',
+    'isView',
+    'isCContiguous',
+    'isFContiguous',
+    'facade',
+  ];
+  for (const field of exactFields) {
+    if (!nestedEqual(actual[field], expected[field])) {
+      errors.push(
+        `${field} mismatch: actual=${JSON.stringify(actual[field])}, expected=${JSON.stringify(expected[field])}`,
+      );
+    }
+  }
+  const valueMismatch = valuesClose(
+    actual.values,
+    expected.values,
+    policy.rtol,
+    policy.atol,
   );
   if (valueMismatch !== null) errors.push(valueMismatch);
   return errors;

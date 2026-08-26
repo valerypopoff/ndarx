@@ -6,18 +6,15 @@ const ROOT = process.cwd();
 const MANIFEST_PATH = join(ROOT, 'docs', 'tier1-compatibility.json');
 
 type Manifest = Record<string, any>;
-interface ValidatorModule {
-  ALLOWED_COMPATIBILITY_STATUSES: readonly string[];
-  validateTier1ManifestData(
-    manifest: unknown,
-    options?: { root?: string },
-  ): { errors: string[] };
-}
+type ValidatorModule = typeof import(
+  '../../scripts/validate-tier1-compatibility.mjs',
+  { with: { 'resolution-mode': 'import' } }
+);
 
 let validator: ValidatorModule;
 
 beforeAll(async () => {
-  validator = await import('../../scripts/validate-tier1-compatibility.mjs') as ValidatorModule;
+  validator = await import('../../scripts/validate-tier1-compatibility.mjs');
 });
 
 function loadManifest(): Manifest {
@@ -195,6 +192,22 @@ describe('Tier-1 compatibility manifest validator', () => {
       errors.some((error) =>
         error.includes(
           'declared fixture op is not covered by selected fixture ids: transpose_double',
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('requires selected fixture IDs to cover every declared fixture group', () => {
+    const errors = errorsFor((manifest) => {
+      const operation = manifest.operations.find(
+        (candidate: Manifest) => candidate.api === 'zeros',
+      );
+      operation.evidence.numpyFixtures.groups.push('all_dtypes_creation');
+    });
+    expect(
+      errors.some((error) =>
+        error.includes(
+          'declared fixture group is not covered by selected fixture ids: all_dtypes_creation',
         ),
       ),
     ).toBe(true);

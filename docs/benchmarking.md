@@ -175,11 +175,15 @@ npm run bench:retained -- --release-directory release-packages --suite memory
 The runner validates `release-packages/manifest.json` before it invokes npm, installs the root
 and current-platform archives into a disposable consumer, places a byte-identical native binary
 under the temporary root package, and removes the sibling optional package so every loaded native,
-Wasm, and `dist/` artifact is below `--package-root`. It records the validated manifest and archive
-digests in a temporary release-provenance record. It never falls back to checkout `dist/` or
-mutates retained archives. Only a full retained-package comparison with clean matching native and
-JavaScript identities may report `sourceArtifactMatch: "established"`; that remains a provenance
-prerequisite, not a controlled-host performance or release claim.
+Wasm, and `dist/` artifact is below `--package-root`. It writes the validated manifest and archive
+digests to a temporary release-provenance record. The comparison suite consumes and validates that
+record; Wasm and memory suites currently use the installed package root but do not bind their
+outputs to the archive manifest, so they remain diagnostic. The runner never falls back to
+checkout `dist/` or mutates retained archives. Only a full retained-package comparison with clean
+matching native and JavaScript identities may report `sourceArtifactMatch: "established"`; that
+remains a provenance prerequisite, not a controlled-host performance or release claim. R5.1-A in
+[`plan.md`](../plan.md#r51--establish-a-clean-controlled-benchmark-baseline) tracks the remaining
+Wasm/memory provenance and retained-runner isolation tests.
 
 The native/Wasm report defaults to four samples with alternating native-first
 and Wasm-first worker order, fixed one-thread execution, pre-timing value and

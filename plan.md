@@ -7,11 +7,14 @@
 > [`docs/`](docs/).
 
 > **Status reconciliation (2026-08-03):** `DONE` means the recovery work is implemented in
-> this checkout and has its documented local evidence. `PARTIAL` means the implementation or
-> automation exists, but its exit still depends on a clean immutable candidate, hosted evidence,
-> a real registry operation, or external users. `OPEN` is deliberately not completed. The current
-> source of truth for those remaining alpha/beta gates is [`ROADMAP.md`](ROADMAP.md), not this
-> historical audit.
+> this checkout and has its documented local evidence; `DONE locally` explicitly excludes hosted,
+> registry, and external-user proof. `PARTIAL` means a meaningful subset exists but local
+> acceptance work or external evidence remains. `OPEN` is deliberately not completed. `BLOCKED`
+> means work must not start until its named dependency is complete. The current
+> detailed source of truth for remaining implementation work is the
+> [remaining-work map](#remaining-work-implementation-map); [`ROADMAP.md`](ROADMAP.md) is the
+> synchronized milestone/release summary. The findings and phase estimates before that map are
+> historical.
 
 > **Local reassessment (2026-08-05):** completed local claims were rechecked against their
 > source seams, generated package declarations, native and forced-Wasm suites, retained-package
@@ -58,6 +61,17 @@
 > A final cleanup review centralized the stacking owner's active-backend casts, removed duplicated
 > split dispatch, and hardened flattened sorting `kth` and special-number handling without widening
 > the experimental namespace.
+
+> **Plan integrity reassessment (2026-08-26):** completed recovery, contract, storage,
+> packaging, adapter, and characterized domain-owner claims were traced to their current source
+> owners and validation seams. R4.1 remains **DONE locally** with 170 manifest-selected fixtures.
+> R5.1-A is corrected to **PARTIAL**: build identities, JavaScript closure identities, installed
+> package-root isolation, and comparison-report retained provenance are implemented, but Wasm and
+> memory reports are not yet bound to the retained archive manifest and the retained-runner
+> end-to-end negative tests promised by its acceptance section do not exist. R1/R2 are also
+> explicitly coupled below: the `0.1.0-alpha.1` candidate commit must exist before final hosted
+> proof, and the exact canary-tested archive manifest must be promoted to publication without a
+> second build.
 
 ### Critical-findings reconciliation
 
@@ -389,7 +403,7 @@ Expand tests around risk rather than raw count:
 - **DONE — local evidence:** NaN, infinity, signed zero, and overflow.
 - **DONE — local evidence:** Shape arithmetic and hostile allocation sizes.
 - **PARTIAL:** Native/Wasm differential evidence exists for the alpha contract; Lite is quarantined, so full Native/Lite/Wasm differential parity is not complete.
-- **OPEN:** Broad randomized NumPy differential tests. Current fixtures are direct, manifest-bound NumPy evidence rather than this larger randomized oracle suite.
+- **DONE locally:** Broad randomized NumPy differential tests now add 336 deterministic, manifest-bounded cases across all 50 `parity-tested` APIs without replacing the 708 direct fixtures or 170-case alpha selection.
 - **DONE — local evidence:** Bounded-memory loops and temporary-heavy pipelines.
 - **DONE — local retained-archive automation:** Tarball-level consumer tests.
 
@@ -440,11 +454,39 @@ Exit: **OPEN.** Reproducible public installation and successful independent real
 ## Remaining-work implementation map
 
 The phase notes above preserve the recovery history. This section is the executable map for
-every item still marked **PARTIAL** or **OPEN**. It names the owner that should change, the
+every item still marked **PARTIAL**, **OPEN**, or **BLOCKED**. It names the owner that should change, the
 evidence that must be produced, and the companion documentation that must change with a
 behavioral or release-policy change. A local green run is not a substitute for an item whose
 exit calls for an immutable candidate, a hosted workflow, a registry operation, or independent
 users.
+
+`plan.md` is the detailed status ledger; [`ROADMAP.md`](ROADMAP.md) is the concise milestone and
+release-gate view. A status change is valid only when both documents agree. `DONE locally` never
+means hosted, published, or externally exercised. Historical test counts record a past run and do
+not become current acceptance facts.
+
+### Current completion order
+
+1. Finish the remaining local alpha-evidence gap in R4.3. R4.2's deterministic randomized
+   native/Wasm evidence is DONE locally. Close the open R5.1-A
+   provenance tests/seams before any controlled performance baseline or quantitative claim; it
+   may run alongside the alpha path, but its full exit is not an `alpha.1` blocker if the release
+   makes no retained performance claim. R3 cleanup may continue in bounded slices, but its full
+   exit is a beta maintainability gate and must not block the alpha candidate.
+2. Make the single release-candidate change described in R2.1: synchronize
+   `0.1.0-alpha.1`, the changelog, limitations, checklist, workflows, and any candidate-evidence
+   schema. Review and freeze that commit before collecting final hosted evidence.
+3. Run R1 and R2.2-R2.4 as one exact-SHA candidate campaign. The release rehearsal must run the
+   full quality and extended safety workflows, assemble one root plus seven platform archives,
+   validate them, and retain one manifest-bound candidate bundle.
+4. Run controlled performance evidence under R5.1-B from that retained bundle when making any
+   performance claim. Kernel work in R5.2 remains blocked until those baselines exist.
+5. Give the unchanged retained bundle to the R6.1 canaries. If code, package metadata, generated
+   output, workflow policy, or an archive changes, discard the candidate evidence and restart at
+   step 2 with a new SHA.
+6. Tag the approved SHA and promote the already-tested manifest bytes through the protected
+   publication path. Publication must not rebuild or repack. Then verify public installs and
+   operate the alpha before beta work.
 
 ### R1 — Prove one clean hosted candidate (P0; Phases 1, 2, and 4)
 
@@ -452,7 +494,8 @@ users.
 from a clean, reviewed commit, record its full SHA, and invalidate the evidence if any source,
 lockfile, generated contract, or release input changes.
 
-1. Run the exact SHA through the existing cross-platform matrix before changing a workflow:
+1. Finish and review every required workflow change before freezing the candidate, then run the
+   exact SHA through the existing cross-platform matrix:
    [`ci.yml`](.github/workflows/ci.yml) must cover its Node 22/24 native matrix, fixture
    freshness, supported-root API/declaration checks, native tests, forced-Wasm tests, examples,
    package checks, documentation links, and production audits.
@@ -464,12 +507,11 @@ lockfile, generated contract, or release input changes.
    local output directory is still not candidate evidence. **OPEN:** the exact immutable-SHA run.
 3. Run [`safety.yml`](.github/workflows/safety.yml) on the same SHA. Retain the Miri result,
    the full scalar `ndarx-core --no-default-features` ASan/UB-check result, and a clean bounded
-   campaign for every target in [`fuzz/fuzz_targets/`](fuzz/fuzz_targets/). The ordinary manual
-   rehearsal currently gets the 30-second fuzz smoke, whereas the weekly schedule gets 900
-   seconds. Before release proof, add an explicit `smoke|extended` workflow input (or dispatch
-   the safety workflow separately against the SHA) and require the 900-second candidate campaign
-   for all three targets. If a detector fails, fix the owning core/fuzz target and add a minimized
-   deterministic regression before rerunning a new candidate; do not waive it as runner noise.
+   campaign for every target in [`fuzz/fuzz_targets/`](fuzz/fuzz_targets/). **DONE locally:** the
+   reusable workflow accepts `smoke|extended` and the release rehearsal selects the 900-second
+   `extended` campaign for all three targets. **OPEN:** retain a successful exact-SHA run. If a
+   detector fails, fix the owning core/fuzz target and add a minimized deterministic regression
+   before rerunning a new candidate; do not waive it as runner noise.
 4. Preserve the exact toolchain and dependency inputs used by those jobs:
    [`rust-toolchain.toml`](rust-toolchain.toml), [`Cargo.lock`](Cargo.lock),
    [`package-lock.json`](package-lock.json), [`requirements-fixtures-ci.txt`](requirements-fixtures-ci.txt),
@@ -483,15 +525,17 @@ lockfile, generated contract, or release input changes.
    policy synchronized with [`docs/testing.md`](docs/testing.md),
    [`docs/development.md`](docs/development.md), and [`ROADMAP.md`](ROADMAP.md).
 
-**Done when:** all CI and safety jobs are green on one immutable SHA; npm and RustSec audits
-have no unreviewed high-severity/security finding; and the current `0.0.1` checkout is still
-rejected by the release-channel guard. Only then may the corresponding Phase 1/2/4 hosted
-evidence be marked `DONE`.
+**Done when:** all CI and safety jobs are green on the frozen `0.1.0-alpha.1` candidate SHA; npm
+and RustSec audits have no unreviewed high-severity/security finding; the policy tests still
+prove that `0.0.1` and invalid channels cannot publish; and the candidate record binds the SHA,
+workflow run IDs, tool versions, detector/audit results, and retained manifest digest. Only then
+may the corresponding Phase 1/2/4 hosted evidence be marked `DONE`.
 
 ### R2 — Produce exact release archives and exercise release authority (P0; Phases 3 and 6)
 
 **Status: OPEN.** This packet converts the locally tested assembly pipeline into evidence for
-one retained candidate. It is the prerequisite for an alpha canary, not permission to publish.
+one retained candidate. R2.1 runs before final R1 proof; R1 and R2.2-R2.4 then run on the same
+frozen SHA. It is the prerequisite for an alpha canary, not permission to publish.
 
 1. In the release-candidate change, synchronize `0.1.0-alpha.1` across the root manifests
    ([`package.json`](package.json), [`package-lock.json`](package-lock.json), and
@@ -501,17 +545,23 @@ one retained candidate. It is the prerequisite for an alpha canary, not permissi
    The target list and names are owned by [`scripts/package-contract.mjs`](scripts/package-contract.mjs);
    regenerate through [`scripts/sync-platform-packages.mjs`](scripts/sync-platform-packages.mjs)
    rather than hand-editing `npm/*/package.json`.
-2. Build the native, scalar-Wasm, SIMD-Wasm, relaxed-SIMD-Wasm, TypeScript, loader, and all
-   seven platform archives once from that SHA. The orchestration/validation owners are
+2. Build the native, scalar-Wasm, SIMD-Wasm, relaxed-SIMD-Wasm, TypeScript, loader, root archive,
+   and all seven platform archives once from that SHA through the hosted matrix. The
+   orchestration/validation owners are
    [`scripts/assemble-native-packages.mjs`](scripts/assemble-native-packages.mjs),
    [`scripts/build-wasm.mjs`](scripts/build-wasm.mjs),
    [`scripts/generate-native-loader.mjs`](scripts/generate-native-loader.mjs),
    [`scripts/verify-package-layout.mjs`](scripts/verify-package-layout.mjs), and
    [`scripts/pack-release.mjs`](scripts/pack-release.mjs). Retain `release-packages/manifest.json`
-   and the archive hashes; never rebuild silently after a canary has started. Confirm the artifact
-   retention period in [`release.yml`](.github/workflows/release.yml) covers both canaries and,
-   if it does not, add a reviewed explicit `retention-days` policy and document it in
-   [`docs/releasing.md`](docs/releasing.md).
+   and the archive hashes; never rebuild after a canary has started. **OPEN gap:** uploads in
+   [`release.yml`](.github/workflows/release.yml) have no explicit `retention-days`, and the tag
+   path currently rebuilds instead of consuming the approved rehearsal artifact. Add a 30-day
+   explicit retention window and a final `candidate-evidence` job after every rehearsal test job.
+   Add a small versioned record owner in new `scripts/candidate-record.mjs`; it must bind the
+   candidate SHA, release workflow/run/attempt, manifest SHA-256, archive identities, required job
+   results/URLs, and reviewed toolchain inputs. Upload that record and the unchanged
+   `release-packages/` tree as one named candidate artifact. Add fail-closed record tests in new
+   `tests/spec/candidate-record.test.ts`.
 3. Run the exact-archive matrix, not source-tree imports: package-platform validation,
    [`scripts/smoke-packed-native.mjs`](scripts/smoke-packed-native.mjs),
    [`scripts/smoke-packed-wasm.mjs`](scripts/smoke-packed-wasm.mjs), and the temporary-registry
@@ -526,11 +576,23 @@ one retained candidate. It is the prerequisite for an alpha canary, not permissi
    GitHub `npm-publication` environment, npm package ownership, bootstrap credential, and later
    trusted publishers outside the repository; document the resulting authority and any
    provenance limitation in [`docs/releasing.md`](docs/releasing.md) and the release checklist.
+   The protected approval must display and bind the same manifest digest recorded by the canaries;
+   a deterministic rebuild is still a different artifact and must be rejected.
+   Implement publication in a separate new `.github/workflows/publish-candidate.yml`, manually
+   dispatched with the approved rehearsal run ID, tag, and manifest digest. It must check out the
+   tag, prove the tag commit equals the candidate record SHA, download the named artifact from
+   that run, revalidate the record/manifest/archives, and call the existing retained publisher.
+   It must contain no native/Wasm/TypeScript build, assembly, `npm pack`, or fallback-to-current-run
+   path. Remove tag-triggered building/publication from `release.yml` so there is one publication
+   authority. Extend release workflow-policy tests to reject a source-build step in the promotion
+   workflow, a mismatched/expired run, wrong repository/workflow, tag/SHA mismatch, digest mismatch,
+   missing job result, or modified archive.
 
-**Done when:** a single manifest describes the bytes tested by two retained-archive canaries and
-the temporary-registry rehearsal; the protected workflow can publish only that manifest; and
-post-publication verification can install root-only packages without credentials. Do not call
-the tarball/publishing phase complete merely because a local `npm pack` succeeds.
+**Done when:** one candidate record and manifest describe the bytes that passed the hosted matrix,
+temporary-registry rehearsal, and two R6.1 retained-archive canaries; the protected workflow can
+publish only those bytes without rebuilding; and post-publication verification can install
+root-only packages without credentials. Do not call the tarball/publishing phase complete merely
+because a local `npm pack` succeeds.
 
 ### R3 — Finish the supported ownership seams without broad rewrites (P1; Phase 5)
 
@@ -539,6 +601,11 @@ the remaining duplication explicit. Architectural cleanup may run in small indep
 it must not delay R1/R2 or change the supported contract accidentally.
 
 #### R3.1 — Centralize supported promotion and dispatch
+
+**Status: PARTIAL.** The experimental promotion matrix extraction is **DONE locally**. The
+operation-by-operation supported dispatch inventory and removal of proven duplicate route rules
+remain bounded cleanup work; they are not an alpha release blocker unless an audit finds a
+contract ambiguity.
 
 1. Inventory one supported operation at a time across
    [`js/stable-api.ts`](js/stable-api.ts), [`js/ufunc.ts`](js/ufunc.ts),
@@ -815,6 +882,10 @@ domain-owner slices are **DONE locally**; the broader
 
 #### R3.4 — Finish raw/experimental type ownership without widening the root
 
+**Status: PARTIAL.** The named experimental interfaces, loader capability projection, Arrow
+boundary, Lite/ufunc narrowing, and public type tests are **DONE locally**. Per-export raw casts
+and the remaining `p2-*` dynamic boundaries stay OPEN as a beta maintainability gate.
+
 1. Rename or clearly alias the broad raw interface in [`js/ndarray.ts`](js/ndarray.ts) as
    `ExperimentalNdArray`/`RawNdArray`; it is not the stable public `INdArray`. Export explicit
    experimental names from [`js/typing.ts`](js/typing.ts) and [`js/experimental.ts`](js/experimental.ts),
@@ -908,31 +979,183 @@ deterministic release suite into an unbounded fuzz job.
 
 #### R4.2 — Add deterministic, manifest-bounded randomized NumPy differential coverage
 
-1. Extend [`tests/crossval/generate_crossval.py`](tests/crossval/generate_crossval.py) to emit a
-   separate checked-in `tests/crossval/randomized-alpha-fixtures.json`
-   atomically. Keep [`tests/crossval/fixtures.json`](tests/crossval/fixtures.json) unchanged as
-   the primary direct-manifest oracle, so normal tests still need no installed Python runtime.
-   Every randomized record stores the generator schema/version, fixed seed ID, NumPy 2.2.6 input,
-   expected dtype/shape/value/error/tolerance, and a reproducible case ID.
-2. Add a root-only `tests/crossval/alpha-randomized-crossval.test.ts`
-   that uses the R4.1 helper. Generate only Tier-1 combinations declared by
-   [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json): construction,
-   reshape/transpose/reverse, broadcasting, arithmetic/comparisons, reductions, joining, `take`,
-   conversion, `dot`, and `matmul`; supported dtype roles; scalar/empty/rank-1/rank-2/higher-rank
-   shapes; C/transposed/negative-stride/broadcast layouts; axes, `keepdims`, and special numeric
-   inputs. Compare logical results, not allocator-specific physical strides or NumPy error prose.
-3. A randomized failure becomes a minimized named deterministic fixture/direct regression before
-   changing the generator. Random coverage is discovery and breadth evidence, not automatic
-   promotion: keep the validator in
-   [`scripts/validate-tier1-compatibility.mjs`](scripts/validate-tier1-compatibility.mjs) strict
-   and require each `parity-tested` record either to cite a relevant randomized family/seed class
-   or to explain why a randomized oracle is inapplicable.
-4. Update [`.github/workflows/ci.yml`](.github/workflows/ci.yml) to regenerate and byte-compare
-   the additional fixture corpus, then run this suite under native and forced-Wasm commands.
-   Document the corpus lifecycle in [`docs/testing.md`](docs/testing.md),
+**Status: DONE locally (2026-08-26).** The checked-in NumPy 2.2.6 corpus contains exactly 336
+deterministic cases across all 50 `parity-tested` operations and eight non-empty families, while
+the original 708 direct fixtures and 170-case alpha selection remain byte-for-byte and
+behavior-for-behavior unchanged. The native and forced-Wasm root suites both pass 3,693 tests;
+fresh process parity passes 170 direct plus 336 randomized observations using relaxed-SIMD Wasm
+locally. This is source-checkout evidence, not hosted candidate proof. R4.3 is now the sole
+remaining local R4 gate before candidate freeze.
+
+**Scope and non-goals**
+
+- Exercise only the supported package root and only combinations owned by a `parity-tested`
+  record in [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json). Do not infer a test
+  matrix from the manifest's prose: add a small structured randomized contract and generate from
+  that contract. A dtype, rank, layout, axis, special value, or error class is eligible only when
+  the owning operation explicitly allows it.
+- Preserve [`tests/crossval/fixtures.json`](tests/crossval/fixtures.json), its 708 direct NumPy
+  cases, and the R4.1 selection of 170 cases byte-for-byte and behavior-for-behavior. The new
+  corpus is additional discovery evidence, not a replacement for named direct evidence.
+- Use checked-in NumPy 2.2.6 results. Ordinary tests must not invoke Python, install NumPy, or
+  generate inputs at runtime. `Math.random`, Python's salted `hash()`, current time, platform
+  ordering, and unseeded NumPy state are forbidden.
+- Do not add `NdArrayLite`, experimental exports, unsupported dtypes/layouts, a generic arbitrary
+  operation graph, exact NumPy error prose, or allocator-specific stride equality. Invalid inputs
+  are eligible only for an already documented normalized error category; otherwise keep them in
+  the existing direct contract.
+- Keep the workload reviewable and CI-safe: exactly 336 initial cases, no operand above 256
+  logical elements, no rank above three, no unbounded shape/product construction, and no corpus
+  record above a validator-enforced serialized-size limit. Change those budgets only through a
+  reviewed manifest edit, never as an incidental generator change.
+
+**1. DONE locally — Declare and validate the randomized contract before generating cases**
+
+1. Extend [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json) with a top-level
+   `randomizedReference` containing the schema version, NumPy version, corpus path, generator path,
+   RNG algorithm, fixed seed-set ID, total case budget, operand-size bound, and family budgets.
+   Start with 36 construction (6 per API), 36 shape/layout (9 per API), 30 indexing (10 per API),
+   112 elementwise (7 per API), 78 reduction (6 per API), 16 joining (4 per API),
+   16 linear-algebra (8 per API), and 12 conversion cases (6 per API): 336 total across all 50
+   current `parity-tested` operations. Broadcasting cases remain attached to the elementwise
+   operations that own them; the empty top-level `broadcasting` family is not evidence by itself.
+2. Map each `parity-tested` operation exactly once through the top-level
+   `randomizedReference.families` records. Centralizing the API lists avoids duplicating the same
+   family policy across 50 evidence objects while the validator still rejects missing, duplicate,
+   non-parity, or wrong-family ownership. None of the current 50 operations has an exemption. The
+   structured family definition owns API names, per-API budget, permitted scenario classes, and
+   explicit seeds and may narrow the existing support contract, never expand it.
+3. Extend [`scripts/validate-tier1-compatibility.mjs`](scripts/validate-tier1-compatibility.mjs)
+   to reject unknown or duplicate family IDs, missing operation mappings, unused declarations,
+   mismatched API/family ownership, duplicate case IDs, wrong NumPy/schema/seed metadata,
+   reused family seeds, undeclared scenario classes, malformed expected results, widened
+   tolerances, ranks above three, over-budget operands or records, family/count drift, and a corpus
+   not referenced by the randomized test. The validator must not accept an inapplicability reason
+   that is empty or combined with family evidence, and completion must reject any such exemption
+   for the current 50-operation manifest.
+4. Add focused malformed-data coverage in a new
+   `tests/spec/randomized-alpha-corpus.test.ts`.
+   Test missing mappings, duplicate IDs, stale counts, out-of-scope API/family pairs, bad seed
+   metadata, oversized shapes/records, and the valid checked-in manifest/corpus. Keep the core
+   validator callable with injected data so these tests do not rewrite repository files.
+
+**2. DONE locally — Generate a deterministic, reviewable NumPy corpus**
+
+1. Extend [`tests/crossval/generate_crossval.py`](tests/crossval/generate_crossval.py) to write a
+   separate new `tests/crossval/randomized-alpha-fixtures.json`
+   atomically while leaving the existing direct output unchanged. The cohesive scenario builders
+   live in new `tests/crossval/randomized_alpha.py`; the owning generator computes both documents
+   before replacing either target and uses one temporary-file/flush/replace writer for both.
+2. Use an explicit family seed table and derive one
+   `numpy.random.Generator(numpy.random.PCG64(SeedSequence([family seed, API index])))` substream
+   per API. Independent substreams prevent a new draw in one operation from cascading through the
+   rest of its family. Do not derive seeds with Python `hash()`. Emit cases in a canonical
+   `(family ID, API, scenario class, ordinal)` order with IDs such as
+   `rnd-v1-<api>-<scenario>-<ordinal>`. Each record includes its family, API, seed ID, draw ordinal,
+   scenario class, closed runner-operation ID, normalized input recipe(s), normalized invocation
+   arguments/options, expected result or normalized error, and explicit comparison policy. The
+   validator maps the public API to the allowed runner-operation IDs (for example, `sum` to
+   `sumAll`/`sumAxis`) rather than trusting arbitrary executable names. The top level records the
+   generator/schema/NumPy/RNG versions and exact counts.
+3. Draw small values from reviewed domains rather than unrestricted floats: finite small integers
+   and fractions for ordinary arithmetic; nonzero divisors where divide-by-zero is not the named
+   class; safe exponents for `power`; representable values for casts/ranges; and separately named
+   signed-zero, NaN, and infinity scenarios only where the manifest permits them. Shape generation
+   must use a bounded catalog covering scalar, empty, rank-1, rank-2, and the specifically supported
+   higher ranks, with compatible inner dimensions for `dot`/`matmul` and valid axes/indices.
+4. Reuse the existing closed `group`/`op`/`args` fixture vocabulary instead of adding a second
+   generic recipe interpreter. Reviewed operation IDs represent the supported transforms
+   (`transpose`, `flatten_transposed`, reverse `getItem`, and declared broadcast cases), and the
+   validator cross-checks every generated group/operation pair against the owning operation's
+   selected direct fixture IDs rather than accepting the Cartesian product of separately declared
+   groups and operations. This keeps rank/layout limits enforced by the stable facade and manifest.
+5. Run the generator twice and require identical bytes and hashes. Also require that the direct
+   `fixtures.json` hash is unchanged by this work. NumPy remains pinned by the existing
+   requirements files; do not add another oracle dependency unless the generator demonstrably
+   needs one.
+
+**3. DONE locally — Reuse the stable runner without creating a second semantics layer**
+
+1. Extend [`tests/crossval/alpha-fixture-runner.ts`](tests/crossval/alpha-fixture-runner.ts) with
+   optional randomized provenance and explicit comparison policy on the existing fixture record.
+   The existing operation dispatch already accepts the emitted closed arguments, so no second
+   materializer or duplicate 50-API switch is needed. Number encoding, facade checks, and
+   dtype-aware comparison remain shared.
+2. Add root-only
+   `tests/crossval/alpha-randomized-crossval.test.ts`.
+   It loads the checked-in corpus, validates it against the manifest during module collection
+   before defining cases, imports only `../../js/index.js`, and runs every case through `observeAlphaFixture`/
+   `validateAlphaFixture`. A failure must print the stable case ID, family, API, seed/draw,
+   scenario, normalized inputs, expected observation, and actual observation.
+   Apply the same collection-time selection failure rule to the existing
+   `tests/crossval/alpha-crossval.test.ts` and derive its direct fixture path
+   from the manifest after rejecting paths outside the repository.
+3. Make comparison policy explicit per case. Compare result kind, dtype, shape, logical C-order
+   values, signed zero, NaN/infinity semantics, and documented facade/layout invariants. Use the
+   existing float32 versus float64 tolerances unless a reviewed operation-specific rule is stored
+   in the corpus. Do not compare NumPy's physical strides or prose messages, and do not silently
+   widen a tolerance after a failure.
+4. Expose focused package commands through [`package.json`](package.json) using
+   [`scripts/run-vitest.mjs`](scripts/run-vitest.mjs), including native and forced-Wasm randomized
+   runs. The normal full native and full forced-Wasm suites must continue to discover the new test
+   automatically; focused commands are for diagnosis, not a weaker CI substitute.
+
+**4. DONE locally — Bind the same corpus to fresh native and Wasm processes**
+
+1. Extend [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs) to load and
+   validate both direct and randomized corpora and emit separately named observations. Preserve
+   the current two-minute child timeout and 16 MiB output ceiling; fail before execution if the
+   declared budget could exceed either bound.
+2. Extend [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs) so
+   fresh native and forced-Wasm processes must select the same randomized IDs and produce the same
+   contracted logical observations. Keep the stricter existing direct-fixture comparison intact;
+   use the randomized comparison projection to exclude allocator-specific physical strides. Add a
+   `--case <stable-id>` diagnostic path that still launches both fresh processes and rejects an ID
+   absent from the checked-in corpus.
+3. Treat backend unavailability, selection drift, missing/extra observations, invalid provenance,
+   timeout, output overflow, or a family with zero executed cases as a hard failure. Do not mark a
+   case skipped based on the active backend.
+
+**5. DONE locally — Wire reproducibility, execution, and documentation into CI**
+
+1. Update [`.github/workflows/ci.yml`](.github/workflows/ci.yml) so the pinned-Python fixture job
+   regenerates and byte-compares the new corpus as well as the existing fixtures. The normal JS
+   matrix executes the root-only randomized test against native builds, the full Wasm job executes
+   it with forced Wasm, and the process-isolated parity step compares both built backends.
+2. Document the corpus schema, seed/budget policy, regeneration command, single-case reproduction,
+   minimization workflow, and CI ownership in [`docs/testing.md`](docs/testing.md),
    [`docs/compatibility.md`](docs/compatibility.md),
    [`docs/development.md`](docs/development.md), and
-   [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md).
+   [`docs/validation-dependency-map.md`](docs/validation-dependency-map.md). State clearly that
+   randomized evidence is bounded breadth within the declared alpha subset, not full NumPy
+   compatibility.
+3. When a case finds a product defect, first preserve its case ID and minimize it into a named
+   deterministic fixture or direct regression, then fix the owning `js/` or `src/` path and rerun
+   both backends. Do not make the corpus pass by deleting the family, changing its seed, weakening
+   comparison, or broadening tolerance. If the behavior is intentionally unsupported, narrow the
+   manifest and user-facing compatibility text explicitly instead.
+
+**Completed implementation order:** manifest schema and negative validator tests → deterministic generator
+and checked-in corpus → shared runner/input recipe and root-only suite → process-isolated backend
+comparison → CI/package commands → developer documentation → full validation. Keep each boundary
+green before adding the next layer so a generator defect cannot masquerade as a runtime defect.
+
+**Acceptance gates — DONE locally**
+
+- All 50 current `parity-tested` operations have a valid randomized mapping with no exemptions;
+  all eight non-empty operation families and every API meet their declared budgets; the corpus
+  contains exactly 336 unique, canonically ordered, reachable cases and no out-of-scope scenario.
+- Two consecutive pinned generations are byte-identical, the legacy direct fixture is unchanged,
+  and CI's fixture-freshness diff covers both corpora.
+- `npm run typecheck:harness`, the manifest/corpus validator tests, the full native suite, the full
+  forced-Wasm suite, and `node scripts/check-alpha-backend-parity.mjs` all pass. The parity report
+  names the direct and randomized counts separately and proves the expected native and Wasm tiers.
+- The existing documentation link/generated-reference checks and `git diff --check` pass; the
+  four developer documents name the same source-of-truth files and commands. R4.3's bounded claim
+  checker remains the next packet and is not a hidden prerequisite for marking only R4.2 done.
+- Any discovered discrepancy has a minimized deterministic regression and a product fix or an
+  explicit compatibility-scope correction. R4.2 is not `DONE` while a failure is merely hidden by
+  seed, budget, tolerance, skip, or evidence changes.
 
 `NdArrayLite` is intentionally not a third Tier-1 backend. Do not spend alpha time making a
 Native/Lite/Wasm matrix equal. If Lite is ever proposed for public dispatch, first add its exact
@@ -940,6 +1163,10 @@ capability/identity/mutation cases to the public suite and make it meet the same
 as native and Wasm; otherwise retain its isolated regression coverage only.
 
 #### R4.3 — Replace vague stale-doc checks with bounded contract-claim checks
+
+**Status: OPEN.** Link and generated-reference checks exist, but the declared claim file,
+claim-checking script, focused tests, package command, and CI gate named below do not. Complete
+this before candidate freeze so volatile release facts cannot drift during R1/R2.
 
 1. Keep [`scripts/check-doc-links.mjs`](scripts/check-doc-links.mjs) for links and
    [`scripts/generate-api-reference.mjs`](scripts/generate-api-reference.mjs) for generated API
@@ -976,30 +1203,39 @@ commands remain non-interactive: use existing `npm run bench...` scripts or `vit
 
 #### R5.1 — Establish a clean controlled benchmark baseline
 
-**R5.1-A resolved blocker:** native and Wasm bindings now expose a clean full-SHA-or-null raw
+**Status: PARTIAL.** Native and Wasm bindings now expose a clean full-SHA-or-null raw
 identity; generated TypeScript records stable, experimental, and combined emitted-closure
-identities; and reports fail closed on stale/missing/mismatched provenance. Comparison, Wasm, and
-memory scripts accept an installed package root, while the retained-package runner validates the
-immutable archive manifest before installing a disposable consumer. Package-root resolution rejects
-linked runtime artifacts, `release:pack` verifies the clean sidecar against all emitted closures,
-and the Wasm report records the actual selected flavor files. This establishes trustworthy artifact
-evidence, but [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) remains correct:
-there is still no protected controlled-host baseline.
+identities; and the comparison report fails closed on stale/missing/mismatched provenance.
+Comparison, Wasm, and memory scripts accept an installed package root, while the retained-package
+runner validates the immutable archive manifest before installing a disposable consumer.
+Package-root resolution rejects linked runtime artifacts, `release:pack` verifies the clean
+sidecar against all emitted closures, and the Wasm report records the actual selected flavor
+files. This establishes trustworthy artifact inputs. It does not yet establish equivalent
+retained-manifest eligibility for Wasm and memory reports, and the retained runner lacks the
+promised injected end-to-end isolation tests. In
+addition, [`benchmarks/baselines/README.md`](benchmarks/baselines/README.md) remains correct:
+there is no protected controlled-host baseline.
 
-**DONE (R5.1-A — artifact provenance and retained-package benchmark execution):** the first four
-R5.1 requirements now form one coupled provenance packet. It turns benchmark output from local
-diagnosis into falsifiable source/artifact evidence without choosing an optimization or claiming a
-performance win. Do not start R5.2 kernel work until R5.1-B has added controlled repetitions and
-accepted baselines: otherwise a faster number could still compare different host conditions.
+**PARTIAL (R5.1-A — artifact provenance and retained-package benchmark execution):** Workstreams
+A and B and the comparison-report portion of Workstream C are **DONE locally**. Close the
+remaining report/runner/test items below before starting R5.1-B. Do not start R5.2 kernel work
+until R5.1-B has controlled repetitions and accepted baselines: otherwise a faster number could
+still compare different host conditions.
 
-**Outcome contract.** A comparison or memory report may set `sourceArtifactMatch` to
-`established` only when all three loaded layers—the selected native or Wasm binding, the compiled
-JavaScript closure, and the package/archive metadata—prove the same full, clean Git revision.
+**Outcome contract.** Any comparison, Wasm, or memory report used for a baseline or release
+decision may claim an established source/artifact match only when all three loaded layers—the
+selected native or Wasm binding, the compiled JavaScript closure, and the package/archive
+metadata—prove the same full, clean Git revision.
 Any unavailable Git metadata, dirty source, stale generated identity, mismatched binding, modified
 compiled file, custom/subset run, or checkout-mode report must fail closed with a specific
 machine-readable reason. A retained-package run must never silently fall back to checkout `dist/`.
 
-**Workstream A — build identities at the Rust boundary.**
+**Workstream A — build identities at the Rust boundary (PARTIAL acceptance).** The shared Rust
+emitter and both adapter exports are implemented and were manually exercised through clean/dirty
+rebuilds. The current `build-identity.test.ts` covers the JavaScript identity generator, not the
+Rust emitter. Add automated fixture coverage for clean, dirty, no-Git, detached-HEAD, linked
+worktree `.git` files, ref/index changes, and unchanged second-build freshness before marking this
+workstream fully DONE.
 
 1. Replace root [`build.rs`](build.rs)'s setup-only body with a small, testable provenance emitter.
    It may emit `NDARX_BUILD_IDENTITY=<full SHA>` only when Git resolves `HEAD` and reports a clean
@@ -1019,7 +1255,7 @@ machine-readable reason. A retained-package run must never silently fall back to
    relaxed-SIMD outputs. Native and every shipped Wasm flavor must report either the identical
    full SHA or no identity; a flavor-specific fallback is an error, not a separate provenance.
 
-**Workstream B — compiled JavaScript closure identity.**
+**Workstream B — compiled JavaScript closure identity (DONE locally).**
 
 4. Add `scripts/write-build-identity.mjs` plus an ignored,
    atomically written `js/build-identity.ts` input. Before every `tsc`, the
@@ -1037,7 +1273,7 @@ machine-readable reason. A retained-package run must never silently fall back to
    trust timestamps, `process.cwd()`, or the sidecar alone. Preserve `showRuntime()`'s existing
    supported diagnostic shape unless an additive, documented field is necessary.
 
-**Workstream C — fail-closed reports and exact-package execution.**
+**Workstream C — fail-closed reports and exact-package execution (PARTIAL).**
 
 6. Replace the hard-coded JavaScript verdict in
    [`benchmarks/comparison-report.mjs`](benchmarks/comparison-report.mjs),
@@ -1051,6 +1287,9 @@ machine-readable reason. A retained-package run must never silently fall back to
    manifest, subset, skipped NumPy, and quick mode remain independently visible. Update
    [`benchmarks/environment.mjs`](benchmarks/environment.mjs) and the memory path to propagate the
    same provenance rather than inventing a parallel policy.
+   **DONE locally for comparison reports and the shared closure vocabulary. PARTIAL for Wasm and
+   memory:** both record useful package-root artifact facts, but neither consumes the retained
+   manifest record or emits the canonical eligibility verdict yet.
 7. Give comparison, Wasm-worker, and memory entrypoints an explicit `--package-root <path>` mode.
    Resolve package metadata, JavaScript closure, optional native package, and Wasm artifacts below
    that root only; reject traversal, incomplete package roots, and any checkout fallback. Add
@@ -1060,7 +1299,14 @@ machine-readable reason. A retained-package run must never silently fall back to
    temporary consumer, and launches the reports there. It must record every archive SHA-256 and
    leave retained archives untouched; this becomes the only mode eligible for a release decision.
 
-**Tests, documentation, and acceptance.**
+   **DONE locally:** all three entrypoints load below an explicit installed package root, reject
+   the checkout as that root, and the comparison path validates a retained-manifest record.
+   **OPEN:** extend the same versioned release-provenance input and canonical eligibility reasons
+   to the Wasm and memory outputs. Bind their selected binding/closure/package identities and
+   archive digests to the retained manifest; a plain installed directory must remain diagnostic.
+   Keep one shared validator so the three report families cannot disagree about eligibility.
+
+**Tests, documentation, and acceptance (PARTIAL).**
 
 8. Add focused build-identity and report tests (new
    `tests/spec/build-identity.test.ts` plus extensions to
@@ -1073,6 +1319,15 @@ machine-readable reason. A retained-package run must never silently fall back to
    that proves its child process did not load checkout files. Use fixture directories and injected
    child-process/file-system seams—never mutate the real checkout or retained artifacts during a
    unit test.
+   **DONE locally:** JavaScript clean/dirty/no-Git identity, stale closure, forged sidecar,
+   incomplete package root, comparison-schema mismatch, and selected Wasm flavor-file cases exist.
+   **OPEN:** add the Rust-emitter fixture matrix above, the promised mismatched-flavor case;
+   symlink/realpath escapes for every package-root artifact; and
+   an injected end-to-end retained-runner test proving its child loaded no checkout runtime file,
+   that Wasm/memory receive the validated manifest record, and that archives remain byte-identical.
+   Refactor the runner behind an importable main/dependency seam rather than spawning real npm in
+   a unit test. Extend `runtime-support.test.ts` and `benchmark-comparison-schema.test.ts` only
+   where the shared contract belongs; do not duplicate the schema suite's policy logic.
 9. Update [`docs/benchmarking.md`](docs/benchmarking.md),
    [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
    [`docs/development.md`](docs/development.md), [`docs/releasing.md`](docs/releasing.md), and
@@ -1089,9 +1344,9 @@ checkout-mode report as retained-package evidence. Controlled-host repetitions, 
 accepted baselines remain R5.1-B; only after those gates are real should R5.2 optimize a measured
 hot path.
 
-#### R5.1-B — Controlled baseline and enforcement (OPEN)
+#### R5.1-B — Controlled baseline and enforcement (BLOCKED)
 
-R5.1-A has established the required artifact boundary. R5.1-B must now collect controlled,
+**Status: BLOCKED by the open R5.1-A report and test seams.** After those close, R5.1-B must collect controlled,
 retained-package evidence and turn reviewed results into explicit regression policy; it must not
 reuse checkout diagnostics or auto-accept a fresh machine as a baseline.
 
@@ -1118,6 +1373,9 @@ reuse checkout diagnostics or auto-accept a fresh machine as a baseline.
    user-relevant.
 
 #### R5.2 — Work through the measured kernel backlog
+
+**Status: BLOCKED by R5.1-B.** Preserve current wins and do not select a kernel, crossover, or
+threading policy from checkout diagnostics or an unaccepted host.
 
 | Priority target | Change only after layer profiling | Primary source owners | Required preservation evidence |
 |---|---|---|---|
@@ -1154,16 +1412,26 @@ publisher, archive installation, or external user report has happened.
 
 #### R6.1 — `0.1.0-alpha.1`
 
-1. After R1–R4 satisfy their alpha gates, update the synchronized version owners described in
-   R2, add a factual alpha section to [`CHANGELOG.md`](CHANGELOG.md), and complete
+**Status: OPEN.** R3's remaining broad architecture cleanup is not an alpha prerequisite. The
+local conformance/documentation gates, the frozen candidate, R1 exact-SHA evidence, and R2 exact
+archive promotion are prerequisites.
+
+1. After the remaining local alpha gates in R4 are complete, create the frozen
+   release-candidate change described in R2.1. Update the synchronized version owners, add a
+   factual alpha section to [`CHANGELOG.md`](CHANGELOG.md), and complete
    [`docs/alpha-release-checklist.md`](docs/alpha-release-checklist.md). Keep known limitations
-   in [`docs/alpha-limitations.md`](docs/alpha-limitations.md), not in a vague release note.
-2. Give the retained archives to two independent users on different environments. Their reports
+   in [`docs/alpha-limitations.md`](docs/alpha-limitations.md), not in a vague release note. Then
+   complete R1 and R2.2-R2.4 on that exact commit; any later source or release-input edit creates
+   a new candidate. If `alpha.1` will make a retained performance claim, R5.1-A and R5.1-B are
+   additional prerequisites; otherwise they remain mandatory beta-path work.
+2. Give the single manifest-bound retained bundle to two independent users on different
+   environments. Their reports
    use [`.github/ISSUE_TEMPLATE/alpha-canary.yml`](.github/ISSUE_TEMPLATE/alpha-canary.yml) and
    must cite the archive-manifest digest, empty-project install, documented preprocessing example,
    diagnostics, backend, Node/OS/libc, and whether they used natural native or Wasm fallback.
 3. Resolve every severity-0/1 report on a new SHA and newly retained archives. Only then tag the
-   candidate and run the protected `next` publication path in `release.yml`; after publication,
+   candidate and run the protected `next` promotion path in `release.yml`. The tag path must
+   download and verify the approved candidate bundle and must not rebuild or repack it. After publication,
    run [`scripts/verify-published-release.mjs`](scripts/verify-published-release.mjs) and activate
    the public install wording in [`README.md`](README.md) and
    [`docs/getting-started.md`](docs/getting-started.md).
@@ -1175,6 +1443,8 @@ publisher, archive installation, or external user report has happened.
 
 #### R6.2 — Alpha operation (M7)
 
+**Status: OPEN; starts only after the verified `alpha.1` publication.**
+
 Ship at least `alpha.2` and later focused corrections through the trusted publisher only. Track
 reports by contract cell/backend/platform/severity in the issue tracker; keep the user-facing
 process in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md),
@@ -1184,6 +1454,8 @@ the release scripts, and use real canary workload/interchange requests to decide
 not expand the root merely because an experimental analogue has a familiar NumPy name.
 
 #### R6.3 — Beta hardening (M8; starts only after the M7 exit)
+
+**Status: OPEN; blocked by the M7 adoption and soak exit.**
 
 1. Freeze the supported-root, dtype, error, Node/OS, and SemVer/deprecation policy in
    [`PRODUCT.md`](PRODUCT.md), [`ROADMAP.md`](ROADMAP.md),
@@ -1215,6 +1487,8 @@ attached to the exact candidate.
 
 The key strategic change is to stop asking “How much of NumPy has a matching name?” and start asking “Which numerical Node workflows can users depend on without knowing which backend executed them?”
 
-No repository files were changed during the original audit that produced this plan. This
-historical plan was status-reconciled on 2026-08-03; later implementation is recorded in
-[`CHANGELOG.md`](CHANGELOG.md), [`ROADMAP.md`](ROADMAP.md), and the canonical developer docs.
+No repository files were changed during the original audit that produced this plan. The recovery
+history was status-reconciled on 2026-08-03, and the active remaining-work map was audited again
+on 2026-08-26. Implementation history belongs in [`CHANGELOG.md`](CHANGELOG.md); milestone status
+must stay synchronized with [`ROADMAP.md`](ROADMAP.md) and behavior with the canonical developer
+docs.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compareAlphaFixtureObservations,
+  compareRandomizedAlphaFixtureObservations,
   serializedValueIncludesString,
   selectAlphaFixtureCases,
   validateAlphaFixture,
@@ -133,5 +134,28 @@ describe('shared alpha fixture comparison policy', () => {
       arrayObservation(),
       arrayObservation({ dtype: 'float32' }),
     )).toContainEqual(expect.stringContaining('dtype mismatch'));
+  });
+
+  it('keeps randomized logical metadata exact without binding physical strides', () => {
+    const fixture = {
+      ...scalarFixture(1),
+      expected: { shape: [1], dtype: 'float64', values: [1] },
+      comparison: {
+        rtol: 1e-7,
+        atol: 1e-14,
+        signedZeroExact: true as const,
+        nanEqual: true as const,
+      },
+    };
+    expect(compareRandomizedAlphaFixtureObservations(
+      fixture,
+      arrayObservation({ strides: [1] }),
+      arrayObservation({ strides: [8] }),
+    )).toEqual([]);
+    expect(compareRandomizedAlphaFixtureObservations(
+      fixture,
+      arrayObservation(),
+      arrayObservation({ shape: [2], size: 2 }),
+    )).toContainEqual(expect.stringContaining('shape mismatch'));
   });
 });
