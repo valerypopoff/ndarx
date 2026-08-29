@@ -167,6 +167,13 @@ jobs:
       - name: Run JS tests
         run: npm run test:ci
 
+      - name: Run benchmark tooling contract tests
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: |
+          npm run bench:install
+          npm run bench:comparisons:test
+          npm run bench:diagnostic:test
+
       - name: Run bounded alpha memory contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run memory:alpha

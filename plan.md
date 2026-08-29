@@ -1452,10 +1452,11 @@ checkout-mode report as retained-package evidence. Controlled-host repetitions, 
 accepted baselines remain R5.1-B; only after those gates are real should R5.2 optimize a measured
 hot path.
 
-#### R5.1-B — Controlled baseline and enforcement (BLOCKED)
+#### R5.1-B — Controlled baseline and enforcement (BLOCKED; tooling DONE locally)
 
 **Status: BLOCKED by the absence of a controlled host, retained repeated observations, and reviewed
-baselines.** R5.1-A is complete; R5.1-B must now collect controlled retained-package evidence and
+baselines.** The local gate and diagnostic tooling is now implemented, but R5.1-B is not complete
+until the external host and baseline evidence exist. R5.1-A is complete; R5.1-B must now collect controlled retained-package evidence and
 turn reviewed results into explicit regression policy. It must not reuse checkout diagnostics or
 auto-accept a fresh machine as a baseline.
 
@@ -1466,20 +1467,34 @@ auto-accept a fresh machine as a baseline.
    exact host/tier/identity; never auto-refresh. Extend
    [`benchmarks/regression.mjs`](benchmarks/regression.mjs) and the memory guard only as needed to
    fail closed against those baselines, including the 10% steady-state/peak-RSS beta policy.
+   **DONE locally:** gate-mode runs now require a clean worktree, a full native build identity
+   matching the current source SHA, three distinct baseline files, unique UUID observation IDs,
+   one shared source/native/JavaScript identity across those observations, and baseline files whose
+   own clean source/native/JavaScript identities agree. Repeated `--save` runs treat only the
+   evidence directory as output; gate runs still require the complete worktree to be clean.
+   **OPEN:** the controlled retained repetitions, memory
+   baseline extension, and reviewed files still require the dedicated host.
 2. Keep [`.github/workflows/bench-regression.yml`](.github/workflows/bench-regression.yml)
-   trend-only. Once a dedicated stable host exists, add a separate
-   `.github/workflows/benchmark-gate.yml` that takes explicit accepted baseline paths and fails on
-   missing/incomparable evidence; it must never silently substitute `ubuntu-latest`. Add a
-   deterministic report-only neighbor generator (new `benchmarks/diagnostic-slices.mjs`) for
-   threshold-adjacent sizes/layouts, promote a subset into
-   [`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json) only by review, and do
-   not turn random sizes into a noisy release gate.
+   trend-only. **DONE locally:** `.github/workflows/benchmark-gate.yml` now takes explicit
+   accepted baseline paths and runs only on the `self-hosted, ndarx-benchmark` label; its
+   cross-platform launcher enforces baseline path containment/tracking and the required count,
+   while the regression runner rejects missing files before timing, and it never substitutes
+   `ubuntu-latest`. **DONE locally:**
+   `benchmarks/diagnostic-slices.mjs` generates a strict-schema custom manifest with deterministic
+   threshold-adjacent size neighbors plus a provenance/layout sidecar. Its output is explicitly
+   report-only; promotion into [`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json)
+   remains a reviewed action, and planned strided layouts are not silently treated as measured.
+   This local tooling checkpoint was verified on 2026-08-29; it does not alter the blocked
+   controlled-host status.
 3. Record the actual selected host policy and thresholds in
    [`docs/benchmarking.md`](docs/benchmarking.md),
    [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
    [`docs/architecture.md`](docs/architecture.md), [`docs/releasing.md`](docs/releasing.md),
    [`ROADMAP.md`](ROADMAP.md), and runtime diagnostics where the selected backend is
-   user-relevant.
+   user-relevant. **DONE locally:** those documents now describe the fixed 10% regression,
+   5% baseline-MAD, three-baseline policy, explicit runner label, and report-only slice boundary.
+   **OPEN:** record the real host's CPU/OS/power/toolchain profile and accepted baseline identities
+   after the controlled host is provisioned.
 
 #### R5.2 — Work through the measured kernel backlog
 

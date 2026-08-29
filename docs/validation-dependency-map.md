@@ -92,6 +92,19 @@ stable-root parity evidence.
   - Recompute the closure they loaded and record package-root/backend identity.
     They can reach an established source/artifact match only in retained-package
     mode with the shared release record and matching clean source identities.
+- `benchmarks/diagnostic-slices.mjs`
+  - Generates a strict-schema custom manifest in source order with deterministic
+    neighboring sizes and a provenance/layout sidecar. Its reports are always
+    report-only and cannot satisfy the canonical evidence prerequisite.
+- `scripts/run-regression-gate.mjs` and `.github/workflows/benchmark-gate.yml`
+  - Pass explicit reviewed baseline paths to the fail-closed multi-baseline
+    regression runner on a dedicated `ndarx-benchmark` host; gate mode requires
+    clean source/native identities and no hosted-runner substitution is permitted.
+- `benchmarks/diagnostic-slices.test.mjs`, `benchmarks/regression-cli.test.mjs`,
+  and `scripts/run-regression-gate.test.mjs`
+  - Keep offset normalization, operation-specific shapes, regression CLI
+    preflight, strict custom-manifest validation, and shell-safe gate argument
+    construction covered without touching the checkout's generated artifacts.
 - `scripts/benchmark-retained-package.mjs`, `scripts/release-archives.mjs`, and
   `scripts/candidate-record.mjs`
   - Validate the immutable root/platform archive set before npm, create the

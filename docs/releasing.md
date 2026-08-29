@@ -282,6 +282,15 @@ The verifier first revalidates the retained archives. It then checks all eight e
 
 Release CI retains JSON reports for Node 22 and 24 on every declared native OS/architecture/libc class plus forced Wasm. A GitHub release cannot be created unless those public registry checks pass. Registry propagation gaps retry for about two minutes; integrity, identity, tag-downgrade, and cross-origin failures fail immediately.
 
+Performance is not implied by a successful package rehearsal. The manual
+`.github/workflows/benchmark-gate.yml` is the only controlled regression path:
+it requires the separately labelled `ndarx-benchmark` host and explicit,
+reviewed schema-2 baselines. Its generated neighboring-size manifest is an
+ignored report-only diagnostic and is never included in a release archive or
+promoted into the canonical comparison case set automatically. A release may
+reference performance evidence only after that gate and its independent
+correctness, memory, and retained-archive checks pass.
+
 ## Withdrawal and forward-fix procedure
 
 npm package versions are immutable and a published release is not treated as transactional. Do not overwrite archives and do not normally unpublish. For a confirmed broken prerelease:

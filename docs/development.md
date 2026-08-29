@@ -390,10 +390,31 @@ comparison harness with:
 ```bash
 npm run bench:install:python
 npm run bench:comparisons:test
+npm run bench:diagnostic:test
 npm run bench:comparisons:quick
 npm run bench:comparisons
 npm run bench:parallel
 ```
+
+For threshold investigations, generate a deterministic custom manifest and
+measure it with a distinct report path:
+
+```bash
+npm run bench:diagnostic:slices -- --case matmul/float64/allocate/256
+node --expose-gc benchmarks/comparison-report.mjs \
+  --manifest benchmarks/reports/diagnostic-slices.json \
+  --output benchmarks/reports/matmul-256-neighbors.json
+```
+
+The generator keeps all selected canonical base cases, adds sorted numeric
+neighbors until the optional cap, and writes a provenance/layout sidecar. The
+result is a custom report-only
+manifest; it must not be copied into the canonical case file without review.
+The protected multi-baseline regression gate is manual and requires the
+dedicated `self-hosted, ndarx-benchmark` runner described in
+[`benchmarking.md`](benchmarking.md). Use
+`scripts/run-regression-gate.mjs` only through that workflow so its explicit
+baseline list and MAD policy remain visible.
 
 The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
 to one thread, requires exposed Node garbage collection, and records its
@@ -490,6 +511,7 @@ The main workflow enforces:
 - Exact supported-root CommonJS/ESM/declaration snapshots, public type cases, and runtime-matrix validation on every native JS row.
 - A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
 - A from-scratch native and TypeScript build before compatibility generation.
+- Benchmark schema, deterministic diagnostic-slice, and controlled-gate launcher contract tests on the primary Node 24 Linux job.
 - Byte-for-byte direct and randomized NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, incomplete randomized API/family coverage, schema/seed/budget/order drift, oversized records, and Wasm evidence commands that do not actually force Wasm.
 - Generated API-reference freshness, explicit current-document claim integrity, local documentation-link validation, and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
@@ -500,7 +522,7 @@ seconds; pull requests and ordinary pushes retain the 30-second smoke, and the s
 workflow remains the recurring extended campaign. Record the release SHA and the extended job's
 artifact/result together in [`alpha-release-checklist.md`](alpha-release-checklist.md).
 
-Performance is not currently a main-CI release gate. The weekly workflow uses pinned tools and one-shot benchmark commands to produce environment-stamped native and Wasm observations, but it is explicitly report-only until a controlled host and reviewed matching baselines exist. Missing or incomparable baselines are hard failures whenever the regression scripts are used as gates. The exact contract is in [`benchmarking.md`](benchmarking.md).
+Performance is not currently a main-CI release gate. The weekly workflow uses pinned tools and one-shot benchmark commands to produce environment-stamped native and Wasm observations, but it is explicitly report-only until a controlled host and reviewed matching baselines exist. The separate manual `.github/workflows/benchmark-gate.yml` runs only on a `self-hosted, ndarx-benchmark` runner and takes explicit reviewed baseline paths; it has no hosted-runner fallback. Missing or incomparable baselines are hard failures whenever the regression scripts are used as gates. The exact contract is in [`benchmarking.md`](benchmarking.md).
 
 An ignored local artifact is never evidence that CI or a consumer package can build. When diagnosing failures, reproduce from a clean checkout or remove ignored outputs first.
 

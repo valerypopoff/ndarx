@@ -196,6 +196,22 @@ Priority: P0. Estimated size: medium.
   investigation reports, not extra canonical comparison cases until their
   long-term value is demonstrated.
 
+Implementation status (local): the deterministic neighbor generator is
+`benchmarks/diagnostic-slices.mjs`. It emits a strict-schema custom manifest
+and a provenance/layout sidecar, preserving canonical contiguous cases while
+recording strided layout probes as planned rather than measured. The manual
+`.github/workflows/benchmark-gate.yml` and its cross-platform
+`scripts/run-regression-gate.mjs` launcher now provide the fail-closed
+three-baseline/MAD gate on a runner explicitly labelled `ndarx-benchmark`.
+Gate mode also requires a clean Git worktree plus native and JavaScript build
+identities that match the current full source SHA; baseline files must carry
+the same clean identity relationship for their own captured artifacts, a unique UUID
+`observationId`, and one shared source/native build identity across the retained
+repetitions. Copied files or mixed-build observations fail closed.
+The controlled host profile, retained repeated reports, and reviewed baseline
+files are still external prerequisites; no R5.1-B performance claim is enabled
+by these local tools.
+
 ### Exit
 
 - The source/artifact prerequisite is true for every retained report.

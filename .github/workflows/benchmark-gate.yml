@@ -1,0 +1,81 @@
+name: Controlled Benchmark Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_paths:
+        description: Comma-separated, reviewed schema-2 baseline paths (at least three)
+        required: true
+        type: string
+      threads:
+        description: Numeric thread policy or inherited
+        required: true
+        default: '1'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ndarx-controlled-benchmark-gate
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    name: Reviewed controlled-host regression gate
+    # This label is intentionally explicit. Never replace it with a hosted
+    # runner: CPU, OS image, and power policy are part of baseline identity.
+    runs-on: [self-hosted, ndarx-benchmark]
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: '1'
+      NDARX_BENCH_BASELINES: ${{ inputs.baseline_paths }}
+      # Keep the beta policy fixed; changing it requires a reviewed workflow
+      # change rather than a weaker manual dispatch input.
+      NDARX_BENCH_SAMPLES: '3'
+      NDARX_BENCH_THRESHOLD: '10'
+      NDARX_BENCH_MAD_THRESHOLD: '5'
+      NDARX_BENCH_BASELINE_COUNT: '3'
+      NDARX_BENCH_THREADS: ${{ inputs.threads }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+
+      - name: Setup pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.18.0
+          cache: npm
+
+      - name: Install root dependencies from lockfile
+        run: npm ci
+
+      - name: Install isolated benchmark dependencies from lockfile
+        run: npm run bench:install
+
+      - name: Build native release artifact
+        run: npm run build:rs
+
+      - name: Build TypeScript release artifact
+        run: npm run build:ts
+
+      - name: Generate report-only neighboring-size diagnostics
+        run: node benchmarks/diagnostic-slices.mjs
+
+      - name: Run the fail-closed regression gate
+        run: node scripts/run-regression-gate.mjs
+
+      - name: Upload diagnostic slice manifest
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: controlled-benchmark-diagnostics-${{ github.run_id }}
+          if-no-files-found: error
+          path: |
+            benchmarks/reports/diagnostic-slices.json
+            benchmarks/reports/diagnostic-slices.json.metadata.json

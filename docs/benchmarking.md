@@ -18,6 +18,8 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Compares workload families with an explicitly selected schema-2 baseline | Enforced only when a reviewed, comparable baseline is supplied |
+| `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
+| `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Manually runs the strict multi-baseline gate on a runner labelled `ndarx-benchmark` | Dormant until reviewed baselines and a controlled host exist; never falls back to a hosted runner |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
 
 The old Phase-0 CI jobs and warning-swallowing regression wrapper were removed.
@@ -28,6 +30,80 @@ has been invented from this Windows checkout.
 The weekly workflow grants only read access to repository contents and pins
 every third-party action to a reviewed commit. Updating an action is therefore
 a dependency review, not an implicit move when a tag changes.
+
+## Controlled gate and diagnostic slices
+
+The controlled gate is intentionally a separate manual workflow. It requires a
+runner with both `self-hosted` and `ndarx-benchmark` labels, because CPU model,
+OS image, thread environment, and power policy are part of the schema-2
+baseline identity. Dispatch it with a comma-separated list of at least three
+reviewed baseline files, for example:
+
+```text
+benchmarks/baselines/protected.native.fixed-1.json,
+benchmarks/baselines/protected.native.fixed-1-repeat-2.json,
+benchmarks/baselines/protected.native.fixed-1-repeat-3.json
+```
+
+The paths must be distinct, regular tracked files (not symlinks) below
+`benchmarks/baselines/`; each
+file must be a separate `--save` observation with its own UUID `observationId`
+and all three must come from the same clean source/native build. Repeating one
+file three times, copying one observation under a new filename, or mixing build
+identities does not count as three retained observations and is rejected before
+timing. This keeps a workflow dispatch from reading arbitrary or unreviewed
+evidence on a self-hosted machine.
+
+The workflow does not pre-seed `OMP_NUM_THREADS` or the other numeric pool
+variables. For a fixed run, `regression.mjs --threads <n>` sets every variable
+before loading ndarx; for an inherited run, the runner preserves the host's
+values exactly. This avoids exporting the literal word `inherited` to BLAS or
+OpenMP libraries that expect an integer.
+
+`.github/workflows/benchmark-gate.yml` builds the candidate on that runner,
+generates the diagnostic slice artifact, and invokes
+`scripts/run-regression-gate.mjs`. The launcher passes every path as an
+opaque argument, so spaces in a path cannot change the command. The regression
+runner exits 2 for missing, malformed, incomparable, incomplete, or unstable
+baseline evidence, exits 1 for a measured regression, and exits 0 only when all
+protected rows pass. The workflow has no `ubuntu-latest` fallback. Until a
+controlled host and reviewed files exist, a gate dispatch is expected to fail
+closed; the weekly hosted workflow remains report-only. The workflow hardcodes
+three samples, a 10% noise-adjusted regression threshold, a 5% baseline-MAD
+limit, and three required baseline files; changing those values is a reviewed
+workflow/policy change, not a dispatch option.
+
+`npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
+to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
+manifest digest, selected cases, numeric offsets, skipped neighbors, and
+layout probes. The default offsets are `-128,-16,-1,1,16,128`; use
+`--case`, `--offsets`, or `--max-cases` to focus an investigation. All selected
+base cases are retained first; a low case cap reduces neighbor coverage rather
+than dropping a base case. Every generated case is validated against the
+strict comparison schema. To measure a slice, pass its manifest and a distinct
+output path:
+
+```bash
+npm run bench:diagnostic:slices -- --case matmul/float64/allocate/256
+node --expose-gc benchmarks/comparison-report.mjs \
+  --manifest benchmarks/reports/diagnostic-slices.json \
+  --output benchmarks/reports/matmul-256-neighbors.json
+```
+
+The sidecar lists positive- and negative-stride layout probes as planned
+follow-up work; the generated comparison manifest currently measures the
+canonical contiguous fixture only. Do not promote a neighbor or layout probe
+into `comparison-cases.json` without a reviewed workload contract and stable
+evidence. A generated slice is always a custom manifest, so its report remains
+diagnostic even when the operation and source revision match the canonical
+run.
+
+The generator, regression CLI preflight, and cross-platform gate launcher have
+focused Node tests:
+
+```bash
+npm run bench:diagnostic:test
+```
 
 ## Dependency setup
 
@@ -290,6 +366,11 @@ families. A schema-2 baseline records:
 - native or Wasm backend tier;
 - exact Rust compiler and host target;
 - declared Rust flags and target-feature policy;
+- the clean source revision, loaded native and JavaScript build identities, the
+  native/JavaScript identity comparison, and whether the worktree was clean
+  when the artifacts were built;
+- a UUID `observationId` that identifies this retained measurement (gate mode
+  requires distinct IDs and one shared source/native build across its files);
 - sample count, warmup/timing policy, fixed or inherited thread policy, aggregation rule, and workload-family set;
 - per-case family, throughput, latency, and observed relative standard deviation.
 
@@ -297,6 +378,11 @@ A fixed thread policy is exported before the ndarx backend loads, then captured
 in both the snapshot and comparison environment. Consequently, saving and
 comparing with the same command line has the same policy identity; use a
 separately named snapshot for an inherited-thread observation.
+
+When creating several reviewed baselines sequentially, `--save` treats
+`benchmarks/baselines/` as an evidence output directory for the clean-source
+check. Changes anywhere else in the worktree still mark the observation dirty;
+the controlled gate itself always checks the complete worktree.
 
 A comparison exits with status 2 instead of passing when the baseline file is
 missing, malformed, uses an older schema, has different environment or policy

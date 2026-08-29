@@ -186,6 +186,7 @@ Start an investigation at the row that matches the behavior. The listed seam is 
 | Compatibility status | `docs/tier1-compatibility.json` | validator, direct tests/fixtures, [`compatibility.md`](compatibility.md) |
 | Stable NumPy fixture execution and backend observations | `tests/crossval/alpha-fixture-runner.ts` | root-only Vitest oracle, fresh-process native/Wasm snapshot, Tier-1 manifest |
 | Cross-library performance cases | `benchmarks/comparison-cases.json`, `benchmarks/comparison-schema.mjs` | `benchmarks/comparison-report.mjs`, [`benchmarking.md`](benchmarking.md) |
+| Controlled performance evidence and diagnostic slices | `benchmarks/regression.mjs`, `benchmarks/diagnostic-slices.mjs`, `scripts/run-regression-gate.mjs`, `.github/workflows/benchmark-gate.yml` | Reviewed schema-2 baselines, report-only neighboring-size manifests, and the dedicated controlled runner; never a hosted-runner fallback |
 | Package platforms and artifacts | `scripts/package-contract.mjs` | platform manifests, loader, release workflow, [`releasing.md`](releasing.md) |
 | Build and CI commands | `rust-toolchain.toml`, lockfiles, package scripts | [`development.md`](development.md) and workflows |
 

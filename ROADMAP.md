@@ -544,12 +544,14 @@ Alpha requires evidence against catastrophic regression, not a marketing claim:
   provenance; retain fixed-one-thread and inherited-thread observations
   separately, with the inherited environment recorded exactly;
 - record environment, compiler, target features, backend, warmup, sample policy, variability, peak RSS, and steady-state memory;
+- use `npm run bench:diagnostic:slices` for threshold-adjacent investigation only; generated custom manifests and their layout sidecars remain report-only and never become canonical cases automatically;
 - fail functional release checks when a required snapshot is absent, but keep noisy hosted-runner comparisons report-only; and
 - do not block alpha on beating NumPy or another JavaScript library.
 
 Beta requires a controlled protected gate:
 
 - use a stable dedicated host or equivalent controlled runner;
+- dispatch `.github/workflows/benchmark-gate.yml` only on the explicitly labelled `self-hosted, ndarx-benchmark` host; it has no hosted-runner fallback;
 - accept baselines only in separate reviewed changes;
 - fail on missing, incomparable, unstable, or regressed workload-family results;
 - run the exact release package with its tuned matmul backend rather than a
