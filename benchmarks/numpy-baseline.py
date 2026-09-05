@@ -72,7 +72,8 @@ def parse_args() -> argparse.Namespace:
 ARGS = parse_args()
 ALLOCATION_ITERATION_BUDGET_BYTES = int(ARGS.allocation_budget_mib * 1024 * 1024)
 ABSOLUTE_ITERATION_CAP = 5_000_000
-LIFECYCLE_POLICY = f"bounded-output-{ALLOCATION_ITERATION_BUDGET_BYTES}-bytes-v1"
+# Shared comparison protocol version; CPython reference-deallocation is unchanged.
+LIFECYCLE_POLICY = f"bounded-output-{ALLOCATION_ITERATION_BUDGET_BYTES}-bytes-v2"
 
 # Thread libraries inspect these variables while NumPy is importing, so they
 # must be set before the import below. Existing values are deliberately

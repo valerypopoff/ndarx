@@ -20,6 +20,10 @@ import {
   expectedOutputShape,
 } from '../../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../../benchmarks/environment.mjs';
+import {
+  COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+} from '../../benchmarks/comparison-lifecycle.mjs';
+import { MEMORY_WORKLOAD, MEMORY_MEASUREMENT_POLICY } from '../../benchmarks/memory-schema.mjs';
 import { WASM_BENCHMARK_CASES, wasmSelection } from '../../benchmarks/wasm-report-worker.mjs';
 import { summarizeWasmSamples } from '../../benchmarks/wasm-report.mjs';
 
@@ -167,7 +171,7 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
   const cases = canonicalManifest.cases.map((benchmarkCase) => ({
     ...benchmarkCase,
     threadPolicy,
-    lifecyclePolicy: 'bounded-output-134217728-bytes-v1',
+    lifecyclePolicy: 'bounded-output-134217728-bytes-v2',
     timingPolicy: timing,
     iterationCap: 1,
     inputChecksum: checksum(benchmarkCase.operation === 'matmul'
@@ -223,7 +227,8 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       cpuModel: 'fixture CPU',
       ndarxLinalgBackends: { matmul: 'matrixmultiply', decomposition: 'nalgebra' },
     },
-    numpyPolicy: { ...timing, lifecyclePolicy: 'bounded-output-134217728-bytes-v1', threadPolicy },
+    numpyPolicy: { ...timing, lifecyclePolicy: 'bounded-output-134217728-bytes-v2', threadPolicy },
+    memory: { initialRssBytes: 100, maximumObservedRssBytes: 200, maximumObservedRssGrowthBytes: 100 },
     numpyEnvironment: {
       python: '3.12.10', pythonImplementation: 'CPython', platform: 'Linux', machine: 'x86_64', processor: 'fixture CPU',
       numpy: '2.2.6', threadpoolctl: '3.6.0', numpyConfig: { 'Build Dependencies': { blas: { name: 'openblas' } } },
@@ -235,9 +240,11 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
       timing,
       lifecycle: {
-        id: 'bounded-output-134217728-bytes-v1',
+        id: 'bounded-output-134217728-bytes-v2',
         allocationIterationBudgetBytes: 134_217_728,
-        nodeGarbageCollection: 'outside-timed-region-between-implementations',
+        nodeGarbageCollection: COMPARISON_NODE_GC_POLICY,
+        maximumObservedRssGrowthBytes: COMPARISON_MAX_RSS_GROWTH_BYTES,
+        rssObservation: COMPARISON_RSS_OBSERVATION_POLICY,
       },
     },
     cases,
@@ -314,10 +321,18 @@ const memoryReport = ({ packageIdentity, sourceRevision, manifestSha256 }) => ({
   suite: 'ndarx-alpha-memory-contract',
   generatedAt: FIXTURE_TIME,
   packageIdentity,
+  packageVersion: packageIdentity.version,
   backend: 'native',
+  node: 'v24.18.0',
+  workload: { ...MEMORY_WORKLOAD },
   source: { gitRevision: sourceRevision, worktreeDirty: false },
   environment: {
+    suite: 'ndarx-alpha-memory-contract',
+    tier: 'native',
+    node: 'v24.18.0',
+    threadEnvironment: fixedThreadEnvironment,
     policy: {
+      ...MEMORY_MEASUREMENT_POLICY,
       threadEnvironment: fixedThreadEnvironment,
     },
   },

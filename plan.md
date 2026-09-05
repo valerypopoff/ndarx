@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused comparisons, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and executable layout probes remain source work. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and executable layout probes remain source work. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -514,6 +514,17 @@ public API/declaration checks and documentation claims/links. Real-runtime smoke
 checks exercised corrected add-layer drain/sync policies and isolated scalar,
 SIMD and relaxed-SIMD execution. These short smoke runs verify harness behavior,
 not performance floors; no numerical kernel or protected acceptance state changed.
+
+The subsequent lifecycle/memory cleanup after `7e63f1c` passed both complete suites
+(68 files / 3,738 tests per backend), 745 default and 742 no-default-feature Rust
+core tests, workspace Clippy/formatting, public API/declarations, benchmark tests
+and documentation claims/links. **DONE locally:** comparison v2 finalizer settlement
+and sampled RSS validation, shared schema-4 memory payload validation, and three
+pool ownership/admission regressions. The numerical pool implementation is unchanged:
+its larger-bucket experiment was rejected after a 1M add regression. The full-policy
+local before/experiment/restored runs and alpha memory checks are diagnostics only;
+the restored verdict is not an all-canary acceptance pass. Protected host/review,
+memory/flavor integration and performance acceptance remain OPEN as specified below.
 
 ### Current completion order
 
@@ -1767,8 +1778,10 @@ portion of items 2–4, not archive authentication, authorized review or workflo
 
 ##### R5.1-B3 — Complete memory, flavor and profiling coverage (PARTIAL)
 
-1. **Shared producer contract DONE:** reuse R2.1-B's atomic `--json <path>` memory output,
-   report validator and unchanged alpha limits. **Protected budgets OPEN:** add reviewed absolute steady-state
+1. **Shared producer contract DONE locally:** `memory-schema.mjs` shares R2.1-B's exact
+   schema-4 workload, GC/sampling policy, package/runtime/thread mirrors, RSS arithmetic,
+   derived health and unchanged alpha limits between the atomic `--json <path>` producer
+   and candidate collector. **Protected budgets OPEN:** add reviewed absolute steady-state
    and sampled-peak budgets to protected evaluation with at most
    10% growth. Define handling for zero/negative post-GC growth and allocator noise explicitly;
    do not divide by a zero growth baseline or call sampled RSS the process high-water mark.
@@ -1807,10 +1820,32 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    The Rust probe repeats retained batches to its target and also measures immediate-drop;
    it is not an identical JavaScript lifetime/window. `js/stable-api.ts`, `src/lib.rs`,
    `crates/core/src/ufunc.rs`, `ndarray.rs` and `pool.rs` own the traced path.
-   **Next profiling piece (OPEN):** reproduce stable matched-size/budget observations with
-   the corrected policy, then test allocation/pool reuse without changing numeric kernels
-   by assumption. Actual allocation counts, broader layout probes and any product optimization
-   are not implemented by these elapsed-time tools.
+   **DONE locally — lifecycle repair and pool experiment assessment (2026-09-05):**
+   a full-policy synchronous-GC v1 attempt exhausted memory. The comparison producer now
+   drains four GC/event-loop turns before each warmup/probe/timed batch and at case boundaries,
+   with untimed RSS checkpoints and a sampled 512 MiB growth guard. The lifecycle is v2;
+   current candidate/protected boundaries reject v1, and cross-version comparisons fail.
+   A fresh unchanged-binary v2 baseline completed all 12 add/matmul/canary cases. A 64-entry
+   explicit-class pool experiment kept the old 79.96875 MiB per-pool capacity ceiling;
+   source inspection suggests competition with large-buffer retention. The matched local run improved 100K allocating add
+   by 32.53% stable / 34.18% experimental while regressing 1M by 24.91% / 24.19%.
+   Both add comparisons had within-run MAD below 5%; other noisy rows remain inconclusive.
+   **REJECTED:** that pool optimization is not included in the product. Original reports and
+   the verdict remain under ignored `benchmarks/reports/local/2026-09-05-pool-*`; this is
+   diagnostic rejection evidence, not protected acceptance or a new NumPy speed claim.
+   Restoring the original pool recovered the 1M add case; the final local verdict still
+   contains noisy rows and a 1K preallocated slowdown despite unchanged numerical source.
+   It is not an all-canary acceptance pass. Three focused core regressions now protect
+   final-view reclamation, ordinary arena-overflow fallback and independent large-buffer
+   admission with full small classes. Allocation/admission causality is not instrumented.
+   **Next profiling piece (OPEN):** design workload-transition tests in `pool.rs` and matched
+   add probes before reconsidering admission/reuse policy. Any replacement must preserve
+   large-array reuse after small-array bursts, final-view ownership, arena overflow/merge
+   behavior and explicit per-pool memory bounds. Do not merely increase bucket counts under
+   one shared budget or tune a kernel from these lifetime timings. Measure both workload
+   orders and 1K/100K/1M plus the existing canaries on a fresh same-lifecycle baseline;
+   reject regressions instead of weakening limits. Actual allocation counts, broader layout
+   probes and an accepted product optimization remain OPEN.
    Use the existing canaries after any proposed optimization; the noisy 2026-09-05
    same-binary repeats are not acceptance evidence and cannot choose a crossover.
 

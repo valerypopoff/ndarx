@@ -23,7 +23,19 @@ import {
   failComparisonOutputAttempt,
   recoverInterruptedComparisonOutput,
 } from './comparison-output.mjs';
-import { captureBenchmarkEnvironment } from './environment.mjs';
+import { captureBenchmarkEnvironment, captureBenchmarkThreadEnvironment } from './environment.mjs';
+import {
+  MEMORY_GC_TURNS,
+  MEMORY_LIMITS_BYTES,
+  MEMORY_MEASUREMENT_POLICY,
+  MEMORY_REPEAT_BATCHES,
+  MEMORY_REPORT_SCHEMA,
+  MEMORY_REPORT_SUITE,
+  MEMORY_WARMUP_ITERATIONS,
+  MEMORY_WORKLOAD,
+  deriveMemoryHealth,
+  validateMemoryEvidenceReport,
+} from './memory-schema.mjs';
 import {
   assessArtifactClaimProvenance,
   assertPathBelow,
@@ -66,7 +78,7 @@ const jsonOutputPath = jsonOutputArgument ? resolve(jsonOutputArgument) : null;
 if (jsonOutputPath) recoverInterruptedComparisonOutput(jsonOutputPath);
 const jsonAttempt = jsonOutputPath
   ? beginComparisonOutputAttempt(jsonOutputPath, {
-      suite: 'ndarx-alpha-memory-contract',
+      suite: MEMORY_REPORT_SUITE,
       requestedAt: new Date().toISOString(),
     })
   : null;
@@ -146,20 +158,19 @@ const provenanceAssessment = assessArtifactClaimProvenance({
     && runtimeIdentity === javascriptIdentity.sidecar?.sourceRevision,
 });
 const MIB = 1024 * 1024;
-const ARRAY_ELEMENTS = 131_072; // 1 MiB of float64 payload.
-const MAX_STEADY_GROWTH = 96 * MIB;
-const MAX_PEAK_GROWTH = 256 * MIB;
+const ARRAY_ELEMENTS = MEMORY_WORKLOAD.arrayElements; // 1 MiB of float64 payload.
+const { maxSteadyGrowth: MAX_STEADY_GROWTH, maxPeakGrowth: MAX_PEAK_GROWTH } = MEMORY_LIMITS_BYTES;
 
 const rss = () => process.memoryUsage().rss;
 const settle = async () => {
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < MEMORY_GC_TURNS; i++) {
     globalThis.gc();
     await new Promise((resolveTurn) => setImmediate(resolveTurn));
   }
 };
 
 // Warm JIT, loader, Rust pool, and finalizer paths before taking the baseline.
-for (let i = 0; i < 12; i++) {
+for (let i = 0; i < MEMORY_WARMUP_ITERATIONS; i++) {
   const left = np.full([ARRAY_ELEMENTS], i, 'float64');
   const right = np.ones([ARRAY_ELEMENTS], 'float64');
   assert.equal(np.mean(np.add(left, right)), i + 1);
@@ -171,7 +182,7 @@ let peak = baseline;
 
 // Hold a bounded working set so peak reporting has a real signal.
 let held = [];
-for (let i = 0; i < 24; i++) {
+for (let i = 0; i < MEMORY_WORKLOAD.heldArrays; i++) {
   held.push(np.full([ARRAY_ELEMENTS], i, 'float64'));
   peak = Math.max(peak, rss());
 }
@@ -179,8 +190,8 @@ held = [];
 await settle();
 
 // Exercise repeated allocations, reductions, arithmetic, and zero-copy views.
-for (let batch = 0; batch < 20; batch++) {
-  for (let i = 0; i < 10; i++) {
+for (let batch = 0; batch < MEMORY_REPEAT_BATCHES; batch++) {
+  for (let i = 0; i < MEMORY_WORKLOAD.repeatIterations / MEMORY_REPEAT_BATCHES; i++) {
     const input = np.full([ARRAY_ELEMENTS], batch + i, 'float64');
     const centered = np.subtract(input, np.full([ARRAY_ELEMENTS], batch, 'float64'));
     const scaled = np.divide(centered, np.full([ARRAY_ELEMENTS], 2, 'float64'));
@@ -206,8 +217,8 @@ assert.equal(allocationError.code, 'NDARX_E_VALUE');
 assert.deepEqual(np.tolist(np.ones([2], 'float64')), [1, 1]);
 
 const report = {
-  schemaVersion: 4,
-  suite: 'ndarx-alpha-memory-contract',
+  schemaVersion: MEMORY_REPORT_SCHEMA,
+  suite: MEMORY_REPORT_SUITE,
   generatedAt: new Date().toISOString(),
   packageVersion: runtime.package.version,
   packageIdentity: packageSource.packageMetadata,
@@ -217,21 +228,13 @@ const report = {
     gitRevision: sourceRevision,
     worktreeDirty,
   },
-  workload: {
-    arrayElements: ARRAY_ELEMENTS,
-    heldArrays: 24,
-    repeatIterations: 200,
-  },
+  workload: MEMORY_WORKLOAD,
   environment: captureBenchmarkEnvironment({
     tier: np.tier,
-    suite: 'ndarx-alpha-memory-contract',
+    suite: MEMORY_REPORT_SUITE,
     policy: {
-      garbageCollection: 'four GC plus setImmediate turns before each retained RSS observation',
-      peakMeasurement: 'sampled process RSS during bounded held and repeated supported workloads',
-      threadEnvironment: Object.fromEntries(
-        ['RAYON_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'BLIS_NUM_THREADS']
-          .map((key) => [key, process.env[key] ?? 'unset']),
-      ),
+      ...MEMORY_MEASUREMENT_POLICY,
+      threadEnvironment: captureBenchmarkThreadEnvironment(),
     },
   }),
   rssBytes: {
@@ -241,10 +244,7 @@ const report = {
     peakGrowth,
     steadyGrowth,
   },
-  limitsBytes: {
-    maxPeakGrowth: MAX_PEAK_GROWTH,
-    maxSteadyGrowth: MAX_STEADY_GROWTH,
-  },
+  limitsBytes: MEMORY_LIMITS_BYTES,
   allocationFailureCode: allocationError.code,
   artifactProvenance: {
     packageMode,
@@ -261,11 +261,7 @@ const report = {
     sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
   },
   claimEligibility: provenanceAssessment.claimEligibility,
-  health: {
-    status: peakGrowth <= MAX_PEAK_GROWTH && steadyGrowth <= MAX_STEADY_GROWTH ? 'pass' : 'fail',
-    peakGrowthWithinLimit: peakGrowth <= MAX_PEAK_GROWTH,
-    steadyGrowthWithinLimit: steadyGrowth <= MAX_STEADY_GROWTH,
-  },
+  health: deriveMemoryHealth({ baseline, peak, afterGc, peakGrowth, steadyGrowth }),
 };
 
 assert.ok(
@@ -276,6 +272,8 @@ assert.ok(
   steadyGrowth <= MAX_STEADY_GROWTH,
   `alpha workload post-GC RSS grew by ${steadyGrowth} bytes (limit ${MAX_STEADY_GROWTH})`,
 );
+const reportErrors = validateMemoryEvidenceReport(report);
+assert.deepEqual(reportErrors, [], `generated alpha memory report is invalid: ${reportErrors.join('; ')}`);
 if (jsonAttempt) commitComparisonOutput(jsonAttempt, `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify(report, null, 2));
 console.log('Alpha memory contract passed.');

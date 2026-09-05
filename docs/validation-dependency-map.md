@@ -96,6 +96,14 @@ stable-root parity evidence.
   - Generates a strict-schema custom manifest in source order with deterministic
     neighboring sizes and a provenance/layout sidecar. Its reports are always
     report-only and cannot satisfy the canonical evidence prerequisite.
+- `benchmarks/comparison-lifecycle.mjs` and `benchmarks/comparison-schema.mjs`
+  - Own the v2 awaited finalizer drains, sampled RSS guard and serialized policy.
+    Candidate/protected validation requires v2; historical v1 is diagnostic-only
+    and cannot be compared across the lifecycle boundary.
+- `benchmarks/memory-schema.mjs` and its Node tests
+  - Share exact alpha workload/GC policy, runtime mirrors, RSS arithmetic, limits
+    and health between the producer and candidate collector. Protected memory
+    comparison and allocator-noise policy remain separate unfinished work.
 - `scripts/run-regression-gate.mjs` and `.github/workflows/benchmark-gate.yml`
   - Pass explicit baseline paths to the initial checkout/schema-2 comparator on
     a dedicated `ndarx-benchmark` host. Clean identities and launcher guards exist,

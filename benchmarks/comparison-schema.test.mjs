@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
+import {
+  COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+} from './comparison-lifecycle.mjs';
 
 import {
   COMPARISON_REPORT_SCHEMA,
@@ -430,6 +433,39 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
   );
   valid.comparisons = buildPairwiseComparisons(valid.cases);
   assert.deepEqual(validateComparisonEvidenceReport(valid), []);
+  assert.ok(validateComparisonEvidenceReport(valid, { requireCurrentLifecycle: true })
+    .some((error) => error.includes('current v2 lifecycle')));
+
+  const currentLifecycle = structuredClone(valid);
+  const lifecycleId = 'bounded-output-134217728-bytes-v2';
+  currentLifecycle.numpyPolicy.lifecyclePolicy = lifecycleId;
+  Object.assign(currentLifecycle.methodology.lifecycle, {
+    id: lifecycleId, nodeGarbageCollection: COMPARISON_NODE_GC_POLICY,
+    maximumObservedRssGrowthBytes: COMPARISON_MAX_RSS_GROWTH_BYTES,
+    rssObservation: COMPARISON_RSS_OBSERVATION_POLICY,
+  });
+  currentLifecycle.memory = { initialRssBytes: 100, maximumObservedRssBytes: 200, maximumObservedRssGrowthBytes: 100 };
+  for (const row of currentLifecycle.cases) row.lifecyclePolicy = lifecycleId;
+  currentLifecycle.comparisons = buildPairwiseComparisons(currentLifecycle.cases);
+  assert.deepEqual(validateComparisonEvidenceReport(currentLifecycle, { requireCurrentLifecycle: true }), []);
+  const zeroGrowth = structuredClone(currentLifecycle);
+  zeroGrowth.memory = { initialRssBytes: 100, maximumObservedRssBytes: 100, maximumObservedRssGrowthBytes: 0 };
+  assert.deepEqual(validateComparisonEvidenceReport(zeroGrowth, { requireCurrentLifecycle: true }), []);
+  for (const change of [
+    (report) => { delete report.memory; },
+    (report) => { report.memory.initialRssBytes = -1; },
+    (report) => { report.memory = { initialRssBytes: 0, maximumObservedRssBytes: 0, maximumObservedRssGrowthBytes: 0 }; },
+    (report) => { report.memory = { initialRssBytes: 0, maximumObservedRssBytes: 100, maximumObservedRssGrowthBytes: 100 }; },
+    (report) => { report.memory.maximumObservedRssGrowthBytes = 99; },
+    (report) => { report.memory.maximumObservedRssBytes = Number.MAX_SAFE_INTEGER; report.memory.maximumObservedRssGrowthBytes = Number.MAX_SAFE_INTEGER - 100; },
+    (report) => { report.methodology.lifecycle.maximumObservedRssGrowthBytes += 1; },
+    (report) => { report.methodology.lifecycle.rssObservation = 'process-peak'; },
+    (report) => { report.methodology.lifecycle.nodeGarbageCollection = 'outside-timed-region-between-implementations'; },
+    (report) => { report.methodology.lifecycle.id = 'bounded-output-1-bytes-v2'; },
+  ]) {
+    const malformed = structuredClone(currentLifecycle); change(malformed);
+    assert.notDeepEqual(validateComparisonEvidenceReport(malformed), []);
+  }
 
   for (const change of [
     (report) => { delete report.numpyEnvironment; },

@@ -4,6 +4,9 @@ import {
   javascriptClosureDigest,
 } from '../scripts/artifact-provenance.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
+import {
+  COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+} from './comparison-lifecycle.mjs';
 
 /**
  * Shared schema helpers for benchmark evidence.
@@ -504,7 +507,7 @@ export function buildPairwiseComparisons(cases) {
 }
 
 /** Validate the policy/provenance fields that make a generated report auditable. */
-export function validateComparisonEvidenceReport(report) {
+export function validateComparisonEvidenceReport(report, { requireCurrentLifecycle = false } = {}) {
   const errors = [];
   const knownMatmulBackends = new Set(['matrixmultiply', 'openblas', 'faer']);
   const knownDecompositionBackends = new Set(['nalgebra', 'mkl', 'openblas', 'faer']);
@@ -843,15 +846,38 @@ export function validateComparisonEvidenceReport(report) {
   if (!lifecycle || typeof lifecycle !== 'object') {
     errors.push('methodology.lifecycle must be recorded');
   } else {
-    if (typeof lifecycle.id !== 'string' || lifecycle.id.length === 0) {
-      errors.push('methodology.lifecycle.id must be recorded');
-    }
     if (!Number.isSafeInteger(lifecycle.allocationIterationBudgetBytes)
         || lifecycle.allocationIterationBudgetBytes <= 0) {
       errors.push('methodology.lifecycle.allocationIterationBudgetBytes must be positive');
     }
-    if (lifecycle.nodeGarbageCollection !== 'outside-timed-region-between-implementations') {
-      errors.push('methodology.lifecycle.nodeGarbageCollection must describe the enforced placement');
+    const prefix = `bounded-output-${lifecycle.allocationIterationBudgetBytes}-bytes-`;
+    const legacy = lifecycle.id === `${prefix}v1`;
+    if (lifecycle.id !== `${prefix}v2` && (!legacy || requireCurrentLifecycle)) {
+      errors.push('methodology.lifecycle.id must identify the supported allocation budget and current v2 lifecycle for retained enforcement');
+    }
+    if (legacy) {
+      if (lifecycle.nodeGarbageCollection !== 'outside-timed-region-between-implementations') {
+        errors.push('methodology.lifecycle.nodeGarbageCollection does not match historical v1');
+      }
+    } else {
+      if (lifecycle.nodeGarbageCollection !== COMPARISON_NODE_GC_POLICY) {
+        errors.push('methodology.lifecycle.nodeGarbageCollection must describe the enforced v2 finalizer drain');
+      }
+      if (lifecycle.maximumObservedRssGrowthBytes !== COMPARISON_MAX_RSS_GROWTH_BYTES
+          || lifecycle.rssObservation !== COMPARISON_RSS_OBSERVATION_POLICY) {
+        errors.push('methodology.lifecycle must record the fixed observed RSS guard policy');
+      }
+      const memory = report.memory;
+      if (!memory || !['initialRssBytes', 'maximumObservedRssBytes']
+        .every((key) => Number.isSafeInteger(memory[key]) && memory[key] > 0)
+          || !Number.isSafeInteger(memory.maximumObservedRssGrowthBytes)
+          || memory.maximumObservedRssGrowthBytes < 0) {
+        errors.push('memory must record positive safe observed RSS values and non-negative safe growth');
+      } else if (memory.maximumObservedRssBytes < memory.initialRssBytes
+          || memory.maximumObservedRssGrowthBytes !== memory.maximumObservedRssBytes - memory.initialRssBytes
+          || memory.maximumObservedRssGrowthBytes > COMPARISON_MAX_RSS_GROWTH_BYTES) {
+        errors.push('memory observed RSS growth is inconsistent or exceeds the diagnostic guard');
+      }
     }
   }
   const timing = report.methodology?.timing;

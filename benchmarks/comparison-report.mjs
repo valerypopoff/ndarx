@@ -12,10 +12,16 @@ import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { performance } from 'node:perf_hooks';
 
 import { BENCHMARK_THREAD_ENV_KEYS as THREAD_ENV_KEYS, captureBenchmarkEnvironment } from './environment.mjs';
 import { discoverPythonCommand } from './python-discovery.mjs';
+import {
+  COMPARISON_MAX_RSS_GROWTH_BYTES,
+  COMPARISON_NODE_GC_POLICY,
+  COMPARISON_RSS_OBSERVATION_POLICY,
+  calibrateComparisonIterations,
+  createComparisonLifecycle,
+} from './comparison-lifecycle.mjs';
 import {
   assessArtifactClaimProvenance,
   assertPathBelow,
@@ -316,7 +322,7 @@ if (!options.preflight && !options.printPythonCommand && typeof globalThis.gc !=
   throw new Error('comparison evidence requires node --expose-gc for its declared lifecycle policy');
 }
 const allocationIterationBudgetBytes = Math.floor(options.allocationBudgetMiB * 1024 * 1024);
-const lifecyclePolicy = `bounded-output-${allocationIterationBudgetBytes}-bytes-v1`;
+const lifecyclePolicy = `bounded-output-${allocationIterationBudgetBytes}-bytes-v2`;
 const timingPolicy = Object.freeze({
   targetMillisecondsPerRound: options.targetMs,
   rounds: options.rounds,
@@ -463,6 +469,7 @@ function selectPythonCommand() {
 }
 
 const pythonPreflight = selectPythonCommand();
+const lifecycle = createComparisonLifecycle({ clearSink: () => { sink = null; } });
 // Dependency-only modes exit from selectPythonCommand before this package
 // boundary is reached, so pinned Python setup never needs a checkout build.
 const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
@@ -966,45 +973,32 @@ function iterationCapFor(benchmarkCase) {
 }
 
 function calibrateIterations(fn, targetMs, iterationCap) {
-  let probeCalls = 1;
-  const minimumProbeMs = Math.min(10, targetMs / 5);
-  let elapsed;
-  while (true) {
-    const start = performance.now();
-    for (let index = 0; index < probeCalls; index += 1) sink = fn();
-    elapsed = Math.max(0.001, performance.now() - start);
-    if (elapsed >= minimumProbeMs || probeCalls >= iterationCap) break;
-    probeCalls = Math.min(iterationCap, probeCalls * 4);
-  }
-  return Math.max(1, Math.min(iterationCap, Math.floor(targetMs / (elapsed / probeCalls))));
+  return calibrateComparisonIterations((calls) => {
+    for (let index = 0; index < calls; index += 1) sink = fn();
+  }, targetMs, iterationCap, lifecycle);
 }
 
-function measureImplementations(implementations, benchmarkCase) {
+async function measureImplementations(implementations, benchmarkCase) {
   const iterationCap = iterationCapFor(benchmarkCase);
   const state = new Map();
   for (const implementation of implementations) {
-    for (let index = 0; index < Math.min(options.warmup, iterationCap); index += 1) {
-      sink = implementation.fn();
-    }
+    await lifecycle.warmup(() => {
+      for (let index = 0; index < Math.min(options.warmup, iterationCap); index += 1) sink = implementation.fn();
+    });
     state.set(implementation.id, {
       implementation,
-      iterations: calibrateIterations(implementation.fn, options.targetMs, iterationCap),
+      iterations: await calibrateIterations(implementation.fn, options.targetMs, iterationCap),
       roundHz: [],
     });
-    sink = null;
-    globalThis.gc?.();
   }
 
   const schedule = buildWilliamsSchedule(Array.from(state.values()));
   for (let round = 0; round < options.rounds; round += 1) {
     for (const entry of schedule[round % schedule.length]) {
-      sink = null;
-      globalThis.gc?.();
-      const start = performance.now();
-      for (let iteration = 0; iteration < entry.iterations; iteration += 1) {
-        sink = entry.implementation.fn();
-      }
-      const elapsedSeconds = Math.max(0.000001, performance.now() - start) / 1000;
+      const elapsedMs = await lifecycle.measure(() => {
+        for (let iteration = 0; iteration < entry.iterations; iteration += 1) sink = entry.implementation.fn();
+      });
+      const elapsedSeconds = elapsedMs / 1000;
       entry.roundHz.push(entry.iterations / elapsedSeconds);
     }
   }
@@ -1022,8 +1016,7 @@ function measureImplementations(implementations, benchmarkCase) {
       correctness: implementation.correctness,
     };
   });
-  sink = null;
-  globalThis.gc?.();
+  await lifecycle.drain();
   return results;
 }
 
@@ -1035,7 +1028,7 @@ function inputChecksum(benchmarkCase) {
   return checksum(makeArange(benchmarkCase.operation === 'matmul' ? n * n : n));
 }
 
-function runNodeCase(benchmarkCase) {
+async function runNodeCase(benchmarkCase) {
   const implementations = setupImplementations(benchmarkCase);
   for (const implementation of implementations) {
     const recordedInputs = implementation.inputs.map((input) => inputRecord(input, 'before'));
@@ -1068,7 +1061,7 @@ function runNodeCase(benchmarkCase) {
       inputs: recordedInputs,
     };
   }
-  const measurements = measureImplementations(implementations, benchmarkCase);
+  const measurements = await measureImplementations(implementations, benchmarkCase);
   for (const implementation of implementations) {
     const recordedInputs = implementation.correctness.inputs;
     for (let index = 0; index < implementation.inputs.length; index += 1) {
@@ -1292,10 +1285,10 @@ function surfaceComparisons(cases) {
 }
 
 const nodeCases = [];
+await lifecycle.drain();
 for (const benchmarkCase of manifest.cases) {
-  nodeCases.push(runNodeCase(benchmarkCase));
-  sink = null;
-  globalThis.gc?.();
+  nodeCases.push(await runNodeCase(benchmarkCase));
+  await lifecycle.drain();
 }
 const numpyReport = options.skipPython ? null : runNumpy();
 if (numpyReport
@@ -1441,7 +1434,9 @@ const report = {
       id: lifecyclePolicy,
       allocationIterationBudgetBytes,
       allocationIterationCap: 'floor(budget/outputBytesPerCall), at least 1',
-      nodeGarbageCollection: 'outside-timed-region-between-implementations',
+      nodeGarbageCollection: COMPARISON_NODE_GC_POLICY,
+      maximumObservedRssGrowthBytes: COMPARISON_MAX_RSS_GROWTH_BYTES,
+      rssObservation: COMPARISON_RSS_OBSERVATION_POLICY,
       sinkRetention: 'only the most recent result remains strongly reachable',
       pythonLifecycle: 'CPython reference deallocation plus the same allocation iteration cap',
     },
@@ -1453,11 +1448,12 @@ const report = {
     ],
   },
   cases: nodeCases,
+  memory: lifecycle.snapshot(),
   comparisons: buildPairwiseComparisons(nodeCases),
   stableVsExperimental: surfaceComparisons(nodeCases),
 };
 
-const reportErrors = validateComparisonEvidenceReport(report);
+const reportErrors = validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true });
 if (reportErrors.length > 0) {
   throw new Error(`generated comparison report is invalid:\n- ${reportErrors.join('\n- ')}`);
 }

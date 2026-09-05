@@ -515,4 +515,110 @@ mod tests {
         .join()
         .expect("arena limit test thread should not panic");
     }
+
+    #[test]
+    fn native_storage_returns_only_after_the_final_view_disappears() -> Result<(), String> {
+        std::thread::spawn(|| -> Result<(), String> {
+            let original = crate::NdArray::try_zeros(&[100_000], crate::DType::Float64)
+                .map_err(|error| error.to_string())?;
+            let pointer = original.read_buffer().as_ptr();
+            let view = original.view();
+            drop(original);
+            BUFFER_POOL.with(|pool| {
+                assert!(pool.borrow().iter().all(Vec::is_empty));
+            });
+            drop(view);
+            BUFFER_POOL.with(|pool| {
+                let pool = pool.borrow();
+                let retained: usize = pool.iter().flatten().map(Vec::capacity).sum();
+                assert_eq!(retained, 1024 * 1024);
+            });
+            let reused = try_take_buffer(800_000).map_err(|error| error.to_string())?;
+            assert_eq!(reused.as_ptr(), pointer);
+            BUFFER_POOL.with(|pool| {
+                assert!(pool.borrow().iter().all(Vec::is_empty));
+            });
+            Ok(())
+        })
+        .join()
+        .map_err(|_| "pool ownership test thread panicked".to_owned())?
+    }
+
+    #[test]
+    fn active_arena_return_overflow_falls_back_to_the_global_pool() -> Result<(), String> {
+        std::thread::spawn(|| {
+            let capacity = 8192;
+            let bucket = bucket_index_for_size(capacity);
+            arena_enter();
+            for _ in 0..MAX_PER_BUCKET {
+                return_buffer(Vec::with_capacity(capacity));
+            }
+            let overflow = Vec::with_capacity(capacity);
+            let overflow_pointer = overflow.as_ptr();
+            return_buffer(overflow);
+
+            ARENA_POOL_STACK.with(|stack| {
+                let stack = stack.borrow();
+                assert_eq!(stack.len(), 1);
+                assert_eq!(stack[0][bucket].len(), MAX_PER_BUCKET);
+            });
+            BUFFER_POOL.with(|pool| {
+                let pool = pool.borrow();
+                assert_eq!(pool[bucket].len(), 1);
+                assert_eq!(pool[bucket][0].as_ptr(), overflow_pointer);
+            });
+
+            // Taking while the arena is active still prefers its own cache.
+            let reused = take_buffer(capacity);
+            assert_ne!(reused.as_ptr(), overflow_pointer);
+            BUFFER_POOL.with(|pool| assert_eq!(pool.borrow()[bucket].len(), 1));
+            arena_exit();
+            BUFFER_POOL.with(|pool| {
+                let pool = pool.borrow();
+                assert_eq!(pool[bucket].len(), MAX_PER_BUCKET);
+                assert_eq!(
+                    pool.iter().flatten().map(Vec::capacity).sum::<usize>(),
+                    MAX_PER_BUCKET * capacity,
+                );
+            });
+
+            // The global class is now full; an ordinary return is discarded.
+            return_buffer(reused);
+            BUFFER_POOL.with(|pool| {
+                assert_eq!(pool.borrow()[bucket].len(), MAX_PER_BUCKET);
+            });
+            ARENA_DEPTH.with(|depth| assert_eq!(depth.get(), 0));
+        })
+        .join()
+        .map_err(|_| "arena overflow test thread panicked".to_owned())
+    }
+
+    #[test]
+    fn full_small_classes_preserve_all_large_bucket_slots() {
+        let mut buckets = new_buckets();
+        for capacity in SIZE_CLASSES {
+            for _ in 0..MAX_PER_BUCKET {
+                assert!(try_push_into_pool(Vec::with_capacity(capacity), &mut buckets).is_none());
+            }
+        }
+        let small_retained = buckets.iter().flatten().map(Vec::capacity).sum::<usize>();
+        assert_eq!(small_retained, 16_744_448);
+        for _ in 0..MAX_PER_BUCKET {
+            assert!(
+                try_push_into_pool(Vec::with_capacity(MAX_POOLABLE_BYTES), &mut buckets).is_none()
+            );
+        }
+        assert_eq!(buckets[SIZE_CLASSES.len()].len(), MAX_PER_BUCKET);
+        let retained = buckets.iter().flatten().map(Vec::capacity).sum::<usize>();
+        assert_eq!(retained, 83_853_312);
+
+        // Full small classes cannot reduce large-buffer admission, while a
+        // ninth large buffer still cannot increase the original capacity bound.
+        assert!(try_push_into_pool(Vec::with_capacity(MAX_POOLABLE_BYTES), &mut buckets).is_some());
+        assert_eq!(
+            buckets.iter().flatten().map(Vec::capacity).sum::<usize>(),
+            retained
+        );
+        assert!(buckets.iter().all(|bucket| bucket.len() == MAX_PER_BUCKET));
+    }
 }

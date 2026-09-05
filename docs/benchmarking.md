@@ -465,6 +465,12 @@ terminal report, but its schema-4 JSON output is committed only after the
 workload, allocation-limit recovery check, RSS limits, and provenance/health
 envelope all pass. A failed or interrupted attempt cannot leave a current
 successful JSON report at that path.
+The import-safe `memory-schema.mjs` owns the exact workload, GC/sampling policy,
+unchanged alpha limits, integer RSS arithmetic and derived health. Both the
+producer and candidate collector use it; package/runtime/backend and the complete
+thread-environment mirrors must agree. The final post-GC observation is outside
+the sampled-peak window: it may exceed that peak or fall below the baseline.
+This validation does not supply protected memory budgets or noise estimates.
 
 The runner validates `release-packages/manifest.json` before it invokes npm, installs the root
 and current-platform archives into a disposable consumer, places a byte-identical native binary
@@ -538,9 +544,21 @@ throughput and median absolute deviation across rounds. Validation, fixture
 construction, hashing, and garbage collection are outside timed regions.
 
 Allocating cases cap each timed round by a declared output-byte budget (128 MiB
-by default). Node requires `--expose-gc` and collects between implementations;
+by default). The current `bounded-output-<bytes>-bytes-v2` lifecycle requires
+Node `--expose-gc`, clears the previous result, and awaits four GC plus event-loop
+turns before every warmup batch, calibration probe and timed batch, and at case
+boundaries. GC, RSS observations and fixture validation remain outside timing.
+Synchronous GC alone did not let queued native finalizers run between batches;
+a full-policy local v1 attempt exhausted memory and remains an aborted/incomplete
+attempt with its original `in-progress` marker, not a baseline. The v2 runner records RSS before/after allocation batches
+and after drains, aborting on observed growth above 512 MiB from its pre-import
+baseline. This is a sampled diagnostic guard, not a hard process/peak memory cap;
+it cannot prevent OOM inside a single oversized batch or prove every finalizer ran.
 Python relies on CPython reference deallocation under the same per-round
-iteration cap. The report records that lifecycle identifier, exact iteration
+iteration cap. Historical v1 reports remain readable for diagnostic inspection,
+but cannot be compared with v2 or used at current candidate/protected boundaries.
+Rerun both sides with v2; never attribute a harness-policy change to a kernel win.
+The report records that lifecycle identifier, exact iteration
 cap, thread settings, Node/CPU/runtime provenance, NumPy configuration, source
 revision, manifest path/SHA-256 and exact case selection, and dirty-worktree
 state. It also records path, SHA-256, size, and modification time for the loaded

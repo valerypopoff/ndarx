@@ -22,11 +22,12 @@ import {
   validateComparisonEvidenceReport,
 } from '../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
+import { MEMORY_REPORT_SCHEMA, validateMemoryEvidenceReport } from '../benchmarks/memory-schema.mjs';
 import { WASM_BENCHMARK_CASES, wasmSelection } from '../benchmarks/wasm-report-worker.mjs';
 
 export const ALPHA_OBSERVATION_PROFILE = 'alpha-observations-v1';
 export const CANDIDATE_OBSERVATION_MANIFEST_SCHEMA = 1;
-export const RETAINED_MEMORY_REPORT_SCHEMA = 4;
+export const RETAINED_MEMORY_REPORT_SCHEMA = MEMORY_REPORT_SCHEMA;
 export const RETAINED_WASM_REPORT_SCHEMA = 3;
 export const MAX_OBSERVATION_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_OBSERVATION_REPORT_BYTES = 32 * 1024 * 1024;
@@ -88,7 +89,6 @@ const isoMilliseconds = (value, label, errors) => {
   return timestamp;
 };
 const positiveFinite = (value) => Number.isFinite(value) && value > 0;
-const nonNegativeSafeInteger = (value) => Number.isSafeInteger(value) && value >= 0;
 const positiveSafeInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const matchingClosure = (observed, expected) => isRecord(observed)
   && isRecord(expected)
@@ -158,7 +158,7 @@ function validateArtifactProvenance(provenance, {
 }
 
 async function validateComparisonReport(report, context, reportId) {
-  const errors = validateComparisonEvidenceReport(report).map((error) => `${reportId}: ${error}`);
+  const errors = validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true }).map((error) => `${reportId}: ${error}`);
   const canonical = await readCanonicalComparisonManifest();
   if (report?.selection?.manifestKind !== 'canonical'
       || report?.selection?.caseSet !== 'full'
@@ -347,15 +347,9 @@ function validateWasmReport(report, context) {
 }
 
 function validateMemoryReport(report, context) {
-  const errors = [];
-  if (!isRecord(report) || report.schemaVersion !== RETAINED_MEMORY_REPORT_SCHEMA
-      || report.suite !== 'ndarx-alpha-memory-contract') {
-    return ['memory-native: report schema or suite is invalid'];
-  }
-  if (report.backend !== 'native' || report.health?.status !== 'pass'
-      || report.health?.peakGrowthWithinLimit !== true || report.health?.steadyGrowthWithinLimit !== true) {
-    errors.push('memory-native: native alpha health contract did not pass');
-  }
+  const errors = validateMemoryEvidenceReport(report).map((error) => `memory-native: ${error}`);
+  if (!isRecord(report)) return errors;
+  if (report.backend !== 'native') errors.push('memory-native: backend must be native');
   const threadEnvironment = report.environment?.policy?.threadEnvironment;
   if (!fixedOneThreadEnvironment(threadEnvironment)) {
     errors.push('memory-native: fixed numeric thread environment must be recorded');
@@ -368,35 +362,6 @@ function validateMemoryReport(report, context) {
     ...context,
     closure: context.buildIdentity?.javascriptClosures?.stable,
   }, 'memory-native'));
-  const rss = report.rssBytes;
-  if (!isRecord(rss) || ![rss.baseline, rss.peak, rss.afterGc, rss.peakGrowth]
-    .every(nonNegativeSafeInteger) || !Number.isSafeInteger(rss.steadyGrowth)) {
-    errors.push('memory-native: RSS observations must be safe integers and sampled values non-negative');
-  } else {
-    if (rss.peak < rss.baseline || rss.peakGrowth !== rss.peak - rss.baseline) {
-      errors.push('memory-native: sampled peak growth is inconsistent');
-    }
-    if (rss.steadyGrowth !== rss.afterGc - rss.baseline) {
-      errors.push('memory-native: steady growth is inconsistent');
-    }
-    const peakWithinLimit = rss.peakGrowth <= 256 * 1024 * 1024;
-    const steadyWithinLimit = rss.steadyGrowth <= 96 * 1024 * 1024;
-    if (!peakWithinLimit || !steadyWithinLimit) {
-      errors.push('memory-native: sampled RSS growth exceeds the alpha memory policy');
-    }
-    if (report.health?.peakGrowthWithinLimit !== peakWithinLimit
-        || report.health?.steadyGrowthWithinLimit !== steadyWithinLimit
-        || report.health?.status !== (peakWithinLimit && steadyWithinLimit ? 'pass' : 'fail')) {
-      errors.push('memory-native: health outcome is not derived from the sampled RSS observations');
-    }
-  }
-  if (!isDeepStrictEqual(report.limitsBytes, {
-    maxPeakGrowth: 256 * 1024 * 1024,
-    maxSteadyGrowth: 96 * 1024 * 1024,
-  })) errors.push('memory-native: alpha memory limits are not the approved policy');
-  if (report.allocationFailureCode !== 'NDARX_E_VALUE') {
-    errors.push('memory-native: allocation limit rejection is missing');
-  }
   return errors;
 }
 

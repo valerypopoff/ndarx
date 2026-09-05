@@ -451,6 +451,14 @@ The command exposes explicit GC, warms the loader, JIT, Rust byte pool, and fina
 
 The 256 MiB peak-growth and 96 MiB post-GC-growth limits are deliberately coarse catastrophe guards. RSS is allocator- and runner-sensitive, so this check is not a performance comparison and does not establish a general process-memory guarantee. Tightening the limits requires retained measurements from a controlled runner; a failure must be investigated rather than hidden by raising a threshold.
 
+`benchmarks/memory-schema.mjs` is the shared import-safe payload contract used by
+the workload producer and candidate validator. Its pure tests run under
+`bench:comparisons:test` and reject altered workload/GC policies, inconsistent
+package/runtime/thread mirrors, forged limits and invalid derived health.
+Absolute RSS snapshots must be positive safe integers; peak growth may be zero.
+The final post-GC RSS is a separate observation outside the sampled-peak window;
+it may exceed that sampled peak, and zero or negative post-GC growth is valid.
+
 The packed-Wasm smoke temporarily removes higher-priority flavor files inside its throwaway consumer and executes the compact alpha workflow once through each shipped relaxed-SIMD, SIMD, and scalar artifact. It restores each file before the next case. The workflow also exercises experimental in-place array and scalar arithmetic, so newly promoted raw methods are checked after packing rather than only in the source-tree Vitest processes. This checks actual loader selection and numerical execution, not merely that optional files were packed.
 
 The packed native smoke also requires the independently installed platform

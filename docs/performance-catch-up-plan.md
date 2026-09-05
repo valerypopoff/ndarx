@@ -55,7 +55,41 @@ This points toward allocation/lifetime reuse, but the run was not retained as a 
 and cannot establish a protected ratio. Earlier ignored JS probe reports used an
 initial ordering/GC policy corrected during cleanup; preserve them as superseded
 diagnostics, not before/after evidence for the current policy. Rerun matched sizes and
-budgets before choosing a pool or lifecycle change. No product kernel changed here.
+budgets before choosing a pool or lifecycle change. No product kernel changed in that slice.
+
+### Commit-prep experiment assessment, 2026-09-05
+
+A later full-policy v1 run exhausted memory because synchronous GC did not yield
+to queued native finalizers. Comparison lifecycle v2 now awaits four GC/event-loop
+turns before warmup, calibration and timed batches, and records a sampled 512 MiB
+RSS-growth guard outside timing. Current candidate/protected boundaries require
+v2; old reports remain historical and cannot be relabelled or compared across it.
+
+An unchanged-product v2 baseline completed the 12 add/matmul/canary cases. A pool
+experiment increasing explicit buckets to 64 entries under the original total
+capacity ceiling improved allocating add at 100K by 32.53% (stable) / 34.18%
+(experimental), but regressed 1M by 24.91% / 24.19%. These ndarx rows had MAD below
+5%; several other rows were noisy. The experiment was rejected and removed, not
+accepted as a speedup. Source inspection points to the fixed budget allowing
+small allocations to displace large-buffer reuse; this mechanism is inferred,
+not verified by allocation instrumentation. Correctness and an unchanged worst-case
+capacity bound alone were insufficient protection. Original ignored reports and the offline verdict
+retain the `2026-09-05-pool-` prefix.
+
+The next pool proposal must test small-to-large and large-to-small transitions,
+preserve the existing 1M canary and memory limits, and validate final-view and
+arena reclamation before performance acceptance. Actual allocation instrumentation
+and controlled retained repetitions remain OPEN. The committed change hardens the
+measurement and memory contracts; it does not claim a numerical speed improvement.
+
+After restoring the original product pool, another v2 run recovered stable 1M add
+to about 819 ops/s (baseline 769; rejected candidate 578), and the alpha memory
+contract passed with about 3.3 MiB post-GC growth. The complete local verdict is
+still inconclusive: it includes noisy rows and an isolated 1K preallocated slowdown
+despite no remaining numerical-source change. Preserve that result too; it is not
+an all-canary pass or evidence for a new performance floor.
+
+### Historical baseline context
 
 The directional baseline was captured on 2026-07-14 with:
 

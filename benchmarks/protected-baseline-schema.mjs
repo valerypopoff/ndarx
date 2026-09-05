@@ -196,7 +196,7 @@ function validatePolicy(policy) {
     'fixed-one-thread policy must pin every numeric thread variable');
   same(measurement.methodology?.timing, { targetMillisecondsPerRound: 150, rounds: 12, warmupCalls: 3 },
     'full canonical timing policy');
-  requireValue(measurement.methodology?.lifecycle?.id === 'bounded-output-134217728-bytes-v1'
+  requireValue(measurement.methodology?.lifecycle?.id === 'bounded-output-134217728-bytes-v2'
     && measurement.methodology.lifecycle.allocationIterationBudgetBytes === 134217728,
   'full canonical allocation/lifecycle policy required');
 }
@@ -261,7 +261,7 @@ export function verifyProtectedEvidenceBytes(envelope, files) {
   const reports = envelope.observations.map((observation, index) => {
     const report = readJson(files, observation.report, `report ${index + 1}`);
     let reportErrors;
-    try { reportErrors = validateComparisonEvidenceReport(report); }
+    try { reportErrors = validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true }); }
     catch { fail(`report ${index + 1}: malformed comparison structure`); }
     requireValue(reportErrors.length === 0, `report ${index + 1}: ${reportErrors.join('; ')}`);
     requireValue(report.schemaVersion === COMPARISON_REPORT_SCHEMA && report.suite === SUITE,

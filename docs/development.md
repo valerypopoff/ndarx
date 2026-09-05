@@ -431,6 +431,18 @@ ndarx rows remain distinct evidence surfaces. Subsets and custom manifests
 must use a distinct output path; the two `current-comparison` paths are
 reserved for the complete checked-in manifest.
 
+The current comparison lifecycle is v2: four awaited GC/event-loop turns before
+each warmup, geometric calibration probe and timed batch permit native finalizers
+to run outside timing. `comparison-lifecycle.mjs` owns that sequence and a sampled
+512 MiB RSS-growth guard. Candidate and protected consumers reject historical v1
+evidence; local comparisons cannot mix the two policies. After a lifecycle change,
+capture a fresh baseline from the unchanged product binary before rebuilding the
+candidate. Preserve failed attempts under their original names.
+`bench:comparisons:test` covers lifecycle ordering and the shared schema-4
+`memory-schema.mjs` contract as well as comparison/Python/atomic-output behavior.
+The memory producer and candidate collector share exact workload, policy,
+runtime mirrors, RSS arithmetic and unchanged alpha health limits.
+
 ## Compatibility matrix
 
 The default matrix command updates the broad name-and-analogue inventory while preserving the committed historical benchmark snapshot. It does not import a backend or require legacy benchmark packages:

@@ -123,13 +123,17 @@ Files: `scripts/candidate-observations.mjs` and
   validation must not hide a malformed later pair or changed worker case set.
   Extract the small case descriptor contract if needed so producer and validator
   cannot independently drift; do not move numerical kernels into the schema.
-- Make memory import-safe and add optional `--json <path>` while preserving the
-  existing `npm run memory:alpha` human-readable behavior and workload/limits.
+- **DONE locally:** expose the import-safe memory payload contract in
+  `benchmarks/memory-schema.mjs`; keep `memory-check.mjs` as the workload CLI with
+  optional `--json <path>`, preserving the existing `npm run memory:alpha`
+  human-readable behavior and workload/limits. Producer and collector share it.
   Version the newly required memory envelope as schema 4; include suite/time,
   environment, GC/sampling lifecycle, provenance and explicit health outcome.
   Check integer RSS observations and recompute growth/health from observations
   and policy constants. Negative post-GC growth is valid; negative sampled-peak
   growth, forged limits and inconsistent derived values are not.
+  Current candidate comparisons require the v2 finalizer-drain lifecycle;
+  historical synchronous-GC v1 reports must be recollected, not relabelled.
 - Begin the atomic output attempt before workload execution; commit JSON only
   after all assertions and validation pass. Preserve prior success under its
   historical filename. Failure, cancellation or interruption leaves no current

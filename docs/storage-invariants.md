@@ -143,9 +143,16 @@ JavaScript-number promise.
   typed final storage bypasses it and drops under its original element type.
 - Pool retention is byte-bounded as well as count-bounded: explicit size classes end at 1 MiB,
   the large bucket retains only capacities through 8 MiB, and larger buffers are returned to the
-  allocator. With eight entries per bucket, one idle thread cannot retain arbitrary per-array-limit
-  allocations after a workload completes.
+  allocator. With eight entries per bucket, the maximum cached buffer capacity is
+  83,853,312 bytes (79.96875 MiB) per thread-local global pool and independently per arena.
+  Active nested arenas do not share one aggregate budget; this is neither total process RSS
+  nor a bound on live arrays. Keep small-class and large-buffer reuse protected across workload
+  transitions: the rejected 2026-09-05 larger-bucket experiment preserved this ceiling but
+  regressed large-array allocation. Source inspection suggests small-class buffers exhausted
+  the shared budget; actual allocation/admission instrumentation remains unfinished.
 - Arena scopes change where byte buffers wait for reuse; they do not change ownership or layout.
+  Ordinary return overflow may fall back to the global pool; exiting an arena merges only
+  what fits the destination buckets and drops excess. These are distinct reclamation paths.
 - `NdArray` returns a buffer only when the final strong array/view handle is dropped. The final
   handle may be a view rather than the object whose metadata says `owns_data`; `Arc` liveness, not
   that metadata flag, controls reclamation.

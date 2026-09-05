@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  buildPairwiseComparisons,
+  validateComparisonEvidenceReport,
+} from '../../benchmarks/comparison-schema.mjs';
+import {
   collectCandidateObservations,
   parseCandidateObservationArgs,
 } from '../../scripts/collect-candidate-observations.mjs';
@@ -218,6 +222,25 @@ describe('candidate observation collection', () => {
       Buffer.from(`${JSON.stringify(report)}\n`),
       await observationContext(fixture),
     )).rejects.toThrow(/loaded JavaScript closure/);
+  });
+
+  it('rejects historical synchronous-GC comparison reports at the current candidate boundary', async () => {
+    const fixture = await createCollectorFixture();
+    const report = JSON.parse(fixture.reports.get('comparison-fixed-1')!.toString('utf8'));
+    const legacyId = 'bounded-output-134217728-bytes-v1';
+    report.methodology.lifecycle = {
+      id: legacyId,
+      allocationIterationBudgetBytes: 134_217_728,
+      nodeGarbageCollection: 'outside-timed-region-between-implementations',
+    };
+    report.numpyPolicy.lifecyclePolicy = legacyId;
+    for (const row of report.cases) row.lifecyclePolicy = legacyId;
+    report.comparisons = buildPairwiseComparisons(report.cases);
+    delete report.memory;
+    expect(validateComparisonEvidenceReport(report)).toEqual([]);
+    await expect(validateCandidateObservationReport(
+      'comparison-fixed-1', Buffer.from(`${JSON.stringify(report)}\n`), await observationContext(fixture),
+    )).rejects.toThrow(/current v2 lifecycle/);
   });
 
   it('requires complete fixed-thread evidence and balanced native/Wasm pairs', async () => {
