@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
@@ -26,6 +25,7 @@ import {
   platformPackageName,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
+import { runBoundedCommand } from './run-bounded-command.mjs';
 
 function usage() {
   return `Usage: node scripts/benchmark-retained-package.mjs [options] [-- benchmark options]
@@ -87,23 +87,6 @@ const resolveNpmCli = () => {
   return npmCli;
 };
 
-function run(command, args, {
-  cwd = process.cwd(),
-  env = process.env,
-  timeout = undefined,
-} = {}) {
-  const result = spawnSync(command, args, {
-    cwd,
-    env,
-    stdio: 'inherit',
-    windowsHide: true,
-    timeout,
-  });
-  if (result.error) throw result.error;
-  if (result.signal) throw new Error(`${command} ${args.join(' ')} ended with signal ${result.signal}`);
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
-}
-
 const sha256 = async (path) =>
   createHash('sha256').update(await readFile(path)).digest('hex');
 
@@ -125,9 +108,10 @@ async function prepareInstalledConsumer({
   archives,
   target,
   temporaryRoot,
-  commandRunner = run,
+  commandRunner = runBoundedCommand,
   npmCli = resolveNpmCli(),
   environment = process.env,
+  signal,
 }) {
   const consumer = join(temporaryRoot, 'consumer');
   await mkdir(consumer);
@@ -137,7 +121,7 @@ async function prepareInstalledConsumer({
     'utf8',
   );
   const platformTarball = archives.platformTarballs.get(target);
-  commandRunner(process.execPath, [
+  await commandRunner(process.execPath, [
     npmCli,
     'install',
     '--ignore-scripts',
@@ -147,7 +131,7 @@ async function prepareInstalledConsumer({
     '--no-package-lock',
     archives.rootTarball,
     platformTarball,
-  ], { cwd: consumer, env: environment, timeout: 5 * 60 * 1000 });
+  ], { cwd: consumer, env: environment, timeout: 5 * 60 * 1000, signal });
 
   const packageRoot = join(consumer, 'node_modules', archives.rootPackage.name);
   const platformPackage = platformPackageName(archives.rootPackage.name, target);
@@ -168,11 +152,12 @@ export async function runRetainedBenchmark(options, {
   targetForHost = currentPlatformTarget,
   createTemporaryRoot = (prefix) => mkdtemp(prefix),
   prepareConsumer = prepareInstalledConsumer,
-  commandRunner = run,
+  commandRunner = runBoundedCommand,
   hashFile = sha256,
   remove = rm,
   write = writeFile,
   environment = process.env,
+  signal,
 } = {}) {
   validateRetainedBenchmarkOptions(options);
   const archives = await loadArchives(options.releaseDirectory, { root });
@@ -183,6 +168,7 @@ export async function runRetainedBenchmark(options, {
   if (!platformEntry) throw new Error(`retained manifest does not describe ${target}`);
 
   const temporaryRoot = await createTemporaryRoot(join(tmpdir(), 'ndarx-retained-benchmark-'));
+  let cleanupComplete = true;
   try {
     const preparedPackageRoot = await prepareConsumer({
       archives,
@@ -190,6 +176,7 @@ export async function runRetainedBenchmark(options, {
       temporaryRoot,
       commandRunner,
       environment,
+      signal,
     });
     assertRealPathBelow(temporaryRoot, preparedPackageRoot, 'installed package root');
     const packageSource = resolveNdarxPackageRoot(preparedPackageRoot, { requireWasm: true });
@@ -224,28 +211,32 @@ export async function runRetainedBenchmark(options, {
 
     const common = ['--package-root', packageRoot, '--release-provenance', provenancePath];
     if (options.suite === 'comparison') {
-      commandRunner(process.execPath, [
+      await commandRunner(process.execPath, [
         '--expose-gc',
         join(root, 'benchmarks', 'comparison-report.mjs'),
         ...common,
         ...options.passthrough,
-      ], { env: environment, timeout: 20 * 60 * 1000 });
+      ], { cwd: root, env: environment, timeout: 20 * 60 * 1000, signal });
     } else if (options.suite === 'wasm') {
-      commandRunner(process.execPath, [
+      await commandRunner(process.execPath, [
         join(root, 'benchmarks', 'wasm-report.mjs'),
         ...common,
         ...options.passthrough,
-      ], { env: environment, timeout: 10 * 60 * 1000 });
+      ], { cwd: root, env: environment, timeout: 10 * 60 * 1000, signal });
     } else {
-      commandRunner(process.execPath, [
+      await commandRunner(process.execPath, [
         '--expose-gc',
         join(root, 'benchmarks', 'memory-check.mjs'),
         ...common,
         ...options.passthrough,
-      ], { env: environment, timeout: 5 * 60 * 1000 });
+      ], { cwd: root, env: environment, timeout: 5 * 60 * 1000, signal });
     }
+  } catch (error) {
+    cleanupComplete = error?.cleanupComplete !== false;
+    if (!cleanupComplete) error.message += `; retained consumer preserved at ${temporaryRoot}`;
+    throw error;
   } finally {
-    await remove(temporaryRoot, { recursive: true, force: true });
+    if (cleanupComplete) await remove(temporaryRoot, { recursive: true, force: true });
   }
 }
 

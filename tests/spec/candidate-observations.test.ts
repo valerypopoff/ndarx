@@ -250,6 +250,46 @@ describe('candidate observation collection', () => {
     )).rejects.toThrow(/fixed numeric thread environment/);
   });
 
+  it('accepts producer-sorted Wasm rows while rejecting duplicate or missing workload rows', async () => {
+    const fixture = await createCollectorFixture();
+    const report = JSON.parse(fixture.reports.get('native-wasm-fixed-1')!.toString('utf8'));
+    // The fixture calls the real report summarizer: rows are alphabetic even
+    // though worker fixture execution places reductions before matrix cases.
+    const names = report.rows.map(({ name }: { name: string }) => name);
+    expect(names).toEqual(names.slice().sort());
+    const context = await observationContext(fixture);
+    await expect(validateCandidateObservationReport(
+      'native-wasm-fixed-1', Buffer.from(JSON.stringify(report)), context,
+    )).resolves.toBeDefined();
+    for (const rows of [report.rows.slice(1), [...report.rows.slice(1), report.rows[1]]]) {
+      await expect(validateCandidateObservationReport(
+        'native-wasm-fixed-1', Buffer.from(JSON.stringify({ ...report, rows })), context,
+      )).rejects.toThrow(/exactly match the declared worker case inventory/);
+    }
+  });
+
+  it('rejects diagnostic Wasm selection or timing even when eligibility is forged', async () => {
+    const fixture = await createCollectorFixture();
+    const original = JSON.parse(fixture.reports.get('native-wasm-fixed-1')!.toString('utf8'));
+    const context = await observationContext(fixture);
+    for (const selection of [
+      undefined,
+      { ...original.selection, caseSet: 'subset' },
+      { ...original.selection, selectedCaseIds: original.selection.selectedCaseIds.slice(1) },
+      { ...original.selection, timingMode: 'custom', targetMilliseconds: 20, warmupMilliseconds: 20 },
+    ]) {
+      const report = { ...original, selection };
+      await expect(validateCandidateObservationReport(
+        'native-wasm-fixed-1', Buffer.from(JSON.stringify(report)), context,
+      )).rejects.toThrow(/every case with the default timing policy/);
+    }
+    const workerOverride = structuredClone(original);
+    workerOverride.samples[3].wasm.selection.targetMilliseconds = 20;
+    await expect(validateCandidateObservationReport(
+      'native-wasm-fixed-1', Buffer.from(JSON.stringify(workerOverride)), context,
+    )).rejects.toThrow(/sample 4 wasm must use the full default selection/);
+  });
+
   it('rejects malformed generated timestamps before continuing collection', async () => {
     const fixture = await createCollectorFixture();
     const comparison = JSON.parse(fixture.reports.get('comparison-fixed-1')!.toString('utf8'));

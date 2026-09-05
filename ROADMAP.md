@@ -336,10 +336,10 @@ Work:
 - update and SHA-pin required release actions after reviewing their current runtime and behavior; and
 - require a versioned changelog section and known-limitations section before tag approval.
 
-Before candidate freeze, complete R2.1-B/C: bind the required retained alpha reports into the
-candidate record and use the shared allowed-channel policy for later `alpha.N` records. The
-the historical `CANDIDATE_PACKAGE_VERSION = BOOTSTRAP_ALPHA_VERSION` restriction was removed;
-bootstrap authority must remain exclusive to `alpha.1` when that restriction is removed.
+R2.1-B/C bind the required retained alpha reports into the candidate record and use the
+shared recovery-alpha policy for later `alpha.N` records. Review this implemented source
+before candidate freeze. The historical alpha.1-only record restriction is removed;
+bootstrap publication authority remains exclusive to `alpha.1`.
 
 ### Runtime matrix
 
@@ -409,7 +409,7 @@ inside this milestone after step 1 freezes the candidate.
 
 Work:
 
-1. Complete R2.1-B/C and review the existing synchronized version, rehearsal/promotion firewall,
+1. Review the implemented R2.1-B/C closure and synchronized version, rehearsal/promotion firewall,
    changelog, limitations and checklist. Freeze the final full SHA after this source closure.
 2. Dispatch the non-publishing release rehearsal against that exact SHA. It reruns quality and
    extended safety, builds the root plus seven platform archives once, validates them, and retains
@@ -565,7 +565,7 @@ Alpha requires evidence against catastrophic regression, not a marketing claim:
 - fail functional release checks when a required snapshot is absent, but keep noisy hosted-runner comparisons report-only; and
 - do not block alpha on beating NumPy or another JavaScript library.
 
-The required report-to-candidate wiring above is OPEN under R2.1-B. Weekly checkout outputs and
+The required report-to-candidate wiring above is DONE locally under R2.1-B. Weekly checkout outputs and
 successful collection logs cannot replace reports bound to the retained candidate. The alpha
 job must enforce report validity, values, identities and the existing alpha memory limits;
 hosted throughput ratios and timing variance remain observations for review.
@@ -581,10 +581,12 @@ Beta requires a controlled protected gate:
 - protect a repeat-workload memory budget as well as latency/throughput; and
 - rerun correctness, safety, and memory checks after each accepted optimization.
 
-The current manual gate is an initial checkout/schema-2 implementation. R5.1-B1–B3 must add
-strict per-measurement validation, candidate and baseline stability, retained-report integration,
+The current manual gate is an initial checkout/schema-2 implementation with strict individual
+measurement preflight and fixed-threshold evaluation. A pure native-only retained-envelope
+evaluator exists, but is not connected to trusted collection/enforcement. R5.1-B1–B3 still
+require independent candidate/baseline collection, retained-report integration,
 per-flavor and memory evaluation, and a retained verdict before B4 accepts the real baseline.
-The source work is OPEN; controlled-host execution is a separate dependency.
+The source work is PARTIAL; controlled-host execution is a separate dependency.
 
 The beta performance gates are per-case; they do not create a global library
 score. The initial quantitative policy is:
@@ -609,8 +611,10 @@ All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:eleme
 
 ## Original implementation tranche — status reconciled
 
-This is the original recovery sequence, not a queue to reopen from item 1. The executable next
-packet is R2.1-B/C in `plan.md`, followed by exact hosted evidence and retained canaries.
+This is the original recovery sequence, not a queue to reopen from item 1. R2.1-B/C are
+implemented locally; the next external step is exact hosted evidence and retained canaries.
+The performance source track continues with R5.1-B's trusted collector/gate integration
+and matched JS-layer diagnostics; the native pure evaluator and Rust lifetime probe exist.
 
 | Order | Original issue | Current status and remaining boundary |
 |---:|---|---|

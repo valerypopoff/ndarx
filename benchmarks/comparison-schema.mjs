@@ -3,6 +3,7 @@ import {
   isFullGitSha,
   javascriptClosureDigest,
 } from '../scripts/artifact-provenance.mjs';
+import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 
 /**
  * Shared schema helpers for benchmark evidence.
@@ -16,6 +17,23 @@ import {
 
 export const COMPARISON_MANIFEST_SCHEMA = 1;
 export const COMPARISON_REPORT_SCHEMA = 3;
+
+export function summarizeComparisonRounds(roundHz) {
+  if (!Array.isArray(roundHz) || roundHz.length === 0
+      || roundHz.some((value) => !Number.isFinite(value) || value <= 0)) {
+    throw new Error('comparison rounds must contain positive finite throughput');
+  }
+  const median = (values) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : sorted[mid - 1] / 2 + sorted[mid] / 2;
+  };
+  const medianHz = median(roundHz);
+  return {
+    medianHz, medianNs: 1e9 / medianHz,
+    madPercent: median(roundHz.map((value) => Math.abs(value - medianHz))) / medianHz * 100,
+  };
+}
 export const COMPARISON_IMPLEMENTATION_ORDER =
   'Williams counterbalanced order across Node implementations within each case; when included, NumPy uses the same round count independently';
 
@@ -854,6 +872,35 @@ export function validateComparisonEvidenceReport(report) {
     errors.push('methodology.implementationOrder must record Williams counterbalancing');
   }
   if (selection?.numpyIncluded) {
+    const numpy = report.numpyEnvironment;
+    for (const key of ['python', 'pythonImplementation', 'platform', 'machine', 'processor']) {
+      if (typeof numpy?.[key] !== 'string' || !numpy[key].trim()) errors.push(`numpyEnvironment.${key} must be recorded`);
+    }
+    if (numpy?.numpy !== '2.2.6' || numpy?.threadpoolctl !== '3.6.0') {
+      errors.push('numpyEnvironment must record pinned NumPy 2.2.6 and threadpoolctl 3.6.0');
+    }
+    if (!numpy?.numpyConfig || typeof numpy.numpyConfig !== 'object' || Array.isArray(numpy.numpyConfig)) {
+      errors.push('numpyEnvironment.numpyConfig must record the runtime build configuration');
+    }
+    if (numpy?.threadMode !== report.environment?.threadMode || numpy?.threadPolicy !== report.environment?.threadPolicy) {
+      errors.push('numpyEnvironment thread policy must match the Node report');
+    }
+    if (!numpy?.threadEnvironment || BENCHMARK_THREAD_ENV_KEYS.some((key) => (
+      typeof numpy.threadEnvironment[key] !== 'string'
+      || (numpy.threadMode !== 'inherited' && numpy.threadEnvironment[key] !== numpy.threadMode)
+    ))) errors.push('numpyEnvironment must record every requested numeric thread variable');
+    if (!Array.isArray(numpy?.threadPools)) errors.push('numpyEnvironment.threadPools must be recorded');
+    else {
+      const relevant = numpy.threadPools.filter((pool) => ['blas', 'openmp'].includes(pool?.user_api));
+      if (report.cases?.some((entry) => entry.operation === 'matmul')
+          && !relevant.some((pool) => pool.user_api === 'blas' && /openblas|mkl|blis|accelerate/i.test(pool.internal_api || ''))) {
+        errors.push('NumPy matmul requires an identified tuned BLAS thread pool');
+      }
+      if (relevant.some((pool) => !Number.isSafeInteger(pool.num_threads) || pool.num_threads <= 0
+          || (numpy.threadMode !== 'inherited' && pool.num_threads !== Number(numpy.threadMode)))) {
+        errors.push('NumPy observed thread pools do not satisfy the declared thread policy');
+      }
+    }
     const numpyPolicy = report.numpyPolicy;
     if (!numpyPolicy || typeof numpyPolicy !== 'object') {
       errors.push('numpyPolicy must be recorded when NumPy is included');
@@ -898,6 +945,15 @@ export function validateComparisonEvidenceReport(report) {
       errors.push(`${at}.iterationCap must be a positive safe integer`);
     }
     const expectedKeys = expectedMeasurementKeys(benchmarkCase, selection?.numpyIncluded === true);
+    const nodePeers = expectedKeys.filter((key) => !key.startsWith('NumPy/')).length;
+    if (nodePeers < 1 || nodePeers > 4) {
+      errors.push(`${at} must declare between one and four supported Node implementations`);
+    } else {
+      const requiredRounds = requiredWilliamsRounds([nodePeers]);
+      if (timing?.rounds % requiredRounds !== 0) {
+        errors.push(`${at} timing rounds must cover complete Williams counterbalance cycles (${requiredRounds})`);
+      }
+    }
     const actualKeys = (benchmarkCase.measurements || []).map(measurementKey);
     if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
       errors.push(`${at}.measurements must exactly match the declared surfaces and baselines`);
@@ -926,6 +982,14 @@ export function validateComparisonEvidenceReport(report) {
       if (!Array.isArray(roundHz) || roundHz.length !== timing?.rounds
           || roundHz.some((value) => !positiveFinite(value))) {
         errors.push(`${measurementAt}.statistics.roundHz must contain one positive value per round`);
+      } else if (roundHz.length > 0) {
+        for (const [key, expected] of Object.entries(summarizeComparisonRounds(roundHz))) {
+          const actual = measurement.statistics[key];
+          if (!Number.isFinite(expected) || !Number.isFinite(actual)
+              || Math.abs(actual - expected) > 1e-10 * Math.max(1, Math.abs(expected))) {
+            errors.push(`${measurementAt}.statistics.${key} must match the raw rounds`);
+          }
+        }
       }
       if (!Number.isFinite(measurement?.statistics?.madPercent)
           || measurement.statistics.madPercent < 0) {

@@ -6,6 +6,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { WASM_BENCHMARK_CASES, wasmSelection } from './wasm-report-worker.mjs';
 
 import {
   beginComparisonOutputAttempt,
@@ -29,6 +31,10 @@ const ROOT = join(HERE, '..');
 const WORKER = join(HERE, 'wasm-report-worker.mjs');
 const DEFAULT_OUT = join(HERE, 'reports', 'wasm-slowdown.md');
 const DEFAULT_JSON = join(HERE, 'reports', 'wasm-slowdown.json');
+const outputPathKey = (path) => {
+  const absolute = resolve(ROOT, path);
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+};
 
 function usage() {
   return `Usage: node benchmarks/wasm-report.mjs [options]
@@ -36,6 +42,9 @@ function usage() {
 Options:
   --samples <n>            Counterbalanced native/Wasm pairs; even (default: 4)
   --threads <n|inherited>  Pin Rayon/BLAS thread variables (default: 1)
+  --list-cases             List workload IDs without loading either backend
+  --case <id>              Select one workload; repeat for several (diagnostic)
+  --target-ms <n>          Override each timing window, 1–10000 ms (diagnostic)
   --out <path>             Markdown report path
   --json <path>            JSON report path
   --package-root <path>    Load bindings only from this installed package root
@@ -50,7 +59,8 @@ function valueAfter(args, index, flag) {
   return value;
 }
 
-function parseArgs(args) {
+export function parseArgs(args) {
+  const explicitOutputs = new Set();
   const options = {
     samples: 4,
     threads: '1',
@@ -58,20 +68,32 @@ function parseArgs(args) {
     jsonPath: DEFAULT_JSON,
     packageRoot: null,
     releaseProvenance: null,
+    caseIds: [],
+    targetMs: null,
+    listCases: false,
   };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--help' || arg === '-h') options.help = true;
-    else if (arg === '--samples') {
+    else if (arg === '--list-cases') options.listCases = true;
+    else if (arg === '--case') {
+      options.caseIds.push(valueAfter(args, index, arg));
+      index += 1;
+    } else if (arg === '--target-ms') {
+      options.targetMs = Number(valueAfter(args, index, arg));
+      index += 1;
+    } else if (arg === '--samples') {
       options.samples = Number(valueAfter(args, index, arg));
       index += 1;
     } else if (arg === '--threads') {
       options.threads = valueAfter(args, index, arg);
       index += 1;
     } else if (arg === '--out') {
+      explicitOutputs.add('out');
       options.outPath = valueAfter(args, index, arg);
       index += 1;
     } else if (arg === '--json') {
+      explicitOutputs.add('json');
       options.jsonPath = valueAfter(args, index, arg);
       index += 1;
     } else if (arg === '--package-root') {
@@ -89,11 +111,21 @@ function parseArgs(args) {
       && (!/^\d+$/.test(options.threads) || Number(options.threads) < 1)) {
     throw new Error(`--threads must be a positive integer or inherited (received ${options.threads})`);
   }
-  if (resolve(ROOT, options.outPath) === resolve(ROOT, options.jsonPath)) {
-    throw new Error('--out and --json must be different paths');
-  }
   if (options.releaseProvenance && !options.packageRoot) {
     throw new Error('--release-provenance requires --package-root');
+  }
+  const selection = wasmSelection(options);
+  if (selection.caseSet !== 'full' || selection.timingMode !== 'default') {
+    // Keep the conventional full-profile files intact during local iterations.
+    if (!explicitOutputs.has('out')) options.outPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.md');
+    if (!explicitOutputs.has('json')) options.jsonPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.json');
+    if ([DEFAULT_OUT, DEFAULT_JSON].some((path) => [options.outPath, options.jsonPath]
+      .some((output) => outputPathKey(output) === outputPathKey(path)))) {
+      throw new Error('diagnostic selection/timing must use paths separate from the default full reports');
+    }
+  }
+  if (outputPathKey(options.outPath) === outputPathKey(options.jsonPath)) {
+    throw new Error('--out and --json must be different paths');
   }
   return options;
 }
@@ -146,10 +178,17 @@ function applyThreadPolicy(threads) {
   };
 }
 
-function runTier(tier, sample, order, packageRoot, packageRootExplicit) {
-  const workerArgs = packageRootExplicit
+export function wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options) {
+  const args = packageRootExplicit
     ? [WORKER, tier, '--package-root', packageRoot]
     : [WORKER, tier];
+  for (const id of options.caseIds) args.push('--case', id);
+  if (options.targetMs !== null) args.push('--target-ms', String(options.targetMs));
+  return args;
+}
+
+function runTier(tier, sample, order, packageRoot, packageRootExplicit, options) {
+  const workerArgs = wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options);
   const result = spawnSync(process.execPath, workerArgs, {
     cwd: packageRoot,
     env: process.env,
@@ -168,6 +207,11 @@ function runTier(tier, sample, order, packageRoot, packageRootExplicit) {
   }
   if (parsed.loadedTier !== tier || parsed.correctness?.status !== 'pass') {
     throw new Error(`${tier} worker did not load the requested validated tier`);
+  }
+  const selection = wasmSelection(options);
+  if (!isDeepStrictEqual(parsed.selection, selection)
+      || !isDeepStrictEqual(Object.keys(parsed.results || {}), selection.selectedCaseIds)) {
+    throw new Error(`${tier} worker did not execute the requested case selection and timing policy`);
   }
   return parsed;
 }
@@ -222,6 +266,25 @@ function assertMatchingCases(nativeRun, wasmRun) {
   return nativeNames;
 }
 
+export function summarizeWasmSamples(samples) {
+  const names = assertMatchingCases(samples[0].native, samples[0].wasm);
+  return names.map((name) => {
+    const nativeOps = samples.map((sample) => sample.native.results[name].opsPerSec);
+    const nativeMeans = samples.map((sample) => sample.native.results[name].meanMs);
+    const wasmOps = samples.map((sample) => sample.wasm.results[name].opsPerSec);
+    const wasmMeans = samples.map((sample) => sample.wasm.results[name].meanMs);
+    const slowdowns = samples.map((sample) => sample.wasm.results[name].meanMs / sample.native.results[name].meanMs);
+    return {
+      name,
+      size: samples[0].native.results[name].size,
+      native: { opsPerSec: median(nativeOps), meanMs: median(nativeMeans), madPercent: madPercent(nativeOps) },
+      wasm: { opsPerSec: median(wasmOps), meanMs: median(wasmMeans), madPercent: madPercent(wasmOps) },
+      wasmSlowdown: median(slowdowns),
+      wasmSlowdownMadPercent: madPercent(slowdowns),
+    };
+  });
+}
+
 function markdown(report) {
   return [
     '# Wasm Slowdown Report',
@@ -229,6 +292,7 @@ function markdown(report) {
     `Generated: ${report.generatedAt}`,
     `Host: ${report.environment.cpuModel}; ${report.environment.logicalCpuCount} logical CPUs; ${(report.environment.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB RAM`,
     `Node: ${report.environment.node}; thread policy: ${report.policy.threadPolicy}; paired samples: ${report.policy.samples}`,
+    `Selection: ${report.selection.caseSet}; timing: ${report.selection.timingMode}; cases: ${report.selection.selectedCaseIds.join(', ')}`,
     `Source: ${report.source.gitRevision}${report.source.worktreeDirty ? ' (dirty)' : ''}`,
     '',
     '| Operation | Size | Native ops/s (MAD) | Wasm ops/s (MAD) | Wasm/native slowdown (MAD) |',
@@ -253,6 +317,11 @@ async function main() {
     process.stdout.write(usage());
     return;
   }
+  if (options.listCases) {
+    process.stdout.write(`${JSON.stringify(WASM_BENCHMARK_CASES, null, 2)}\n`);
+    return;
+  }
+  const selection = wasmSelection(options);
   if (!existsSync(WORKER)) throw new Error(`missing worker script: ${WORKER}`);
   const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
     requireWasm: true,
@@ -287,28 +356,14 @@ async function main() {
           pair.order,
           packageRoot,
           packageRootExplicit,
+          options,
         );
       }
       assertMatchingCases(pair.native, pair.wasm);
       assertMatchingProvenance(pair.native, pair.wasm, packageMode);
       samples.push(pair);
     }
-    const names = assertMatchingCases(samples[0].native, samples[0].wasm);
-    const rows = names.map((name) => {
-      const nativeOps = samples.map((sample) => sample.native.results[name].opsPerSec);
-      const nativeMeans = samples.map((sample) => sample.native.results[name].meanMs);
-      const wasmOps = samples.map((sample) => sample.wasm.results[name].opsPerSec);
-      const wasmMeans = samples.map((sample) => sample.wasm.results[name].meanMs);
-      const slowdowns = samples.map((sample) => sample.wasm.results[name].meanMs / sample.native.results[name].meanMs);
-      return {
-        name,
-        size: samples[0].native.results[name].size,
-        native: { opsPerSec: median(nativeOps), meanMs: median(nativeMeans), madPercent: madPercent(nativeOps) },
-        wasm: { opsPerSec: median(wasmOps), meanMs: median(wasmMeans), madPercent: madPercent(wasmOps) },
-        wasmSlowdown: median(slowdowns),
-        wasmSlowdownMadPercent: madPercent(slowdowns),
-      };
-    });
+    const rows = summarizeWasmSamples(samples);
     const checkoutRevision = options.packageRoot
       ? null
       : commandOutput('git', ['rev-parse', 'HEAD']);
@@ -361,7 +416,16 @@ async function main() {
       generatedAt: new Date().toISOString(),
       source,
       artifactProvenance,
-      claimEligibility: provenanceAssessment.claimEligibility,
+      selection,
+      claimEligibility: {
+        eligible: provenanceAssessment.claimEligibility.eligible
+          && selection.caseSet === 'full' && selection.timingMode === 'default',
+        reasons: [
+          ...provenanceAssessment.claimEligibility.reasons,
+          ...(selection.caseSet !== 'full' ? ['subset-case-selection'] : []),
+          ...(selection.timingMode !== 'default' ? ['custom-timing-policy'] : []),
+        ],
+      },
       environment: captureBenchmarkEnvironment({
         tier: 'native-versus-wasm diagnostic',
         suite: 'ndarx-native-wasm-slowdown',
@@ -401,7 +465,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((error) => {
   console.error(`Wasm benchmark report failed: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 });

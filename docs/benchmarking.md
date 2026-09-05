@@ -17,7 +17,7 @@ that must remain protected while those gaps are closed.
 | Main CI (`ci.yml`) | Builds, tests, lints, checks compatibility evidence, and audits root dependencies | Correctness and engineering health only; no performance claim |
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
-| `benchmarks/regression.mjs` | Compares checkout workload families with schema-2 baselines | Legacy diagnostic comparison; numeric/stability and retained-report gaps remain under R5.1-B |
+| `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
 | `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
@@ -67,25 +67,49 @@ runner uses exits 2 for detected evidence failures and 1 for a detected regressi
 Its current exit 0 is not sufficient for protected evidence: the gaps below can
 mask invalid or unstable measurements. The workflow has no `ubuntu-latest` fallback.
 The weekly hosted workflow remains report-only. The initial workflow hardcodes
-three samples, a 10% noise-adjusted regression threshold, a 5% baseline-MAD
+three samples, a fixed 10% regression threshold, a 5% baseline-MAD
 limit, and three required baseline files; changing those values is a reviewed
 workflow/policy change, not a dispatch option.
 
 The 2026-09-05 source audit reopened gate completion. `regression.mjs` has no
 retained-package mode or observed-closure check; its schema-2 input cannot consume
-the retained comparison/Wasm/memory reports. It validates case rows only after
-timing, accepts finite negative throughput before aggregation, defaults invalid
-noise to zero, and lets candidate RSD increase the loss threshold without a
-limit. Read-only evaluation of that code accepted baseline values `[-1,100,100]`
-and called a 99% slowdown unchanged with candidate RSD of 200%.
+the retained comparison/Wasm/memory reports. The audit revision accepted negative
+throughput and let candidate RSD relax the permitted loss. These numeric gaps are
+now repaired by `regression-policy.mjs`: baseline preflight validates every case,
+positive throughput/latency, sample count and explicit variability before timing;
+new observations preserve raw rounds and distinct RSD/MAD. Within-run RSD and MAD
+default to at most 5%, across-baseline MAD defaults to 5%, and the loss threshold
+is fixed. The audit examples `[-1,100,100]` and a 99% slowdown with 200% candidate
+RSD now fail. `--candidate <saved-report>` evaluates schema-2 diagnostics offline,
+without loading numerical dependencies. It cannot be combined with `--gate` or
+measurement overrides. Legacy reports without raw rounds cannot enter gate mode.
 
-R5.1-B1–B3 in [`plan.md`](../plan.md) specify the source corrections and tests:
-strict per-row validation, stable candidate and baseline repetitions, shared
+R5.1-B1–B3 in [`plan.md`](../plan.md) specify the remaining integration and tests:
+trusted collection of independent candidate and baseline repetitions, shared
 retained-report provenance, memory and per-flavor coverage, and atomic verdict
 retention. B4 then accepts controlled-host evidence. The proposed protected policy
 requires at most 5% MAD and a hard 90% throughput floor once stability passes;
-it replaces the legacy unbounded noise adjustment only after implementation and
-review. Do not treat schema-2 checkout observations as approved beta baselines.
+the local diagnostic evaluator already uses a fixed floor, but protected evidence
+still requires separate implementation and review. Do not treat schema-2 checkout
+observations as approved beta baselines.
+
+The shared comparison schema now also verifies serialized median throughput,
+latency and MAD against the original rounds, complete Williams cycles, and the
+actual pinned NumPy runtime/configuration/thread-pool envelope. A valid-looking
+summary or matching missing metadata cannot replace those inputs.
+
+`protected-baseline-schema.mjs` now implements a pure, versioned **native-comparison-only**
+envelope and evaluator. It verifies original report bytes and SHA-256 references,
+the canonical manifest, exact policy and reviewed-host declarations, and at least
+three distinct sequential observations per side. Each side must use one retained
+build; candidate source/archive identities may differ from the baseline. Raw-round
+and across-observation MAD must pass before the fixed 90% ndarx throughput floor
+can pass. Reports, realized inputs and competitor versions must remain comparable.
+The evaluator always records `acceptanceEstablished: false`: review declarations
+are not authentication, and byte validation cannot prove host control, independent
+process execution or archive authenticity. The gate still needs a trusted collector,
+safe file/archive revalidation, atomic verdict publication, memory/flavor coverage
+and B4 baseline acceptance. Schema-2 diagnostics cannot be converted into this format.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
 to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
@@ -147,6 +171,82 @@ so the unused image/sharp entrypoint is never loaded. The root dependency graph
 audits cleanly and is the graph enforced by main CI.
 
 ## Running benchmarks
+
+### Focused local development
+
+Use the same validated comparison producer with a smaller case selection:
+
+```bash
+npm run bench:local -- --list
+npm run bench:local -- --operation add --allocation allocate --dry-run
+npm run bench:local -- --operation add --allocation allocate --canaries
+npm run bench:local -- --changed --since <commit> --canaries
+npm run bench:local -- --operation matmul --mode full --output benchmarks/reports/local/matmul-before.json
+npm run bench:local:compare -- --before benchmarks/reports/local/matmul-before.json --after benchmarks/reports/local/matmul-after.json
+```
+
+`bench:local` never builds implicitly. Build numerical and JS changes before
+measuring. It supports exact case IDs, operation families, allocation contracts,
+and conservative changed-file selection. Values within one selector are combined;
+different selectors intersect. `--canaries` adds allocating add 1M, reduction 1M,
+concatenate 2x100K and sort 1K. Unknown production code selects all canonical cases;
+docs/tests alone select none. The manifest does not cover every operation, so this
+mapping is an investigation aid and does not replace focused correctness tests.
+Renames are treated as deletion plus addition so neither source owner is omitted.
+`--list` and `--dry-run` load no numerical or Python runtime and write no files.
+
+Quick mode uses 15 ms and the minimum complete Williams counterbalance cycle for
+the selected peers; full mode uses 150 ms and at least 12 balanced rounds. For
+example, allocating add alone uses six quick rounds and 1.08 seconds of scheduled
+timing versus the full canonical report's 149.4 seconds. Process startup, fixture
+validation, calibration and GC add wall time; the runner prints actual completion
+time. NumPy remains included unless `--skip-python` is explicit. Discovery stops
+at the first interpreter that passes the unchanged NumPy/BLAS/thread checks.
+`ndarray` and `ndarray-ops` are loaded only when selected cases use that baseline;
+allocating-add diagnostics do not require these unused competitor dependencies.
+
+Local and retained-package command launchers use `scripts/run-bounded-command.mjs`
+to await completion and stop their owned process tree on timeout, cancellation or
+captured-output overflow. On Windows this requires permission to use `taskkill`
+against those spawned processes; POSIX commands use a separate process group.
+If cleanup cannot be confirmed, retained consumers are preserved and named in
+the error. Real child/grandchild cleanup tests are part of `bench:diagnostic:test`.
+
+Default outputs have unique names under `benchmarks/reports/local/`; existing
+reports and unfinished attempt markers cannot be overwritten. The offline
+comparator requires matching case, host, dependency, thread and timing conditions,
+recomputes median/MAD from raw rounds, and reports per-implementation percentage
+changes. Exit 1 means a stable ndarx loss above 10%; exit 2 means invalid,
+incomparable or unstable ndarx evidence (MAD above 5%). Even exit 0 is a local
+single-observation diagnostic. Retained protected baseline acceptance remains R5.1-B.
+
+Wasm diagnostics also support `--list-cases`, repeatable `--case`, and a bounded
+`--target-ms` override. Only selected fixtures are allocated. Subsets/custom timing
+are explicitly diagnostic and cannot satisfy the full alpha candidate profile.
+The default paired Wasm report keeps its full inventory and original timing policy.
+
+### Core allocating-add lifetime diagnostic
+
+```bash
+cargo test --locked -p ndarx-core --example add_lifetime
+cargo run --locked --release -p ndarx-core --example add_lifetime -- --size 100000 --rounds 6 --target-ms 10 --budget-mib 32
+```
+
+`crates/core/examples/add_lifetime.rs` uses the owning Rust add paths, without
+the JavaScript facade or adapter. It reports immediate result destruction,
+bounded retained-result batches with destruction timed separately, and caller-owned
+output as distinct contracts. Defaults cover 1K/100K/1M, six counterbalanced rounds,
+10 ms per mode/round and at most 32 MiB of retained result payload (also capped at
+256 results). The target is checked between batches, not a process timeout.
+Full value, storage-isolation and input-immutability checks precede timing.
+JSON is emitted only after every selected size succeeds; debug-assertion builds
+are rejected for timing. CI runs its functional tests, not performance measurements.
+
+The pool is warmed and shared within the process. The payload bound excludes input
+arrays, metadata, allocator overhead and retained pool capacity. This tool measures
+elapsed time, not allocation counts or RSS, and has no protected provenance. The
+matched stable/experimental/raw-adapter layer runner remains OPEN; do not infer
+cross-layer speedups from these different lifetime contracts.
 
 Build release artifacts before measuring:
 

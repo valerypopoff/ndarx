@@ -429,6 +429,7 @@ export function verifyJavaScriptBuildIdentity(packageRoot, observedArtifacts, {
         : 'javascript-build-identity-invalid',
       sidecar,
       observedClosure: javascriptClosureMetadata(join(packageRoot, 'dist'), observedArtifacts),
+      closureKind,
     };
   }
   const observedClosure = javascriptClosureMetadata(join(packageRoot, 'dist'), observedArtifacts);

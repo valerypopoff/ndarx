@@ -1,10 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  BUILD_IDENTITY_SCHEMA,
+  JAVASCRIPT_BUILD_IDENTITY_SIDECAR,
   assessArtifactClaimProvenance,
+  javascriptClosureMetadata,
   readRetainedReleaseProvenance,
 } from '../../scripts/artifact-provenance.mjs';
 import {
@@ -48,6 +53,67 @@ afterEach(async () => {
 });
 
 describe('retained benchmark provenance', () => {
+  it('labels real producer measurements with the retained package version, not the benchmark checkout', async () => {
+    const packageRoot = await createPackageRoot();
+    const version = '99.0.0-alpha.fixture';
+    await mkdir(join(packageRoot, 'wasm-dist'));
+    await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name: 'ndarx', version, type: 'commonjs' }));
+    await writeFile(join(packageRoot, 'fixture.node'), 'synthetic native artifact for producer integration test\n');
+    // Exercise package selection, both API surfaces and complete report output
+    // with a lightweight fixture, without requiring or loading a native build.
+    await writeFile(join(packageRoot, 'dist', 'index.js'), `
+const Module = require('node:module');
+const load = Module._load;
+Module._load = function(request, ...args) {
+  if (request === 'ndarray' || request === 'ndarray-ops') throw new Error('unselected benchmark dependency loaded');
+  return Reflect.apply(load, this, [request, ...args]);
+};
+const nativePath = require.resolve('../fixture.node');
+require.cache[nativePath] = { filename: nativePath, loaded: true, exports: {} };
+const wrap = (values) => ({
+  values, dtype: 'float64', shape: [values.length],
+  sharesMemory(other) { return this.values.buffer === other.values.buffer; }
+});
+exports.arange = (size) => wrap(Float64Array.from({ length: size }, (_, index) => index));
+exports.add = (left, right) => wrap(left.values.map((value, index) => value + right.values[index]));
+exports.toTypedArray = (array) => array.values;
+exports.showRuntime = () => ({ package: { name: 'ndarx', version: ${JSON.stringify(version)}, buildIdentity: null } });
+exports.linalgBackendConfig = () => ({ matmul: 'matrixmultiply', decomposition: 'nalgebra' });
+exports.tier = 'native';
+`);
+    await writeFile(join(packageRoot, 'dist', 'experimental.js'), "module.exports = require('./index.js');\n");
+    await writeFile(join(packageRoot, 'dist', 'loader.js'), 'exports.loaderArtifactProvenance = {};\n');
+    const closure = javascriptClosureMetadata(join(packageRoot, 'dist'));
+    await mkdir(join(packageRoot, 'dist', 'release-metadata'));
+    await writeFile(join(packageRoot, JAVASCRIPT_BUILD_IDENTITY_SIDECAR), JSON.stringify({
+      schemaVersion: BUILD_IDENTITY_SCHEMA,
+      sourceRevision: null,
+      javascriptClosures: { stable: closure, experimental: closure, comparison: closure },
+    }));
+    const provenance = await writeProvenance(packageRoot, { packageIdentity: { name: 'ndarx', version } });
+    const output = join(packageRoot, 'report.json');
+    const runner = fileURLToPath(new URL('../../benchmarks/comparison-report.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [
+      '--expose-gc', runner,
+      '--package-root', packageRoot, '--release-provenance', provenance,
+      '--skip-python', '--quick', '--case', 'add/float64/allocate/1K',
+      '--rounds', '6', '--target-ms', '0.1', '--warmup', '0',
+      '--output', output,
+    ], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+    expect(result.error?.message || result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    const report = JSON.parse(await readFile(output, 'utf8'));
+    expect(report.source.packageMode).toBe('retained-package');
+    expect(report.source.packageIdentity.version).toBe(version);
+    expect(report.claimEligibility.eligible).toBe(false);
+    expect(report.cases).toHaveLength(1);
+    const measurements = report.cases[0].measurements.filter((entry: { library: string }) => entry.library === 'ndarx');
+    expect(measurements).toMatchObject([
+      { apiSurface: 'stable', libraryVersion: version },
+      { apiSurface: 'experimental', libraryVersion: version },
+    ]);
+  }, 15_000);
+
   it('requires a regular in-package release record bound to the installed identity', async () => {
     const packageRoot = await createPackageRoot();
     const recordPath = await writeProvenance(packageRoot);
@@ -164,21 +230,36 @@ describe('retained benchmark provenance', () => {
     };
     const invocations: Array<{ command: string; args: string[] }> = [];
     const removals: string[] = [];
+    const events: string[] = [];
+    const suiteArguments = {
+      comparison: ['--case', 'add/float64/allocate/1K'],
+      wasm: ['--samples', '2'],
+      memory: ['--json', join(root, 'memory.json')],
+    };
     for (const suite of ['comparison', 'wasm', 'memory'] as const) {
-      await runRetainedBenchmark({ releaseDirectory: 'release-packages', suite, passthrough: ['--samples', '2'] }, {
+      await runRetainedBenchmark({ releaseDirectory: 'release-packages', suite, passthrough: suiteArguments[suite] }, {
         root,
         loadArchives: async () => archives,
         targetForHost: () => 'win32-x64-msvc',
         createTemporaryRoot: async () => root,
         prepareConsumer: async () => packageRoot,
-        commandRunner: (command, args) => invocations.push({ command, args }),
-        remove: async (path) => { removals.push(path); },
+        commandRunner: async (command, args) => {
+          invocations.push({ command, args });
+          await Promise.resolve();
+          events.push(`${suite} completed`);
+        },
+        remove: async (path) => { removals.push(path); events.push(`${suite} removed`); },
       });
     }
     const provenancePath = join(packageRoot, 'benchmark-release-provenance.json');
     const provenance = JSON.parse(await readFile(provenancePath, 'utf8')) as { packageRoot: string };
     expect(provenance.packageRoot).toBe(packageRoot);
     expect(removals).toEqual([root, root, root]);
+    expect(events).toEqual([
+      'comparison completed', 'comparison removed',
+      'wasm completed', 'wasm removed',
+      'memory completed', 'memory removed',
+    ]);
     expect(await Promise.all([
       readFile(join(stagingDirectory, 'ndarx.tgz'), 'utf8'),
       readFile(join(stagingDirectory, 'ndarx-win32-x64-msvc.tgz'), 'utf8'),
@@ -191,6 +272,9 @@ describe('retained benchmark provenance', () => {
       expect(invocation.args[invocation.args.indexOf('--release-provenance') + 1]).toBe(provenancePath);
       expect(invocation.args).not.toContain(join(root, 'dist'));
     }
+    expect(invocations[0].args.slice(-2)).toEqual(suiteArguments.comparison);
+    expect(invocations[1].args.slice(-2)).toEqual(suiteArguments.wasm);
+    expect(invocations[2].args.slice(-2)).toEqual(suiteArguments.memory);
   });
 
   it('keeps benchmark arguments explicitly separated from the runner options', () => {
@@ -200,6 +284,32 @@ describe('retained benchmark provenance', () => {
       passthrough: ['--samples', '2'],
     });
     expect(() => parseRetainedBenchmarkArgs(['--samples', '2'])).toThrow(/put benchmark options after --/);
+  });
+
+  it.each([true, false])('waits for installation failure and removes the consumer only when cleanupComplete=%s', async (cleanupComplete) => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-cleanup-'));
+    temporaryRoots.push(root);
+    const events: string[] = [];
+    const error = Object.assign(new Error('installer timed out'), { cleanupComplete });
+    await expect(runRetainedBenchmark({
+      releaseDirectory: 'release-packages', suite: 'comparison', passthrough: [],
+    }, {
+      loadArchives: async () => ({
+        platformTarballs: new Map([['win32-x64-msvc', 'platform.tgz']]),
+        manifest: { platforms: [{ target: 'win32-x64-msvc' }] },
+      }),
+      targetForHost: () => 'win32-x64-msvc',
+      createTemporaryRoot: async () => root,
+      prepareConsumer: async () => {
+        await Promise.resolve();
+        events.push('installation stopped');
+        throw error;
+      },
+      remove: async () => { events.push('consumer removed'); },
+    })).rejects.toThrow(cleanupComplete ? 'installer timed out' : `retained consumer preserved at ${root}`);
+    expect(events).toEqual(cleanupComplete
+      ? ['installation stopped', 'consumer removed']
+      : ['installation stopped']);
   });
 
   it('rejects attempts to override the runner-owned package provenance arguments', async () => {

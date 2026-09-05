@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 
 import {
   COMPARISON_REPORT_SCHEMA,
@@ -253,7 +254,7 @@ test('pairwise report preserves surface and case identity', () => {
 test('evidence report requires bounded lifecycle and thread provenance', () => {
   const timing = {
     targetMillisecondsPerRound: 15,
-    rounds: 4,
+    rounds: 6,
     warmupCalls: 1,
   };
   const checksum = (length) => ({
@@ -270,7 +271,7 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
     statistics: {
       medianHz: 100,
       medianNs: 10_000_000,
-      roundHz: [90, 100, 100, 110],
+      roundHz: [90, 95, 100, 100, 105, 110],
       iterationsPerRound: 8,
       madPercent: 5,
     },
@@ -386,6 +387,13 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
       lifecyclePolicy: 'bounded-output-134217728-bytes-v1',
       threadPolicy: 'fixed:1',
     },
+    numpyEnvironment: {
+      python: '3.12.10', pythonImplementation: 'CPython', platform: 'Linux', machine: 'x86_64', processor: 'test cpu',
+      numpy: '2.2.6', threadpoolctl: '3.6.0', numpyConfig: {},
+      threadMode: '1', threadPolicy: 'fixed:1',
+      threadEnvironment: Object.fromEntries(BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, '1'])),
+      threadPools: [],
+    },
     methodology: {
       implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
       timing,
@@ -422,6 +430,25 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
   );
   valid.comparisons = buildPairwiseComparisons(valid.cases);
   assert.deepEqual(validateComparisonEvidenceReport(valid), []);
+
+  for (const change of [
+    (report) => { delete report.numpyEnvironment; },
+    (report) => { report.numpyEnvironment.threadEnvironment.OMP_NUM_THREADS = '2'; },
+    (report) => { report.numpyEnvironment.threadPools = [{ user_api: 'blas', num_threads: 2 }]; },
+    (report) => { report.cases[0].measurements[0].statistics.medianHz = 1000; },
+    (report) => { report.cases[0].measurements[0].statistics.madPercent = 0; },
+    (report) => {
+      report.methodology.timing.rounds = 1;
+      report.numpyPolicy.rounds = 1;
+      for (const row of report.cases) {
+        row.timingPolicy.rounds = 1;
+        for (const entry of row.measurements) Object.assign(entry.statistics, { roundHz: [100], madPercent: 0 });
+      }
+    },
+  ]) {
+    const malformed = structuredClone(valid); change(malformed);
+    assert.notDeepEqual(validateComparisonEvidenceReport(malformed), []);
+  }
 
   const divergentPeer = structuredClone(valid);
   divergentPeer.cases[0].measurements[1].correctness.checksum.exactSha256 = 'f'.repeat(64);

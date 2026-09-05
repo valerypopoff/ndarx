@@ -5,10 +5,17 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-05 against `c763e61`: R5.1-A's retained-artifact
+Status reconciled on 2026-09-05 after `6c9989d`: R5.1-A's retained-artifact
 foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL, with source gaps as well
 as controlled-host evidence still needed. The percentages below are historical
 diagnostics, not measurements of the current checkout or accepted baselines.
+The focused local workflow, early Python discovery, selected Wasm fixtures and
+offline before/after comparison are now implemented; see `bench:local` in
+[`benchmarking.md`](benchmarking.md). Checkout regression evaluation now validates
+each raw measurement and rejects instability without relaxing the throughput floor.
+R2.1-B also completed atomic memory JSON output. The native-only pure protected-envelope
+evaluator and Rust add-lifetime probe are implemented. Trusted retained collection/enforcement,
+matched JS-layer probes, memory budgets and controlled-host acceptance remain OPEN.
 
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
@@ -16,6 +23,32 @@ floor while preserving correctness, memory safety, stable API semantics, and
 the cases that are already competitive or faster than NumPy.
 
 ## Evidence status
+
+### Local workflow check, 2026-09-05
+
+The new focused runner completed allocating add at 1K/100K/1M with pinned
+Python 3.12.10/NumPy 2.2.6 in 3.57 seconds. The selected native/Wasm add-100K smoke
+(two pairs, 20 ms target) took about 1.35 seconds; the full 23-case Node-only quick
+inventory completed in 23.96 seconds with all case checks passing. These are
+workflow timings and quick diagnostics, not new product speed guarantees.
+
+Two full-policy add-plus-canary observations used the same native binary, yet
+showed large between-run changes and several within-run MAD values above 5%.
+The offline verdict therefore contains unstable rows and cannot establish a
+kernel improvement or regression. The retained local reports are under ignored
+`benchmarks/reports/local/2026-09-05-*`; they are not accepted baselines.
+
+Allocating add at 100K remains a useful profiling target. In the first full
+observation, stable/experimental calls took about 207/195 microseconds versus
+NumPy's 22.5 microseconds. The small facade difference cannot explain the full
+gap. Source tracing finds direct uninitialized pooled output writes in the
+contiguous Rust ufunc path; the next hypothesis to test is allocation/lifetime
+reuse: native output storage returns to the pool at final array drop, while the
+JavaScript timing round can create 167 100K outputs before its next explicit GC.
+The new core `add_lifetime` example provides immediate-drop versus bounded retained
+result batches and separate preallocated timing. Build the remaining matched JS
+layer probe and measure these explicit contracts at 1K/100K/1M before selecting
+a product change; no kernel improvement is claimed from implementing the probe.
 
 The directional baseline was captured on 2026-07-14 with:
 
@@ -190,12 +223,13 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
 - **DONE locally (R5.1-A):** complete native/Wasm and emitted-JavaScript identities,
   retained-package isolation and shared report eligibility. Preserve their tests;
   do not rebuild this foundation or treat clean checkout reports as retained proof.
-- **OPEN source (R5.1-B1/B2):** extract a pure strict measurement evaluator and
-  reviewed baseline schema, consume original retained reports, and produce an
+- **PARTIAL source (R5.1-B1/B2):** the pure checkout diagnostic evaluator and its
+  real CLI decision tests and native-only original-byte envelope/evaluator are DONE.
+  Integrate trusted collection and original retained reports, and produce an
   atomic structured verdict. Reject invalid metrics before aggregation, enforce
   candidate as well as baseline stability, and test numeric decisions and actual
-  CLI exit paths. Replace the current unbounded RSD allowance.
-- **OPEN source (R5.1-B3):** reuse the atomic memory JSON/validator contract shared
+  CLI exit paths. The checkout evaluator's former unbounded RSD allowance is removed.
+- **PARTIAL source (R5.1-B3):** the core add-lifetime diagnostic is DONE. Reuse the atomic memory JSON/validator contract shared
   with R2.1-B, add a budget comparator, explicit per-flavor execution in disposable consumers, and executable layout
   and layer-decomposition probes. Keep diagnostic custom cases report-only.
 - Select a controlled host profile: performance power mode, stable background

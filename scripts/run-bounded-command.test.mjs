@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+
+import { runBoundedCommand } from './run-bounded-command.mjs';
+
+test('successful commands return captured output and nonzero exits retain diagnostics', async () => {
+  const result = await runBoundedCommand(process.execPath, ['-e', 'console.log("ok"); console.error("diagnostic")'], {
+    stdio: 'pipe', timeout: 5000,
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.trim(), 'ok');
+  assert.equal(result.stderr.trim(), 'diagnostic');
+  await assert.rejects(
+    runBoundedCommand(process.execPath, ['-e', 'console.error("failed"); process.exit(7)'], { stdio: 'pipe' }),
+    (error) => error.code === 'COMMAND_FAILED' && error.status === 7 && error.stderr.trim() === 'failed',
+  );
+});
+
+test('spawn errors and pre-start cancellation reject without leaking signal handlers', async () => {
+  const before = ['SIGINT', 'SIGTERM'].map((signal) => process.listenerCount(signal));
+  await assert.rejects(runBoundedCommand('ndarx-nonexistent-command-for-test', [], { stdio: 'pipe' }), { code: 'ENOENT' });
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(runBoundedCommand(process.execPath, ['-e', 'process.exit(99)'], {
+    signal: controller.signal,
+  }), { code: 'ABORT_ERR' });
+  assert.deepEqual(['SIGINT', 'SIGTERM'].map((signal) => process.listenerCount(signal)), before);
+});
+
+test('captured output is capped and overflow stops the command', async () => {
+  await assert.rejects(runBoundedCommand(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 5000); setInterval(() => process.stdout.write("x".repeat(65536)), 1)'], {
+    stdio: 'pipe', maxBuffer: 1024, timeout: 5000,
+  }), (error) => {
+    assert.equal(error.code, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+    assert.equal(Buffer.byteLength(error.stdout), 1024);
+    assert.notEqual(error.cleanupComplete, false, error.message);
+    return true;
+  });
+});
+
+async function readReady(path) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    try { return JSON.parse(await readFile(path, 'utf8')); } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
+    await delay(20);
+  }
+  throw new Error('grandchild did not start');
+}
+
+async function isRunning(pid) {
+  try { process.kill(pid, 0); } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+  // A killed orphan can briefly remain a zombie on Linux until its new parent
+  // reaps it. It is stopped and holds no file handles despite kill(pid, 0).
+  if (process.platform === 'linux') {
+    try {
+      const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+      if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z')) return false;
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+  return true;
+}
+
+for (const mode of ['timeout', 'abort', 'SIGINT', 'SIGTERM']) {
+  test(`${mode} stops an owned child and grandchild before returning`, { timeout: 20_000 }, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-process-tree-'));
+    const ready = join(root, 'ready.json');
+    const heartbeat = join(root, 'heartbeat.txt');
+    const grandchildCode = [
+      'const fs = require("node:fs");',
+      `fs.writeFileSync(${JSON.stringify(ready)}, JSON.stringify({pid:process.pid, parentPid:process.ppid}));`,
+      `setInterval(() => fs.writeFileSync(${JSON.stringify(heartbeat)}, String(Date.now())), 20);`,
+      'process.on("SIGTERM", () => {});',
+    ].join('\n');
+    const childCode = [
+      'const {spawn} = require("node:child_process");',
+      `spawn(process.execPath, ["-e", ${JSON.stringify(grandchildCode)}], {stdio:"inherit", windowsHide:true});`,
+      'process.on("SIGTERM", () => {});',
+      'setInterval(() => {}, 1000);',
+    ].join('\n');
+    const controller = new AbortController();
+    const outcome = runBoundedCommand(process.execPath, ['-e', childCode], {
+      timeout: mode === 'timeout' ? 3000 : 10_000,
+      signal: controller.signal,
+      stdio: 'pipe',
+    }).then(() => null, (error) => error);
+    let processes;
+    try {
+      processes = await readReady(ready);
+      if (mode === 'abort') controller.abort();
+      else if (mode !== 'timeout') process.emit(mode);
+      const error = await outcome;
+      assert.equal(error?.code, mode === 'timeout' ? 'ETIMEDOUT' : mode === 'abort' ? 'ABORT_ERR' : mode);
+      assert.notEqual(error.cleanupComplete, false, error.message);
+      assert.equal(await isRunning(processes.pid), false, 'grandchild survived command cleanup');
+      assert.equal(await isRunning(processes.parentPid), false, 'child survived command cleanup');
+      // Removing the consumer directory is safe as soon as the helper settles.
+      await rm(root, { recursive: true, force: true });
+      await delay(60);
+    } finally {
+      controller.abort();
+      await outcome;
+      for (const pid of [processes?.pid, processes?.parentPid].filter(Boolean)) {
+        if (await isRunning(pid)) process.kill(pid, 'SIGKILL');
+      }
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}

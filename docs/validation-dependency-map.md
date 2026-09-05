@@ -99,14 +99,30 @@ stable-root parity evidence.
 - `scripts/run-regression-gate.mjs` and `.github/workflows/benchmark-gate.yml`
   - Pass explicit baseline paths to the initial checkout/schema-2 comparator on
     a dedicated `ndarx-benchmark` host. Clean identities and launcher guards exist,
-    but numeric/stability validation and retained-report enforcement remain OPEN
+    with strict per-measurement numeric/stability preflight. Independent repeated
+    candidate observations and retained-report enforcement remain OPEN
     under R5.1-B in `plan.md`; the current exit code is not an accepted protection
     verdict. No hosted-runner substitution is permitted.
 - `benchmarks/diagnostic-slices.test.mjs`, `benchmarks/regression-cli.test.mjs`,
-  and `scripts/run-regression-gate.test.mjs`
+  `benchmarks/regression-policy.test.mjs`, and `scripts/run-regression-gate.test.mjs`
   - Keep offset normalization, operation-specific shapes, regression CLI
     preflight, strict custom-manifest validation, and shell-safe gate argument
     construction covered without touching the checkout's generated artifacts.
+- `benchmarks/local-comparison.mjs`, `benchmarks/compare-local-reports.mjs`,
+  `benchmarks/python-discovery.mjs`, and their Node tests
+  - Own focused case/change selection, balanced quick schedules, validated offline
+    percentage/MAD comparisons and early interpreter selection. Real selected Wasm
+    worker execution is covered by `benchmarks/wasm-report-cli.test.mjs`.
+- `scripts/run-bounded-command.mjs` and its real child/grandchild tests
+  - Own local/retained process completion and bounded tree cleanup. Retained consumers
+    are removed only after awaited completion; unconfirmed cleanup preserves them.
+- `benchmarks/protected-baseline-schema.mjs` and its Node tests
+  - Own original-byte native-only envelopes, exact policy/host/review declarations,
+    matched execution contracts and multi-observation numeric decisions. Trusted
+    review/collection, archive revalidation and actual gate enforcement remain OPEN.
+- `crates/core/examples/add_lifetime.rs`
+  - Own dependency-free allocating-add lifetime diagnostics. CI runs four functional
+    tests, not timing; JavaScript layer matching and protected provenance remain OPEN.
 - `scripts/benchmark-retained-package.mjs`, `scripts/collect-candidate-observations.mjs`,
   `scripts/candidate-observations.mjs`, `scripts/release-archives.mjs`, and
   `scripts/candidate-record.mjs`

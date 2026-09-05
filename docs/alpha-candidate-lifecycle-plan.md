@@ -158,9 +158,12 @@ Files: new `scripts/candidate-observations.mjs`,
   npm/suite launcher. Initial ceilings: five minutes per npm install, twenty per
   full comparison, ten for the paired Wasm report and five for memory; the whole
   workflow job has a 90-minute ceiling. These are failure bounds, not estimates.
-  Reuse existing bounded producer behavior, preserve exit/signal failures and
-  stop child work before cleanup; test timeout/cancellation on Windows and POSIX
-  seams without hiding errors or allowing detached benchmark work to continue.
+  **DONE — implementation and Windows verification:** the shared async
+  `scripts/run-bounded-command.mjs` awaits command completion and terminates the
+  owned child/grandchild tree on timeout, abort, parent interrupt or output overflow
+  before consumer cleanup. Unconfirmed termination preserves the consumer directory.
+  Real timeout/abort tests pass on Windows; the POSIX process-group path is implemented
+  and covered by the same portable tests, with actual POSIX execution remaining hosted evidence.
 - The implemented collector validates each completed report and its archive identity before
   continuing, then revalidates the archive hashes before it seals the observation manifest.
   It seals atomically only after all four succeed. A stale successful manifest must not survive a
@@ -171,6 +174,11 @@ Files: new `scripts/candidate-observations.mjs`,
   the collector's temporary consumers; output evidence survives cleanup.
 
 ### Slice 3 — Candidate schema 2 and follow-up-alpha support
+
+The final local reassessment corrected the Wasm producer/validator ordering mismatch:
+full candidate reports validate the exact case inventory independent of row order.
+Fixtures use the producer's actual row summarizer. Selected-case/custom-timing
+diagnostics are rejected at both report and worker boundaries.
 
 Files: `scripts/candidate-record.mjs`, `scripts/release-policy.mjs`,
 `scripts/release-policy.d.mts`, `tests/spec/candidate-record.test.ts`,

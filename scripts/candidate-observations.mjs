@@ -22,6 +22,7 @@ import {
   validateComparisonEvidenceReport,
 } from '../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
+import { WASM_BENCHMARK_CASES, wasmSelection } from '../benchmarks/wasm-report-worker.mjs';
 
 export const ALPHA_OBSERVATION_PROFILE = 'alpha-observations-v1';
 export const CANDIDATE_OBSERVATION_MANIFEST_SCHEMA = 1;
@@ -216,15 +217,8 @@ const madPercent = (values) => {
   return middle === 0 ? 0 : median(values.map((value) => Math.abs(value - middle))) / Math.abs(middle) * 100;
 };
 const closeEnough = (actual, expected) => Number.isFinite(actual) && Math.abs(actual - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-9);
-const WASM_CASES = Object.freeze([
-  Object.freeze({ name: 'add_100K', size: '100K' }),
-  Object.freeze({ name: 'add_1M', size: '1M' }),
-  Object.freeze({ name: 'sum_all_1M', size: '1M' }),
-  Object.freeze({ name: 'sum_all_10M', size: '10M' }),
-  Object.freeze({ name: 'matmul_128x128', size: '128x128' }),
-  Object.freeze({ name: 'matmul_256x256', size: '256x256' }),
-  Object.freeze({ name: 'index_take_1K_from_100K', size: '100K/1K' }),
-]);
+const WASM_CASES = WASM_BENCHMARK_CASES;
+const FULL_WASM_SELECTION = wasmSelection();
 
 function validateWasmReport(report, context) {
   const errors = [];
@@ -235,6 +229,9 @@ function validateWasmReport(report, context) {
   if (report.policy?.samples !== 4 || report.policy?.threadMode !== '1'
       || report.policy?.threadPolicy !== 'fixed:1') {
     errors.push('native-wasm-fixed-1: policy must be four counterbalanced fixed-one-thread pairs');
+  }
+  if (!isDeepStrictEqual(report.selection, FULL_WASM_SELECTION)) {
+    errors.push('native-wasm-fixed-1: selection must include every case with the default timing policy');
   }
   if (!fixedOneThreadEnvironment(report.policy?.threadEnvironment)) {
     errors.push('native-wasm-fixed-1: fixed numeric thread environment must be recorded');
@@ -255,7 +252,7 @@ function validateWasmReport(report, context) {
     return [...errors, 'native-wasm-fixed-1: exactly four raw samples and nonempty rows are required'];
   }
   const rowNames = report.rows.map((row) => row?.name);
-  if (!isDeepStrictEqual(rowNames, WASM_CASES.map(({ name }) => name))) {
+  if (!isDeepStrictEqual(rowNames.slice().sort(), WASM_CASES.map(({ name }) => name).sort())) {
     errors.push('native-wasm-fixed-1: rows must exactly match the declared worker case inventory');
   }
   const wasmFlavors = new Set();
@@ -280,6 +277,9 @@ function validateWasmReport(report, context) {
     }
     for (const tier of ['native', 'wasm']) {
       const run = sample[tier];
+      if (!isDeepStrictEqual(run?.selection, FULL_WASM_SELECTION)) {
+        errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} must use the full default selection`);
+      }
       if (run?.requestedTier !== tier || run?.loadedTier !== tier || run?.correctness?.status !== 'pass') {
         errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} correctness/tier is invalid`);
       }

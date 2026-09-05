@@ -14,7 +14,8 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 
-import { captureBenchmarkEnvironment } from './environment.mjs';
+import { BENCHMARK_THREAD_ENV_KEYS as THREAD_ENV_KEYS, captureBenchmarkEnvironment } from './environment.mjs';
+import { discoverPythonCommand } from './python-discovery.mjs';
 import {
   assessArtifactClaimProvenance,
   assertPathBelow,
@@ -34,6 +35,7 @@ import {
   expectedOutputShape,
   javascriptClosureDigest,
   requiredWilliamsRounds,
+  summarizeComparisonRounds,
   validateComparisonManifest,
   validateComparisonEvidenceReport,
 } from './comparison-schema.mjs';
@@ -61,15 +63,6 @@ const RESERVED_OUTPUTS = new Map([
 ]);
 const DEFAULT_ALLOCATION_BUDGET_MIB = 128;
 const ABSOLUTE_ITERATION_CAP = 5_000_000;
-const THREAD_ENV_KEYS = [
-  'RAYON_NUM_THREADS',
-  'OMP_NUM_THREADS',
-  'MKL_NUM_THREADS',
-  'OPENBLAS_NUM_THREADS',
-  'NUMEXPR_NUM_THREADS',
-  'VECLIB_MAXIMUM_THREADS',
-  'BLIS_NUM_THREADS',
-];
 let sink;
 
 function usage() {
@@ -426,29 +419,11 @@ function pythonCandidates() {
 function selectPythonCommand() {
   if (options.skipPython) return null;
   const needsTunedBlas = manifest.cases.some((benchmarkCase) => benchmarkCase.operation === 'matmul');
-  const candidates = [];
-  const seenExecutables = new Set();
-  for (const candidate of pythonCandidates()) {
-    const probe = probePython(candidate.executable, candidate.args);
-    if (!probe) {
-      candidates.push({ ...candidate, probe: null, problems: ['interpreter could not be executed'] });
-      continue;
-    }
-    const executableKey = process.platform === 'win32'
-      ? String(probe.executable).toLowerCase()
-      : String(probe.executable);
-    if (seenExecutables.has(executableKey)) continue;
-    seenExecutables.add(executableKey);
-    candidates.push({
-      ...candidate,
-      probe,
-      problems: pythonPreflightProblems(probe, needsTunedBlas),
-    });
-  }
-  const ready = candidates.find((candidate) => candidate.problems.length === 0);
-  const installTarget = ready
-    || candidates.find((candidate) => /^3\.12(?:\.|$)/.test(candidate.probe?.python || ''))
-    || candidates.find((candidate) => candidate.probe);
+  const { candidates, ready, installTarget } = discoverPythonCommand(pythonCandidates(), {
+    probe: probePython,
+    preflightProblems: (probe) => pythonPreflightProblems(probe, needsTunedBlas),
+    platform: process.platform,
+  });
   if (options.printPythonCommand) {
     if (!installTarget) throw new Error('no usable Python interpreter was found');
     process.stdout.write(`${JSON.stringify({
@@ -568,11 +543,13 @@ const loaderArtifactProvenance = loaderModule.loaderArtifactProvenance;
 const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts);
 let ndarray;
 let ndarrayOps;
-try {
-  ndarray = benchmarkRequire('ndarray');
-  ndarrayOps = benchmarkRequire('ndarray-ops');
-} catch (error) {
-  throw new Error(`comparison dependencies are missing; run npm run bench:install (${error.message})`);
+if (manifest.cases.some((entry) => entry.jsBaselines.includes('ndarray-ops'))) {
+  try {
+    ndarray = benchmarkRequire('ndarray');
+    ndarrayOps = benchmarkRequire('ndarray-ops');
+  } catch (error) {
+    throw new Error(`comparison dependencies are missing; run npm run bench:install (${error.message})`);
+  }
 }
 
 function packageVersion(name, fallback = 'unavailable') {
@@ -818,7 +795,7 @@ function ndarxImplementation(benchmarkCase, surface) {
   return {
     id: `ndarx/${surface}`,
     library: 'ndarx',
-    libraryVersion: packageVersion('ndarx', 'workspace'),
+    libraryVersion: rootPackage.version,
     apiSurface: surface,
     fn,
     materialize,
@@ -1033,24 +1010,14 @@ function measureImplementations(implementations, benchmarkCase) {
   }
 
   const results = Array.from(state.values()).map(({ implementation, iterations, roundHz }) => {
-    const sorted = roundHz.slice().sort((left, right) => left - right);
-    const medianHz = sorted.length % 2 === 1
-      ? sorted[Math.floor(sorted.length / 2)]
-      : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
-    const deviations = roundHz.map((value) => Math.abs(value - medianHz)).sort((left, right) => left - right);
-    const mad = deviations.length % 2 === 1
-      ? deviations[Math.floor(deviations.length / 2)]
-      : (deviations[deviations.length / 2 - 1] + deviations[deviations.length / 2]) / 2;
     return {
       library: implementation.library,
       libraryVersion: implementation.libraryVersion,
       apiSurface: implementation.apiSurface,
       statistics: {
-        medianHz,
-        medianNs: 1e9 / medianHz,
+        ...summarizeComparisonRounds(roundHz),
         roundHz,
         iterationsPerRound: iterations,
-        madPercent: medianHz === 0 ? 0 : mad / medianHz * 100,
       },
       correctness: implementation.correctness,
     };

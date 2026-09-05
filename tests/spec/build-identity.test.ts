@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  assessArtifactClaimProvenance,
   assertCleanCompiledJavaScriptBuildIdentity,
   collectCompiledJavaScriptArtifacts,
   readJavaScriptBuildIdentity,
@@ -136,6 +137,37 @@ describe('build identity generation', () => {
     await writeFile(join(root, 'dist', 'release-metadata', 'build-identity.json'), '{"schemaVersion":1}');
     expect(readJavaScriptBuildIdentity(root)).toMatchObject({ status: 'invalid' });
     expect(resolveNdarxPackageRoot(root)).toMatchObject({ root });
+  });
+
+  it.each([
+    ['missing', 'comparison'], ['invalid', 'comparison'],
+    ['missing', 'stable'], ['invalid', 'stable'],
+  ] as const)('preserves %s identity diagnostics for the %s closure without granting eligibility', async (status, closureKind) => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-build-identity-diagnostic-'));
+    temporaryDirectories.push(root);
+    await mkdir(join(root, 'dist', 'release-metadata'), { recursive: true });
+    await writeFile(join(root, 'dist', 'index.js'), 'module.exports = {};\n');
+    await writeFile(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
+    if (status === 'invalid') {
+      await writeFile(join(root, 'dist', 'release-metadata', 'build-identity.json'), '{"schemaVersion":1}');
+    }
+    const artifacts = collectCompiledJavaScriptArtifacts(join(root, 'dist'), {
+      entries: closureKind === 'stable' ? ['index.js'] : ['index.js', 'experimental.js'],
+    });
+    const identity = closureKind === 'comparison'
+      ? verifyJavaScriptBuildIdentity(root, artifacts)
+      : verifyJavaScriptBuildIdentity(root, artifacts, { closureKind });
+    const reason = `javascript-build-identity-${status}`;
+    expect(identity).toMatchObject({ established: false, reason, closureKind, sidecar: { status } });
+    const assessment = assessArtifactClaimProvenance({ packageMode: 'checkout', javascriptIdentity: identity });
+    expect(assessment.sourceArtifactMatchComponents).toMatchObject({
+      javascriptClosureKind: closureKind,
+      javascriptIdentityReason: reason,
+      javascriptSourceMatch: 'not-established',
+    });
+    expect(assessment.claimEligibility.eligible).toBe(false);
+    expect(assessment.claimEligibility.reasons).toContain(reason);
+    expect(() => assertCleanCompiledJavaScriptBuildIdentity(root)).toThrow(`sidecar is ${status}`);
   });
 
   it('rejects a package runtime tree redirected through a filesystem link', async () => {

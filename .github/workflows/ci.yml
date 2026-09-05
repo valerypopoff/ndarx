@@ -58,6 +58,9 @@ jobs:
       - name: Run Rust tests
         run: cargo test --locked -p ndarx-core
 
+      - name: Test core allocation diagnostic contracts
+        run: cargo test --locked -p ndarx-core --example add_lifetime
+
   rust-feature-check:
     name: Rust Feature Checks
     runs-on: ubuntu-latest

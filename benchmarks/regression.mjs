@@ -4,10 +4,12 @@
  *
  * - Saves baseline to an explicit JSON file (schema 2).
  * - Compares current ndarx performance against one or more baselines.
- * - Supports a strict gate mode that rejects unstable baselines.
+ * - Rejects malformed or unstable baseline and candidate measurements.
  * - Gate mode requires clean source/native/JavaScript identity, distinct
- *   observation IDs, and three independent observations by default.
- * - Fails when ndarx regresses beyond a noise-adjusted threshold.
+ *   observation IDs, and at least three baseline records. Independence still
+ *   requires controlled collection and review outside this diagnostic runner.
+ * - Fails when ndarx regresses beyond a fixed throughput threshold.
+ * - Remains a checkout diagnostic, not accepted retained-package evidence.
  */
 
 import { dirname, join, resolve } from 'path';
@@ -26,9 +28,14 @@ import { randomUUID } from 'crypto';
 import {
   BENCHMARK_BASELINE_SCHEMA,
   BENCHMARK_THREAD_ENV_KEYS,
-  baselineMismatches,
   captureBenchmarkEnvironment,
 } from './environment.mjs';
+import {
+  evaluateRegression,
+  preflightRegressionBaselines,
+  summarizeRegressionRounds,
+  validateRegressionReport,
+} from './regression-policy.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DIST_ENTRY = join(__dirname, '..', 'dist', 'index.js');
@@ -37,7 +44,6 @@ const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.json');
 const SUITE = 'ndarx-regression-v2';
 const REPOSITORY_ROOT = join(__dirname, '..');
 const FULL_SHA = /^[a-f0-9]{40}$/;
-const OBSERVATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function gitOutput(args) {
   const result = spawnSync('git', args, {
@@ -84,11 +90,13 @@ Options:
   --help                          Show this help.
   --save                          Save baseline instead of comparing.
   --baseline <path>               Baseline path (repeatable when comparing).
-  --samples <n>                   Sample count (default: 3).
+  --candidate <path>              Compare a saved diagnostic report without timing.
+  --samples <n>                   Sample count, at least 3 (default: 3).
   --threshold <pct>               Absolute regression threshold in percent (default: 10).
   --threads <n|inherited>         Set all benchmark thread env vars (default: 1).
-  --gate                          Enable controlled-gate semantics.
-  --mad-threshold <pct>           Gate-only allowed baseline MAD percent (default: 5).
+  --gate                          Require clean checkout identities and raw rounds.
+  --mad-threshold <pct>           Allowed within-run/across-baseline MAD (default: 5).
+  --rsd-threshold <pct>           Allowed within-run RSD (default: 5).
   --gate-baseline-count <n>       Required baseline count in gate mode (default: 3).
 `;
 }
@@ -124,10 +132,12 @@ function parseArgs(args) {
     saveMode: false,
     threshold: 10,
     baselinePaths: [],
+    candidatePath: null,
     samples: 3,
     threads: '1',
     gateMode: false,
     gateMadThreshold: 5,
+    rsdThreshold: 5,
     gateBaselineCount: 3,
   };
 
@@ -142,13 +152,17 @@ function parseArgs(args) {
     } else if (arg === '--baseline') {
       options.baselinePaths.push(valueAfter(args, index, arg));
       index += 1;
+    } else if (arg === '--candidate') {
+      if (options.candidatePath !== null) throw new Error('--candidate may only be specified once');
+      options.candidatePath = valueAfter(args, index, arg);
+      index += 1;
     } else if (arg === '--threshold') {
       options.threshold = parsePositiveNumber(valueAfter(args, index, arg), '--threshold');
       index += 1;
     } else if (arg === '--samples') {
       options.samples = parsePositiveNumber(valueAfter(args, index, arg), '--samples', {
         integer: true,
-        min: 1,
+        min: 3,
       });
       index += 1;
     } else if (arg === '--threads') {
@@ -161,11 +175,14 @@ function parseArgs(args) {
         { min: 0 },
       );
       index += 1;
+    } else if (arg === '--rsd-threshold') {
+      options.rsdThreshold = parsePositiveNumber(valueAfter(args, index, arg), '--rsd-threshold');
+      index += 1;
     } else if (arg === '--gate-baseline-count') {
       options.gateBaselineCount = parsePositiveNumber(
         valueAfter(args, index, arg),
         '--gate-baseline-count',
-        { integer: true, min: 1 },
+        { integer: true, min: 3 },
       );
       index += 1;
     } else {
@@ -182,15 +199,19 @@ function parseArgs(args) {
   if (options.saveMode && options.gateMode) {
     throw new Error('--save cannot be combined with --gate');
   }
+  if (options.candidatePath && (options.saveMode || options.gateMode)) {
+    throw new Error('--candidate is an offline diagnostic and cannot be combined with --save or --gate');
+  }
+  if (options.candidatePath && args.some((arg) => ['--samples', '--threads', '--gate-baseline-count'].includes(arg))) {
+    throw new Error('--candidate uses saved measurement settings; --samples, --threads and --gate-baseline-count do not apply');
+  }
   if (!options.saveMode && options.gateMode && options.baselinePaths.length < options.gateBaselineCount) {
     throw new Error(
       `gate requires at least ${options.gateBaselineCount} baseline(s); ` +
       `received ${options.baselinePaths.length}.`,
     );
   }
-  if (!options.saveMode && !Number.isFinite(options.threshold)) {
-    throw new Error('invalid --threshold');
-  }
+  if (options.threshold >= 100) throw new Error('--threshold must be less than 100');
   if (
     options.threads !== 'inherited'
     && (!/^\d+$/.test(options.threads)
@@ -220,49 +241,6 @@ function applyThreadPolicy(threads) {
   };
 }
 
-function toNiceCaseName(name) {
-  return name
-    .replaceAll('_', ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2');
-}
-
-function median(values) {
-  if (values.length === 0) return null;
-  const sorted = values.slice().sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid];
-}
-
-function mean(values) {
-  if (values.length === 0) return 0;
-  return values.reduce((acc, x) => acc + x, 0) / values.length;
-}
-
-function stddev(values) {
-  if (values.length <= 1) return 0;
-  const m = mean(values);
-  const variance = values.reduce((acc, x) => {
-    const d = x - m;
-    return acc + d * d;
-  }, 0) / (values.length - 1);
-  return Math.sqrt(variance);
-}
-
-function medianAbsoluteDeviation(values, center) {
-  if (values.length === 0) return 0;
-  const reference = center === undefined ? median(values) : center;
-  if (!Number.isFinite(reference) || reference === 0) return 0;
-  const deviations = values.map((value) => Math.abs(value - reference));
-  return median(deviations);
-}
-
-function madPercent(values, reference) {
-  if (values.length === 0) return 0;
-  return (medianAbsoluteDeviation(values, reference) / reference) * 100;
-}
-
 function bench(fn, { minTimeMs = 600, warmupMs = 150 } = {}) {
   const warmupEnd = performance.now() + warmupMs;
   while (performance.now() < warmupEnd) fn();
@@ -288,33 +266,20 @@ function ratio(a, b) {
   return a / b;
 }
 
-function pctChange(current, base) {
-  if (!Number.isFinite(current) || !Number.isFinite(base) || base <= 0) return null;
-  return ((current - base) / base) * 100;
-}
-
 function benchMedian(fn, options, sampleCount) {
   const runs = [];
   for (let i = 0; i < sampleCount; i += 1) {
     runs.push(bench(fn, options));
   }
-  const opsSamples = runs.map((x) => x.opsPerSec);
-  const meanSamples = runs.map((x) => x.meanMs);
-  const opsMean = mean(opsSamples);
-  const opsStd = stddev(opsSamples);
-  const rsdPct = opsMean > 0 ? (opsStd / opsMean) * 100 : 0;
   return {
-    opsPerSec: median(opsSamples),
-    meanMs: median(meanSamples),
-    rsdPct,
+    ...summarizeRegressionRounds(runs),
+    rounds: runs,
   };
 }
 
-function readBaselineRecords(paths, environment, { requireIdentity = false } = {}) {
+function readBaselineRecords(paths, environment, policyOptions) {
   const records = [];
   const seenPaths = new Set();
-  const seenObservationIds = new Set();
-  let sharedBuildIdentity = null;
   for (const baselinePath of paths) {
     const pathKey = process.platform === 'win32'
       ? resolve(baselinePath).toLowerCase()
@@ -334,60 +299,22 @@ function readBaselineRecords(paths, environment, { requireIdentity = false } = {
         `cannot parse baseline ${baselinePath}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    const mismatches = baselineMismatches(baseline, environment);
-    if (mismatches.length > 0) {
-      const details = mismatches.map((line) => `  - ${line}`).join('\n');
-      throw new Error(`baseline ${baselinePath} is not comparable:\n${details}`);
-    }
-    if (baseline.schemaVersion !== BENCHMARK_BASELINE_SCHEMA) {
-      throw new Error(
-        `${baselinePath} has schema ${baseline.schemaVersion ?? 'missing'}, expected ${BENCHMARK_BASELINE_SCHEMA}`,
-      );
-    }
-    if (requireIdentity) {
-      const baselineEnvironment = baseline.environment;
-      if (!FULL_SHA.test(baselineEnvironment?.sourceRevision || '')) {
-        throw new Error(`${baselinePath} is missing a clean source revision identity`);
-      }
-      if (baselineEnvironment.worktreeDirty !== false) {
-        throw new Error(`${baselinePath} was not captured from a clean worktree`);
-      }
-      if (!FULL_SHA.test(baselineEnvironment.nativeBuildIdentity || '')) {
-        throw new Error(`${baselinePath} is missing a native build identity`);
-      }
-      if (baselineEnvironment.nativeBuildIdentity !== baselineEnvironment.sourceRevision) {
-        throw new Error(`${baselinePath} native build identity does not match its source revision`);
-      }
-      if (!FULL_SHA.test(baselineEnvironment.javascriptBuildIdentity || '')) {
-        throw new Error(`${baselinePath} is missing a JavaScript build identity`);
-      }
-      if (baselineEnvironment.javascriptBuildIdentity !== baselineEnvironment.sourceRevision) {
-        throw new Error(`${baselinePath} JavaScript build identity does not match its source revision`);
-      }
-      if (baselineEnvironment.bindingMatchesJavaScript !== true) {
-        throw new Error(`${baselinePath} does not attest that native and JavaScript identities match`);
-      }
-      if (baselineEnvironment.sourceArtifactMatch !== true) {
-        throw new Error(`${baselinePath} does not attest to a matching source/native artifact`);
-      }
-      if (!OBSERVATION_ID.test(baseline.observationId || '')) {
-        throw new Error(`${baselinePath} is missing a unique observationId`);
-      }
-      if (seenObservationIds.has(baseline.observationId.toLowerCase())) {
-        throw new Error(`${baselinePath} repeats an observationId from another baseline`);
-      }
-      seenObservationIds.add(baseline.observationId.toLowerCase());
-      if (sharedBuildIdentity === null) {
-        sharedBuildIdentity = baselineEnvironment.sourceRevision;
-      } else if (baselineEnvironment.sourceRevision !== sharedBuildIdentity) {
-        throw new Error(
-          `${baselinePath} was captured from a different source/native build than the other gate baselines`,
-        );
-      }
-    }
     records.push({ baselinePath, baseline });
   }
-  return records;
+  return preflightRegressionBaselines(records, environment, policyOptions);
+}
+
+function printVerdict(verdict) {
+  console.log('Checkout diagnostic comparison (not accepted retained-package evidence)');
+  for (const row of verdict.cases) {
+    const delta = row.deltaPct === null ? 'invalid' : `${row.deltaPct >= 0 ? '+' : ''}${row.deltaPct.toFixed(1)}%`;
+    console.log(`  ${row.name}: ${delta} ${row.status} `
+      + `(${row.baselineMedian.toFixed(1)} -> ${row.candidateThroughput.toFixed(1)} ops/s; `
+      + `baseline MAD=${row.baselineMadPct.toFixed(2)}%, candidate RSD=${row.candidateRsdPct.toFixed(2)}%; `
+      + `fixed threshold=${verdict.policy.threshold}%)`);
+    if (row.reason) console.error(`    ${row.reason}`);
+  }
+  console.log(`\nResult: ${verdict.exitCode === 2 ? 'invalid or unstable measurements' : verdict.exitCode === 1 ? 'regressions detected' : 'no regressions detected'}`);
 }
 
 let options;
@@ -400,6 +327,28 @@ try {
 if (options.help) {
   process.stdout.write(usage());
   process.exit(0);
+}
+
+const evaluationOptions = {
+  threshold: options.threshold,
+  madThreshold: options.gateMadThreshold,
+  rsdThreshold: options.rsdThreshold,
+  requireIdentity: options.gateMode,
+  minimumCount: options.gateMode ? options.gateBaselineCount : 1,
+};
+
+if (options.candidatePath) {
+  try {
+    const candidate = JSON.parse(readFileSync(options.candidatePath, 'utf8'));
+    validateRegressionReport(candidate, options.candidatePath);
+    const records = readBaselineRecords(options.baselinePaths, candidate.environment, evaluationOptions);
+    const verdict = evaluateRegression(candidate, records, evaluationOptions);
+    printVerdict(verdict);
+    process.exit(verdict.exitCode);
+  } catch (error) {
+    console.error(`Invalid diagnostic evidence: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
 }
 
 if (!existsSync(DIST_ENTRY)) {
@@ -418,7 +367,7 @@ const threadPolicy = applyThreadPolicy(options.threads);
 const POLICY = {
   samples: options.samples,
   aggregation: 'median ops/s across samples',
-  noiseAdjustment: 'threshold + max(candidate RSD, baseline RSD median)',
+  rawRounds: true,
   warmupMs: 150,
   timedWindowMs: '700 normally; 1200 for 10M cases',
   threadMode: threadPolicy.mode,
@@ -487,9 +436,7 @@ if (options.gateMode && !environment.sourceArtifactMatch) {
 let baselineRecords = [];
 if (!options.saveMode) {
   try {
-    baselineRecords = readBaselineRecords(options.baselinePaths, environment, {
-      requireIdentity: options.gateMode,
-    });
+    baselineRecords = readBaselineRecords(options.baselinePaths, environment, evaluationOptions);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     console.error('A protected comparison cannot pass without comparable baselines.');
@@ -517,7 +464,7 @@ if (!options.saveMode) {
   console.log(`Comparing against ${options.baselinePaths.length} baseline(s):\n${list}`);
   if (options.gateMode) {
     console.log(
-      `Gate mode: baseline MAD <= ${options.gateMadThreshold}% with at least ` +
+      `Gate diagnostics: within-run RSD <= ${options.rsdThreshold}%, MAD <= ${options.gateMadThreshold}% with at least ` +
       `${options.gateBaselineCount} baselines`,
     );
   }
@@ -653,7 +600,7 @@ for (const benchDef of benchmarks) {
 
   results[name] = {
     family,
-    ndarx: { opsPerSec: nd.opsPerSec, meanMs: nd.meanMs, rsdPct: nd.rsdPct },
+    ndarx: nd,
     plain_js: pj ? { opsPerSec: pj.opsPerSec, meanMs: pj.meanMs } : null,
     ndarray_ops: no ? { opsPerSec: no.opsPerSec, meanMs: no.meanMs } : null,
     numjs: njr ? { opsPerSec: njr.opsPerSec, meanMs: njr.meanMs } : null,
@@ -668,149 +615,31 @@ for (const benchDef of benchmarks) {
   console.log(line);
 }
 
-if (options.saveMode) {
-  const baseline = {
-    schemaVersion: BENCHMARK_BASELINE_SCHEMA,
-    observationId: randomUUID(),
-    timestamp: new Date().toISOString(),
-    environment,
-    threshold: options.threshold,
-    gateMode: false,
-    samples: options.samples,
-    threads: options.threads,
-    results,
-  };
+const candidate = {
+  schemaVersion: BENCHMARK_BASELINE_SCHEMA,
+  observationId: randomUUID(),
+  timestamp: new Date().toISOString(),
+  environment,
+  threshold: options.threshold,
+  gateMode: false,
+  samples: options.samples,
+  threads: options.threads,
+  results,
+};
 
+if (options.saveMode) {
+  validateRegressionReport(candidate, 'new diagnostic baseline');
   const baselinePath = options.baselinePaths[0] ?? DEFAULT_BASELINE_PATH;
-  writeJsonAtomically(baselinePath, baseline);
+  writeJsonAtomically(baselinePath, candidate);
   console.log(`\nSaved baseline to ${baselinePath}`);
   process.exit(0);
 }
 
-function collectBaselineRows(caseName) {
-  const rows = [];
-  for (const { baseline, baselinePath } of baselineRecords) {
-    const row = baseline.results?.[caseName];
-    if (row?.ndarx && Number.isFinite(row.ndarx.opsPerSec)) {
-      rows.push({ baselinePath, row });
-      continue;
-    }
-    return { missing: true, baselinePath, row: null };
-  }
-  return { rows };
-}
-
-console.log(`\nComparing against baseline from ${baselineRecords.length} file(s)`);
-
-let regressions = 0;
-let improvements = 0;
-let unchanged = 0;
-let missingEvidence = 0;
-let gateFailures = 0;
-
-for (const [name, current] of Object.entries(results)) {
-  const collection = collectBaselineRows(name);
-  if (collection.missing) {
-    console.error(
-      `  ${name}: missing or invalid protected baseline result (${collection.baselinePath})`,
-    );
-    missingEvidence += 1;
-    continue;
-  }
-
-  const rows = collection.rows.map((entry) => entry.row).filter(Boolean);
-  if (!rows.length) {
-    console.error(`  ${name}: missing protected baseline row`);
-    missingEvidence += 1;
-    continue;
-  }
-
-  if (rows.some((row) => row.family !== current.family)) {
-    console.error(
-      `  ${name}: workload family mismatch ` +
-      `(${rows.map((row) => row.family ?? 'missing').join(', ')} != ${current.family})`,
-    );
-    missingEvidence += 1;
-    continue;
-  }
-
-  const baselineValues = rows.map((row) => row.ndarx.opsPerSec);
-  const baselineNoise = rows.map((row) => Number.isFinite(row.ndarx.rsdPct) ? row.ndarx.rsdPct : 0);
-  const baselineAgg = median(baselineValues);
-  if (!Number.isFinite(baselineAgg) || baselineAgg <= 0) {
-    console.error(`  ${name}: non-finite baseline median`);
-    missingEvidence += 1;
-    continue;
-  }
-
-  const baselineMad = madPercent(baselineValues, baselineAgg);
-  const baselineRsd = median(baselineNoise);
-  const baselinePaths = collection.rows.map((entry) => entry.baselinePath);
-
-  if (options.gateMode && baselineValues.length < options.gateBaselineCount) {
-    console.error(
-      `  ${name}: gate needs ${options.gateBaselineCount} baseline row(s) but found ${baselineValues.length}`,
-    );
-    missingEvidence += 1;
-    continue;
-  }
-  if (options.gateMode && baselineMad > options.gateMadThreshold) {
-    console.error(
-      `  ${name}: baseline variability too high (` +
-      `${baselineMad.toFixed(2)}% MAD across baselines > ${options.gateMadThreshold}%)`,
-    );
-    gateFailures += 1;
-    continue;
-  }
-
-  const delta = pctChange(current.ndarx.opsPerSec, baselineAgg);
-  if (delta === null) {
-    console.error(`  ${name}: invalid numeric comparison`);
-    missingEvidence += 1;
-    continue;
-  }
-
-  const currentNoise = Number.isFinite(current.ndarx.rsdPct) ? current.ndarx.rsdPct : 0;
-  const effectiveThreshold = options.threshold + Math.max(currentNoise, baselineRsd);
-  const status = delta < -effectiveThreshold
-    ? 'REGRESSED'
-    : delta > effectiveThreshold
-      ? 'IMPROVED'
-      : 'UNCHANGED';
-
-  if (status === 'REGRESSED') regressions += 1;
-  else if (status === 'IMPROVED') improvements += 1;
-  else unchanged += 1;
-
-  console.log(
-    `  ${name.padEnd(18)} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}% ${status} ` +
-    `(${baselineAgg.toFixed(1)} -> ${current.ndarx.opsPerSec.toFixed(1)} ops/s, ` +
-    `baselineMad=${baselineMad.toFixed(2)}%, threshold=${effectiveThreshold.toFixed(1)}%; ` +
-    `families=${current.family}; baselines=${baselinePaths.length})`,
-  );
-}
-
-console.log('');
-console.log(
-  `Summary: ${improvements} improved, ${regressions} regressed, ` +
-  `${unchanged} unchanged, ${missingEvidence} missing evidence`,
-);
-if (options.gateMode) {
-  console.log(`Gate stability checks: ${gateFailures} failed`);
-}
-
-if (missingEvidence > 0) {
-  console.error(`\n${missingEvidence} benchmark(s) lacked comparable protected evidence.`);
+try {
+  const verdict = evaluateRegression(candidate, baselineRecords, evaluationOptions);
+  printVerdict(verdict);
+  process.exit(verdict.exitCode);
+} catch (error) {
+  console.error(`Invalid diagnostic evidence: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(2);
 }
-if (options.gateMode && gateFailures > 0) {
-  console.error(`\n${gateFailures} baseline row(s) failed gate instability checks.`);
-  process.exit(2);
-}
-if (regressions > 0) {
-  console.log(`\n${regressions} benchmark(s) regressed more than ${options.threshold}%`);
-  process.exit(1);
-}
-
-console.log('\nNo regressions detected');
-process.exit(0);

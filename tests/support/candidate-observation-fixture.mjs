@@ -20,6 +20,8 @@ import {
   expectedOutputShape,
 } from '../../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../../benchmarks/environment.mjs';
+import { WASM_BENCHMARK_CASES, wasmSelection } from '../../benchmarks/wasm-report-worker.mjs';
+import { summarizeWasmSamples } from '../../benchmarks/wasm-report.mjs';
 
 export const FIXTURE_SOURCE_REVISION = 'a'.repeat(40);
 export const FIXTURE_TIME = '2026-08-26T09:59:00.000Z';
@@ -125,7 +127,7 @@ const matchingComponents = (sourceRevision, { wasm = false } = {}) => ({
   retainedReleaseProvenanceMatchesPackage: true,
 });
 
-const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, threadMode }) => {
+export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, threadMode }) => {
   const timing = {
     targetMillisecondsPerRound: 150,
     rounds: 12,
@@ -222,6 +224,13 @@ const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, thr
       ndarxLinalgBackends: { matmul: 'matrixmultiply', decomposition: 'nalgebra' },
     },
     numpyPolicy: { ...timing, lifecyclePolicy: 'bounded-output-134217728-bytes-v1', threadPolicy },
+    numpyEnvironment: {
+      python: '3.12.10', pythonImplementation: 'CPython', platform: 'Linux', machine: 'x86_64', processor: 'fixture CPU',
+      numpy: '2.2.6', threadpoolctl: '3.6.0', numpyConfig: { 'Build Dependencies': { blas: { name: 'openblas' } } },
+      threadMode, threadPolicy,
+      threadEnvironment: Object.fromEntries(BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, threadMode === '1' ? '1' : 'unset'])),
+      threadPools: [{ user_api: 'blas', internal_api: 'openblas', num_threads: 1, version: '0.3.29' }],
+    },
     methodology: {
       implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
       timing,
@@ -236,13 +245,11 @@ const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, thr
   };
 };
 
-const wasmCases = [
-  ['add_100K', '100K'], ['add_1M', '1M'], ['sum_all_1M', '1M'], ['sum_all_10M', '10M'],
-  ['matmul_128x128', '128x128'], ['matmul_256x256', '256x256'], ['index_take_1K_from_100K', '100K/1K'],
-];
+const wasmCases = WASM_BENCHMARK_CASES.map(({ name, size }) => [name, size]);
 const wasmRun = ({ tier, packageIdentity, sourceRevision }) => ({
   requestedTier: tier,
   loadedTier: tier,
+  selection: wasmSelection(),
   artifactProvenance: {
     packageMode: 'retained-package',
     packageRoot: '/temporary/package',
@@ -273,6 +280,7 @@ const wasmReport = ({ packageIdentity, sourceRevision, manifestSha256 }) => {
   return {
     schemaVersion: 3,
     suite: 'ndarx-native-wasm-slowdown',
+    selection: wasmSelection(),
     generatedAt: FIXTURE_TIME,
     source: { gitRevision: sourceRevision, worktreeDirty: false },
     artifactProvenance: {
@@ -297,14 +305,7 @@ const wasmReport = ({ packageIdentity, sourceRevision, manifestSha256 }) => {
       threadEnvironment: fixedThreadEnvironment,
     },
     samples,
-    rows: wasmCases.map(([name, size]) => ({
-      name,
-      size,
-      native: { opsPerSec: 100, meanMs: 1, madPercent: 0 },
-      wasm: { opsPerSec: 100, meanMs: 1, madPercent: 0 },
-      wasmSlowdown: 1,
-      wasmSlowdownMadPercent: 0,
-    })),
+    rows: summarizeWasmSamples(samples),
   };
 };
 

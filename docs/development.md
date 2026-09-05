@@ -82,6 +82,7 @@ Run these before submitting a change:
 cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
 cargo test --locked -p ndarx-core
+cargo test --locked -p ndarx-core --example add_lifetime
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
@@ -415,9 +416,10 @@ dedicated `self-hosted, ndarx-benchmark` runner described in
 [`benchmarking.md`](benchmarking.md). Use
 `scripts/run-regression-gate.mjs` only through that workflow so its explicit
 baseline list and MAD policy remain visible. It is not yet an accepted protected
-gate: R5.1-B in [`../plan.md`](../plan.md) covers remaining numeric/stability
-validation, retained-report consumption, memory/flavor coverage and controlled
-evidence acceptance. The existing launcher tests do not prove those decisions.
+gate: the pure policy and CLI tests now cover individual numeric/stability
+decisions, while R5.1-B in [`../plan.md`](../plan.md) still covers independent
+observations, retained-report consumption, memory/flavor coverage and controlled
+evidence acceptance.
 
 The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
 to one thread, requires exposed Node garbage collection, and records its
@@ -534,9 +536,39 @@ validates each serialized report before moving to the next retained-package
 workload, is source/archive/closure-validated before schema-2 candidate evidence
 is sealed, and is revalidated at every promotion boundary. Alpha still does not require beta
 timing floors.
+Use `npm run bench:local -- --operation <family> --canaries` during performance
+development, `--mode full` for stronger local observations, and
+`npm run bench:local:compare -- --before <report> --after <report>` for a strict
+offline percentage/variability comparison. The source ownership map in
+`benchmarks/local-comparison.mjs` is deliberately conservative; extend it when a
+new kernel owner can be mapped accurately. Keep full-case canonical defaults and
+balanced implementation order intact. The focused runner, Python discovery and
+local comparison policy are covered by the benchmark Node test scripts.
+Selected cases load only their required competitor libraries. The real retained
+producer fixture explicitly rejects unused ndarray/ndarray-ops imports, so the
+normal correctness suite does not require the separate benchmark installation.
+Changed-path selection retains both sides of renames. `protected-baseline-schema.mjs`
+and its tests own the pure native-only, original-byte multi-observation contract;
+they do not authenticate review or replace the unfinished protected collector/gate.
+Keep its explicit scope and `acceptanceEstablished: false` until the owning trusted
+boundary is implemented. The dependency-free Rust `add_lifetime` example separately
+tests core lifetime contracts; CI runs its four functional tests. See
+[`benchmarking.md`](benchmarking.md) for invocation and memory/timing limitations.
+`scripts/run-bounded-command.mjs` owns retained/local benchmark subprocess cleanup;
+await it before removing temporary consumers, and preserve consumers when its
+error reports `cleanupComplete: false`. The real timeout/cancellation tests run
+under `bench:diagnostic:test`; Windows sandbox execution may need permission for
+the helper to terminate its own process tree. The shared report validator checks
+raw-round statistics, complete counterbalancing and actual NumPy environment data.
+Comparators reject non-finite derived percentages as well as malformed raw values.
+Retained ndarx measurement versions come from the installed package, not the checkout.
+Missing/invalid JavaScript identity sidecars still record the requested closure kind
+for diagnostic reporting; they remain ineligible and cannot pass release validation.
+
 The separate manual `.github/workflows/benchmark-gate.yml` has no hosted-runner
-fallback, but its current checkout/schema-2 comparator has known validation and
-provenance gaps. Finish R5.1-B's source work before accepting controlled baselines
+fallback. Its checkout/schema-2 evaluator now rejects malformed/unstable individual
+measurements before timing and enforces a fixed loss threshold; retained-report
+and independent candidate repetition work remains. Finish R5.1-B before accepting controlled baselines
 or treating a successful exit as protection. The exact current limitations and
 future acceptance policy are in [`benchmarking.md`](benchmarking.md).
 
