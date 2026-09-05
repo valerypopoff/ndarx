@@ -551,8 +551,18 @@ Changed-path selection retains both sides of renames. `protected-baseline-schema
 and its tests own the pure native-only, original-byte multi-observation contract;
 they do not authenticate review or replace the unfinished protected collector/gate.
 Keep its explicit scope and `acceptanceEstablished: false` until the owning trusted
-boundary is implemented. The dependency-free Rust `add_lifetime` example separately
-tests core lifetime contracts; CI runs its four functional tests. See
+boundary is implemented. `evaluate-protected-evidence.mjs` adds bounded original-byte
+filesystem reads, exact inventory/containment checks and fresh atomic offline verdicts,
+but does not authorize review, authenticate archives or run a protected collector.
+Its real CLI/failure-path tests are included in `bench:diagnostic:test`.
+The dependency-free Rust `add_lifetime` example separately
+tests core lifetime contracts; CI runs its four functional tests. `bench:add:layers`
+compares matched native JS layers with balanced contract order, bounded result counts,
+explicit GC policy and a soft RSS-growth guard. Keep actual `{out}` return identity,
+contiguity, full values and non-aliasing covered when changing this probe.
+Explicit `bench:wasm:report -- --wasm-flavor <name>` diagnostics isolate a byte-verified
+copy, check flavor before timing and loaded closure afterward, and clean up before
+publishing success. Default auto-selection alpha reports remain unchanged. See
 [`benchmarking.md`](benchmarking.md) for invocation and memory/timing limitations.
 `scripts/run-bounded-command.mjs` owns retained/local benchmark subprocess cleanup;
 await it before removing temporary consumers, and preserve consumers when its

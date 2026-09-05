@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused comparisons, strict checkout diagnostics, the pure native-only protected envelope/evaluator and core add-lifetime probe are DONE locally. Trusted retained collection/enforcement, matched JS-layer probes, memory budgets and per-flavor execution remain source work. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused comparisons, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and executable layout probes remain source work. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -507,6 +507,13 @@ four functional tests with default and no-default features. The newer checks sup
 the preceding counts only for these rerun seams; no new hosted or controlled evidence
 was produced during cleanup. A parallel forced-Wasm run hit seven existing
 Git/archive-fixture timeouts; the full serial rerun passed without changing limits.
+
+The subsequent diagnostic cleanup after `4bbc4a5` again passed both complete suites
+(68 files / 3,737 tests per backend), 87 diagnostic and 20 comparison Node tests,
+public API/declaration checks and documentation claims/links. Real-runtime smoke
+checks exercised corrected add-layer drain/sync policies and isolated scalar,
+SIMD and relaxed-SIMD execution. These short smoke runs verify harness behavior,
+not performance floors; no numerical kernel or protected acceptance state changed.
 
 ### Current completion order
 
@@ -528,9 +535,9 @@ Git/archive-fixture timeouts; the full serial rerun passed without changing limi
    or retroactively invalidate its record; it belongs to a later source commit.
 5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
-   for bounded before/after investigations. The native-only pure envelope/evaluator and
-   Rust lifetime probe are implemented. Next integrate trusted retained collection/enforcement
-   and the matched JS-layer diagnostics under R5.1-B1–B3; allocating
+   for bounded before/after investigations. Native-only offline evidence evaluation and
+   matched JS/core lifetime probes are implemented. Next integrate trusted retained
+   collection/enforcement and reviewed memory/flavor evaluation under R5.1-B1–B3; allocating
    add at 100K remains a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
    baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
@@ -1658,8 +1665,9 @@ the real selectors and fake-package worker execution. These are diagnostic tools
   gate execution remains unfinished.
 - **Atomic memory output DONE under R2.1-B:** `memory-check.mjs` enforces fixed alpha growth
   limits and supports schema-4 atomic `--json` output/failure markers. It still has no
-  accepted-baseline comparison. Wasm reporting records
-  the automatically selected flavor, without an explicit per-flavor measurement selector.
+  accepted-baseline comparison. **Historical selector gap, now repaired for diagnostics:**
+  Wasm reporting originally recorded only the automatically selected flavor. Explicit
+  disposable scalar/SIMD/relaxed-SIMD selection is now implemented under B3.
 - `environment.mjs` captures compiler/environment declarations and machine characteristics,
   but not a reviewed power/thermal/background-load profile or a complete production-backend
   identity. The current workflow retains a neighbor manifest, not a machine-readable verdict
@@ -1709,8 +1717,8 @@ because a pure native evaluator can pass synthetic evidence.
    Proposed beta policy: once stability is at most 5% MAD, enforce the 90% throughput floor
    directly; uncertainty may require more observations but may not relax the floor. Review this
    explicit replacement of the legacy unbounded RSD adjustment before accepting real baselines.
-4. **DONE for checkout diagnostic cases/CLI exits and native-envelope unit decisions;
-   protected collector/CLI integration OPEN under B2.** Added
+4. **DONE for checkout diagnostic cases/CLI exits, native-envelope unit decisions and
+   offline native filesystem/CLI integration; trusted collector integration OPEN under B2.** Added
    `benchmarks/regression-policy.test.mjs` and `protected-baseline-schema.test.mjs`
    to `bench:diagnostic:test`.
    Cover valid pass/improvement/regression, exact threshold boundaries, the two audit examples,
@@ -1719,7 +1727,21 @@ because a pure native evaluator can pass synthetic evidence.
    and a changed candidate SHA that remains otherwise comparable. Exercise the real CLI's exit
    0/1/2 paths through injected fixture data without timing real kernels in unit tests.
 
-##### R5.1-B2 — Consume and retain exact-package evidence (OPEN; after B1)
+##### R5.1-B2 — Consume and retain exact-package evidence (PARTIAL; trusted integration OPEN)
+
+**DONE locally — offline native evidence boundary:** `evaluate-protected-evidence.mjs`
+consumes dedicated envelope directories with exact inventories, bounded original-byte reads,
+regular-file/literal-path/realpath checks, input revalidation and original envelope digests.
+Fresh output locks are bound to filesystem identity; non-overwriting atomic verdicts and
+structured failure/interruption markers preserve prior evidence and concurrent writers.
+Publication retains its marker through owned staging cleanup; cleanup failure retracts
+only the owned partial verdict and preserves unrelated lock contents.
+Real CLI tests cover exit 0/1/2, stale/tampered inputs, symlinks/junctions, replaced locks,
+interruption and output collisions; shared fixtures live in
+`tests/support/protected-evidence-fixture.mjs`. `bench:protected:evaluate` runs no timing.
+Every verdict keeps `acceptanceEstablished: false`. This completes the offline native
+portion of items 2–4, not archive authentication, authorized review or workflow integration.
+**OPEN:** the trusted retained collector/gate and all acceptance boundaries below.
 
 1. Have the gate evaluate full reports from `scripts/benchmark-retained-package.mjs` and the
    existing comparison/Wasm/memory producers. Prefer evaluating those validated reports over
@@ -1750,11 +1772,16 @@ because a pure native evaluator can pass synthetic evidence.
    and sampled-peak budgets to protected evaluation with at most
    10% growth. Define handling for zero/negative post-GC growth and allocator noise explicitly;
    do not divide by a zero growth baseline or call sampled RSS the process high-water mark.
-2. Add an explicit scalar/SIMD/relaxed-SIMD selection seam to `wasm-report.mjs`, its worker and
-   the disposable retained consumer, reusing the packaged flavor smoke's isolation approach.
+2. **DONE locally — explicit diagnostic selection:** `wasm-report.mjs`, its worker and
+   `wasm-flavor-package.mjs` provide scalar/SIMD/relaxed-SIMD selection from a disposable
+   byte-verified package copy, reusing the packaged flavor smoke's isolation approach.
    Do not mutate archives or invent a public runtime option. Verify the selected flavor and
    identity in every worker, fail if unavailable, and keep flavor/thread baselines separate.
-3. **Focused case selection DONE; layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
+   Loaded closure capture includes lazy workload imports; temporary consumers are removed
+   before success publication. All three flavors and failure paths have functional tests.
+   **OPEN:** protected per-flavor envelope/evaluation and trusted collector integration.
+   Explicit selections stay diagnostic-only and cannot replace the fixed alpha auto profile.
+3. **Focused cases and matched add layers DONE; wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
    `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,
    `benchmarks/linalg.bench.ts`, and a focused new diagnostic runner where needed. Measure the
    stable facade, experimental facade, raw adapter and core only where their operation and
@@ -1762,21 +1789,28 @@ because a pure native evaluator can pass synthetic evidence.
    tall/wide/batched matmul diagnostics. Keep them report-only until reviewed into the canonical
    schema; core timing and allocation observations must state exactly what they measure.
 
-   **Layer packet (PARTIAL):** the dependency-free
+   **Matched add-layer diagnostic packet (DONE locally):** the dependency-free
    `crates/core/examples/add_lifetime.rs` is **DONE locally** with immediate-drop,
    bounded retained-batch (separate release time) and preallocated contracts, full value
    and ownership checks, raw timing JSON and four functional tests wired into CI.
    Default/no-default-feature tests, example Clippy and formatting pass. Its pool is
    warmed/shared; its payload cap excludes allocator overhead and pool retention.
    It is neither RSS/allocation-count instrumentation nor protected evidence.
-   **Next bounded source piece (OPEN):** add `benchmarks/add-layers.mjs` using the
-   existing source/build environment capture and atomic diagnostic output. At 1K/100K/1M,
-   compare stable, experimental and raw-adapter allocating add with identical inputs,
-   output retention, allocation budget and counterbalanced rounds; keep preallocated
-   `addInto` in its own allocation-contract group. Reuse the completed Rust example
-   for the core side, keeping its distinct lifetimes explicit. Inspect `js/stable-api.ts`, `src/lib.rs`,
-   `crates/core/src/ufunc.rs`, `ndarray.rs` and `pool.rs` to relate each timing to ownership.
-   Validate values, non-aliasing, input immutability and bounded memory before timing.
+   `benchmarks/add-layers.mjs` now captures source/build/runtime identities in fresh atomic
+   diagnostic output. At 1K/100K/1M it compares stable, experimental and raw allocating
+   add with identical inputs/counts, explicit latest/batch retention, 256-output/payload
+   caps and Williams-balanced contract/layer order. Preallocated output is separate.
+   Tests cover values, dtype/shape/contiguity, ownership, real experimental output-return
+   identity, CLI bounds, scheduling and the 512 MiB observed RSS-growth guard. Calibration
+   and round boundaries always drain GC/event-loop turns; sync mode only changes between-sample
+   settlement. Checkpoints are not peaks, and GC turns do not prove finalizer completion.
+   The Rust probe repeats retained batches to its target and also measures immediate-drop;
+   it is not an identical JavaScript lifetime/window. `js/stable-api.ts`, `src/lib.rs`,
+   `crates/core/src/ufunc.rs`, `ndarray.rs` and `pool.rs` own the traced path.
+   **Next profiling piece (OPEN):** reproduce stable matched-size/budget observations with
+   the corrected policy, then test allocation/pool reuse without changing numeric kernels
+   by assumption. Actual allocation counts, broader layout probes and any product optimization
+   are not implemented by these elapsed-time tools.
    Use the existing canaries after any proposed optimization; the noisy 2026-09-05
    same-binary repeats are not acceptance evidence and cannot choose a crossover.
 

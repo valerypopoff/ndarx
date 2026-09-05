@@ -5,7 +5,7 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-05 after `6c9989d`: R5.1-A's retained-artifact
+Status reconciled on 2026-09-05 after `4bbc4a5`: R5.1-A's retained-artifact
 foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL, with source gaps as well
 as controlled-host evidence still needed. The percentages below are historical
 diagnostics, not measurements of the current checkout or accepted baselines.
@@ -14,8 +14,9 @@ offline before/after comparison are now implemented; see `bench:local` in
 [`benchmarking.md`](benchmarking.md). Checkout regression evaluation now validates
 each raw measurement and rejects instability without relaxing the throughput floor.
 R2.1-B also completed atomic memory JSON output. The native-only pure protected-envelope
-evaluator and Rust add-lifetime probe are implemented. Trusted retained collection/enforcement,
-matched JS-layer probes, memory budgets and controlled-host acceptance remain OPEN.
+evaluator, offline filesystem/CLI boundary, matched JS/core add probes and explicit
+isolated Wasm-flavor diagnostics are implemented. Trusted retained collection/enforcement,
+protected memory/flavor decisions, broader layout probes and controlled-host acceptance remain OPEN.
 
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
@@ -45,10 +46,16 @@ gap. Source tracing finds direct uninitialized pooled output writes in the
 contiguous Rust ufunc path; the next hypothesis to test is allocation/lifetime
 reuse: native output storage returns to the pool at final array drop, while the
 JavaScript timing round can create 167 100K outputs before its next explicit GC.
-The new core `add_lifetime` example provides immediate-drop versus bounded retained
-result batches and separate preallocated timing. Build the remaining matched JS
-layer probe and measure these explicit contracts at 1K/100K/1M before selecting
-a product change; no kernel improvement is claimed from implementing the probe.
+The core `add_lifetime` example provides immediate-drop versus bounded retained
+result batches and separate preallocated timing; `bench:add:layers` now provides
+matched stable/experimental/raw allocating contracts and separate preallocated output.
+An exploratory 100K Rust run (12 rounds, 20 ms target, 32 MiB payload budget) observed
+about 168.5 microseconds retained-batch versus 15.6 immediate-drop and 15.2 preallocated.
+This points toward allocation/lifetime reuse, but the run was not retained as a report
+and cannot establish a protected ratio. Earlier ignored JS probe reports used an
+initial ordering/GC policy corrected during cleanup; preserve them as superseded
+diagnostics, not before/after evidence for the current policy. Rerun matched sizes and
+budgets before choosing a pool or lifecycle change. No product kernel changed here.
 
 The directional baseline was captured on 2026-07-14 with:
 
@@ -224,14 +231,15 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   retained-package isolation and shared report eligibility. Preserve their tests;
   do not rebuild this foundation or treat clean checkout reports as retained proof.
 - **PARTIAL source (R5.1-B1/B2):** the pure checkout diagnostic evaluator and its
-  real CLI decision tests and native-only original-byte envelope/evaluator are DONE.
-  Integrate trusted collection and original retained reports, and produce an
-  atomic structured verdict. Reject invalid metrics before aggregation, enforce
+  real CLI decision tests, native-only original-byte envelope/evaluator and offline
+  filesystem/atomic-verdict CLI are DONE. Integrate trusted collection and authenticated
+  original retained reports. Reject invalid metrics before aggregation, enforce
   candidate as well as baseline stability, and test numeric decisions and actual
   CLI exit paths. The checkout evaluator's former unbounded RSD allowance is removed.
-- **PARTIAL source (R5.1-B3):** the core add-lifetime diagnostic is DONE. Reuse the atomic memory JSON/validator contract shared
-  with R2.1-B, add a budget comparator, explicit per-flavor execution in disposable consumers, and executable layout
-  and layer-decomposition probes. Keep diagnostic custom cases report-only.
+- **PARTIAL source (R5.1-B3):** matched JS/core add probes and explicit diagnostic
+  per-flavor execution in disposable consumers are DONE. Reuse the atomic memory
+  JSON/validator contract shared with R2.1-B, add protected memory/flavor decisions,
+  and implement wider executable layout/layer probes. Keep custom cases report-only.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and
   thermal procedure.
@@ -239,10 +247,10 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   reports. Require every decision case to meet the 5% MAD rule.
 - Accept the first protected native and memory baselines in a separate reviewed
   change. Keep Wasm baselines per flavor rather than merging them.
-- Add a small diagnostic harness that measures the same operation at four
-  layers where available: stable facade, experimental entry point, raw native
-  adapter, and Rust core. Record allocation count/bytes and output wrapping
-  separately from kernel time.
+- **DONE for elapsed add timing:** diagnostic harnesses cover stable facade,
+  experimental entry point, raw native adapter and Rust core with explicit
+  allocation/lifetime differences. **OPEN:** allocation-count instrumentation,
+  isolating wrapping costs and broader operation/layout coverage.
 - **DONE locally:** deterministic contiguous neighboring sizes in
   `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride and non-square/batched
   probes still need executable coverage under B3; the current sidecar only plans
@@ -253,7 +261,7 @@ identity checks and contiguous generator exist. However, `regression.mjs` still
 benchmarks a checkout using schema-2 baselines; it does not consume the retained
 comparison/Wasm/memory reports or recompute their loaded emitted closure.
 The 2026-09-05 source audit reproduced invalid baseline and high-candidate-noise
-cases that its comparison logic classifies as passing. Unique observation IDs
+cases; the checkout evaluator now rejects both. Unique observation IDs
 also do not prove independent collection or review. Thus, this is initial tooling,
 not a complete fail-closed protected gate. B1–B3 can proceed without a host;
 B4 must then accept real repeated evidence and reviewed baselines on the declared

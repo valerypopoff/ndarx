@@ -7,9 +7,12 @@ import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
 
 import { captureBenchmarkEnvironment } from './environment.mjs';
+import { wasmFlavorFiles } from './wasm-flavor-package.mjs';
+import { normalizeWasmBuildIdentity } from '../scripts/wasm-build-identity.mjs';
 import {
   assertPathBelow,
   assertRealPathBelow,
+  readJavaScriptBuildIdentity,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
@@ -26,7 +29,7 @@ export const WASM_BENCHMARK_CASES = Object.freeze([
   { name: 'index_take_1K_from_100K', size: '100K/1K', minTimeMs: 700 },
 ].map(Object.freeze));
 
-export function wasmSelection({ caseIds = [], targetMs = null } = {}) {
+export function wasmSelection({ caseIds = [], targetMs = null, wasmFlavor = null } = {}) {
   if (!Array.isArray(caseIds) || caseIds.some((id) => typeof id !== 'string')) {
     throw new Error('--case values must be case IDs');
   }
@@ -36,6 +39,7 @@ export function wasmSelection({ caseIds = [], targetMs = null } = {}) {
   if (targetMs !== null && (!Number.isSafeInteger(targetMs) || targetMs < 1 || targetMs > 10_000)) {
     throw new Error('--target-ms must be an integer between 1 and 10000');
   }
+  if (wasmFlavor !== null) wasmFlavorFiles(wasmFlavor);
   const selected = new Set(caseIds);
   return {
     caseSet: selected.size === 0 ? 'full' : 'subset',
@@ -44,11 +48,12 @@ export function wasmSelection({ caseIds = [], targetMs = null } = {}) {
     timingMode: targetMs === null ? 'default' : 'custom',
     targetMilliseconds: targetMs,
     warmupMilliseconds: targetMs === null ? 120 : Math.min(120, targetMs),
+    ...(wasmFlavor !== null ? { wasmFlavor } : {}),
   };
 }
 
 export function parseWasmWorkerArgs(args) {
-  const options = { tier: null, packageRoot: null, caseIds: [], targetMs: null, listCases: false };
+  const options = { tier: null, packageRoot: null, caseIds: [], targetMs: null, wasmFlavor: null, listCases: false, help: false };
   let index = 0;
   if (args[0] && !args[0].startsWith('--')) options.tier = args[index++];
   for (; index < args.length; index += 1) {
@@ -57,16 +62,18 @@ export function parseWasmWorkerArgs(args) {
       options.listCases = true;
       continue;
     }
-    if (!['--package-root', '--case', '--target-ms'].includes(argument)) {
+    if (argument === '--help' || argument === '-h') { options.help = true; continue; }
+    if (!['--package-root', '--case', '--target-ms', '--wasm-flavor'].includes(argument)) {
       throw new Error(`unknown option ${argument}`);
     }
     const value = args[++index];
     if (!value || value.startsWith('--')) throw new Error(`${argument} requires a value`);
     if (argument === '--package-root') options.packageRoot = value;
     else if (argument === '--case') options.caseIds.push(value);
+    else if (argument === '--wasm-flavor') options.wasmFlavor = value;
     else options.targetMs = Number(value);
   }
-  if (!options.listCases && !['native', 'wasm'].includes(options.tier)) {
+  if (!options.listCases && !options.help && !['native', 'wasm'].includes(options.tier)) {
     throw new Error('Usage: node benchmarks/wasm-report-worker.mjs <native|wasm> [--case <id>] [--target-ms <n>]');
   }
   wasmSelection(options);
@@ -75,6 +82,10 @@ export function parseWasmWorkerArgs(args) {
 
 async function main() {
   const options = parseWasmWorkerArgs(process.argv.slice(2));
+  if (options.help) {
+    process.stdout.write('Usage: node benchmarks/wasm-report-worker.mjs <native|wasm> [--package-root <path>] [--case <id>] [--target-ms <n>] [--wasm-flavor scalar|simd|relaxed-simd]\nExplicit flavors assert an already-isolated package; use wasm-report.mjs to create that isolation.\n');
+    return;
+  }
   if (options.listCases) {
     process.stdout.write(`${JSON.stringify(WASM_BENCHMARK_CASES, null, 2)}\n`);
     return;
@@ -107,9 +118,57 @@ async function main() {
     process.exit(2);
   }
 
+  const loaderRequire = createRequire(DIST_ENTRY);
+  const runtime = showRuntime();
+  if (tier === 'wasm' && options.wasmFlavor !== null
+      && (runtime.backend?.wasmFlavor !== options.wasmFlavor || ndarx.wasmTierFlavor !== options.wasmFlavor)) {
+    throw new Error(`requested Wasm flavor ${options.wasmFlavor}, but runtime loaded ${runtime.backend?.wasmFlavor}`);
+  }
+  const loadedWasmArtifacts = (() => {
+    if (tier !== 'wasm') return [];
+    const wasmFlavor = runtime.backend?.wasmFlavor;
+    const { wasmLoadCandidates } = loaderRequire(join(packageRoot, 'dist', 'loader-strategy.js'));
+    const candidate = wasmLoadCandidates(packageRoot)
+      .find((entry) => entry.flavor === wasmFlavor);
+    if (!candidate) {
+      throw new Error(`could not resolve the loaded Wasm flavor ${String(wasmFlavor)}`);
+    }
+    if (options.wasmFlavor !== null) {
+      const expected = wasmFlavorFiles(options.wasmFlavor);
+      if (relative(packageRoot, candidate.modulePath).replaceAll('\\', '/') !== expected[0]
+          || relative(packageRoot, candidate.binaryPath).replaceAll('\\', '/') !== expected[1]) {
+        throw new Error('runtime Wasm paths do not identify the requested flavor artifacts');
+      }
+      const loaded = loaderRequire.cache[resolve(candidate.modulePath)];
+      if (!loaded?.loaded) throw new Error('requested Wasm module was not loaded by the runtime');
+      const bindingIdentity = normalizeWasmBuildIdentity(options.wasmFlavor, loaded.exports);
+      if (bindingIdentity !== runtime.package?.buildIdentity) throw new Error('selected Wasm module and runtime build identities disagree');
+      const javascriptBuildIdentity = readJavaScriptBuildIdentity(packageRoot).sourceRevision;
+      if (bindingIdentity !== null && javascriptBuildIdentity
+          && bindingIdentity !== javascriptBuildIdentity) {
+        throw new Error('selected Wasm binding and JavaScript source build identities disagree');
+      }
+    }
+    return [candidate.modulePath, candidate.binaryPath].map((path) => {
+      const resolvedPath = assertRealPathBelow(packageRoot, path, 'loaded Wasm artifact');
+      if (!existsSync(resolvedPath) || !lstatSync(resolvedPath).isFile()) {
+        throw new Error(`loaded Wasm artifact does not exist: ${resolvedPath}`);
+      }
+      return {
+        path: resolvedPath,
+        relativePath: relative(packageRoot, resolvedPath).replaceAll(sep, '/'),
+        sha256: createHash('sha256').update(readFileSync(resolvedPath)).digest('hex'),
+        sizeBytes: statSync(resolvedPath).size,
+      };
+    });
+  })();
+
+  // Runtime flavor and selected module identity must be checked before any
+  // fixtures or timed calls are created, including explicit-flavor failures.
   const results = executeWasmCases(ndarx, options);
 
-  const loaderRequire = createRequire(DIST_ENTRY);
+  // Observe the complete executed closure, including modules first loaded by
+  // an operation. Pre-timing flavor checks must not hide these lazy imports.
   const loadedNativeArtifacts = Object.keys(loaderRequire.cache)
     .filter((path) => path.endsWith('.node'))
     .map((path) => resolve(path));
@@ -131,29 +190,6 @@ async function main() {
   const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts, {
     closureKind: 'stable',
   });
-  const runtime = showRuntime();
-  const loadedWasmArtifacts = (() => {
-    if (tier !== 'wasm') return [];
-    const wasmFlavor = runtime.backend?.wasmFlavor;
-    const { wasmLoadCandidates } = loaderRequire(join(packageRoot, 'dist', 'loader-strategy.js'));
-    const candidate = wasmLoadCandidates(packageRoot)
-      .find((entry) => entry.flavor === wasmFlavor);
-    if (!candidate) {
-      throw new Error(`could not resolve the loaded Wasm flavor ${String(wasmFlavor)}`);
-    }
-    return [candidate.modulePath, candidate.binaryPath].map((path) => {
-      const resolvedPath = assertRealPathBelow(packageRoot, path, 'loaded Wasm artifact');
-      if (!existsSync(resolvedPath) || !lstatSync(resolvedPath).isFile()) {
-        throw new Error(`loaded Wasm artifact does not exist: ${resolvedPath}`);
-      }
-      return {
-        path: resolvedPath,
-        relativePath: relative(packageRoot, resolvedPath).replaceAll(sep, '/'),
-        sha256: createHash('sha256').update(readFileSync(resolvedPath)).digest('hex'),
-        sizeBytes: statSync(resolvedPath).size,
-      };
-    });
-  })();
 
   process.stdout.write(`${JSON.stringify({
     requestedTier: tierArg,

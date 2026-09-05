@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { parseArgs, wasmWorkerArgs } from './wasm-report.mjs';
+import { commitWasmReport, parseArgs, wasmWorkerArgs } from './wasm-report.mjs';
+import { createWasmFlavorPackage, WASM_FLAVOR_BASE_NAMES, wasmFlavorFiles } from './wasm-flavor-package.mjs';
+import { beginComparisonOutputAttempt, failComparisonOutputAttempt } from './comparison-output.mjs';
+import { collectCompiledJavaScriptArtifacts, javascriptClosureMetadata } from '../scripts/artifact-provenance.mjs';
 import {
   WASM_BENCHMARK_CASES,
   executeWasmCases,
@@ -19,11 +23,18 @@ const worker = join(HERE, 'wasm-report-worker.mjs');
 
 test('parent and worker list cases without loading an installed runtime', () => {
   for (const entry of ['wasm-report.mjs', 'wasm-report-worker.mjs']) {
-    const result = spawnSync(process.execPath, [join(HERE, entry), '--list-cases', '--package-root', 'missing-package'], {
+    const result = spawnSync(process.execPath, [join(HERE, entry), '--list-cases', '--wasm-flavor', 'scalar', '--package-root', 'missing-package'], {
       encoding: 'utf8', windowsHide: true, timeout: 15_000,
     });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), WASM_BENCHMARK_CASES);
+  }
+  for (const entry of ['wasm-report.mjs', 'wasm-report-worker.mjs']) {
+    const result = spawnSync(process.execPath, [join(HERE, entry), '--help', '--wasm-flavor', 'simd', '--package-root', 'missing-package'], {
+      encoding: 'utf8', windowsHide: true, timeout: 15_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /--wasm-flavor/);
   }
 });
 
@@ -36,14 +47,26 @@ test('selection preserves canonical order and gives diagnostics separate output 
   assert.match(options.jsonPath, /wasm-slowdown\.diagnostic\.json$/);
   assert.match(options.outPath, /wasm-slowdown\.diagnostic\.md$/);
   assert.match(parseArgs([]).jsonPath, /wasm-slowdown\.json$/);
+  assert.equal(Object.hasOwn(wasmSelection(), 'wasmFlavor'), false, 'auto selection preserves the alpha report contract');
+  const explicitFlavor = parseArgs(['--wasm-flavor', 'scalar']);
+  assert.equal(wasmSelection(explicitFlavor).wasmFlavor, 'scalar');
+  assert.match(explicitFlavor.jsonPath, /wasm-slowdown\.diagnostic\.json$/);
+  assert.throws(() => parseArgs(['--wasm-flavor', 'scalar', '--json', join(HERE, 'reports', 'wasm-slowdown.json')]), /separate/);
   assert.throws(() => parseArgs(['--case', 'add_100K', '--json', 'benchmarks/reports/wasm-slowdown.json']), /separate/);
   assert.throws(() => parseArgs(['--case', 'add_100K', '--json', join(HERE, 'reports', 'wasm-slowdown.json')]), /separate/);
   assert.throws(() => parseArgs(['--case', 'add_100K', '--out', 'benchmarks/reports/wasm-slowdown.diagnostic.json']), /different paths/);
 });
 
 test('rejects unknown cases and invalid timing before worker runtime resolution', () => {
+  for (const value of ['0', '1', '2.5', 'Infinity', '9007199254740992']) {
+    assert.throws(() => parseArgs(['--samples', value]), /even safe integer/);
+  }
+  for (const value of ['0', '01', '1e2', 'Infinity', '9007199254740992']) {
+    assert.throws(() => parseArgs(['--threads', value]), /positive safe integer/);
+  }
   for (const args of [
     ['--case', 'unknown'], ['--case'], ['--target-ms'],
+    ['--wasm-flavor'], ['--wasm-flavor', 'auto'], ['--wasm-flavor', 'missing'],
     ...['0', '-1', 'NaN', 'Infinity', '1.5', '10001'].map((value) => ['--target-ms', value]),
   ]) {
     assert.throws(() => parseArgs(args));
@@ -55,6 +78,163 @@ test('rejects unknown cases and invalid timing before worker runtime resolution'
   assert.equal(result.status, 2);
   assert.match(result.stderr, /unknown --case/);
   assert.doesNotMatch(result.stderr, /package root does not exist/);
+});
+
+async function createFlavorFixture(root, { runtimeFlavor, moduleIdentity = null, runtimeIdentity = moduleIdentity } = {}) {
+  await mkdir(join(root, 'dist'));
+  await mkdir(join(root, 'wasm-dist'));
+  await writeFile(join(root, 'wasm-dist', 'package.json'), '{"type":"commonjs"}\n');
+  await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.1.0-alpha.1', type: 'commonjs' }));
+  await writeFile(join(root, 'index.js'), 'module.exports = {};\n');
+  await writeFile(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
+  await writeFile(join(root, 'dist', 'lazy.js'), 'exports.loadedByOperation = true;\n');
+  await writeFile(join(root, 'dist', 'loader-strategy.js'), `
+const { join } = require('node:path');
+const names = ${JSON.stringify(WASM_FLAVOR_BASE_NAMES)};
+exports.wasmLoadCandidates = (root) => ['relaxed-simd', 'simd', 'scalar'].map((flavor) => ({
+  flavor, modulePath: join(root, 'wasm-dist', names[flavor] + '.js'), binaryPath: join(root, 'wasm-dist', names[flavor] + '_bg.wasm')
+}));
+`);
+  await writeFile(join(root, 'dist', 'index.js'), `
+const { existsSync } = require('node:fs');
+const { join } = require('node:path');
+const candidates = require('./loader-strategy.js').wasmLoadCandidates(join(__dirname, '..'));
+const tier = process.env.NDARX_FORCE_WASM === '1' ? 'wasm' : 'native';
+const selected = candidates.find((entry) => existsSync(entry.modulePath));
+if (tier === 'wasm') require(selected.modulePath);
+const flavor = ${JSON.stringify(runtimeFlavor ?? null)} || selected.flavor;
+exports.tier = tier;
+exports.wasmTierFlavor = tier === 'wasm' ? flavor : null;
+exports.showRuntime = () => ({ package: { name: 'ndarx', version: '0.1.0-alpha.1', buildIdentity: ${JSON.stringify(runtimeIdentity)} }, backend: { tier, wasmFlavor: tier === 'wasm' ? flavor : null } });
+exports.ones = (shape) => {
+  if (process.env.NDARX_FIXTURE_REJECT_TIMING === '1') throw new Error('fixture reached timing setup');
+  require('./lazy.js');
+  if (shape.join(',') !== '100000') throw new Error('unselected fixture was allocated');
+  return { shape };
+};
+exports.add = (left) => ({ shape: left.shape, item: () => 2 });
+`);
+  for (const base of Object.values(WASM_FLAVOR_BASE_NAMES)) {
+    await writeFile(join(root, 'wasm-dist', `${base}.js`), `exports.__ndarxBuildIdentity = () => ${JSON.stringify(moduleIdentity)};\n`);
+    await writeFile(join(root, 'wasm-dist', `${base}_bg.wasm`), `synthetic ${base} Wasm bytes\n`);
+  }
+}
+
+test('explicit flavor isolation copies only selected unchanged bytes and rejects absent or changed artifacts', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-isolation-test-'));
+  try {
+    await createFlavorFixture(source);
+    const originalFiles = await readdir(join(source, 'wasm-dist'));
+    for (const flavor of Object.keys(WASM_FLAVOR_BASE_NAMES)) {
+      const isolated = createWasmFlavorPackage(source, flavor);
+      try {
+        assert.notEqual(isolated.packageRoot, source);
+        assert.deepEqual((await readdir(join(isolated.packageRoot, 'wasm-dist'))).sort(), [
+          ...wasmFlavorFiles(flavor).map((path) => path.split('/').at(-1)), 'package.json',
+        ].sort());
+        isolated.assertUnchanged();
+        const artifacts = isolated.metadata.copiedArtifacts.filter((entry) => wasmFlavorFiles(flavor).includes(entry.relativePath))
+          .map((entry) => ({ ...entry, path: join(isolated.packageRoot, entry.relativePath) }));
+        isolated.assertSelectedArtifacts(artifacts);
+        assert.throws(() => isolated.assertSelectedArtifacts(artifacts.map((entry) => ({ ...entry, sha256: '0'.repeat(64) }))), /does not match/);
+        await writeFile(join(isolated.packageRoot, wasmFlavorFiles(flavor)[1]), 'changed copy');
+        assert.throws(() => isolated.assertUnchanged(), /changed during/);
+      } finally { isolated.dispose(); }
+      assert.equal(existsSync(isolated.packageRoot), false);
+    }
+    assert.deepEqual(await readdir(join(source, 'wasm-dist')), originalFiles);
+    await rm(join(source, wasmFlavorFiles('scalar')[1]));
+    assert.throws(() => createWasmFlavorPackage(source, 'scalar'), /ENOENT|requested Wasm artifact/);
+  } finally { await rm(source, { recursive: true, force: true }); }
+});
+
+test('explicit flavor workers reject fallback or mismatched module identity before timing', async () => {
+  for (const variant of [
+    { runtimeFlavor: 'simd', expected: /requested Wasm flavor scalar/ },
+    { moduleIdentity: 'a'.repeat(40), runtimeIdentity: null, expected: /module and runtime build identities disagree/ },
+  ]) {
+    const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-identity-test-'));
+    let isolated;
+    try {
+      await createFlavorFixture(source, variant);
+      isolated = createWasmFlavorPackage(source, 'scalar');
+      const options = parseArgs(['--wasm-flavor', 'scalar', '--case', 'add_100K', '--target-ms', '1']);
+      const result = spawnSync(process.execPath, wasmWorkerArgs('wasm', isolated.packageRoot, true, options), {
+        env: { ...process.env, NDARX_FIXTURE_REJECT_TIMING: '1' }, encoding: 'utf8', windowsHide: true, timeout: 15_000,
+      });
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, variant.expected);
+      assert.doesNotMatch(result.stderr, /fixture reached timing setup/);
+    } finally { isolated?.dispose(); await rm(source, { recursive: true, force: true }); }
+  }
+});
+
+test('actual parent reports each explicit flavor as diagnostic and removes its disposable package', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-report-test-'));
+  try {
+    await createFlavorFixture(source);
+    const originalFiles = await readdir(join(source, 'wasm-dist'));
+    const originalBytes = await Promise.all(originalFiles.map((file) => readFile(join(source, 'wasm-dist', file), 'utf8')));
+    const expectedClosure = javascriptClosureMetadata(join(source, 'dist'),
+      collectCompiledJavaScriptArtifacts(join(source, 'dist'), { entries: ['index.js'] }));
+    for (const flavor of Object.keys(WASM_FLAVOR_BASE_NAMES)) {
+      const json = join(source, `${flavor}.json`);
+      const result = spawnSync(process.execPath, [join(HERE, 'wasm-report.mjs'),
+        '--package-root', source, '--wasm-flavor', flavor,
+        '--case', 'add_100K', '--target-ms', '1', '--samples', '2',
+        '--json', json, '--out', join(source, `${flavor}.md`),
+      ], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+      assert.equal(result.status, 0, result.stderr);
+      const report = JSON.parse(await readFile(json, 'utf8'));
+      assert.equal(report.selection.wasmFlavor, flavor);
+      assert.equal(report.runtime.wasm.backend.wasmFlavor, flavor);
+      assert.equal(report.claimEligibility.eligible, false);
+      assert.ok(report.claimEligibility.reasons.includes('explicit-wasm-flavor-selection'));
+      assert.equal(report.artifactProvenance.flavorIsolation.sourcePackageRoot, source);
+      assert.equal(existsSync(report.artifactProvenance.flavorIsolation.packageRoot), false);
+      for (const sample of report.samples) {
+        assert.equal(sample.wasm.selection.wasmFlavor, flavor);
+        assert.deepEqual(sample.wasm.artifactProvenance.loadedWasmArtifacts.map(({ relativePath }) => relativePath), wasmFlavorFiles(flavor));
+        for (const tier of ['native', 'wasm']) {
+          assert.deepEqual(sample[tier].artifactProvenance.loadedJavaScriptClosure, expectedClosure,
+            'provenance must include modules lazily loaded by benchmark operations');
+        }
+      }
+      if (flavor === 'scalar') {
+        const blockedMarkdown = join(source, 'cleanup-failed.md');
+        const blockedJson = join(source, 'cleanup-failed.json');
+        const markdownAttempt = beginComparisonOutputAttempt(blockedMarkdown);
+        const jsonAttempt = beginComparisonOutputAttempt(blockedJson);
+        assert.throws(() => commitWasmReport(report, markdownAttempt, jsonAttempt, {
+          dispose() { throw new Error('synthetic cleanup failure'); },
+        }), /synthetic cleanup failure/);
+        assert.equal(existsSync(blockedMarkdown), false);
+        assert.equal(existsSync(blockedJson), false);
+        assert.equal(existsSync(`${blockedJson}.in-progress.json`), true);
+
+        const partialMarkdown = join(source, 'partial-publication.md');
+        const partialJson = join(source, 'partial-publication.json');
+        const partialMarkdownAttempt = beginComparisonOutputAttempt(partialMarkdown);
+        const partialJsonAttempt = beginComparisonOutputAttempt(partialJson);
+        // A directory at the JSON destination forces an actual atomic-rename
+        // failure after the Markdown write has already succeeded.
+        await mkdir(partialJson);
+        assert.throws(() => commitWasmReport(report, partialMarkdownAttempt, partialJsonAttempt));
+        assert.equal(partialMarkdownAttempt.finished, false);
+        assert.equal(partialJsonAttempt.finished, false);
+        assert.equal(existsSync(partialMarkdown), true);
+        for (const attempt of [partialMarkdownAttempt, partialJsonAttempt]) {
+          failComparisonOutputAttempt(attempt, { error: 'synthetic paired publication failure' });
+          assert.equal(existsSync(attempt.outputPath), false);
+          const marker = JSON.parse(await readFile(attempt.markerPath, 'utf8'));
+          assert.equal(marker.state, 'failed');
+          assert.equal(existsSync(marker.archivedOutput), true);
+        }
+      }
+    }
+    assert.deepEqual(await readdir(join(source, 'wasm-dist')), originalFiles);
+    assert.deepEqual(await Promise.all(originalFiles.map((file) => readFile(join(source, 'wasm-dist', file), 'utf8'))), originalBytes);
+  } finally { await rm(source, { recursive: true, force: true }); }
 });
 
 test('only selected fixtures are allocated and correctness runs before timing', () => {

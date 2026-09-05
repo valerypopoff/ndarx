@@ -120,9 +120,21 @@ stable-root parity evidence.
   - Own original-byte native-only envelopes, exact policy/host/review declarations,
     matched execution contracts and multi-observation numeric decisions. Trusted
     review/collection, archive revalidation and actual gate enforcement remain OPEN.
+- `benchmarks/evaluate-protected-evidence.mjs`, its Node tests and
+  `tests/support/protected-evidence-fixture.mjs`
+  - Own the offline original-byte filesystem boundary, dedicated inventories,
+    bounded reads, input revalidation and fresh atomic verdict/failure publication.
+    Passing fixture evidence still has `acceptanceEstablished: false`.
+- `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
+  - Own disposable selected-flavor copies, byte/identity checks, source preservation
+    and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.
 - `crates/core/examples/add_lifetime.rs`
   - Own dependency-free allocating-add lifetime diagnostics. CI runs four functional
-    tests, not timing; JavaScript layer matching and protected provenance remain OPEN.
+    tests, not timing; protected provenance remains OPEN.
+- `benchmarks/add-layers.mjs` and its Node tests
+  - Own matched native JS add-layer contracts, counterbalanced order, bounded batches,
+    GC/retention policy, output/ownership validation and observed RSS-growth checks.
+    Neither it nor the Rust probe supplies protected or NumPy-comparison evidence.
 - `scripts/benchmark-retained-package.mjs`, `scripts/collect-candidate-observations.mjs`,
   `scripts/candidate-observations.mjs`, `scripts/release-archives.mjs`, and
   `scripts/candidate-record.mjs`

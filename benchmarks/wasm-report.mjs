@@ -8,6 +8,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { WASM_BENCHMARK_CASES, wasmSelection } from './wasm-report-worker.mjs';
+import { createWasmFlavorPackage } from './wasm-flavor-package.mjs';
+import { runBoundedCommand } from '../scripts/run-bounded-command.mjs';
 
 import {
   beginComparisonOutputAttempt,
@@ -45,6 +47,7 @@ Options:
   --list-cases             List workload IDs without loading either backend
   --case <id>              Select one workload; repeat for several (diagnostic)
   --target-ms <n>          Override each timing window, 1–10000 ms (diagnostic)
+  --wasm-flavor <name>     Isolate scalar, simd, or relaxed-simd (diagnostic; default: auto)
   --out <path>             Markdown report path
   --json <path>            JSON report path
   --package-root <path>    Load bindings only from this installed package root
@@ -70,6 +73,7 @@ export function parseArgs(args) {
     releaseProvenance: null,
     caseIds: [],
     targetMs: null,
+    wasmFlavor: null,
     listCases: false,
   };
   for (let index = 0; index < args.length; index += 1) {
@@ -81,6 +85,9 @@ export function parseArgs(args) {
       index += 1;
     } else if (arg === '--target-ms') {
       options.targetMs = Number(valueAfter(args, index, arg));
+      index += 1;
+    } else if (arg === '--wasm-flavor') {
+      options.wasmFlavor = valueAfter(args, index, arg);
       index += 1;
     } else if (arg === '--samples') {
       options.samples = Number(valueAfter(args, index, arg));
@@ -104,24 +111,24 @@ export function parseArgs(args) {
       index += 1;
     } else throw new Error(`unknown option ${arg}`);
   }
-  if (!options.help && (!Number.isInteger(options.samples) || options.samples < 2 || options.samples % 2 !== 0)) {
-    throw new Error('--samples must be an even integer of at least 2');
+  if (!options.help && (!Number.isSafeInteger(options.samples) || options.samples < 2 || options.samples % 2 !== 0)) {
+    throw new Error('--samples must be an even safe integer of at least 2');
   }
   if (!options.help && options.threads !== 'inherited'
-      && (!/^\d+$/.test(options.threads) || Number(options.threads) < 1)) {
-    throw new Error(`--threads must be a positive integer or inherited (received ${options.threads})`);
+      && (!/^[1-9]\d*$/.test(options.threads) || !Number.isSafeInteger(Number(options.threads)))) {
+    throw new Error(`--threads must be a positive safe integer or inherited (received ${options.threads})`);
   }
   if (options.releaseProvenance && !options.packageRoot) {
     throw new Error('--release-provenance requires --package-root');
   }
   const selection = wasmSelection(options);
-  if (selection.caseSet !== 'full' || selection.timingMode !== 'default') {
+  if (selection.caseSet !== 'full' || selection.timingMode !== 'default' || options.wasmFlavor !== null) {
     // Keep the conventional full-profile files intact during local iterations.
     if (!explicitOutputs.has('out')) options.outPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.md');
     if (!explicitOutputs.has('json')) options.jsonPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.json');
     if ([DEFAULT_OUT, DEFAULT_JSON].some((path) => [options.outPath, options.jsonPath]
       .some((output) => outputPathKey(output) === outputPathKey(path)))) {
-      throw new Error('diagnostic selection/timing must use paths separate from the default full reports');
+      throw new Error('diagnostic selection/timing/flavor must use paths separate from the default full reports');
     }
   }
   if (outputPathKey(options.outPath) === outputPathKey(options.jsonPath)) {
@@ -184,29 +191,33 @@ export function wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options) 
     : [WORKER, tier];
   for (const id of options.caseIds) args.push('--case', id);
   if (options.targetMs !== null) args.push('--target-ms', String(options.targetMs));
+  if (options.wasmFlavor != null) args.push('--wasm-flavor', options.wasmFlavor);
   return args;
 }
 
-function runTier(tier, sample, order, packageRoot, packageRootExplicit, options) {
+async function runTier(tier, sample, order, packageRoot, packageRootExplicit, options) {
   const workerArgs = wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options);
-  const result = spawnSync(process.execPath, workerArgs, {
+  const result = await runBoundedCommand(process.execPath, workerArgs, {
     cwd: packageRoot,
     env: process.env,
-    encoding: 'utf8',
-    windowsHide: true,
+    stdio: 'pipe',
     timeout: 120_000,
+  }).catch((error) => {
+    error.message = `failed ${tier} worker for sample ${sample} (${order}): ${error.message}; ${(error.stderr || error.stdout || '').trim()}`;
+    throw error;
   });
-  if (result.status !== 0) {
-    throw new Error(`failed ${tier} worker for sample ${sample} (${order}): ${(result.stderr || result.stdout || '').trim()}`);
-  }
   let parsed;
   try {
     parsed = JSON.parse(result.stdout.trim());
   } catch (error) {
     throw new Error(`failed to parse ${tier} worker JSON: ${String(error)}`);
   }
-  if (parsed.loadedTier !== tier || parsed.correctness?.status !== 'pass') {
+  if (parsed.requestedTier !== tier || parsed.loadedTier !== tier || parsed.correctness?.status !== 'pass') {
     throw new Error(`${tier} worker did not load the requested validated tier`);
+  }
+  if (tier === 'wasm' && options.wasmFlavor !== null
+      && parsed.runtime?.backend?.wasmFlavor !== options.wasmFlavor) {
+    throw new Error('Wasm worker did not load the explicitly selected flavor');
   }
   const selection = wasmSelection(options);
   if (!isDeepStrictEqual(parsed.selection, selection)
@@ -293,6 +304,7 @@ function markdown(report) {
     `Host: ${report.environment.cpuModel}; ${report.environment.logicalCpuCount} logical CPUs; ${(report.environment.totalMemoryBytes / 1024 ** 3).toFixed(1)} GiB RAM`,
     `Node: ${report.environment.node}; thread policy: ${report.policy.threadPolicy}; paired samples: ${report.policy.samples}`,
     `Selection: ${report.selection.caseSet}; timing: ${report.selection.timingMode}; cases: ${report.selection.selectedCaseIds.join(', ')}`,
+    `Wasm flavor: ${report.selection.wasmFlavor ?? 'auto'} (loaded: ${report.runtime.wasm?.backend?.wasmFlavor ?? 'unknown'})`,
     `Source: ${report.source.gitRevision}${report.source.worktreeDirty ? ' (dirty)' : ''}`,
     '',
     '| Operation | Size | Native ops/s (MAD) | Wasm ops/s (MAD) | Wasm/native slowdown (MAD) |',
@@ -309,6 +321,21 @@ function markdown(report) {
     '- This is diagnostic tier evidence, not a cross-library or release-performance claim.',
     '',
   ].join('\n');
+}
+
+export function commitWasmReport(report, markdownAttempt, jsonAttempt, isolation) {
+  const markdownText = markdown(report);
+  const jsonText = `${JSON.stringify(report, null, 2)}\n`;
+  // A failed cleanup must not leave reports that look successfully finalized.
+  // Fingerprints are already captured, and all workers have stopped.
+  isolation?.dispose();
+  // Keep the owning attempts unfinished until both files are published. If
+  // the second write fails, the caller can archive the first and mark both
+  // attempts failed using the existing output-attempt failure path.
+  commitComparisonOutput({ ...markdownAttempt }, markdownText);
+  commitComparisonOutput({ ...jsonAttempt }, jsonText);
+  markdownAttempt.finished = true;
+  jsonAttempt.finished = true;
 }
 
 async function main() {
@@ -343,26 +370,31 @@ async function main() {
   recoverInterruptedComparisonOutput(jsonPath);
   const markdownAttempt = beginComparisonOutputAttempt(outPath, { suite: 'ndarx-native-wasm-slowdown' });
   const jsonAttempt = beginComparisonOutputAttempt(jsonPath, { suite: 'ndarx-native-wasm-slowdown' });
-
+  let isolation;
+  let cleanupComplete = true;
   try {
+    isolation = options.wasmFlavor === null ? null : createWasmFlavorPackage(packageRoot, options.wasmFlavor);
+    const workerPackageRoot = isolation?.packageRoot ?? packageRoot;
     const samples = [];
     for (let index = 0; index < options.samples; index += 1) {
       const order = index % 2 === 0 ? ['native', 'wasm'] : ['wasm', 'native'];
       const pair = { sample: index + 1, order: order.join('->') };
       for (const tier of order) {
-        pair[tier] = runTier(
+        pair[tier] = await runTier(
           tier,
           index + 1,
           pair.order,
-          packageRoot,
-          packageRootExplicit,
+          workerPackageRoot,
+          packageRootExplicit || Boolean(isolation),
           options,
         );
       }
       assertMatchingCases(pair.native, pair.wasm);
       assertMatchingProvenance(pair.native, pair.wasm, packageMode);
+      isolation?.assertSelectedArtifacts(pair.wasm.artifactProvenance.loadedWasmArtifacts);
       samples.push(pair);
     }
+    isolation?.assertUnchanged();
     const rows = summarizeWasmSamples(samples);
     const checkoutRevision = options.packageRoot
       ? null
@@ -406,6 +438,7 @@ async function main() {
     const artifactProvenance = {
       ...rawArtifactProvenance,
       releaseProvenance,
+      ...(isolation ? { flavorIsolation: isolation.metadata } : {}),
       sourceArtifactMatch: provenanceAssessment.sourceArtifactMatch,
       sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
     };
@@ -419,11 +452,12 @@ async function main() {
       selection,
       claimEligibility: {
         eligible: provenanceAssessment.claimEligibility.eligible
-          && selection.caseSet === 'full' && selection.timingMode === 'default',
+          && selection.caseSet === 'full' && selection.timingMode === 'default' && options.wasmFlavor === null,
         reasons: [
           ...provenanceAssessment.claimEligibility.reasons,
           ...(selection.caseSet !== 'full' ? ['subset-case-selection'] : []),
           ...(selection.timingMode !== 'default' ? ['custom-timing-policy'] : []),
+          ...(options.wasmFlavor !== null ? ['explicit-wasm-flavor-selection'] : []),
         ],
       },
       environment: captureBenchmarkEnvironment({
@@ -446,22 +480,25 @@ async function main() {
       },
       runtime,
       artifacts: [
-        ...(nativeTarget ? [fingerprint(join(packageRoot, `ndarx.${nativeTarget}.node`))] : []),
-        fingerprint(join(packageRoot, 'dist', 'index.js')),
+        ...(nativeTarget ? [fingerprint(join(workerPackageRoot, `ndarx.${nativeTarget}.node`))] : []),
+        fingerprint(join(workerPackageRoot, 'dist', 'index.js')),
         ...artifactProvenance.wasmArtifacts.map(({ path }) => fingerprint(path)),
       ],
       samples,
       rows,
     };
-    commitComparisonOutput(markdownAttempt, markdown(report));
-    commitComparisonOutput(jsonAttempt, `${JSON.stringify(report, null, 2)}\n`);
+    commitWasmReport(report, markdownAttempt, jsonAttempt, isolation);
     process.stdout.write(`Wasm slowdown report written to ${relative(ROOT, outPath)}\n`);
     process.stdout.write(`Raw JSON written to ${relative(ROOT, jsonPath)}\n`);
   } catch (error) {
+    cleanupComplete = error?.cleanupComplete !== false;
+    if (!cleanupComplete && isolation) error.message += `; isolated Wasm package preserved at ${isolation.packageRoot}`;
     const details = { error: error instanceof Error ? error.message : String(error) };
     failComparisonOutputAttempt(markdownAttempt, details);
     failComparisonOutputAttempt(jsonAttempt, details);
     throw error;
+  } finally {
+    if (cleanupComplete) isolation?.dispose();
   }
 }
 

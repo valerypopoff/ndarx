@@ -18,6 +18,8 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
+| `benchmarks/evaluate-protected-evidence.mjs` | Validates native envelope directories and writes fresh offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
 | `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
@@ -108,8 +110,29 @@ can pass. Reports, realized inputs and competitor versions must remain comparabl
 The evaluator always records `acceptanceEstablished: false`: review declarations
 are not authentication, and byte validation cannot prove host control, independent
 process execution or archive authenticity. The gate still needs a trusted collector,
-safe file/archive revalidation, atomic verdict publication, memory/flavor coverage
-and B4 baseline acceptance. Schema-2 diagnostics cannot be converted into this format.
+archive authentication, memory/flavor coverage and B4 baseline acceptance.
+Schema-2 diagnostics cannot be converted into this format.
+
+The offline filesystem boundary is implemented separately:
+
+```bash
+npm run bench:protected:evaluate -- --baseline <baseline/envelope.json> --candidate <candidate/envelope.json> --output <fresh-verdict.json>
+```
+
+Each envelope owns a dedicated directory containing exactly itself and its declared
+references. The CLI rejects links/junctions, special files, missing/extra files,
+unfinished markers, invalid UTF-8 and size/digest changes. Bounded descriptor reads
+check file identity, and all input bytes are revalidated before publication. The
+output must be outside both evidence directories and fresh; an exclusive output
+lock plus atomic non-overwriting publication preserves concurrent writers.
+The attempt marker remains until owned staging cleanup succeeds; cleanup failure
+retracts only the owned partial verdict and preserves unrelated files.
+Exit 0 publishes a comparable pass; exit 1 publishes a stable regression; exit 2
+preserves a structured failed-attempt marker for invalid/unstable evidence. Graceful
+interruption preserves a failed marker; a hard kill can leave an in-progress marker
+and lock. Choose a new output after either failure; do not rewrite the evidence.
+`acceptanceEstablished` remains false on every path. This CLI runs no benchmarks
+and does not authenticate archives/review or activate the protected workflow.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
 to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
@@ -220,9 +243,24 @@ changes. Exit 1 means a stable ndarx loss above 10%; exit 2 means invalid,
 incomparable or unstable ndarx evidence (MAD above 5%). Even exit 0 is a local
 single-observation diagnostic. Retained protected baseline acceptance remains R5.1-B.
 
-Wasm diagnostics also support `--list-cases`, repeatable `--case`, and a bounded
-`--target-ms` override. Only selected fixtures are allocated. Subsets/custom timing
-are explicitly diagnostic and cannot satisfy the full alpha candidate profile.
+Wasm diagnostics also support `--list-cases`, repeatable `--case`, a bounded
+`--target-ms` override and `--wasm-flavor scalar|simd|relaxed-simd`:
+
+```bash
+npm run bench:wasm:report -- --case add_100K --target-ms 20 --samples 2 --wasm-flavor scalar --out benchmarks/reports/local/add-scalar.md --json benchmarks/reports/local/add-scalar.json
+```
+
+Use `--list-cases` for the exact supported IDs. Only selected fixtures are allocated.
+Explicit flavors run both native/Wasm workers from one disposable, byte-verified
+package copy containing only that flavor; source files and archives are never
+renamed or modified. Workers verify selected flavor and build identity before
+timing, then capture the complete loaded closure after execution. Missing flavors
+or fallback fail; null dirty-build identities remain diagnostic, not fabricated
+clean identities. Copied artifacts are checked again and the temporary package is
+removed before publishing success; unconfirmed child cleanup preserves it.
+If either paired report write fails, both outputs are invalidated with failed markers.
+Subsets/custom timing/explicit flavor selections use separate diagnostic outputs
+and cannot satisfy the full alpha candidate profile or protected flavor baselines.
 The default paired Wasm report keeps its full inventory and original timing policy.
 
 ### Core allocating-add lifetime diagnostic
@@ -245,8 +283,41 @@ are rejected for timing. CI runs its functional tests, not performance measureme
 The pool is warmed and shared within the process. The payload bound excludes input
 arrays, metadata, allocator overhead and retained pool capacity. This tool measures
 elapsed time, not allocation counts or RSS, and has no protected provenance. The
-matched stable/experimental/raw-adapter layer runner remains OPEN; do not infer
-cross-layer speedups from these different lifetime contracts.
+matched stable/experimental/raw-adapter runner below complements it; do not infer
+cross-layer speedups from different lifetime contracts.
+
+### Matched native JavaScript add layers
+
+```bash
+npm run bench:add:layers -- --size 100000 --rounds 12 --target-ms 20 --budget-mib 32
+npm run bench:add:layers -- --size 100000 --gc-mode sync --retention batch
+```
+
+`benchmarks/add-layers.mjs` compares stable, experimental and raw-adapter allocating
+add, with experimental/raw caller-owned output in a separate group. Defaults are
+1K/100K/1M, six rounds, 10 ms calibration target and a 32 MiB payload budget.
+All allocating layers/retentions use the same raw-calibrated count, capped at 256
+outputs and the payload budget. The cap can shorten a sample below its target;
+raw iterations/elapsed time remain in the report. The Rust probe repeats complete
+batches to its target, so its timing window and immediate-drop mode are not identical
+to JavaScript's `latest` retention. Use the same input size/budget when investigating.
+
+Values, float64 shape/contiguity, independently live output storage, input immutability
+and actual experimental `{out}` return identity are checked before and after timing.
+`latest` keeps only the latest wrapper reachable; `batch` retains every output through
+the timed batch. Neither implies prompt native destruction. Both contract and layer
+orders use complete Williams cycles. GC, setup, holder cleanup and finalizer turns
+are outside timing. `drain` performs four GC/event-loop turns between samples;
+`sync` performs four synchronous GC calls there. Calibration, size and round boundaries
+always drain to avoid accumulating deferred finalizers across an entire run.
+
+RSS checkpoints abort above 512 MiB growth from pre-import RSS. This is a soft observed
+guard, not a process peak or hard OS memory limit. GC turns do not prove finalizers
+completed; payload bounds exclude input storage, pool capacity and allocator overhead.
+Reports record this policy, raw rounds, memory snapshots, runtime/native artifact,
+compiled JS closure and runner digest. Outputs are fresh atomic ignored local JSON;
+failure markers remain. This native-checkout-only probe never grants protected or
+NumPy-comparison eligibility and never changes the public API or builds implicitly.
 
 Build release artifacts before measuring:
 

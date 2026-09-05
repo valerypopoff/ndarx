@@ -1,6 +1,6 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-05 (local source and tests at `c763e61`; external release state unverified)
+Last reviewed: 2026-09-05 (benchmark cleanup after `4bbc4a5`; external release state unverified)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -582,10 +582,12 @@ Beta requires a controlled protected gate:
 - rerun correctness, safety, and memory checks after each accepted optimization.
 
 The current manual gate is an initial checkout/schema-2 implementation with strict individual
-measurement preflight and fixed-threshold evaluation. A pure native-only retained-envelope
-evaluator exists, but is not connected to trusted collection/enforcement. R5.1-B1–B3 still
-require independent candidate/baseline collection, retained-report integration,
-per-flavor and memory evaluation, and a retained verdict before B4 accepts the real baseline.
+measurement preflight and fixed-threshold evaluation. Native-only envelope evaluation and
+its safe offline filesystem/atomic-verdict CLI exist, but are not connected to trusted
+collection/enforcement. Matched JS/core add probes and isolated per-flavor diagnostics
+are also DONE locally. R5.1-B1–B3 still require independent candidate/baseline collection,
+authenticated retained-report integration and protected per-flavor/memory evaluation
+before B4 accepts the real baseline.
 The source work is PARTIAL; controlled-host execution is a separate dependency.
 
 The beta performance gates are per-case; they do not create a global library
@@ -613,8 +615,9 @@ All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:eleme
 
 This is the original recovery sequence, not a queue to reopen from item 1. R2.1-B/C are
 implemented locally; the next external step is exact hosted evidence and retained canaries.
-The performance source track continues with R5.1-B's trusted collector/gate integration
-and matched JS-layer diagnostics; the native pure evaluator and Rust lifetime probe exist.
+The performance source track continues with R5.1-B's trusted collector/gate integration,
+reviewed memory/flavor decisions and wider layout profiling. Matched JS/core add diagnostics
+and the native offline evidence evaluator are implemented, not protected acceptance proof.
 
 | Order | Original issue | Current status and remaining boundary |
 |---:|---|---|
