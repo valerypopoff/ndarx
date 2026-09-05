@@ -41,6 +41,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace -- -D warnings
 
+      - name: Clippy core diagnostic examples
+        run: cargo clippy --locked -p ndarx-core --examples -- -D warnings
+
   rust-test:
     name: Rust Tests
     runs-on: ubuntu-latest
@@ -59,7 +62,9 @@ jobs:
         run: cargo test --locked -p ndarx-core
 
       - name: Test core allocation diagnostic contracts
-        run: cargo test --locked -p ndarx-core --example add_lifetime
+        run: |
+          cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions
+          cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions
 
   rust-feature-check:
     name: Rust Feature Checks

@@ -81,8 +81,10 @@ Run these before submitting a change:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
+cargo clippy --locked -p ndarx-core --examples -- -D warnings
 cargo test --locked -p ndarx-core
-cargo test --locked -p ndarx-core --example add_lifetime
+cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions
+cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
@@ -568,10 +570,21 @@ filesystem reads, exact inventory/containment checks and fresh atomic offline ve
 but does not authorize review, authenticate archives or run a protected collector.
 Its real CLI/failure-path tests are included in `bench:diagnostic:test`.
 The dependency-free Rust `add_lifetime` example separately
-tests core lifetime contracts; CI runs its four functional tests. `bench:add:layers`
+tests core lifetime contracts. The `pool_transitions` example observes untimed,
+process-wide System allocation requests across ordered, repeated-size add stages,
+using a counting allocator confined to that executable. It preserves the first
+output transition without an add warmup and validates all held results before
+counting release separately. Counters are not pool-hit, live-byte or RSS metrics;
+input/holder/validation allocations sit outside the observation windows. CI tests
+both examples with default and no-default features and lints the examples.
+`bench:add:layers`
 compares matched native JS layers with balanced contract order, bounded result counts,
 explicit GC policy and a soft RSS-growth guard. Keep actual `{out}` return identity,
 contiguity, full values and non-aliasing covered when changing this probe.
+Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
+process; fresh fixtures and calibration mean post-transition timing, not cold
+first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
+repeated-size rows. Legacy `--size` runs keep their existing report shape.
 Explicit `bench:wasm:report -- --wasm-flavor <name>` diagnostics isolate a byte-verified
 copy, check flavor before timing and loaded closure afterward, and clean up before
 publishing success. Default auto-selection alpha reports remain unchanged. See

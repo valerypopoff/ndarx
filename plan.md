@@ -526,6 +526,22 @@ local before/experiment/restored runs and alpha memory checks are diagnostics on
 the restored verdict is not an all-canary acceptance pass. Protected host/review,
 memory/flavor integration and performance acceptance remain OPEN as specified below.
 
+**DONE locally — ordered allocation diagnostics after `ac93780`:** the standalone
+`pool_transitions` Rust example counts allocation/reallocation/deallocation requests
+across repeated-size stages without warming allocating add; release is observed
+separately after full held-output validation. Its five functional tests cover CLI
+bounds, System forwarding, counter wrap rejection and pooled/non-pooled sequences.
+Both core diagnostic examples are wired into default/no-default-feature CI and
+example Clippy. The JS add-layer runner accepts explicit ordered sequences with
+separate stage identity, unchanged legacy output and whole-run RSS protection.
+These are diagnostic tools, not a product pool change or accepted performance gain.
+Cleanup verification passed 3,738 native tests, 92 diagnostic and 44 comparison-tooling
+tests, nine example tests under each feature configuration, workspace/example Clippy,
+formatting, documentation claims and 407 local links. Release-mode counter CLI output
+was checked with and without default features; real JS sequence smokes completed both
+100K/1M workload orders with all three stages preserved. These smokes establish output
+and correctness contracts only, not matched feature-policy comparisons or speed floors.
+
 ### Current completion order
 
 1. **Next external gate: R2.2 hosted archive bundle.** The completed candidate lifecycle closure
@@ -1837,15 +1853,31 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    contains noisy rows and a 1K preallocated slowdown despite unchanged numerical source.
    It is not an all-canary acceptance pass. Three focused core regressions now protect
    final-view reclamation, ordinary arena-overflow fallback and independent large-buffer
-   admission with full small classes. Allocation/admission causality is not instrumented.
-   **Next profiling piece (OPEN):** design workload-transition tests in `pool.rs` and matched
-   add probes before reconsidering admission/reuse policy. Any replacement must preserve
+   admission with full small classes. These historical reports did not instrument
+   allocation/admission causality.
+   **DONE locally — ordered allocator-traffic and JS transition probes:**
+   `crates/core/examples/pool_transitions.rs` uses an executable-only System wrapper,
+   raw atomic snapshots and checked allocation/release deltas. Repeated-size inputs
+   stay alive for the full sequence; there is no add warmup or pool reset. Full values,
+   layout, independent held results and unchanged inputs are checked outside observation
+   windows. Output and distinct-input payloads are bounded separately. Five tests cover
+   CLI limits, allocator forwarding, counter wrap rejection and pooled/non-pooled stages;
+   both core examples run under default/no-default CI and example Clippy.
+   `benchmarks/add-layers.mjs --sequence` preserves 2..16 ordered stages, repeated sizes,
+   fresh fixtures/calibration, explicit zero-based stage identity and the existing
+   whole-process RSS guard. Its parser/order/failure tests preserve legacy `--size`
+   behavior. JS timings are post-transition, not cold allocation latency; Rust counts
+   are process-wide request traffic, not pool hits, live bytes, RSS or protected proof.
+   **Next profiling piece (OPEN):** capture both orderings with these probes on the
+   unchanged pool, then design workload-transition admission tests in `pool.rs` before
+   reconsidering admission/reuse policy. Any replacement must preserve
    large-array reuse after small-array bursts, final-view ownership, arena overflow/merge
    behavior and explicit per-pool memory bounds. Do not merely increase bucket counts under
    one shared budget or tune a kernel from these lifetime timings. Measure both workload
    orders and 1K/100K/1M plus the existing canaries on a fresh same-lifecycle baseline;
-   reject regressions instead of weakening limits. Actual allocation counts, broader layout
-   probes and an accepted product optimization remain OPEN.
+   reject regressions instead of weakening limits. The counter harness is implemented;
+   causal before/after analysis, broader layout probes and an accepted product optimization
+   remain OPEN. Do not confuse an allocator request counter with direct pool instrumentation.
    Use the existing canaries after any proposed optimization; the noisy 2026-09-05
    same-binary repeats are not acceptance evidence and cannot choose a crossover.
 

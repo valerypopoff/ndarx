@@ -20,6 +20,7 @@ that must remain protected while those gaps are closed.
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native envelope directories and writes fresh offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
+| `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
 | `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
@@ -286,11 +287,51 @@ elapsed time, not allocation counts or RSS, and has no protected provenance. The
 matched stable/experimental/raw-adapter runner below complements it; do not infer
 cross-layer speedups from different lifetime contracts.
 
+### Untimed core allocation transitions
+
+```bash
+cargo test --locked -p ndarx-core --example pool_transitions
+cargo test --locked -p ndarx-core --no-default-features --example pool_transitions
+cargo run --locked --release -p ndarx-core --example pool_transitions -- --size 100000 --size 1000000 --size 100000 --cycles 2 --budget-mib 128
+cargo run --locked --release -p ndarx-core --example pool_transitions -- --size 1000000 --size 100000 --size 1000000 --cycles 2 --budget-mib 128
+```
+
+Run each order in a fresh process. This diagnostic executable alone wraps `System`
+with allocation-free atomic counters; production allocators and pooling are unchanged.
+It retains one validated input pair per distinct size, does no allocating-add warmup,
+and never resets the pool or opens an arena. Each stage preallocates its holder,
+counts core add while all outputs remain alive, validates full values, shape, layout,
+input immutability and independent storage outside the counter windows, then counts
+release separately. JSON appears on stdout only after the entire sequence succeeds.
+`cycle` and `position` are zero-based; compare ordered stages, not pooled size averages.
+
+Defaults are 100K/1M/100K, two cycles and 32 MiB output payload per stage (auto batches
+41/4/41). Repeated `--size` accepts 1..16 ordered stages, `--cycles` 1..8,
+`--budget-mib` 1..256, and optional `--batch` 1..256 must fit every stage exactly.
+Automatic batches also stop at 256 outputs. Distinct input pairs have a separate
+256 MiB aggregate payload cap. These are not process-memory caps: pool retention,
+metadata, holder and full-value-validation scratch are excluded. Rayon is explicitly
+initialized with one thread when enabled; no-default builds record zero Rayon threads.
+Release builds are recommended; the report records feature/debug settings, not a
+protected build identity. There are no elapsed-time or speedup fields.
+
+Raw snapshots and checked deltas distinguish allocation, zeroed allocation,
+reallocation, deallocation, successful bytes and failed requests. Requested bytes
+include failures; successful reallocations also record the released old layout.
+Deallocation/old-layout bytes can originate before the window, so subtracting them
+does not establish live or retained memory. Counters cover the entire process and
+atomic snapshots are not transactional across concurrent threads. They describe
+allocator request-layout traffic, not physical allocation, RSS peaks or pool hits.
+Input, holder and validation allocations are excluded from stage deltas but remain
+visible in the cumulative snapshots. CI checks behavior, never performance floors.
+
 ### Matched native JavaScript add layers
 
 ```bash
 npm run bench:add:layers -- --size 100000 --rounds 12 --target-ms 20 --budget-mib 32
 npm run bench:add:layers -- --size 100000 --gc-mode sync --retention batch
+npm run bench:add:layers -- --sequence 100000,1000000,100000 --rounds 12 --target-ms 20 --budget-mib 128
+npm run bench:add:layers -- --sequence 1000000,100000,1000000 --rounds 12 --target-ms 20 --budget-mib 128
 ```
 
 `benchmarks/add-layers.mjs` compares stable, experimental and raw-adapter allocating
@@ -301,6 +342,15 @@ outputs and the payload budget. The cap can shorten a sample below its target;
 raw iterations/elapsed time remain in the report. The Rust probe repeats complete
 batches to its target, so its timing window and immediate-drop mode are not identical
 to JavaScript's `latest` retention. Use the same input size/budget when investigating.
+
+`--sequence` accepts 2..16 comma-separated positive sizes, preserving repetitions;
+it is mutually exclusive with repeatable, distinct `--size`. Each stage gets fresh
+fixtures, validation and calibration, but shares the process pool with earlier stages.
+The report adds `policy.sizeSequence` (`ordered-size-stages-v1`) and a zero-based
+`stageIndex` on each size result. Never merge repeated-size rows or treat their warmed
+samples as cold transition latency. Normal `--size` runs retain their prior policy
+and result shape. Failures stop the sequence without publishing partial success;
+the same RSS-growth guard spans every stage. Use fresh processes for opposite orders.
 
 Values, float64 shape/contiguity, independently live output storage, input immutability
 and actual experimental `{out}` return identity are checked before and after timing.

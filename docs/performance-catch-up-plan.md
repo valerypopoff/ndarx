@@ -5,7 +5,7 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-05 after `4bbc4a5`: R5.1-A's retained-artifact
+Status reconciled on 2026-09-05 after `ac93780`: R5.1-A's retained-artifact
 foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL, with source gaps as well
 as controlled-host evidence still needed. The percentages below are historical
 diagnostics, not measurements of the current checkout or accepted baselines.
@@ -78,9 +78,13 @@ retain the `2026-09-05-pool-` prefix.
 
 The next pool proposal must test small-to-large and large-to-small transitions,
 preserve the existing 1M canary and memory limits, and validate final-view and
-arena reclamation before performance acceptance. Actual allocation instrumentation
-and controlled retained repetitions remain OPEN. The committed change hardens the
-measurement and memory contracts; it does not claim a numerical speed improvement.
+arena reclamation before performance acceptance. The executable-only `pool_transitions`
+System request counters and explicit JS add-layer size sequences are now implemented.
+They preserve ordered, repeated-size observations; Rust allocation/release windows
+exclude validation, while JS stages include fresh untimed calibration. These are not
+pool-hit counters, live memory or cold-transition timing. Capturing and interpreting
+matched before/after transitions and controlled retained repetitions remain OPEN.
+The diagnostic work does not claim a numerical speed improvement or change the pool.
 
 After restoring the original product pool, another v2 run recovered stable 1M add
 to about 819 ops/s (baseline 769; rejected candidate 578), and the alpha memory
@@ -283,8 +287,10 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   change. Keep Wasm baselines per flavor rather than merging them.
 - **DONE for elapsed add timing:** diagnostic harnesses cover stable facade,
   experimental entry point, raw native adapter and Rust core with explicit
-  allocation/lifetime differences. **OPEN:** allocation-count instrumentation,
-  isolating wrapping costs and broader operation/layout coverage.
+  allocation/lifetime differences. **DONE locally:** ordered Rust System-request
+  counters and repeated-size JS stages. **OPEN:** causal before/after allocation
+  analysis, direct pool-hit instrumentation if needed, isolating wrapping costs
+  and broader operation/layout coverage.
 - **DONE locally:** deterministic contiguous neighboring sizes in
   `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride and non-square/batched
   probes still need executable coverage under B3; the current sidecar only plans

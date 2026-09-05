@@ -19,6 +19,7 @@ const MAX_RSS_GROWTH_BYTES = 512 * MIB;
 let sink;
 const HELP = `Usage: node --expose-gc benchmarks/add-layers.mjs [options]
   --size <n>          Repeat for up to 16 sizes (default: 1000, 100000, 1000000)
+  --sequence <n,...> Ordered 2..16 size stages, repeats allowed; excludes --size
   --rounds <n>        Complete six-round cycles, 6..60 (default: 6)
   --target-ms <n>     Calibration target, 1..1000 ms (default: 10)
   --budget-mib <n>    Allocating batch payload limit, 1..256 (default: 32)
@@ -31,6 +32,8 @@ Native checkout only; build numerical/JS changes first. Raw adapters and preallo
 outputs are internal diagnostics, not public API or operation-aligned NumPy evidence.
 Payload limits exclude inputs, pool capacity, allocator metadata and delayed finalizers.
 Allocating batches hold at most 256 outputs; observed RSS growth above 512 MiB aborts.
+Sequence stages preserve the process pool, with fresh fixtures and calibration per stage;
+they measure post-transition behavior, not cold first-allocation latency.
 `;
 
 export function parseAddLayerArgs(args) {
@@ -39,26 +42,47 @@ export function parseAddLayerArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i];
     if (flag === '--help') { options.help = true; continue; }
-    const key = { '--size': 'sizes', '--rounds': 'rounds', '--target-ms': 'targetMs', '--budget-mib': 'budgetMiB', '--gc-mode': 'gcMode', '--retention': 'retentions', '--output': 'output' }[flag];
+    const key = { '--size': 'sizes', '--sequence': 'sizeSequence', '--rounds': 'rounds', '--target-ms': 'targetMs', '--budget-mib': 'budgetMiB', '--gc-mode': 'gcMode', '--retention': 'retentions', '--output': 'output' }[flag];
     const value = args[++i];
     if (!key || !value || value.startsWith('--')) throw new Error(`unknown or missing value: ${flag}`);
     if (!['sizes', 'retentions'].includes(key) && seen.has(key)) throw new Error(`duplicate ${flag}`);
     seen.add(key);
-    if (['sizes', 'rounds', 'targetMs', 'budgetMiB'].includes(key)) {
+    if (key === 'sizeSequence') {
+      const sizes = value.split(',');
+      if (sizes.some((size) => !/^[1-9]\d*$/.test(size) || !Number.isSafeInteger(Number(size)))) {
+        throw new Error('--sequence requires comma-separated positive integers');
+      }
+      options.sizeSequence = { id: 'ordered-size-stages-v1', sizes: sizes.map(Number) };
+    } else if (['sizes', 'rounds', 'targetMs', 'budgetMiB'].includes(key)) {
       if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(`${flag} requires a positive integer`);
       if (key === 'sizes') options.sizes.push(Number(value));
       else options[key] = Number(value);
     } else if (key === 'retentions') options.retentions.push(value);
     else options[key] = value;
   }
+  if (seen.has('sizes') && seen.has('sizeSequence')) throw new Error('--sequence and --size are mutually exclusive');
+  if (options.sizeSequence) options.sizes = options.sizeSequence.sizes;
   if (!options.sizes.length) options.sizes = [1000, 100000, 1000000];
   if (!options.retentions.length) options.retentions = ['latest', 'batch'];
   if (options.rounds > 60 || options.rounds % 6 || options.targetMs > 1000 || options.budgetMiB > 256) throw new Error('round, target or budget outside supported bounds');
-  if (options.sizes.length > 16 || new Set(options.sizes).size !== options.sizes.length) throw new Error('at most 16 distinct sizes are allowed');
+  if (options.sizeSequence) {
+    if (options.sizes.length < 2 || options.sizes.length > 16) throw new Error('--sequence requires 2..16 size stages');
+  } else if (options.sizes.length > 16 || new Set(options.sizes).size !== options.sizes.length) throw new Error('at most 16 distinct sizes are allowed');
   if (!['drain', 'sync'].includes(options.gcMode)) throw new Error('gc mode must be drain or sync');
   if (new Set(options.retentions).size !== options.retentions.length || options.retentions.some((value) => !['latest', 'batch'].includes(value))) throw new Error('retention must be latest and/or batch without duplicates');
   for (const size of options.sizes) allocationCap(size, options.budgetMiB * MIB);
   return options;
+}
+
+/** Preserve ordered stages in one process; each measurement owns its fixtures and calibration. */
+export async function runSizeStages(options, { measure, drain = () => settleFinalizers('drain') }) {
+  const results = [];
+  for (const [stageIndex, size] of options.sizes.entries()) {
+    await drain();
+    const measured = await measure(size);
+    results.push(options.sizeSequence ? { ...measured, stageIndex } : measured);
+  }
+  return results;
 }
 
 export function allocationCap(size, budgetBytes) {
@@ -240,22 +264,21 @@ export async function main(args = process.argv.slice(2)) {
       gcMode: options.gcMode, gcPasses: 4, calibrationAndRoundBoundaryGcMode: 'drain',
       maxAllocatingIterations: 256, maxRssGrowthBytes: MAX_RSS_GROWTH_BYTES,
       threadPolicy: 'fixed:1', retentions: options.retentions,
-      calibration: 'raw layer sets identical counts within each contract; setup, GC and finalizer settlement excluded' };
+      calibration: 'raw layer sets identical counts within each contract; setup, GC and finalizer settlement excluded',
+      ...(options.sizeSequence ? { sizeSequence: options.sizeSequence } : {}) };
     const environment = captureBenchmarkEnvironment({ tier: 'native', suite: 'ndarx-native-add-layers', policy });
     const source = { revision: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '', nativeArtifact,
       runnerSha256: createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex'),
       runtime: stable.showRuntime(), javascriptClosure: javascriptClosureMetadata(join(ROOT, 'dist'), collectCompiledJavaScriptArtifacts(join(ROOT, 'dist'))) };
-    const sizes = [];
-    for (const size of options.sizes) {
-      await settleFinalizers('drain');
-      sizes.push(await measureSize(createAddLayers(stable, experimental, raw, size), size, options, checkMemory));
-    }
+    const sizes = await runSizeStages(options, {
+      measure: (size) => measureSize(createAddLayers(stable, experimental, raw, size), size, options, checkMemory),
+    });
     const report = { schemaVersion: 1, suite: 'ndarx-native-add-layers', generatedAt: new Date().toISOString(),
       claimEligibility: { eligible: false, reasons: ['layer-lifetime-diagnostic', 'not-protected-evidence'] },
       policy, environment, source, initialRss,
       memoryContract: 'RSS checkpoints are not peaks or a hard OS memory limit; payload bounds exclude inputs, allocator overhead, pools and delayed native finalizers; GC turns do not prove all finalizers completed', sizes };
     commitComparisonOutput(attempt, `${JSON.stringify(report, null, 2)}\n`);
-    console.table(sizes.flatMap((entry) => entry.summaries.map((row) => ({ size: entry.size, layer: row.layer, contract: `${row.allocation}/${row.retention}`, 'ns/op': Math.round(row.medianNs), 'MAD %': row.madPercent.toFixed(2) }))));
+    console.table(sizes.flatMap((entry) => entry.summaries.map((row) => ({ ...(options.sizeSequence ? { stageIndex: entry.stageIndex } : {}), size: entry.size, layer: row.layer, contract: `${row.allocation}/${row.retention}`, 'ns/op': Math.round(row.medianNs), 'MAD %': row.madPercent.toFixed(2) }))));
     console.log(`Diagnostic saved: ${output}`);
     return report;
   } catch (error) { failComparisonOutputAttempt(attempt, { error: error.message }); throw error; }

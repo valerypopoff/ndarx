@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { allocationCap, buildAddLayerSchedule, createAddLayers, createMemoryGuard, measureAddBatch, parseAddLayerArgs, settleFinalizers, validateAddLayers } from './add-layers.mjs';
+import { allocationCap, buildAddLayerSchedule, createAddLayers, createMemoryGuard, measureAddBatch, parseAddLayerArgs, runSizeStages, settleFinalizers, validateAddLayers } from './add-layers.mjs';
 
 const array = (data) => ({
   data: Float64Array.from(data), dtype: 'float64', shape: [data.length], isCContiguous: true,
@@ -36,6 +36,87 @@ test('CLI is bounded, explicit and help does not import the native runtime or re
   });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Payload limits exclude/);
+  assert.match(run.stdout, /--sequence/);
+});
+
+test('explicit size sequences preserve ordered repetitions and normal measurement policy', () => {
+  const defaults = parseAddLayerArgs([]);
+  assert.deepEqual(defaults, { sizes: [1000, 100000, 1000000], rounds: 6, targetMs: 10,
+    budgetMiB: 32, gcMode: 'drain', retentions: ['latest', 'batch'] });
+  const sequence = parseAddLayerArgs(['--sequence', '100000,1000000,100000']);
+  assert.deepEqual(sequence.sizeSequence, { id: 'ordered-size-stages-v1', sizes: [100000, 1000000, 100000] });
+  assert.deepEqual(sequence.sizes, sequence.sizeSequence.sizes);
+  const { sizes, sizeSequence, ...policy } = sequence;
+  const { sizes: defaultSizes, ...defaultPolicy } = defaults;
+  assert.deepEqual(policy, defaultPolicy);
+  assert.deepEqual(parseAddLayerArgs(['--sequence', '1000000,100000,1000000']).sizes, [1000000, 100000, 1000000]);
+  assert.equal(parseAddLayerArgs(['--sequence', Array(16).fill('17').join(',')]).sizes.length, 16);
+  assert.deepEqual(parseAddLayerArgs(['--size', '1000000', '--size', '100000']).sizes, [1000000, 100000]);
+});
+
+test('sequences reject ambiguous selectors, malformed values and oversized stages', () => {
+  for (const args of [
+    ['--size', '17', '--sequence', '17,19'], ['--sequence', '17,19', '--size', '17'],
+    ['--sequence', '17,19', '--sequence', '19,17'], ['--sequence'], ['--sequence', ''],
+    ...['17', '17,', ',17', '17,,19', '0,17', '-1,17', '1.5,17', '1e3,17', ' 17,19', '17, 19',
+      '9007199254740992,17', Array(17).fill('17').join(',')].map((value) => ['--sequence', value]),
+    ['--sequence', '17,1000000,17', '--budget-mib', '1'],
+  ]) assert.throws(() => parseAddLayerArgs(args));
+  assert.throws(() => parseAddLayerArgs(['--size', '17', '--size', '17']), /distinct sizes/);
+});
+
+test('stage execution drains and awaits every repeated stage in declared order', async () => {
+  const options = parseAddLayerArgs(['--sequence', '100000,1000000,100000']);
+  const events = [];
+  let measurements = 0;
+  const results = await runSizeStages(options, {
+    drain: async () => { events.push('drain-start'); await Promise.resolve(); events.push('drain-end'); },
+    measure: async (size) => {
+      events.push(`measure-start:${size}`);
+      await Promise.resolve();
+      events.push(`measure-end:${size}`);
+      return { size, marker: measurements++ };
+    },
+  });
+  assert.deepEqual(events, options.sizes.flatMap((size) => ['drain-start', 'drain-end', `measure-start:${size}`, `measure-end:${size}`]));
+  assert.deepEqual(results, [
+    { size: 100000, marker: 0, stageIndex: 0 },
+    { size: 1000000, marker: 1, stageIndex: 1 },
+    { size: 100000, marker: 2, stageIndex: 2 },
+  ]);
+});
+
+test('legacy stages keep their existing result payload without sequence labels', async () => {
+  const options = parseAddLayerArgs([]);
+  const expected = options.sizes.map((size) => ({ size, dtype: 'float64', samples: [{ iterations: 4 }] }));
+  let index = 0;
+  const results = await runSizeStages(options, { drain: async () => {}, measure: async () => expected[index++] });
+  assert.deepEqual(results, expected);
+  assert.ok(results.every((result) => !Object.hasOwn(result, 'stageIndex')));
+  assert.equal(Object.hasOwn(options, 'sizeSequence'), false);
+});
+
+test('a failed drain or measurement stops the sequence before any later stage', async () => {
+  const options = parseAddLayerArgs(['--sequence', '17,19,17']);
+  for (const failureAt of ['drain', 'measure']) {
+    const events = [];
+    let stage = -1;
+    await assert.rejects(runSizeStages(options, {
+      drain: async () => {
+        stage += 1;
+        events.push(`drain:${stage}`);
+        if (stage === 1 && failureAt === 'drain') throw new Error('stage failed');
+      },
+      measure: async (size) => {
+        events.push(`measure:${stage}`);
+        if (stage === 1 && failureAt === 'measure') throw new Error('stage failed');
+        return { size };
+      },
+    }), /stage failed/);
+    assert.deepEqual(events, failureAt === 'drain'
+      ? ['drain:0', 'measure:0', 'drain:1']
+      : ['drain:0', 'measure:0', 'drain:1', 'measure:1']);
+  }
 });
 
 test('allocation caps bound every identical allocating layer batch', () => {
