@@ -5,10 +5,10 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-05 after `ac93780`: R5.1-A's retained-artifact
-foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL, with source gaps as well
-as controlled-host evidence still needed. The percentages below are historical
-diagnostics, not measurements of the current checkout or accepted baselines.
+Status reconciled on 2026-09-05 after `ca954d3` and the bounded-surplus candidate:
+R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
+with source gaps as well as controlled-host evidence still needed. The percentages
+below are dated diagnostic snapshots, not accepted baselines or release claims.
 The focused local workflow, early Python discovery, selected Wasm fixtures and
 offline before/after comparison are now implemented; see `bench:local` in
 [`benchmarking.md`](benchmarking.md). Checkout regression evaluation now validates
@@ -17,6 +17,8 @@ R2.1-B also completed atomic memory JSON output. The native-only pure protected-
 evaluator, offline filesystem/CLI boundary, matched JS/core add probes and explicit
 isolated Wasm-flavor diagnostics are implemented. Trusted retained collection/enforcement,
 protected memory/flavor decisions, broader layout probes and controlled-host acceptance remain OPEN.
+The current pool candidate is correctness-tested but not performance-accepted: its
+allocation benefits coexist with a preallocated-add warning and higher native idle RSS.
 
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
@@ -82,9 +84,10 @@ arena reclamation before performance acceptance. The executable-only `pool_trans
 System request counters and explicit JS add-layer size sequences are now implemented.
 They preserve ordered, repeated-size observations; Rust allocation/release windows
 exclude validation, while JS stages include fresh untimed calibration. These are not
-pool-hit counters, live memory or cold-transition timing. Capturing and interpreting
-matched before/after transitions and controlled retained repetitions remain OPEN.
-The diagnostic work does not claim a numerical speed improvement or change the pool.
+pool-hit counters, live memory or cold-transition timing. Matched allocator-request
+observations are now DONE locally below; matched JS transition timing and controlled
+retained repetitions remain OPEN. The diagnostic-tool commit itself did not change
+the pool or establish a numerical speed improvement.
 
 After restoring the original product pool, another v2 run recovered stable 1M add
 to about 819 ops/s (baseline 769; rejected candidate 578), and the alpha memory
@@ -92,6 +95,46 @@ contract passed with about 3.3 MiB post-GC growth. The complete local verdict is
 still inconclusive: it includes noisy rows and an isolated 1K preallocated slowdown
 despite no remaining numerical-source change. Preserve that result too; it is not
 an all-canary pass or evidence for a new performance floor.
+
+### Bounded-surplus candidate assessment, 2026-09-05
+
+Subsequent unchanged-pool observations repeated both 100K/1M orders twice at 32 and
+128 MiB, with identical allocator-request deltas in each pair. At 32 MiB, warm 100K
+stages still requested 30,411,656 allocation bytes while warm 1M stages requested
+288 metadata bytes. A 131073/1M/1M sequence also exposed the original large bucket's
+inability to replace too-small retained buffers: every 1M stage allocated 32,000,288
+bytes. The bounded-surplus/best-fit candidate in `pool.rs` addresses these distinct
+causes while preserving eight baseline admissions per bucket and the original
+per-pool capacity ceiling. Large takes use best-fit; full large buckets may upgrade
+their smallest entry, reclaiming only explicit-class surplus when necessary.
+
+Candidate request profiles repeated identically in both orders at both budgets.
+At 32 MiB, warm mixed 100K requests fell to 2,952 metadata bytes; warm 1M remained
+at 288. At 128 MiB, warm mixed 100K requests fell by 6.62%, while warm 1M requests
+were unchanged. In the near-class-edge sequence, later 1M stages now request only
+288 bytes after the first payload allocation. Cold payload requests are unchanged.
+These are allocator-request reductions, not RSS savings or throughput percentages.
+
+Performance acceptance remains OPEN. The nine-case comparison had noisy rows and
+a 14.0% preallocated-add/1K slowdown with both MAD values below 1%. A focused reverse-
+build-order pair observed allocating add/100K +31.68% stable / +32.99% experimental,
+but preallocated add/1K -36.26%; these rows had MAD below 5%. Another focused pair
+was partly noisy. Preserve all verdicts under ignored `2026-09-05-surplus-*`, rather
+than selecting only the positive rows. The slowdown's cause is not established.
+
+Both native and auto-selected Wasm alpha memory checks passed their unchanged
+coarse limits. Native absolute post-GC RSS nevertheless rose from 73,723,904 to
+118,038,528 bytes (+42.26 MiB / +60.1%). Absolute sampled peak was essentially
+unchanged (+0.09%); warmer pre-baseline retention explains much of the lower
+reported peak growth. Wasm post-GC RSS was approximately unchanged. The workload
+creates about fifty 1 MiB byte buffers between drains, consistent with the extra
+retention, but this is source-derived reasoning rather than a measured pool census.
+
+The implementation and correctness coverage are DONE locally; no-regression
+acceptance is not. Next isolate the preallocated warning, then choose a measured
+idle-cache budget or separate the large-bucket repair from surplus retention.
+Do not relax benchmark floors or growth limits to accept the candidate. The exact
+tests, observations and remaining gates are in the R5.1-B3 ledger in `plan.md`.
 
 ### Historical baseline context
 

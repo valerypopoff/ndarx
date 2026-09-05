@@ -1868,18 +1868,73 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    whole-process RSS guard. Its parser/order/failure tests preserve legacy `--size`
    behavior. JS timings are post-transition, not cold allocation latency; Rust counts
    are process-wide request traffic, not pool hits, live bytes, RSS or protected proof.
-   **Next profiling piece (OPEN):** capture both orderings with these probes on the
-   unchanged pool, then design workload-transition admission tests in `pool.rs` before
-   reconsidering admission/reuse policy. Any replacement must preserve
-   large-array reuse after small-array bursts, final-view ownership, arena overflow/merge
-   behavior and explicit per-pool memory bounds. Do not merely increase bucket counts under
-   one shared budget or tune a kernel from these lifetime timings. Measure both workload
-   orders and 1K/100K/1M plus the existing canaries on a fresh same-lifecycle baseline;
-   reject regressions instead of weakening limits. The counter harness is implemented;
-   causal before/after analysis, broader layout probes and an accepted product optimization
-   remain OPEN. Do not confuse an allocator request counter with direct pool instrumentation.
-   Use the existing canaries after any proposed optimization; the noisy 2026-09-05
+   **Transition capture and admission regression coverage DONE locally:** the next
+   observations and candidate implementation are recorded below. Broader layout probes,
+   matched JS transition timings and an accepted product optimization remain OPEN.
+   Do not confuse allocator-request traffic with direct pool instrumentation, or tune
+   a kernel from lifetime timings. Require 1K/100K/1M and existing canaries under the
+   same lifecycle; reject regressions instead of weakening limits. Earlier noisy
    same-binary repeats are not acceptance evidence and cannot choose a crossover.
+
+   **DONE locally — unchanged-pool request observations after `ca954d3`:** two
+   fresh-process repetitions of both 100K/1M orders at 32 and 128 MiB produced
+   identical per-stage allocation/release deltas. At 32 MiB, warm 100K stages still
+   requested 30,411,656 allocation bytes while warm 1M stages needed only 288
+   metadata bytes. A separate 131073/1M/1M sequence reproduced large-bucket pollution:
+   every 1M stage requested 32,000,288 bytes because smaller large entries blocked
+   return admission. Original reports and exact baseline binaries are preserved under
+   ignored `benchmarks/reports/local/2026-09-05-surplus-*`, not protected baselines.
+   The focused full-policy nine-case baseline and 12-round layer transitions completed,
+   but noisy rows prevent all-canary acceptance.
+   **DONE locally — bounded-surplus candidate implementation and correctness coverage:** `pool.rs`
+   preserves eight baseline slots per bucket, lends unused capacity to at most 64
+   entries per explicit class, reclaims only above-eight surplus for protected admissions,
+   and keeps the original 83,853,312-byte per-pool bound. Large takes use best-fit;
+   full large buckets can upgrade their smallest eligible entry. Regression coverage
+   checks exact accounting, count/byte limits, protected admissions in both orders,
+   large-bucket pollution and mixed-size best-fit, nested merges, final-view return
+   on another thread, and impossible requests with/without an active arena. Optional
+   metadata growth is fallible before eviction; allocation-failure injection is not tested.
+   Verification: 737 core unit tests plus 19 integration tests with default features;
+   734 plus 19 without defaults; nine example tests in each mode; complete native and
+   forced-Wasm suites each pass 68 files / 3,738 tests after rebuilding the candidate
+   native addon and all three Wasm flavors. Workspace/example Clippy and formatting pass.
+   Cleanup verification also passes 92 diagnostic and 44 comparison-harness tests,
+   public API/declaration/isolation checks, public typechecking, documentation claims
+   and 408 local documentation links. Generated artifacts and diagnostic reports stay ignored.
+
+   **DONE locally — candidate allocator-request comparison:** both workload orders at
+   32/128 MiB repeated twice with identical request/release deltas. At 32 MiB, warm
+   mixed 100K allocation bytes fell from 30,411,656 to 2,952 (metadata only); warm 1M
+   remained at 288. At 128 MiB, warm mixed 100K fell from 158,347,000 to 147,861,240
+   bytes (6.62%); warm 1M remained at 64,001,152. In the near-class-edge pollution
+   sequence, the first 1M stage still allocates 32,000,288 bytes, but subsequent stages
+   now require 288 rather than repeated payload allocations. Cold payload requests are
+   unchanged. These are request-byte reductions, not throughput or RSS savings.
+
+   **Acceptance OPEN — performance warning and idle-memory trade-off:** the nine-case
+   local verdict has unstable rows and a 14.0% preallocated-add/1K slowdown with both
+   MAD values below 1%. Fresh two-case pairs preserve the warning: one is noisy; the
+   reverse-build-order pair shows 100K allocating add +31.68% stable / +32.99%
+   experimental, but 1K preallocated add -36.26%, all with within-run MAD below 5%.
+   These are diagnostic observations, not an accepted speedup or an established cause.
+   Both native and auto-selected Wasm alpha memory checks pass unchanged coarse limits.
+   Native absolute post-GC RSS nevertheless rises from 73,723,904 to 118,038,528 bytes
+   (+42.26 MiB / +60.1%); absolute sampled peak changes by only +0.09%. Warmer baseline
+   retention masks part of this cost in growth-only reporting. Wasm post-GC RSS is
+   approximately unchanged. The candidate is committed for further evaluation, not
+   approved as a no-regression optimization; R5.1-B remains PARTIAL.
+
+   **Next executable work (OPEN):** isolate the 1K preallocated warning using the
+   preserved baseline/current artifacts, standalone versus post-100K cases and repeated
+   matched observations in `benchmarks/comparison-report.mjs` and
+   `benchmarks/add-layers.mjs`; trace
+   `js/ufunc.ts`, `src/lib.rs` and `crates/core/src/ufunc.rs` before choosing a fix.
+   In `pool.rs`, evaluate a separately bounded surplus-byte allowance, or retain the
+   large best-fit/upgrade repair independently of surplus caching. Use repeated absolute
+   RSS and throughput evidence to select the policy, not an increased alpha threshold.
+   Preserve the original reports; any change needs fresh transition, canary and memory
+   observations. Controlled retained evidence and reviewed memory budgets remain OPEN.
 
 ##### R5.1-B4 — Accept controlled evidence and activate protection (external execution OPEN)
 

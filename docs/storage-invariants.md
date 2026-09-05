@@ -9,6 +9,39 @@ The thread-local buffer pool in `crates/core/src/pool.rs` owns only `Vec<u8>`
 allocations. Every allocation placed in the pool must have been created as a
 `Vec<u8>`, and it must eventually be dropped as a `Vec<u8>`.
 
+Each thread-local global pool and each active arena has its own retained-capacity
+budget of 83,853,312 bytes (79.96875 MiB), the original worst-case eight entries
+per explicit class plus eight 8 MiB large entries. This is not a process-memory
+bound: live arrays, multiple threads/arenas, metadata and allocator overhead are
+additional. Individual cached byte buffers remain limited to 4 KiB..8 MiB, and
+explicit-class admissions require the exact class capacity.
+An unchanged worst-case ceiling does not make surplus caching memory-neutral:
+workloads may leave more buffers resident after GC. Compare absolute post-GC RSS
+as well as growth from the warmed baseline; the latter can hide cache preloading.
+
+The first eight occupied slots per bucket are protected from surplus eviction.
+Explicit classes may retain up to 64 entries by borrowing free capacity. An
+above-eight return cannot evict anything. A below-eight return may reclaim only
+other explicit classes' above-eight surplus, largest classes first; this cannot
+consume another class's protected occupancy. A full large bucket may replace
+its smallest entry only with a strictly larger eligible buffer, reclaiming
+explicit surplus if required. Large takes choose the smallest sufficient buffer;
+first-fit plus swap removal does not preserve the same mixed-size reuse behavior
+after replacement. This protects baseline admission, not every surplus cache hit
+or a universal performance claim.
+
+Accounting uses actual `Vec::capacity()`, never logical ndarray size or requested
+bytes. Every take, admission, replacement and surplus eviction updates that sum.
+Optional bucket metadata is reserved fallibly before mutating cached state; a
+failed reserve declines caching. Eviction drops byte vectors directly and never
+re-enters pool TLS. Ordinary active-arena return overflow can fall back to the
+global pool; arena-exit merge overflow is discarded at its designated destination.
+Final byte storage is eligible for return only when `NdArray::drop` obtains
+exclusive storage through `Arc::get_mut`, into the dropping thread's current
+pool/arena. Extra storage owners or overlapping last drops can bypass reuse and
+deallocate normally; they must never permit premature reclamation. Typed owners
+retain their original allocation layout and never enter this byte cache.
+
 `SharedBuffer` privately owns either `Storage::Bytes(Vec<u8>)` or
 `Storage::F64(Vec<f64>)`. Guards expose both variants as bytes while the enum
 retains the allocation's real owner and layout. GEMM and other audited
@@ -143,17 +176,19 @@ JavaScript-number promise.
   typed final storage bypasses it and drops under its original element type.
 - Pool retention is byte-bounded as well as count-bounded: explicit size classes end at 1 MiB,
   the large bucket retains only capacities through 8 MiB, and larger buffers are returned to the
-  allocator. With eight entries per bucket, the maximum cached buffer capacity is
+  allocator. The original eight-per-bucket worst case remains the byte ceiling:
   83,853,312 bytes (79.96875 MiB) per thread-local global pool and independently per arena.
   Active nested arenas do not share one aggregate budget; this is neither total process RSS
   nor a bound on live arrays. Keep small-class and large-buffer reuse protected across workload
-  transitions: the rejected 2026-09-05 larger-bucket experiment preserved this ceiling but
-  regressed large-array allocation. Source inspection suggests small-class buffers exhausted
-  the shared budget; actual allocation/admission instrumentation remains unfinished.
+  transitions: explicit surplus must yield to baseline admissions under the rules above.
+  The rejected earlier 2026-09-05 larger-bucket experiment preserved this ceiling but
+  regressed large-array allocation. The current candidate adds baseline protection and
+  best-fit large reuse; ordered allocator-request probes validate allocation traffic,
+  not direct admission counts, universal speedups or memory non-regression.
 - Arena scopes change where byte buffers wait for reuse; they do not change ownership or layout.
   Ordinary return overflow may fall back to the global pool; exiting an arena merges only
   what fits the destination buckets and drops excess. These are distinct reclamation paths.
-- `NdArray` returns a buffer only when the final strong array/view handle is dropped. The final
+- `NdArray` can return a buffer only when the final exclusive array/view handle is dropped. The final
   handle may be a view rather than the object whose metadata says `owns_data`; `Arc` liveness, not
   that metadata flag, controls reclamation.
 

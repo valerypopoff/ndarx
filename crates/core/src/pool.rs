@@ -23,8 +23,12 @@ const SIZE_CLASSES: [usize; 9] = [
 /// Number of explicit size-class buckets plus one "large" bucket.
 const NUM_BUCKETS: usize = SIZE_CLASSES.len() + 1;
 
-/// Maximum number of buffers to keep per bucket.
-const MAX_PER_BUCKET: usize = 8;
+/// Preserve the original retention allowance in every bucket under pressure.
+const BASE_PER_BUCKET: usize = 8;
+
+/// Explicit classes may borrow unused byte capacity for retained-result bursts.
+const MAX_PER_BUCKET: usize = 64;
+const MAX_LARGE_BUCKET: usize = BASE_PER_BUCKET;
 
 /// Minimum buffer size worth pooling (below this, allocation is cheap enough).
 const MIN_POOL_BYTES: usize = 4096;
@@ -32,17 +36,87 @@ const MIN_POOL_BYTES: usize = 4096;
 /// Largest single allocation retained after an operation completes.
 ///
 /// The explicit size classes stop at 1 MiB; the large bucket covers a bounded
-/// 1-8 MiB window. Bigger arrays are returned to the allocator so the
-/// count-based bucket limit cannot pin several GiB per thread.
+/// 1-8 MiB window. Larger allocations always go back to the allocator.
 const MAX_POOLABLE_BYTES: usize = 8 * 1024 * 1024;
 
-type Buckets = Vec<Vec<Vec<u8>>>;
+/// Exact original worst case: eight buffers in each explicit class and eight
+/// 8 MiB buffers. Each global pool and each arena has its own independent bound.
+const MAX_RETAINED_BYTES: usize = BASE_PER_BUCKET
+    * (2 * SIZE_CLASSES[SIZE_CLASSES.len() - 1] - MIN_POOL_BYTES + MAX_POOLABLE_BYTES);
+
+struct BufferPool {
+    buckets: Vec<Vec<Vec<u8>>>,
+    retained_bytes: usize,
+}
+
+impl BufferPool {
+    fn new() -> Self {
+        Self {
+            buckets: (0..NUM_BUCKETS)
+                .map(|_| Vec::with_capacity(BASE_PER_BUCKET))
+                .collect(),
+            retained_bytes: 0,
+        }
+    }
+
+    #[inline]
+    fn take(&mut self, start_bucket: usize, min_capacity: usize) -> Option<Vec<u8>> {
+        let mut found = None;
+        for bucket in &mut self.buckets[start_bucket..SIZE_CLASSES.len()] {
+            if let Some(buffer) = bucket.pop() {
+                found = Some(buffer);
+                break;
+            }
+        }
+        let mut buffer = found.or_else(|| {
+            let large = &mut self.buckets[SIZE_CLASSES.len()];
+            best_fit_index(large, min_capacity).map(|index| large.swap_remove(index))
+        })?;
+        self.retained_bytes -= buffer.capacity();
+        buffer.clear();
+        Some(buffer)
+    }
+
+    /// Only protected admissions reach this slow path. Removing all surplus
+    /// would restore the old eight-per-bucket bound, so enough room must exist.
+    #[cold]
+    fn reclaim_surplus(&mut self, additional_bytes: usize) {
+        for bucket in self.buckets[..SIZE_CLASSES.len()].iter_mut().rev() {
+            while bucket.len() > BASE_PER_BUCKET
+                && self.retained_bytes + additional_bytes > MAX_RETAINED_BYTES
+            {
+                if let Some(buffer) = bucket.pop() {
+                    self.retained_bytes -= buffer.capacity();
+                    // Byte vectors have no array/TLS callbacks on destruction.
+                    drop(buffer);
+                }
+            }
+            if self.retained_bytes + additional_bytes <= MAX_RETAINED_BYTES {
+                return;
+            }
+        }
+    }
+}
 
 #[inline]
-fn new_buckets() -> Buckets {
-    (0..NUM_BUCKETS)
-        .map(|_| Vec::with_capacity(MAX_PER_BUCKET))
-        .collect()
+fn bucket_limit(bucket_idx: usize) -> usize {
+    if bucket_idx < SIZE_CLASSES.len() {
+        MAX_PER_BUCKET
+    } else {
+        MAX_LARGE_BUCKET
+    }
+}
+
+/// Smallest fitting capacity preserves larger buffers for harder requests.
+/// First-fit plus swap_remove does not preserve this property after upgrades.
+#[inline]
+fn best_fit_index(bucket: &[Vec<u8>], min_capacity: usize) -> Option<usize> {
+    bucket
+        .iter()
+        .enumerate()
+        .filter(|(_, buffer)| buffer.capacity() >= min_capacity)
+        .min_by_key(|(_, buffer)| buffer.capacity())
+        .map(|(index, _)| index)
 }
 
 #[inline]
@@ -61,8 +135,8 @@ fn normalized_alloc_capacity(min_capacity: usize) -> usize {
 }
 
 thread_local! {
-    static BUFFER_POOL: RefCell<Buckets> = RefCell::new(new_buckets());
-    static ARENA_POOL_STACK: RefCell<Vec<Buckets>> = const { RefCell::new(Vec::new()) };
+    static BUFFER_POOL: RefCell<BufferPool> = RefCell::new(BufferPool::new());
+    static ARENA_POOL_STACK: RefCell<Vec<BufferPool>> = const { RefCell::new(Vec::new()) };
     static ARENA_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -86,23 +160,7 @@ fn try_take_from_arena(start_bucket: usize, min_capacity: usize) -> Option<Vec<u
             sync_arena_depth_empty();
             return None;
         };
-        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
-            let bucket = &mut current[bucket_idx];
-            if let Some(mut buf) = bucket.pop() {
-                buf.clear();
-                return Some(buf);
-            }
-        }
-        let large_bucket = &mut current[SIZE_CLASSES.len()];
-        if let Some(buf_idx) = large_bucket
-            .iter()
-            .position(|b| b.capacity() >= min_capacity)
-        {
-            let mut buf = large_bucket.swap_remove(buf_idx);
-            buf.clear();
-            return Some(buf);
-        }
-        None
+        current.take(start_bucket, min_capacity)
     })
 }
 
@@ -123,7 +181,7 @@ fn bucket_index_for_size(size: usize) -> usize {
 }
 
 #[inline]
-fn try_push_into_pool(mut buf: Vec<u8>, pool: &mut [Vec<Vec<u8>>]) -> Option<Vec<u8>> {
+fn try_push_into_pool(mut buf: Vec<u8>, pool: &mut BufferPool) -> Option<Vec<u8>> {
     let cap = buf.capacity();
     if !(MIN_POOL_BYTES..=MAX_POOLABLE_BYTES).contains(&cap) {
         return Some(buf);
@@ -134,13 +192,56 @@ fn try_push_into_pool(mut buf: Vec<u8>, pool: &mut [Vec<Vec<u8>>]) -> Option<Vec
             return Some(buf);
         }
     }
-    buf.clear();
-    let bucket = &mut pool[bucket_idx];
-    if bucket.len() < MAX_PER_BUCKET {
-        bucket.push(buf);
-        return None;
+    let bucket = &mut pool.buckets[bucket_idx];
+    let replacement = if bucket.len() >= bucket_limit(bucket_idx) {
+        if bucket_idx != SIZE_CLASSES.len() {
+            return Some(buf);
+        }
+        let Some(index) = best_fit_index(bucket, 0) else {
+            return Some(buf);
+        };
+        if bucket[index].capacity() >= cap {
+            return Some(buf);
+        }
+        Some(index)
+    } else {
+        None
+    };
+    let additional_bytes = cap - replacement.map_or(0, |index| bucket[index].capacity());
+    let needs_room = pool.retained_bytes + additional_bytes > MAX_RETAINED_BYTES;
+    if needs_room && replacement.is_none() && bucket.len() >= BASE_PER_BUCKET {
+        // Surplus borrows only currently idle capacity, never another bucket's
+        // protected entries or surplus. Below-base returns can reclaim it later.
+        return Some(buf);
     }
-    Some(buf)
+    // Optional cache metadata must not make array destruction abort. Reserve
+    // before any eviction, so a rejected growth leaves the cache unchanged.
+    if replacement.is_none() && bucket.len() == bucket.capacity() && bucket.try_reserve(1).is_err()
+    {
+        return Some(buf);
+    }
+    if needs_room {
+        pool.reclaim_surplus(additional_bytes);
+    }
+    if pool.retained_bytes + additional_bytes > MAX_RETAINED_BYTES {
+        return Some(buf);
+    }
+    buf.clear();
+    if let Some(index) = replacement {
+        let previous = std::mem::replace(&mut pool.buckets[bucket_idx][index], buf);
+        pool.retained_bytes += additional_bytes;
+        drop(previous);
+    } else {
+        pool.buckets[bucket_idx].push(buf);
+        pool.retained_bytes += additional_bytes;
+    }
+    None
+}
+
+fn merge_pool(finished: BufferPool, destination: &mut BufferPool) {
+    for buffer in finished.buckets.into_iter().flatten() {
+        let _ = try_push_into_pool(buffer, destination);
+    }
 }
 
 /// Enter a native arena scope for pooled buffers.
@@ -148,7 +249,7 @@ fn try_push_into_pool(mut buf: Vec<u8>, pool: &mut [Vec<Vec<u8>>]) -> Option<Vec
 pub fn arena_enter() {
     ARENA_POOL_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
-        stack.push(new_buckets());
+        stack.push(BufferPool::new());
         update_arena_depth_from_len(stack.len());
     });
 }
@@ -158,28 +259,20 @@ pub fn arena_enter() {
 pub fn arena_exit() {
     ARENA_POOL_STACK.with(|stack| {
         let mut stack = stack.borrow_mut();
-        let Some(mut finished) = stack.pop() else {
+        let Some(finished) = stack.pop() else {
             ARENA_DEPTH.with(|d| d.set(0));
             return;
         };
         update_arena_depth_from_len(stack.len());
 
         if let Some(parent) = stack.last_mut() {
-            for bucket_idx in 0..NUM_BUCKETS {
-                for buf in finished[bucket_idx].drain(..) {
-                    let _ = try_push_into_pool(buf, parent);
-                }
-            }
+            merge_pool(finished, parent);
             return;
         }
 
         BUFFER_POOL.with(|pool| {
             let mut pool = pool.borrow_mut();
-            for bucket_idx in 0..NUM_BUCKETS {
-                for buf in finished[bucket_idx].drain(..) {
-                    let _ = try_push_into_pool(buf, &mut pool);
-                }
-            }
+            merge_pool(finished, &mut pool);
         });
     });
 }
@@ -213,29 +306,7 @@ pub fn try_take_buffer(min_capacity: usize) -> Result<Vec<u8>, std::collections:
         }
     }
 
-    let pooled = BUFFER_POOL.with(|pool| {
-        let mut pool = pool.borrow_mut();
-
-        for bucket_idx in start_bucket..SIZE_CLASSES.len() {
-            let bucket = &mut pool[bucket_idx];
-            if let Some(mut buf) = bucket.pop() {
-                buf.clear();
-                return Some(buf);
-            }
-        }
-
-        let large_bucket = &mut pool[SIZE_CLASSES.len()];
-        if let Some(buf_idx) = large_bucket
-            .iter()
-            .position(|b| b.capacity() >= min_capacity)
-        {
-            let mut buf = large_bucket.swap_remove(buf_idx);
-            buf.clear();
-            return Some(buf);
-        }
-
-        None
-    });
+    let pooled = BUFFER_POOL.with(|pool| pool.borrow_mut().take(start_bucket, min_capacity));
     if let Some(buffer) = pooled {
         return Ok(buffer);
     }
@@ -412,6 +483,39 @@ pub fn take_i64_buffer(count: usize) -> Vec<i64> {
 mod tests {
     use super::*;
 
+    fn assert_pool_invariants(pool: &BufferPool) {
+        let mut retained = 0;
+        for (index, bucket) in pool.buckets.iter().enumerate() {
+            assert!(bucket.len() <= bucket_limit(index));
+            for buffer in bucket {
+                let capacity = buffer.capacity();
+                assert!(buffer.is_empty());
+                assert!((MIN_POOL_BYTES..=MAX_POOLABLE_BYTES).contains(&capacity));
+                assert_eq!(bucket_index_for_size(capacity), index);
+                if let Some(class_capacity) = class_capacity_for_bucket(index) {
+                    assert_eq!(capacity, class_capacity);
+                }
+                retained += capacity;
+            }
+        }
+        assert_eq!(pool.retained_bytes, retained);
+        assert!(retained <= MAX_RETAINED_BYTES);
+    }
+
+    fn retain(pool: &mut BufferPool, capacity: usize, count: usize) {
+        for _ in 0..count {
+            assert!(try_push_into_pool(Vec::with_capacity(capacity), pool).is_none());
+            assert_pool_invariants(pool);
+        }
+    }
+
+    fn retain_baseline(pool: &mut BufferPool) {
+        for capacity in SIZE_CLASSES {
+            retain(pool, capacity, BASE_PER_BUCKET);
+        }
+        retain(pool, MAX_POOLABLE_BYTES, MAX_LARGE_BUCKET);
+    }
+
     fn assert_typed_copy<T>(values: Vec<T>)
     where
         T: bytemuck::Pod,
@@ -483,12 +587,54 @@ mod tests {
 
     #[test]
     fn oversized_buffers_are_not_retained() {
-        let mut buckets = new_buckets();
+        let mut pool = BufferPool::new();
         let oversized = Vec::with_capacity(MAX_POOLABLE_BYTES + 1);
-        let returned = try_push_into_pool(oversized, &mut buckets);
+        let returned = try_push_into_pool(oversized, &mut pool);
 
         assert!(returned.is_some());
-        assert!(buckets.iter().all(Vec::is_empty));
+        assert!(pool.buckets.iter().all(Vec::is_empty));
+        assert_pool_invariants(&pool);
+    }
+
+    #[test]
+    fn impossible_capacity_requests_preserve_global_and_active_arena_pools() -> Result<(), String> {
+        std::thread::spawn(|| {
+            let snapshot = |pool: &BufferPool| {
+                assert_pool_invariants(pool);
+                pool.buckets
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, bucket)| {
+                        bucket
+                            .iter()
+                            .map(move |buffer| (index, buffer.as_ptr() as usize, buffer.capacity()))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            return_buffer(Vec::with_capacity(MIN_POOL_BYTES));
+            return_buffer(Vec::with_capacity(1024 * 1024 + 8));
+            let global_before = BUFFER_POOL.with(|pool| snapshot(&pool.borrow()));
+            assert!(try_take_buffer(usize::MAX).is_err());
+            BUFFER_POOL.with(|pool| assert_eq!(snapshot(&pool.borrow()), global_before));
+
+            arena_enter();
+            return_buffer(Vec::with_capacity(8192));
+            return_buffer(Vec::with_capacity(1024 * 1024 + 16));
+            let arena_before = ARENA_POOL_STACK.with(|stack| snapshot(&stack.borrow()[0]));
+            assert!(try_take_buffer(usize::MAX).is_err());
+            ARENA_POOL_STACK.with(|stack| {
+                let stack = stack.borrow();
+                assert_eq!(stack.len(), 1);
+                assert_eq!(snapshot(&stack[0]), arena_before);
+            });
+            BUFFER_POOL.with(|pool| assert_eq!(snapshot(&pool.borrow()), global_before));
+            arena_exit();
+            ARENA_DEPTH.with(|depth| assert_eq!(depth.get(), 0));
+            ARENA_POOL_STACK.with(|stack| assert!(stack.borrow().is_empty()));
+            BUFFER_POOL.with(|pool| assert_pool_invariants(&pool.borrow()));
+        })
+        .join()
+        .map_err(|_| "capacity-overflow pool test thread panicked".to_owned())
     }
 
     #[test]
@@ -508,7 +654,11 @@ mod tests {
             ARENA_POOL_STACK.with(|stack| {
                 let stack = stack.borrow();
                 let parent = stack.last().expect("parent arena remains active");
-                assert_eq!(parent[bucket_index_for_size(8192)].len(), MAX_PER_BUCKET);
+                assert_eq!(
+                    parent.buckets[bucket_index_for_size(8192)].len(),
+                    MAX_PER_BUCKET
+                );
+                assert_pool_invariants(parent);
             });
             arena_exit();
         })
@@ -525,18 +675,20 @@ mod tests {
             let view = original.view();
             drop(original);
             BUFFER_POOL.with(|pool| {
-                assert!(pool.borrow().iter().all(Vec::is_empty));
+                assert!(pool.borrow().buckets.iter().all(Vec::is_empty));
             });
             drop(view);
             BUFFER_POOL.with(|pool| {
                 let pool = pool.borrow();
-                let retained: usize = pool.iter().flatten().map(Vec::capacity).sum();
-                assert_eq!(retained, 1024 * 1024);
+                assert_eq!(pool.retained_bytes, 1024 * 1024);
+                assert_pool_invariants(&pool);
             });
             let reused = try_take_buffer(800_000).map_err(|error| error.to_string())?;
             assert_eq!(reused.as_ptr(), pointer);
             BUFFER_POOL.with(|pool| {
-                assert!(pool.borrow().iter().all(Vec::is_empty));
+                let pool = pool.borrow();
+                assert_eq!(pool.retained_bytes, 0);
+                assert_pool_invariants(&pool);
             });
             Ok(())
         })
@@ -560,32 +712,34 @@ mod tests {
             ARENA_POOL_STACK.with(|stack| {
                 let stack = stack.borrow();
                 assert_eq!(stack.len(), 1);
-                assert_eq!(stack[0][bucket].len(), MAX_PER_BUCKET);
+                assert_eq!(stack[0].buckets[bucket].len(), MAX_PER_BUCKET);
+                assert_pool_invariants(&stack[0]);
             });
             BUFFER_POOL.with(|pool| {
                 let pool = pool.borrow();
-                assert_eq!(pool[bucket].len(), 1);
-                assert_eq!(pool[bucket][0].as_ptr(), overflow_pointer);
+                assert_eq!(pool.buckets[bucket].len(), 1);
+                assert_eq!(pool.buckets[bucket][0].as_ptr(), overflow_pointer);
+                assert_pool_invariants(&pool);
             });
 
             // Taking while the arena is active still prefers its own cache.
             let reused = take_buffer(capacity);
             assert_ne!(reused.as_ptr(), overflow_pointer);
-            BUFFER_POOL.with(|pool| assert_eq!(pool.borrow()[bucket].len(), 1));
+            BUFFER_POOL.with(|pool| assert_eq!(pool.borrow().buckets[bucket].len(), 1));
             arena_exit();
             BUFFER_POOL.with(|pool| {
                 let pool = pool.borrow();
-                assert_eq!(pool[bucket].len(), MAX_PER_BUCKET);
-                assert_eq!(
-                    pool.iter().flatten().map(Vec::capacity).sum::<usize>(),
-                    MAX_PER_BUCKET * capacity,
-                );
+                assert_eq!(pool.buckets[bucket].len(), MAX_PER_BUCKET);
+                assert_eq!(pool.retained_bytes, MAX_PER_BUCKET * capacity);
+                assert_pool_invariants(&pool);
             });
 
             // The global class is now full; an ordinary return is discarded.
             return_buffer(reused);
             BUFFER_POOL.with(|pool| {
-                assert_eq!(pool.borrow()[bucket].len(), MAX_PER_BUCKET);
+                let pool = pool.borrow();
+                assert_eq!(pool.buckets[bucket].len(), MAX_PER_BUCKET);
+                assert_pool_invariants(&pool);
             });
             ARENA_DEPTH.with(|depth| assert_eq!(depth.get(), 0));
         })
@@ -595,30 +749,279 @@ mod tests {
 
     #[test]
     fn full_small_classes_preserve_all_large_bucket_slots() {
-        let mut buckets = new_buckets();
+        let mut pool = BufferPool::new();
         for capacity in SIZE_CLASSES {
-            for _ in 0..MAX_PER_BUCKET {
-                assert!(try_push_into_pool(Vec::with_capacity(capacity), &mut buckets).is_none());
-            }
+            retain(&mut pool, capacity, BASE_PER_BUCKET);
         }
-        let small_retained = buckets.iter().flatten().map(Vec::capacity).sum::<usize>();
-        assert_eq!(small_retained, 16_744_448);
-        for _ in 0..MAX_PER_BUCKET {
-            assert!(
-                try_push_into_pool(Vec::with_capacity(MAX_POOLABLE_BYTES), &mut buckets).is_none()
-            );
-        }
-        assert_eq!(buckets[SIZE_CLASSES.len()].len(), MAX_PER_BUCKET);
-        let retained = buckets.iter().flatten().map(Vec::capacity).sum::<usize>();
-        assert_eq!(retained, 83_853_312);
+        assert_eq!(pool.retained_bytes, 16_744_448);
+        retain(&mut pool, MAX_POOLABLE_BYTES, MAX_LARGE_BUCKET);
+        assert_eq!(pool.retained_bytes, 83_853_312);
+        assert_eq!(MAX_RETAINED_BYTES, 83_853_312);
 
         // Full small classes cannot reduce large-buffer admission, while a
         // ninth large buffer still cannot increase the original capacity bound.
-        assert!(try_push_into_pool(Vec::with_capacity(MAX_POOLABLE_BYTES), &mut buckets).is_some());
+        assert!(try_push_into_pool(Vec::with_capacity(MAX_POOLABLE_BYTES), &mut pool).is_some());
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert!(pool
+            .buckets
+            .iter()
+            .all(|bucket| bucket.len() == BASE_PER_BUCKET));
+        assert_pool_invariants(&pool);
+    }
+
+    #[test]
+    fn explicit_bursts_borrow_capacity_without_changing_cold_metadata_or_count_limits() {
+        let mut pool = BufferPool::new();
+        assert!(pool
+            .buckets
+            .iter()
+            .all(|bucket| bucket.capacity() == BASE_PER_BUCKET));
+        retain(&mut pool, 1024 * 1024, MAX_PER_BUCKET);
+        assert_eq!(pool.retained_bytes, 64 * 1024 * 1024);
+        for capacity in [1024 * 1024, 1, 6144, MAX_POOLABLE_BYTES + 1] {
+            let mut buffer = Vec::with_capacity(capacity);
+            buffer.push(17);
+            let pointer = buffer.as_ptr();
+            let before = pool.retained_bytes;
+            let returned = try_push_into_pool(buffer, &mut pool);
+            assert_eq!(returned.as_ref().map(Vec::capacity), Some(capacity));
+            assert_eq!(returned.as_ref().map(Vec::as_ptr), Some(pointer));
+            assert_eq!(returned.as_ref().map(Vec::len), Some(1));
+            assert_eq!(pool.retained_bytes, before);
+            assert_pool_invariants(&pool);
+        }
+        let mut held = Vec::new();
+        for _ in 0..MAX_PER_BUCKET {
+            let buffer = pool.take(bucket_index_for_size(800_000), 800_000);
+            assert_eq!(buffer.as_ref().map(Vec::capacity), Some(1024 * 1024));
+            held.push(buffer);
+            assert_pool_invariants(&pool);
+        }
+        assert_eq!(pool.retained_bytes, 0);
+    }
+
+    #[test]
+    fn small_surplus_yields_to_every_original_baseline_slot() {
+        let mut pool = BufferPool::new();
+        retain(&mut pool, 1024 * 1024, MAX_PER_BUCKET);
+        retain(&mut pool, MAX_POOLABLE_BYTES, MAX_LARGE_BUCKET);
+        assert_eq!(pool.buckets[SIZE_CLASSES.len()].len(), MAX_LARGE_BUCKET);
+        assert_eq!(pool.buckets[SIZE_CLASSES.len() - 1].len(), 15);
+        for capacity in &SIZE_CLASSES[..SIZE_CLASSES.len() - 1] {
+            retain(&mut pool, *capacity, BASE_PER_BUCKET);
+        }
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert!(pool
+            .buckets
+            .iter()
+            .all(|bucket| bucket.len() == BASE_PER_BUCKET));
+        assert_pool_invariants(&pool);
+    }
+
+    #[test]
+    fn large_baseline_does_not_yield_to_small_surplus() {
+        let mut pool = BufferPool::new();
+        retain(&mut pool, MAX_POOLABLE_BYTES, MAX_LARGE_BUCKET);
+        let pointers: Vec<_> = pool.buckets[SIZE_CLASSES.len()]
+            .iter()
+            .map(Vec::as_ptr)
+            .collect();
+        retain(&mut pool, 1024 * 1024, 15);
+        let before = pool.retained_bytes;
+        assert!(try_push_into_pool(Vec::with_capacity(1024 * 1024), &mut pool).is_some());
+        assert_eq!(pool.retained_bytes, before);
         assert_eq!(
-            buckets.iter().flatten().map(Vec::capacity).sum::<usize>(),
-            retained
+            pool.buckets[SIZE_CLASSES.len()]
+                .iter()
+                .map(Vec::as_ptr)
+                .collect::<Vec<_>>(),
+            pointers
         );
-        assert!(buckets.iter().all(|bucket| bucket.len() == MAX_PER_BUCKET));
+        assert_pool_invariants(&pool);
+    }
+
+    #[test]
+    fn surplus_return_cannot_evict_another_buckets_surplus() {
+        let mut pool = BufferPool::new();
+        retain(&mut pool, MAX_POOLABLE_BYTES, MAX_LARGE_BUCKET);
+        retain(&mut pool, 1024 * 1024, 15);
+        for capacity in [512, 256, 128, 64].map(|kib| kib * 1024) {
+            retain(&mut pool, capacity, 1);
+        }
+        retain(&mut pool, MIN_POOL_BYTES, BASE_PER_BUCKET);
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert!(try_push_into_pool(Vec::with_capacity(MIN_POOL_BYTES), &mut pool).is_some());
+        assert_eq!(pool.buckets[SIZE_CLASSES.len() - 1].len(), 15);
+        assert_eq!(pool.buckets[0].len(), BASE_PER_BUCKET);
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert_pool_invariants(&pool);
+    }
+
+    #[test]
+    fn returning_large_loan_reclaims_borrowed_capacity_using_actual_buffer_size(
+    ) -> Result<(), String> {
+        let mut pool = BufferPool::new();
+        retain_baseline(&mut pool);
+        let loan = pool
+            .take(SIZE_CLASSES.len(), MAX_POOLABLE_BYTES)
+            .ok_or("missing large loan")?;
+        let pointer = loan.as_ptr();
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES - MAX_POOLABLE_BYTES);
+        retain(&mut pool, 1024 * 1024, 8);
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert!(try_push_into_pool(loan, &mut pool).is_none());
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert_eq!(pool.buckets[SIZE_CLASSES.len() - 1].len(), BASE_PER_BUCKET);
+        assert!(pool.buckets[SIZE_CLASSES.len()]
+            .iter()
+            .any(|buffer| buffer.as_ptr() == pointer));
+        assert_pool_invariants(&pool);
+
+        let mut higher_class = BufferPool::new();
+        retain(&mut higher_class, 1024 * 1024, 1);
+        let taken = higher_class
+            .take(0, MIN_POOL_BYTES)
+            .ok_or("missing higher-class loan")?;
+        assert_eq!(taken.capacity(), 1024 * 1024);
+        assert_eq!(higher_class.retained_bytes, 0);
+        assert!(try_push_into_pool(taken, &mut higher_class).is_none());
+        assert_eq!(higher_class.retained_bytes, 1024 * 1024);
+        assert_pool_invariants(&higher_class);
+        Ok(())
+    }
+
+    #[test]
+    fn full_large_bucket_upgrades_near_class_edge_pollution() {
+        let mut pool = BufferPool::new();
+        retain(&mut pool, 1024 * 1024 + 8, MAX_LARGE_BUCKET);
+        retain(&mut pool, 8_000_000, 4);
+        assert_eq!(pool.buckets[SIZE_CLASSES.len()].len(), MAX_LARGE_BUCKET);
+        let mut held = Vec::new();
+        for _ in 0..4 {
+            let taken = pool.take(SIZE_CLASSES.len(), 8_000_000);
+            assert_eq!(taken.as_ref().map(Vec::capacity), Some(8_000_000));
+            held.push(taken);
+            assert_pool_invariants(&pool);
+        }
+        assert!(pool.take(SIZE_CLASSES.len(), 8_000_000).is_none());
+        assert_eq!(pool.retained_bytes, 4 * (1024 * 1024 + 8));
+    }
+
+    #[test]
+    fn large_best_fit_preserves_hard_requests_after_a_strict_capacity_upgrade() -> Result<(), String>
+    {
+        // First-fit plus swap_remove consumes an 8 MiB buffer for the second
+        // request after replacing 2 with 6, leaving only three hits instead of
+        // four. Best-fit preserves both 8 MiB buffers regardless of bucket order.
+        for sizes in [
+            [2, 4, 8, 4, 4, 4, 4, 8],
+            [8, 8, 4, 4, 4, 4, 4, 2],
+            [4, 8, 4, 2, 4, 4, 8, 4],
+        ] {
+            let mut pool = BufferPool::new();
+            for size in sizes {
+                retain(&mut pool, size * 1024 * 1024, 1);
+            }
+            retain(&mut pool, 6 * 1024 * 1024, 1);
+            let mut held = Vec::new();
+            for (requested, expected) in [(3, 4), (2, 4), (8, 8), (8, 8)] {
+                let taken = pool
+                    .take(SIZE_CLASSES.len(), requested * 1024 * 1024)
+                    .ok_or("best-fit lost an available large-buffer match")?;
+                assert_eq!(taken.capacity(), expected * 1024 * 1024);
+                held.push(taken);
+                assert_pool_invariants(&pool);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn large_upgrade_reclaims_only_explicit_surplus_and_rejects_non_upgrades() {
+        let mut pool = BufferPool::new();
+        for capacity in SIZE_CLASSES {
+            retain(&mut pool, capacity, BASE_PER_BUCKET);
+        }
+        retain(&mut pool, 2 * 1024 * 1024, MAX_LARGE_BUCKET);
+        retain(&mut pool, 1024 * 1024, 48);
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        retain(&mut pool, MAX_POOLABLE_BYTES, 1);
+        assert_eq!(pool.retained_bytes, MAX_RETAINED_BYTES);
+        assert_eq!(pool.buckets[SIZE_CLASSES.len() - 1].len(), 50);
+        for capacity in [1024 * 1024 + 8, 2 * 1024 * 1024, MAX_POOLABLE_BYTES + 1] {
+            let before = pool.retained_bytes;
+            assert!(try_push_into_pool(Vec::with_capacity(capacity), &mut pool).is_some());
+            assert_eq!(pool.retained_bytes, before);
+            assert_pool_invariants(&pool);
+        }
+        assert!(pool.buckets[..SIZE_CLASSES.len() - 1]
+            .iter()
+            .all(|bucket| bucket.len() == BASE_PER_BUCKET));
+    }
+
+    #[test]
+    fn nested_merges_restore_large_baselines_by_reclaiming_surplus() -> Result<(), String> {
+        std::thread::spawn(|| {
+            return_buffer(Vec::with_capacity(MAX_POOLABLE_BYTES));
+            arena_enter();
+            for _ in 0..50 {
+                return_buffer(Vec::with_capacity(1024 * 1024));
+            }
+            arena_enter();
+            for _ in 0..4 {
+                return_buffer(Vec::with_capacity(MAX_POOLABLE_BYTES));
+            }
+            arena_exit();
+            ARENA_POOL_STACK.with(|stack| {
+                let stack = stack.borrow();
+                assert_eq!(stack.len(), 1);
+                let parent = &stack[0];
+                assert_eq!(parent.buckets[SIZE_CLASSES.len()].len(), 4);
+                assert_eq!(parent.buckets[SIZE_CLASSES.len() - 1].len(), 47);
+                assert_eq!(parent.retained_bytes, 79 * 1024 * 1024);
+                assert_pool_invariants(parent);
+            });
+            arena_exit();
+            BUFFER_POOL.with(|pool| {
+                let pool = pool.borrow();
+                assert_eq!(pool.buckets[SIZE_CLASSES.len()].len(), 5);
+                assert_eq!(pool.buckets[SIZE_CLASSES.len() - 1].len(), 39);
+                assert_eq!(pool.retained_bytes, 79 * 1024 * 1024);
+                assert_pool_invariants(&pool);
+            });
+            ARENA_DEPTH.with(|depth| assert_eq!(depth.get(), 0));
+        })
+        .join()
+        .map_err(|_| "nested merge test thread panicked".to_owned())
+    }
+
+    #[test]
+    fn last_view_returns_to_the_thread_where_it_is_dropped() -> Result<(), String> {
+        std::thread::spawn(|| -> Result<(), String> {
+            let original = crate::NdArray::try_zeros(&[100_000], crate::DType::Float64)
+                .map_err(|error| error.to_string())?;
+            let pointer = original.read_buffer().as_ptr() as usize;
+            let view = original.view();
+            drop(original);
+            BUFFER_POOL.with(|pool| assert_eq!(pool.borrow().retained_bytes, 0));
+            std::thread::spawn(move || -> Result<(), String> {
+                drop(view);
+                BUFFER_POOL.with(|pool| {
+                    let pool = pool.borrow();
+                    assert_eq!(pool.retained_bytes, 1024 * 1024);
+                    assert_pool_invariants(&pool);
+                });
+                let reused = try_take_buffer(800_000).map_err(|error| error.to_string())?;
+                assert_eq!(reused.as_ptr() as usize, pointer);
+                BUFFER_POOL.with(|pool| assert_eq!(pool.borrow().retained_bytes, 0));
+                Ok(())
+            })
+            .join()
+            .map_err(|_| "destination pool test thread panicked".to_owned())??;
+            BUFFER_POOL.with(|pool| assert_eq!(pool.borrow().retained_bytes, 0));
+            Ok(())
+        })
+        .join()
+        .map_err(|_| "source pool test thread panicked".to_owned())?
     }
 }

@@ -297,7 +297,8 @@ cargo run --locked --release -p ndarx-core --example pool_transitions -- --size 
 ```
 
 Run each order in a fresh process. This diagnostic executable alone wraps `System`
-with allocation-free atomic counters; production allocators and pooling are unchanged.
+with allocation-free atomic counters; the probe itself does not replace production
+allocators or modify the pool policy being observed.
 It retains one validated input pair per distinct size, does no allocating-add warmup,
 and never resets the pool or opens an arena. Each stage preallocates its holder,
 counts core add while all outputs remain alive, validates full values, shape, layout,

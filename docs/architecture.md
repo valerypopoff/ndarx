@@ -320,6 +320,18 @@ transpose, slicing, and broadcasting can create views rather than copies.
 Multiple arrays may therefore refer to the same storage with different
 metadata.
 
+The byte cache preserves eight baseline slots per bucket and can use spare space
+for up to 64 entries in an explicit size class. Each global pool/arena still caps
+retained buffer capacity at 79.96875 MiB; no single retained buffer exceeds 8 MiB.
+Baseline admissions may reclaim only surplus slots. The eight-entry large bucket
+uses best-fit reuse and can upgrade its smallest entry, preventing small large-class
+buffers from permanently excluding larger returned allocations. These local cache
+bounds exclude live arrays, metadata and other thread/arena pools. The detailed
+accounting, ownership and return/merge rules below are correctness requirements,
+not evidence of a performance floor or unchanged typical RSS. The current candidate
+has a measured native idle-retention cost; see the local assessment in
+[`performance-catch-up-plan.md`](performance-catch-up-plan.md).
+
 The authoritative safety rules are in [`storage-invariants.md`](storage-invariants.md). In particular, JavaScript typed-array inputs cross an ownership boundary by copying, views share managed Rust storage, and no long-lived raw JavaScript view of native storage is part of the supported contract. Changes to pooling, mutation, view lifetimes, or raw exposure must update that document and its focused tests.
 
 Shape products, byte sizes, offsets, and stride calculations are security and correctness boundaries, not ordinary convenience arithmetic. New constructors and view operations must use the core's checked validation path and add hostile-shape coverage.

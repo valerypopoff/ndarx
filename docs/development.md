@@ -585,6 +585,18 @@ Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
 process; fresh fixtures and calibration mean post-transition timing, not cold
 first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
 repeated-size rows. Legacy `--size` runs keep their existing report shape.
+Pool changes must preserve the original 83,853,312-byte retained-capacity ceiling
+per global pool/arena and eight baseline entries per bucket. Explicit-class
+surplus (up to 64 entries) borrows only spare capacity; baseline admissions and
+strict large-buffer upgrades can reclaim that surplus. Large takes use best-fit.
+Run the focused `pool::tests` under default/no-default features, both complete
+backend suites after rebuilding, and matched transition/canary/memory observations.
+`storage-invariants.md` owns capacity accounting and final-view/arena semantics;
+bounded cache capacity is not a total-process memory limit or performance acceptance.
+Review absolute sampled peak and post-GC RSS alongside the alpha growth limits:
+surplus warmed before the baseline can make growth look smaller while idle RSS rises.
+The current local candidate is correctness-checked, not performance-accepted; preserve
+its canary warning and memory trade-off when selecting a retention policy.
 Explicit `bench:wasm:report -- --wasm-flavor <name>` diagnostics isolate a byte-verified
 copy, check flavor before timing and loaded closure afterward, and clean up before
 publishing success. Default auto-selection alpha reports remain unchanged. See
