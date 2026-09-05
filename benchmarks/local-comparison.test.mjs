@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { affectedOperations, collectChangedPaths, localRunPlan, parseLocalArgs, selectLocalCases } from './local-comparison.mjs';
@@ -69,6 +69,35 @@ test('unknown, incompatible or empty selectors fail before loading numerical run
   assert.equal(select(['--list']).length, manifest.cases.length);
 });
 
+test('package root is a single non-empty path and preserves literal spaces', () => {
+  const path = join('package snapshots', 'baseline root');
+  assert.equal(parseLocalArgs(['--package-root', path]).packageRoot, path);
+  for (const args of [
+    ['--package-root'], ['--package-root', '--all'],
+    ['--package-root', ''], ['--package-root', '   '],
+  ]) assert.throws(() => parseLocalArgs(args), /--package-root requires/);
+  for (const second of [path, 'different-root']) {
+    assert.throws(() => parseLocalArgs(['--package-root', path, '--package-root', second]), /only once/);
+  }
+});
+
+test('package root forwards as one absolute argument without changing checkout case selection or timing', () => {
+  const args = ['--changed', '--mode', 'full', '--output', 'local-report.json'];
+  const changedPaths = ['crates/core/src/ufunc.rs'];
+  const checkout = localRunPlan(manifest, parseLocalArgs(args), changedPaths);
+  const path = join('package snapshots', 'baseline root');
+  const snapshot = localRunPlan(manifest, parseLocalArgs([...args, '--package-root', path]), changedPaths);
+  const index = snapshot.args.indexOf('--package-root');
+  assert.equal(snapshot.args.filter((arg) => arg === '--package-root').length, 1);
+  assert.equal(snapshot.args[index + 1], resolve(path));
+  assert.deepEqual(snapshot.args.toSpliced(index, 2), checkout.args);
+  assert.deepEqual(snapshot.cases, checkout.cases);
+  assert.ok(snapshot.cases.every((entry) => entry.operation === 'add'));
+  assert.deepEqual(snapshot.reasons, checkout.reasons);
+  assert.equal(snapshot.scheduledTimingSeconds, checkout.scheduledTimingSeconds);
+  assert.equal(snapshot.args[1], fileURLToPath(new URL('./comparison-report.mjs', import.meta.url)));
+});
+
 test('quick timing runs complete minimal counterbalance cycles and full keeps at least twelve rounds', () => {
   const add = localRunPlan(manifest, parseLocalArgs(['--operation', 'add', '--allocation', 'allocate']));
   const matmul = localRunPlan(manifest, parseLocalArgs(['--operation', 'matmul']));
@@ -95,4 +124,35 @@ test('real CLI lists and dry-runs without GC, Python or numerical dependencies',
   const invalid = spawnSync(process.execPath, [runner, '--case', 'missing'], { encoding: 'utf8', windowsHide: true });
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /unknown --case/);
+});
+
+test('package-root CLI dry-run resolves caller-relative paths without loading the package or writing output', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ndarx-local-package-root-'));
+  const runner = fileURLToPath(new URL('./local-comparison.mjs', import.meta.url));
+  const packagePath = join('missing package snapshots', 'baseline root');
+  const output = join(root, 'missing reports', 'before.json');
+  try {
+    for (const mode of ['--dry-run', '--list']) {
+      const result = spawnSync(process.execPath, [
+        runner, '--case', 'add/float64/allocate/100K', mode,
+        '--package-root', packagePath, '--python-bin', 'missing-python', '--output', output,
+      ], { cwd: root, encoding: 'utf8', windowsHide: true });
+      assert.equal(result.status, 0, result.error?.message || result.stderr);
+      assert.match(result.stdout, /1\/23 cases; 6 rounds/);
+      if (mode === '--dry-run') {
+        const command = JSON.parse(result.stdout.slice(result.stdout.indexOf('{')));
+        assert.equal(command.command, process.execPath);
+        assert.equal(command.args[command.args.indexOf('--package-root') + 1], join(root, packagePath));
+        assert.equal(command.args[1], fileURLToPath(new URL('./comparison-report.mjs', import.meta.url)));
+        assert.equal(command.args[command.args.indexOf('--python-bin') + 1], 'missing-python');
+        assert.equal(command.args[command.args.indexOf('--output') + 1], output);
+      }
+    }
+    assert.equal(existsSync(join(root, packagePath)), false);
+    assert.equal(existsSync(join(root, 'missing reports')), false);
+    assert.equal(existsSync(output), false);
+    assert.equal(existsSync(`${output}.in-progress.json`), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -3158,12 +3158,20 @@ pub fn binary_ufunc_scalar_inplace(op: BinaryOp, a: &NdArray, scalar: f64) -> Nd
     Ok(())
 }
 
+/// Borrowed metadata for an output kernel, backed by either the input arrays
+/// themselves or an owned broadcast result when the input shapes differ.
+struct BinaryBroadcastView<'a> {
+    shape: &'a [usize],
+    strides_a: &'a [isize],
+    strides_b: &'a [isize],
+}
+
 fn fill_binary_ufunc_into_locked(
     op: BinaryOp,
     a: &NdArray,
     b: &NdArray,
     out: &NdArray,
-    br: &crate::broadcast::BroadcastResult,
+    br: &BinaryBroadcastView<'_>,
     result_dtype: DType,
     a_buf: &[u8],
     b_buf: &[u8],
@@ -3273,7 +3281,7 @@ fn fill_binary_ufunc_into_locked(
     let b_dtype = b.dtype();
     let out_offset = out.offset();
     let out_strides = out.strides_bytes();
-    let out_shape = &br.shape;
+    let out_shape = br.shape;
     let out_size = checked_shape_size(out_shape, "binary ufunc output")?;
     let itemsize = result_dtype.itemsize();
     let mut encoded = Vec::with_capacity(itemsize);
@@ -3286,8 +3294,8 @@ fn fill_binary_ufunc_into_locked(
     } else {
         let mut indices = vec![0usize; out_shape.len()];
         for _ in 0..out_size {
-            let off_a = strided_offset(&indices, &br.strides_a, a_offset);
-            let off_b = strided_offset(&indices, &br.strides_b, b_offset);
+            let off_a = strided_offset(&indices, br.strides_a, a_offset);
+            let off_b = strided_offset(&indices, br.strides_b, b_offset);
             let off_out = strided_offset(&indices, out_strides, out_offset);
             let va = read_element(a_buf, off_a, a_dtype);
             let vb = read_element(b_buf, off_b, b_dtype);
@@ -3331,23 +3339,45 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
         return Err(NdarxError::ReadOnlyError);
     }
 
-    let br = broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes()).map_err(
-        |e| match e {
-            NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
-                shape_a: sa,
-                shape_b: sb,
-                dtype_a: a.dtype(),
-                dtype_b: b.dtype(),
-                result_dtype,
-            },
-            other => other,
+    // Equal shapes need no adjusted strides. Preserve the broadcast shape
+    // validation while borrowing existing metadata instead of allocating three
+    // temporary vectors for every preallocated call, including strided views.
+    let owned_broadcast = if a.shape() == b.shape() {
+        checked_shape_size(a.shape(), "broadcast")?;
+        None
+    } else {
+        Some(
+            broadcast_binary(a.shape(), a.strides_bytes(), b.shape(), b.strides_bytes()).map_err(
+                |e| match e {
+                    NdarxError::BroadcastError(sa, sb) => NdarxError::BroadcastErrorWithDtype {
+                        shape_a: sa,
+                        shape_b: sb,
+                        dtype_a: a.dtype(),
+                        dtype_b: b.dtype(),
+                        result_dtype,
+                    },
+                    other => other,
+                },
+            )?,
+        )
+    };
+    let br = match &owned_broadcast {
+        Some(owned) => BinaryBroadcastView {
+            shape: &owned.shape,
+            strides_a: &owned.strides_a,
+            strides_b: &owned.strides_b,
         },
-    )?;
+        None => BinaryBroadcastView {
+            shape: a.shape(),
+            strides_a: a.strides_bytes(),
+            strides_b: b.strides_bytes(),
+        },
+    };
     if br.shape != out.shape() {
         return Err(NdarxError::ValueError(format!(
             "output array shape {} does not match broadcast result shape {}\n  out: dtype {}\n  a: shape {}, dtype {}\n  b: shape {}, dtype {}\n  result dtype would be: {}",
             format_shape(out.shape()),
-            format_shape(&br.shape),
+            format_shape(br.shape),
             out.dtype(),
             format_shape(a.shape()),
             a.dtype(),
@@ -4357,6 +4387,90 @@ mod tests {
         );
         assert_eq!(result.item(&[size - 1]).unwrap(), 2.0 * (size - 1) as f64);
         assert_eq!(result.snapshot_buffer().len(), size * 8);
+    }
+
+    #[test]
+    fn test_binary_into_borrowed_metadata_preserves_float_layouts() {
+        for (a_dtype, b_dtype) in [
+            (DType::Float64, DType::Float64),
+            (DType::Float32, DType::Float32),
+            (DType::Float32, DType::Float64),
+        ] {
+            for reverse in [false, true] {
+                let a_owner =
+                    NdArray::from_f64_vec(&[99.0, 2.0, 4.0, 8.0, 99.0], &[5], a_dtype).unwrap();
+                let a = a_owner.slice_axis(0, Some(1), Some(4), 1).unwrap();
+                let a = if reverse {
+                    a.slice_axis(0, None, None, -1).unwrap()
+                } else {
+                    a
+                };
+                let b = NdArray::from_f64_vec(&[2.0; 3], &[3], b_dtype).unwrap();
+                for op in [
+                    BinaryOp::Add,
+                    BinaryOp::Subtract,
+                    BinaryOp::Multiply,
+                    BinaryOp::Divide,
+                    BinaryOp::Power,
+                ] {
+                    let expected = binary_ufunc(op, &a, &b).unwrap();
+                    let owner = NdArray::from_f64_vec(&[77.0; 5], &[5], expected.dtype()).unwrap();
+                    let out = owner.slice_axis(0, Some(1), Some(4), 1).unwrap();
+                    let out = if reverse {
+                        out.slice_axis(0, None, None, -1).unwrap()
+                    } else {
+                        out
+                    };
+                    binary_ufunc_into(op, &a, &b, &out).unwrap();
+                    assert_eq!(arr_items(&out), arr_items(&expected));
+                    assert_eq!(owner.item(&[0]).unwrap(), 77.0);
+                    assert_eq!(owner.item(&[4]).unwrap(), 77.0);
+                    assert_eq!(arr_items(&a_owner), vec![99.0, 2.0, 4.0, 8.0, 99.0]);
+                    assert_eq!(arr_items(&b), vec![2.0; 3]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_binary_into_borrowed_metadata_handles_scalar_empty_and_shared_reads() {
+        for shape in [vec![], vec![0, 3], vec![1, 1], vec![2, 3]] {
+            let size = checked_shape_size(&shape, "test").unwrap();
+            let a = NdArray::from_f64_vec(&vec![2.0; size], &shape, DType::Float64).unwrap();
+            let out = NdArray::zeros(&shape, DType::Float64);
+            NdArray::reset_snapshot_count_for_test();
+            binary_ufunc_into(BinaryOp::Add, &a, &a, &out).unwrap();
+            assert_eq!(NdArray::snapshot_count_for_test(), 0);
+            assert_eq!(arr_items(&out), vec![4.0; size]);
+            assert_eq!(arr_items(&a), vec![2.0; size]);
+        }
+    }
+
+    #[test]
+    fn test_binary_into_borrowed_metadata_preserves_error_order_and_output() {
+        let a = arr_1d(&[1.0, 2.0, 3.0]);
+        let b = arr_1d(&[4.0, 5.0, 6.0]);
+        let wrong_dtype = NdArray::from_f64_vec(&[42.0; 2], &[2], DType::Int32).unwrap();
+        let wrong_dtype_readonly = wrong_dtype.broadcast_to(&[2]).unwrap();
+        assert!(matches!(
+            binary_ufunc_into(BinaryOp::Add, &a, &b, &wrong_dtype_readonly),
+            Err(NdarxError::TypeError(_))
+        ));
+        assert_eq!(arr_items(&wrong_dtype), vec![42.0; 2]);
+
+        let wrong_shape = arr_1d(&[42.0; 2]);
+        let readonly = wrong_shape.broadcast_to(&[2]).unwrap();
+        assert!(matches!(
+            binary_ufunc_into(BinaryOp::Add, &a, &b, &readonly),
+            Err(NdarxError::ReadOnlyError)
+        ));
+        let error = binary_ufunc_into(BinaryOp::Add, &a, &b, &wrong_shape).unwrap_err();
+        assert!(matches!(error, NdarxError::ValueError(_)));
+        assert!(error.to_string().contains(&format!(
+            "broadcast result shape {}",
+            format_shape(a.shape())
+        )));
+        assert_eq!(arr_items(&wrong_shape), vec![42.0; 2]);
     }
 
     #[test]

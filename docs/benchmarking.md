@@ -206,6 +206,7 @@ npm run bench:local -- --operation add --allocation allocate --dry-run
 npm run bench:local -- --operation add --allocation allocate --canaries
 npm run bench:local -- --changed --since <commit> --canaries
 npm run bench:local -- --operation matmul --mode full --output benchmarks/reports/local/matmul-before.json
+npm run bench:local -- --case add/float64/allocate/100K --mode full --package-root "benchmarks/reports/local/baseline package" --python-bin py --python-arg -3.12 --output benchmarks/reports/local/add-100K-before.json
 npm run bench:local:compare -- --before benchmarks/reports/local/matmul-before.json --after benchmarks/reports/local/matmul-after.json
 ```
 
@@ -218,6 +219,16 @@ docs/tests alone select none. The manifest does not cover every operation, so th
 mapping is an investigation aid and does not replace focused correctness tests.
 Renames are treated as deletion plus addition so neither source owner is omitted.
 `--list` and `--dry-run` load no numerical or Python runtime and write no files.
+
+Use `--package-root <path>` once to measure a complete, already-built ndarx package
+snapshot without rebuilding or swapping the current checkout's artifacts. Relative
+paths resolve from the caller's working directory and are forwarded as one absolute
+argument, including paths with spaces. The manifest, changed-file selection and
+benchmark producer remain anchored to this benchmark checkout. The producer still
+validates the selected package and rejects a loaded native artifact outside that
+root. Listing and dry-running do not load or validate the package, so they also work
+with a not-yet-created snapshot path. A copied package is local diagnostic evidence,
+not an accepted retained-release baseline; use a fresh output for each measurement.
 
 Quick mode uses 15 ms and the minimum complete Williams counterbalance cycle for
 the selected peers; full mode uses 150 ms and at least 12 balanced rounds. For

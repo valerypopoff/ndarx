@@ -35,6 +35,7 @@ Options:
   --skip-python        Omit NumPy for a Node-only investigation
   --python-bin <path>   Explicit Python interpreter or launcher
   --python-arg <value>  Launcher argument; repeatable
+  --package-root <path> Load an already-built ndarx package instead of this checkout
   --output <path>       Report path (default: a new file under benchmarks/reports/local/)
   --dry-run            Print selection, timing budget and argv without timing or writing
   --help               Show this message
@@ -52,8 +53,12 @@ export function parseLocalArgs(args) {
     if (switches[flag]) { options[switches[flag]] = true; continue; }
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} requires a value`);
+    if (flag === '--package-root') {
+      if (options.packageRoot !== undefined) throw new Error('--package-root may be specified only once');
+      if (!value.trim()) throw new Error('--package-root requires a non-empty path');
+    }
     const arrays = { '--operation': 'operations', '--case': 'caseIds', '--allocation': 'allocations', '--python-arg': 'pythonArgs' };
-    const singles = { '--mode': 'mode', '--threads': 'threads', '--output': 'output', '--since': 'since', '--python-bin': 'pythonBin' };
+    const singles = { '--mode': 'mode', '--threads': 'threads', '--output': 'output', '--since': 'since', '--python-bin': 'pythonBin', '--package-root': 'packageRoot' };
     if (arrays[flag]) options[arrays[flag]].push(value);
     else if (singles[flag]) options[singles[flag]] = value;
     else throw new Error(`unknown option ${flag}`);
@@ -150,6 +155,7 @@ export function localRunPlan(manifest, options, paths = []) {
   if (options.skipPython) args.push('--skip-python');
   if (options.pythonBin) args.push('--python-bin', options.pythonBin);
   for (const arg of options.pythonArgs) args.push('--python-arg', arg);
+  if (options.packageRoot !== undefined) args.push('--package-root', resolve(options.packageRoot));
   if (selection.cases.length !== manifest.cases.length) {
     for (const entry of selection.cases) args.push('--case', entry.id);
   }

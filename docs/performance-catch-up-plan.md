@@ -5,7 +5,7 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-05 after `ca954d3` and the bounded-surplus candidate:
+Status reconciled on 2026-09-06 after `7d6b253` and the preallocated-metadata cleanup:
 R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
 with source gaps as well as controlled-host evidence still needed. The percentages
 below are dated diagnostic snapshots, not accepted baselines or release claims.
@@ -17,8 +17,9 @@ R2.1-B also completed atomic memory JSON output. The native-only pure protected-
 evaluator, offline filesystem/CLI boundary, matched JS/core add probes and explicit
 isolated Wasm-flavor diagnostics are implemented. Trusted retained collection/enforcement,
 protected memory/flavor decisions, broader layout probes and controlled-host acceptance remain OPEN.
-The current pool candidate is correctness-tested but not performance-accepted: its
-allocation benefits coexist with a preallocated-add warning and higher native idle RSS.
+The current pool and borrowed-metadata candidates are correctness-tested but not
+performance-accepted. The local 1K preallocated gain does not close the full-order
+100K warning or the pool's higher native idle RSS; see the assessments below.
 
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
@@ -131,10 +132,45 @@ creates about fifty 1 MiB byte buffers between drains, consistent with the extra
 retention, but this is source-derived reasoning rather than a measured pool census.
 
 The implementation and correctness coverage are DONE locally; no-regression
-acceptance is not. Next isolate the preallocated warning, then choose a measured
-idle-cache budget or separate the large-bucket repair from surplus retention.
+acceptance is not. The metadata follow-up below investigates the preallocated
+warning; choosing an idle-cache budget or separating the large-bucket repair from
+surplus retention remains OPEN.
 Do not relax benchmark floors or growth limits to accept the candidate. The exact
 tests, observations and remaining gates are in the R5.1-B3 ledger in `plan.md`.
+
+### Preallocated metadata cleanup assessment, 2026-09-06
+
+**DONE locally:** equal-shaped binary output calls now borrow their shape and
+strides instead of allocating three broadcast vectors. The aligned, warmed,
+uncontended f64-add integration test observes zero heap requests at 1/1K/100K,
+with a positive-controlled System recorder. Dtype/error ordering, view layouts,
+alias snapshots and integer error atomicity remain covered. This narrow mechanism
+proof is not a universal allocation-free API claim or proof of the old slowdown's cause.
+`bench:local --package-root` now measures preserved packages without replacing
+checkout artifacts; it preserves checkout-owned selection and producer validation.
+
+The completed nine-case observation using native artifact `5e6d9e63` improved
+preallocated 1K by 69.92% versus the pre-change pool candidate `81f66fcd`, but
+preallocated 100K fell by 30.21% with low MAD and nearly unchanged peers. Against
+the original `e4020f22` artifact, those changes were +46.12% and -26.68%.
+Concatenate/sort also include unstable rows. Preserve this warning: a positive
+small-array result is not all-canary acceptance. The reports retain their original
+`2026-09-05-prealloc-borrowed-*` names; offline canary verdicts were created on September 6.
+
+Two fresh same-pool 1K/100K pairs under ignored `2026-09-06-prealloc-cleanup-*`
+used the same full 12-round, 150 ms, fixed-one-thread policy and reversed build
+order for the second pair. At 100K, changes were +1.03% and +0.12%, with both
+builds below 1.2% MAD. At 1K, the first baseline was noisy (6.45% MAD); the second
+pair observed +44.90% with both MAD values below 0.7%. NumPy also shifted between
+processes, so these are local diagnostics, not controlled competitive ratios.
+The full-order 100K warning was not reproduced in the focused subset, but its
+cause and acceptance remain OPEN. Repeat the complete ordering before changing
+dispatch or cache policy. The previous pool idle-memory cost is not solved by
+removing metadata allocations. No benchmark floors or memory limits were relaxed.
+Fresh native and auto-selected Wasm alpha memory checks both pass the unchanged
+coarse limits, with absolute post-GC RSS of 117,755,904 and 118,403,072 bytes
+respectively. These local health observations do not establish memory-neutrality
+against the original pool or satisfy the still-open protected memory budget.
 
 ### Historical baseline context
 

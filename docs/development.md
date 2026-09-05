@@ -585,6 +585,10 @@ Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
 process; fresh fixtures and calibration mean post-transition timing, not cold
 first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
 repeated-size rows. Legacy `--size` runs keep their existing report shape.
+`bench:local --package-root <directory>` measures an already-built package without
+swapping checkout artifacts; manifest and changed-file selection still belong to
+this checkout. Use `--dry-run` to inspect the absolute forwarded path without
+loading it. Existing producer validation and diagnostic-only labeling still apply.
 Pool changes must preserve the original 83,853,312-byte retained-capacity ceiling
 per global pool/arena and eight baseline entries per bucket. Explicit-class
 surplus (up to 64 entries) borrows only spare capacity; baseline admissions and
@@ -597,6 +601,16 @@ Review absolute sampled peak and post-GC RSS alongside the alpha growth limits:
 surplus warmed before the baseline can make growth look smaller while idle RSS rises.
 The current local candidate is correctness-checked, not performance-accepted; preserve
 its canary warning and memory trade-off when selecting a retention policy.
+Equal-shaped binary `out=` operations now borrow their shape/stride metadata;
+only genuinely different shapes build an owned broadcast result. Do not duplicate
+alias handling or bypass dtype, writeability, shape and integer pre-mutation checks
+to optimize this path. `crates/core/tests/preallocated_allocations.rs` wraps System
+only in its own test executable, with allocation-free thread-local recording. It
+guards zero heap requests for warmed, uncontended, aligned same-shape f64 add below
+the parallel threshold; this is not a universal no-allocation guarantee for views,
+aliased output, broadcasting, integer results, thread-pool setup or lock contention.
+The test also verifies the recorder sees real allocations/reallocations. Run it
+with default and no-default features; CI includes both and lints the diagnostic.
 Explicit `bench:wasm:report -- --wasm-flavor <name>` diagnostics isolate a byte-verified
 copy, check flavor before timing and loaded closure afterward, and clean up before
 publishing success. Default auto-selection alpha reports remain unchanged. See

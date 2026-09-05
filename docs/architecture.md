@@ -334,6 +334,12 @@ has a measured native idle-retention cost; see the local assessment in
 
 The authoritative safety rules are in [`storage-invariants.md`](storage-invariants.md). In particular, JavaScript typed-array inputs cross an ownership boundary by copying, views share managed Rust storage, and no long-lived raw JavaScript view of native storage is part of the supported contract. Changes to pooling, mutation, view lifetimes, or raw exposure must update that document and its focused tests.
 
+Binary preallocated-output calls borrow metadata directly when input shapes are
+equal, while differing shapes use the existing owned broadcast result. Both feed
+the same output validation and ordered-lock/snapshot implementation. Borrowed
+metadata does not bypass shape-size checks or change integer error atomicity,
+view strides, alias semantics, or typed kernel alignment requirements.
+
 Shape products, byte sizes, offsets, and stride calculations are security and correctness boundaries, not ordinary convenience arithmetic. New constructors and view operations must use the core's checked validation path and add hostile-shape coverage.
 
 ## Semantic ownership and parity

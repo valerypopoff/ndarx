@@ -479,7 +479,7 @@ release-gate view. A status change is valid only when both documents agree. `DON
 means hosted, published, or externally exercised. Historical test counts record a past run and do
 not become current acceptance facts.
 
-### Verified status ledger — 2026-09-05
+### Verified status ledger — 2026-09-06
 
 | Work | Reconciled status | Owning evidence and remaining boundary |
 |---|---|---|
@@ -541,6 +541,23 @@ formatting, documentation claims and 407 local links. Release-mode counter CLI o
 was checked with and without default features; real JS sequence smokes completed both
 100K/1M workload orders with all three stages preserved. These smokes establish output
 and correctness contracts only, not matched feature-policy comparisons or speed floors.
+
+**DONE locally — preallocated metadata and snapshot-runner cleanup after `7d6b253`:**
+equal-shaped binary output calls borrow validated shape/stride metadata without
+duplicating kernel dispatch, alias snapshots or ordered locking. A dedicated core
+integration test checks zero heap requests for warmed, uncontended, aligned f64 add
+at 1/1K/100K elements, with a positive-tested allocator recorder. This is not a
+universal no-allocation contract. The focused runner now forwards a single caller-
+relative `--package-root` as an absolute argument; selection remains checkout-owned
+and dry-run/list remain non-writing. The detailed local timing assessment and still-
+OPEN performance/memory acceptance are recorded under R5.1-B3 below.
+Cleanup verification passed 740 core unit + 21 integration tests with default
+features and 737 + 21 without defaults; 68 files / 3,738 tests on each native and
+forced-Wasm backend; 95 diagnostic + 44 comparison-harness tests; workspace and
+allocation-diagnostic Clippy, formatting, API/declaration/isolation checks, public
+typechecking, documentation claims and 408 local links. Fresh native and auto-
+selected Wasm memory checks pass the unchanged alpha limits, not a protected
+absolute-RSS budget. Generated binaries, snapshots and raw diagnostics remain ignored.
 
 ### Current completion order
 
@@ -1674,6 +1691,13 @@ Wasm reporting supports selected existing cases and timing windows and allocates
 fixtures; custom runs cannot qualify for the full candidate profile. Node CLI tests exercise
 the real selectors and fake-package worker execution. These are diagnostic tools, not B4 proof.
 
+**DONE locally — preserved-package comparison (2026-09-06):** `bench:local` accepts
+one non-empty `--package-root`, resolves it against the caller's working directory,
+and forwards it without shell splitting to the existing producer. Package validation
+and artifact containment remain producer-owned; manifests and changed-file selection
+remain checkout-owned. Tests cover duplicate/empty values, paths with spaces and
+real CLI dry-run/list from another directory without loading runtimes or writing files.
+
 **Audit findings at `c763e61`:**
 
 - `benchmark-gate.yml` rebuilds checkout artifacts and calls `regression.mjs`. That runner has
@@ -1925,12 +1949,42 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    approximately unchanged. The candidate is committed for further evaluation, not
    approved as a no-regression optimization; R5.1-B remains PARTIAL.
 
-   **Next executable work (OPEN):** isolate the 1K preallocated warning using the
-   preserved baseline/current artifacts, standalone versus post-100K cases and repeated
-   matched observations in `benchmarks/comparison-report.mjs` and
-   `benchmarks/add-layers.mjs`; trace
-   `js/ufunc.ts`, `src/lib.rs` and `crates/core/src/ufunc.rs` before choosing a fix.
-   In `pool.rs`, evaluate a separately bounded surplus-byte allowance, or retain the
+   **DONE locally — preallocated call trace and metadata optimization (2026-09-06):**
+   the 1K warning also reproduced without a preceding 100K case. The measured
+   `experimental.addInto` path crosses `js/loader.ts`, `src/lib.rs` and
+   `crates/core/src/ufunc.rs`; distinct preallocated inputs/output do not take or
+   return pool buffers during timing. Equal-shaped calls previously built three
+   metadata vectors. They now borrow existing metadata, retaining checked shape
+   arithmetic, error precedence, shared-output snapshots and integer atomicity.
+   New core tests cover float32/float64/mixed dtypes, all five binary operators,
+   offset/reversed output and input views, sentinels, scalar/empty/multidimensional
+   shapes, shared reads and unchanged output on validation errors. The separate
+   `preallocated_allocations.rs` executable observes zero heap requests at 1/1K/100K
+   for the explicitly aligned, warmed, uncontended f64 path; its recorder is
+   positive-controlled and tested/linted in CI with default/no-default coverage.
+   Removing the allocations does not establish the cause of every earlier timing warning.
+
+   **DONE locally — focused follow-up; full-order acceptance OPEN:** the completed
+   nine-case borrowed-metadata report (`2026-09-05-prealloc-borrowed-*`) shows 1K
+   preallocated add +69.92% versus the pre-change pool candidate but 100K -30.21%,
+   with low MAD and nearly unchanged peers. Preserve the regression signal and
+   unstable canaries. September 6 pairs using that same pre-change package snapshot
+   (`81f66fcd`) versus current native artifact (`5e6d9e63`) repeat only 1K/100K with
+   reversed build order. At 100K the deltas are +1.03% and +0.12%, both builds below
+   1.2% MAD. The first 1K baseline is noisy; the second pair observes +44.90% with
+   MAD below 0.7%. Original inputs and verdicts remain ignored under
+   `benchmarks/reports/local/2026-09-06-prealloc-cleanup-*`. These diagnostics do
+   not dismiss the full-order warning, explain cross-process variation, establish
+   protected speed floors or remove the earlier pool idle-RSS cost.
+
+   **Next executable work (OPEN):** preserve and repeat the full-order preallocated
+   100K warning using the pre-change pool-candidate snapshot and current artifacts
+   through `benchmarks/local-comparison.mjs --package-root`. Compare standalone and
+   add-plus-canary runs in both build orders before attributing a cause. If repeatable,
+   trace typed-kernel dispatch in `crates/core/src/ufunc.rs` and use the existing
+   `add_lifetime`/`benchmarks/add-layers.mjs` probes to separate core work from adapter
+   and lifecycle effects. Do not change case selection or thresholds to obtain a pass.
+   Independently, in `pool.rs`, evaluate a separately bounded surplus-byte allowance, or retain the
    large best-fit/upgrade repair independently of surplus caching. Use repeated absolute
    RSS and throughput evidence to select the policy, not an increased alpha threshold.
    Preserve the original reports; any change needs fresh transition, canary and memory
