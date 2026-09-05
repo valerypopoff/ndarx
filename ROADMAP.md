@@ -1,6 +1,6 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-08-26
+Last reviewed: 2026-09-05 (local source and tests at `c763e61`; external release state unverified)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -17,13 +17,12 @@ Do not label the next release beta. Ship a deliberately narrow `0.1.0-alpha.1`, 
 
 The shortest credible path is:
 
-1. prove the current recovery baseline in hosted CI and detector workflows;
-2. turn the supported API into an enforceable package boundary;
-3. close known numeric, type, backend, and allocation gaps inside that boundary;
-4. rehearse and harden publication of the exact retained artifacts;
-5. give a release candidate to canary users;
-6. publish an alpha and operate it through several feedback releases; and
-7. freeze the contract and complete the stronger beta evidence.
+1. review and freeze the implemented API, numeric, type and package contract at one full SHA;
+2. run that SHA through hosted quality, detectors, archive consumers and required observations;
+3. retain the single validated candidate bundle;
+4. give that bundle to canary users and promote it after their success;
+5. publish an alpha and operate it through several feedback releases; and
+6. freeze the contract and complete the stronger beta evidence.
 
 Alpha should be smaller than the prototype. Beta should be more stable, not merely larger.
 
@@ -34,6 +33,17 @@ still **not an alpha release or an alpha-ready retained artifact**: hosted
 detector evidence, protected release authority, independent canaries,
 publication, and time-based soak gates cannot be manufactured in a source
 checkout.
+
+The September implementation closed the remaining source gaps in the release lifecycle:
+candidate schema 2 now binds the complete retained alpha observation set, and candidate version
+validation accepts the recovery `alpha.N` line while keeping alpha.1 bootstrap and later-alpha
+OIDC authority separate. The controlled benchmark workflow still needs R5.1-B1–B3 before it can
+enforce beta retained-report floors; provisioning a runner alone cannot complete that work.
+
+The completed source packet is documented in
+[`alpha candidate lifecycle closure`](docs/alpha-candidate-lifecycle-plan.md). Its fixed
+four-report profile, portable candidate schema 2, and follow-up-alpha authority now await their
+first hosted rehearsal and the separate external release gates.
 
 All package and Cargo manifests are now synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->. That is a
 source-controlled candidate version, not evidence that an immutable candidate
@@ -72,9 +82,9 @@ is a severity-1 failure, not an experimental-surface allowance.
 | M1 | Implemented locally. | Final candidate review and retained-package confirmation. |
 | M2 | Implemented locally for the alpha contract and the explicitly retained integer semantics. | Hosted cross-backend confirmation on the immutable candidate. |
 | M3 | Direct and deterministic bounded randomized Tier-1 conformance, safety harnesses, and CI policy are implemented locally. | Hosted detectors/extended fuzz on the candidate and artifact review. |
-| M4 | Release, registry, supply-chain, containment, and post-publication machinery implemented locally. | Exact rehearsal-to-publication artifact promotion, explicit retention, protected environment, npm/GitHub authority, and exact hosted artifact run. |
-| M5 | Documentation, generated reference, examples, diagnostics, issue forms, limitations, and checklist implemented locally. | Bounded volatile-claim checking, empty-project canary confirmation, and final link/sample evidence from retained archives. |
-| M6 | Not started as a release operation. | Version synchronization, exact archives, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
+| M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
+| M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
+| M6 | Version synchronization and complete candidate-source contract are DONE locally; release operation OPEN. | Freeze source, retain exact archives/observations, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
 | M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -326,6 +336,11 @@ Work:
 - update and SHA-pin required release actions after reviewing their current runtime and behavior; and
 - require a versioned changelog section and known-limitations section before tag approval.
 
+Before candidate freeze, complete R2.1-B/C: bind the required retained alpha reports into the
+candidate record and use the shared allowed-channel policy for later `alpha.N` records. The
+the historical `CANDIDATE_PACKAGE_VERSION = BOOTSTRAP_ALPHA_VERSION` restriction was removed;
+bootstrap authority must remain exclusive to `alpha.1` when that restriction is removed.
+
 ### Runtime matrix
 
 - retain the exact Node 22/24 engine contract and keep untested majors outside it unless matching evidence is deliberately added;
@@ -394,23 +409,25 @@ inside this milestone after step 1 freezes the candidate.
 
 Work:
 
-1. Review and commit the implemented release-candidate change that synchronizes `0.1.0-alpha.1`
-   in every version owner and contains the rehearsal/promotion firewall, changelog, limitation,
-   checklist, and candidate-evidence contract. Freeze its full SHA only after that review.
+1. Complete R2.1-B/C and review the existing synchronized version, rehearsal/promotion firewall,
+   changelog, limitations and checklist. Freeze the final full SHA after this source closure.
 2. Dispatch the non-publishing release rehearsal against that exact SHA. It reruns quality and
    extended safety, builds the root plus seven platform archives once, validates them, and retains
-   one candidate record, manifest, and archive bundle with explicit retention.
+   the R2.1-B representative alpha observations and one candidate record, manifest, archive and
+   report bundle with explicit retention. The report integration is source complete;
+   the first hosted rehearsal is the remaining evidence gate.
 3. Give those exact archives to at least two independent canary users on different environments before public publication.
 4. Have each canary install into an empty project and complete the documented preprocessing workflow; at least one must exercise natural native loading and one the Wasm fallback.
 5. Resolve every severity-0/1 issue and repeat on new retained archives after any code change.
 6. Tag only the immutable, approved candidate SHA and bind the protected approval to the retained
-   run ID and manifest digest.
+   run ID, attempt, manifest digest and both canary reports before evidence expires. The current
+   candidate validator does not itself validate canary reports; reviewers own that check.
 7. Promote the already-tested bundle without rebuilding. Publish platform packages first and root
-   last with npm tag `next`, using the protected bootstrap session because the packages do not yet
-   exist; if interrupted, resume only the same integrity-checked manifest and missing archives.
+   last with npm tag `next`. Start a protected bootstrap only after verifying that all eight names
+   are absent; if interrupted, resume only the same integrity-checked manifest and missing archives.
 8. Configure and list the trusted GitHub publisher for all eight packages, remove the bootstrap secret, and revoke the credential.
-9. Activate and verify the public `npm install ndarx@next` documentation path.
-10. Run automated post-publication root-only installs and verify versions, dist-tags, integrity, diagnostics, CommonJS, ESM, and declarations.
+9. Run automated post-publication root-only installs and verify versions, dist-tags, integrity, diagnostics, CommonJS, ESM, and declarations.
+10. Activate and verify the public `npm install ndarx@next` documentation path in a later source commit after those checks pass.
 
 Alpha-ready exit before publication:
 
@@ -460,7 +477,7 @@ Exit to beta hardening:
 - at least three alpha releases have used the real release pipeline successfully;
 - at least two of those releases, including `alpha.2`, were published exclusively through the configured trusted publisher;
 - at least five external applications have exercised three OS families and both supported Node majors;
-- no unresolved severity-0/1 issue has remained through a 30-day window;
+- a continuous 30-day window has no open severity-0/1 issue; a new such issue restarts it after verified resolution;
 - the supported export list and error taxonomy have stopped changing structurally; and
 - user evidence, not namespace similarity, determines the remaining beta scope.
 
@@ -468,7 +485,7 @@ Exit to beta hardening:
 
 Priority: P1
 
-Dependency: M7 exit
+Dependency: M7 exit for beta approval. Evidence-driven design and implementation may proceed during alpha operation.
 
 Work:
 
@@ -548,6 +565,11 @@ Alpha requires evidence against catastrophic regression, not a marketing claim:
 - fail functional release checks when a required snapshot is absent, but keep noisy hosted-runner comparisons report-only; and
 - do not block alpha on beating NumPy or another JavaScript library.
 
+The required report-to-candidate wiring above is OPEN under R2.1-B. Weekly checkout outputs and
+successful collection logs cannot replace reports bound to the retained candidate. The alpha
+job must enforce report validity, values, identities and the existing alpha memory limits;
+hosted throughput ratios and timing variance remain observations for review.
+
 Beta requires a controlled protected gate:
 
 - use a stable dedicated host or equivalent controlled runner;
@@ -559,12 +581,17 @@ Beta requires a controlled protected gate:
 - protect a repeat-workload memory budget as well as latency/throughput; and
 - rerun correctness, safety, and memory checks after each accepted optimization.
 
+The current manual gate is an initial checkout/schema-2 implementation. R5.1-B1–B3 must add
+strict per-measurement validation, candidate and baseline stability, retained-report integration,
+per-flavor and memory evaluation, and a retained verdict before B4 accepts the real baseline.
+The source work is OPEN; controlled-host execution is a separate dependency.
+
 The beta performance gates are per-case; they do not create a global library
 score. The initial quantitative policy is:
 
 | Gate | Candidate threshold | Scope and interpretation |
 |---|---:|---|
-| Controlled-baseline regression | At least 90% of the accepted baseline | Every protected case after the regression harness's declared noise adjustment; a missing/incomparable case fails closed. |
+| Controlled-baseline regression | At least 90% of the accepted baseline after stability passes | Proposed replacement for the legacy unbounded RSD adjustment; uncertainty requires more evidence and cannot relax the floor. Review before accepting baselines under R5.1-B1. |
 | Stable-facade overhead | Stable at least 95% of experimental | Exact cases that exercise the same supported raw kernel on both entry points. This detects facade overhead without treating experimental-only operations as product support. |
 | Matched JavaScript bulk baseline | Stable at least 100% | Each supported manifest case with at least 100K elements where a dtype/allocation-equivalent JavaScript baseline exists. |
 | NumPy bulk floor | Stable at least 80%; 100% is the optimization target | Supported add/reduction/join cases at 100K or larger and matmul at 256x256 or larger, under the one-thread policy. Matmul counts only from the actual tuned release backend. |
@@ -580,26 +607,31 @@ operation is promoted into the supported beta contract.
 
 All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:elementwise`, or `vitest bench --run ...`.
 
-## First implementation tranche
+## Original implementation tranche — status reconciled
 
-Open these issues in order; later issues may start once their dependency is stable.
+This is the original recovery sequence, not a queue to reopen from item 1. The executable next
+packet is R2.1-B/C in `plan.md`, followed by exact hosted evidence and retained canaries.
 
-| Order | Issue | Size | Done when |
-|---:|---|---|---|
-| 1 | Hosted recovery candidate evidence | S | Main CI and safety workflows are green on one SHA, and `0.0.1` remains non-publishable. |
-| 2 | Alpha contract decision record | S | Root exports, dtype roles, integer rules, errors, Node/OS floors, and non-goals are approved. |
-| 3 | Root versus experimental entry-point split | L | Root import contains only the supported contract and no experimental side effects. |
-| 4 | Public declaration hardening | M | No Tier-1 `any`; reduction overloads and dtype types match runtime behavior; negative type tests pass. |
-| 5 | Golden workflow manifest reconciliation | M | Nested construction, `std`, broadcasting arithmetic, conversion, and interop are exact records. |
-| 6 | Typed integer traversal and weak scalars | L | Known layout/overflow cases are exact or deliberately rejected on native and Wasm. |
-| 7 | Reduction exactness and stable errors | L | No silent integer precision loss; stable cross-backend error codes exist. |
-| 8 | Manifest-driven conformance generator | L | Every promised dtype/layout/axis/error cell has direct evidence. |
-| 9 | Expanded safety and allocation proof | L | Detector matrix, fuzz corpora, long campaign, and Tier-1 fallible-allocation audit pass. |
-| 10 | Protected release and registry rehearsal | L | Exact artifacts install through a temporary registry; OIDC, prerelease, license, and rollback gates pass. |
-| 11 | Generated alpha reference and diagnostics | M | New users can install, run all examples, and produce one complete runtime report. |
-| 12 | Retained-artifact canaries and alpha release | M plus soak | Two candidate users succeed, publication verifies, and the seven-day alpha window is clean. |
+| Order | Original issue | Current status and remaining boundary |
+|---:|---|---|
+| 1 | Hosted recovery candidate evidence | OPEN execution. Source workflows exist; require quality and extended safety on the new frozen candidate SHA. |
+| 2 | Alpha contract decision record | DONE locally. Product/public/Tier-1/runtime contracts declare the supported scope and exclusions. |
+| 3 | Root versus experimental entry-point split | DONE locally. Root allowlist and import-isolation tests enforce the boundary. |
+| 4 | Public declaration hardening | DONE locally. Declaration snapshots and positive/negative consumer tests enforce Tier-1 types. |
+| 5 | Golden workflow manifest reconciliation | DONE locally. Manifest, selected oracle fixtures and supported examples agree. |
+| 6 | Typed integer traversal and weak scalars | DONE locally for alpha. Supported cases are exact or explicitly rejected, not a claim of complete NumPy dtype support. |
+| 7 | Reduction exactness and stable errors | DONE locally for alpha. Native/Wasm semantic and normalized-error tests cover the declared contract. |
+| 8 | Manifest-driven conformance generator | DONE locally. R4.1/R4.2 shared direct/randomized runners and freshness enforcement exist. |
+| 9 | Expanded safety and allocation proof | PARTIAL overall. Source guards, detector workflows and tests exist; exact hosted detector/campaign proof remains R1. |
+| 10 | Protected release and registry rehearsal | PARTIAL. Candidate source machinery, retained observations and follow-up-alpha policy are DONE; R2.2–R2.4 external execution remains. |
+| 11 | Generated alpha reference and diagnostics | DONE locally under R4.3/M5. Public installation activation and verification wait for publication. |
+| 12 | Retained-artifact canaries and alpha release | OPEN execution. Two exact-bundle canaries, publication, verification and seven-day public validation remain. |
 
-Size guide: S is roughly one to three focused days, M is several days to a week, and L is one to three weeks depending on discovered semantic gaps. For one experienced maintainer, a credible alpha is approximately six to ten focused weeks plus the seven-day public soak. Beta is likely another eight to twelve focused weeks plus the required 30-day external-use window. These are planning ranges, not release promises.
+Earlier six-to-ten-week alpha and eight-to-twelve-week beta estimates described the original
+recovery scope, not remaining work. Re-estimate source packets after their contract tests are
+scoped; track hosted authority, canary availability and operational soak separately. Seven-day
+alpha validation and the M7 continuous 30-day clean window are evidence requirements, not coding
+estimates, and can overlap only when all conditions for both are met.
 
 ## Risk register
 

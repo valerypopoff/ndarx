@@ -152,7 +152,8 @@ jobs:
             --source-revision "$CANDIDATE_SOURCE_REVISION" \
             --run-id "$CANDIDATE_RUN_ID" \
             --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
-            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
+            --observations-directory candidate-evidence/observations
 
   publish:
     name: Publish exact retained archives
@@ -205,7 +206,8 @@ jobs:
             --source-revision "$CANDIDATE_SOURCE_REVISION" \
             --run-id "$CANDIDATE_RUN_ID" \
             --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
-            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
+            --observations-directory candidate-evidence/observations
 
       - name: Publish platform packages, then root package
         run: npm run release:publish -- candidate-evidence/release-packages
@@ -474,7 +476,8 @@ jobs:
             --source-revision "$source_revision" \
             --run-id "$CANDIDATE_RUN_ID" \
             --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
-            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256"
+            --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
+            --observations-directory candidate-evidence/observations
 
       - name: Extract signed-off supply-chain metadata
         shell: bash

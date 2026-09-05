@@ -12,6 +12,10 @@ export function npmTagForReleaseVersion(
   stableConfirmation?: string,
 ): 'next' | 'latest';
 
+export function isRecoveryAlphaVersion(version: string): boolean;
+
+export function assertRecoveryAlphaVersion(version: string, label?: string): string;
+
 export function publishAuthorityForVersion(version: string): 'bootstrap' | 'oidc';
 
 export const NPM_COMMAND_TIMEOUT_MS: number;

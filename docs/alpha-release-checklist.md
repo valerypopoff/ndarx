@@ -2,13 +2,20 @@
 
 This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../ROADMAP.md) owns milestone intent; this page records the evidence that must be attached to one immutable candidate.
 
+Local implementation status is in `plan.md`; these boxes describe a particular candidate and
+stay unchecked until its evidence is observed. The R2.1-B/C source contract is implemented:
+schema-2 candidate records bind retained alpha observations and accept only recovery
+`alpha.N` versions, while bootstrap remains exclusive to `alpha.1`.
+
 ## Candidate identity
 
 - [ ] Package, Cargo, platform-package, changelog, and tag versions all equal `0.1.0-alpha.1`.
 - [ ] The candidate commit is immutable and its full SHA is recorded.
 - [ ] `release-packages/manifest.json` and its SHA-256 are recorded before publication approval.
-- [ ] `candidate-evidence/candidate-record.json` binds the repository, full SHA, rehearsal run ID/attempt, reviewed toolchain, every required successful prerequisite, manifest SHA-256, all eight archive identities, and the root JavaScript build identity.
+- [ ] `candidate-evidence/candidate-record.json` binds the repository, full SHA, rehearsal run ID/attempt, reviewed toolchain, every required successful prerequisite, manifest SHA-256, all eight archive identities, root JavaScript build identity, and the `alpha-observations-v1` manifest digest.
 - [ ] The candidate-evidence artifact and unchanged archive tree are retained for 30 days.
+- [ ] The four required alpha reports are collected by the rehearsal from this exact archive manifest, and the schema-2 record is freshly verified before approval, publication, and GitHub prerelease creation.
+- [ ] Any later alpha uses the retained-candidate path with OIDC-only authority, so a forward fix is not blocked by the `alpha.1` bootstrap restriction.
 - [ ] Any code change after artifact creation invalidates the archives and all prior canary results.
 
 ## Contract and correctness
@@ -49,11 +56,18 @@ This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../RO
 - [ ] At least one uses natural or forced Wasm fallback.
 - [ ] Every severity-0/1 finding is fixed in new archives and both canaries repeat against the new digest.
 
+## Candidate observations
+
+- [ ] The representative alpha native/Wasm snapshot, full canonical fixed-one-thread and inherited-thread comparisons, and alpha memory result were collected from this retained bundle.
+- [ ] Required cases, values, report schemas, source/closure/archive identities and the existing alpha memory limits validate; missing or failed collection blocks the candidate.
+- [ ] The reviewer records the actual host, thread policy, selected Wasm flavor, variance and limitations. Hosted ratios do not imply a controlled beta gate or competitive speed guarantee.
+
 ## Authority and publication
 
 - [ ] All eight npm names are rechecked immediately before bootstrap.
 - [ ] The protected `npm-publication` environment has explicit reviewers.
 - [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
+- [ ] Reviewers explicitly verify both canary reports against that digest before the 30-day record expires; candidate-record validation alone does not check canary completion.
 - [ ] `NDARX_PROVENANCE_MODE` truthfully reflects repository visibility.
 - [ ] The granular bootstrap credential is time-limited and scoped only to the eight packages.
 - [ ] A fresh bootstrap starts only while all eight names are absent; a resumed bootstrap uses the same version and retained manifest and verifies every existing integrity.
@@ -72,3 +86,7 @@ This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../RO
 - [ ] `npm install ndarx@next` documentation is activated only after those checks pass.
 - [ ] Withdrawal, deprecation, dist-tag retarget, and forward-fix commands have named owners and were rehearsed without moving `latest`.
 - [ ] Seven days pass without an unresolved severity-0/1 issue before the alpha is called validated.
+
+Keep the publication, canary and incident receipts available for the later M7 adoption and
+30-day soak review. Expired candidate records remain historical evidence; promotion requires a
+fresh validated candidate, never edited expiry timestamps.

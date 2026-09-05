@@ -10,7 +10,9 @@
 > this checkout and has its documented local evidence; `DONE locally` explicitly excludes hosted,
 > registry, and external-user proof. `PARTIAL` means a meaningful subset exists but local
 > acceptance work or external evidence remains. `OPEN` is deliberately not completed. `BLOCKED`
-> means work must not start until its named dependency is complete. The current
+> applies only to the specific execution or acceptance step whose named dependency is unavailable;
+> independent source implementation may proceed. `DEFERRED` means outside the current release scope,
+> with an explicit trigger for reconsideration. The current
 > detailed source of truth for remaining implementation work is the
 > [remaining-work map](#remaining-work-implementation-map); [`ROADMAP.md`](ROADMAP.md) is the
 > synchronized milestone/release summary. The findings and phase estimates before that map are
@@ -68,10 +70,18 @@
 > R5.1-A was **PARTIAL** at that reassessment. It is now **DONE locally**: Wasm and memory consume
 > the same retained archive record as comparison, all three use the shared fail-closed eligibility
 > policy, and focused retained-runner boundary tests cover argument ownership, realpath isolation,
-> dispatch, and immutable archives. R5.1-B remains blocked by the explicitly named controlled-host
-> and reviewed-baseline evidence. R1/R2 are also explicitly coupled below: the
+> dispatch, and immutable archives. At that audit, R5.1-B was considered blocked only by controlled-host
+> and reviewed-baseline evidence; the 2026-09-05 audit below corrects that classification. R1/R2 are also explicitly coupled below: the
 > `0.1.0-alpha.1` candidate commit must exist before final hosted proof, and the exact
 > canary-tested archive manifest must be promoted to publication without a second build.
+
+> **Current plan audit (2026-09-05, source `c763e61`):** the reconciliation and execution order
+> in the remaining-work map supersede older "next" statements and historical test counts.
+> R4.1–R4.3, the alpha version/promotion implementation, and R2.1-B/C are DONE locally.
+> R5.1-B remains **PARTIAL**, with runnable source work as well as external evidence dependencies:
+> the current checkout regression gate does not yet enforce the retained-report contract.
+> This audit checked local source and tests; hosted runs, configured runners, registry state,
+> canaries, and approvals were not inspected and remain unverified here.
 
 ### Critical-findings reconciliation
 
@@ -88,7 +98,7 @@
 5. **PARTIAL:** toolchain, locks, CI, format, lint, audit, and feature checks are implemented;
    a clean immutable hosted candidate is still required.
 6. **PARTIAL:** deterministic package/release machinery and clean-consumer smoke tests are
-   implemented, but no alpha package has been published.
+   implemented, but public alpha publication has not been verified by this local audit.
 7. **PARTIAL:** fail-closed functional regression tooling and operation-aligned reports exist;
    controlled, immutable-candidate performance baselines and the selected production matmul
    backend remain open.
@@ -402,7 +412,8 @@ Expand tests around risk rather than raw count:
 - **DONE — local evidence:** Overlapping mutation and `out=`.
 - **DONE — local evidence:** NaN, infinity, signed zero, and overflow.
 - **DONE — local evidence:** Shape arithmetic and hostile allocation sizes.
-- **PARTIAL:** Native/Wasm differential evidence exists for the alpha contract; Lite is quarantined, so full Native/Lite/Wasm differential parity is not complete.
+- **DONE locally — alpha scope:** Native/Wasm differential evidence covers the selected contract;
+  Lite parity is **DEFERRED**, contingent on a separately approved public-dispatch proposal.
 - **DONE locally:** Broad randomized NumPy differential tests now add 336 deterministic, manifest-bounded cases across all 50 `parity-tested` APIs without replacing the 708 direct fixtures or 170-case alpha selection.
 - **DONE — local evidence:** Bounded-memory loops and temporary-heavy pipelines.
 - **DONE — local retained-archive automation:** Tarball-level consumer tests.
@@ -421,7 +432,10 @@ Rewrite the docs into canonical, smaller documents:
 - **DONE:** `examples/`
 - **DONE:** `CHANGELOG.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
 
-**DONE:** Add link checks, executable examples, generated-matrix drift, and generated-reference freshness checks. **PARTIAL:** a complete generic stale version/count gate is not yet evidenced. Per the repository instruction, every code change affecting behavior or ownership updates the relevant developer documentation in the same change.
+**DONE locally:** Add link checks, executable examples, generated-matrix drift, generated-reference
+freshness, and R4.3's bounded checker for declared current version/count claims. A generic prose
+staleness detector is outside this contract. Every code change affecting behavior or ownership
+updates the relevant developer documentation in the same change.
 
 Exit: **PARTIAL.** The local documentation and workflow material is complete; retained-package and independent-canary confirmation remain open.
 
@@ -465,26 +479,54 @@ release-gate view. A status change is valid only when both documents agree. `DON
 means hosted, published, or externally exercised. Historical test counts record a past run and do
 not become current acceptance facts.
 
+### Verified status ledger — 2026-09-05
+
+| Work | Reconciled status | Owning evidence and remaining boundary |
+|---|---|---|
+| Recovery storage, numeric scope, public facade | DONE locally for the alpha contract | `crates/core/src/{pool,ndarray,shape,dtype,ufunc}.rs`, `js/stable-api.ts`, public/Tier-1 manifests, numeric/storage/view regressions. Hosted detectors remain R1. |
+| R2.1-A/B/C candidate machinery and observation closure | DONE locally | Schema-2 record, fixed retained observation profile, rehearsal/promotion workflows, follow-up-alpha policy, archive/record/workflow-policy tests; the first hosted evidence bundle remains R2.2. |
+| R3.1 supported dispatch ownership | PARTIAL | Experimental promotion matrix and its exhaustive tests exist; the supported operation inventory/consolidation is still open. |
+| R3.2 adapter contract and promoted writers | DONE locally for the accepted waves | `adapter-capabilities.json`, checker, native/Wasm writers and tests. Optional unpromoted accelerators are DEFERRED until a workload requires them. |
+| R3.3/R3.4 long-tail and types | PARTIAL | Extracted owners and boundary tests remain implemented; `p2-core.ts` still contains array/miscellaneous implementations and specialized raw type boundaries remain. |
+| R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
+| R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
+| R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
+| R5.1-B gate and diagnostics | PARTIAL | Contiguous neighbor generation, CLI/path guards and initial workflow exist. Retained-report evaluation, numeric/stability validation, memory budgets and per-flavor execution remain source work. |
+| R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
+
+Fresh local checks passed: full native and forced-Wasm suites (67 files / 3,717 tests each),
+process parity (170 direct + 336 randomized cases, eight ownership observations, five error
+cases; selected Wasm flavor `relaxed-simd`), Rust core (723 unit + 19 integration tests), public
+API/declarations, adapter and runtime/platform contracts, benchmark diagnostic/comparison tests,
+generated reference, current-document claims, and local documentation links. These checks cover implemented source seams;
+they do not establish hosted detector results, all-flavor performance, or a retained release.
+
 ### Current completion order
 
-1. R4.2, R4.3, and R5.1-A are DONE locally. The next performance prerequisite is R5.1-B:
-   collect controlled retained-package repetitions and review explicit baselines before making a
-   quantitative claim. R3 cleanup may continue in bounded slices, but its full exit is a beta
-   maintainability gate and must not block the alpha candidate.
-2. Make the single release-candidate change described in R2.1: synchronize
-   `0.1.0-alpha.1`, the changelog, limitations, checklist, workflows, and any candidate-evidence
-   schema. Review and freeze that commit before collecting final hosted evidence.
-3. Run R1 and R2.2-R2.4 as one exact-SHA candidate campaign. The release rehearsal must run the
-   full quality and extended safety workflows, assemble one root plus seven platform archives,
-   validate them, and retain one manifest-bound candidate bundle.
-4. Run controlled performance evidence under R5.1-B from that retained bundle when making any
-   performance claim. Kernel work in R5.2 remains blocked until those baselines exist.
-5. Give the unchanged retained bundle to the R6.1 canaries. If code, package metadata, generated
-   output, workflow policy, or an archive changes, discard the candidate evidence and restart at
-   step 2 with a new SHA.
-6. Tag the approved SHA and promote the already-tested manifest bytes through the protected
-   publication path. Publication must not rebuild or repack. Then verify public installs and
-   operate the alpha before beta work.
+1. **Next external gate: R2.2 hosted archive bundle.** The completed candidate lifecycle closure
+   collects four retained alpha reports, seals schema-2 evidence, revalidates it at every
+   promotion boundary, and supports alpha.N without widening alpha.1 bootstrap authority.
+   Freeze this source and do not substitute a checkout benchmark or rebuilt archive for its
+   retained evidence.
+2. Review the candidate and freeze its full SHA. Run R1 with R2.2/R2.3 to produce and validate
+   one root plus seven platform archives.
+   If the hosted environment is unavailable, complete the source work and record the exact
+   external prerequisite; do not substitute endless R3 cleanup for candidate execution.
+3. Give the retained bundle to the two R6.1 canaries and collect their manifest-bound reports.
+   R2.4 promotion follows their success. A changed candidate input requires a new SHA, new
+   archives and repeated evidence; preserve superseded evidence with its original identity.
+4. Tag and promote the approved bundle through `publish-candidate.yml`, verify public installs,
+   then activate public-install documentation and complete the seven-day alpha validation.
+   Documentation activation after verified publication does not rewrite the published artifact
+   or retroactively invalidate its record; it belongs to a later source commit.
+5. **Performance track:** R5.1-B1–B3 can be implemented before a controlled host exists.
+   R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
+   baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
+   floors are not prerequisites for a narrow alpha without performance claims, but the alpha
+   observation/health checks in R2.1-B remain required.
+6. Use the alpha releases and adoption/soak evidence in R6.2 to choose beta scope. Complete the
+   outcome-based R3, R5 and R6.3 gates before beta approval. Deferred experimental breadth does
+   not become mandatory merely because it appears in the historical audit.
 
 ### R1 — Prove one clean hosted candidate (P0; Phases 1, 2, and 4)
 
@@ -497,7 +539,7 @@ lockfile, generated contract, or release input changes.
    [`ci.yml`](.github/workflows/ci.yml) must cover its Node 22/24 native matrix, fixture
    freshness, supported-root API/declaration checks, native tests, forced-Wasm tests, examples,
    package checks, documentation links, and production audits.
-2. **DONE locally:** Trigger the non-publishing `rehearsal` path in
+2. **DONE locally — workflow implementation; OPEN — execution:** Trigger the non-publishing `rehearsal` path in
    [`.github/workflows/release.yml`](.github/workflows/release.yml) against that exact ref. It
    composes the CI/safety/package matrix and produces the retained-artifact evidence without
    reaching npm. The reusable safety workflow now accepts `fuzz_campaign: smoke|extended`, and
@@ -531,18 +573,22 @@ may the corresponding Phase 1/2/4 hosted evidence be marked `DONE`.
 
 ### R2 — Produce exact release archives and exercise release authority (P0; Phases 3 and 6)
 
-**Status: OPEN.** This packet converts the locally tested assembly pipeline into evidence for
-one retained candidate. R2.1 runs before final R1 proof; R1 and R2.2-R2.4 then run on the same
-frozen SHA. It is the prerequisite for an alpha canary, not permission to publish.
+**Status: PARTIAL.** R2.1-A/B/C are implemented locally. R2.2/R2.3 and R1 produce the frozen
+candidate for canaries; R2.4 promotes that same bundle only after canary completion. Actual
+release execution remains OPEN.
+
+#### R2.1 — Complete and freeze the candidate source
+
+The `alpha.1` package/Cargo/platform versions, dated changelog, limitations, candidate record,
+and initial promotion workflow are **DONE locally** in `4109848`. Review the final source after
+R2.1-B/C, then freeze the new full SHA; version synchronization does not have to be reimplemented.
 
 #### R2.1-A — Candidate-evidence chain and promotion firewall (source implementation DONE; hosted evidence OPEN)
 
-**Why this is next.** R5.1-B is correctly blocked on a controlled host, whereas this is the
-largest remaining source-owned alpha gate. It converts the current rehearsal from a successful
-but ephemeral build matrix into one immutable candidate bundle that a later protected promotion
-can consume without rebuilding. That directly advances the `0.1.0-alpha.1` path and removes the
-most dangerous release-path ambiguity: a tag-triggered publication currently builds fresh bytes
-instead of promoting the reviewed bytes.
+**Completed purpose.** This packet converted the rehearsal into one immutable candidate bundle
+that protected promotion consumes without rebuilding. `release.yml` now only rehearses;
+`publish-candidate.yml` owns publication. The detailed implementation history below remains the
+acceptance record for the initial `alpha.1` path, not a fresh task list.
 
 **Completion status.** The source-owned producer, candidate-record contract, promotion firewall,
 policy tests, alpha-version synchronization, and developer documentation are **DONE locally**.
@@ -648,15 +694,91 @@ against the retained seven-platform candidate, and
 promotion, canaries, real npm verification, and soak remain later R1/R2.2-R2.4/R6 evidence and
 are not implied by the source implementation.
 
-1. In the release-candidate change, synchronize `0.1.0-alpha.1` across the root manifests
-   ([`package.json`](package.json), [`package-lock.json`](package-lock.json), and
-   [`Cargo.toml`](Cargo.toml)), the core/Wasm manifests
-   ([`crates/core/Cargo.toml`](crates/core/Cargo.toml) and
-   [`crates/wasm/Cargo.toml`](crates/wasm/Cargo.toml)), and every generated platform manifest.
-   The target list and names are owned by [`scripts/package-contract.mjs`](scripts/package-contract.mjs);
-   regenerate through [`scripts/sync-platform-packages.mjs`](scripts/sync-platform-packages.mjs)
-   rather than hand-editing `npm/*/package.json`.
-2. Build the native, scalar-Wasm, SIMD-Wasm, relaxed-SIMD-Wasm, TypeScript, loader, root archive,
+#### R2.1-B — Retain the required alpha observations with the candidate (DONE locally; hosted evidence OPEN)
+
+**Completed packet:** [`docs/alpha-candidate-lifecycle-plan.md`](docs/alpha-candidate-lifecycle-plan.md)
+records the implemented four-report profile, bounded retained collection, portable schema-2
+record binding, promotion revalidation and follow-up-alpha policy. A first hosted collection is
+still required external evidence; no local report is presented as a candidate.
+
+**Completed behavior.** The rehearsal job downloads only its own retained archive attempt,
+collects fixed/inherited full comparisons, four native/Wasm pairs and native memory, and uploads
+diagnostics. Candidate creation and all three promotion checkpoints rehash/revalidate the
+complete bundle against the archive/source/closure/run context. The collector validates each
+completed report before starting the next workload, including timestamps, closure, archive
+identity, exact fixed-thread proof, Wasm pair order, and installed-package root; it then
+revalidates the retained archives before sealing the manifest.
+
+1. **DONE:** Added one bounded report job after `assemble-packages` in
+   [`.github/workflows/release.yml`](.github/workflows/release.yml). Download only that run and
+   attempt's archives; use `scripts/benchmark-retained-package.mjs` to collect the full canonical
+   comparison under fixed-one-thread and inherited-thread policies, the existing native/Wasm
+   report, and the alpha memory contract. Install pinned Python/isolated JS dependencies using
+   the existing setup commands. Record the actual target, backend/flavor and host; define the
+   representative alpha observation profile explicitly, without implying beta's all-flavor gate.
+   Before wiring the job, add atomic `--json <path>` output to `benchmarks/memory-check.mjs`
+   using `benchmarks/comparison-output.mjs`'s attempt lifecycle. Its current stdout mixes JSON
+   with prose and is not a report-file interface. Record suite, timestamp, environment, lifecycle,
+   provenance and explicit health outcome; keep existing alpha limits. A failed/interrupted check
+   must not leave a successful report. This is the shared producer prerequisite for R5.1-B3,
+   not a requirement to implement beta memory-budget comparison before alpha.
+2. **DONE:** Extended `scripts/candidate-record.mjs` and the final candidate job to bind every required
+   report's relative path, schema, SHA-256, suite/policy, candidate source and archive-manifest
+   identity. Validate report contents with the owning schema/provenance helpers; a file existing
+   or a successful producer exit alone is insufficient. Include the unchanged reports in the
+   attempt-qualified 30-day candidate artifact and preserve failed-run diagnostics separately.
+   Reuse `benchmarks/comparison-schema.mjs` for comparisons and add a focused
+   `scripts/candidate-observations.mjs` for the Wasm/memory report envelopes. Recompute
+   eligibility rather than trusting serialized eligibility booleans.
+   The installed-package runner's archive provenance record is distinct from the final promotion
+   candidate record: collect reports from assembled archives first, then seal the candidate;
+   do not introduce a candidate-record/report dependency cycle.
+3. **DONE:** Candidate creation fails on absent, failed, truncated, stale or mismatched reports, wrong
+   source/archive identities, missing canonical cases, wrong values, or alpha memory-limit
+   failures. Hosted timing ratios and variability are review observations; neither a NumPy floor
+   nor the controlled-host 5%/10% beta policy gates this alpha job. This defines what "report-only"
+   means while still enforcing successful collection and the alpha health contract.
+4. **DONE:** Extended `tests/spec/candidate-record.test.ts`, `tests/spec/release-workflow-policy.test.ts`,
+   `tests/spec/retained-benchmark-provenance.test.ts`, and
+   `tests/spec/candidate-observations.test.ts`. They cover the report/profile contract,
+   artifact retry identity, unchanged archive bytes, report-job dependency ordering, atomic
+   memory failure recovery, and a successful fixture-backed candidate. Update `docs/releasing.md`,
+   `docs/alpha-release-checklist.md`, `docs/benchmarking.md`, and `docs/development.md` together.
+   Add `benchmarks/memory-check.test.mjs` to `bench:comparisons:test`; include atomic
+   memory failure recovery, real CLI option acceptance, and pure validator tests for wrong
+   schema, forged health/provenance, invalid metrics and changed report bytes.
+
+**Done when:** local contract tests prove that candidate creation requires the declared reports
+from its exact archive set and the hosted rehearsal later retains a valid complete set. Mark the
+source portion DONE independently of the hosted observation; no controlled host is needed to
+implement this packet. A schema change must reject or explicitly version older records rather
+than silently adding evidence to an existing immutable candidate.
+
+#### R2.1-C — Make retained promotion usable for follow-up alphas (DONE locally; hosted evidence OPEN)
+
+**Completed behavior.** Candidate version validation derives the archive version and accepts
+only shared recovery `0.1.0-alpha.N`; alpha.1 remains bootstrap-only and later alphas remain
+OIDC-only. Schema-1 records are rejected with a fresh-rehearsal message rather than migrated.
+
+1. **DONE:** Made the record's allowed version use the shared recovery-channel policy in
+   `scripts/release-policy.mjs`. Derive its exact version from validated archives and bind it to
+   the tag and source-controlled versions during verification. Accept `0.1.0-alpha.N` as allowed
+   by policy, while keeping bootstrap authority exclusive to `alpha.1` and OIDC mandatory later.
+2. **DONE:** Updated `tests/spec/candidate-record.test.ts`, `tests/spec/release-policy.test.ts` and
+   `tests/spec/release-workflow-policy.test.ts` with valid `alpha.1`/`alpha.2`/later-alpha records,
+   version/tag/archive mismatch, unsupported beta/stable versions, and token rejection after
+   bootstrap. Reuse real archive fixtures and test create-to-verify behavior, not only regexes.
+3. **DONE:** Checked `.github/workflows/publish-candidate.yml`, `scripts/check-release-channel.mjs`, and
+   `scripts/verify-published-release.mjs` for consistent version/authority handling. Keep every
+   tag/SHA/run/attempt/digest/expiry check. Update the release docs with this prerequisite for
+   R6.2; enabling beta remains a later, separate contract change under R6.3.
+
+**Done when:** the same retained-candidate workflow accepts a fixture-backed follow-up alpha
+with OIDC-only authority, and the initial bootstrap and invalid-channel tests remain green.
+
+#### R2.2 — Produce the hosted archive bundle (OPEN; after R2.1 source freeze)
+
+Build the native, scalar-Wasm, SIMD-Wasm, relaxed-SIMD-Wasm, TypeScript, loader, root archive,
    and all seven platform archives once from that SHA through the hosted matrix. The
    orchestration/validation owners are
    [`scripts/assemble-native-packages.mjs`](scripts/assemble-native-packages.mjs),
@@ -671,31 +793,40 @@ are not implied by the source implementation.
    release workflow/run/attempt, manifest SHA-256, archive identities, required job results/URLs,
    reviewed toolchain inputs, and root-archive build identity; fail-closed record tests cover the
    retained-artifact contract. Producing the first hosted artifact is still open.
-3. Run the exact-archive matrix, not source-tree imports: package-platform validation,
+#### R2.3 — Validate the exact bundle (OPEN; after R2.2)
+
+Run the exact-archive matrix: package-platform validation,
    [`scripts/smoke-packed-native.mjs`](scripts/smoke-packed-native.mjs),
    [`scripts/smoke-packed-wasm.mjs`](scripts/smoke-packed-wasm.mjs), and the temporary-registry
    rehearsal in [`scripts/rehearse-temporary-registry.mjs`](scripts/rehearse-temporary-registry.mjs).
    Exercise CommonJS, ESM named imports, strict declarations, natural native selection,
    forced-Wasm selection, missing optionals, every declared OS/CPU/libc class, and Node 22/24.
-4. Keep authority checks in [`scripts/release-policy.mjs`](scripts/release-policy.mjs),
+Retain the R2.1-B observations and validate the candidate record. Source-tree suites complement
+the archive consumers; both have to refer to the same frozen SHA. This is the input to R6.1
+canaries, before any publication.
+
+#### R2.4 — Approve and promote the canary-tested bundle (OPEN; after R2.3 and R6.1 canaries)
+
+Keep authority checks in [`scripts/release-policy.mjs`](scripts/release-policy.mjs),
    [`scripts/release-archives.mjs`](scripts/release-archives.mjs),
    [`scripts/publish-release.mjs`](scripts/publish-release.mjs),
    [`scripts/verify-published-release.mjs`](scripts/verify-published-release.mjs), and
-   [`.github/workflows/release.yml`](.github/workflows/release.yml). Configure the protected
+   [`.github/workflows/publish-candidate.yml`](.github/workflows/publish-candidate.yml). Configure the protected
    GitHub `npm-publication` environment, npm package ownership, bootstrap credential, and later
    trusted publishers outside the repository; document the resulting authority and any
    provenance limitation in [`docs/releasing.md`](docs/releasing.md) and the release checklist.
    The protected approval must display and bind the same manifest digest recorded by the canaries;
    a deterministic rebuild is still a different artifact and must be rejected.
-   Implement publication in a separate new `.github/workflows/publish-candidate.yml`, manually
-   dispatched with the approved rehearsal run ID, tag, and manifest digest. It must check out the
-   tag, prove the tag commit equals the candidate record SHA, download the named artifact from
-   that run, revalidate the record/manifest/archives, and call the existing retained publisher.
-   It must contain no native/Wasm/TypeScript build, assembly, `npm pack`, or fallback-to-current-run
-   path. Remove tag-triggered building/publication from `release.yml` so there is one publication
-   authority. Extend release workflow-policy tests to reject a source-build step in the promotion
-   workflow, a mismatched/expired run, wrong repository/workflow, tag/SHA mismatch, digest mismatch,
-   missing job result, or modified archive.
+   **DONE locally for alpha.1:** publication is in `.github/workflows/publish-candidate.yml`, manually
+   dispatched with the approved rehearsal run ID, attempt, tag, and manifest digest. It checks out the
+   tag, proves the tag commit equals the candidate record SHA, downloads the named artifact from
+   that run, revalidates the record/manifest/archives, and calls the existing retained publisher.
+   The workflow contains no native/Wasm/TypeScript build, assembly, `npm pack`, or fallback-to-current-run
+   path; `release.yml` has no publication trigger. Record and workflow-policy tests cover the
+   initial firewall. Before approval, reviewers must attach both independent canary reports and
+   confirm the same manifest digest: the current record does not mechanically verify canary
+   completion. Plan for approval inside the 30-day evidence window. If evidence expires, preserve
+   it and produce/review a new bundle; never change old timestamps to extend its life.
 
 **Done when:** one candidate record and manifest describe the bytes that passed the hosted matrix,
 temporary-registry rehearsal, and two R6.1 retained-archive canaries; the protected workflow can
@@ -747,16 +878,17 @@ contract ambiguity.
 [`tests/types/`](tests/types/); run the public API/isolation checks and
 [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs). A supported
 operation is complete only when it has one documented semantic owner and identical contracted
-native/Wasm dtype, shape, values, aliasing/mutability, and error-code behavior. Expand
-[`tests/spec/dtype-promotion.test.ts`](tests/spec/dtype-promotion.test.ts) to the complete
-experimental 14x14 promotion matrix plus safe-integer, fractional, NaN, and infinity scalar
-boundaries before deleting the JavaScript copy.
+native/Wasm dtype, shape, values, aliasing/mutability, and error-code behavior. **DONE locally:**
+[`tests/spec/dtype-promotion.test.ts`](tests/spec/dtype-promotion.test.ts) covers the complete
+experimental 14x14 promotion matrix and scalar boundaries. Reuse that evidence; future moves
+must extend it only for newly affected behavior.
 
 #### R3.2 — Make adapter differences intentional and testable
 
-**Status: PARTIAL.** Items 1–3 and the binary-writer, in-place arithmetic, and unary `*Into` waves
+**Status: DONE locally for the accepted contract and writer waves.** Items 1–3 and the binary-writer, in-place arithmetic, and unary `*Into` waves
 in item 4 are **DONE locally**. The final reassessment, cross-layer validation, and documentation
-sync for those waves are also **DONE locally**; the remaining optional raw methods stay deferred.
+sync for those waves are also **DONE locally**. Remaining optional raw methods are **DEFERRED**
+until a supported workload requires them; matching raw export counts is not a completion target.
 
 1. **DONE locally:** Keep the generated alpha capability boundary as the source of truth for root behavior:
    [`scripts/alpha-backend-snapshot.mjs`](scripts/alpha-backend-snapshot.mjs),
@@ -989,6 +1121,23 @@ domain-owner slices are **DONE locally**; the broader
     `dist/experimental.js` namespace, so a package smoke cannot pass against an outdated
     experimental-domain build.
 
+**Remaining bounded waves (OPEN; beta maintainability work).** Inventory actual implementations
+in `p2-core.ts` before each move; the extracted re-exports above are already DONE.
+
+| Wave | Implementations still in `js/p2-core.ts` | Destination and acceptance |
+|---|---|---|
+| Array construction/editing | `diagflat`, `tri`, `tile`, `repeat`, `append`, `delete_`, `insert`, `resize`, `trim_zeros`, `pad` | Extend `js/p2-array.ts` and its compatibility adapter. Preserve scalar/rank/axis validation, dtype/copy rules, negative indices and bounded allocation. |
+| Selection and mutation | `choose`, `place`, `put`, `putmask`, `fill_diagonal`, `mask_indices` | Extend `js/p2-indexing.ts`; characterize overlap, read-only views, cycling values, empty cases and failure-before-mutation. |
+| Numeric composition | `nanToNum`, `applyAlongAxis`, `vectorize`, `select`, `convolve`, `correlate`, `interp`, `meshgrid`, `apply_over_axes`, `frompyfunc`, `piecewise`, angle/unwrap helpers | Select a focused existing owner or introduce one small domain module after mapping dependencies. Preserve callback invocation/receiver/error behavior and declared experimental limitations. |
+| Remaining compatibility | dtype-info aliases, char/datetime/business-day helpers, polynomial/window/emath helpers, error state, bit packing, testing, copied DLPack and introspection stubs | Extract by domain only when it removes a demonstrated dependency or ambiguity; keep private binary-writer/prototype wiring with its semantic owner. Preserve stubs as explicitly experimental. |
+
+For every wave extend `tests/spec/p2-internal-boundary.test.ts`,
+`tests/spec/experimental-entrypoint.test.ts`, and the relevant existing domain tests; run native
+and forced-Wasm coverage, generated-package identity checks, public declarations and entrypoint
+isolation. Update `docs/architecture.md` with the owner that actually changed. The beta exit is
+the documented supported-operation ownership contract; migrating every unrelated experimental
+helper or deleting the compatibility barrel is not an additional release gate.
+
 #### R3.4 — Finish raw/experimental type ownership without widening the root
 
 **Status: PARTIAL.** The named experimental interfaces, loader capability projection, Arrow
@@ -1046,9 +1195,9 @@ is a beta maintainability gate, not a reason to re-enable `NdArrayLite` or expan
 
 ### R4 — Close conformance and documentation evidence gaps (P0/P1; Phase 6)
 
-**Status: PARTIAL.** Existing direct fixtures are the alpha claim. The remaining work must make
-those fixtures broader and documentation facts mechanically defensible without turning a
-deterministic release suite into an unbounded fuzz job.
+**Status: DONE locally for R4.1–R4.3.** Direct and bounded randomized evidence plus the declared
+documentation-claim checks are implemented. Final hosted confirmation belongs to R1/R2 and
+retained-package canary usability to R6.1; these are not unfinished local R4 implementation.
 
 #### R4.1 — Deepen contract-selected native/Wasm evidence
 
@@ -1093,8 +1242,8 @@ deterministic cases across all 50 `parity-tested` operations and eight non-empty
 the original 708 direct fixtures and 170-case alpha selection remain byte-for-byte and
 behavior-for-behavior unchanged. The native and forced-Wasm root suites both pass 3,693 tests;
 fresh process parity passes 170 direct plus 336 randomized observations using relaxed-SIMD Wasm
-locally. This is source-checkout evidence, not hosted candidate proof. R4.3 is now the sole
-remaining local R4 gate before candidate freeze.
+locally. These are historical source-checkout results, not hosted candidate proof. R4.3 has
+since completed locally; no local R4 packet remains on that basis.
 
 **Scope and non-goals**
 
@@ -1261,7 +1410,7 @@ green before adding the next layer so a generator defect cannot masquerade as a 
   names the direct and randomized counts separately and proves the expected native and Wasm tiers.
 - The existing documentation link/generated-reference checks and `git diff --check` pass; the
   four developer documents name the same source-of-truth files and commands. R4.3's bounded claim
-  checker remains the next packet and is not a hidden prerequisite for marking only R4.2 done.
+  checker is also DONE locally and remains a separate validation owner.
 - Any discovered discrepancy has a minimized deterministic regression and a product fix or an
   explicit compatibility-scope correction. R4.2 is not `DONE` while a failure is merely hidden by
   seed, budget, tolerance, skip, or evidence changes.
@@ -1452,54 +1601,142 @@ checkout-mode report as retained-package evidence. Controlled-host repetitions, 
 accepted baselines remain R5.1-B; only after those gates are real should R5.2 optimize a measured
 hot path.
 
-#### R5.1-B — Controlled baseline and enforcement (BLOCKED; tooling DONE locally)
+#### R5.1-B — Controlled baseline and enforcement (PARTIAL; source gaps OPEN)
 
-**Status: BLOCKED by the absence of a controlled host, retained repeated observations, and reviewed
-baselines.** The local gate and diagnostic tooling is now implemented, but R5.1-B is not complete
-until the external host and baseline evidence exist. R5.1-A is complete; R5.1-B must now collect controlled retained-package evidence and
-turn reviewed results into explicit regression policy. It must not reuse checkout diagnostics or
-auto-accept a fresh machine as a baseline.
+**DONE locally:** deterministic contiguous neighbor manifests and sidecars, CLI argument guards,
+baseline path containment/tracking checks, UUID duplicate detection, the initial multi-file
+comparison, and manual `self-hosted, ndarx-benchmark` workflow exist. Positive/negative-stride
+sidecar entries are explicitly planned. These are useful components, not a completed beta gate.
 
-1. On a controlled host, retain three fixed-one-thread and three inherited-thread full reports
-   from the same package build, keeping the policies and Wasm flavors separate. Reject every
-   decision row above 5% median absolute deviation. Bind reviewed native, per-flavor Wasm, and
-   repeat-workload memory baselines under [`benchmarks/baselines/`](benchmarks/baselines/) to the
-   exact host/tier/identity; never auto-refresh. Extend
-   [`benchmarks/regression.mjs`](benchmarks/regression.mjs) and the memory guard only as needed to
-   fail closed against those baselines, including the 10% steady-state/peak-RSS beta policy.
-   **DONE locally:** gate-mode runs now require a clean worktree, a full native build identity
-   matching the current source SHA, three distinct baseline files, unique UUID observation IDs,
-   one shared source/native/JavaScript identity across those observations, and baseline files whose
-   own clean source/native/JavaScript identities agree. Repeated `--save` runs treat only the
-   evidence directory as output; gate runs still require the complete worktree to be clean.
-   **OPEN:** the controlled retained repetitions, memory
-   baseline extension, and reviewed files still require the dedicated host.
-2. Keep [`.github/workflows/bench-regression.yml`](.github/workflows/bench-regression.yml)
-   trend-only. **DONE locally:** `.github/workflows/benchmark-gate.yml` now takes explicit
-   accepted baseline paths and runs only on the `self-hosted, ndarx-benchmark` label; its
-   cross-platform launcher enforces baseline path containment/tracking and the required count,
-   while the regression runner rejects missing files before timing, and it never substitutes
-   `ubuntu-latest`. **DONE locally:**
-   `benchmarks/diagnostic-slices.mjs` generates a strict-schema custom manifest with deterministic
-   threshold-adjacent size neighbors plus a provenance/layout sidecar. Its output is explicitly
-   report-only; promotion into [`benchmarks/comparison-cases.json`](benchmarks/comparison-cases.json)
-   remains a reviewed action, and planned strided layouts are not silently treated as measured.
-   This local tooling checkpoint was verified on 2026-08-29; it does not alter the blocked
-   controlled-host status.
-3. Record the actual selected host policy and thresholds in
-   [`docs/benchmarking.md`](docs/benchmarking.md),
-   [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md),
-   [`docs/architecture.md`](docs/architecture.md), [`docs/releasing.md`](docs/releasing.md),
-   [`ROADMAP.md`](ROADMAP.md), and runtime diagnostics where the selected backend is
-   user-relevant. **DONE locally:** those documents now describe the fixed 10% regression,
-   5% baseline-MAD, three-baseline policy, explicit runner label, and report-only slice boundary.
-   **OPEN:** record the real host's CPU/OS/power/toolchain profile and accepted baseline identities
-   after the controlled host is provisioned.
+**Audit findings at `c763e61`:**
+
+- `benchmark-gate.yml` rebuilds checkout artifacts and calls `regression.mjs`. That runner has
+  no `--package-root`/retained-record mode, does not recompute the emitted JavaScript closure,
+  and consumes schema-2 results rather than the retained comparison/Wasm/memory report schemas.
+  Its boolean `sourceArtifactMatch` is weaker than R5.1-A's shared provenance assessment.
+- The runner validates baseline environment/identity before timing, but case values/families
+  only afterward. It accepts each finite throughput even if negative, substitutes zero for
+  missing/non-finite noise, and does not validate each latency. In a read-only execution of its
+  comparison code, baseline throughputs `[-1, 100, 100]` produced an unchanged/pass result.
+- Only MAD across baseline medians is checked. Candidate noise increases the permitted loss
+  without a limit: candidate throughput `1`, baseline `100`, and candidate RSD `200%` produced
+  "UNCHANGED" for a 99% slowdown. UUIDs distinguish saved records but do not prove independent
+  measurements or reviewed acceptance. The current focused tests cover CLI/generator/launcher
+  boundaries, not these numeric decisions or a complete gate execution.
+- `memory-check.mjs` enforces fixed alpha growth limits and writes JSON plus prose to stdout;
+  it has no accepted-baseline comparison or atomic JSON output option. Wasm reporting records
+  the automatically selected flavor, without an explicit per-flavor measurement selector.
+- `environment.mjs` captures compiler/environment declarations and machine characteristics,
+  but not a reviewed power/thermal/background-load profile or a complete production-backend
+  identity. The current workflow retains a neighbor manifest, not a machine-readable verdict
+  and its candidate measurements.
+
+These findings reopen gate completion. They do not reopen the retained-report provenance code
+already verified under R5.1-A. B1–B3 are implementable without an external host; B4 requires
+controlled execution and reviewed baseline acceptance.
+
+##### R5.1-B1 — Validate and evaluate measurements before enforcement (OPEN)
+
+1. Extract one pure evaluator into new `benchmarks/regression-policy.mjs`, called by
+   `benchmarks/regression.mjs`. Keep parsing, file I/O, timing and publication outside it.
+   Validate every required case/family, positive finite throughput and latency, finite
+   non-negative variability, sample counts and repeated observation identity before aggregation.
+   Missing, malformed, extra policy-owned cases, wrong families, and invalid individual values
+   must fail even if the median would look valid. Baseline preflight must finish before timing.
+2. Define a versioned protected-evidence envelope in new
+   `benchmarks/protected-baseline-schema.mjs` that references original report bytes and their
+   digests, exact case manifest, measurement policy, host profile, suite/flavor and baseline
+   review identity. Reuse the existing report validators; do not translate legacy schema-2
+   diagnostics into accepted evidence. Match measurement conditions across baseline/candidate,
+   while allowing their source SHAs and archive digests to differ. Each side must be internally
+   consistent and its repetitions must all refer to its own single build.
+3. Require stability for each decision measurement and across at least three independent
+   observations on both sides. Preserve raw rounds and distinguish within-run from across-run
+   variability; RSD must never be relabelled MAD. Candidate or baseline instability exits 2.
+   Proposed beta policy: once stability is at most 5% MAD, enforce the 90% throughput floor
+   directly; uncertainty may require more observations but may not relax the floor. Review this
+   explicit replacement of the legacy unbounded RSD adjustment before accepting real baselines.
+4. Add `benchmarks/regression-policy.test.mjs` and include it in `bench:diagnostic:test`.
+   Cover valid pass/improvement/regression, exact threshold boundaries, the two audit examples,
+   zero/negative/non-finite/string/null metrics, absent noise/latency, incomplete cases,
+   unstable candidate/baseline, duplicate observations, mixed builds, mismatched host/policy,
+   and a changed candidate SHA that remains otherwise comparable. Exercise the real CLI's exit
+   0/1/2 paths through injected fixture data without timing real kernels in unit tests.
+
+##### R5.1-B2 — Consume and retain exact-package evidence (OPEN; after B1)
+
+1. Have the gate evaluate full reports from `scripts/benchmark-retained-package.mjs` and the
+   existing comparison/Wasm/memory producers. Prefer evaluating those validated reports over
+   adding a second release-eligible timing loop to the legacy regression suite. Every accepted
+   report must pass `scripts/artifact-provenance.mjs`, including the loaded closure and archive
+   identities; remove any weaker alternate eligibility route from protected enforcement.
+2. Change `.github/workflows/benchmark-gate.yml` and `scripts/run-regression-gate.mjs` to accept
+   the exact retained candidate run/attempt/manifest identity and separately reviewed baseline
+   record. Validate existence, size, schema, literal paths, regular files, realpath containment
+   and tracked baseline acceptance before loading evidence. Do not infer review from
+   `git ls-files` alone or allow Git pathspec syntax to substitute for a literal filename.
+   The workflow should download/validate the candidate, not rebuild it. Keep the weekly workflow
+   report-only and keep the dedicated runner label.
+3. Write atomic candidate reports and a structured verdict containing required case results,
+   thresholds, stability, failure reasons, host/policy identity and input digests. Retain these
+   as attempt-qualified artifacts on success and failure. An interrupted or invalid run must
+   never leave an earlier passing report looking current. Add bounded child timeouts and output
+   limits, preserve nonzero/signal failures, and allow only one measurement process on the host.
+4. Extend retained-runner tests and workflow-policy tests for actual producer-to-validator-to-
+   evaluator compatibility, every owned CLI argument, missing dependencies, stale/modified
+   outputs and retry identity. Fixture tests must test both the called producer's accepted
+   arguments and the launcher's construction, not only mocked child invocation.
+
+##### R5.1-B3 — Complete memory, flavor and profiling coverage (OPEN)
+
+1. Reuse R2.1-B's atomic `--json <path>` memory output, report validator and unchanged alpha
+   limits. If this track runs first, implement that shared producer contract once and mark it
+   DONE in both sections; do not create competing formats. Add reviewed absolute steady-state
+   and sampled-peak budgets to protected evaluation with at most
+   10% growth. Define handling for zero/negative post-GC growth and allocator noise explicitly;
+   do not divide by a zero growth baseline or call sampled RSS the process high-water mark.
+2. Add an explicit scalar/SIMD/relaxed-SIMD selection seam to `wasm-report.mjs`, its worker and
+   the disposable retained consumer, reusing the packaged flavor smoke's isolation approach.
+   Do not mutate archives or invent a public runtime option. Verify the selected flavor and
+   identity in every worker, fail if unavailable, and keep flavor/thread baselines separate.
+3. Implement the still-missing layer decomposition and executable layout probes in
+   `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,
+   `benchmarks/linalg.bench.ts`, and a focused new diagnostic runner where needed. Measure the
+   stable facade, experimental facade, raw adapter and core only where their operation and
+   allocation contracts can match. Add positive/negative strides, neighboring sizes and
+   tall/wide/batched matmul diagnostics. Keep them report-only until reviewed into the canonical
+   schema; core timing and allocation observations must state exactly what they measure.
+
+##### R5.1-B4 — Accept controlled evidence and activate protection (external execution OPEN)
+
+1. Select and record the host, CPU topology, OS, power/thermal/background-load procedure,
+   exact Node/Rust/Python/dependency versions, compiled backend/features and observed thread
+   pools. Configuration is not proven by a runner label or an environment declaration. No
+   accepted host/baseline record is tracked at this audit; external setup was not inspected.
+2. Capture at least three full fixed-one-thread and three inherited-thread observations for
+   native, each claimed Wasm flavor and repeat-memory workloads from one retained baseline
+   build. Preserve each run's measurements, UUID, timestamps and digests. Reject decision rows
+   above 5% MAD at either level, investigate the cause and repeat under the same declared policy.
+3. Review the original reports and explicit policy/budgets in a change separate from the code
+   they will assess. Store the accepted manifest and immutable evidence under
+   `benchmarks/baselines/` (or digest-bound durable artifact storage). Future candidate reports
+   must be separate outputs; do not require freshly captured evidence to appear committed before
+   it can be reviewed. Keep baseline inputs immutable during a comparison.
+4. Run B2 against a later retained candidate, prove pass and intentional-regression fixtures,
+   then activate the reviewed beta gate. Record the host, review, source/archive/report
+   identities and workflow run in `docs/benchmarking.md`, `docs/performance-catch-up-plan.md`,
+   `docs/releasing.md`, `ROADMAP.md` and the baseline README. Product backend changes also update
+   `docs/architecture.md` and runtime diagnostics. Alpha snapshot completion alone is insufficient.
+
+**Done when:** validated retained candidate and baseline reports are comparable, all required
+native/flavor/memory decisions pass the reviewed stability and regression policy, and CI retains
+the exact verdict and inputs. A green legacy schema-2 checkout gate cannot satisfy this exit.
 
 #### R5.2 — Work through the measured kernel backlog
 
-**Status: BLOCKED by R5.1-B.** Preserve current wins and do not select a kernel, crossover, or
-threading policy from checkout diagnostics or an unaccepted host.
+**Status: kernel acceptance BLOCKED by R5.1-B4.** Bounded profiling, case-contract design and
+diagnostic harness implementation may proceed under R5.1-B1–B3. Preserve current wins and
+require accepted evidence before choosing a new kernel, crossover, dependency or thread policy.
 
 | Priority target | Change only after layer profiling | Primary source owners | Required preservation evidence |
 |---|---|---|---|
@@ -1536,25 +1773,23 @@ publisher, archive installation, or external user report has happened.
 
 #### R6.1 — `0.1.0-alpha.1`
 
-**Status: OPEN.** R3's remaining broad architecture cleanup is not an alpha prerequisite. The
-local conformance/documentation gates, the frozen candidate, R1 exact-SHA evidence, and R2 exact
-archive promotion are prerequisites.
+**Status: OPEN.** R3's remaining broad architecture cleanup is not an alpha prerequisite.
+Local R4 is DONE. R2.1 source closure, the frozen candidate, and R1/R2.2/R2.3 exact-bundle evidence
+precede the canaries; R2.4 promotion follows their success. There is no canary/publication cycle.
 
-1. After the remaining local alpha gates in R4 are complete, create the frozen
-   release-candidate change described in R2.1. Update the synchronized version owners, add a
-   factual alpha section to [`CHANGELOG.md`](CHANGELOG.md), and complete
-   [`docs/alpha-release-checklist.md`](docs/alpha-release-checklist.md). Keep known limitations
-   in [`docs/alpha-limitations.md`](docs/alpha-limitations.md), not in a vague release note. Then
-   complete R1 and R2.2-R2.4 on that exact commit; any later source or release-input edit creates
-   a new candidate. If `alpha.1` will make a retained performance claim, R5.1-A and R5.1-B are
-   additional prerequisites; otherwise they remain mandatory beta-path work.
+1. Review the already synchronized versions, changelog and limitations after R2.1-B/C. Freeze
+   the full candidate SHA and complete R1/R2.2/R2.3 on that commit. Fill only evidenced items in
+   [`docs/alpha-release-checklist.md`](docs/alpha-release-checklist.md); the remaining boxes stay
+   open until observed. Candidate source/release-input changes require a new candidate.
+   R2.1-B's report collection and alpha health checks are required; R5.1-B's controlled
+   comparative performance gate is additional only if `alpha.1` makes a performance claim.
 2. Give the single manifest-bound retained bundle to two independent users on different
    environments. Their reports
    use [`.github/ISSUE_TEMPLATE/alpha-canary.yml`](.github/ISSUE_TEMPLATE/alpha-canary.yml) and
    must cite the archive-manifest digest, empty-project install, documented preprocessing example,
    diagnostics, backend, Node/OS/libc, and whether they used natural native or Wasm fallback.
 3. Resolve every severity-0/1 report on a new SHA and newly retained archives. Only then tag the
-   candidate and run the protected `next` promotion path in `release.yml`. The tag path must
+   candidate and manually dispatch `publish-candidate.yml` for protected `next` promotion. That path must
    download and verify the approved candidate bundle and must not rebuild or repack it. After publication,
    run [`scripts/verify-published-release.mjs`](scripts/verify-published-release.mjs) and activate
    the public install wording in [`README.md`](README.md) and
@@ -1569,7 +1804,7 @@ archive promotion are prerequisites.
 
 **Status: OPEN; starts only after the verified `alpha.1` publication.**
 
-Ship at least `alpha.2` and later focused corrections through the trusted publisher only. Track
+After R2.1-C is complete, ship at least `alpha.2` and later focused corrections through the trusted publisher only. Track
 reports by contract cell/backend/platform/severity in the issue tracker; keep the user-facing
 process in [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md),
 [`docs/releasing.md`](docs/releasing.md), and the checklist. Re-run the controlled comparison and
@@ -1577,17 +1812,33 @@ memory report from the exact published artifact, conduct one withdrawal/forward-
 the release scripts, and use real canary workload/interchange requests to decide beta work. Do
 not expand the root merely because an experimental analogue has a familiar NumPy name.
 
-#### R6.3 — Beta hardening (M8; starts only after the M7 exit)
+Retain an operational evidence ledger linked from `docs/alpha-release-checklist.md`: release
+version/SHA, manifest digest, publication/verifier run, authentication mode, canary/application
+identifier and consented environment, incident severity/resolution, and soak start/end. Keep
+durable receipts beyond the candidate artifact's 30-day promotion lifetime; never extend an
+expired candidate record. No secrets or personal user data belong in the ledger.
 
-**Status: OPEN; blocked by the M7 adoption and soak exit.**
+**Exit:** at least three verified alpha releases (two using OIDC, including `alpha.2`), five
+external applications across three OS families and both supported Node majors, a structurally
+stable supported API/error contract, and a continuous 30-day window with no open severity-0/1
+issue. A new such issue restarts the window after resolution and verification. Declare actual
+owner, date and evidence for each requirement; elapsed calendar time alone does not pass it.
+
+#### R6.3 — Beta hardening (M8; acceptance after the M7 exit)
+
+**Status: OPEN; beta acceptance is blocked by the M7 adoption and soak exit.** Evidence-driven
+design, tests and implementation may proceed during alpha operation once their contract is
+chosen. Do not postpone all beta engineering until the soak ends.
 
 1. Freeze the supported-root, dtype, error, Node/OS, and SemVer/deprecation policy in
    [`PRODUCT.md`](PRODUCT.md), [`ROADMAP.md`](ROADMAP.md),
    [`docs/public-api-contract.json`](docs/public-api-contract.json),
    [`docs/tier1-compatibility.json`](docs/tier1-compatibility.json),
    [`docs/versioning.md`](docs/versioning.md), and [`docs/releasing.md`](docs/releasing.md).
-   Update [`scripts/release-policy.mjs`](scripts/release-policy.mjs) and `release.yml` so beta
-   prereleases are accepted only after that reviewed policy change.
+   Update [`scripts/release-policy.mjs`](scripts/release-policy.mjs),
+   `scripts/candidate-record.mjs`, `.github/workflows/publish-candidate.yml`, the release-channel
+   checker and their tests together so beta prereleases are accepted only after that reviewed
+   policy change. `release.yml` remains the non-publishing producer.
 2. Complete or deliberately narrow the final nine-real-dtype matrix at its true owners:
    `crates/core/src/dtype.rs`, `crates/core/src/codec.rs`, `ufunc.rs`, `reduce.rs`, indexing and
    linalg modules, both adapters, `js/dtypes.ts`, stable declarations, and the manifest/fixture
@@ -1599,8 +1850,9 @@ not expand the root merely because an experimental analogue has a familiar NumPy
    currently optional [`js/interop.ts`](js/interop.ts) path with explicit dtype/copy/error rules.
    In either case add malformed-input, size-limit, security, round-trip, native/Wasm policy, and
    NumPy/Arrow fixture tests before adding it to the root contract. Do not ship both shallowly.
-4. Complete R3 architecture exit, R5 controlled performance/memory gates, release notices/SBOM
-   and attestations, exact-package conformance on every declared platform, and the public
+4. Complete the outcome-based R3 architecture exit and R5 controlled performance/memory gates.
+   Reuse the implemented notices/SBOM machinery; attach fresh candidate-specific outputs and
+   available attestations, exact-package conformance on every declared platform, and the public
    withdrawal/forward-fix rehearsal. Beta requires at least three alpha releases, five external
    applications across three OS families and both Node majors, and a 30-day window with no open
    severity-0/1 issue.
@@ -1613,6 +1865,6 @@ The key strategic change is to stop asking “How much of NumPy has a matching n
 
 No repository files were changed during the original audit that produced this plan. The recovery
 history was status-reconciled on 2026-08-03, and the active remaining-work map was audited again
-on 2026-08-26. Implementation history belongs in [`CHANGELOG.md`](CHANGELOG.md); milestone status
+on 2026-09-05 against `c763e61`. Implementation history belongs in [`CHANGELOG.md`](CHANGELOG.md); milestone status
 must stay synchronized with [`ROADMAP.md`](ROADMAP.md) and behavior with the canonical developer
 docs.

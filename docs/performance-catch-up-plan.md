@@ -5,6 +5,11 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
+Status reconciled on 2026-09-05 against `c763e61`: R5.1-A's retained-artifact
+foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL, with source gaps as well
+as controlled-host evidence still needed. The percentages below are historical
+diagnostics, not measurements of the current checkout or accepted baselines.
+
 The objective is not to manufacture one library-wide speed percentage. The
 objective is to bring each important, operation-aligned case to its declared
 floor while preserving correctness, memory safety, stable API semantics, and
@@ -35,7 +40,7 @@ validate the historical numbers retroactively or create a protected baseline. Th
 capture must use the retained archive runner on the controlled host; checkout reports remain
 diagnostic even when their timings are useful.
 
-### Current deficits
+### Historical deficits (July 2026; remeasure before prioritizing kernels)
 
 Percentages are throughput relative to NumPy in the fixed-one-thread report
 unless the row says otherwise. Stable and experimental surfaces remain
@@ -45,17 +50,17 @@ The causes in the next table are leading hypotheses derived from the size and
 surface ratios. Phase 0 must confirm them with layer-level measurements before
 implementation begins.
 
-| Family | Current evidence | Leading hypothesis | Beta relevance |
+| Family | July 2026 diagnostic evidence | Leading hypothesis | Beta relevance |
 |---|---:|---|---|
 | Allocating add, 1K | stable 7.9%; experimental 12.9% | Fixed call, validation, wrapping, and allocation costs dominate | Diagnostic boundary case; protect it, but do not make it a NumPy floor |
-| Allocating add, 100K | stable 16.6%; experimental 17.3% | Stable overhead is small here; the remaining deficit is below the facade | Supported bulk case and the largest current add blocker |
+| Allocating add, 100K | stable 16.6%; experimental 17.3% | Stable overhead is small here; the remaining deficit is below the facade | Supported bulk case and the largest add blocker in that snapshot |
 | Allocating add, 1M | stable 204.8%; experimental 212.0% | Bulk kernel is already strong | Must not regress |
 | Concatenate, 2x1K | stable 11.2%; experimental 15.1% | Pair validation, JS-to-native list marshalling, allocation, and two small copies dominate | Diagnostic boundary case |
 | Concatenate, 2x100K | stable 92.0%; experimental 93.1% | The contiguous core path is close to NumPy | Supported bulk case; close the remaining gap without harming small or strided paths |
 | Matmul, 64x64 | stable 45.8%; experimental 48.0% | Small GEMM/backend overhead | Diagnostic size, but useful for backend crossover tuning |
 | Matmul, 256x256 | stable 71.7%; experimental 72.3% | Portable GEMM misses the proposed 80% bulk floor | Beta blocker if used for a performance claim |
 | Matmul, 512x512 | stable 78.2%; experimental 79.3% | Just below the proposed floor | Beta blocker if used for a performance claim |
-| Inherited matmul, 256x256 | stable 16.4%; experimental 16.2%; MAD about 18% | Current outer-Rayon/backend policy is unstable and likely partitions this size badly | Must be diagnosed before inherited-thread results can guide a release |
+| Inherited matmul, 256x256 | stable 16.4%; experimental 16.2%; MAD about 18% | The then-current outer-Rayon/backend policy was unstable and likely partitioned this size badly | Must be diagnosed before inherited-thread results can guide a release |
 | Sort, 100K and 1M | experimental 55.3% and 53.5% | Comparator, scan, copy, and algorithm costs remain | Experimental optimization; becomes a gate only if sort enters the beta contract |
 | Wasm add, 100K and 1M | 8.6x and 3.6x slower than native | Scalar Wasm and boundary/storage costs dominate | Fallback-quality work, separate from native-vs-NumPy claims |
 | Wasm matmul, 128 and 256 | 26.1x and 7.8x slower than native | Scalar portable GEMM is not competitive | Fallback-quality work; selected Wasm flavor needs its own target |
@@ -70,18 +75,19 @@ changing the indexing API or implementation.
 
 ### 2026-07-15 execution result
 
-The first Workstream 1 candidate was rebuilt and rerun from the current dirty
+The first Workstream 1 candidate was rebuilt and rerun from the then-current dirty
 checkout. The portable GEMM outer-task minimum was raised from 16 to 128 output
 rows. This is a general task-granularity change, not a shape-specific branch.
-The reports are diagnostic because source/artifact provenance is still
-ineligible until the checkout is clean.
+Those reports were diagnostic and remain ineligible historical evidence. A clean
+checkout alone does not now establish eligibility: R5.1-A requires the retained
+archive runner and matching source, package and emitted-closure identities.
 
 - Focused inherited-thread 256x256 matmul improved from the pre-change
   17.8%-of-NumPy run to 34.4%, while MAD fell from about 22-23% to 2.1-5.0%.
   The complete inherited comparison measured 26.4% with MAD below 5%.
 - The complete fixed-thread comparison measured 39.8%, 68.5%, and 81.1% of
-  NumPy at 64x64, 256x256, and 512x512. The 512x512 fixed case is now above
-  the 80% floor; 256x256 still needs backend or crossover work.
+  NumPy at 64x64, 256x256, and 512x512. The 512x512 fixed case exceeded
+  80% in that diagnostic run; neither case has an accepted controlled baseline.
 - The inherited 1000x1000 linalg canary still uses useful parallelism, but it
   is not yet a release decision row: isolated post-change runs ranged from
   79.9 to 104.8 ops/s for 7-14 workers (each run's MAD was at most 3.3%).
@@ -94,25 +100,26 @@ ineligible until the checkout is clean.
   passed. The refreshed Wasm report preserved near-parity reductions but still
   shows the known add/take/matmul fallback gaps.
 
-Decision: keep the 128-row policy and continue Workstream 1. It removes the
-medium-size inherited collapse without a protected-canary or large-matrix
-regression, but it does not yet satisfy the inherited 80% floor or the fixed
-256x256 floor. The next matmul work must profile backend/core/task layers and
-evaluate a packageable tuned backend or a calibrated crossover; do not add
-more threshold constants from this run alone. Once that evidence is captured,
-resume Workstream 2 (allocating add at 100K) while retaining the current add,
-reduction, concatenate, cumsum, sort, memory, and Wasm reduction canaries.
+Historical decision: retain the general 128-row policy, which remains implemented
+in `crates/core/src/tuning.rs`. The sampled medium-size behavior improved, but
+the historical runs do not establish a protected-canary pass or rule out a
+large-matrix regression. Current next step: complete R5.1-B's evaluator and
+measurement coverage, then accept fresh controlled evidence before further
+kernel selection. Profile backend/core/task layers and evaluate a packageable
+backend or calibrated crossover; do not add thresholds from the July runs alone.
+Reprioritize Workstreams 1–6 from that evidence while preserving all canaries.
 
 ### Performance that must be preserved
 
-The protected canary set starts with:
+The proposed protected canary set starts with the following July diagnostic wins;
+all percentages must be remeasured before baseline acceptance:
 
-- fixed-thread stable allocating add at 1M, currently about 205% of NumPy;
-- stable sum at 1M and 10M, currently about 150% and 322% of NumPy;
-- experimental preallocated add at 100K and 1M, currently about 102% and 107%;
+- fixed-thread stable allocating add at 1M, historically about 205% of NumPy;
+- stable sum at 1M and 10M, historically about 150% and 322% of NumPy;
+- experimental preallocated add at 100K and 1M, historically about 102% and 107%;
 - experimental cumsum at 100K and 1M, including the much faster preallocated path;
-- stable concatenate at 2x100K, currently about 92% and already close to target;
-- experimental sort at 1K, currently about 121%;
+- stable concatenate at 2x100K, historically about 92%;
+- experimental sort at 1K, historically about 121%;
 - native/Wasm large-reduction parity; and
 - the current memory contract, correctness matrix, aliasing behavior, dtype
   rules, and stable-facade identity.
@@ -127,7 +134,7 @@ The canonical beta policy remains the policy in the roadmap:
 
 | Gate | Required result |
 |---|---:|
-| Controlled-baseline regression | Every protected case at least 90% of its accepted baseline after the declared noise adjustment |
+| Controlled-baseline regression | Proposed R5.1-B policy: every protected case at least 90% of its accepted baseline after stability passes; noise cannot relax the floor |
 | Stable-facade overhead | Stable at least 95% of experimental for exact shared-kernel cases |
 | Matched JavaScript bulk baseline | Stable at least 100% for supported matched cases at 100K elements or larger |
 | NumPy bulk floor | Stable at least 80%; 100% is the optimization target |
@@ -172,15 +179,25 @@ reduction cases.
 
 ## Phase 0 - Establish trustworthy before/after evidence
 
-Priority: P0. Estimated size: medium.
+Priority: P0. Status: PARTIAL. Source work and external evidence are separate;
+see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptance.
 
 ### Work
 
 - Finish and commit the current candidate, then build native, scalar Wasm,
   SIMD Wasm, relaxed-SIMD Wasm, and TypeScript artifacts from that exact clean
   revision.
-- Add complete native and JavaScript build identities so the comparison report
-  can establish source/artifact equality instead of reporting it as unknown.
+- **DONE locally (R5.1-A):** complete native/Wasm and emitted-JavaScript identities,
+  retained-package isolation and shared report eligibility. Preserve their tests;
+  do not rebuild this foundation or treat clean checkout reports as retained proof.
+- **OPEN source (R5.1-B1/B2):** extract a pure strict measurement evaluator and
+  reviewed baseline schema, consume original retained reports, and produce an
+  atomic structured verdict. Reject invalid metrics before aggregation, enforce
+  candidate as well as baseline stability, and test numeric decisions and actual
+  CLI exit paths. Replace the current unbounded RSD allowance.
+- **OPEN source (R5.1-B3):** reuse the atomic memory JSON/validator contract shared
+  with R2.1-B, add a budget comparator, explicit per-flavor execution in disposable consumers, and executable layout
+  and layer-decomposition probes. Keep diagnostic custom cases report-only.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and
   thermal procedure.
@@ -192,25 +209,21 @@ Priority: P0. Estimated size: medium.
   layers where available: stable facade, experimental entry point, raw native
   adapter, and Rust core. Record allocation count/bytes and output wrapping
   separately from kernel time.
-- Add neighboring diagnostic sizes around existing thresholds. These are
-  investigation reports, not extra canonical comparison cases until their
-  long-term value is demonstrated.
+- **DONE locally:** deterministic contiguous neighboring sizes in
+  `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride and non-square/batched
+  probes still need executable coverage under B3; the current sidecar only plans
+  layout probes. Do not add diagnostics to canonical cases without review.
 
-Implementation status (local): the deterministic neighbor generator is
-`benchmarks/diagnostic-slices.mjs`. It emits a strict-schema custom manifest
-and a provenance/layout sidecar, preserving canonical contiguous cases while
-recording strided layout probes as planned rather than measured. The manual
-`.github/workflows/benchmark-gate.yml` and its cross-platform
-`scripts/run-regression-gate.mjs` launcher now provide the fail-closed
-three-baseline/MAD gate on a runner explicitly labelled `ndarx-benchmark`.
-Gate mode also requires a clean Git worktree plus native and JavaScript build
-identities that match the current full source SHA; baseline files must carry
-the same clean identity relationship for their own captured artifacts, a unique UUID
-`observationId`, and one shared source/native build identity across the retained
-repetitions. Copied files or mixed-build observations fail closed.
-The controlled host profile, retained repeated reports, and reviewed baseline
-files are still external prerequisites; no R5.1-B performance claim is enabled
-by these local tools.
+Implementation status (local): the manual workflow, shell-safe launcher, clean
+identity checks and contiguous generator exist. However, `regression.mjs` still
+benchmarks a checkout using schema-2 baselines; it does not consume the retained
+comparison/Wasm/memory reports or recompute their loaded emitted closure.
+The 2026-09-05 source audit reproduced invalid baseline and high-candidate-noise
+cases that its comparison logic classifies as passing. Unique observation IDs
+also do not prove independent collection or review. Thus, this is initial tooling,
+not a complete fail-closed protected gate. B1–B3 can proceed without a host;
+B4 must then accept real repeated evidence and reviewed baselines on the declared
+host. No existing local report or workflow exit establishes that acceptance.
 
 ### Exit
 
@@ -221,9 +234,9 @@ by these local tools.
 
 ## Workstream 1 - Matmul backend and thread policy
 
-Priority: P1. Estimated size: large. Current 256x256 and 512x512 results miss
-the proposed native bulk floor, and inherited 256x256 is both slow and
-unstable.
+Priority: P1. Estimated size: large. July diagnostics showed a 256x256 deficit
+and mixed 512x512 floor results; inherited-thread behavior varied substantially.
+Fresh controlled measurements must establish the current deficit and priority.
 
 Owning seams:
 
@@ -247,13 +260,13 @@ Owning seams:
 
 - Disable outer Rayon splitting for sizes where repeated small GEMM calls lose
   to one serial portable GEMM. The current 4,000,000-work threshold and
-  16-rows-per-task rule are hypotheses, not permanent constants.
+  128-rows-per-task rule are hypotheses, not permanent constants.
 - Calibrate portable crossover from a grid, then encode one general policy with
   boundary tests. Do not tune only 256x256.
-- The first implementation candidate is to raise the portable GEMM minimum
-  task size from 16 to 128 output rows. This is a general task-granularity
-  policy, not a 256x256 special case; it must be validated against 256, 512,
-  and 1000-sized matrices before acceptance.
+- **DONE locally:** the portable GEMM minimum task size was raised from 16 to
+  128 output rows. This general policy still needs controlled 256/512/1000 and
+  neighboring-shape evidence; its implementation is complete, its performance
+  acceptance is not.
 - Prefer a tuned backend that owns its own threading for release matmul, and
   never wrap it in outer Rayon. Enabling the existing `mkl` feature alone does
   not satisfy this because it does not currently own matmul.
@@ -487,7 +500,7 @@ Priority: P0 before beta. Estimated size: medium.
 
 | Order | Deliverable | Review gate before continuing |
 |---:|---|---|
-| 1 | Clean controlled baseline and layer-decomposition harness | Source/artifact match true; repeated reports stable |
+| 1 | R5.1-B1–B3 evaluator/report/coverage implementation, then B4 controlled baseline | Numeric/provenance rejection tests pass; original retained reports match exact archives; independent repetitions are stable and reviewed |
 | 2 | Matmul backend/thread decision | 256/512 floors met; inherited variance understood; packaging cost accepted |
 | 3 | Allocating add 100K | Bulk floor met; 1M add and reductions protected |
 | 4 | Concatenate 2x100K | Matched-JS gate met; alias/general paths protected |

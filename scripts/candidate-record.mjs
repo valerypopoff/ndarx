@@ -23,13 +23,16 @@ import {
 } from './artifact-provenance.mjs';
 import { readRootArchiveBuildIdentity } from './npm-archive.mjs';
 import { PLATFORM_PACKAGES, platformPackageName } from './package-contract.mjs';
-import { BOOTSTRAP_ALPHA_VERSION } from './release-policy.mjs';
+import { assertRecoveryAlphaVersion } from './release-policy.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
+import {
+  ALPHA_OBSERVATION_PROFILE,
+  verifyCandidateObservationBundle,
+} from './candidate-observations.mjs';
 
-export const CANDIDATE_RECORD_SCHEMA = 1;
+export const CANDIDATE_RECORD_SCHEMA = 2;
 export const CANDIDATE_RECORD_RETENTION_DAYS = 30;
 export const CANDIDATE_RELEASE_WORKFLOW = '.github/workflows/release.yml';
-export const CANDIDATE_PACKAGE_VERSION = BOOTSTRAP_ALPHA_VERSION;
 export const CANDIDATE_REQUIRED_JOBS = Object.freeze([
   'validate',
   'quality',
@@ -41,6 +44,7 @@ export const CANDIDATE_REQUIRED_JOBS = Object.freeze([
   'test-native-linux-runtime',
   'test-packed-wasm',
   'test-temporary-registry',
+  'candidate-observations',
 ]);
 export const CANDIDATE_TOOLCHAIN = Object.freeze({
   node: '24',
@@ -64,6 +68,7 @@ const RECORD_FIELDS = Object.freeze([
   'manifest',
   'archives',
   'buildIdentity',
+  'observations',
   'jobs',
 ]);
 
@@ -247,6 +252,9 @@ const assertArchiveEntries = (archives) => {
 export const validateCandidateRecord = (record, { now = Date.now() } = {}) => {
   assertExactFields(record, RECORD_FIELDS, 'candidate record');
   if (record.schemaVersion !== CANDIDATE_RECORD_SCHEMA) {
+    if (record.schemaVersion === 1) {
+      throw new Error('candidate record schema 1 predates retained observations; run a fresh release rehearsal before promotion');
+    }
     throw new Error(`candidate record schemaVersion must equal ${CANDIDATE_RECORD_SCHEMA}`);
   }
   if (!REPOSITORY_PATTERN.test(record.repository)) {
@@ -262,9 +270,8 @@ export const validateCandidateRecord = (record, { now = Date.now() } = {}) => {
     throw new Error('candidate sourceRevision must be a lowercase full Git SHA');
   }
   assertExactFields(record.package, ['name', 'version'], 'candidate package');
-  if (record.package.name !== 'ndarx' || record.package.version !== CANDIDATE_PACKAGE_VERSION) {
-    throw new Error(`candidate package must be ndarx@${CANDIDATE_PACKAGE_VERSION}`);
-  }
+  if (record.package.name !== 'ndarx') throw new Error('candidate package name must be ndarx');
+  assertRecoveryAlphaVersion(record.package.version, 'candidate package version');
   const createdAt = assertExactIsoTimestamp(record.createdAt, 'candidate createdAt');
   const expiresAt = assertExactIsoTimestamp(record.expiresAt, 'candidate expiresAt');
   const expectedExpiry = createdAt + CANDIDATE_RECORD_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -281,6 +288,15 @@ export const validateCandidateRecord = (record, { now = Date.now() } = {}) => {
   }
   assertArchiveEntries(record.archives);
   assertValidBuildIdentity(record.buildIdentity, record.sourceRevision);
+  assertExactFields(record.observations, ['profile', 'manifest'], 'candidate observations');
+  if (record.observations.profile !== ALPHA_OBSERVATION_PROFILE) {
+    throw new Error(`candidate observations profile must equal ${ALPHA_OBSERVATION_PROFILE}`);
+  }
+  assertExactFields(record.observations.manifest, ['file', 'sha256'], 'candidate observation manifest');
+  if (record.observations.manifest.file !== 'manifest.json'
+      || !SHA256_PATTERN.test(record.observations.manifest.sha256)) {
+    throw new Error('candidate observation manifest must name manifest.json with a lowercase SHA-256');
+  }
   assertValidJobs(record.jobs, record.repository, runId);
   return record;
 };
@@ -307,14 +323,33 @@ export const createCandidateRecord = async ({
   runId,
   runAttempt,
   jobs,
+  observationsDirectory,
   createdAt = new Date().toISOString(),
   root = process.cwd(),
 } = {}) => {
   const normalizedRoot = resolve(root);
   const stagingDirectory = normalizeReleaseDirectory(normalizedRoot, releaseDirectory);
   const archives = await loadReleaseArchives(stagingDirectory, { root: normalizedRoot });
+  assertRecoveryAlphaVersion(archives.rootPackage.version, 'retained candidate package version');
   const buildIdentity = await readRootArchiveBuildIdentity(archives.rootTarball);
   const created = assertExactIsoTimestamp(createdAt, 'candidate createdAt');
+  const manifestSha256 = await hashFile(join(stagingDirectory, 'manifest.json'));
+  const observation = await verifyCandidateObservationBundle({
+    observationsDirectory,
+    root: normalizedRoot,
+    expected: {
+      repository,
+      sourceRevision,
+      packageIdentity: { name: archives.rootPackage.name, version: archives.rootPackage.version },
+      runId,
+      runAttempt,
+      manifestSha256,
+      buildIdentity,
+    },
+  });
+  if (Date.parse(observation.manifest.collection.completedAt) > created) {
+    throw new Error('candidate observations must complete no later than candidate creation');
+  }
   const record = {
     schemaVersion: CANDIDATE_RECORD_SCHEMA,
     repository,
@@ -333,10 +368,17 @@ export const createCandidateRecord = async ({
     toolchain: { ...CANDIDATE_TOOLCHAIN },
     manifest: {
       file: 'manifest.json',
-      sha256: await hashFile(join(stagingDirectory, 'manifest.json')),
+      sha256: manifestSha256,
     },
     archives: archiveIdentitiesFromRelease(archives),
     buildIdentity,
+    observations: {
+      profile: observation.manifest.profile,
+      manifest: {
+        file: 'manifest.json',
+        sha256: observation.manifestSha256,
+      },
+    },
     jobs,
   };
   return validateCandidateRecord(record, { now: created });
@@ -349,6 +391,7 @@ const assertExpected = (record, expected) => {
     ['workflow run ID', record.workflow.runId, expected.runId],
     ['workflow run attempt', record.workflow.runAttempt, expected.runAttempt],
     ['manifest SHA-256', record.manifest.sha256, expected.manifestSha256],
+    ['observation manifest SHA-256', record.observations.manifest.sha256, expected.observationsSha256],
   ];
   for (const [label, actual, wanted] of comparisons) {
     if (wanted !== undefined && actual !== wanted) {
@@ -361,6 +404,7 @@ const assertExpected = (record, expected) => {
 export const verifyCandidateRecord = async ({
   record,
   releaseDirectory,
+  observationsDirectory,
   root = process.cwd(),
   now = Date.now(),
   expected = {},
@@ -387,10 +431,30 @@ export const verifyCandidateRecord = async ({
     throw new Error('retained root build identity does not match the candidate record');
   }
   assertValidBuildIdentity(actualBuildIdentity, record.sourceRevision, 'retained root build identity');
+  const observation = await verifyCandidateObservationBundle({
+    observationsDirectory,
+    root: normalizedRoot,
+    expected: {
+      repository: record.repository,
+      sourceRevision: record.sourceRevision,
+      packageIdentity: record.package,
+      runId: record.workflow.runId,
+      runAttempt: record.workflow.runAttempt,
+      manifestSha256: actualManifestSha256,
+      buildIdentity: actualBuildIdentity,
+    },
+  });
+  if (observation.manifestSha256 !== record.observations.manifest.sha256) {
+    throw new Error('retained observation manifest SHA-256 does not match the candidate record');
+  }
+  if (Date.parse(observation.manifest.collection.completedAt) > Date.parse(record.createdAt)) {
+    throw new Error('retained observations complete after candidate creation');
+  }
   return Object.freeze({
     record,
     stagingDirectory,
     manifestSha256: actualManifestSha256,
+    observationsSha256: observation.manifestSha256,
   });
 };
 
@@ -435,6 +499,7 @@ const CLI_ARGUMENTS = Object.freeze({
     'run-id',
     'run-attempt',
     'jobs',
+    'observations-directory',
     'created-at',
   ]),
   verify: Object.freeze([
@@ -445,6 +510,8 @@ const CLI_ARGUMENTS = Object.freeze({
     'run-id',
     'run-attempt',
     'manifest-sha256',
+    'observations-directory',
+    'observations-sha256',
   ]),
 });
 
@@ -495,6 +562,7 @@ async function main() {
       runId: parsePositiveIntegerArgument(values, 'run-id'),
       runAttempt: parsePositiveIntegerArgument(values, 'run-attempt'),
       jobs,
+      observationsDirectory: requiredArgument(values, 'observations-directory'),
       ...(values['created-at'] ? { createdAt: values['created-at'] } : {}),
       root,
     });
@@ -509,8 +577,15 @@ async function main() {
     ...(values['run-id'] ? { runId: parsePositiveIntegerArgument(values, 'run-id') } : {}),
     ...(values['run-attempt'] ? { runAttempt: parsePositiveIntegerArgument(values, 'run-attempt') } : {}),
     ...(values['manifest-sha256'] ? { manifestSha256: values['manifest-sha256'] } : {}),
+    ...(values['observations-sha256'] ? { observationsSha256: values['observations-sha256'] } : {}),
   };
-  const verified = await verifyCandidateRecord({ record, releaseDirectory, expected, root });
+  const verified = await verifyCandidateRecord({
+    record,
+    releaseDirectory,
+    observationsDirectory: requiredArgument(values, 'observations-directory'),
+    expected,
+    root,
+  });
   console.log(`Verified candidate evidence for ${verified.record.sourceRevision}.`);
 }
 

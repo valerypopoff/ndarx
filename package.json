@@ -70,7 +70,7 @@
     "bench:comparisons": "node --expose-gc benchmarks/comparison-report.mjs --output benchmarks/reports/current-comparison.json",
     "bench:comparisons:quick": "node --expose-gc benchmarks/comparison-report.mjs --quick --output benchmarks/reports/current-comparison.quick.json",
     "bench:comparisons:vitest": "node --expose-gc benchmarks/run-vitest-benches.mjs --filter benchmarks/vs-alternatives.bench.ts --output benchmarks/reports/current-vs-alternatives-vitest.json",
-    "bench:comparisons:test": "node --test benchmarks/comparison-schema.test.mjs",
+    "bench:comparisons:test": "node --test benchmarks/comparison-schema.test.mjs benchmarks/memory-check.test.mjs",
     "bench:diagnostic:test": "node --test benchmarks/diagnostic-slices.test.mjs benchmarks/regression-cli.test.mjs scripts/run-regression-gate.test.mjs",
     "bench:retained": "node scripts/benchmark-retained-package.mjs",
     "bench:regression": "node benchmarks/regression.mjs",
@@ -109,6 +109,7 @@
     "registry:rehearse": "node scripts/rehearse-temporary-registry.mjs",
     "release:publish": "node scripts/publish-release.mjs",
     "release:verify-published": "node scripts/verify-published-release.mjs",
+    "release:observe": "node scripts/collect-candidate-observations.mjs",
     "prepublishOnly": "node -e \"console.error('Refusing direct npm publish. Only the protected candidate-promotion workflow may publish validated retained archives.'); process.exit(1)\""
   },
   "keywords": [

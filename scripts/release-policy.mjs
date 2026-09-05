@@ -7,6 +7,24 @@ const SEMVER_VERSION =
 
 export const NPM_COMMAND_TIMEOUT_MS = 5 * 60 * 1000;
 
+/**
+ * Candidate records deliberately use this narrower, environment-independent
+ * channel check. `npmTagForReleaseVersion` also supports an explicit stable
+ * confirmation for a future policy transition, which must never make a stable
+ * package look like an alpha recovery candidate.
+ */
+export const isRecoveryAlphaVersion = (version) =>
+  typeof version === 'string' && RECOVERY_ALPHA_VERSION.test(version);
+
+export const assertRecoveryAlphaVersion = (version, label = 'release version') => {
+  if (!isRecoveryAlphaVersion(version)) {
+    throw new Error(
+      `${label} must be a recovery alpha version matching 0.1.0-alpha.N (N >= 1)`,
+    );
+  }
+  return version;
+};
+
 const parseSemver = (version) => {
   const match = SEMVER_VERSION.exec(version);
   if (!match) throw new Error(`Invalid SemVer version ${version}`);
@@ -68,7 +86,7 @@ export const npmTagForReleaseVersion = (
   version,
   stableConfirmation = process.env.NDARX_STABLE_RELEASE_CONFIRMED,
 ) => {
-  if (RECOVERY_ALPHA_VERSION.test(version)) return 'next';
+  if (isRecoveryAlphaVersion(version)) return 'next';
   if (STABLE_SEMVER_VERSION.test(version)) {
     if (stableConfirmation === version) return 'latest';
     throw new Error(
@@ -84,7 +102,7 @@ export const npmTagForReleaseVersion = (
 
 export const publishAuthorityForVersion = (version) => {
   if (version === BOOTSTRAP_ALPHA_VERSION) return 'bootstrap';
-  if (RECOVERY_ALPHA_VERSION.test(version)) return 'oidc';
+  if (isRecoveryAlphaVersion(version)) return 'oidc';
   if (STABLE_SEMVER_VERSION.test(version)) return 'oidc';
   throw new Error(`No publication authority is defined for ${version}`);
 };

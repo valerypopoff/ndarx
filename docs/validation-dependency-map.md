@@ -97,21 +97,29 @@ stable-root parity evidence.
     neighboring sizes and a provenance/layout sidecar. Its reports are always
     report-only and cannot satisfy the canonical evidence prerequisite.
 - `scripts/run-regression-gate.mjs` and `.github/workflows/benchmark-gate.yml`
-  - Pass explicit reviewed baseline paths to the fail-closed multi-baseline
-    regression runner on a dedicated `ndarx-benchmark` host; gate mode requires
-    clean source/native identities and no hosted-runner substitution is permitted.
+  - Pass explicit baseline paths to the initial checkout/schema-2 comparator on
+    a dedicated `ndarx-benchmark` host. Clean identities and launcher guards exist,
+    but numeric/stability validation and retained-report enforcement remain OPEN
+    under R5.1-B in `plan.md`; the current exit code is not an accepted protection
+    verdict. No hosted-runner substitution is permitted.
 - `benchmarks/diagnostic-slices.test.mjs`, `benchmarks/regression-cli.test.mjs`,
   and `scripts/run-regression-gate.test.mjs`
   - Keep offset normalization, operation-specific shapes, regression CLI
     preflight, strict custom-manifest validation, and shell-safe gate argument
     construction covered without touching the checkout's generated artifacts.
-- `scripts/benchmark-retained-package.mjs`, `scripts/release-archives.mjs`, and
+- `scripts/benchmark-retained-package.mjs`, `scripts/collect-candidate-observations.mjs`,
+  `scripts/candidate-observations.mjs`, `scripts/release-archives.mjs`, and
   `scripts/candidate-record.mjs`
-  - Validate the immutable root/platform archive set before npm, create the
-    disposable consumer, and bind the package-root/archive identities to the
-    30-day candidate record. Retained archives are inputs, never mutable
-    workspaces, and protected promotion must consume the named record rather
-    than rebuild an equivalent tree.
+  - Share validation of the immutable root/platform archive set. The benchmark
+    runner creates disposable consumers; the collector seals exactly four
+    retained alpha reports in `alpha-observations-v1`; and the schema-2,
+    30-day candidate record binds their manifest digest to promotion. Creation
+    and every promotion verification rehash and revalidate the report bundle,
+    archive identities, source SHA, closure identities and workflow run/attempt.
+    Candidate records accept only `0.1.0-alpha.N`, with publication authority
+    still split between the alpha.1 bootstrap and tokenless later-alpha OIDC.
+    Retained archives and observations are inputs, never mutable workspaces;
+    promotion consumes the named record without rebuilding or recollecting.
 - `tests/spec/build-identity.test.ts`, `crates/core/tests/build_identity.rs`,
   `tests/spec/wasm-build-identity.test.ts`,
   `tests/spec/retained-benchmark-provenance.test.ts`, and

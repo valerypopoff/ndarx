@@ -215,48 +215,6 @@ function parseArgs(argv) {
 }
 
 const options = parseArgs(process.argv.slice(2));
-const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
-  requireWasm: Boolean(options.packageRoot),
-});
-const packageRoot = packageSource.root;
-const packageMode = options.releaseProvenance
-  ? 'retained-package'
-  : options.packageRoot ? 'package-root' : 'checkout';
-if (options.packageRoot && canonicalPathKey(packageRoot) === canonicalPathKey(ROOT)) {
-  throw new Error('--package-root must name an installed package, not this benchmark checkout');
-}
-
-const releaseProvenance = readRetainedReleaseProvenance(packageRoot, options.releaseProvenance, {
-  packageMetadata: packageSource.packageMetadata,
-});
-if (options.output) recoverInterruptedComparisonOutput(options.output);
-const outputAttempt = options.output
-  ? beginComparisonOutputAttempt(options.output, {
-      suite: 'ndarx-operation-aligned-comparison',
-      requestedAt: new Date().toISOString(),
-    })
-  : null;
-let terminalFailure;
-// The report is assembled at top level so preflight and validation failures
-// can occur outside a local try/catch. Finalize the marker on every non-zero
-// process exit; otherwise a normal failure is indistinguishable from a live
-// interrupted run until the next invocation performs recovery.
-// `uncaughtExceptionMonitor` observes the original error without changing
-// Node's default fatal-exception behavior, so the failed marker remains useful
-// without accidentally turning an unhandled failure into a successful exit.
-process.on('uncaughtExceptionMonitor', (error) => {
-  terminalFailure = {
-    error: error instanceof Error ? error.message : String(error),
-  };
-});
-process.on('exit', (code) => {
-  if (code === 0 || !outputAttempt || outputAttempt.finished) return;
-  try {
-    failComparisonOutputAttempt(outputAttempt, terminalFailure);
-  } catch {
-    // Exit handlers must not mask the original benchmark failure.
-  }
-});
 if (options.threads !== 'inherited') {
   for (const key of THREAD_ENV_KEYS) process.env[key] = options.threads;
 }
@@ -267,6 +225,23 @@ const threadEnvironment = Object.fromEntries(
 const threadPolicy = options.threads === 'inherited'
   ? `inherited:${THREAD_ENV_KEYS.map((key) => `${key}=${threadEnvironment[key]}`).join(';')}`
   : `fixed:${options.threads}`;
+if (options.output) recoverInterruptedComparisonOutput(options.output);
+const outputAttempt = options.output
+  ? beginComparisonOutputAttempt(options.output, {
+      suite: 'ndarx-operation-aligned-comparison',
+      requestedAt: new Date().toISOString(),
+    })
+  : null;
+let terminalFailure;
+// Create the attempt before manifest/policy validation so any rejected run
+// cannot leave a stale successful output at its requested path.
+process.on('uncaughtExceptionMonitor', (error) => {
+  terminalFailure = { error: error instanceof Error ? error.message : String(error) };
+});
+process.on('exit', (code) => {
+  if (code === 0 || !outputAttempt || outputAttempt.finished) return;
+  try { failComparisonOutputAttempt(outputAttempt, terminalFailure); } catch { /* preserve original failure */ }
+});
 
 function sha256File(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -344,7 +319,7 @@ function loadManifest(path) {
 }
 
 const manifest = loadManifest(options.manifest);
-if (typeof globalThis.gc !== 'function') {
+if (!options.preflight && !options.printPythonCommand && typeof globalThis.gc !== 'function') {
   throw new Error('comparison evidence requires node --expose-gc for its declared lifecycle policy');
 }
 const allocationIterationBudgetBytes = Math.floor(options.allocationBudgetMiB * 1024 * 1024);
@@ -513,6 +488,22 @@ function selectPythonCommand() {
 }
 
 const pythonPreflight = selectPythonCommand();
+// Dependency-only modes exit from selectPythonCommand before this package
+// boundary is reached, so pinned Python setup never needs a checkout build.
+const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
+  requireWasm: Boolean(options.packageRoot),
+});
+const packageRoot = packageSource.root;
+const packageMode = options.releaseProvenance
+  ? 'retained-package'
+  : options.packageRoot ? 'package-root' : 'checkout';
+if (options.packageRoot && canonicalPathKey(packageRoot) === canonicalPathKey(ROOT)) {
+  throw new Error('--package-root must name an installed package, not this benchmark checkout');
+}
+
+const releaseProvenance = readRetainedReleaseProvenance(packageRoot, options.releaseProvenance, {
+  packageMetadata: packageSource.packageMetadata,
+});
 const stableEntry = join(packageRoot, 'dist', 'index.js');
 const experimentalEntry = join(packageRoot, 'dist', 'experimental.js');
 for (const entry of [stableEntry, experimentalEntry]) {

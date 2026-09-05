@@ -7,6 +7,7 @@ import {
   compareSemver,
   hasNpmWriteCredential,
   isolatedOidcNpmEnvironment,
+  isRecoveryAlphaVersion,
   NPM_COMMAND_TIMEOUT_MS,
   publishAuthorityForVersion,
   withoutNpmWriteCredentials,
@@ -50,6 +51,14 @@ describe('release dist-tag policy', () => {
 });
 
 describe('release publication authority', () => {
+  it('keeps candidate-record alpha validation narrower than the stable release override', () => {
+    expect(isRecoveryAlphaVersion('0.1.0-alpha.1')).toBe(true);
+    expect(isRecoveryAlphaVersion('0.1.0-alpha.17')).toBe(true);
+    for (const version of ['0.1.0-alpha.0', '0.1.0-alpha.02', '0.1.0-beta.1', '0.1.0', '0.1.0-alpha.2+build']) {
+      expect(isRecoveryAlphaVersion(version)).toBe(false);
+    }
+  });
+
   it('allows exactly one token-authenticated alpha.1 bootstrap line', () => {
     expect(publishAuthorityForVersion('0.1.0-alpha.1')).toBe('bootstrap');
     expect(() => assertPublishAuthority({

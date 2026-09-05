@@ -17,9 +17,9 @@ that must remain protected while those gaps are closed.
 | Main CI (`ci.yml`) | Builds, tests, lints, checks compatibility evidence, and audits root dependencies | Correctness and engineering health only; no performance claim |
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
-| `benchmarks/regression.mjs` | Compares workload families with an explicitly selected schema-2 baseline | Enforced only when a reviewed, comparable baseline is supplied |
+| `benchmarks/regression.mjs` | Compares checkout workload families with schema-2 baselines | Legacy diagnostic comparison; numeric/stability and retained-report gaps remain under R5.1-B |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
-| `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Manually runs the strict multi-baseline gate on a runner labelled `ndarx-benchmark` | Dormant until reviewed baselines and a controlled host exist; never falls back to a hosted runner |
+| `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
 
 The old Phase-0 CI jobs and warning-swallowing regression wrapper were removed.
@@ -33,11 +33,10 @@ a dependency review, not an implicit move when a tag changes.
 
 ## Controlled gate and diagnostic slices
 
-The controlled gate is intentionally a separate manual workflow. It requires a
-runner with both `self-hosted` and `ndarx-benchmark` labels, because CPU model,
-OS image, thread environment, and power policy are part of the schema-2
-baseline identity. Dispatch it with a comma-separated list of at least three
-reviewed baseline files, for example:
+The initial gate is a separate manual workflow requiring both `self-hosted` and
+`ndarx-benchmark` labels. Schema 2 records CPU/OS/tool/thread declarations; an
+actual reviewed power/thermal/background-load profile is still missing. Its
+current interface takes at least three comma-separated baseline paths:
 
 ```text
 benchmarks/baselines/protected.native.fixed-1.json,
@@ -51,8 +50,8 @@ file must be a separate `--save` observation with its own UUID `observationId`
 and all three must come from the same clean source/native build. Repeating one
 file three times, copying one observation under a new filename, or mixing build
 identities does not count as three retained observations and is rejected before
-timing. This keeps a workflow dispatch from reading arbitrary or unreviewed
-evidence on a self-hosted machine.
+timing. These checks establish path and record identity; Git tracking and UUIDs
+alone do not establish review or measurement independence.
 
 The workflow does not pre-seed `OMP_NUM_THREADS` or the other numeric pool
 variables. For a fixed run, `regression.mjs --threads <n>` sets every variable
@@ -64,14 +63,29 @@ OpenMP libraries that expect an integer.
 generates the diagnostic slice artifact, and invokes
 `scripts/run-regression-gate.mjs`. The launcher passes every path as an
 opaque argument, so spaces in a path cannot change the command. The regression
-runner exits 2 for missing, malformed, incomparable, incomplete, or unstable
-baseline evidence, exits 1 for a measured regression, and exits 0 only when all
-protected rows pass. The workflow has no `ubuntu-latest` fallback. Until a
-controlled host and reviewed files exist, a gate dispatch is expected to fail
-closed; the weekly hosted workflow remains report-only. The workflow hardcodes
+runner uses exits 2 for detected evidence failures and 1 for a detected regression.
+Its current exit 0 is not sufficient for protected evidence: the gaps below can
+mask invalid or unstable measurements. The workflow has no `ubuntu-latest` fallback.
+The weekly hosted workflow remains report-only. The initial workflow hardcodes
 three samples, a 10% noise-adjusted regression threshold, a 5% baseline-MAD
 limit, and three required baseline files; changing those values is a reviewed
 workflow/policy change, not a dispatch option.
+
+The 2026-09-05 source audit reopened gate completion. `regression.mjs` has no
+retained-package mode or observed-closure check; its schema-2 input cannot consume
+the retained comparison/Wasm/memory reports. It validates case rows only after
+timing, accepts finite negative throughput before aggregation, defaults invalid
+noise to zero, and lets candidate RSD increase the loss threshold without a
+limit. Read-only evaluation of that code accepted baseline values `[-1,100,100]`
+and called a 99% slowdown unchanged with candidate RSD of 200%.
+
+R5.1-B1–B3 in [`plan.md`](../plan.md) specify the source corrections and tests:
+strict per-row validation, stable candidate and baseline repetitions, shared
+retained-report provenance, memory and per-flavor coverage, and atomic verdict
+retention. B4 then accepts controlled-host evidence. The proposed protected policy
+requires at most 5% MAD and a hard 90% throughput floor once stability passes;
+it replaces the legacy unbounded noise adjustment only after implementation and
+review. Do not treat schema-2 checkout observations as approved beta baselines.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
 to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
@@ -249,6 +263,38 @@ npm run bench:retained -- --release-directory release-packages --suite wasm
 npm run bench:retained -- --release-directory release-packages --suite memory
 ```
 
+For a release rehearsal, do not hand-select or rename those reports. The
+alpha profile is collected atomically from the exact retained archive directory:
+
+```bash
+npm run release:observe -- \
+  --release-directory release-packages \
+  --output-directory candidate-observations \
+  --repository owner/ndarx \
+  --source-revision <full-lowercase-sha> \
+  --run-id <run-id> \
+  --run-attempt <attempt>
+```
+
+It creates a fresh `alpha-observations-v1` directory containing a full canonical
+NumPy comparison at fixed one thread, the same comparison with inherited thread
+settings, four fixed-one-thread native/Wasm pairs, and the native alpha memory
+contract. The collector sets every relevant numeric thread variable only for
+the fixed children, preserves the original values for the inherited child, and
+removes `NDARX_FORCE_WASM` from all four children. It validates each report
+against the retained archive manifest before starting the next workload,
+rechecks those archive hashes before sealing, and only then atomically seals
+`manifest.json`; a failed run leaves a bounded failure marker rather than a
+candidate-eligible manifest. The 90-minute workflow bound and the per-child
+install/comparison/Wasm/memory limits are failure bounds, not performance
+targets.
+
+`memory-check.mjs` also accepts `--json <path>`. It retains the readable
+terminal report, but its schema-4 JSON output is committed only after the
+workload, allocation-limit recovery check, RSS limits, and provenance/health
+envelope all pass. A failed or interrupted attempt cannot leave a current
+successful JSON report at that path.
+
 The runner validates `release-packages/manifest.json` before it invokes npm, installs the root
 and current-platform archives into a disposable consumer, places a byte-identical native binary
 under the temporary root package, and removes the sibling optional package so every loaded native,
@@ -366,9 +412,9 @@ families. A schema-2 baseline records:
 - native or Wasm backend tier;
 - exact Rust compiler and host target;
 - declared Rust flags and target-feature policy;
-- the clean source revision, loaded native and JavaScript build identities, the
-  native/JavaScript identity comparison, and whether the worktree was clean
-  when the artifacts were built;
+- source revision and worktree state observed at measurement, loaded native and
+  JavaScript build identities, and their identity comparison (these fields do
+  not themselves recompute the loaded closure);
 - a UUID `observationId` that identifies this retained measurement (gate mode
   requires distinct IDs and one shared source/native build across its files);
 - sample count, warmup/timing policy, fixed or inherited thread policy, aggregation rule, and workload-family set;
@@ -384,19 +430,17 @@ When creating several reviewed baselines sequentially, `--save` treats
 check. Changes anywhere else in the worktree still mark the observation dirty;
 the controlled gate itself always checks the complete worktree.
 
-A comparison exits with status 2 instead of passing when the baseline file is
-missing, malformed, uses an older schema, has different environment or policy
-metadata, omits a current case, changes a case's family, or contains an invalid
-measurement. A comparable run exits with status 1 for a measured regression and
-0 only when every protected result is present and within the configured
-noise-adjusted threshold.
+The current comparison exits 2 for missing/malformed files, older schemas,
+environment/policy mismatches, missing cases, family mismatches and the numeric
+errors it detects. It exits 1 for a detected regression. Individual invalid values
+and candidate instability are not yet fully rejected; the source gaps and planned
+replacement semantics are recorded above.
 
-The initial beta gate candidate is a per-case 10% maximum regression against
-the separately reviewed controlled-host baseline (`--threshold 10`), not a
-cross-library score. That number is a policy target until the first controlled
-baseline establishes normal variance; accepting or changing it requires a
-reviewed policy change, never an automatic baseline rewrite. Cross-library
-ratios remain diagnostic even after regression gating is enabled.
+The proposed beta gate is a per-case 10% maximum regression after the candidate
+and baseline pass stability, against separately reviewed controlled-host evidence.
+It is a policy target until R5.1-B is implemented and real baselines are accepted.
+Cross-library ratios have their own explicit case scope and do not substitute for
+regression protection.
 
 These strict comparisons intentionally reject a baseline when a hosted runner's
 CPU or OS image changes. Hosted runners are suitable for report-only trend
@@ -407,6 +451,10 @@ controlled benchmark host.
 
 Baseline refresh is a reviewed operation, not an automatic reaction to a red
 performance check.
+
+The commands below describe legacy schema-2 diagnostic capture only. Protected
+baseline acceptance must follow R5.1-B4 using the completed retained-report gate;
+do not approve these legacy snapshots as a shortcut.
 
 1. Choose a stable benchmark host and pin Node, Rust, compiler flags, thread
    counts, native/Wasm tier, and power/performance policy.

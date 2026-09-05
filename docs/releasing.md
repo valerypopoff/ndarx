@@ -2,6 +2,12 @@
 
 This is the canonical distribution procedure for ndarx. Product readiness is governed by [`PRODUCT.md`](../PRODUCT.md) and the release gates in [`ROADMAP.md`](../ROADMAP.md). A working package assembly does not override those gates.
 
+The 2026-09-05 plan audit closed the R2.1-B/C source prerequisites in
+[`plan.md`](../plan.md). Schema-2 candidate records bind the required retained
+alpha observations, and recovery-alpha validation accepts `alpha.N` without
+weakening the separate alpha.1 bootstrap and later-alpha OIDC authority rules.
+The first hosted rehearsal, external evidence, and approvals remain separate.
+
 ## Artifact contract
 
 ndarx uses one unscoped naming convention derived from the root package name:
@@ -151,7 +157,7 @@ only consume the exact candidate artifact produced by a prior rehearsal.
 6. measure and assert the exact runtime target, distro identity, and libc family, plus dot-segment version prefixes, then run retained native smokes for both Node majors in digest-pinned Debian 12/glibc 2.36 and Alpine 3.24/musl 1.2.6 containers on Linux x64 and arm64;
 7. install the retained root archive on Node 22 and 24, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor;
 8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
-9. after every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact: the unchanged eight-archive tree plus `candidate-record.json`, both retained for 30 days. The versioned record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, and the root archive's clean JavaScript build identity. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
+9. `candidate-observations` downloads only the current attempt's retained archives and seals the fixed `alpha-observations-v1` profile: full canonical NumPy comparisons at fixed and inherited thread policies, four native/Wasm pairs, and the native alpha memory report. After every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact containing the unchanged eight-archive tree, `observations/`, and `candidate-record.json`, all retained for 30 days. Schema-2 record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, root archive JavaScript build identity, and observation-manifest digest. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
 10. `publish-candidate.yml` first validates a manually supplied prior run ID, run attempt, tag, and manifest digest before it enters the protected environment. It derives the SHA from the checked-out tag—not the workflow-dispatch ref—proves that SHA resolves to the record, reads GitHub's run metadata to prove that the artifact came from the completed manual `release.yml` rehearsal, downloads only the attempt-qualified prior-run artifact, and revalidates it without compiling or packing. The protected job checks that same tag SHA again after approval;
 11. only then does its protected job publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, and attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
 
@@ -282,14 +288,14 @@ The verifier first revalidates the retained archives. It then checks all eight e
 
 Release CI retains JSON reports for Node 22 and 24 on every declared native OS/architecture/libc class plus forced Wasm. A GitHub release cannot be created unless those public registry checks pass. Registry propagation gaps retry for about two minutes; integrity, identity, tag-downgrade, and cross-origin failures fail immediately.
 
-Performance is not implied by a successful package rehearsal. The manual
-`.github/workflows/benchmark-gate.yml` is the only controlled regression path:
-it requires the separately labelled `ndarx-benchmark` host and explicit,
-reviewed schema-2 baselines. Its generated neighboring-size manifest is an
-ignored report-only diagnostic and is never included in a release archive or
-promoted into the canonical comparison case set automatically. A release may
-reference performance evidence only after that gate and its independent
-correctness, memory, and retained-archive checks pass.
+The alpha report collection required by R2.1-B must bind observations to the
+candidate archives and enforce report validity and the existing alpha memory
+limits; hosted timing ratios remain observations. The manual
+`.github/workflows/benchmark-gate.yml` is an initial checkout/schema-2 tool with
+known numeric, stability and retained-report gaps. R5.1-B must complete those
+source boundaries and accept controlled-host baselines before any protected beta
+or competitive performance claim. Its neighboring-size manifest remains an
+ignored diagnostic and is never promoted into canonical evidence automatically.
 
 ## Withdrawal and forward-fix procedure
 
@@ -307,6 +313,13 @@ Before executing against npm, print and peer-review the exact eight package name
 ## Prerelease and stable-release gate
 
 The recovery line accepts only `0.1.0-alpha.N` versions starting at `alpha.1`; the checked-out source is synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->, but that source version is not proof of a hosted candidate, a protected promotion, or a published package. Only a tag at the exact recorded SHA and all alpha gates in [`PRODUCT.md`](../PRODUCT.md) and [`ROADMAP.md`](../ROADMAP.md) may enter `publish-candidate.yml`. `release:check-channel` and `release:publish` share the same strict policy implementation.
+
+Candidate-record validation accepts the same narrow `0.1.0-alpha.N` recovery
+line as the shared channel policy, while retaining exact tag/archive equality
+and bootstrap-only-first-release authority. Schema-1 records predate retained
+observations and are deliberately rejected with a fresh-rehearsal requirement;
+they are not migrated in place. Beta enablement must update the candidate record,
+shared channel policy, promotion input checks and associated tests together.
 
 `0.1.0-beta.N` is intentionally rejected by the current policy. Enabling beta
 is a reviewed product and release-policy change after the alpha operation gates

@@ -410,11 +410,14 @@ The generator keeps all selected canonical base cases, adds sorted numeric
 neighbors until the optional cap, and writes a provenance/layout sidecar. The
 result is a custom report-only
 manifest; it must not be copied into the canonical case file without review.
-The protected multi-baseline regression gate is manual and requires the
+The initial multi-baseline checkout regression workflow is manual and requires the
 dedicated `self-hosted, ndarx-benchmark` runner described in
 [`benchmarking.md`](benchmarking.md). Use
 `scripts/run-regression-gate.mjs` only through that workflow so its explicit
-baseline list and MAD policy remain visible.
+baseline list and MAD policy remain visible. It is not yet an accepted protected
+gate: R5.1-B in [`../plan.md`](../plan.md) covers remaining numeric/stability
+validation, retained-report consumption, memory/flavor coverage and controlled
+evidence acceptance. The existing launcher tests do not prove those decisions.
 
 The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
 to one thread, requires exposed Node garbage collection, and records its
@@ -522,7 +525,20 @@ seconds; pull requests and ordinary pushes retain the 30-second smoke, and the s
 workflow remains the recurring extended campaign. Record the release SHA and the extended job's
 artifact/result together in [`alpha-release-checklist.md`](alpha-release-checklist.md).
 
-Performance is not currently a main-CI release gate. The weekly workflow uses pinned tools and one-shot benchmark commands to produce environment-stamped native and Wasm observations, but it is explicitly report-only until a controlled host and reviewed matching baselines exist. The separate manual `.github/workflows/benchmark-gate.yml` runs only on a `self-hosted, ndarx-benchmark` runner and takes explicit reviewed baseline paths; it has no hosted-runner fallback. Missing or incomparable baselines are hard failures whenever the regression scripts are used as gates. The exact contract is in [`benchmarking.md`](benchmarking.md).
+Comparative performance is not currently a main-CI release gate. Weekly pinned,
+one-shot native/Wasm observations are report-only. The release rehearsal now
+also collects one candidate-bound alpha observation bundle from its retained
+archives: full canonical comparisons at fixed and inherited thread policies,
+four fixed native/Wasm pairs, and the native alpha memory contract. That bundle
+validates each serialized report before moving to the next retained-package
+workload, is source/archive/closure-validated before schema-2 candidate evidence
+is sealed, and is revalidated at every promotion boundary. Alpha still does not require beta
+timing floors.
+The separate manual `.github/workflows/benchmark-gate.yml` has no hosted-runner
+fallback, but its current checkout/schema-2 comparator has known validation and
+provenance gaps. Finish R5.1-B's source work before accepting controlled baselines
+or treating a successful exit as protection. The exact current limitations and
+future acceptance policy are in [`benchmarking.md`](benchmarking.md).
 
 An ignored local artifact is never evidence that CI or a consumer package can build. When diagnosing failures, reproduce from a clean checkout or remove ignored outputs first.
 

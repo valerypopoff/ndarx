@@ -13,11 +13,6 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  BUILD_IDENTITY_SCHEMA,
-  JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
-} from '../../scripts/artifact-provenance.mjs';
-import {
-  CANDIDATE_PACKAGE_VERSION,
   CANDIDATE_RECORD_RETENTION_DAYS,
   CANDIDATE_REQUIRED_JOBS,
   createCandidateRecord,
@@ -26,6 +21,11 @@ import {
   validateCandidateRecord,
   verifyCandidateRecord,
 } from '../../scripts/candidate-record.mjs';
+import {
+  FIXTURE_SOURCE_REVISION,
+  fixtureBuildIdentity,
+  writeCandidateObservationFixture,
+} from '../support/candidate-observation-fixture.mjs';
 import {
   DIRECT_PUBLISH_GUARD,
   PLATFORM_LEGAL_FILES,
@@ -36,7 +36,7 @@ import {
 
 const temporaryDirectories: string[] = [];
 const TAR_BLOCK_SIZE = 512;
-const SOURCE_REVISION = 'a'.repeat(40);
+const SOURCE_REVISION = FIXTURE_SOURCE_REVISION;
 const CREATED_AT = '2026-08-26T10:00:00.000Z';
 const SHA256 = 'b'.repeat(64);
 
@@ -78,19 +78,9 @@ const npmArchive = (entries: Array<{ path: string; data?: Buffer | string; type?
     Buffer.alloc(TAR_BLOCK_SIZE * 2),
   ]));
 
-const buildIdentity = (sourceRevision: string | null = SOURCE_REVISION) => ({
-  schemaVersion: BUILD_IDENTITY_SCHEMA,
-  sourceRevision,
-  javascriptClosures: Object.fromEntries(['stable', 'experimental', 'comparison'].map((name) => [
-    name,
-    {
-      algorithm: JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
-      fileCount: 1,
-      totalSizeBytes: 1,
-      sha256: SHA256,
-    },
-  ])),
-});
+const buildIdentity = (sourceRevision: string | null = SOURCE_REVISION) => (
+  fixtureBuildIdentity(sourceRevision)
+);
 
 const rootArchive = (packageManifest: Record<string, unknown>, identity = buildIdentity()) => npmArchive([
   { path: 'package/package.json', data: JSON.stringify(packageManifest) },
@@ -136,21 +126,29 @@ const writeArchive = async (
   };
 };
 
-const createReleaseFixture = async ({ identity = buildIdentity() } = {}) => {
+const createReleaseFixture = async ({
+  identity = buildIdentity(),
+  version,
+}: { identity?: ReturnType<typeof buildIdentity>; version?: string } = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'ndarx-candidate-record-'));
   temporaryDirectories.push(root);
   const staging = join(root, 'release-packages');
   await mkdir(staging);
   const rootManifest = JSON.parse(await readFile(resolve('package.json'), 'utf8')) as Record<string, unknown>;
-  expect(rootManifest.version).toBe(CANDIDATE_PACKAGE_VERSION);
+  const packageVersion = version ?? String(rootManifest.version);
+  rootManifest.version = packageVersion;
+  rootManifest.optionalDependencies = Object.fromEntries(PLATFORM_PACKAGES.map(({ target }) => [
+    platformPackageName('ndarx', target),
+    packageVersion,
+  ]));
   await writeFile(join(root, 'package.json'), JSON.stringify(rootManifest));
 
   const rootBytes = rootArchive(rootManifest, identity);
   const rootEntry = await writeArchive(
     staging,
-    `ndarx-${CANDIDATE_PACKAGE_VERSION}.tgz`,
+    `ndarx-${packageVersion}.tgz`,
     rootBytes,
-    { name: 'ndarx', version: CANDIDATE_PACKAGE_VERSION },
+    { name: 'ndarx', version: packageVersion },
   );
   const platforms = [];
   for (const { target } of PLATFORM_PACKAGES) {
@@ -159,25 +157,32 @@ const createReleaseFixture = async ({ identity = buildIdentity() } = {}) => {
       'utf8',
     )) as Record<string, unknown>;
     expect(packageManifest.name).toBe(platformPackageName('ndarx', target));
-    expect(packageManifest.version).toBe(CANDIDATE_PACKAGE_VERSION);
+    packageManifest.version = packageVersion;
     const packageDirectory = join(root, 'npm', target);
     await mkdir(packageDirectory, { recursive: true });
     await writeFile(join(packageDirectory, 'package.json'), JSON.stringify(packageManifest));
-    const file = `${String(packageManifest.name)}-${CANDIDATE_PACKAGE_VERSION}.tgz`;
+    const file = `${String(packageManifest.name)}-${packageVersion}.tgz`;
     platforms.push(await writeArchive(
       staging,
       file,
       platformArchive(packageManifest, target),
-      { target, name: packageManifest.name, version: CANDIDATE_PACKAGE_VERSION },
+      { target, name: packageManifest.name, version: packageVersion },
     ));
   }
   await writeFile(join(staging, 'manifest.json'), `${JSON.stringify({
     schemaVersion: 1,
-    packageVersion: CANDIDATE_PACKAGE_VERSION,
+    packageVersion,
     root: rootEntry,
     platforms,
   })}\n`);
-  return { root, staging };
+  const observations = join(root, 'observations');
+  await mkdir(observations);
+  await writeCandidateObservationFixture({
+    directory: observations,
+    releaseDirectory: staging,
+    packageIdentity: { name: 'ndarx', version: packageVersion },
+  });
+  return { root, staging, observations, packageVersion };
 };
 
 const candidateJobs = () => CANDIDATE_REQUIRED_JOBS.map((name) => ({
@@ -194,6 +199,7 @@ const createRecord = async (fixture: Awaited<ReturnType<typeof createReleaseFixt
     runId: 1234,
     runAttempt: 2,
     jobs: candidateJobs(),
+    observationsDirectory: 'observations',
     createdAt: CREATED_AT,
     root: fixture.root,
   });
@@ -204,9 +210,9 @@ describe('candidate evidence records', () => {
     const record = await createRecord(fixture);
 
     expect(record).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       sourceRevision: SOURCE_REVISION,
-      package: { name: 'ndarx', version: CANDIDATE_PACKAGE_VERSION },
+      package: { name: 'ndarx', version: fixture.packageVersion },
       manifest: { file: 'manifest.json' },
     });
     expect(record.archives).toHaveLength(8);
@@ -217,6 +223,7 @@ describe('candidate evidence records', () => {
     await expect(verifyCandidateRecord({
       record,
       releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
       root: fixture.root,
       now: Date.parse(CREATED_AT),
       expected: {
@@ -236,6 +243,7 @@ describe('candidate evidence records', () => {
     await expect(verifyCandidateRecord({
       record,
       releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
       root: fixture.root,
       now: Date.parse(CREATED_AT),
     })).rejects.toThrow(/checksum mismatch/);
@@ -249,6 +257,7 @@ describe('candidate evidence records', () => {
     await expect(verifyCandidateRecord({
       record: wrongArtifact,
       releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
       root: differentFixture.root,
       now: Date.parse(CREATED_AT),
     })).rejects.toThrow(/archive identities/);
@@ -259,6 +268,7 @@ describe('candidate evidence records', () => {
     await expect(verifyCandidateRecord({
       record: platformRecord,
       releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
       root: platformFixture.root,
       now: Date.parse(CREATED_AT),
     })).rejects.toThrow(/checksum mismatch/);
@@ -325,6 +335,7 @@ describe('candidate evidence records', () => {
       runId: 1234,
       runAttempt: 2,
       jobs: candidateJobs(),
+      observationsDirectory: 'observations',
       createdAt: CREATED_AT,
       root: fixture.root,
     })).rejects.toThrow(/must remain below/);
@@ -336,6 +347,39 @@ describe('candidate evidence records', () => {
 
     const mismatch = await createReleaseFixture({ identity: buildIdentity('c'.repeat(40)) });
     await expect(createRecord(mismatch)).rejects.toThrow(/sourceRevision must equal/);
+  });
+
+  it('carries the same evidence contract across alpha.1 and later recovery alphas only', async () => {
+    for (const version of ['0.1.0-alpha.1', '0.1.0-alpha.2', '0.1.0-alpha.17']) {
+      const fixture = await createReleaseFixture({ version });
+      const record = await createRecord(fixture);
+      expect(record.package.version).toBe(version);
+      await expect(verifyCandidateRecord({
+        record,
+        releaseDirectory: 'release-packages',
+        observationsDirectory: 'observations',
+        root: fixture.root,
+        now: Date.parse(CREATED_AT),
+      })).resolves.toMatchObject({ observationsSha256: record.observations.manifest.sha256 });
+    }
+
+    for (const version of ['0.1.0-beta.1', '0.1.0', '0.1.0-alpha.0', '0.1.0-alpha.02']) {
+      const fixture = await createReleaseFixture({ version });
+      await expect(createRecord(fixture)).rejects.toThrow(/recovery alpha version/);
+    }
+  });
+
+  it('revalidates each report rather than trusting only the observation-manifest digest', async () => {
+    const fixture = await createReleaseFixture();
+    const record = await createRecord(fixture);
+    await writeFile(join(fixture.observations, 'memory.native.json'), '{"schemaVersion":4}\n');
+    await expect(verifyCandidateRecord({
+      record,
+      releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
+      root: fixture.root,
+      now: Date.parse(CREATED_AT),
+    })).rejects.toThrow(/observation memory-native bytes do not match its manifest/);
   });
 
   it('attests that the requested artifact came from the completed release rehearsal', () => {

@@ -87,14 +87,20 @@ const resolveNpmCli = () => {
   return npmCli;
 };
 
-function run(command, args, { cwd = process.cwd(), env = process.env } = {}) {
+function run(command, args, {
+  cwd = process.cwd(),
+  env = process.env,
+  timeout = undefined,
+} = {}) {
   const result = spawnSync(command, args, {
     cwd,
     env,
     stdio: 'inherit',
     windowsHide: true,
+    timeout,
   });
   if (result.error) throw result.error;
+  if (result.signal) throw new Error(`${command} ${args.join(' ')} ended with signal ${result.signal}`);
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
 }
 
@@ -121,6 +127,7 @@ async function prepareInstalledConsumer({
   temporaryRoot,
   commandRunner = run,
   npmCli = resolveNpmCli(),
+  environment = process.env,
 }) {
   const consumer = join(temporaryRoot, 'consumer');
   await mkdir(consumer);
@@ -140,7 +147,7 @@ async function prepareInstalledConsumer({
     '--no-package-lock',
     archives.rootTarball,
     platformTarball,
-  ], { cwd: consumer });
+  ], { cwd: consumer, env: environment, timeout: 5 * 60 * 1000 });
 
   const packageRoot = join(consumer, 'node_modules', archives.rootPackage.name);
   const platformPackage = platformPackageName(archives.rootPackage.name, target);
@@ -165,6 +172,7 @@ export async function runRetainedBenchmark(options, {
   hashFile = sha256,
   remove = rm,
   write = writeFile,
+  environment = process.env,
 } = {}) {
   validateRetainedBenchmarkOptions(options);
   const archives = await loadArchives(options.releaseDirectory, { root });
@@ -176,7 +184,13 @@ export async function runRetainedBenchmark(options, {
 
   const temporaryRoot = await createTemporaryRoot(join(tmpdir(), 'ndarx-retained-benchmark-'));
   try {
-    const preparedPackageRoot = await prepareConsumer({ archives, target, temporaryRoot, commandRunner });
+    const preparedPackageRoot = await prepareConsumer({
+      archives,
+      target,
+      temporaryRoot,
+      commandRunner,
+      environment,
+    });
     assertRealPathBelow(temporaryRoot, preparedPackageRoot, 'installed package root');
     const packageSource = resolveNdarxPackageRoot(preparedPackageRoot, { requireWasm: true });
     if (packageSource.packageMetadata.name !== archives.rootPackage.name
@@ -215,20 +229,20 @@ export async function runRetainedBenchmark(options, {
         join(root, 'benchmarks', 'comparison-report.mjs'),
         ...common,
         ...options.passthrough,
-      ]);
+      ], { env: environment, timeout: 20 * 60 * 1000 });
     } else if (options.suite === 'wasm') {
       commandRunner(process.execPath, [
         join(root, 'benchmarks', 'wasm-report.mjs'),
         ...common,
         ...options.passthrough,
-      ]);
+      ], { env: environment, timeout: 10 * 60 * 1000 });
     } else {
       commandRunner(process.execPath, [
         '--expose-gc',
         join(root, 'benchmarks', 'memory-check.mjs'),
         ...common,
         ...options.passthrough,
-      ]);
+      ], { env: environment, timeout: 5 * 60 * 1000 });
     }
   } finally {
     await remove(temporaryRoot, { recursive: true, force: true });

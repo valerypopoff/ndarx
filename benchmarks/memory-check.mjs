@@ -18,6 +18,13 @@ import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
 import {
+  beginComparisonOutputAttempt,
+  commitComparisonOutput,
+  failComparisonOutputAttempt,
+  recoverInterruptedComparisonOutput,
+} from './comparison-output.mjs';
+import { captureBenchmarkEnvironment } from './environment.mjs';
+import {
   assessArtifactClaimProvenance,
   assertPathBelow,
   assertRealPathBelow,
@@ -27,13 +34,10 @@ import {
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
 
-if (typeof globalThis.gc !== 'function') {
-  throw new Error('Run the alpha memory contract with --expose-gc');
-}
-
 const args = process.argv.slice(2);
 let packageRootArgument = null;
 let releaseProvenanceArgument = null;
+let jsonOutputArgument = null;
 for (let index = 0; index < args.length; index += 1) {
   if (args[index] === '--package-root') {
     packageRootArgument = args[index + 1];
@@ -45,13 +49,37 @@ for (let index = 0; index < args.length; index += 1) {
     if (!releaseProvenanceArgument || releaseProvenanceArgument.startsWith('--')) {
       throw new Error('--release-provenance requires a provenance record path');
     }
+  } else if (args[index] === '--json') {
+    jsonOutputArgument = args[index + 1];
+    if (!jsonOutputArgument || jsonOutputArgument.startsWith('--')) {
+      throw new Error('--json requires an output path');
+    }
   } else {
-    throw new Error(`unknown option ${args[index]}; use --package-root <path> and optional --release-provenance <path>`);
+    throw new Error(`unknown option ${args[index]}; use --package-root <path>, optional --release-provenance <path>, and optional --json <path>`);
   }
   index += 1;
 }
 if (releaseProvenanceArgument && !packageRootArgument) {
   throw new Error('--release-provenance requires --package-root');
+}
+const jsonOutputPath = jsonOutputArgument ? resolve(jsonOutputArgument) : null;
+if (jsonOutputPath) recoverInterruptedComparisonOutput(jsonOutputPath);
+const jsonAttempt = jsonOutputPath
+  ? beginComparisonOutputAttempt(jsonOutputPath, {
+      suite: 'ndarx-alpha-memory-contract',
+      requestedAt: new Date().toISOString(),
+    })
+  : null;
+let terminalFailure;
+process.on('uncaughtExceptionMonitor', (error) => {
+  terminalFailure = { error: error instanceof Error ? error.message : String(error) };
+});
+process.on('exit', (code) => {
+  if (code === 0 || !jsonAttempt || jsonAttempt.finished) return;
+  try { failComparisonOutputAttempt(jsonAttempt, terminalFailure); } catch { /* preserve original failure */ }
+});
+if (typeof globalThis.gc !== 'function') {
+  throw new Error('Run the alpha memory contract with --expose-gc');
 }
 const checkoutRoot = resolve(import.meta.dirname, '..');
 const packageSource = resolveNdarxPackageRoot(packageRootArgument ?? checkoutRoot, {
@@ -178,8 +206,11 @@ assert.equal(allocationError.code, 'NDARX_E_VALUE');
 assert.deepEqual(np.tolist(np.ones([2], 'float64')), [1, 1]);
 
 const report = {
-  schemaVersion: 3,
+  schemaVersion: 4,
+  suite: 'ndarx-alpha-memory-contract',
+  generatedAt: new Date().toISOString(),
   packageVersion: runtime.package.version,
+  packageIdentity: packageSource.packageMetadata,
   backend: np.tier,
   node: process.version,
   source: {
@@ -191,6 +222,18 @@ const report = {
     heldArrays: 24,
     repeatIterations: 200,
   },
+  environment: captureBenchmarkEnvironment({
+    tier: np.tier,
+    suite: 'ndarx-alpha-memory-contract',
+    policy: {
+      garbageCollection: 'four GC plus setImmediate turns before each retained RSS observation',
+      peakMeasurement: 'sampled process RSS during bounded held and repeated supported workloads',
+      threadEnvironment: Object.fromEntries(
+        ['RAYON_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'BLIS_NUM_THREADS']
+          .map((key) => [key, process.env[key] ?? 'unset']),
+      ),
+    },
+  }),
   rssBytes: {
     baseline,
     peak,
@@ -218,9 +261,13 @@ const report = {
     sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
   },
   claimEligibility: provenanceAssessment.claimEligibility,
+  health: {
+    status: peakGrowth <= MAX_PEAK_GROWTH && steadyGrowth <= MAX_STEADY_GROWTH ? 'pass' : 'fail',
+    peakGrowthWithinLimit: peakGrowth <= MAX_PEAK_GROWTH,
+    steadyGrowthWithinLimit: steadyGrowth <= MAX_STEADY_GROWTH,
+  },
 };
 
-console.log(JSON.stringify(report, null, 2));
 assert.ok(
   peakGrowth <= MAX_PEAK_GROWTH,
   `alpha workload peak RSS grew by ${peakGrowth} bytes (limit ${MAX_PEAK_GROWTH})`,
@@ -229,4 +276,6 @@ assert.ok(
   steadyGrowth <= MAX_STEADY_GROWTH,
   `alpha workload post-GC RSS grew by ${steadyGrowth} bytes (limit ${MAX_STEADY_GROWTH})`,
 );
+if (jsonAttempt) commitComparisonOutput(jsonAttempt, `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify(report, null, 2));
 console.log('Alpha memory contract passed.');
