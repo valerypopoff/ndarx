@@ -590,9 +590,18 @@ swapping checkout artifacts; manifest and changed-file selection still belong to
 this checkout. Use `--dry-run` to inspect the absolute forwarded path without
 loading it. Existing producer validation and diagnostic-only labeling still apply.
 Pool changes must preserve the original 83,853,312-byte retained-capacity ceiling
-per global pool/arena and eight baseline entries per bucket. Explicit-class
-surplus (up to 64 entries) borrows only spare capacity; baseline admissions and
-strict large-buffer upgrades can reclaim that surplus. Large takes use best-fit.
+per global pool/arena and eight baseline entries per bucket. Explicit buckets
+retain at most 64 total entries; their above-eight surplus borrows only spare
+capacity and shares a separate 32 MiB cap. Medium capacities use 16 KiB quanta
+within the original coarse buckets.
+Baseline admissions and strict protected-slot upgrades can reclaim surplus.
+Mixed explicit takes must check capacity; swap-removing a protected entry promotes
+the last surplus entry, whose actual capacity must leave the surplus charge.
+Keep the exact-normalized LIFO fast path, otherwise use bounded best-fit.
+If smaller quanta saturate surplus, a larger return may replace one or two
+strictly smaller surplus buffers in its own bucket after protected upgrades are
+unavailable. Plan victims and check both final budgets before mutation; never
+evict another bucket, protected storage or equal/larger capacity in this fallback.
 Run the focused `pool::tests` under default/no-default features, both complete
 backend suites after rebuilding, and matched transition/canary/memory observations.
 `storage-invariants.md` owns capacity accounting and final-view/arena semantics;

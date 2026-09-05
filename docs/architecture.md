@@ -321,12 +321,19 @@ Multiple arrays may therefore refer to the same storage with different
 metadata.
 
 The byte cache preserves eight baseline slots per bucket and can use spare space
-for up to 64 entries in an explicit size class. Each global pool/arena still caps
-retained buffer capacity at 79.96875 MiB; no single retained buffer exceeds 8 MiB.
-Baseline admissions may reclaim only surplus slots. The eight-entry large bucket
-uses best-fit reuse and can upgrade its smallest entry, preventing small large-class
-buffers from permanently excluding larger returned allocations. These local cache
-bounds exclude live arrays, metadata and other thread/arena pools. The detailed
+for up to 64 entries in an explicit size class, with a separate 32 MiB surplus cap.
+Medium fresh allocations round to 16 KiB quanta within the existing coarse classes,
+instead of always rounding to a power of two; 4/8/16 KiB and large capacities retain
+their original policy. Mixed explicit buckets use best-fit with an exact-normalized
+LIFO fast path. Each global pool/arena still caps retained buffer capacity at
+79.96875 MiB; no single retained buffer exceeds 8 MiB.
+Baseline admissions may reclaim only surplus slots. If append budgets are full,
+a bucket may strictly upgrade its smallest protected entry; this prevents small
+capacities from permanently excluding larger returned buffers. The eight-entry
+large bucket still uses best-fit reuse. When protected slots cannot improve,
+an explicit bucket may replace one or two strictly smaller surplus buffers in
+that same bucket, within both byte limits. These local cache bounds exclude live
+arrays, metadata and other thread/arena pools. The detailed
 accounting, ownership and return/merge rules below are correctness requirements,
 not evidence of a performance floor or unchanged typical RSS. The current candidate
 has a measured native idle-retention cost; see the local assessment in

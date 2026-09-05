@@ -14,24 +14,50 @@ budget of 83,853,312 bytes (79.96875 MiB), the original worst-case eight entries
 per explicit class plus eight 8 MiB large entries. This is not a process-memory
 bound: live arrays, multiple threads/arenas, metadata and allocator overhead are
 additional. Individual cached byte buffers remain limited to 4 KiB..8 MiB, and
-explicit-class admissions require the exact class capacity.
+explicit-class admissions require a normalized capacity: original 4/8/16 KiB
+steps, then 16 KiB quanta through 1 MiB. Larger eligible capacities are unchanged.
+The coarse bucket taxonomy is unchanged; finer quanta do not create more baseline
+slots. Explicit surplus has a separate 32 MiB budget within the original ceiling.
 An unchanged worst-case ceiling does not make surplus caching memory-neutral:
 workloads may leave more buffers resident after GC. Compare absolute post-GC RSS
 as well as growth from the warmed baseline; the latter can hide cache preloading.
 
 The first eight occupied slots per bucket are protected from surplus eviction.
-Explicit classes may retain up to 64 entries by borrowing free capacity. An
-above-eight return cannot evict anything. A below-eight return may reclaim only
-other explicit classes' above-eight surplus, largest classes first; this cannot
-consume another class's protected occupancy. A full large bucket may replace
-its smallest entry only with a strictly larger eligible buffer, reclaiming
-explicit surplus if required. Large takes choose the smallest sufficient buffer;
-first-fit plus swap removal does not preserve the same mixed-size reuse behavior
+Explicit classes may retain up to 64 entries while both byte budgets allow it.
+Append admissions above eight cannot evict anything. A below-eight admission may
+reclaim only explicit classes' above-eight surplus, largest classes first; this
+cannot consume another class's protected occupancy. When count or byte limits
+block an append, a return may instead strictly upgrade the smallest of that
+bucket's first eight protected entries. This also applies to a full large bucket.
+Upgrades do not increase surplus charge and may reclaim surplus for the total
+byte ceiling. If no protected entry can be upgraded, an explicit bucket may
+replace one or two strictly smaller surplus entries from that same bucket. One
+victim is used when the replacement fits both byte budgets; otherwise two smaller
+victims suffice because each capacity exceeds half the coarse class ceiling.
+Victims and final budgets are checked before mutation; insufficient eligible
+victims reject the return unchanged. This fallback cannot remove protected entries,
+equal/larger capacities, or another bucket's surplus. Its final count never grows,
+so no metadata allocation is required. A failed optional metadata reserve
+declines caching without upgrading or evicting. Takes choose the smallest sufficient
+buffer; first-fit plus swap removal does not preserve the same mixed-size reuse behavior
 after replacement. This protects baseline admission, not every surplus cache hit
 or a universal performance claim.
 
+An explicit bucket's last entry is an O(1) take when it has the normalized requested
+capacity; otherwise a bounded best-fit search checks actual capacity, including
+within the requested coarse bucket. Mixed-size entries must never use an unchecked pop.
+
 Accounting uses actual `Vec::capacity()`, never logical ndarray size or requested
 bytes. Every take, admission, replacement and surplus eviction updates that sum.
+Surplus accounting sums only explicit entries at indices eight and above. If
+swap removal takes a protected entry, the last surplus entry is promoted into its
+position: subtract that promoted entry's capacity from surplus, not the taken
+entry's capacity. Protected upgrades target only the first eight indices, which
+surplus reclamation cannot invalidate. Retention protects eight occupied positions,
+not eight immediate hits for every quantum or the old class ceiling; strict upgrades repair smaller
+protected capacities as larger buffers return. Same-bucket surplus replacement
+prevents smaller extras from permanently occupying the byte allowance needed for
+repeated larger requests. This is not a guarantee for arbitrary live working sets.
 Optional bucket metadata is reserved fallibly before mutating cached state; a
 failed reserve declines caching. Eviction drops byte vectors directly and never
 re-enters pool TLS. Ordinary active-arena return overflow can fall back to the

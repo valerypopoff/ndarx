@@ -158,19 +158,101 @@ small-array result is not all-canary acceptance. The reports retain their origin
 `2026-09-05-prealloc-borrowed-*` names; offline canary verdicts were created on September 6.
 
 Two fresh same-pool 1K/100K pairs under ignored `2026-09-06-prealloc-cleanup-*`
-used the same full 12-round, 150 ms, fixed-one-thread policy and reversed build
+used the same full 12-round, 150 ms, fixed-one-thread policy and reversed run
 order for the second pair. At 100K, changes were +1.03% and +0.12%, with both
 builds below 1.2% MAD. At 1K, the first baseline was noisy (6.45% MAD); the second
 pair observed +44.90% with both MAD values below 0.7%. NumPy also shifted between
 processes, so these are local diagnostics, not controlled competitive ratios.
 The full-order 100K warning was not reproduced in the focused subset, but its
-cause and acceptance remain OPEN. Repeat the complete ordering before changing
-dispatch or cache policy. The previous pool idle-memory cost is not solved by
+cause and acceptance remain OPEN; the complete-order follow-up is recorded below.
+The previous pool idle-memory cost is not solved by
 removing metadata allocations. No benchmark floors or memory limits were relaxed.
 Fresh native and auto-selected Wasm alpha memory checks both pass the unchanged
 coarse limits, with absolute post-GC RSS of 117,755,904 and 118,403,072 bytes
 respectively. These local health observations do not establish memory-neutrality
 against the original pool or satisfy the still-open protected memory budget.
+
+The subsequent complete-order follow-up after `c21210c` repeats all nine cases in
+both run orders. Preallocated 100K changes are +4.72% and -8.74% (below 5% MAD),
+with comparable peer losses in the slower pair; preallocated 1K improves +50.52%
+and +20.72%. Other unstable rows still prevent full acceptance. The old -30.21%
+observation is preserved, not dismissed, but no repeatable numerical-loop defect
+has been established. Reports use `2026-09-06-prealloc-full-order-*`.
+
+### Quantized-capacity and surplus-budget candidate, 2026-09-06
+
+Implementation and local correctness coverage are **DONE**; performance acceptance
+remains **OPEN**. The current pool candidate combines
+16 KiB medium-capacity quanta within the original coarse buckets with a separate
+32 MiB surplus cap; the original total ceiling and eight protected positions stay.
+This avoids reducing cache count alone, which would discard most of the measured
+100K burst-reuse gain. The intended trade-off is fewer rounded allocation bytes
+and lower typical idle retention, not a new process-wide memory guarantee.
+Regression tests cover mixed-size takes, promotion accounting, strict protected
+upgrades and bounded same-bucket surplus replacements. Preserved baseline binaries
+and matched allocator-request reports
+live under ignored `2026-09-06-quantized-before-*`. Acceptance requires fresh
+correctness, ordered request, timing and absolute-memory evidence together.
+
+The first candidate (`5015af2b` native artifact) passes 750 default / 747
+no-default core unit tests plus 21 integration tests in each mode. At 32 MiB,
+100K cold request bytes fall from 42,994,568 to 32,918,408 and warm mixed 100K/1M
+requests remain metadata-only; at 128 MiB, warm 100K requests fall from 147,861,240
+to 108,392,184. Each ordered profile repeats identically twice. Native post-GC RSS
+falls from 117,755,904 to 107,503,616 bytes in the local alpha check; Wasm remains
+around 120 MB. Both unchanged alpha health limits pass.
+
+**Not accepted:** an added 100K/131072/100K probe exposes a same-coarse-class gap:
+warm 131072-element requests rise from 2,304 to 18,876,672 bytes because smaller
+surplus buffers block larger reuse. Reverse-order warm 100K requests also gain one
+802,816-byte allocation under the tighter cap. These are allocator traffic, not
+timing percentages. Preserve all first-candidate reports and binaries under
+`2026-09-06-quantized-v1-*`. The verified repair permits strictly larger
+same-bucket surplus replacements using at most two smaller victims, without
+cross-bucket eviction or increasing either memory ceiling.
+
+The repaired candidate (`a28b2f28` native artifact) passes 756 default / 753
+no-default core unit tests and 21 integration tests per mode, including 37 pool
+tests. Both rebuilt native and forced-Wasm suites pass 68 files / 3,738 tests;
+all three Wasm flavors build. Clippy, formatting, public API/declaration/isolation,
+adapter and public type checks pass, as do nine example tests in each core feature
+mode, documentation claims and 409 local documentation links. Cleanup removes the now-redundant optional
+class-capacity helper without changing normalization.
+
+Seven allocator-request profiles per version (both 100K/1M orders at 32/128 MiB,
+both same-class orders and a near-class-edge sequence) each repeat twice. All
+126 stage request/release deltas match across the 21 before/v1/v2 profile pairs.
+V2 preserves the main 100K/1M request-byte improvements and restores the warm
+131072-element stage to 2,304 bytes. The tighter cap still costs one additional
+802,816-byte payload request in warm 100K stages in both same-class orders
+(805,768 total bytes versus 2,952 before quantization). Initial transitions from
+smaller quanta to the class ceiling also need fresh larger buffers. This is an
+explicit reuse/memory trade-off, not a zero-regression claim. V2 reports use
+`2026-09-06-quantized-v2-*`; historical observations remain unchanged.
+The final package, core diagnostic and pool source snapshot are preserved under
+`benchmarks/reports/local/2026-09-06-quantized-v2-artifacts/` for subsequent comparisons.
+
+Two nine-case full-policy timing pairs compare the preserved `5e6d9e63` package
+with `a28b2f28` in opposite run orders. Allocating 100K medians rise 35–42%, but
+candidate MAD is 11–18%, so those apparent gains are not accepted. Preallocated
+100K changes are -26.72% and -8.07%; preallocated 1K changes are -8.67% and -16.03%,
+all below 2% within-run MAD. Both verdicts retain a greater-than-10% regression
+warning, and unstable rows also prevent acceptance. These observations do not
+establish a core-loop, cache or hardware cause. Reports and verdicts use
+`2026-09-06-quantized-v2-timing-*`; no benchmark thresholds or selections changed
+between a pair's builds.
+
+Repeated old/new alpha memory checks all pass unchanged limits. Native absolute
+post-GC RSS is 118,521,856 / 118,394,880 bytes before and 107,872,256 / 107,610,112
+after (roughly 10.2 MiB lower); sampled native peak is approximately unchanged.
+Wasm post-GC RSS is 118,689,792 / 118,939,648 before and 120,049,664 / 119,992,320
+after (roughly 1.1–1.3 MiB higher). The native improvement does not restore the
+original eight-slot pool's roughly 74 MB idle observation, and none of these
+dirty/snapshot diagnostics meet retained-package provenance requirements.
+Keep the candidate performance-unaccepted. The next step is focused/full-order
+preallocated warning isolation, followed by a policy decision that considers
+same-class misses, timing and memory together; see the executable R5.1-B3 work
+in [`plan.md`](../plan.md).
 
 ### Historical baseline context
 

@@ -1910,7 +1910,7 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    ignored `benchmarks/reports/local/2026-09-05-surplus-*`, not protected baselines.
    The focused full-policy nine-case baseline and 12-round layer transitions completed,
    but noisy rows prevent all-canary acceptance.
-   **DONE locally — bounded-surplus candidate implementation and correctness coverage:** `pool.rs`
+   **DONE locally — historical bounded-surplus candidate (`7d6b253`) implementation and correctness coverage:** `pool.rs`
    preserves eight baseline slots per bucket, lends unused capacity to at most 64
    entries per explicit class, reclaims only above-eight surplus for protected admissions,
    and keeps the original 83,853,312-byte per-pool bound. Large takes use best-fit;
@@ -1927,7 +1927,7 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    public API/declaration/isolation checks, public typechecking, documentation claims
    and 408 local documentation links. Generated artifacts and diagnostic reports stay ignored.
 
-   **DONE locally — candidate allocator-request comparison:** both workload orders at
+   **DONE locally — historical `7d6b253` allocator-request comparison:** both workload orders at
    32/128 MiB repeated twice with identical request/release deltas. At 32 MiB, warm
    mixed 100K allocation bytes fell from 30,411,656 to 2,952 (metadata only); warm 1M
    remained at 288. At 128 MiB, warm mixed 100K fell from 158,347,000 to 147,861,240
@@ -1969,26 +1969,71 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    preallocated add +69.92% versus the pre-change pool candidate but 100K -30.21%,
    with low MAD and nearly unchanged peers. Preserve the regression signal and
    unstable canaries. September 6 pairs using that same pre-change package snapshot
-   (`81f66fcd`) versus current native artifact (`5e6d9e63`) repeat only 1K/100K with
-   reversed build order. At 100K the deltas are +1.03% and +0.12%, both builds below
+   (`81f66fcd`) versus the borrowed-metadata artifact (`5e6d9e63`) repeat only 1K/100K with
+   reversed run order. At 100K the deltas are +1.03% and +0.12%, both builds below
    1.2% MAD. The first 1K baseline is noisy; the second pair observes +44.90% with
    MAD below 0.7%. Original inputs and verdicts remain ignored under
    `benchmarks/reports/local/2026-09-06-prealloc-cleanup-*`. These diagnostics do
    not dismiss the full-order warning, explain cross-process variation, establish
    protected speed floors or remove the earlier pool idle-RSS cost.
 
-   **Next executable work (OPEN):** preserve and repeat the full-order preallocated
-   100K warning using the pre-change pool-candidate snapshot and current artifacts
-   through `benchmarks/local-comparison.mjs --package-root`. Compare standalone and
-   add-plus-canary runs in both build orders before attributing a cause. If repeatable,
-   trace typed-kernel dispatch in `crates/core/src/ufunc.rs` and use the existing
-   `add_lifetime`/`benchmarks/add-layers.mjs` probes to separate core work from adapter
-   and lifecycle effects. Do not change case selection or thresholds to obtain a pass.
-   Independently, in `pool.rs`, evaluate a separately bounded surplus-byte allowance, or retain the
-   large best-fit/upgrade repair independently of surplus caching. Use repeated absolute
-   RSS and throughput evidence to select the policy, not an increased alpha threshold.
-   Preserve the original reports; any change needs fresh transition, canary and memory
-   observations. Controlled retained evidence and reviewed memory budgets remain OPEN.
+   **DONE locally — complete-order follow-up after `c21210c`:** two fresh full
+   add-plus-canary pairs compare the same `81f66fcd`/`5e6d9e63` binaries in both
+   run orders. Preallocated 100K changes are +4.72% and -8.74%, both within the
+   unchanged local 10% floor and below 5% MAD; peers also fall about 8–9% in the
+   slower second pair. Preallocated 1K improves +50.52% and +20.72%. Other rows
+   remain unstable, so this is neither an all-canary pass nor proof of a hardware
+   cause. Preserve the earlier -30.21% report and new
+   `2026-09-06-prealloc-full-order-*` inputs/verdicts. No numerical-loop change is
+   justified by a slowdown that these repeated orderings did not reproduce.
+
+   **DONE locally — quantized capacity and bounded idle-surplus implementation/coverage:**
+   `pool.rs` retains the original coarse buckets and eight protected positions, but rounds fresh
+   medium capacities in 16 KiB steps and caps explicit surplus at 32 MiB within the
+   original total ceiling. It uses capacity-checked best-fit, retains an
+   exact-normalized LIFO fast path, accounts for swap-remove promotion using the
+   promoted buffer's actual capacity, and allows strict protected-slot upgrades
+   when a larger return cannot append. Protected positions are not necessarily
+   the largest eight capacities; tests characterize that transition explicitly.
+   The v1 same-class failure is repaired by strictly larger same-bucket surplus
+   replacements using one or two smaller victims. Both caps, metadata-reserve
+   rejection, final-view and arena behavior remain covered. Verification passes
+   756/753 default/no-default core unit tests plus 21 integration tests per mode,
+   including 37 pool tests; rebuilt native and forced-Wasm suites each pass
+   68 files / 3,738 tests. All three Wasm flavors build; Clippy, formatting,
+   API/declaration/isolation, adapter and public type checks pass.
+
+   **DONE locally — request-counter reassessment; acceptance OPEN:** seven profiles
+   per version repeat twice with identical request/release deltas. V2 preserves
+   the main 100K/1M improvements (warm 100K at 128 MiB: 147,861,240 to 108,392,184
+   requested bytes) and fixes the v1 warm 131072-element deficit (18,876,672 to
+   2,304 bytes). Both same-class orders still incur one extra 802,816-byte warm
+   100K payload request under the tighter cap. Preserve this trade-off and all
+   `2026-09-06-quantized-before-*`, `-v1-*` and `-v2-*` observations; do not mark
+   the policy accepted from allocation reductions alone.
+
+   **DONE locally — matched timing and memory observations; acceptance OPEN:** two
+   nine-case full-policy pairs compare `5e6d9e63` against `a28b2f28` in opposite
+   run orders. Allocating 100K medians improve 35–42%, but candidate MAD is 11–18%,
+   so no speedup is accepted. Preallocated 100K is -26.72% / -8.07%, and 1K is
+   -8.67% / -16.03%, with low within-run MAD. Both verdicts preserve regression
+   warnings; no all-canary pass is claimed. Two native memory observations reduce
+   absolute post-GC RSS from 118.39–118.52 MB to 107.61–107.87 MB. Wasm rises from
+   118.69–118.94 MB to 119.99–120.05 MB. All eight old/new alpha health checks pass
+   unchanged limits, but these are local diagnostics, not protected acceptance.
+
+   **Next executable work (OPEN):** isolate the preallocated 1K/100K warnings before
+   further tuning. Use `benchmarks/local-comparison.mjs --package-root` with preserved
+   `5e6d9e63` and `a28b2f28` packages for focused and full-order observations; use
+   `benchmarks/add-layers.mjs` / `crates/core/examples/add_lifetime.rs` to separate
+   the core loop from adapters and preceding allocation/fixture effects. Inspect
+   `crates/core/src/ufunc.rs` and `pool.rs` only where the reproduction points; do
+   not infer a hardware/alignment cause from low within-run MAD. Quantify the remaining
+   same-class cold/warm allocation trade-off before retaining or replacing the 16 KiB /
+   32 MiB policy. Any policy change must rerun `pool::tests`, both complete backend
+   suites, ordered request profiles, matched canaries and absolute memory observations.
+   Keep the existing floors/caps and historical reports. Controlled retained evidence
+   and reviewed memory budgets remain OPEN.
 
 ##### R5.1-B4 — Accept controlled evidence and activate protection (external execution OPEN)
 
