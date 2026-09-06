@@ -65,7 +65,7 @@ jobs:
         run: |
           cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
           cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
-          cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations
+          cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements
 
   rust-feature-check:
     name: Rust Feature Checks

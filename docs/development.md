@@ -85,6 +85,7 @@ cargo clippy --locked -p ndarx-core --examples -- -D warnings
 cargo test --locked -p ndarx-core
 cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
 cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
+cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
@@ -550,6 +551,9 @@ validates each serialized report before moving to the next retained-package
 workload, is source/archive/closure-validated before schema-2 candidate evidence
 is sealed, and is revalidated at every promotion boundary. Alpha still does not require beta
 timing floors.
+`release:observe` accepts each of its six `--key value` options exactly once; even
+same-value duplicates fail before archive access. The parser and all six options'
+same/conflicting duplicate cases are covered by `tests/spec/candidate-observations.test.ts`.
 Use `npm run bench:local -- --operation <family> --canaries` during performance
 development, `--mode full` for stronger local observations, and
 `npm run bench:local:compare -- --before <report> --after <report>` for a strict
@@ -586,6 +590,23 @@ ownership to force alignment. Full input/output and sentinel-padding checks run 
 and after samples. Sizes stay below the 250K parallel threshold; six-round Williams
 cycles balance layout position and within-round directed pairs. Fixed Rayon count is
 not CPU pinning, and virtual residues are not physical-page or hardware-cause evidence.
+`--layout-set offsets` selects six additional triplets with independently shifted
+inputs and output residues 16/24; the default `baseline` set is unchanged. Reports
+identify the set and runtime AVX2 availability, not merely the architecture. Compare
+only like-for-like sets built with the same diagnostic source. The public-core
+`preallocated_add_placements` regressions cover independent mod32 residues, empty/short/
+vector-tail sizes, special numbers, whole-storage guards, shared reads and overlapping
+output views. Capture alias-case inputs before mutation; do not poison aliased sources.
+The September 6 in-callee Add-only AVX2 output-peeling experiments were rejected:
+shifted-output gains did not compensate for repeated fast-aligned-layout regressions.
+The safe-wrapper-only follow-up is promising but not accepted: shifted 1K gains repeat,
+while one 100K placement is unstable and addon/backend/memory checks remain outstanding.
+Its source, executable and reports are preserved locally; the production kernel is
+restored byte-for-byte for this diagnostic/test commit. Preserve both fixture sets
+and short-array canaries; a low MAD or improvement in one alignment class is not acceptance.
+No-default features disable Rayon, not runtime AVX2, so they are not proof that the
+scalar fallback ran. Details and the next bounded experiment are under R5.1-B3 in
+[`plan.md`](../plan.md).
 `bench:add:layers`
 compares matched native JS layers with balanced contract order, bounded result counts,
 explicit GC policy and a soft RSS-growth guard. Its schema-2 contract uses canonical

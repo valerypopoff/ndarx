@@ -792,6 +792,13 @@ complete bundle against the archive/source/closure/run context. The collector va
 completed report before starting the next workload, including timestamps, closure, archive
 identity, exact fixed-thread proof, Wasm pair order, and installed-package root; it then
 revalidates the retained archives before sealing the manifest.
+
+**DONE locally — collector argument hardening:** all six `release:observe` options
+reject duplicate flags before archive access, including identical and conflicting
+values in either argument order. `tests/spec/candidate-observations.test.ts` covers
+the valid tuple and all 24 duplicate cases. This repairs the existing alpha collector;
+it does not complete R5.1-B2's protected evidence collector or hosted acceptance.
+
 The shared async command runner now stops the owned process tree before consumer cleanup
 on timeout/cancellation; real Windows child/grandchild tests pass, and unconfirmed cleanup
 preserves the consumer. Actual POSIX execution remains part of hosted validation. The
@@ -2070,16 +2077,65 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    that the Node addon regression has the same origin. Broader layout coverage and
    product performance acceptance remain OPEN.
 
-   **Next executable work (OPEN):** preserve the pre-change core executable and
-   `ufunc.rs`, then test a bounded Add-only hypothesis in `binary_f64_add_into_avx2`:
-   whether peeling a scalar prefix to align the output helps the repeated shifted
-   placement without hurting aligned inputs/outputs. Extend the diagnostic/tests for
-   short sizes and vector tails (including neighboring 1K sizes); do not assume
-   alignment is the cause or change other operations from this one observation.
-   Repeat all six layouts in fresh processes before/after, then rebuild and compare
-   the native addon with focused and full-order canaries. Revert an unhelpful candidate.
-   Preserve the scalar fallback, no-default-feature behavior and full numeric/ownership correctness, and
-   run both backend suites plus memory checks before accepting any kernel change.
+   **DONE locally — output-peeling experiment assessed and rejected after `756b97e`:**
+   original executable/source snapshots were retained before edits. A scalar prefix
+   inside the AVX2 function improved the shifted 1K placement but lost 26–31% throughput
+   on the other five placements in opposite-order pairs. Resetting the suffix loop
+   did not remove that loss; a vector-endpoint-only change showed no clear gain.
+   Combining peeling with an explicit endpoint reduced, but did not eliminate, the
+   penalty. With the same expanded runner on both sides (`323114c3` original versus
+   `1877c1e6` candidate), two pairs show shifted 1K +30.47% / +31.12% but the other
+   five placements -11.04% to -13.79%, all below 0.7% MAD. The 100K placement results
+   also vary substantially between processes; they are not causal hardware evidence.
+   A separate offsets profile at 7/31/999/1001 elements finds shifted-output gains
+   around 28–37%, but an already aligned short-output case loses about 11%.
+   None of these in-callee variants passes preservation, so `ufunc.rs` is byte-restored.
+   No candidate native/Wasm rebuild or cross-library speedup is claimed. Preserve all ignored
+   `2026-09-06-add-align-*`, `-add-vector-end-*` and `-add-offset-before-*` artifacts
+   and reports; do not select only favorable placements or relax the loss floor.
+
+   **DONE locally — broader placement and ownership regression coverage:**
+   `preallocated_layout.rs --layout-set offsets` adds six shifted-input/output triplets
+   while `baseline` preserves the original six. Reports identify the set and runtime
+   AVX2 availability; both matched expanded-runner artifacts report AVX2 available.
+   `crates/core/tests/preallocated_add_placements.rs` covers pairwise-independent
+   mod32 residues, empty/short/vector-tail/neighboring-1K sizes, 25 special-number cases,
+   sentinel storage, shared reads and exact/overlapping/disjoint output views.
+   Alias expectations are captured before writes; output validation decodes the exact
+   backing span instead of relying on a potentially truncated converter zip.
+   All 756/753 default/no-default core unit tests plus 27 integration tests per mode
+   pass, as do 17 example tests per mode, workspace/example/test Clippy and formatting.
+   Cleanup verification also passes 68 files / 3,739 tests in each of the native and
+   forced-Wasm suites, 103 diagnostic and 44 comparison tooling tests, documentation
+   claims, all 410 checked local links and diff hygiene. These backend tests use the
+   unchanged product artifacts, not an accepted alignment candidate.
+   No-default features disable Rayon, not AVX2. Broader stride/matmul performance
+   coverage and controlled acceptance remain OPEN.
+
+   **DONE locally — initial safe-wrapper-only follow-up measured; acceptance OPEN:**
+   candidate `5cda93c2` leaves `binary_f64_add_into_avx2` unchanged and peels only in
+   `binary_f64_add_into`. With baseline `323114c3` and the same diagnostic source,
+   opposite-order 1K/100K pairs show shifted 1K +30.43% / +31.75%, while the other
+   1K placements range from -3.55% to +6.05%. One 100K `[0,0,32]` result is -48.30%
+   with 9.49% candidate MAD, then -0.54% in the other pair; keep the unstable result.
+   One offsets-set pair at 7/31/999/1001 has no short-case loss above 1.65% and shifted
+   neighboring-1K gains around 30–35%. Correctness and zero-allocation tests pass.
+   Preserve the source/executable in `2026-09-06-add-wrapper-align-artifacts` and all
+   six `2026-09-06-add-wrapper-align-{before,candidate}-{main-r1,main-r2,offsets-r1}.json`
+   reports under ignored local reports. The production kernel is restored byte-for-byte
+   for the diagnostic/test commit. This candidate is promising, not rejected or accepted;
+   no candidate addon/backend/memory acceptance checks have run.
+
+   **Next executable work (OPEN):** resume only the preserved safe-wrapper hypothesis
+   in `crates/core/src/ufunc.rs`; do not repeat the rejected in-callee variants. Repeat
+   the offsets profile in opposite process order and resolve the unstable 100K placement
+   with fresh matched core observations. Keep `preallocated_layout.rs` identical between
+   executables, include both placement sets and short/vector-tail sizes, and preserve
+   every result. Repeated aligned/short-case loss or unresolved instability prevents
+   acceptance. Only after that core gate passes, rebuild the native addon and run
+   focused/full-order canaries, both backend suites and memory checks. Restore an
+   unhelpful candidate; avoid duplicated vector kernels or unconditional alignment
+   requirements, and keep scalar fallback and ownership semantics unchanged.
    Separately quantify the remaining same-class cold/warm allocation trade-off before
    retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
    `pool::tests`, both complete backend suites, ordered request profiles, matched

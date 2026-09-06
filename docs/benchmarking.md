@@ -404,11 +404,19 @@ For a core-only placement check:
 
 ```bash
 cargo run --locked --release -p ndarx-core --example preallocated_layout -- --size 1000 --size 100000 --rounds 12 --target-ms 20
+cargo run --locked --release -p ndarx-core --example preallocated_layout -- --layout-set offsets --size 999 --size 1000 --size 1001 --rounds 12 --target-ms 20
 ```
 
 The six fixed left/right/output residues modulo 4096 are `[0,0,0]`, `[0,0,8]`,
-`[0,0,32]`, `[0,0,64]`, `[0,0,2048]`, and `[0,2048,0]`. Every logical span is
-f64-aligned inside a byte-owned allocation with initialized guard padding. The
+`[0,0,32]`, `[0,0,64]`, `[0,0,2048]`, and `[0,2048,0]` in the default `baseline` set.
+`--layout-set offsets` selects `[0,0,16]`, `[0,0,24]`, `[8,16,0]`, `[24,8,0]`,
+`[8,24,16]`, and `[16,8,24]`, adding shifted inputs and other output-alignment classes.
+Both sets retain six cases and the same schedule; never compare unlike sets as if
+they were the same workload. Reports include `layoutSet` and `runtimeAvx2Available`;
+no-default features disable Rayon, not AVX2. Historical reports missing these fields
+remain unchanged; rebuild both sides with the same diagnostic source for new comparisons.
+Every logical span is f64-aligned inside a byte-owned allocation with initialized
+guard padding. The
 checked sole-owner constructor preserves the placement; setup metadata records
 capacity, logical offset and address residues, while storage-lock order is a separate
 relative permutation. No full pointers are emitted. All 18 arrays remain live for a
@@ -552,6 +560,9 @@ npm run release:observe -- \
   --run-id <run-id> \
   --run-attempt <attempt>
 ```
+
+All six options are singleton `--key value` pairs. Repeating any option, with the
+same value or a conflicting value, fails before archive access or collection begins.
 
 It creates a fresh `alpha-observations-v1` directory containing a full canonical
 NumPy comparison at fixed one thread, the same comparison with inherited thread
@@ -726,10 +737,11 @@ check. Changes anywhere else in the worktree still mark the observation dirty;
 the controlled gate itself always checks the complete worktree.
 
 The current comparison exits 2 for missing/malformed files, older schemas,
-environment/policy mismatches, missing cases, family mismatches and the numeric
-errors it detects. It exits 1 for a detected regression. Individual invalid values
-and candidate instability are not yet fully rejected; the source gaps and planned
-replacement semantics are recorded above.
+environment/policy mismatches, missing cases, family mismatches, invalid numeric
+values, inconsistent raw-round summaries and candidate instability. It exits 1
+for a detected regression. These diagnostic checks do not establish retained-package
+provenance, independent observations or authorized baseline/host review; those
+protected-integration gaps remain OPEN under R5.1-B.
 
 The proposed beta gate is a per-case 10% maximum regression after the candidate
 and baseline pass stability, against separately reviewed controlled-host evidence.

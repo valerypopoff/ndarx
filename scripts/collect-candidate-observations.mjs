@@ -39,10 +39,13 @@ export function parseCandidateObservationArgs(args) {
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index];
     const value = args[index + 1];
-    if (!key?.startsWith('--') || value === undefined || Object.hasOwn(values, key)) {
+    if (!key?.startsWith('--') || value === undefined) {
       throw new Error('candidate observation arguments must be unique --key value pairs');
     }
     const name = key.slice(2);
+    if (Object.hasOwn(values, name)) {
+      throw new Error('candidate observation arguments must be unique --key value pairs');
+    }
     if (!['release-directory', 'output-directory', 'repository', 'source-revision', 'run-id', 'run-attempt'].includes(name)) {
       throw new Error(`Unsupported candidate observation argument --${name}`);
     }

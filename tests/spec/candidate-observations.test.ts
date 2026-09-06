@@ -324,6 +324,34 @@ describe('candidate observation collection', () => {
     )).rejects.toThrow(/generatedAt must be a canonical ISO-8601 timestamp/);
   });
 
+  it('rejects same-value and conflicting duplicates for every owned collector option', () => {
+    const options = [
+      ['--release-directory', 'release-packages', 'other-release-packages'],
+      ['--output-directory', 'observations', 'other-observations'],
+      ['--repository', repository, 'another-owner/ndarx'],
+      ['--source-revision', FIXTURE_SOURCE_REVISION, 'b'.repeat(40)],
+      ['--run-id', '1234', '5678'],
+      ['--run-attempt', '2', '3'],
+    ];
+    const args = options.flatMap(([flag, value]) => [flag, value]);
+    expect(parseCandidateObservationArgs(args)).toMatchObject({
+      releaseDirectory: 'release-packages',
+      outputDirectory: 'observations',
+      repository,
+      sourceRevision: FIXTURE_SOURCE_REVISION,
+      runId: 1234,
+      runAttempt: 2,
+    });
+    for (const [flag, value, alternative] of options) {
+      for (const duplicate of [value, alternative]) {
+        expect(() => parseCandidateObservationArgs([...args, flag, duplicate]))
+          .toThrow(/unique --key value pairs/);
+        expect(() => parseCandidateObservationArgs([flag, duplicate, ...args]))
+          .toThrow(/unique --key value pairs/);
+      }
+    }
+  });
+
   it('rejects malformed collector arguments before any archive operation', () => {
     expect(parseCandidateObservationArgs([
       '--release-directory', 'release-packages',

@@ -291,11 +291,60 @@ Raw reports are `2026-09-06-preallocated-layout-r1/r2/r3.json` under ignored loc
 Virtual placement is not physical-page, hardware-cause, default-constructor, or addon
 regression evidence, and this core executable is not the preserved Node artifact.
 
-The next bounded experiment is to test output-alignment peeling in the Add-only AVX2
-loop against every placement and short/vector-tail sizes, then verify any improvement
-in rebuilt native focused/full-order canaries. Keep or revert it from repeated evidence,
-not the alignment hypothesis alone. No numerical kernel changes are part of this
-diagnostic packet; wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
+### Output-peeling experiments rejected — 2026-09-06
+
+The first Add-only AVX2 scalar-prefix candidate improved `[0,0,8]` but regressed the
+five fast 1K placements by roughly 26–31% throughput in opposite-order pairs. A suffix-
+reset form remained slower; an endpoint-only loop change showed no clear improvement.
+The sources/executables and their raw reports are preserved under ignored
+`2026-09-06-add-align-*` and `2026-09-06-add-vector-end-*` names. Compiler-emitted
+pre-LTO assembly was inspected to guide the endpoint experiment, not treated as proof
+of the final executable's instruction schedule or a hardware cause.
+
+The expanded placement runner keeps the original `baseline` set and adds an `offsets`
+set with independently shifted inputs and output residues 16/24. Reports now identify
+the set and runtime AVX2 availability. Original kernel executable `323114c3` and a
+prefix-plus-endpoint candidate `1877c1e6` share this runner source and both report AVX2
+available. Two baseline-set pairs use 1K/100K, 12 rounds, 50 ms targets and opposite
+process orders. Shifted-output 1K throughput improves +31.12% / +30.47%, but the other
+five placements fall 11.04–13.79% with every 1K row below 0.7% MAD. The 100K medians
+remain placement/process-sensitive, including a sign-changing result at `[0,0,64]`;
+do not use a favorable process to dismiss the repeated 1K preservation failure.
+
+One separate offsets-set pair (7/31/999/1001, 12 rounds, 20 ms) shows about 28–37%
+improvements in shifted-output neighboring-1K cases, but approximately 11% losses
+at sizes 7/31 for `[8,16,0]`. This is a diagnostic trade-off, not acceptance. These
+reports and snapshots use `2026-09-06-add-offset-before-*` and `2026-09-06-add-align-end-*`.
+These in-callee variants were rejected and the original `ufunc.rs` restored. None was
+rebuilt into the Node/Wasm packages, and no new cross-library speedup is claimed.
+
+Six public-core regression tests now cover independent residues, empty/short/vector-tail
+sizes, special values, immutable input/guard storage, shared reads and output-alias
+snapshot semantics. Both feature configurations pass the complete core and integration
+suites, and the expanded example has eight functional tests. No-default features do
+not disable AVX2.
+
+### Safe-wrapper-only follow-up — promising, acceptance OPEN
+
+The follow-up leaves the original AVX2 callee unchanged and prepares a bounded prefix
+in the safe Add wrapper. Preserved candidate executable `5cda93c2` and baseline
+`323114c3` share diagnostic source `9cdb5b59`. Two opposite-order baseline-set pairs
+(1K/100K, 12 rounds, 50 ms) show shifted 1K throughput +30.43% / +31.75%; the other
+1K placements range from -3.55% to +6.05%. The 100K `[0,0,32]` placement loses 48.30%
+with 9.49% candidate MAD in one pair, then is nearly unchanged (-0.54%) in the other.
+That unstable observation is retained, not waived or called an accepted regression.
+One offsets-set pair (7/31/999/1001, 12 rounds, 20 ms) has no short-case loss over
+1.65%, with shifted neighboring-1K gains of about 30–35%.
+
+Source/executable snapshots are under `2026-09-06-add-wrapper-align-artifacts`;
+six raw reports are `2026-09-06-add-wrapper-align-{before,candidate}-{main-r1,main-r2,offsets-r1}.json`
+under ignored local reports. Correctness and zero-allocation tests passed the candidate,
+but offsets still need an opposite-order repeat and the unstable 100K case needs resolution.
+No candidate addon/backend/memory acceptance checks ran. The production `ufunc.rs` is
+restored byte-for-byte before committing diagnostics and tests; this candidate remains
+available for bounded follow-up, not rejected or performance-accepted. R5.1-B3 records
+the remaining gates before any kernel change may be retained.
+Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context
 

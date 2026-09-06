@@ -20,13 +20,21 @@ const MAX_BATCHES: usize = 100_000;
 const MAX_OPERATIONS: usize = 1_000_000;
 const WARMUP_OPERATIONS: usize = 3;
 const ROLES: [&str; 3] = ["left", "right", "out"];
-const RESIDUES: [[usize; 3]; 6] = [
+const BASELINE_RESIDUES: [[usize; 3]; 6] = [
     [0, 0, 0],
     [0, 0, 8],
     [0, 0, 32],
     [0, 0, 64],
     [0, 0, 2048],
     [0, 2048, 0],
+];
+const OFFSET_RESIDUES: [[usize; 3]; 6] = [
+    [0, 0, 16],
+    [0, 0, 24],
+    [8, 16, 0],
+    [24, 8, 0],
+    [8, 24, 16],
+    [16, 8, 24],
 ];
 // A six-treatment Williams cycle. Within each cycle every treatment occupies
 // every position once, and every directed pair occurs once within a round.
@@ -40,11 +48,34 @@ const ORDERS: [[usize; 6]; 6] = [
     [5, 0, 4, 1, 3, 2],
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LayoutSet {
+    Baseline,
+    Offsets,
+}
+
+impl LayoutSet {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Baseline => "baseline",
+            Self::Offsets => "offsets",
+        }
+    }
+
+    fn residues(self) -> &'static [[usize; 3]; 6] {
+        match self {
+            Self::Baseline => &BASELINE_RESIDUES,
+            Self::Offsets => &OFFSET_RESIDUES,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct Config {
     sizes: Vec<usize>,
     rounds: usize,
     target_ms: u64,
+    layout_set: LayoutSet,
 }
 
 impl Default for Config {
@@ -53,6 +84,7 @@ impl Default for Config {
             sizes: vec![1_000, 100_000],
             rounds: 12,
             target_ms: 20,
+            layout_set: LayoutSet::Baseline,
         }
     }
 }
@@ -69,13 +101,22 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
             }
             return Ok(None);
         }
-        if !["--size", "--rounds", "--target-ms"].contains(&flag.as_str()) {
+        if !["--size", "--rounds", "--target-ms", "--layout-set"].contains(&flag.as_str()) {
             return Err(format!("unknown argument: {flag}"));
         }
         if flag != "--size" && seen.contains(&flag) {
             return Err(format!("duplicate option: {flag}"));
         }
         let raw = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
+        if flag == "--layout-set" {
+            config.layout_set = match raw.as_str() {
+                "baseline" => LayoutSet::Baseline,
+                "offsets" => LayoutSet::Offsets,
+                _ => return Err("--layout-set must be baseline or offsets".into()),
+            };
+            seen.push(flag);
+            continue;
+        }
         if raw.is_empty() || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(format!("{flag} needs a positive decimal integer"));
         }
@@ -190,8 +231,9 @@ fn fixture(size: usize, residue: usize, role: usize) -> Result<Fixture, String> 
     Ok(Fixture { array, placement })
 }
 
-fn layouts(size: usize) -> Result<Vec<Layout>, String> {
-    RESIDUES
+fn layouts(size: usize, layout_set: LayoutSet) -> Result<Vec<Layout>, String> {
+    layout_set
+        .residues()
         .iter()
         .map(|residues| {
             let arrays = [
@@ -237,8 +279,17 @@ fn validate_bytes(
     Ok(())
 }
 
-fn validate(layouts: &[Layout], size: usize, added: bool) -> Result<(), String> {
-    let mut ids = Vec::with_capacity(RESIDUES.len() * ROLES.len());
+fn validate(
+    layouts: &[Layout],
+    layout_set: LayoutSet,
+    size: usize,
+    added: bool,
+) -> Result<(), String> {
+    let residues = layout_set.residues();
+    if layouts.len() != residues.len() {
+        return Err("missing live fixtures".into());
+    }
+    let mut ids = Vec::with_capacity(residues.len() * ROLES.len());
     for (case, layout) in layouts.iter().enumerate() {
         let mut observed_order = [0, 1, 2];
         observed_order.sort_unstable_by_key(|&role| layout.arrays[role].array.storage_id());
@@ -252,7 +303,7 @@ fn validate(layouts: &[Layout], size: usize, added: bool) -> Result<(), String> 
                 || array.strides_bytes() != [8]
                 || !array.is_c_contiguous()
                 || array.offset() != fixture.placement.offset
-                || fixture.placement.mod4096 != RESIDUES[case][role]
+                || fixture.placement.mod4096 != residues[case][role]
             {
                 return Err("unexpected dtype, shape, contiguity, offset or setup residue".into());
             }
@@ -268,9 +319,6 @@ fn validate(layouts: &[Layout], size: usize, added: bool) -> Result<(), String> 
                 added,
             )?;
         }
-    }
-    if ids.len() != RESIDUES.len() * ROLES.len() {
-        return Err("missing live fixtures".into());
     }
     Ok(())
 }
@@ -342,18 +390,19 @@ fn median(values: &mut [f64]) -> f64 {
 }
 
 fn report_size(config: &Config, size: usize) -> Result<String, String> {
-    let layouts = layouts(size)?;
+    let residues = config.layout_set.residues();
+    let layouts = layouts(size, config.layout_set)?;
     // All 18 fixtures are live before any warmup or sample. Full backing-byte
     // snapshots, input/output checks, and report construction stay outside time.
-    validate(&layouts, size, false)?;
+    validate(&layouts, config.layout_set, size, false)?;
     for layout in &layouts {
         for _ in 0..WARMUP_OPERATIONS {
             add(layout)?;
         }
     }
-    validate(&layouts, size, true)?;
+    validate(&layouts, config.layout_set, size, true)?;
     let batch = batch_operations(size);
-    let mut samples = Vec::with_capacity(config.rounds * RESIDUES.len());
+    let mut samples = Vec::with_capacity(config.rounds * residues.len());
     for round in 0..config.rounds {
         for (position, &case) in ORDERS[round % ORDERS.len()].iter().enumerate() {
             let mut sample = measure(
@@ -367,7 +416,7 @@ fn report_size(config: &Config, size: usize) -> Result<String, String> {
             samples.push(sample);
         }
     }
-    validate(&layouts, size, true)?;
+    validate(&layouts, config.layout_set, size, true)?;
     let cases = layouts.iter().enumerate().map(|(case, layout)| {
         let placements = layout.arrays.iter().enumerate().map(|(role, fixture)| {
             let p = fixture.placement;
@@ -375,13 +424,13 @@ fn report_size(config: &Config, size: usize) -> Result<String, String> {
                 ROLES[role], p.capacity, p.backing_len, p.offset, p.logical_bytes, p.mod64, p.mod4096)
         }).collect::<Vec<_>>().join(",");
         let order = layout.lock_order.iter().map(|&role| format!("\"{}\"", ROLES[role])).collect::<Vec<_>>().join(",");
-        format!("{{\"case\":{case},\"requestedResiduesMod4096\":{:?},\"storageLockOrder\":[{order}],\"placements\":[{placements}]}}", RESIDUES[case])
+        format!("{{\"case\":{case},\"requestedResiduesMod4096\":{:?},\"storageLockOrder\":[{order}],\"placements\":[{placements}]}}", residues[case])
     }).collect::<Vec<_>>().join(",");
     let raw = samples.iter().map(|s| format!(
         "{{\"round\":{},\"position\":{},\"case\":{},\"operations\":{},\"batches\":{},\"timedNs\":{},\"wallNs\":{},\"targetReached\":{}}}",
         s.round, s.position, s.case, s.operations, s.batches, s.timed_ns, s.wall_ns, s.target_reached,
     )).collect::<Vec<_>>().join(",");
-    let summaries = (0..RESIDUES.len()).map(|case| {
+    let summaries = (0..residues.len()).map(|case| {
         let mut values: Vec<f64> = samples.iter().filter(|s| s.case == case)
             .map(|s| s.timed_ns as f64 / s.operations as f64).collect();
         let center = median(&mut values);
@@ -401,8 +450,11 @@ fn run() -> Result<(), String> {
             --size N          Up to four distinct sizes in 1..249999 (default: 1000, 100000)\n\
             --rounds N        6..60, multiple of six (default: 12)\n\
             --target-ms N     1..1000 ms wall target per layout/round (default: 20)\n\
+            --layout-set NAME baseline or offsets (default: baseline)\n\
             --help            Show this help, used alone\n\
-            Six fixed input/output logical-pointer residue triplets use complete Williams\n\
+            Each set has six input/output logical-pointer residue triplets. Baseline\n\
+            preserves the original placements; offsets adds output residues 16/24\n\
+            and independently shifted inputs. Both sets use complete Williams\n\
             cycles. Core Add, loop and black-box overhead are timed; fixture construction,\n\
             validation and destruction are excluded. Targets are checked between bounded\n\
             batches, not enforced as timeouts. JSON appears only after all sizes pass.\n\
@@ -426,6 +478,10 @@ fn run() -> Result<(), String> {
     };
     #[cfg(not(feature = "parallel"))]
     let observed_threads = 0;
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let runtime_avx2_available = std::is_x86_feature_detected!("avx2");
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    let runtime_avx2_available = false;
     let started_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
@@ -436,9 +492,9 @@ fn run() -> Result<(), String> {
         .map(|&size| report_size(&config, size))
         .collect::<Result<Vec<_>, _>>()?;
     println!(
-        "{{\"schemaVersion\":1,\"suite\":\"ndarx-core-preallocated-layout\",\"diagnosticOnly\":true,\"startedAtUnixMs\":{started_at},\"debugAssertions\":false,\"parallelFeature\":{},\"rayonThreads\":{observed_threads},\"architecture\":\"{}\",\"os\":\"{}\",\"rounds\":{},\"completeCounterbalance\":true,\"targetMs\":{},\"warmupOperationsPerLayout\":{WARMUP_OPERATIONS},\"maxBatchOperations\":{MAX_BATCH_OPERATIONS},\"maxBatchesPerSample\":{MAX_BATCHES},\"maxOperationsPerSample\":{MAX_OPERATIONS},\"contracts\":{{\"timing\":\"core binary_ufunc_into Add plus loop and black-box overhead; setup, validation and destruction excluded\",\"placement\":\"virtual logical-pointer residues captured before sole-owner checked byte-storage construction; no physical-page or hardware-cause inference\",\"ownership\":\"18 distinct byte-owned fixtures live throughout each size; full logical bytes and sentinel padding checked before warmup, after warmup, and after timing\",\"order\":\"complete six-round Williams cycles; positions and within-round directed pairs balanced; storage lock order recorded separately\",\"limits\":\"wall target checked between bounded batches; targetReached exposes caps; no CPU pinning, allocator or RSS instrumentation; not protected regression evidence\"}},\"sizes\":[{}]}}",
+        "{{\"schemaVersion\":1,\"suite\":\"ndarx-core-preallocated-layout\",\"diagnosticOnly\":true,\"startedAtUnixMs\":{started_at},\"debugAssertions\":false,\"parallelFeature\":{},\"rayonThreads\":{observed_threads},\"architecture\":\"{}\",\"os\":\"{}\",\"runtimeAvx2Available\":{runtime_avx2_available},\"layoutSet\":\"{}\",\"rounds\":{},\"completeCounterbalance\":true,\"targetMs\":{},\"warmupOperationsPerLayout\":{WARMUP_OPERATIONS},\"maxBatchOperations\":{MAX_BATCH_OPERATIONS},\"maxBatchesPerSample\":{MAX_BATCHES},\"maxOperationsPerSample\":{MAX_OPERATIONS},\"contracts\":{{\"timing\":\"core binary_ufunc_into Add plus loop and black-box overhead; setup, validation and destruction excluded\",\"placement\":\"virtual logical-pointer residues captured before sole-owner checked byte-storage construction; no physical-page or hardware-cause inference\",\"ownership\":\"18 distinct byte-owned fixtures live throughout each size; full logical bytes and sentinel padding checked before warmup, after warmup, and after timing\",\"order\":\"complete six-round Williams cycles; positions and within-round directed pairs balanced; storage lock order recorded separately\",\"limits\":\"wall target checked between bounded batches; targetReached exposes caps; no CPU pinning, allocator or RSS instrumentation; not protected regression evidence\"}},\"sizes\":[{}]}}",
         cfg!(feature = "parallel"), std::env::consts::ARCH, std::env::consts::OS,
-        config.rounds, config.target_ms, reports.join(","),
+        config.layout_set.name(), config.rounds, config.target_ms, reports.join(","),
     );
     Ok(())
 }
@@ -477,7 +533,8 @@ mod tests {
             Config {
                 sizes: vec![1, MAX_SIZE],
                 rounds: 60,
-                target_ms: 1000
+                target_ms: 1000,
+                layout_set: LayoutSet::Baseline,
             }
         );
         for args in [
@@ -494,6 +551,14 @@ mod tests {
             vec!["--target-ms", "0"],
             vec!["--target-ms", "1001"],
             vec!["--target-ms", "1", "--target-ms", "2"],
+            vec!["--layout-set"],
+            vec!["--layout-set", ""],
+            vec!["--layout-set", "other"],
+            vec!["--layout-set", "1"],
+            vec!["--layout-set", "baseline", "--layout-set", "baseline"],
+            vec!["--layout-set", "baseline", "--layout-set", "offsets"],
+            vec!["--layout-set", "offsets", "--help"],
+            vec!["--help", "--layout-set", "offsets"],
             vec!["--size", "+1"],
             vec!["--size", "1e3"],
             vec!["--size", "1.0"],
@@ -506,6 +571,59 @@ mod tests {
         ] {
             assert!(parse(&args).is_err(), "accepted {args:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn layout_selection_preserves_baseline_and_other_options() -> Result<(), String> {
+        assert_eq!(
+            parse(&["--layout-set", "baseline"])?,
+            Some(Config::default())
+        );
+        let offsets = parse(&[
+            "--size",
+            "9",
+            "--layout-set",
+            "offsets",
+            "--rounds",
+            "6",
+            "--target-ms",
+            "1",
+        ])?
+        .ok_or("missing offsets config")?;
+        assert_eq!(
+            offsets,
+            Config {
+                sizes: vec![9],
+                rounds: 6,
+                target_ms: 1,
+                layout_set: LayoutSet::Offsets,
+            }
+        );
+        assert_eq!(LayoutSet::Baseline.name(), "baseline");
+        assert_eq!(LayoutSet::Offsets.name(), "offsets");
+        assert_eq!(
+            LayoutSet::Baseline.residues(),
+            &[
+                [0, 0, 0],
+                [0, 0, 8],
+                [0, 0, 32],
+                [0, 0, 64],
+                [0, 0, 2048],
+                [0, 2048, 0],
+            ]
+        );
+        assert_eq!(
+            LayoutSet::Offsets.residues(),
+            &[
+                [0, 0, 16],
+                [0, 0, 24],
+                [8, 16, 0],
+                [24, 8, 0],
+                [8, 24, 16],
+                [16, 8, 24],
+            ]
+        );
         Ok(())
     }
 
@@ -537,7 +655,7 @@ mod tests {
     #[test]
     fn every_possible_byte_alignment_has_bounded_guarded_placement() -> Result<(), String> {
         for base in 0..PAGE {
-            for residue in [0, 8, 32, 64, 2048] {
+            for residue in [0, 8, 16, 24, 32, 64, 2048] {
                 let offset = logical_offset(base, residue)?;
                 assert!((GUARD..GUARD + PAGE).contains(&offset));
                 assert_eq!((base + offset) % PAGE, residue);
@@ -553,14 +671,29 @@ mod tests {
 
     #[test]
     fn live_core_call_preserves_all_inputs_and_padding() -> Result<(), String> {
-        for size in [1, 17, 1000] {
-            let cases = layouts(size)?;
-            validate(&cases, size, false)?;
-            for case in &cases {
-                add(case)?;
-                add(case)?;
+        for layout_set in [LayoutSet::Baseline, LayoutSet::Offsets] {
+            for size in [1, 2, 3, 4, 5, 7, 8, 9, 17, 999, 1000, 1001] {
+                let cases = layouts(size, layout_set)?;
+                validate(&cases, layout_set, size, false)?;
+                for case in &cases {
+                    add(case)?;
+                    add(case)?;
+                }
+                validate(&cases, layout_set, size, true)?;
             }
-            validate(&cases, size, true)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn validator_rejects_wrong_layout_set_and_incomplete_fixtures() -> Result<(), String> {
+        for (selected, other) in [
+            (LayoutSet::Baseline, LayoutSet::Offsets),
+            (LayoutSet::Offsets, LayoutSet::Baseline),
+        ] {
+            let cases = layouts(17, selected)?;
+            assert!(validate(&cases, other, 17, false).is_err());
+            assert!(validate(&cases[..5], selected, 17, false).is_err());
         }
         Ok(())
     }
