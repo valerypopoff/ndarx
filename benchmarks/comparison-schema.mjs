@@ -575,8 +575,10 @@ export function validateComparisonEvidenceReport(report, { requireCurrentLifecyc
       if (typeof javascriptArtifact?.relativePath !== 'string'
           || javascriptArtifact.relativePath.length === 0
           || javascriptArtifact.relativePath.includes('\\')
+          || javascriptArtifact.relativePath.includes('\0')
           || javascriptArtifact.relativePath.startsWith('/')
-          || javascriptArtifact.relativePath.split('/').includes('..')) {
+          || /^[A-Za-z]:/.test(javascriptArtifact.relativePath)
+          || javascriptArtifact.relativePath.split('/').some((part) => part === '' || part === '.' || part === '..')) {
         errors.push(`${at}.relativePath must be a normalized path below dist`);
       } else {
         relativePaths.push(javascriptArtifact.relativePath);

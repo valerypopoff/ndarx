@@ -5,6 +5,7 @@ import process from 'node:process';
 import { readBoundedFile } from './bounded-evidence-file.mjs';
 import {
   PLATFORM_PACKAGES,
+  nativeBinaryName,
   platformPackageName,
 } from './package-contract.mjs';
 import {
@@ -71,7 +72,10 @@ const validateArchiveEntry = async ({
   }
   let contents;
   try {
-    contents = inspectNpmArchiveBytes(compressed, { includeBuildIdentity: target === null });
+    contents = inspectNpmArchiveBytes(compressed, {
+      includeBuildIdentity: target === null,
+      ...(target ? { digestFiles: [nativeBinaryName(target)] } : {}),
+    });
     if (target) {
       assertPlatformArchiveContents(
         contents,
@@ -164,6 +168,7 @@ export const loadReleaseArchives = async (
   }
 
   const platformTarballs = new Map();
+  const platformNativeArtifacts = new Map();
   for (const { target } of PLATFORM_PACKAGES) {
     const entry = entriesByTarget.get(target);
     if (!entry) throw new Error(`Missing platform archive for ${target}`);
@@ -184,6 +189,7 @@ export const loadReleaseArchives = async (
       target,
     });
     platformTarballs.set(target, archive.path);
+    platformNativeArtifacts.set(target, archive.contents.fileDigests.get(nativeBinaryName(target)));
   }
 
   return {
@@ -193,6 +199,7 @@ export const loadReleaseArchives = async (
     rootTarball: rootArchive.path,
     rootBuildIdentity: rootArchive.contents.buildIdentity,
     platformTarballs,
+    platformNativeArtifacts,
     stagingDirectory,
   };
 };

@@ -107,7 +107,7 @@ function validateHost(host) {
     'scoped collector target features');
 }
 
-function validateReportIdentity(report, build) {
+export function verifyProtectedMemoryReportIdentity(report, build) {
   const provenance = report.artifactProvenance;
   requireValue(provenance?.packageMode === 'retained-package' && report.backend === 'native'
     && report.source?.worktreeDirty === false, 'native retained-package memory provenance is required');
@@ -199,7 +199,7 @@ export function verifyProtectedMemoryEvidenceBytes(envelope, files) {
     const report = readJson(files, observation.report, `memory report ${index + 1}`);
     const reportErrors = validateMemoryEvidenceReport(report);
     requireValue(reportErrors.length === 0, `memory report ${index + 1}: ${reportErrors.join('; ')}`);
-    const root = validateReportIdentity(report, envelope.build);
+    const root = verifyProtectedMemoryReportIdentity(report, envelope.build);
     const provenance = report.artifactProvenance;
     const details = {
       nativeArtifact: { sha256: provenance.nativeArtifact.sha256, sizeBytes: provenance.nativeArtifact.sizeBytes },
@@ -233,7 +233,10 @@ const stable3 = (values) => {
   const deviation = median3(values.map((value) => Math.abs(value - median)));
   return BigInt(deviation) * 100n <= BigInt(median) * 5n;
 };
-function statistics(reports, metric) {
+export function summarizeProtectedMemoryReports(reports, metric) {
+  requireValue(Array.isArray(reports) && reports.length === 9 && ['peak', 'afterGc'].includes(metric),
+    'memory statistics require exactly nine reports and a decision metric');
+  for (const report of reports) positiveInteger(report?.rssBytes?.[metric], 'memory decision RSS');
   const valuesBytes = reports.map((report) => report.rssBytes[metric]);
   const groups = [0, 3, 6].map((start) => valuesBytes.slice(start, start + 3));
   const groupMediansBytes = groups.map(median3);
@@ -269,8 +272,8 @@ export function evaluateProtectedMemoryEvidence(baselineInput, candidateInput) {
       hostProfile: baseline.envelope.hostProfile.sha256, baselineReview: baseline.envelope.baselineReview.sha256 };
     verdict.policy = baseline.policy;
     for (const [metric, budgetKey] of [['peak', 'maxSampledPeakRssBytes'], ['afterGc', 'maxAfterGcRssBytes']]) {
-      const left = statistics(baseline.reports, metric);
-      const right = statistics(candidate.reports, metric);
+      const left = summarizeProtectedMemoryReports(baseline.reports, metric);
+      const right = summarizeProtectedMemoryReports(candidate.reports, metric);
       const budgetBytes = baseline.policy.budgets[budgetKey];
       const baselineBudgetExceeded = left.valuesBytes.some((value) => value > budgetBytes);
       const candidateBudgetExceeded = right.valuesBytes.some((value) => value > budgetBytes);

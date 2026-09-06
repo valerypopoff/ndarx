@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, separate native comparison/memory envelope and offline decisions, native comparison collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Protected memory collection/combined-scope enforcement, full canonical compiled-native collection, trusted workflow enforcement, protected flavor decisions and broader stride/matmul probes remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, separate and combined required-scope offline decisions, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Full canonical compiled-native collection, trusted workflow enforcement, real memory budget/baseline approval, protected flavor decisions and broader stride/matmul probes remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -640,15 +640,16 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
 5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
    for bounded before/after investigations. Separate native comparison/memory offline evidence evaluation,
-   native comparison collector source integration and matched JS/core lifetime and narrow
+   native comparison/memory collector source integration and matched JS/core lifetime and narrow
    preallocated Add layout probes are implemented.
    Under R5.1-B3, the shifted-loop follow-up is rejected and fixed-cardinality/cold
    pool diagnostics and matched native canary/memory capture are complete locally.
    The host was busy and the canaries unstable: next establish quiet-host conditions
    and repeat matched evidence before deciding the quantized pool trade-off. Keep unresolved
-   Add layout/addon warnings open. The next source step is protected memory collection
-   and explicit combined-scope enforcement under B3 item 1; trusted host/review enforcement
-   and protected flavor evaluation remain separate unfinished work. Allocating add at 100K remains
+   Add layout/addon warnings open. Protected memory collection and explicit combined-scope
+   offline enforcement are implemented under B3 item 1. The next source step is protected
+   per-flavor evidence under B3 item 2; trusted host/review enforcement remains unfinished.
+   Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
    baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
@@ -1837,9 +1838,9 @@ descriptors and nine sequential observations per side. It evaluates explicit pol
 absolute RSS budgets, exact 110% median growth and 5% within/across-group MAD, without
 changing alpha limits. The offline CLI dispatches by explicit scope and rejects mixed
 inputs; shared envelope mechanics live in `protected-evidence-common.mjs`. See B3 item 1
-for the exact decision contract and remaining collection work.
+for the exact decision contract and collection/combined-gate integration.
 **OPEN:** trusted retained producer/collector integration, observation independence and
-accepted host/review authority, protected memory collection/combined enforcement and
+accepted host/review authority, trusted activation of memory/combined enforcement and
 the flavor scope. B1 is not complete merely because a pure evaluator passes synthetic evidence.
 
 1. **DONE for checkout diagnostic data; extend to protected reports in item 2.** Extracted one pure evaluator into `benchmarks/regression-policy.mjs`, called by
@@ -1906,8 +1907,9 @@ options and keeps standalone cancellation active between child-process phases.
 This completes the local native collector portion of items 1, 3 and 4, not their
 trusted workflow/host scope. **OPEN:** actual exact-package collection on the controlled
 host; authenticated workflow/run/attempt and baseline-review authority; full canonical
-producer-to-collector execution with a compiled-native retained candidate; and protected
-memory/flavor integration. Functional fixtures and actual CLI argument checks are
+producer-to-collector execution with a compiled-native retained candidate; trusted memory
+activation; and protected flavor integration. Memory collection source integration is DONE
+under B3 item 1. Functional fixtures and actual CLI argument checks are
 not a hosted collection.
 Every result still has `acceptanceEstablished: false`; the legacy protected workflow
 has not been activated or replaced.
@@ -2017,24 +2019,46 @@ replacement lock entries and inspection failures preserve the fixture root for d
    checked against the preserved package. This is a functional package-root smoke with
    `claimEligibility.eligible: false`, not a retained baseline or comparative memory claim.
 
-   **Next source piece — protected memory collection and combined required-scope gate (OPEN):**
-   - Extract only the shared lifecycle from `scripts/collect-protected-native-evidence.mjs`
-     (lock, cancellation, fresh outputs, receipts, cleanup and final revalidation), then add
-     a memory collector using `scripts/benchmark-retained-package.mjs` with `suite: memory`.
-     Run nine sequential fresh retained consumers; never manufacture groups from the three
-     phases of one report. Keep fixed-one-thread and inherited policies separate.
-   - Verify each observed native digest/size, stable closure and archive identities against
-     the actual installed package/retained sidecar and owned receipt before another process
-     and before sealing. Extend collector unit/integration fixtures for all nine observation
-     boundaries, duplicate consumers, late abort, path replacement and publication failures.
-   - Add an explicit required-scope aggregator beside `evaluate-protected-evidence.mjs` and
-     route the eventual `scripts/run-regression-gate.mjs` retained mode through it. Require
-     timing and memory candidate source/native/archive identities to agree; validate each
-     scope's own closure against its sidecar because stable memory and comparison closures
-     legitimately differ. Missing, failed or incomparable required scopes must exit 2.
-   - Keep trusted workflow activation, real host/budget review and baseline acceptance OPEN
-     under B2/B4. Update `docs/benchmarking.md`, `docs/development.md` and the validation
-     dependency map with the collector and combined-gate owners when implemented.
+   **DONE locally — memory collection and combined required-scope source integration (2026-09-06):**
+   - `scripts/collect-protected-evidence.mjs` owns the existing lock/cancellation/receipt/
+     cleanup/revalidation lifecycle. Native and memory wrappers select fixed profiles in
+     `scripts/protected-collection-profiles.mjs`; memory runs nine sequential fresh consumers
+     through `benchmark-retained-package.mjs`, with separate fixed/inherited policy intent.
+     Baseline budgets/stability and exact inherited thread values are checked before consumers.
+   - The retained runner's awaited internal `afterProducer` hook allows physical native/JS/
+     provenance checks before cleanup. Observed native bytes match the original platform
+     archive digest/size captured by `npm-archive.mjs` and `release-archives.mjs`; stable
+     closure metadata matches the candidate sidecar. The hook must run exactly once and
+     its producer/root/target and original report bytes must match post-cleanup evidence.
+     Unit/integration tests cover nine consumers, physical mutations, forged matching reports,
+     duplicate/missing hooks, cancellation, stale inputs and failed cleanup/publication.
+   - `benchmarks/protected-required-scopes.mjs` reevaluates original timing+memory evidence;
+     `evaluate-protected-evidence.mjs --required-native-scopes` requires all four envelopes
+     and revalidates every input tree before atomic publication. Candidate source/package/
+     native/archive identities, native size, shared JS descriptors, host/compiler/thread
+     conditions must agree; observations must have distinct IDs and non-overlapping intervals
+     across scopes within each baseline/candidate set. Whole closures and
+     separately reviewed baseline revisions may differ. Invalid evidence exits 2 before
+     stable regression exits 1; no passing saved verdict can replace original inputs.
+   - Developer docs and validation ownership are synchronized. Synthetic archive/process
+     fixtures prove source integration, not controlled memory/performance acceptance.
+     Shared filesystem ownership uses exact BigInt identities/timestamps; Windows launch
+     environment aliases are normalized or rejected. Trusted OS temp parents are resolved
+     before creating owned leaves, without relaxing evidence-path link rejection.
+
+   **Verification (2026-09-06):** the final native product suite passes 68 files / 3,797
+   tests; `bench:diagnostic:test` passes 257 tests with one platform-specific skip, and
+   `bench:comparisons:test` passes 54 with one platform-specific skip. Syntax checks pass
+   for all 26 changed JavaScript modules; documentation claims (35 markers / nine canonical
+   documents), 412 local links and whitespace checks pass. The offline memory integration
+   exercises nine fresh installed consumers and real owned child receipts with synthetic
+   native bytes/RSS, including mutation and cleanup rejection. No new comparative timing
+   or memory-acceptance result is claimed by this verification.
+
+   **OPEN — trusted activation:** route `scripts/run-regression-gate.mjs` retained mode and
+   its protected workflow through the required-scope evaluator only after candidate receipts,
+   authenticated workflow/host identity, approved memory budgets and accepted baselines are
+   bound at B2/B4. The existing checkout gate is not silently replaced or activated here.
 2. **DONE locally — explicit diagnostic selection:** `wasm-report.mjs`, its worker and
    `wasm-flavor-package.mjs` provide scalar/SIMD/relaxed-SIMD selection from a disposable
    byte-verified package copy, reusing the packaged flavor smoke's isolation approach.
@@ -2044,6 +2068,20 @@ replacement lock entries and inspection failures preserve the fixture root for d
    before success publication. All three flavors and failure paths have functional tests.
    **OPEN:** protected per-flavor envelope/evaluation and trusted collector integration.
    Explicit selections stay diagnostic-only and cannot replace the fixed alpha auto profile.
+   **Next source piece:** define a versioned protected native/Wasm-flavor contract in
+   `benchmarks/protected-wasm-schema.mjs` using original `wasm-report.mjs` observations,
+   without converting them into timing or memory scope reports. First audit producer fields
+   and `candidate-observations.mjs` against the requested-flavor worker path: each sample
+   must bind both native and selected Wasm artifact bytes, complete stable closure, exact
+   case/workload/timing/thread policy and selected flavor. Add only missing producer identity
+   fields; preserve alpha's automatic flavor profile. Define independent observation and
+   within/across-observation stability requirements for every native/Wasm decision row,
+   preserving raw pair order and exact baseline floors. Test all three explicit flavors,
+   unsupported-flavor failure, mixed identities, missing cases, unstable/malformed raw pairs
+   and changed candidate builds. Then add a fixed collector profile through the shared
+   lifecycle and pre-cleanup installed-byte check, scope-specific offline CLI dispatch and
+   an explicit required-backend policy extension. Native timing+memory success must never
+   imply that a missing Wasm flavor passed. Real baseline review and host activation stay B4.
 3. **Focused cases, matched add layers and narrow preallocated Add layout probe DONE;
    wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
    `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,

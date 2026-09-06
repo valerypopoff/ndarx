@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
@@ -119,9 +120,24 @@ const normalizePackagePath = (path) => {
  * Inspect an npm tarball without extracting it. `includeBuildIdentity` is a
  * deliberately narrow metadata escape hatch for release evidence: callers may
  * read only the root package's packaged build-identity sidecar, never an
- * arbitrary archive path supplied by a workflow input.
+ * arbitrary archive path supplied by a workflow input. `digestFiles` exposes
+ * only digest/size metadata for explicitly selected regular package members.
  */
-export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = false } = {}) => {
+export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = false, digestFiles } = {}) => {
+  let selectedFiles;
+  const fileDigests = new Map();
+  if (digestFiles !== undefined) {
+    if (!Array.isArray(digestFiles)) throw new TypeError('Archive digestFiles must be an array of relative package paths');
+    selectedFiles = new Set();
+    for (const file of digestFiles) {
+      if (typeof file !== 'string' || file.includes('\0')) {
+        throw new TypeError('Archive digestFiles must contain relative package paths without NUL bytes');
+      }
+      normalizePackagePath(`package/${file}`);
+      if (selectedFiles.has(file)) throw new Error(`Duplicate archive digest selector ${file}`);
+      selectedFiles.add(file);
+    }
+  }
   if (!Buffer.isBuffer(compressed)) {
     throw new TypeError('Compressed npm archive must be a Buffer');
   }
@@ -205,6 +221,9 @@ export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = fals
       }
       seenPaths.add(packagePath);
       if (type === '0') files.add(packagePath);
+      if (type === '0' && selectedFiles?.has(packagePath)) {
+        fileDigests.set(packagePath, { sha256: createHash('sha256').update(data).digest('hex'), sizeBytes: data.length });
+      }
       if (type === '0' && packagePath === 'package.json') {
         if (data.length > MAX_ARCHIVE_MANIFEST_BYTES) {
           throw new Error('Archived package.json exceeds the 1 MiB metadata limit');
@@ -256,7 +275,11 @@ export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = fals
       throw new Error(`Unexpected empty tar directory ${directory}`);
     }
   }
-  return { files, packageManifest, ...(includeBuildIdentity ? { buildIdentity } : {}) };
+  for (const file of selectedFiles ?? []) {
+    if (!fileDigests.has(file)) throw new Error(`Archive is missing requested regular digest member ${file}`);
+  }
+  return { files, packageManifest, ...(includeBuildIdentity ? { buildIdentity } : {}),
+    ...(selectedFiles ? { fileDigests } : {}) };
 };
 
 /** Read one bounded, regular-file snapshot before inspecting its bytes. */

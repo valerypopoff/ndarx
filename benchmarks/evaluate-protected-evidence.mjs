@@ -2,8 +2,9 @@
 /** Offline scope-specific evidence evaluation; never baseline authorization or collection. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  linkSync, lstatSync, mkdirSync, mkdtempSync, opendirSync, rmdirSync, unlinkSync,
+  linkSync, mkdirSync, mkdtempSync, opendirSync, rmdirSync, unlinkSync,
 } from 'node:fs';
+import { evidencePathState as lstatSync, sameEvidenceIdentity } from '../scripts/evidence-file-identity.mjs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPathBelow, assertRealPathBelow } from '../scripts/artifact-provenance.mjs';
@@ -18,6 +19,7 @@ import {
   validateProtectedMemoryEnvelope, verifyProtectedMemoryEvidenceBytes,
 } from './protected-memory-schema.mjs';
 import { protectedEvidenceReferences } from './protected-evidence-common.mjs';
+import { evaluateProtectedRequiredScopes, PROTECTED_REQUIRED_NATIVE_SCOPE } from './protected-required-scopes.mjs';
 import {
   beginComparisonOutputAttempt, commitComparisonOutput, failComparisonOutputAttempt,
 } from './comparison-output.mjs';
@@ -127,24 +129,35 @@ async function revalidateFiles(input) {
 
 function parseArguments(argv) {
   if (argv.length === 1 && argv[0] === '--help') return { help: true };
+  const combined = argv.includes('--required-native-scopes');
+  const required = combined
+    ? ['baseline-comparison', 'candidate-comparison', 'baseline-memory', 'candidate-memory', 'output']
+    : ['baseline', 'candidate', 'output'];
   const options = {};
-  for (let index = 0; index < argv.length; index += 2) {
+  let seenCombined = false;
+  for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
-    check(['--baseline', '--candidate', '--output'].includes(flag), `unknown option: ${flag}`);
-    const value = argv[index + 1];
-    check(typeof value === 'string' && value.length > 0 && !value.startsWith('--'), `${flag} requires a path`);
+    if (flag === '--required-native-scopes') {
+      check(!seenCombined, 'duplicate option: --required-native-scopes');
+      seenCombined = true;
+      continue;
+    }
     const key = flag.slice(2);
+    check(flag.startsWith('--') && required.includes(key), `unknown option: ${flag}`);
+    const value = argv[++index];
+    check(typeof value === 'string' && value.trim().length > 0 && !value.startsWith('--') && !value.includes('\0'), `${flag} requires a path`);
     check(options[key] === undefined, `duplicate option: ${flag}`);
     options[key] = resolve(value);
   }
-  check(options.baseline && options.candidate && options.output, '--baseline, --candidate and --output are required');
-  check(pathKey(options.baseline) !== pathKey(options.candidate), 'baseline and candidate envelopes must be distinct');
-  for (const input of [options.baseline, options.candidate]) {
+  check(required.every((key) => options[key]), `${required.map((key) => `--${key}`).join(', ')} are required`);
+  const inputs = required.filter((key) => key !== 'output').map((key) => options[key]);
+  check(new Set(inputs.map(pathKey)).size === inputs.length, 'baseline and candidate envelopes must be distinct');
+  for (const input of inputs) {
     const root = pathKey(dirname(input));
     check(pathKey(options.output) !== root && !pathKey(options.output).startsWith(`${root}${sep}`),
       'verdict output must be outside both immutable evidence directories');
   }
-  return options;
+  return { ...options, combined };
 }
 
 function freshAttempt(output, attemptId) {
@@ -156,7 +169,7 @@ function freshAttempt(output, attemptId) {
     assertDirectoryChain(dirname(lock));
     const current = lstatSync(lock);
     check(current.isDirectory() && !current.isSymbolicLink()
-      && current.dev === lockIdentity.dev && current.ino === lockIdentity.ino,
+      && sameEvidenceIdentity(current, lockIdentity),
     'output lock identity changed; replacement must remain untouched');
   };
   let owned = true;
@@ -206,7 +219,7 @@ function publishVerdict(state, verdict) {
     // Retract only our new hard link, never a concurrent writer's replacement.
     try {
       const current = lstatSync(state.attempt.outputPath);
-      if (current.isFile() && current.dev === stagedIdentity.dev && current.ino === stagedIdentity.ino) {
+      if (current.isFile() && sameEvidenceIdentity(current, stagedIdentity)) {
         unlinkSync(state.attempt.outputPath);
       }
     } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError; }
@@ -238,25 +251,45 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
   try {
     const options = parseArguments(argv);
     if (options.help) {
-      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOffline native comparison or native memory scope; both inputs must select the same scope. Exit 0: scope pass; 1: stable regression; 2: invalid or unstable evidence. A pass does not cover other scopes. Review authorization and archive authenticity remain unproven.');
+      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOr: --required-native-scopes --baseline-comparison <envelope.json> --candidate-comparison <envelope.json> --baseline-memory <envelope.json> --candidate-memory <envelope.json> --output <fresh-verdict.json>\nOffline native comparison or native memory scope; single-scope inputs must match. Combined mode requires both scopes and matching candidate identities/conditions. Exit 0: required scope(s) pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization, archive authenticity and release acceptance remain unproven.');
       return 0;
     }
     state = freshAttempt(options.output, attemptId);
     process.once('SIGINT', onSigint);
     process.once('SIGTERM', onSigterm);
     await afterAttemptStarted?.();
-    const baseline = await readProtectedEvidence(options.baseline);
-    scope = baseline.envelope.scope;
-    const candidate = await readProtectedEvidence(options.candidate);
-    check(candidate.envelope.scope === scope, 'baseline and candidate evidence scopes must match');
+    const inputs = [];
+    let evaluate;
+    let documents;
+    if (options.combined) {
+      scope = PROTECTED_REQUIRED_NATIVE_SCOPE;
+      const entries = [];
+      documents = {};
+      for (const [name, requiredScope] of [['comparison', PROTECTED_BASELINE_SCOPE], ['memory', PROTECTED_MEMORY_SCOPE]]) {
+        const baseline = await readProtectedEvidence(options[`baseline-${name}`]);
+        const candidate = await readProtectedEvidence(options[`candidate-${name}`]);
+        check(baseline.envelope.scope === requiredScope && candidate.envelope.scope === requiredScope,
+          `${name} inputs must select their required scope`);
+        entries.push({ scope: requiredScope, baseline, candidate });
+        inputs.push(baseline, candidate);
+        documents[name] = { baseline: baseline.document, candidate: candidate.document };
+      }
+      evaluate = () => evaluateProtectedRequiredScopes(entries);
+    } else {
+      const baseline = await readProtectedEvidence(options.baseline);
+      scope = baseline.envelope.scope;
+      const candidate = await readProtectedEvidence(options.candidate);
+      check(candidate.envelope.scope === scope, 'baseline and candidate evidence scopes must match');
+      inputs.push(baseline, candidate);
+      documents = { baseline: baseline.document, candidate: candidate.document };
+      evaluate = () => profileFor(scope).evaluate(baseline, candidate);
+    }
     await afterInputsRead?.();
-    verdict = { ...profileFor(scope).evaluate(baseline, candidate), suite: SUITE, attemptId,
-      generatedAt: new Date().toISOString(), documents: { baseline: baseline.document, candidate: candidate.document } };
-    await revalidateFiles(baseline);
-    await revalidateFiles(candidate);
+    verdict = { ...evaluate(), suite: SUITE, attemptId, generatedAt: new Date().toISOString(), documents };
+    for (const input of inputs) await revalidateFiles(input);
     if (verdict.exitCode === 2) failAttempt(state, { verdict });
     else publishVerdict(state, verdict);
-    console.log(`${verdict.status}: ${verdict.rows.length} rows in ${scope}; baseline acceptance remains unproven.`);
+    console.log(`${verdict.status}: ${verdict.rows?.length ?? verdict.scopes.length} ${options.combined ? 'scopes' : 'rows'} in ${scope}; baseline acceptance remains unproven.`);
     if (verdict.reasons.length) console.error(verdict.reasons.join('\n'));
     return verdict.exitCode;
   } catch (error) {

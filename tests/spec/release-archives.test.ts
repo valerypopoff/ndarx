@@ -250,6 +250,13 @@ describe('retained release archive validation', () => {
     const release = await createValidRelease();
     const loaded = await loadReleaseArchives('release-packages', { root: release.root });
     expect(loaded.platformTarballs.size).toBe(7);
+    expect(loaded.platformNativeArtifacts.size).toBe(7);
+    for (const { target } of PLATFORM_PACKAGES) {
+      const inspected = inspectNpmArchiveBytes(await readFile(loaded.platformTarballs.get(target)!), {
+        digestFiles: [nativeBinaryName(target)],
+      });
+      expect(loaded.platformNativeArtifacts.get(target)).toEqual(inspected.fileDigests!.get(nativeBinaryName(target)));
+    }
     expect(loaded.rootTarball).toBe(join(release.staging, release.manifest.root.file));
     expect(loaded.rootBuildIdentity).toEqual(ROOT_BUILD_IDENTITY);
     expect(loaded.manifestSha256).toBe(createHash('sha256')
@@ -260,6 +267,9 @@ describe('retained release archive validation', () => {
     const release = await createValidRelease();
     const manifestPath = join(release.staging, 'manifest.json');
     const archivePath = join(release.staging, release.manifest.root.file);
+    const platformPath = join(release.staging, release.manifest.platforms[0].file);
+    const binary = nativeBinaryName(PLATFORM_PACKAGES[0].target);
+    const originalNative = inspectNpmArchiveBytes(await readFile(platformPath), { digestFiles: [binary] }).fileDigests!.get(binary);
     const manifestBytes = await readFile(manifestPath);
     const originalRead = boundedEvidence.readBoundedFile;
     const reads = new Map<string, number>();
@@ -270,7 +280,7 @@ describe('retained release archive validation', () => {
       // Replace only disposable fixture paths after the reader has returned a
       // valid snapshot. A second path read would either fail or change identity.
       if (file === manifestPath) await writeFile(file, '{"schemaVersion":0}');
-      if (file === archivePath) await writeFile(file, 'not a gzip archive');
+      if (file === archivePath || file === platformPath) await writeFile(file, 'not a gzip archive');
       return bytes;
     });
 
@@ -280,6 +290,41 @@ describe('retained release archive validation', () => {
     expect(loaded.rootBuildIdentity).toEqual(ROOT_BUILD_IDENTITY);
     expect(reads.get(manifestPath)).toBe(1);
     expect(reads.get(archivePath)).toBe(1);
+    expect(reads.get(platformPath)).toBe(1);
+    expect(loaded.platformNativeArtifacts.get(PLATFORM_PACKAGES[0].target)).toEqual(originalNative);
+  });
+
+  it('returns only selected regular member digest/size metadata without changing default inspection', () => {
+    const native = Buffer.from([0, 1, 127, 128, 255]);
+    const archive = npmArchive([
+      { path: 'package/package.json', data: '{}' },
+      { path: 'package/native.node', data: native },
+      { path: 'package/dist/index.js', data: 'exports.test = true;' },
+    ]);
+    const plain = inspectNpmArchiveBytes(archive);
+    expect(Object.keys(plain).sort()).toEqual(['files', 'packageManifest']);
+    expect(inspectNpmArchiveBytes(archive, { digestFiles: [] }).fileDigests).toEqual(new Map());
+    expect(inspectNpmArchiveBytes(archive, { digestFiles: ['native.node'] })).toEqual({ ...plain,
+      fileDigests: new Map([['native.node', {
+        sha256: createHash('sha256').update(native).digest('hex'), sizeBytes: native.length,
+      }]]),
+    });
+    expect(() => inspectNpmArchiveBytes(archive, { digestFiles: ['missing.node'] }))
+      .toThrow(/missing requested regular digest member/);
+  });
+
+  it('rejects malformed, repeated, and non-regular digest selectors', () => {
+    const archive = npmArchive([
+      { path: 'package/package.json', data: '{}' },
+      { path: 'package/dist/', type: '5' },
+      { path: 'package/dist/index.js', data: '' },
+    ]);
+    for (const digestFiles of [
+      null, 'dist/index.js', {}, [null], [1], Array(1), [''], ['../x'], ['/x'], ['dist//x'],
+      ['dist/./x'], ['dist/../x'], ['dist\\x'], ['dist\0x'], ['dist/index.js', 'dist/index.js'],
+    ]) expect(() => inspectNpmArchiveBytes(archive, { digestFiles })).toThrow();
+    expect(() => inspectNpmArchiveBytes(archive, { digestFiles: ['dist'] }))
+      .toThrow(/missing requested regular digest member/);
   });
 
   it('rejects oversized compressed archives before reading sparse payloads', async () => {

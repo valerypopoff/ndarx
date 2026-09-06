@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises';
 import { constants as bufferConstants } from 'node:buffer';
 import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { assertPathBelow, assertRealPathBelow } from './artifact-provenance.mjs';
+import { evidencePathState, sameEvidenceFile as sameFile } from './evidence-file-identity.mjs';
 
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const exists = (path) => {
@@ -27,16 +28,12 @@ export function assertDirectoryChain(directory, { create = false } = {}) {
 function assertRegularEvidenceFile(root, file) {
   assertPathBelow(root, file, 'evidence file');
   assertDirectoryChain(dirname(file));
-  const state = lstatSync(file, { bigint: true });
+  const state = evidencePathState(file);
   check(state.isFile() && !state.isSymbolicLink(), `evidence must be a regular file, not a symlink: ${file}`);
   assertRealPathBelow(root, file, 'evidence file');
   check(!exists(`${file}.in-progress.json`), `evidence has an unfinished or failed attempt marker: ${file}`);
   return state;
 }
-
-// BigInt identities/timestamps avoid rounding distinct inode numbers or sub-ms changes.
-const sameFile = (left, right) => ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']
-  .every((key) => left[key] === right[key]);
 
 /** Read at most the initial size plus one sentinel byte through one descriptor.
  * `openFile` is an internal injection seam for deterministic filesystem-race tests.

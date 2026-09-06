@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   PROTECTED_MEMORY_SCOPE, evaluateProtectedMemoryEvidence, protectedMemoryBuild, protectedMemoryConditions,
-  validateProtectedMemoryEnvelope, verifyProtectedMemoryEvidenceBytes,
+  validateProtectedMemoryEnvelope, verifyProtectedMemoryEvidenceBytes, summarizeProtectedMemoryReports,
 } from './protected-memory-schema.mjs';
 import { deriveMemoryHealth } from './memory-schema.mjs';
 import { MAX_MEMORY_NATIVE_ARTIFACT_BYTES } from './memory-provenance.mjs';
@@ -12,6 +12,18 @@ import {
 } from '../tests/support/protected-memory-fixture.mjs';
 
 const evaluate = (pair) => evaluateProtectedMemoryEvidence(pair.baseline, pair.candidate);
+
+test('exported memory group statistics reject incomplete, oversized and invalid metric inputs', () => {
+  const reports = Array.from({ length: 9 }, () => ({ rssBytes: { peak: 100 } }));
+  assert.equal(summarizeProtectedMemoryReports(reports, 'peak').medianBytes, 100);
+  for (const invalid of [null, [], reports.slice(1), [...reports, reports[0]]]) {
+    assert.throws(() => summarizeProtectedMemoryReports(invalid, 'peak'), /exactly nine/);
+  }
+  assert.throws(() => summarizeProtectedMemoryReports(reports, 'baseline'), /decision metric/);
+  for (const peak of [undefined, null, 0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => summarizeProtectedMemoryReports([{ rssBytes: { peak } }, ...reports.slice(1)], 'peak'), /positive safe integer/);
+  }
+});
 const invalid = (pair, pattern) => {
   const verdict = evaluate(pair);
   assert.equal(verdict.exitCode, 2, JSON.stringify(verdict));

@@ -176,6 +176,12 @@ stable-root parity evidence.
     original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
     Passing fixture evidence still has `acceptanceEstablished: false`.
+- `benchmarks/protected-required-scopes.mjs`, its Node tests and
+  `benchmarks/evaluate-protected-required-scopes.test.mjs`
+  - Own mandatory native timing+memory composition, candidate cross-scope identities,
+    shared conditions/artifact details and invalid-before-regression precedence.
+    Original evidence is reevaluated; saved verdicts cannot substitute for any input.
+    `tests/support/protected-required-scopes-fixture.mjs` supplies synthetic matched scopes.
 - `scripts/bounded-evidence-file.mjs` and its Node tests
   - Own shared nonempty size-bounded descriptor snapshots, physical ancestor/path
     checks, unfinished markers, exact BigInt identity/timestamp comparisons and
@@ -186,8 +192,20 @@ stable-root parity evidence.
     validated snapshots. Their integration tests live in `tests/spec`.
     This does not freeze later npm reads or replace installed-artifact provenance,
     final input revalidation, workflow authentication or physical-host control.
-- `scripts/collect-protected-native-evidence.mjs` and its Node tests
-  - Own fixed-three native retained collection, exact candidate-checkout binding,
+- `scripts/evidence-file-identity.mjs` and its Node tests
+  - Own exact BigInt filesystem snapshots and identity/change comparisons shared by
+    bounded reads, collector lock/marker ownership and offline output publication.
+    Tests distinguish large adjacent inode identifiers and nanosecond changes.
+- `scripts/physical-temporary-directory.mjs`
+  - Resolves the trusted OS temporary parent for retained consumers and the default
+    measurement lock only. The retained-runner alias regression checks physical reads,
+    strict rejection of lexical evidence aliases and preservation of the parent on cleanup.
+- `scripts/protected-collection-profiles.test.mjs`
+  - Own cross-platform launch-environment cases: Windows casing/alias conflicts,
+    effective Node options, forced-Wasm removal and fixed/inherited thread intent.
+- `scripts/collect-protected-evidence.mjs`, `scripts/protected-collection-profiles.mjs`,
+  native/memory collector wrappers and their Node tests
+  - Own fixed-three native comparison and nine-process native-memory retained collection, exact candidate-checkout binding,
     cooperating-runner measurement locking, original-byte envelope assembly, process
     receipts and fail-closed collection publication. Reuse candidate/archive/alpha
     validation rather than bypassing it. Workflow authentication, review authority,
@@ -197,6 +215,12 @@ stable-root parity evidence.
     reuses candidate/alpha validators and the real retained process runner, and rejects
     a tiny real producer's diagnostic-only profile. Synthetic native bytes/measurement
     rows never replace compiled-native, full-canonical or controlled-host evidence.
+  - `scripts/collect-protected-memory-evidence.integration.test.mjs` checks original reports against actual installed
+    native/JS/provenance bytes before the retained runner removes each consumer.
+    The awaited `afterProducer` seam and cleanup/cancellation tests are in
+    `tests/spec/retained-benchmark-provenance.test.ts`; archive member digest/size
+    snapshot tests are in `tests/spec/release-archives.test.ts`. Shared real installer
+    fixtures live in `tests/support/retained-collector-integration-fixture.mjs`.
 - `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
   - Own disposable selected-flavor copies, byte/identity checks, source preservation
     and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.

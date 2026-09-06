@@ -8,7 +8,6 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +23,7 @@ import {
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 import { runBoundedCommand } from './run-bounded-command.mjs';
+import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
 
 function usage() {
   return `Usage: node scripts/benchmark-retained-package.mjs [options] [-- benchmark options]
@@ -206,6 +206,7 @@ export async function runRetainedBenchmark(options, {
   createTemporaryRoot = (prefix) => mkdtemp(prefix),
   prepareConsumer = prepareInstalledConsumer,
   commandRunner = runBoundedCommand,
+  afterProducer,
   remove = rm,
   write = writeFile,
   environment = process.env,
@@ -217,6 +218,9 @@ export async function runRetainedBenchmark(options, {
   if (!['inherit', 'pipe'].includes(stdio)) throw new Error('retained benchmark stdio must be inherit or pipe');
   if (!Number.isSafeInteger(maxBuffer) || maxBuffer <= 0) {
     throw new Error('retained benchmark maxBuffer must be a positive integer');
+  }
+  if (afterProducer !== undefined && typeof afterProducer !== 'function') {
+    throw new Error('retained benchmark afterProducer must be a function');
   }
   if (signal !== undefined && (typeof signal?.aborted !== 'boolean'
       || typeof signal?.addEventListener !== 'function'
@@ -233,6 +237,7 @@ export async function runRetainedBenchmark(options, {
   const archives = await loadArchives(releaseDirectory, { root: benchmarkRoot });
   throwIfAborted(signal);
   const manifestSha256 = archives.manifestSha256;
+  const buildIdentity = archives.rootBuildIdentity;
   if (typeof manifestSha256 !== 'string' || !/^[a-f\d]{64}$/.test(manifestSha256)) {
     throw new Error('validated retained archives must provide a lowercase manifest SHA-256 snapshot');
   }
@@ -242,7 +247,7 @@ export async function runRetainedBenchmark(options, {
   const platformEntry = archives.manifest.platforms.find((entry) => entry.target === target);
   if (!platformEntry) throw new Error(`retained manifest does not describe ${target}`);
 
-  const temporaryRoot = await createTemporaryRoot(join(tmpdir(), 'ndarx-retained-benchmark-'));
+  const temporaryRoot = await createTemporaryRoot(join(getPhysicalTemporaryDirectory(), 'ndarx-retained-benchmark-'));
   let failure = null;
   let receipt;
   let consumerCleanupComplete = false;
@@ -322,6 +327,17 @@ export async function runRetainedBenchmark(options, {
       },
     };
     throwIfAborted(signal);
+    if (afterProducer) {
+      // Let collectors bind the completed report to installed artifact bytes
+      // while the disposable consumer still exists. This is injection-only:
+      // hook completion never bypasses cancellation or consumer cleanup.
+      await afterProducer({
+        suite, packageRoot, archives, buildIdentity, manifestSha256, target,
+        producer: { command: process.execPath, entrypoint, args: [...args], result: commandResult },
+        signal,
+      });
+      throwIfAborted(signal);
+    }
   } catch (error) {
     failure = asError(error);
   }

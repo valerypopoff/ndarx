@@ -19,8 +19,10 @@ matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are imp
 Native memory now binds loaded native bytes and the complete stable-JavaScript inventory;
 its nine-observation policy checks absolute RSS budgets and exact 110% median growth after
 5% group stability passes, without changing alpha health limits or selecting real budgets.
-Protected memory collection, combined required-scope enforcement, trusted host/review
-integration, protected flavor decisions and broader stride/matmul probes remain OPEN.
+Nine-process retained native-memory collection and explicit combined timing+memory offline
+enforcement are now implemented, including pre-cleanup installed-byte checks against retained
+archive metadata. Trusted host/review/workflow integration, accepted budgets/baselines,
+protected flavor decisions and broader stride/matmul probes remain OPEN.
 The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
 layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
@@ -723,10 +725,11 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
 - **PARTIAL source (R5.1-B3):** matched JS/core add probes, narrow preallocated Add
   virtual-address diagnostics and explicit diagnostic
   per-flavor execution in disposable consumers are DONE. Native-memory pure/offline
-  decisions and native-byte/stable-closure producer descriptors are also DONE, reusing
-  the unchanged alpha JSON/validator contract. Next implement nine-process retained memory
-  collection and explicit required timing+memory aggregation as detailed in B3 item 1.
-  Protected flavor decisions and wider executable layout/layer probes remain OPEN.
+  decisions, native-byte/stable-closure producer descriptors, nine-process retained memory
+  collection and explicit required timing+memory offline aggregation are also DONE, reusing
+  the unchanged alpha JSON/validator contract. Next implement protected per-flavor evidence
+  as detailed in B3 item 2; trusted workflow/host activation and reviewed budgets remain OPEN.
+  Wider executable layout/layer probes remain OPEN.
   Keep custom cases report-only; no scope-only pass establishes combined acceptance.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and

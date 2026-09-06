@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
+import { comparisonReport } from '../tests/support/candidate-observation-fixture.mjs';
 import {
   COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
 } from './comparison-lifecycle.mjs';
@@ -27,6 +28,29 @@ import {
   commitComparisonOutput,
   failComparisonOutputAttempt,
 } from './comparison-output.mjs';
+
+test('comparison JavaScript artifacts require canonical relative file names', () => {
+  const source = comparisonReport({ packageIdentity: { name: 'ndarx', version: '0.1.0-alpha.1' },
+    sourceRevision: 'a'.repeat(40), manifestSha256: 'b'.repeat(64), threadMode: '1' });
+  assert.deepEqual(validateComparisonEvidenceReport(source), []);
+  const withPath = (relativePath) => {
+    const report = structuredClone(source);
+    report.source.loadedJavaScriptArtifacts[1].relativePath = relativePath;
+    report.source.loadedJavaScriptArtifacts.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+    report.source.loadedJavaScriptClosure.sha256 = javascriptClosureDigest(report.source.loadedJavaScriptArtifacts);
+    return report;
+  };
+  for (const relativePath of ['', '.', './index.js', 'internal/./index.js', 'internal//index.js', 'index.js/',
+    '../index.js', 'internal/../index.js', '/index.js', 'C:/index.js', 'C:index.js', 'internal\\index.js',
+    '\0index.js', 'internal/index\0.js']) {
+    const errors = validateComparisonEvidenceReport(withPath(relativePath));
+    assert.ok(errors.some((error) => error.includes('.relativePath must be a normalized path below dist')),
+      `${JSON.stringify(relativePath)}: ${errors.join('; ')}`);
+  }
+  for (const relativePath of ['index.js', 'internal/runtime.v2.js', 'internal/.runtime.js']) {
+    assert.deepEqual(validateComparisonEvidenceReport(withPath(relativePath)), [], relativePath);
+  }
+});
 
 test('comparison output attempts finalize successful and failed marker states', () => {
   const directory = mkdtempSync(join(tmpdir(), 'ndarx-comparison-output-'));

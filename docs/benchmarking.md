@@ -18,8 +18,9 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
-| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison or native memory envelope directories and writes fresh scope-specific offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison/memory envelope directories and writes fresh single-scope or explicitly required combined offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
+| `scripts/collect-protected-memory-evidence.mjs` | Collects nine sequential retained native memory reports and verifies installed artifact bytes before consumer cleanup | Source integration only; real reviewed budgets/baselines and controlled-host acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
@@ -138,8 +139,8 @@ over budget or above 110% of its baseline aggregate is a regression. Boundary
 decisions use integer arithmetic, not rounded percentage displays. Instability takes
 exit-2 precedence. Keep baseline RSS and zero/negative growth as diagnostics, never
 ratio denominators; post-GC RSS may exceed the separately sampled peak. Alpha growth
-limits remain independently enforced. Host/review authority and retained memory
-collection remain OPEN, and every memory verdict has `acceptanceEstablished: false`.
+limits remain independently enforced. Retained memory collection is implemented below;
+host/review authority remains OPEN and every memory verdict has `acceptanceEstablished: false`.
 
 The shared offline filesystem boundary dispatches only those two recognized scopes:
 
@@ -150,11 +151,33 @@ npm run bench:protected:evaluate -- --baseline <baseline/envelope.json> --candid
 Both inputs must name the same scope. A pass covers that scope only: it is neither
 a combined performance/memory gate nor Wasm-flavor acceptance. Failures before a
 baseline scope is established carry `scope: null`, not an invented scope.
+To explicitly require both native scopes, use:
+
+```bash
+npm run bench:protected:evaluate -- --required-native-scopes \
+  --baseline-comparison <timing-baseline/envelope.json> \
+  --candidate-comparison <timing-candidate/envelope.json> \
+  --baseline-memory <memory-baseline/envelope.json> \
+  --candidate-memory <memory-candidate/envelope.json> --output <fresh-verdict.json>
+```
+
+Combined mode reevaluates all four original evidence trees. Missing/duplicate/mislabelled
+scopes fail; invalid evidence takes precedence over regression, which takes precedence
+over pass. Candidate source/package/native/archive identities and shared host/thread
+conditions must match. Whole JavaScript closures legitimately differ: memory loads the
+stable entry point, while comparison also loads experimental exports. Shared file
+descriptors and native byte sizes must nevertheless agree. Separately reviewed baseline
+revisions and scope-specific review/profile IDs may differ. Declared measurement intervals
+cannot overlap across scopes within either the baseline or candidate set, and observation
+IDs cannot be reused. Separately reviewed baseline and candidate intervals are not globally ordered.
+This is the `ndarx-protected-required-native-scopes-v1` diagnostic verdict, not workflow
+authorization, Wasm coverage or release acceptance; it still records `acceptanceEstablished: false`.
+
 Each envelope owns a dedicated directory containing exactly itself and its declared
 references. The CLI rejects links/junctions, special files, missing/extra files,
 unfinished markers, invalid UTF-8 and size/digest changes. Bounded descriptor reads
 check file identity, and all input bytes are revalidated before publication. The
-output must be outside both evidence directories and fresh; an exclusive output
+output must be outside every input evidence directory and fresh; an exclusive output
 lock plus atomic non-overwriting publication preserves concurrent writers.
 The attempt marker remains until owned staging cleanup succeeds; cleanup failure
 retracts only the owned partial verdict and preserves unrelated files.
@@ -209,6 +232,28 @@ Failure paths must not retain an owned passing verdict. Exit 0 means a comparabl
 diagnostic pass, 1 a stable regression, and 2 invalid/interrupted collection. Every
 result still has `acceptanceEstablished: false`.
 
+For native memory, use `npm run bench:protected:collect:memory --` with the same eleven
+options, a native-memory baseline envelope and a fresh output directory. The memory
+profile runs nine unchanged alpha workloads (`memory-check.mjs --json`), not three
+snapshots relabelled as repetitions. A reviewed fixed-one-thread policy pins all thread
+variables to `1`; inherited mode preserves inherited thread values exactly and rejects
+any mismatch with the baseline policy before an installer or benchmark consumer starts.
+Both profiles normalize owned Windows environment-key casing, reject conflicting aliases
+and effective `NODE_OPTIONS`, and remove forced-Wasm overrides. The alpha candidate
+observation profile itself remains fixed-one-thread and is not widened by this command.
+
+`collect-protected-evidence.mjs` owns the common lock, cancellation, receipts, input
+revalidation and publication lifecycle; fixed policies live in `protected-collection-profiles.mjs`.
+Both collectors share the same cooperating-runner lock. The memory collector also awaits
+the retained runner's internal `afterProducer` hook while the installation still exists.
+It reads native/JavaScript/provenance files through bounded snapshots, compares native
+bytes to metadata derived from the original validated platform archive, and matches the
+stable closure to the retained candidate sidecar. The hook must complete exactly once;
+its producer identity and original report bytes must match the post-cleanup receipt/read.
+Hook failure or cancellation cannot leave a successful collection. Archive member digests
+are metadata only, captured in the same validated parse; no decompressed buffer is kept
+through measurement. No hook is exposed as a CLI option.
+
 The integration tests exercise actual archive/candidate/alpha-bundle validation,
 offline npm installation, installed JavaScript closures, child-process receipts and
 consumer cleanup. Their positive full-profile rows and native bytes are explicitly
@@ -222,7 +267,7 @@ New envelope/record/report reads use bounded descriptors. The reused release-arc
 and alpha-observation validators retain their existing read contracts; this does not
 claim all upstream reads are race-proof or descriptor-bounded. Workflow-run
 authentication, authorized baseline/host review, controlled-host execution, and
-protected memory/Wasm coverage remain R5.1-B work. This command never dispatches,
+protected Wasm coverage remain R5.1-B work. These commands never dispatch,
 publishes a package or activates the legacy protected workflow.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest

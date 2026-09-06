@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as physicalTemporaryDirectory from '../../scripts/physical-temporary-directory.mjs';
+import { readBoundedFile } from '../../scripts/bounded-evidence-file.mjs';
 
 import {
   BUILD_IDENTITY_SCHEMA,
@@ -25,8 +27,12 @@ const DIGEST = 'b'.repeat(64);
 const temporaryRoots: string[] = [];
 
 async function createPackageRoot(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-provenance-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-provenance-')));
   temporaryRoots.push(root);
+  return writePackageRoot(root);
+}
+
+async function writePackageRoot(root: string): Promise<string> {
   await mkdir(join(root, 'dist'), { recursive: true });
   await writeFile(join(root, 'package.json'), '{"name":"ndarx","version":"0.0.1"}\n', 'utf8');
   await writeFile(join(root, 'index.js'), 'module.exports = {};\n', 'utf8');
@@ -44,6 +50,7 @@ async function createRunnerFixture() {
     rootTarball: join(root, 'ndarx.tgz'),
     platformTarballs: new Map([['win32-x64-msvc', join(root, 'platform.tgz')]]),
     rootPackage: { name: 'ndarx', version: '0.0.1' },
+    rootBuildIdentity: { schemaVersion: BUILD_IDENTITY_SCHEMA, sourceRevision: SHA },
     manifest: {
       root: { name: 'ndarx', file: 'ndarx.tgz', sha256: DIGEST },
       platforms: [{ target: 'win32-x64-msvc', name: 'ndarx-win32-x64-msvc', file: 'platform.tgz', sha256: DIGEST }],
@@ -86,6 +93,7 @@ async function writeProvenance(root: string, overrides: Record<string, unknown> 
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
@@ -453,6 +461,136 @@ exports.tier = 'native';
     expect(result.consumerCleanupComplete).toBe(true);
   });
 
+  it('canonicalizes the trusted temporary parent before creating a consumer and removes only its owned physical leaf', async () => {
+    const fixture = await createRunnerFixture();
+    const physicalParent = join(fixture.root, 'physical-tmp');
+    const alias = join(fixture.root, 'temporary-alias');
+    await mkdir(physicalParent);
+    await symlink(physicalParent, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const sentinel = join(physicalParent, 'preserve.txt');
+    await writeFile(sentinel, 'outside the owned temporary leaf');
+    const original = physicalTemporaryDirectory.getPhysicalTemporaryDirectory;
+    expect(original(alias)).toBe(physicalParent);
+    vi.spyOn(physicalTemporaryDirectory, 'getPhysicalTemporaryDirectory').mockImplementation(() => original(alias));
+    let temporaryRoot = '';
+    let removed = '';
+    const receipt = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, createTemporaryRoot: undefined,
+      prepareConsumer: async (context) => {
+        temporaryRoot = context.temporaryRoot;
+        expect(dirname(temporaryRoot)).toBe(physicalParent);
+        expect(await realpath(temporaryRoot)).toBe(temporaryRoot);
+        const packageRoot = await writePackageRoot(join(temporaryRoot, 'consumer', 'node_modules', 'ndarx'));
+        await mkdir(join(packageRoot, 'wasm-dist'));
+        return packageRoot;
+      },
+      afterProducer: async ({ packageRoot }) => {
+        expect(await realpath(packageRoot)).toBe(packageRoot);
+        expect(JSON.parse(await readBoundedFile(packageRoot, join(packageRoot, 'package.json'), 1024))).toEqual({ name: 'ndarx', version: '0.0.1' });
+        const linkedRoot = join(alias, basename(temporaryRoot), relative(temporaryRoot, packageRoot));
+        await expect(readBoundedFile(linkedRoot, join(linkedRoot, 'package.json'), 1024))
+          .rejects.toThrow(/physical|symlink|junction/);
+      },
+      remove: async (path, options) => {
+        expect(path).toBe(temporaryRoot);
+        expect(dirname(path)).toBe(physicalParent);
+        await rm(path, options);
+        removed = path;
+      },
+    });
+    expect(removed).toBe(temporaryRoot);
+    expect(receipt.consumerCleanupComplete).toBe(true);
+    await expect(realpath(temporaryRoot)).rejects.toHaveProperty('code', 'ENOENT');
+    expect(await realpath(alias)).toBe(physicalParent);
+    expect(await readFile(sentinel, 'utf8')).toBe('outside the owned temporary leaf');
+  });
+
+  it.each(['comparison', 'wasm', 'memory'])('awaits the %s artifact-binding hook before removing the installed consumer', async (suite) => {
+    const fixture = await createRunnerFixture();
+    const archives = await fixture.dependencies.loadArchives();
+    const buildIdentity = archives.rootBuildIdentity;
+    const controller = new AbortController();
+    const events: string[] = [];
+    const receipt = await runRetainedBenchmark({ ...fixture.options, suite }, {
+      ...fixture.dependencies, signal: controller.signal,
+      commandRunner: async () => { events.push('producer closed'); return fixture.commandResult; },
+      afterProducer: async (context) => {
+        events.push('hook started');
+        expect(context).toEqual({
+          suite, packageRoot: fixture.root, archives, buildIdentity, manifestSha256: DIGEST,
+          target: 'win32-x64-msvc', signal: controller.signal,
+          producer: {
+            command: process.execPath,
+            entrypoint: join(fixture.root, 'benchmarks', {
+              comparison: 'comparison-report.mjs', wasm: 'wasm-report.mjs', memory: 'memory-check.mjs',
+            }[suite]),
+            args: expect.any(Array), result: fixture.commandResult,
+          },
+        });
+        expect(context.archives).toBe(archives);
+        expect(context.buildIdentity).toBe(buildIdentity);
+        expect(context.producer.result).toBe(fixture.commandResult);
+        expect(context.producer.args).toContain(fixture.root);
+        expect(JSON.parse(await readFile(join(context.packageRoot, 'benchmark-release-provenance.json'), 'utf8'))
+          .manifestSha256).toBe(DIGEST);
+        context.producer.args.push('hook-local argument');
+        events.push('hook completed');
+        return { ignored: true };
+      },
+      remove: async (path, options) => {
+        expect(events).toEqual(['producer closed', 'hook started', 'hook completed']);
+        await rm(path, options);
+        events.push('consumer removed');
+      },
+    });
+    events.push('resolved');
+    expect(events).toEqual(['producer closed', 'hook started', 'hook completed', 'consumer removed', 'resolved']);
+    expect(receipt.consumerCleanupComplete).toBe(true);
+    expect(receipt.producer.args).not.toContain('hook-local argument');
+    expect(receipt).not.toHaveProperty('ignored');
+    await expect(readFile(join(fixture.root, 'package.json'))).rejects.toHaveProperty('code', 'ENOENT');
+  });
+
+  it('passes the original retained identity and digest snapshots to the artifact-binding hook', async () => {
+    const fixture = await createRunnerFixture();
+    const archives = await fixture.dependencies.loadArchives();
+    const buildIdentity = archives.rootBuildIdentity;
+    let hookCalls = 0;
+    await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      prepareConsumer: async () => {
+        archives.manifestSha256 = 'c'.repeat(64);
+        archives.rootBuildIdentity = { ...buildIdentity, sourceRevision: 'd'.repeat(40) };
+        return fixture.root;
+      },
+      afterProducer: async (context) => {
+        hookCalls += 1;
+        expect(context.manifestSha256).toBe(DIGEST);
+        expect(context.buildIdentity).toBe(buildIdentity);
+      },
+    });
+    expect(hookCalls).toBe(1);
+  });
+
+  it.each([false, true])('preserves artifact-binding failure when consumer cleanup also fails=%s', async (cleanupFails) => {
+    const fixture = await createRunnerFixture();
+    const primary = Object.assign(new Error('installed artifact digest differs'), { code: 'ARTIFACT_MISMATCH' });
+    const cleanup = new Error('consumer is locked');
+    let removed = false;
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      afterProducer: async () => { await Promise.resolve(); throw primary; },
+      remove: async () => { removed = true; if (cleanupFails) throw cleanup; },
+    }).catch((error) => error);
+    expect(error).toBe(primary);
+    expect(error.code).toBe('ARTIFACT_MISMATCH');
+    expect(error.execution).toEqual(fixture.execution);
+    expect(error.consumerCleanupComplete).toBe(!cleanupFails);
+    expect(removed).toBe(true);
+    if (cleanupFails) expect(error.cleanupError).toBe(cleanup);
+    else expect(error).not.toHaveProperty('cleanupError');
+  });
+
   it('freezes validated arguments and child environment before asynchronous preparation', async () => {
     const fixture = await createRunnerFixture();
     const environment = { RAYON_NUM_THREADS: '1' };
@@ -493,11 +631,12 @@ exports.tier = 'native';
     expect(error.message).toContain(`retained consumer preserved at ${fixture.root}`);
   });
 
-  it.each(['preparation', 'producer', 'cleanup'])('rejects cancellation during %s without leaving a successful receipt', async (phase) => {
+  it.each(['preparation', 'producer', 'hook', 'cleanup'])('rejects cancellation during %s without leaving a successful receipt', async (phase) => {
     const fixture = await createRunnerFixture();
     const controller = new AbortController();
     let removed = false;
     let producerCalls = 0;
+    let hookCalls = 0;
     const error = await runRetainedBenchmark(fixture.options, {
       ...fixture.dependencies, signal: controller.signal,
       prepareConsumer: async () => {
@@ -509,6 +648,12 @@ exports.tier = 'native';
         if (phase === 'producer') controller.abort();
         return fixture.commandResult;
       },
+      afterProducer: async ({ signal }) => {
+        hookCalls += 1;
+        expect(signal).toBe(controller.signal);
+        await Promise.resolve();
+        if (phase === 'hook') controller.abort();
+      },
       remove: async () => {
         if (phase === 'cleanup') controller.abort();
         removed = true;
@@ -518,6 +663,7 @@ exports.tier = 'native';
     expect(error.consumerCleanupComplete).toBe(true);
     expect(removed).toBe(true);
     expect(producerCalls).toBe(phase === 'preparation' ? 0 : 1);
+    expect(hookCalls).toBe(['preparation', 'producer'].includes(phase) ? 0 : 1);
     if (phase !== 'preparation') expect(error.execution).toEqual(fixture.execution);
   });
 
@@ -572,7 +718,10 @@ exports.tier = 'native';
     let reads = 0;
     const loadArchives = async () => { reads += 1; throw new Error('unexpected archive read'); };
     await expect(runRetainedBenchmark(options, { loadArchives, signal: controller.signal })).rejects.toHaveProperty('code', 'ABORT_ERR');
-    for (const invalid of [{ stdio: 'ignore' }, { maxBuffer: 0 }, { maxBuffer: Infinity }, { signal: {} }]) {
+    for (const invalid of [
+      { stdio: 'ignore' }, { maxBuffer: 0 }, { maxBuffer: Infinity }, { signal: {} },
+      { afterProducer: null }, { afterProducer: true }, { afterProducer: {} },
+    ]) {
       await expect(runRetainedBenchmark(options, { loadArchives, ...invalid })).rejects.toThrow();
     }
     expect(reads).toBe(0);
@@ -584,14 +733,17 @@ exports.tier = 'native';
   ])('rejects unsuccessful or inconsistent resolved producer results %#', async (result) => {
     const fixture = await createRunnerFixture();
     let removed = false;
+    let hookCalls = 0;
     const error = await runRetainedBenchmark(fixture.options, {
       ...fixture.dependencies,
       commandRunner: async () => result,
+      afterProducer: async () => { hookCalls += 1; },
       remove: async () => { removed = true; },
     }).catch((error) => error);
     expect(error).toBeInstanceOf(Error);
     expect(removed).toBe(true);
     expect(error.consumerCleanupComplete).toBe(true);
+    expect(hookCalls).toBe(0);
   });
 
   it.each([true, false])('waits for installation failure and removes the consumer only when cleanupComplete=%s', async (cleanupComplete) => {

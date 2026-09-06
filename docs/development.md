@@ -606,8 +606,13 @@ warmup/GC; protected verification recomputes the stable closure from the emitted
 loaded-JavaScript descriptors and rejects legacy reports missing identities.
 Path checks preserve the producer's Windows absolute-path ordering and reject embedded
 NULs; inherited thread declarations preserve strings exactly, including empty and `unset`.
-Fixtures declare synthetic budgets/hosts, never production acceptance. Memory
-collector integration, real independent execution and approved budgets remain OPEN.
+Fixtures declare synthetic budgets/hosts, never production acceptance. The memory
+collector source integration is implemented; controlled execution and approved budgets remain OPEN.
+`protected-required-scopes.mjs` reevaluates original native comparison and memory inputs
+and binds shared candidate identities/conditions. The offline CLI's explicit
+`--required-native-scopes` mode requires four envelope paths; a single-scope pass never
+implicitly satisfies the combined gate. Preserve separate closure identities and baseline
+reviews while checking common native byte sizes and overlapping JavaScript descriptors.
 `scripts/collect-protected-native-evidence.mjs` connects the existing retained runner
 to native envelopes with three sequential full comparisons. `bench:protected:collect`
 requires the exact clean candidate checkout that owns the loaded collector implementation,
@@ -619,6 +624,26 @@ runner returns them only after consumer cleanup. Keep both install and producer 
 bounded for collection, preserve the primary error when cleanup also fails, and reject
 missing receipts at the collector boundary. Its dedicated Node tests are wired into
 `bench:diagnostic:test`; their fixture execution is not performance-acceptance evidence.
+`collect-protected-evidence.mjs` now owns the shared lifecycle; native and memory wrappers
+select fixed profiles in `protected-collection-profiles.mjs`. The latter selects nine
+memory observations, preflights baseline RSS budgets/stability, and supports separately
+reviewed fixed/inherited thread intent. Keep alpha's fixed-memory observation validator
+unchanged: protected inherited runs use the shared memory schema and stronger identity owner.
+The retained runner awaits its injected `afterProducer` hook before removing a consumer.
+Memory collection uses it to inspect bounded installed native/JS/provenance bytes and
+bind the exact child and original report to the returned cleanup receipt. Missing,
+duplicate or failed hooks cannot qualify. `loadReleaseArchives` exposes
+`platformNativeArtifacts` from selectively hashed members of the same verified archive
+snapshot; metadata-only digest selection must not retain decompressed buffers across RSS sampling.
+`evidence-file-identity.mjs` supplies exact BigInt device/inode/size/nanosecond comparisons
+for bounded reads, collector ownership and offline publication. Do not convert these
+identities to numbers. Collection profiles normalize owned environment-key casing on
+Windows, reject conflicting aliases and effective `NODE_OPTIONS`, and remove forced-Wasm
+overrides before launching either profile. Unrelated environment keys remain untouched.
+`physical-temporary-directory.mjs` resolves only the trusted OS temporary parent before
+creating retained consumers and the default shared measurement lock. This supports OS
+temp aliases (for example macOS `/var`) without allowing symbolic links or junctions in
+caller-supplied evidence/lock paths. Cleanup still owns only the newly created leaf.
 The integration test additionally uses real archive/candidate/alpha validators and
 offline npm installation into fresh consumers. Its full-profile measurement/native
 payload is synthetic and labeled; a tiny actual comparison-producer report must instead
