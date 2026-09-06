@@ -74,6 +74,8 @@ const validateArchiveEntry = async ({
   try {
     contents = inspectNpmArchiveBytes(compressed, {
       includeBuildIdentity: target === null,
+      includeWasmArtifacts: target === null,
+      includeRuntimeArtifacts: target === null,
       ...(target ? { digestFiles: [nativeBinaryName(target)] } : {}),
     });
     if (target) {
@@ -198,6 +200,8 @@ export const loadReleaseArchives = async (
     rootPackage,
     rootTarball: rootArchive.path,
     rootBuildIdentity: rootArchive.contents.buildIdentity,
+    rootWasmArtifacts: rootArchive.contents.wasmArtifacts,
+    rootRuntimeArtifacts: rootArchive.contents.runtimeArtifacts,
     platformTarballs,
     platformNativeArtifacts,
     stagingDirectory,

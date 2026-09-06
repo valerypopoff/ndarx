@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -245,7 +245,7 @@ exports.tier = 'native';
   });
 
   it('passes the same retained package root and record to every report entrypoint', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-')));
     temporaryRoots.push(root);
     const packageRoot = join(root, 'consumer', 'node_modules', 'ndarx');
     await mkdir(join(packageRoot, 'dist'), { recursive: true });
@@ -551,6 +551,97 @@ exports.tier = 'native';
     await expect(readFile(join(fixture.root, 'package.json'))).rejects.toHaveProperty('code', 'ENOENT');
   });
 
+  it.each(['preparation', 'provenance', 'producer', 'hook'])('preserves a replaced outer temporary directory after %s', async (phase) => {
+    const fixture = await createRunnerFixture();
+    const originalRoot = `${fixture.root}-original`;
+    temporaryRoots.push(originalRoot);
+    let producerCalls = 0;
+    let hookCalls = 0;
+    const remove = vi.fn(async (path, options) => rm(path, options));
+    const replace = async () => {
+      await rename(fixture.root, originalRoot);
+      await mkdir(fixture.root);
+      await writeFile(join(fixture.root, 'preserve.txt'), 'replacement is not owned by the runner');
+    };
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, remove,
+      prepareConsumer: async () => {
+        if (phase === 'preparation') await replace();
+        return fixture.root;
+      },
+      write: async (path, data, options) => {
+        await writeFile(path, data, options);
+        if (phase === 'provenance') await replace();
+      },
+      commandRunner: async () => {
+        producerCalls += 1;
+        if (phase === 'producer') await replace();
+        return fixture.commandResult;
+      },
+      afterProducer: async () => {
+        hookCalls += 1;
+        if (phase === 'hook') await replace();
+      },
+    }).catch((error) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/temporary directory identity changed/);
+    expect(error.consumerCleanupComplete).toBe(false);
+    expect(error.message).toContain(`retained consumer preserved at ${fixture.root}`);
+    expect(remove).not.toHaveBeenCalled();
+    expect(producerCalls).toBe(['preparation', 'provenance'].includes(phase) ? 0 : 1);
+    expect(hookCalls).toBe(phase === 'hook' ? 1 : 0);
+    if (producerCalls) expect(error.execution).toEqual(fixture.execution);
+    expect(await readFile(join(fixture.root, 'preserve.txt'), 'utf8')).toBe('replacement is not owned by the runner');
+    expect(JSON.parse(await readFile(join(originalRoot, 'package.json'), 'utf8')).name).toBe('ndarx');
+  });
+
+  it.each(['preparation', 'hook'])('preserves the primary %s failure and refuses cleanup of a replacement', async (phase) => {
+    const fixture = await createRunnerFixture();
+    const originalRoot = `${fixture.root}-original`;
+    temporaryRoots.push(originalRoot);
+    const primary = Object.assign(new Error(`primary ${phase} failure`), { code: 'FIXTURE_PRIMARY_FAILURE' });
+    const replaceAndFail = async () => {
+      await rename(fixture.root, originalRoot);
+      await mkdir(fixture.root);
+      await writeFile(join(fixture.root, 'preserve.txt'), 'foreign replacement');
+      throw primary;
+    };
+    const remove = vi.fn(async (path, options) => rm(path, options));
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, remove,
+      ...(phase === 'preparation' ? { prepareConsumer: replaceAndFail } : { afterProducer: replaceAndFail }),
+    }).catch((error) => error);
+    expect(error).toBe(primary);
+    expect(error.code).toBe('FIXTURE_PRIMARY_FAILURE');
+    expect(error.consumerCleanupComplete).toBe(false);
+    expect(error.cleanupError.message).toMatch(/temporary directory identity changed/);
+    expect(remove).not.toHaveBeenCalled();
+    expect(await readFile(join(fixture.root, 'preserve.txt'), 'utf8')).toBe('foreign replacement');
+  });
+
+  it('preserves a linked replacement and its target after the artifact-binding hook', async () => {
+    const fixture = await createRunnerFixture();
+    const foreign = await createPackageRoot();
+    const originalRoot = `${fixture.root}-original`;
+    temporaryRoots.push(originalRoot);
+    await writeFile(join(foreign, 'preserve.txt'), 'not owned by the retained runner');
+    const remove = vi.fn(async (path, options) => rm(path, options));
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, remove,
+      afterProducer: async () => {
+        await rename(fixture.root, originalRoot);
+        await symlink(foreign, fixture.root, process.platform === 'win32' ? 'junction' : 'dir');
+      },
+    }).catch((error) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toMatch(/physical|symlink|junction/);
+    expect(error.consumerCleanupComplete).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    expect(await realpath(fixture.root)).toBe(foreign);
+    expect(await readFile(join(foreign, 'preserve.txt'), 'utf8')).toBe('not owned by the retained runner');
+    expect(JSON.parse(await readFile(join(originalRoot, 'package.json'), 'utf8')).name).toBe('ndarx');
+  });
+
   it('passes the original retained identity and digest snapshots to the artifact-binding hook', async () => {
     const fixture = await createRunnerFixture();
     const archives = await fixture.dependencies.loadArchives();
@@ -747,7 +838,7 @@ exports.tier = 'native';
   });
 
   it.each([true, false])('waits for installation failure and removes the consumer only when cleanupComplete=%s', async (cleanupComplete) => {
-    const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-cleanup-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-cleanup-')));
     temporaryRoots.push(root);
     const events: string[] = [];
     const error = Object.assign(new Error('installer timed out'), { cleanupComplete });
@@ -782,8 +873,8 @@ exports.tier = 'native';
   });
 
   it('rejects an installer result outside the disposable consumer root', async () => {
-    const temporaryRoot = await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-root-'));
-    const outsidePackageRoot = await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-outside-'));
+    const temporaryRoot = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-root-')));
+    const outsidePackageRoot = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-runner-outside-')));
     temporaryRoots.push(temporaryRoot, outsidePackageRoot);
     await expect(runRetainedBenchmark({
       releaseDirectory: 'release-packages',

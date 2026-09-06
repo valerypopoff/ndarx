@@ -28,7 +28,11 @@ import {
   inspectNpmArchiveBytes,
   MAX_ARCHIVE_MANIFEST_BYTES,
   MAX_COMPRESSED_ARCHIVE_BYTES,
+  MAX_ARCHIVE_WASM_MODULE_BYTES,
+  MAX_ARCHIVE_WASM_BINARY_BYTES,
+  MAX_ARCHIVE_RUNTIME_FILE_BYTES,
 } from '../../scripts/npm-archive.mjs';
+import { MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES, MAX_WASM_BINARY_ARTIFACT_BYTES } from '../../benchmarks/wasm-flavor-package.mjs';
 import * as boundedEvidence from '../../scripts/bounded-evidence-file.mjs';
 import { loadReleaseArchives } from '../../scripts/release-archives.mjs';
 
@@ -125,6 +129,7 @@ const archiveEntry = async (
 const rootArchiveBytes = (
   packageManifest: Record<string, unknown>,
   overrides: Record<string, unknown> = {},
+  fileOverrides: Record<string, string | Buffer> = {},
 ): Buffer => npmArchive([
   {
     path: 'package/package.json',
@@ -132,8 +137,10 @@ const rootArchiveBytes = (
   },
   ...ROOT_REQUIRED_FILES.map((path) => ({
     path: `package/${path}`,
-    data: path === BUILD_IDENTITY_PATH ? JSON.stringify(ROOT_BUILD_IDENTITY) : '',
+    data: fileOverrides[path] ?? (path === BUILD_IDENTITY_PATH ? JSON.stringify(ROOT_BUILD_IDENTITY) : ''),
   })),
+  ...Object.entries(fileOverrides).filter(([path]) => !(ROOT_REQUIRED_FILES as readonly string[]).includes(path))
+    .map(([path, data]) => ({ path: `package/${path}`, data })),
 ]);
 
 const platformPackageManifest = (
@@ -259,6 +266,13 @@ describe('retained release archive validation', () => {
     }
     expect(loaded.rootTarball).toBe(join(release.staging, release.manifest.root.file));
     expect(loaded.rootBuildIdentity).toEqual(ROOT_BUILD_IDENTITY);
+    expect([...loaded.rootWasmArtifacts.keys()].sort()).toEqual(['wasm-dist/ndarx_wasm.js', 'wasm-dist/ndarx_wasm_bg.wasm']);
+    // Inventory may describe empty fixture members; collectors must reject an
+    // absent or empty selected artifact rather than inventing a descriptor.
+    expect(loaded.rootWasmArtifacts.get('wasm-dist/ndarx_wasm_bg.wasm')).toEqual({
+      sha256: createHash('sha256').update('').digest('hex'), sizeBytes: 0,
+    });
+    expect(loaded.rootWasmArtifacts.has('wasm-dist/ndarx_wasm_simd_bg.wasm')).toBe(false);
     expect(loaded.manifestSha256).toBe(createHash('sha256')
       .update(await readFile(join(release.staging, 'manifest.json'))).digest('hex'));
   });
@@ -270,6 +284,9 @@ describe('retained release archive validation', () => {
     const platformPath = join(release.staging, release.manifest.platforms[0].file);
     const binary = nativeBinaryName(PLATFORM_PACKAGES[0].target);
     const originalNative = inspectNpmArchiveBytes(await readFile(platformPath), { digestFiles: [binary] }).fileDigests!.get(binary);
+    const originalRoot = inspectNpmArchiveBytes(await readFile(archivePath), {
+      includeWasmArtifacts: true, includeRuntimeArtifacts: true,
+    });
     const manifestBytes = await readFile(manifestPath);
     const originalRead = boundedEvidence.readBoundedFile;
     const reads = new Map<string, number>();
@@ -292,6 +309,131 @@ describe('retained release archive validation', () => {
     expect(reads.get(archivePath)).toBe(1);
     expect(reads.get(platformPath)).toBe(1);
     expect(loaded.platformNativeArtifacts.get(PLATFORM_PACKAGES[0].target)).toEqual(originalNative);
+    expect(loaded.rootWasmArtifacts).toEqual(originalRoot.wasmArtifacts);
+    expect(loaded.rootRuntimeArtifacts).toEqual(originalRoot.runtimeArtifacts);
+  });
+
+  it('returns exact metadata-only root Wasm snapshots for every compiled flavor', async () => {
+    const release = await createValidRelease();
+    const payloads = Object.fromEntries(['ndarx_wasm', 'ndarx_wasm_simd', 'ndarx_wasm_relaxed_simd']
+      .flatMap((base, index) => [
+        [`wasm-dist/${base}.js`, Buffer.from(`// synthetic module ${index}\n`)],
+        [`wasm-dist/${base}_bg.wasm`, Buffer.from([0, 97, 115, 109, index, 255])],
+      ])) as Record<string, Buffer>;
+    const bytes = rootArchiveBytes(release.packageManifest, {}, { ...payloads,
+      'wasm-dist/unrelated.js': 'not a contracted flavor', 'wasm-dist/ndarx_wasm_simd.d.ts': 'export {};\n' });
+    await replaceRetainedArchive(release, release.manifest.root, bytes);
+    const inspected = inspectNpmArchiveBytes(bytes, { includeWasmArtifacts: true });
+    const expected = new Map(Object.entries(payloads).map(([path, payload]) => [path, {
+      sha256: createHash('sha256').update(payload).digest('hex'), sizeBytes: payload.length,
+    }]));
+    expect(inspected.wasmArtifacts).toEqual(expected);
+    expect(Object.keys(inspected).sort()).toEqual(['files', 'packageManifest', 'wasmArtifacts']);
+    expect(inspectNpmArchiveBytes(bytes)).not.toHaveProperty('wasmArtifacts');
+    const loaded = await loadReleaseArchives('release-packages', { root: release.root });
+    expect(loaded.rootWasmArtifacts).toEqual(expected);
+    for (const descriptor of loaded.rootWasmArtifacts.values()) {
+      expect(Object.keys(descriptor).sort()).toEqual(['sha256', 'sizeBytes']);
+      expect(Buffer.isBuffer(descriptor)).toBe(false);
+    }
+    const scalar = 'wasm-dist/ndarx_wasm.js';
+    const combined = inspectNpmArchiveBytes(bytes, { includeWasmArtifacts: true, digestFiles: [scalar] });
+    expect(combined.fileDigests!.get(scalar)).toEqual(expected.get(scalar));
+  });
+
+  it('keeps missing optional flavors explicit and rejects incomplete root flavor pairs', async () => {
+    expect(inspectNpmArchiveBytes(npmArchive([{ path: 'package/package.json', data: '{}' }]), {
+      includeWasmArtifacts: true,
+    }).wasmArtifacts).toEqual(new Map());
+    for (const flavor of ['simd', 'relaxed_simd']) {
+      const release = await createValidRelease();
+      await replaceRetainedArchive(release, release.manifest.root, rootArchiveBytes(release.packageManifest, {}, {
+        [`wasm-dist/ndarx_wasm_${flavor}.js`]: 'synthetic module with missing binary',
+      }));
+      await expect(loadReleaseArchives('release-packages', { root: release.root })).rejects.toThrow(/incomplete Wasm .* pair/);
+    }
+    for (const includeWasmArtifacts of [null, 'true', 1, {}, []]) {
+      expect(() => inspectNpmArchiveBytes(Buffer.alloc(0), { includeWasmArtifacts })).toThrow(/must be a boolean/);
+    }
+  });
+
+  it('binds the complete copied runtime inventory, including root loader and auxiliary bytes', async () => {
+    const release = await createValidRelease();
+    const payloads = {
+      'index.js': 'synthetic root loader bytes', 'dist/index.js': 'synthetic stable entry',
+      'dist/auxiliary/empty.txt': '', 'dist/auxiliary/metadata.json': '{"synthetic":true}',
+      'wasm-dist/package.json': '{"type":"commonjs"}', 'wasm-dist/ndarx_wasm.d.ts': 'export {};',
+      'wasm-dist/unselected.txt': 'captured metadata; not selected for runtime isolation',
+      'README.md': 'not a copied runtime member',
+    };
+    const bytes = rootArchiveBytes(release.packageManifest, {}, payloads);
+    await replaceRetainedArchive(release, release.manifest.root, bytes);
+    const loaded = await loadReleaseArchives('release-packages', { root: release.root });
+    const inspected = inspectNpmArchiveBytes(bytes, { includeRuntimeArtifacts: true });
+    const expectedPaths = ['package.json', ...ROOT_REQUIRED_FILES, ...Object.keys(payloads)]
+      .filter((path) => path === 'package.json' || path === 'index.js' || path.startsWith('dist/') || path.startsWith('wasm-dist/'));
+    expect([...loaded.rootRuntimeArtifacts.keys()].sort()).toEqual([...new Set(expectedPaths)].sort());
+    expect(loaded.rootRuntimeArtifacts).toEqual(inspected.runtimeArtifacts);
+    expect(inspectNpmArchiveBytes(bytes)).not.toHaveProperty('runtimeArtifacts');
+    for (const [path, content] of Object.entries(payloads)) {
+      if (path === 'README.md') continue;
+      expect(loaded.rootRuntimeArtifacts.get(path)).toEqual({
+        sha256: createHash('sha256').update(content).digest('hex'), sizeBytes: Buffer.byteLength(content),
+      });
+    }
+    for (const descriptor of loaded.rootRuntimeArtifacts.values()) expect(Object.keys(descriptor).sort()).toEqual(['sha256', 'sizeBytes']);
+    expect(loaded.rootRuntimeArtifacts.get('wasm-dist/ndarx_wasm_bg.wasm'))
+      .toEqual(loaded.rootWasmArtifacts.get('wasm-dist/ndarx_wasm_bg.wasm'));
+    for (const includeRuntimeArtifacts of [null, 'true', 1, {}, []]) {
+      expect(() => inspectNpmArchiveBytes(Buffer.alloc(0), { includeRuntimeArtifacts })).toThrow(/must be a boolean/);
+    }
+    const changed = inspectNpmArchiveBytes(rootArchiveBytes(release.packageManifest, {}, {
+      ...payloads, 'index.js': `${payloads['index.js']} changed`,
+    }), { includeRuntimeArtifacts: true });
+    expect(changed.runtimeArtifacts!.get('index.js')).not.toEqual(loaded.rootRuntimeArtifacts.get('index.js'));
+  });
+
+  it('enforces root Wasm member bounds before hashing, including PAX paths', () => {
+    expect(MAX_ARCHIVE_WASM_MODULE_BYTES).toBe(MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES);
+    expect(MAX_ARCHIVE_WASM_BINARY_BYTES).toBe(MAX_WASM_BINARY_ARTIFACT_BYTES);
+    for (const base of ['ndarx_wasm', 'ndarx_wasm_simd', 'ndarx_wasm_relaxed_simd']) {
+      for (const [extension, maximum] of [['.js', MAX_ARCHIVE_WASM_MODULE_BYTES], ['_bg.wasm', MAX_ARCHIVE_WASM_BINARY_BYTES]] as const) {
+        for (const pax of [false, true]) {
+          const path = `package/wasm-dist/${base}${extension}`;
+          const header = tarEntry(pax ? 'package/placeholder' : path, Buffer.alloc(0));
+          header.write(octal(maximum + 1, 12), 124, 12, 'ascii');
+          header.fill(32, 148, 156);
+          header.write(header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0'), 148, 6, 'ascii');
+          header[154] = 0;
+          header[155] = 32;
+          // Deliberately truncated declared-oversize members exercise the header
+          // guard without allocating hundreds of MiB of synthetic payload.
+          const bytes = gzipSync(Buffer.concat([
+            tarEntry('package/package.json', Buffer.from('{}')),
+            ...(pax ? [tarEntry('package/PaxHeader', paxRecord('path', path), 'x')] : []),
+            header, Buffer.alloc(TAR_BLOCK_SIZE * 2),
+          ]));
+          expect(() => inspectNpmArchiveBytes(bytes, { includeWasmArtifacts: true }))
+            .toThrow(`exceeds its ${maximum} byte size limit`);
+          expect(() => inspectNpmArchiveBytes(bytes)).toThrow(/archive bounds/);
+        }
+      }
+    }
+  });
+
+  it('bounds root loader and auxiliary runtime members as well as selected Wasm members', () => {
+    expect(MAX_ARCHIVE_RUNTIME_FILE_BYTES).toBe(MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES);
+    for (const path of ['index.js', 'dist/index.js', 'dist/auxiliary.txt', 'wasm-dist/package.json']) {
+      const header = tarEntry(`package/${path}`, Buffer.alloc(0));
+      header.write(octal(MAX_ARCHIVE_RUNTIME_FILE_BYTES + 1, 12), 124, 12, 'ascii');
+      header.fill(32, 148, 156);
+      header.write(header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0'), 148, 6, 'ascii');
+      header[154] = 0; header[155] = 32;
+      const bytes = gzipSync(Buffer.concat([tarEntry('package/package.json', Buffer.from('{}')),
+        header, Buffer.alloc(TAR_BLOCK_SIZE * 2)]));
+      expect(() => inspectNpmArchiveBytes(bytes, { includeRuntimeArtifacts: true }))
+        .toThrow(`exceeds its ${MAX_ARCHIVE_RUNTIME_FILE_BYTES} byte size limit`);
+    }
   });
 
   it('returns only selected regular member digest/size metadata without changing default inspection', () => {

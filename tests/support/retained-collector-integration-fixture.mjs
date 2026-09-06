@@ -123,10 +123,10 @@ export async function cleanupRetainedCollectorFixture(t, root) {
   t.diagnostic(`Preserving integration fixture and cleanup evidence at ${root}: the measurement lock remains.`);
 }
 
-export async function setupRetainedCollectorIntegration(t) {
+export async function setupRetainedCollectorIntegration(t, { wasmFlavors } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-integration-')));
   t.after(() => cleanupRetainedCollectorFixture(t, root));
-  const archives = await writeRetainedArchiveFixture({ root });
+  const archives = await writeRetainedArchiveFixture({ root, ...(wasmFlavors ? { wasmFlavors } : {}) });
   const observationsDirectory = await writeAlphaFixture(archives);
   const record = await createCandidateRecord({ root, releaseDirectory: archives.releaseDirectory, observationsDirectory,
     repository: archives.repository, sourceRevision: archives.sourceRevision, runId: archives.runId, runAttempt: archives.runAttempt,

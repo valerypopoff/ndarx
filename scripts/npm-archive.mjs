@@ -16,6 +16,14 @@ const TAR_BLOCK_SIZE = 512;
 const MAX_UNPACKED_ARCHIVE_BYTES = 512 * 1024 * 1024;
 export const MAX_COMPRESSED_ARCHIVE_BYTES = MAX_UNPACKED_ARCHIVE_BYTES;
 export const MAX_ARCHIVE_MANIFEST_BYTES = 1024 * 1024;
+export const MAX_ARCHIVE_RUNTIME_FILE_BYTES = 32 * 1024 * 1024;
+export const MAX_ARCHIVE_WASM_MODULE_BYTES = MAX_ARCHIVE_RUNTIME_FILE_BYTES;
+export const MAX_ARCHIVE_WASM_BINARY_BYTES = 256 * 1024 * 1024;
+const ROOT_WASM_ARTIFACT_LIMITS = new Map(['ndarx_wasm', 'ndarx_wasm_simd', 'ndarx_wasm_relaxed_simd']
+  .flatMap((base) => [
+    [`wasm-dist/${base}.js`, MAX_ARCHIVE_WASM_MODULE_BYTES],
+    [`wasm-dist/${base}_bg.wasm`, MAX_ARCHIVE_WASM_BINARY_BYTES],
+  ]));
 const MAX_BUILD_IDENTITY_BYTES = 64 * 1024;
 const ROOT_BUILD_IDENTITY_PATH = 'dist/release-metadata/build-identity.json';
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -122,10 +130,21 @@ const normalizePackagePath = (path) => {
  * read only the root package's packaged build-identity sidecar, never an
  * arbitrary archive path supplied by a workflow input. `digestFiles` exposes
  * only digest/size metadata for explicitly selected regular package members.
+ * `includeWasmArtifacts` records only the six contracted root Wasm module/binary
+ * members that are present. Root inventory validation owns required/optional
+ * pairs; a collector must reject an absent or empty selected artifact.
+ * `includeRuntimeArtifacts` additionally binds the complete copyable root/dist/
+ * wasm-dist inventory, so a copied auxiliary member cannot evade archive binding.
  */
-export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = false, digestFiles } = {}) => {
+export const inspectNpmArchiveBytes = (compressed, {
+  includeBuildIdentity = false, digestFiles, includeWasmArtifacts = false, includeRuntimeArtifacts = false,
+} = {}) => {
+  if (typeof includeWasmArtifacts !== 'boolean') throw new TypeError('Archive includeWasmArtifacts must be a boolean');
+  if (typeof includeRuntimeArtifacts !== 'boolean') throw new TypeError('Archive includeRuntimeArtifacts must be a boolean');
   let selectedFiles;
   const fileDigests = new Map();
+  const wasmArtifacts = new Map();
+  const runtimeArtifacts = new Map();
   if (digestFiles !== undefined) {
     if (!Array.isArray(digestFiles)) throw new TypeError('Archive digestFiles must be an array of relative package paths');
     selectedFiles = new Set();
@@ -180,14 +199,25 @@ export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = fals
     verifyHeaderChecksum(header);
 
     const size = readOctal(header, 124, 12, 'size');
-    const dataStart = offset + TAR_BLOCK_SIZE;
-    const dataEnd = dataStart + size;
-    if (dataEnd > tar.length) throw new Error('Tar entry exceeds archive bounds');
-    const data = tar.subarray(dataStart, dataEnd);
     const type = String.fromCharCode(header[156] || 48);
     const name = readString(header, 0, 100);
     const prefix = readString(header, 345, 155);
     const headerPath = prefix ? `${prefix}/${name}` : name;
+    const artifactPath = (includeWasmArtifacts || includeRuntimeArtifacts) && type === '0'
+      ? normalizePackagePath(pendingExtension?.path ?? headerPath) : null;
+    const wasmMaximum = includeWasmArtifacts ? ROOT_WASM_ARTIFACT_LIMITS.get(artifactPath) : undefined;
+    const runtimeMaximum = includeRuntimeArtifacts && artifactPath !== null
+      && (artifactPath === 'package.json' || artifactPath === 'index.js'
+        || artifactPath.startsWith('dist/') || artifactPath.startsWith('wasm-dist/'))
+      ? (artifactPath.endsWith('.wasm') ? MAX_ARCHIVE_WASM_BINARY_BYTES : MAX_ARCHIVE_RUNTIME_FILE_BYTES) : undefined;
+    const maximum = runtimeMaximum ?? wasmMaximum;
+    if (maximum !== undefined && size > maximum) {
+      throw new Error(`Archived ${wasmMaximum === undefined ? 'runtime' : 'Wasm'} artifact ${artifactPath} exceeds its ${maximum} byte size limit`);
+    }
+    const dataStart = offset + TAR_BLOCK_SIZE;
+    const dataEnd = dataStart + size;
+    if (dataEnd > tar.length) throw new Error('Tar entry exceeds archive bounds');
+    const data = tar.subarray(dataStart, dataEnd);
 
     if (type === 'x' || type === 'L') {
       if (pendingExtension !== undefined) {
@@ -221,8 +251,11 @@ export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = fals
       }
       seenPaths.add(packagePath);
       if (type === '0') files.add(packagePath);
-      if (type === '0' && selectedFiles?.has(packagePath)) {
-        fileDigests.set(packagePath, { sha256: createHash('sha256').update(data).digest('hex'), sizeBytes: data.length });
+      if (type === '0' && (selectedFiles?.has(packagePath) || wasmMaximum !== undefined || runtimeMaximum !== undefined)) {
+        const descriptor = { sha256: createHash('sha256').update(data).digest('hex'), sizeBytes: data.length };
+        if (selectedFiles?.has(packagePath)) fileDigests.set(packagePath, descriptor);
+        if (wasmMaximum !== undefined) wasmArtifacts.set(packagePath, descriptor);
+        if (runtimeMaximum !== undefined) runtimeArtifacts.set(packagePath, descriptor);
       }
       if (type === '0' && packagePath === 'package.json') {
         if (data.length > MAX_ARCHIVE_MANIFEST_BYTES) {
@@ -279,7 +312,8 @@ export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = fals
     if (!fileDigests.has(file)) throw new Error(`Archive is missing requested regular digest member ${file}`);
   }
   return { files, packageManifest, ...(includeBuildIdentity ? { buildIdentity } : {}),
-    ...(selectedFiles ? { fileDigests } : {}) };
+    ...(selectedFiles ? { fileDigests } : {}), ...(includeWasmArtifacts ? { wasmArtifacts } : {}),
+    ...(includeRuntimeArtifacts ? { runtimeArtifacts } : {}) };
 };
 
 /** Read one bounded, regular-file snapshot before inspecting its bytes. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, open, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, open, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,6 +37,70 @@ test('parent and worker list cases without loading an installed runtime', () => 
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /--wasm-flavor/);
   }
+});
+
+test('JSON-only help and preflight do not resolve a runtime or touch the requested destination', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-json-only-preflight-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const json = join(root, 'missing-parent', 'report.json');
+  for (const flag of ['--help', '--list-cases']) {
+    const result = spawnSync(process.execPath, [join(HERE, 'wasm-report.mjs'), '--json-only', '--json', json,
+      '--wasm-flavor', 'scalar', '--package-root', 'missing-package', flag],
+    { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+    assert.equal(result.status, 0, result.stderr);
+    if (flag === '--help') assert.match(result.stdout, /--json-only/);
+    else assert.deepEqual(JSON.parse(result.stdout), WASM_BENCHMARK_CASES);
+  }
+  const markdown = join(root, 'preserve.md');
+  await writeFile(markdown, 'preserve existing Markdown');
+  const result = spawnSync(process.execPath, [join(HERE, 'wasm-report.mjs'), '--json-only', '--json', json,
+    '--out', markdown, '--package-root', 'missing-package'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /forbids --out/);
+  assert.doesNotMatch(result.stderr, /package root does not exist/);
+  assert.equal(await readFile(markdown, 'utf8'), 'preserve existing Markdown');
+  assert.deepEqual(await readdir(root), ['preserve.md']);
+});
+
+test('JSON-only preserves occupied reports and markers before runtime resolution', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-json-only-occupied-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const [index, kind] of ['report', 'report-directory', 'marker', 'marker-directory', 'dangling-link'].entries()) {
+    const json = join(root, `${index}.json`);
+    const occupied = kind.startsWith('marker') ? `${json}.in-progress.json` : json;
+    if (kind.endsWith('directory')) await mkdir(occupied);
+    else if (kind === 'dangling-link') await symlink(join(root, 'missing-directory'), occupied, 'junction');
+    else await writeFile(occupied, 'preserve occupied evidence');
+    const before = (await readdir(root)).sort();
+    const result = spawnSync(process.execPath, [join(HERE, 'wasm-report.mjs'), '--json-only', '--json', json,
+      '--package-root', 'missing-package'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /output or attempt marker already exists/);
+    assert.doesNotMatch(result.stderr, /package root does not exist/);
+    assert.deepEqual((await readdir(root)).sort(), before);
+    if (kind.endsWith('directory')) assert.equal((await lstat(occupied)).isDirectory(), true);
+    else if (kind === 'dangling-link') assert.equal((await lstat(occupied)).isSymbolicLink(), true);
+    else assert.equal(await readFile(occupied, 'utf8'), 'preserve occupied evidence');
+  }
+});
+
+test('JSON-only rejects symlinked output ancestry and non-directory parents without following them', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-json-only-physical-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const physical = join(root, 'physical');
+  const alias = join(root, 'alias');
+  await mkdir(physical);
+  await symlink(physical, alias, 'junction');
+  const file = join(root, 'file');
+  await writeFile(file, 'not a directory');
+  for (const parent of [alias, file]) {
+    const result = spawnSync(process.execPath, [join(HERE, 'wasm-report.mjs'), '--json-only', '--json', join(parent, 'report.json'),
+      '--package-root', 'missing-package'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /directory must be physical/);
+  }
+  assert.deepEqual(await readdir(physical), []);
+  assert.equal(await readFile(file, 'utf8'), 'not a directory');
 });
 
 test('selection preserves canonical order and gives diagnostics separate output defaults', () => {
@@ -169,8 +233,11 @@ test('flavor isolation preserves empty auxiliary files and rejects unexpected co
   try {
     await createFlavorFixture(source);
     await writeFile(join(source, 'dist', 'empty.d.ts'), '');
+    await mkdir(join(source, 'dist', 'empty-directory'));
     isolated = await createWasmFlavorPackage(source, 'scalar');
     assert.equal((await readFile(join(isolated.packageRoot, 'dist', 'empty.d.ts'))).length, 0);
+    assert.equal(existsSync(join(isolated.packageRoot, 'dist', 'empty-directory')), false);
+    assert.equal((await lstat(join(source, 'dist', 'empty-directory'))).isDirectory(), true);
     await isolated.assertUnchanged();
     await mkdir(join(isolated.packageRoot, 'unexpected-empty-directory'));
     await assert.rejects(isolated.assertUnchanged(), /inventory changed/);
@@ -312,6 +379,38 @@ test('actual parent reports each explicit flavor as diagnostic and removes its d
     assert.deepEqual(await readdir(join(source, 'wasm-dist')), originalFiles);
     assert.deepEqual(await Promise.all(originalFiles.map((file) => readFile(join(source, 'wasm-dist', file), 'utf8'))), originalBytes);
   } finally { await rm(source, { recursive: true, force: true }); }
+});
+
+test('actual JSON-only parent publishes each explicit flavor without any Markdown output and preserves failures', async (t) => {
+  const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-json-only-flavor-')));
+  t.after(() => rm(source, { recursive: true, force: true }));
+  await createFlavorFixture(source);
+  const originalEntries = (await readdir(source)).sort();
+  for (const flavor of Object.keys(WASM_FLAVOR_BASE_NAMES)) {
+    const json = join(source, 'reports', `${flavor}.json`);
+    const args = [join(HERE, 'wasm-report.mjs'), '--package-root', source, '--wasm-flavor', flavor,
+      '--case', 'add_100K', '--target-ms', '1', '--samples', '2', '--json-only', '--json', json];
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Raw JSON written/);
+    assert.doesNotMatch(result.stdout, /Wasm slowdown report written/);
+    const report = JSON.parse(await readFile(json, 'utf8'));
+    assert.equal(report.selection.wasmFlavor, flavor);
+    assert.equal(report.claimEligibility.eligible, false);
+    assert.equal(existsSync(report.artifactProvenance.flavorIsolation.packageRoot), false);
+    assert.equal(existsSync(`${json}.in-progress.json`), false);
+    const failedJson = join(source, 'reports', `${flavor}-failed.json`);
+    const failed = spawnSync(process.execPath, [...args.slice(0, -1), failedJson], {
+      env: { ...process.env, NDARX_FIXTURE_REJECT_TIMING: '1' }, encoding: 'utf8', windowsHide: true, timeout: 30_000,
+    });
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /fixture reached timing setup/);
+    assert.equal(existsSync(failedJson), false);
+    assert.equal(JSON.parse(await readFile(`${failedJson}.in-progress.json`, 'utf8')).state, 'failed');
+  }
+  assert.deepEqual((await readdir(source)).sort(), [...originalEntries, 'reports'].sort());
+  assert.deepEqual((await readdir(join(source, 'reports'))).sort(), Object.keys(WASM_FLAVOR_BASE_NAMES)
+    .flatMap((flavor) => [`${flavor}.json`, `${flavor}-failed.json.in-progress.json`]).sort());
 });
 
 test('only selected fixtures are allocated and correctness runs before timing', () => {

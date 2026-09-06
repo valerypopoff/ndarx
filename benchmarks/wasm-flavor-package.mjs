@@ -44,6 +44,18 @@ async function snapshot(root, relativePath) {
   return { bytes, descriptor: { relativePath, sha256: createHash('sha256').update(bytes).digest('hex'), sizeBytes: bytes.length } };
 }
 
+/** Bind declared copied bytes back to a still-owned physical package, including empty auxiliary files. */
+export async function verifyWasmFlavorSourceArtifacts(root, artifacts, { signal } = {}) {
+  for (const expected of artifacts) {
+    signal?.throwIfAborted();
+    const { descriptor: current } = await snapshot(root, expected.relativePath);
+    if (current.sha256 !== expected.sha256 || current.sizeBytes !== expected.sizeBytes) {
+      throw new Error(`package artifact changed during Wasm diagnostic: ${expected.relativePath}`);
+    }
+  }
+  signal?.throwIfAborted();
+}
+
 /** Copy runtime bytes only; omit every unselected flavor, never rename source files. */
 export async function createWasmFlavorPackage(sourceRoot, flavor) {
   const requiredFiles = wasmFlavorFiles(flavor);
@@ -91,7 +103,8 @@ export async function createWasmFlavorPackage(sourceRoot, flavor) {
       assertRealPathBelow(source, from, 'source package runtime');
       const to = join(packageRoot, relativePath);
       if (details.isDirectory()) {
-        mkdirSync(to, { recursive: true });
+        // Runtime inventory records files. Create parents lazily so legitimate
+        // empty source directories cannot appear as unrecorded copied entries.
         for (const name of readdirSync(from).sort()) await copy(`${relativePath}/${name}`);
       } else {
         const { bytes, descriptor: expected } = await snapshot(source, relativePath);
@@ -145,14 +158,8 @@ export async function createWasmFlavorPackage(sourceRoot, flavor) {
         };
         inspectInventory();
         if (inventory.size) throw new Error('isolated Wasm package inventory changed: missing copied entries');
-        for (const expected of artifacts) {
-          for (const root of [source, packageRoot]) {
-            const { descriptor: current } = await snapshot(root, expected.relativePath);
-            if (current.sha256 !== expected.sha256 || current.sizeBytes !== expected.sizeBytes) {
-              throw new Error(`package artifact changed during Wasm diagnostic: ${expected.relativePath}`);
-            }
-          }
-        }
+        await verifyWasmFlavorSourceArtifacts(source, artifacts);
+        await verifyWasmFlavorSourceArtifacts(packageRoot, artifacts);
         assertOwned();
       },
       assertSelectedArtifacts(loaded) {

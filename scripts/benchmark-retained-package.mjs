@@ -24,6 +24,8 @@ import {
 import { loadReleaseArchives } from './release-archives.mjs';
 import { runBoundedCommand } from './run-bounded-command.mjs';
 import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
+import { assertDirectoryChain } from './bounded-evidence-file.mjs';
+import { evidencePathState, sameEvidenceIdentity } from './evidence-file-identity.mjs';
 
 function usage() {
   return `Usage: node scripts/benchmark-retained-package.mjs [options] [-- benchmark options]
@@ -248,10 +250,19 @@ export async function runRetainedBenchmark(options, {
   if (!platformEntry) throw new Error(`retained manifest does not describe ${target}`);
 
   const temporaryRoot = await createTemporaryRoot(join(getPhysicalTemporaryDirectory(), 'ndarx-retained-benchmark-'));
+  let temporaryIdentity;
+  const assertTemporaryOwned = () => {
+    assertDirectoryChain(temporaryRoot);
+    if (!sameEvidenceIdentity(temporaryIdentity, evidencePathState(temporaryRoot))) {
+      throw new Error(`retained temporary directory identity changed; replacement must remain untouched: ${temporaryRoot}`);
+    }
+  };
   let failure = null;
   let receipt;
   let consumerCleanupComplete = false;
   try {
+    assertDirectoryChain(temporaryRoot);
+    temporaryIdentity = evidencePathState(temporaryRoot);
     throwIfAborted(signal);
     const preparedPackageRoot = await prepareConsumer({
       archives,
@@ -264,6 +275,7 @@ export async function runRetainedBenchmark(options, {
       maxBuffer,
     });
     throwIfAborted(signal);
+    assertTemporaryOwned();
     assertRealPathBelow(temporaryRoot, preparedPackageRoot, 'installed package root');
     const packageSource = resolveNdarxPackageRoot(preparedPackageRoot, { requireWasm: true });
     if (packageSource.packageMetadata.name !== archives.rootPackage.name
@@ -304,6 +316,7 @@ export async function runRetainedBenchmark(options, {
     const entrypoint = join(benchmarkRoot, 'benchmarks', profile.file);
     const args = [...(profile.exposeGc ? ['--expose-gc'] : []), entrypoint, ...common, ...passthrough];
     throwIfAborted(signal);
+    assertTemporaryOwned();
     const commandResult = await commandRunner(process.execPath, [...args], {
       cwd: benchmarkRoot, env: childEnvironment, timeout: profile.timeout, signal, stdio, maxBuffer,
     });
@@ -327,6 +340,7 @@ export async function runRetainedBenchmark(options, {
       },
     };
     throwIfAborted(signal);
+    assertTemporaryOwned();
     if (afterProducer) {
       // Let collectors bind the completed report to installed artifact bytes
       // while the disposable consumer still exists. This is injection-only:
@@ -346,6 +360,9 @@ export async function runRetainedBenchmark(options, {
     failure.message += `; retained consumer preserved at ${temporaryRoot}`;
   } else {
     try {
+      // Never recursively remove a replacement that appeared while an awaited
+      // installer, producer or inspection hook owned this temporary pathname.
+      assertTemporaryOwned();
       await remove(temporaryRoot, { recursive: true, force: true });
       consumerCleanupComplete = true;
     } catch (error) {

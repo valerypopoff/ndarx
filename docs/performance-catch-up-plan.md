@@ -5,7 +5,7 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-06 after `9124523` and the preallocated-isolation tooling:
+Status reconciled on 2026-09-06 through retained flavor collection and required-backend composition:
 R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
 with source gaps as well as controlled-host evidence still needed. The percentages
 below are dated diagnostic snapshots, not accepted baselines or release claims.
@@ -21,10 +21,12 @@ its nine-observation policy checks absolute RSS budgets and exact 110% median gr
 5% group stability passes, without changing alpha health limits or selecting real budgets.
 Nine-process retained native-memory collection and explicit combined timing+memory offline
 enforcement are now implemented, including pre-cleanup installed-byte checks against retained
-archive metadata. Trusted host/review/workflow integration, accepted budgets/baselines,
-protected flavor collection/required-backend composition and broader stride/matmul probes remain OPEN.
-Schema-4 Wasm producer/alpha validation and separate per-flavor offline decisions are implemented;
-they do not constitute all-backend coverage or controlled performance acceptance.
+archive metadata. Schema-4 Wasm producer/alpha validation, three-report retained per-flavor
+collection and explicit digest-bound required-backend offline composition are implemented.
+The collector binds the complete selected runtime inventory to the original retained archive;
+composition reevaluates original native timing/memory and every required flavor's evidence.
+Trusted host/review/workflow integration, accepted budgets/baselines and broader stride/matmul
+probes remain OPEN. Local source integration does not establish controlled performance acceptance.
 The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
 layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
@@ -730,10 +732,10 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   decisions, native-byte/stable-closure producer descriptors, nine-process retained memory
   collection and explicit required timing+memory offline aggregation are also DONE, reusing
   the unchanged alpha memory JSON/validator contract. Schema-4 Wasm producer/alpha repair
-  and separate protected per-flavor offline decisions are DONE under B3 item 2. Next implement
-  its flavor collector and explicit required-backend composition; trusted workflow/host
-  activation and reviewed budgets remain OPEN.
-  Wider executable layout/layer probes remain OPEN.
+  and protected per-flavor decisions/collection plus explicit required-backend offline
+  composition are DONE locally under B3 item 2. Trusted workflow/host activation and reviewed
+  budgets/baselines remain OPEN. Next implement B3 item 3's wider executable stride/layout/
+  matmul probes without promoting diagnostic cases into the protected canonical contract.
   Keep custom cases report-only; no scope-only pass establishes combined acceptance.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and

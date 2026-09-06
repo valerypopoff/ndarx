@@ -259,9 +259,10 @@ Update [`releasing.md`](releasing.md), [`alpha-release-checklist.md`](alpha-rele
 `plan.md`. Document schema rejection, exact report policy, artifact layout, CLI
 arguments, failure recovery and what observations do **not** prove. Mark the shared
 memory producer subtask DONE in R5.1-B3 only when implemented. The memory budget
-comparator/retained collection and explicit per-flavor selection/offline evaluator are
-now DONE locally. Keep real approved budgets/baselines, flavor collection/required-backend
-composition and controlled evidence OPEN; local implementation is not acceptance.
+comparator/retained collection, explicit per-flavor selection/evaluation/collection and
+required-backend offline composition are now DONE locally. Keep real approved budgets/
+baselines, authenticated workflow/host/review activation and controlled evidence OPEN;
+local implementation and synthetic integration fixtures are not acceptance.
 
 ## Validation and completion gates
 

@@ -218,7 +218,8 @@ stable-root parity evidence.
   - `scripts/collect-protected-memory-evidence.integration.test.mjs` checks original reports against actual installed
     native/JS/provenance bytes before the retained runner removes each consumer.
     The awaited `afterProducer` seam and cleanup/cancellation tests are in
-    `tests/spec/retained-benchmark-provenance.test.ts`; archive member digest/size
+    `tests/spec/retained-benchmark-provenance.test.ts`, including physical outer temporary-root
+    identity checks and preservation of replacements at every awaited phase; archive member digest/size
     snapshot tests are in `tests/spec/release-archives.test.ts`. Shared real installer
     fixtures live in `tests/support/retained-collector-integration-fixture.mjs`; their alpha
     schema-4 inventories and mirrors describe actual packaged fixture bytes, not observed timings.
@@ -237,6 +238,21 @@ stable-root parity evidence.
     in `tests/support/protected-wasm-fixture.mjs`; `evaluate-protected-wasm.test.mjs`
     covers real offline dispatch, mixed flavors/scopes and stale/occupied output handling.
     Neither a single-flavor verdict nor the native combined verdict supplies all-backend coverage.
+- `scripts/protected-wasm-collection-profile.mjs`, `scripts/collect-protected-wasm-evidence.mjs`
+  - Own the fixed flavor profile and wrapper around the shared retained lifecycle. Their
+    unit/integration suites cover selected source/archive byte binding, nested receipts,
+    fresh consumers, cancellation and preserved failed attempts. `protected-wasm-collector-fixture.mjs`
+    and `retained-wasm-producer-fixture.mjs` explicitly separate synthetic numerical/clock
+    evidence from real file, install and child-process behavior.
+- `benchmarks/protected-required-backends.mjs`, its unit tests and `evaluate-protected-backends.test.mjs`
+  - Own explicit digest-bound native-plus-flavor policy, original-scope reevaluation,
+    shared candidate identities, absolute comparison paths and distinct scope observations.
+    `protected-required-backends-fixture.mjs` supplies synthetic matched evidence. The shared
+    offline reader also bounds and revalidates the original backend policy before publication.
+- `scripts/npm-archive.mjs`, `scripts/release-archives.mjs`, `tests/spec/release-archives.test.ts`
+  - Capture metadata-only root Wasm/runtime inventories in the same bounded archive parse;
+    root loader, package metadata, complete dist and selected flavor companions cannot be
+    authenticated merely by coherently rehashing installed files and their report descriptors.
 - `benchmarks/add-layers.mjs` and its Node tests
   - Own matched native JS add-layer contracts, counterbalanced order, bounded batches,
     GC/retention policy, output/ownership validation and observed RSS-growth checks.

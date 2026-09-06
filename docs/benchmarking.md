@@ -18,8 +18,9 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
-| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope or explicitly required combined-native offline verdicts | Original-byte diagnostics; archive/review authentication, required-backend composition and controlled acceptance remain OPEN |
+| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope, combined-native or explicit required-backend offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
+| `scripts/collect-protected-wasm-evidence.mjs` | Collects three exact-retained reports for the reviewed explicit flavor, rebinding copied bytes to the installed source before cleanup | Source integration only; synthetic test intervals are not measured performance or trusted execution |
 | `scripts/collect-protected-memory-evidence.mjs` | Collects nine sequential retained native memory reports and verifies installed artifact bytes before consumer cleanup | Source integration only; real reviewed budgets/baselines and controlled-host acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
@@ -96,7 +97,8 @@ retained-report provenance, memory and per-flavor coverage, and atomic verdict
 retention. B4 then accepts controlled-host evidence. The proposed protected policy
 requires at most 5% MAD and a hard 90% throughput floor once stability passes;
 the local diagnostic and protected offline evaluators implement fixed floors, but
-trusted collection, required-backend composition and authorized review remain OPEN.
+trusted execution and authorized review remain OPEN; explicit required-backend offline
+composition is implemented separately from activation.
 Do not treat schema-2 checkout
 observations as approved beta baselines.
 
@@ -174,6 +176,45 @@ cannot overlap across scopes within either the baseline or candidate set, and ob
 IDs cannot be reused. Separately reviewed baseline and candidate intervals are not globally ordered.
 This is the `ndarx-protected-required-native-scopes-v1` diagnostic verdict, not workflow
 authorization, Wasm coverage or release acceptance; it still records `acceptanceEstablished: false`.
+
+To require native timing, native memory and explicit Wasm flavors, use `--required-backends`
+with an original policy file and its expected SHA-256. Its exact schema is:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "native-and-explicit-wasm-v1",
+  "scope": "ndarx-protected-required-backends-v1",
+  "requiredNativeScopes": ["ndarx-protected-native-comparison-v1", "ndarx-protected-native-memory-v1"],
+  "requiredWasmFlavors": ["scalar"]
+}
+```
+
+The flavor list must be a nonempty subset in canonical `scalar`, `simd`, `relaxed-simd`
+order; there are no implicit flavors or production defaults. For this scalar-only policy:
+
+```bash
+npm run bench:protected:evaluate -- --required-backends \
+  --backend-policy <policy.json> --backend-policy-sha256 <expected-lowercase-sha256> \
+  --baseline-comparison <timing-baseline/envelope.json> --candidate-comparison <timing-candidate/envelope.json> \
+  --baseline-memory <memory-baseline/envelope.json> --candidate-memory <memory-candidate/envelope.json> \
+  --baseline-wasm-scalar <scalar-baseline/envelope.json> --candidate-wasm-scalar <scalar-candidate/envelope.json> \
+  --output <fresh-verdict.json>
+```
+
+Append matching `--baseline-wasm-simd`, `--candidate-wasm-simd`,
+`--baseline-wasm-relaxed-simd` and `--candidate-wasm-relaxed-simd` inputs when those flavors
+are required. Missing, extra, duplicate or mislabelled inputs fail. Every original scope
+is reevaluated; invalidity overrides regression. Candidate source/package/native/archive,
+reviewed host/thread and shared JavaScript bytes must agree. Memory/Wasm stable closures
+must match while the comparison closure stays separate. Recorded Node ABI cannot disagree.
+Original reports, observation IDs, worker executions and consumer roots cannot be reused
+across required scopes; declared observation intervals must be disjoint. Unlike the older
+native-only contract, this scope requires absolute comparison consumer/artifact paths.
+Policy bytes are bounded, digest-checked and parsed as strict UTF-8 JSON without a BOM,
+referenced in the verdict and reread before publication. Keep that file outside dedicated
+evidence directories and output/marker/lock paths. A pass covers exactly the declared
+flavors, not undeclared coverage or trusted acceptance.
 
 Each envelope owns a dedicated directory containing exactly itself and its declared
 references. The CLI rejects links/junctions, special files, missing/extra files,
@@ -269,7 +310,7 @@ Envelope, candidate-record, alpha-report/manifest and retained-archive reads sha
 `scripts/bounded-evidence-file.mjs`; selective archive metadata is captured in the
 same bounded parse. This is not a claim that every upstream read is race-proof.
 Workflow-run authentication, authorized baseline/host review, controlled-host execution,
-Wasm collection and required-backend composition remain R5.1-B work. These commands
+trusted activation of Wasm collection and required-backend enforcement remain R5.1-B work. These commands
 never dispatch a workflow, publish a package or activate the legacy protected workflow.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
@@ -837,9 +878,39 @@ diagnostic only. The original workload, flavor, thread policy, reviewed host and
 review and Node engine/ABI must match across reports and baseline/candidate. Byte-bearing native, JavaScript and selected-Wasm identities must be
 consistent within each build. Use the offline evaluator's ordinary `--baseline`,
 `--candidate`, `--output` interface with these envelopes. A per-flavor pass does not cover
-another flavor, and `--required-native-scopes` does not include Wasm. Flavor collection,
-explicit required-backend composition and trusted host/review activation remain OPEN;
-synthetic fixtures and offline passes always retain `acceptanceEstablished: false`.
+another flavor, and `--required-native-scopes` does not include Wasm. Use the explicit
+required-backend policy above to combine scopes. Trusted host/review activation remains
+OPEN; synthetic fixtures and offline passes always retain `acceptanceEstablished: false`.
+
+`npm run bench:protected:collect:wasm -- <candidate identity/path arguments>` uses the
+same required arguments and shared lifecycle as the native collector above. It resolves
+the flavor from the original baseline under the shared measurement lock, fixes three
+reports with four alternating pairs, all default workloads/timing and one thread, and
+forbids caller timing/flavor overrides. The producer tuple is `--samples 4 --threads 1
+--wasm-flavor <reviewed-flavor> --json-only --json <owned-report>`; Wasm does not add
+`--expose-gc`. JSON-only requires an explicit fresh destination and forbids `--out`;
+no Markdown report or marker is created. Paired diagnostic output remains the default.
+
+Before removing each installed consumer, the hook checks every copied runtime file
+against metadata from the same bounded retained-archive parse. That inventory includes
+the root loader/package metadata, complete `dist/` files, selected Wasm companions and
+the selected platform native binary. Empty auxiliary files are retained; empty source
+directories are not runtime artifacts. The already-removed isolated copy is not reopened:
+its normalized relative descriptors are rebound to the still-owned retained source.
+Source native/JS/Wasm/sidecar/provenance bytes, parent receipt, nested worker intervals and
+original JSON must agree before another consumer starts. Every source and isolated root
+must be fresh. The retained runner checks its outer temporary directory's original
+physical identity across awaited phases and before cleanup; replacement directories
+and links are preserved and cannot yield a successful cleanup receipt.
+Failure/cancellation follows the shared preserved-marker/lock contract.
+
+The full-profile collector fixtures exercise real files, isolation, offline npm installs,
+owned reporting children and cleanup, but use explicitly synthetic raw measurements and
+virtual receipt intervals. The test harness separately captures real reporting-child
+lifetimes; it never presents them as full numerical execution. These checks do not prove
+throughput, controlled-host independence or accepted baselines. `bench:protected:wasm:test` runs focused
+collector/composition harness checks; `bench:protected:wasm:integration` runs the offline
+installer fixtures separately. Both are included in `bench:diagnostic:test`.
 
 The Wasm report requires current native, scalar Wasm, and TypeScript builds. It
 compares both tiers in the same process environment; it is not a cross-machine

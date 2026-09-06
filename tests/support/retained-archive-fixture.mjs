@@ -79,6 +79,7 @@ export async function writeRetainedArchiveFixture({
   sourceRevision = 'c'.repeat(40),
   runId = 123,
   runAttempt = 2,
+  wasmFlavors = ['scalar'],
 }) {
   root = resolve(root);
   const target = currentPlatformTarget();
@@ -149,6 +150,14 @@ exports.linalgBackendConfig = () => ({ matmul: 'matrixmultiply', decomposition: 
     'wasm-dist/ndarx_wasm_bg.wasm': 'SYNTHETIC non-executable Wasm fixture\n',
     'wasm-dist/ndarx_wasm.d.ts': 'export {};\n',
   };
+  for (const flavor of wasmFlavors) {
+    const base = { scalar: 'ndarx_wasm', simd: 'ndarx_wasm_simd', 'relaxed-simd': 'ndarx_wasm_relaxed_simd' }[flavor];
+    if (!base) throw new Error(`unsupported synthetic retained Wasm flavor ${flavor}`);
+    if (flavor === 'scalar') continue;
+    rootFiles[`wasm-dist/${base}.js`] = `// SYNTHETIC non-executable ${flavor} Wasm fixture.\n`;
+    rootFiles[`wasm-dist/${base}_bg.wasm`] = `SYNTHETIC non-executable ${flavor} Wasm fixture\n`;
+    rootFiles[`wasm-dist/${base}.d.ts`] = 'export {};\n';
+  }
   await writeFiles(root, rootFiles);
   const distRoot = join(root, 'dist');
   const stableArtifacts = await artifactsWithTimes(distRoot, ['index.js']);

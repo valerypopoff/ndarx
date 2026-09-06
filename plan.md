@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, combined native offline decisions, schema-4 Wasm producer/alpha validation and separate protected per-flavor offline decisions, matched JS/core add probes and preallocated Add layout diagnostics are DONE locally. Full canonical compiled-native collection, trusted workflow enforcement, real memory budget/baseline approval, protected flavor collection/required-backend composition and broader stride/matmul probes remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, combined native offline decisions, schema-4 Wasm producer/alpha validation, protected per-flavor collection and explicit required-backend offline composition, matched JS/core add probes and preallocated Add layout diagnostics are DONE locally. Full canonical compiled retained collection, trusted workflow enforcement, real memory budget/baseline approval and broader stride/matmul probes remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -647,9 +647,10 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    The host was busy and the canaries unstable: next establish quiet-host conditions
    and repeat matched evidence before deciding the quantized pool trade-off. Keep unresolved
    Add layout/addon warnings open. Protected memory collection and explicit combined-scope
-   offline enforcement are implemented under B3 item 1. The next source step is protected
-   per-flavor collection and required-backend composition under B3 item 2; its schema-4
-   producer and per-flavor offline evaluator are implemented. Trusted host/review enforcement remains unfinished.
+   offline enforcement are implemented under B3 item 1. Protected per-flavor collection,
+   JSON-only output and explicit required-backend offline composition are DONE locally
+   under B3 item 2. The next source step is B3 item 3's wider matched stride/layout/matmul
+   diagnostics; trusted host/review enforcement and accepted baselines remain unfinished.
    Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
@@ -1844,11 +1845,12 @@ for the exact decision contract and collection/combined-gate integration.
 `protected-wasm-schema.mjs` validates three original schema-4 reports per side, each with
 four alternating pairs and complete native/JS/selected-Wasm descriptors. The shared offline
 boundary evaluates all seven native and seven selected-Wasm throughput rows with exact
-90% floors and 5% within/across-report MAD. B3 item 2 owns this contract and its remaining
-flavor collection/required-backend composition work; a single-flavor pass is not all-backend acceptance.
+90% floors and 5% within/across-report MAD. B3 item 2 also completes retained flavor
+collection and explicit required-backend offline composition locally; a single-flavor
+pass is not all-backend acceptance.
 **OPEN:** trusted retained producer/collector integration, observation independence and
-accepted host/review authority, trusted activation of memory/combined enforcement and
-flavor collection/required-backend composition. B1 is not complete merely because a pure evaluator passes synthetic evidence.
+accepted host/review authority and trusted activation of memory/flavor/required-backend
+enforcement. B1 is not complete merely because local evaluators pass synthetic evidence.
 
 1. **DONE for checkout diagnostic data; extend to protected reports in item 2.** Extracted one pure evaluator into `benchmarks/regression-policy.mjs`, called by
    `benchmarks/regression.mjs`. Keep parsing, file I/O, timing and publication outside it.
@@ -1916,8 +1918,9 @@ This completes the local native collector portion of items 1, 3 and 4, not their
 trusted workflow/host scope. **OPEN:** actual exact-package collection on the controlled
 host; authenticated workflow/run/attempt and baseline-review authority; full canonical
 producer-to-collector execution with a compiled-native retained candidate; trusted memory
-activation; and protected flavor collection/required-backend integration. Memory collection source integration is DONE
-under B3 item 1. Functional fixtures and actual CLI argument checks are
+activation; and trusted required-backend enforcement. Memory collection source integration
+is DONE under B3 item 1; flavor collection and required-backend offline composition are
+DONE locally under B3 item 2. Functional fixtures and actual CLI argument checks are
 not a hosted collection.
 Every result still has `acceptanceEstablished: false`; the legacy protected workflow
 has not been activated or replaced.
@@ -2117,29 +2120,62 @@ replacement lock entries and inspection failures preserve the fixture root for d
    These dirty-checkout, unknown-build-identity smoke reports remain ineligible diagnostics,
    not performance improvements, protected baselines or controlled-host acceptance.
 
-   **Next source piece — protected flavor collection and explicit required-backend composition (OPEN):**
-   - Add a fixed three-report flavor collector through `scripts/collect-protected-evidence.mjs`
-     and `protected-collection-profiles.mjs`. Resolve the exact reviewed flavor under the
-     shared lock; own the four-pair/default/full/fixed-one-thread producer arguments.
-     Add a JSON-only mode to `wasm-report.mjs` so companion Markdown cannot violate the
-     candidate envelope's exact inventory or overwrite a conventional report path.
-   - Extend `npm-archive.mjs`/`release-archives.mjs` selective metadata capture to the selected
-     root-package Wasm module/binary. The retained runner's pre-cleanup hook must bind the
-     report's isolated-copy descriptors back to `flavorIsolation.sourcePackageRoot`, the actual
-     installed consumer, its candidate sidecar and those same-snapshot archive digests.
-     The isolated copy has already been removed by the producer: never reopen its paths or
-     treat declared copied hashes alone as physical proof. Revalidate source native/JS/Wasm/
-     provenance bytes, receipt identity and original report bytes before another consumer.
-   - Extend required-scope composition with an explicit required-backend/flavor policy,
-     reevaluating all original timing, memory and declared flavor inputs. Bind the shared
-     candidate source/package/native/archive identities, shared JS descriptors and per-flavor
-     Wasm bytes; preserve separate closures and baseline reviews. Missing/unsupported required
-     flavors, stale files and cross-scope identity disagreement must fail closed. Keep existing
-     `--required-native-scopes` explicitly native-only rather than silently broadening it.
-   - Add real offline installer/child-process integration fixtures for all flavor profiles,
-     nested isolation cleanup, source/copy/archive mutation, missing receipts, interruption
-     and final publication. Inherited flavor policies remain separately reviewed future scope.
-     Real baseline review, controlled collection and trusted workflow activation stay B2/B4.
+   **DONE locally — protected flavor collection and explicit required-backend composition (2026-09-06):**
+   - `scripts/collect-protected-wasm-evidence.mjs` selects the fixed profile in
+     `protected-wasm-collection-profile.mjs` through the shared collector lifecycle.
+     It resolves the reviewed flavor under the host lock, owns three full/default reports
+     with four alternating pairs and one thread, and forbids caller flavor/timing overrides.
+     `wasm-report.mjs --json-only --json <fresh-path>` emits no Markdown or companion marker;
+     paired diagnostic output remains the default. Cleanup precedes successful publication.
+   - `npm-archive.mjs`/`release-archives.mjs` capture metadata-only `rootWasmArtifacts`
+     and complete `rootRuntimeArtifacts` in the same bounded archive parse. The pre-cleanup
+     hook binds every selected copied file to original archive digests, including package
+     metadata, root loader, all dist files, selected Wasm companions and platform native bytes.
+     It physically reopens the still-owned installed source, not the disposed isolated copy,
+     and checks sidecar/provenance, nested worker-to-parent receipts and original report bytes.
+     Coherently changing installed files and report hashes cannot replace archive identity.
+     Empty auxiliary files are retained; empty source directories need not be copied.
+     The outer retained temporary root now has physical identity checks across awaited
+     installation/producer/hook phases and before removal. Replacements remain untouched,
+     cleanup is reported incomplete and primary failures survive; seven regressions cover
+     directory/link substitution and failure preservation.
+   - `benchmarks/protected-required-backends.mjs` and the offline evaluator's
+     `--required-backends` mode reevaluate all original timing, memory and explicitly required
+     flavor evidence under a bounded digest-bound policy. They bind shared candidate
+     source/package/native/archive identities, stable-JS descriptors and selected Wasm bytes,
+     require absolute comparison consumer paths, and reject reused observations/consumers
+     or overlapping intervals across all scopes. Separate baseline builds/reviews remain valid.
+     Missing flavors, changed policy/input bytes and runtime/host disagreement fail closed;
+     invalid evidence precedes regression. Existing `--required-native-scopes` stays native-only.
+   - Unit and offline installer/child-process fixtures cover all three flavors, physical
+     archive/source/copy mutation, coherently forged inventories, receipts, cancellation,
+     cleanup and publication. Full-policy measurements and positive worker/parent intervals
+     are explicitly synthetic; actual reporting-child PID/exit/lifetime checks are separate.
+     New focused scripts are `bench:protected:wasm:test` and `bench:protected:wasm:integration`;
+     both are also included in `bench:diagnostic:test`.
+
+   **Verification / cleanup DONE (2026-09-06):** final native and forced-Wasm suites each
+   pass 68 files / 3,810 tests. Benchmark diagnostics pass 379 tests with two platform skips;
+   comparison tests pass 54 with one platform skip. The focused collector/backend command
+   passes 42 tests; the full diagnostic run includes all 12 native/memory/Wasm real offline
+   installer integrations. Retained ownership tests pass 43 cases and archive tests pass 20.
+   Syntax checks pass for all 22 changed JavaScript modules; public API/declaration/entrypoint
+   isolation, adapter checks, documentation claims (35 markers / nine canonical documents),
+   412 local links and whitespace checks pass. Strict backend-policy decoding also rejects BOMs.
+   After all test processes stopped, a serialized compiled scalar/SIMD/relaxed-SIMD smoke
+   passed with two pairs, `add_100K` and 2 ms windows. Each schema-4 report has four owned
+   successful worker receipts and 15 loaded JS descriptors; isolated temporary roots are
+   removed and the fresh directory contains only the three JSON outputs, without markers
+   or Markdown. Outputs are ignored under
+   `benchmarks/reports/local/2026-09-06-wasm-json-only-smoke-20260906T110541080Z/`.
+   These dirty-checkout, unknown-build-identity diagnostics are explicitly ineligible;
+   they verify JSON-only runtime behavior, not throughput gains or retained acceptance.
+
+   **OPEN — acceptance, not missing local collector code:** real approved per-flavor
+   baselines, full canonical compiled retained collection, authenticated workflow/host/review
+   authority and required-backend activation remain B2/B4. Inherited flavor policy is
+   separately reviewed future scope. Every local verdict retains `acceptanceEstablished: false`.
+   The next source implementation is item 3's wider matched stride/layout/matmul diagnostics.
 3. **Focused cases, matched add layers and narrow preallocated Add layout probe DONE;
    wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
    `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,

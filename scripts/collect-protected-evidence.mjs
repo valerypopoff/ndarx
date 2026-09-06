@@ -141,7 +141,8 @@ function validateProcessReceipt(receipt, { profile, root, record, report, output
   const entrypoint = join(root, 'benchmarks', profile.entrypoint);
   same(receipt.producer?.command, process.execPath, 'receipt Node executable');
   same(receipt.producer?.entrypoint, entrypoint, 'receipt producer entrypoint');
-  same(receipt.producer?.args, ['--expose-gc', entrypoint, '--package-root', receipt.packageRoot,
+  same(receipt.producer?.args, [...(profile.exposeGc === false ? [] : ['--expose-gc']), entrypoint,
+    '--package-root', receipt.packageRoot,
     '--release-provenance', join(receipt.packageRoot, 'benchmark-release-provenance.json'),
     ...profile.passthrough(output)], 'receipt fixed producer arguments');
   const execution = receipt.producer.execution;
@@ -151,6 +152,7 @@ function validateProcessReceipt(receipt, { profile, root, record, report, output
   const end = timestamp(execution.completedAt);
   check(begin >= timestamp(startedAt) && end >= begin && end <= timestamp(completedAt), 'process receipt lies outside collection interval');
   check(timestamp(report.generatedAt) >= begin && timestamp(report.generatedAt) <= end, 'report timestamp lies outside producer execution');
+  profile.validateExecution?.(report, execution);
   check(typeof receipt.producer.stdout === 'string' && typeof receipt.producer.stderr === 'string'
     && Buffer.byteLength(receipt.producer.stdout) + Buffer.byteLength(receipt.producer.stderr) <= 1024 * 1024,
   'producer diagnostic capture must be bounded to 1 MiB');
@@ -221,6 +223,9 @@ async function collect(profile, options, {
     const baseline = await readProtectedEvidence(paths.baselineEnvelope);
     const checkedBaseline = profile.verify(baseline.envelope, baseline.files);
     check(baseline.envelope.role === 'baseline', 'collector requires a reviewed baseline envelope');
+    // Resolve a flavor only from the original reviewed baseline while holding
+    // the shared measurement lock, never from caller-controlled producer flags.
+    profile = profile.forBaseline?.(checkedBaseline) ?? profile;
     await profile.validateBaseline(checkedBaseline, { root });
     const childEnvironment = profile.environment(checkedBaseline, environment);
     output = ownDirectory(paths.outputDirectory);
@@ -304,8 +309,10 @@ async function collect(profile, options, {
       }
       const report = await profile.validateReport(bytes, reportContext);
       validateProcessReceipt(receipt, { profile, root, record: input.record, report, output: reportPath, startedAt: observationStart, completedAt: observationEnd });
-      check(!packageRoots.has(keyFor(receipt.packageRoot)), 'each observation must use a fresh installed consumer');
-      packageRoots.add(keyFor(receipt.packageRoot));
+      for (const consumer of profile.consumerRoots?.(report) ?? [receipt.packageRoot]) {
+        check(!packageRoots.has(keyFor(consumer)), 'each observation must use a fresh installed consumer and isolated package path');
+        packageRoots.add(keyFor(consumer));
+      }
       profile.validateConditions(report, checkedBaseline);
       const build = profile.build(report);
       if (profile.artifactDetails) {

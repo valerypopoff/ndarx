@@ -620,12 +620,16 @@ retained candidate/archive/alpha-observation identities and an existing baseline
 all inputs are revalidated before sealing. Keep the real cross-checkout CLI rejection test
 so running another checkout's script cannot bypass the source identity requirement.
 `run-bounded-command.mjs` supplies parent-observed process receipts, and the retained
-runner returns them only after consumer cleanup. Keep both install and producer output
+runner returns them only after consumer cleanup. It captures the physical temporary
+root's BigInt device/inode identity and rechecks it across awaited installation,
+producer and inspection phases and immediately before removal. A replaced directory
+or link is preserved with `consumerCleanupComplete: false`, without masking a primary
+failure. Keep both install and producer output
 bounded for collection, preserve the primary error when cleanup also fails, and reject
 missing receipts at the collector boundary. Its dedicated Node tests are wired into
 `bench:diagnostic:test`; their fixture execution is not performance-acceptance evidence.
-`collect-protected-evidence.mjs` now owns the shared lifecycle; native and memory wrappers
-select fixed profiles in `protected-collection-profiles.mjs`. The latter selects nine
+`collect-protected-evidence.mjs` now owns the shared lifecycle; native, memory and Wasm
+wrappers select fixed profiles in `protected-collection-profiles.mjs`. Memory selects nine
 memory observations, preflights baseline RSS budgets/stability, and supports separately
 reviewed fixed/inherited thread intent. Keep alpha's fixed-memory observation validator
 unchanged: protected inherited runs use the shared memory schema and stronger identity owner.
@@ -639,7 +643,7 @@ snapshot; metadata-only digest selection must not retain decompressed buffers ac
 for bounded reads, collector ownership and offline publication. Do not convert these
 identities to numbers. Collection profiles normalize owned environment-key casing on
 Windows, reject conflicting aliases and effective `NODE_OPTIONS`, and remove forced-Wasm
-overrides before launching either profile. Unrelated environment keys remain untouched.
+overrides before launching any profile. Unrelated environment keys remain untouched.
 `physical-temporary-directory.mjs` resolves only the trusted OS temporary parent before
 creating retained consumers and the default shared measurement lock. This supports OS
 temp aliases (for example macOS `/var`) without allowing symbolic links or junctions in
@@ -673,8 +677,21 @@ cleanup; its source and isolated byte inventories must agree before publication.
 with independent 90% throughput floors and 5% within/across-report MAD. Raw decimal
 measurements determine threshold decisions; rounded summaries and slowdown ratios cannot
 override them. Require the same Node engine/ABI across every report and both sides while
-allowing candidate package/build identities to change. The offline dispatch covers one flavor only. Shared-collector integration,
-required-backend composition, approved baselines and trusted execution remain separate work.
+allowing candidate package/build identities to change. Single-scope dispatch covers one flavor only.
+`scripts/protected-wasm-collection-profile.mjs` supplies the fixed reviewed-flavor policy to
+the shared collector; the CLI wrapper is `collect-protected-wasm-evidence.mjs`. Resolve the
+profile under the existing host lock, emit JSON only and inspect the still-installed source
+before cleanup. Bind the complete selected copied inventory to `rootRuntimeArtifacts` and
+`platformNativeArtifacts` from the same archive parse, including root loader/package/sidecar
+bytes. Never reopen the disposed isolated copy or accept coherently changed source/report
+hashes without archive binding. Preserve nested worker-to-parent receipt intervals.
+`protected-required-backends.mjs` composes original scopes under a digest-bound, explicit
+nonempty flavor policy; it does not widen `--required-native-scopes`. It requires absolute
+comparison consumer identities and shared candidate build/runtime bytes while preserving
+separate closures and baseline reviews. The offline boundary revalidates policy bytes too.
+Full-profile integration fixtures use virtual timing receipts and label them explicitly;
+actual reporting-child launch/PID/exit and installation/cleanup are separate observations.
+Approved baselines, authenticated workflows and controlled-host acceptance remain OPEN.
 
 `scripts/bounded-evidence-file.mjs` owns shared descriptor-bounded reads for offline
 protected evidence, candidate records, alpha reports/manifests and retained archives.

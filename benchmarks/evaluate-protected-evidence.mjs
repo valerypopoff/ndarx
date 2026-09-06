@@ -25,6 +25,10 @@ import {
 import { protectedEvidenceReferences } from './protected-evidence-common.mjs';
 import { evaluateProtectedRequiredScopes, PROTECTED_REQUIRED_NATIVE_SCOPE } from './protected-required-scopes.mjs';
 import {
+  PROTECTED_REQUIRED_BACKENDS_SCOPE, PROTECTED_BACKEND_FLAVORS, MAX_REQUIRED_BACKEND_POLICY_BYTES,
+  readProtectedRequiredBackendPolicy, evaluateProtectedRequiredBackends,
+} from './protected-required-backends.mjs';
+import {
   beginComparisonOutputAttempt, commitComparisonOutput, failComparisonOutputAttempt,
 } from './comparison-output.mjs';
 
@@ -138,34 +142,46 @@ async function revalidateFiles(input) {
 function parseArguments(argv) {
   if (argv.length === 1 && argv[0] === '--help') return { help: true };
   const combined = argv.includes('--required-native-scopes');
-  const required = combined
+  const backends = argv.includes('--required-backends');
+  check(!(combined && backends), 'required-native-scopes and required-backends modes cannot be combined');
+  const required = combined || backends
     ? ['baseline-comparison', 'candidate-comparison', 'baseline-memory', 'candidate-memory', 'output']
     : ['baseline', 'candidate', 'output'];
+  if (backends) required.push('backend-policy', 'backend-policy-sha256');
+  const optional = backends ? PROTECTED_BACKEND_FLAVORS.flatMap((flavor) => [`baseline-wasm-${flavor}`, `candidate-wasm-${flavor}`]) : [];
   const options = {};
   let seenCombined = false;
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
-    if (flag === '--required-native-scopes') {
-      check(!seenCombined, 'duplicate option: --required-native-scopes');
+    if (flag === '--required-native-scopes' || flag === '--required-backends') {
+      check(!seenCombined, `duplicate option: ${flag}`);
       seenCombined = true;
       continue;
     }
     const key = flag.slice(2);
-    check(flag.startsWith('--') && required.includes(key), `unknown option: ${flag}`);
+    check(flag.startsWith('--') && [...required, ...optional].includes(key), `unknown option: ${flag}`);
     const value = argv[++index];
     check(typeof value === 'string' && value.trim().length > 0 && !value.startsWith('--') && !value.includes('\0'), `${flag} requires a path`);
     check(options[key] === undefined, `duplicate option: ${flag}`);
-    options[key] = resolve(value);
+    if (key === 'backend-policy-sha256') check(/^[a-f0-9]{64}$/.test(value), `${flag} requires a lowercase SHA-256 digest`);
+    options[key] = key === 'backend-policy-sha256' ? value : resolve(value);
   }
   check(required.every((key) => options[key]), `${required.map((key) => `--${key}`).join(', ')} are required`);
-  const inputs = required.filter((key) => key !== 'output').map((key) => options[key]);
+  const inputs = [...required, ...optional].filter((key) => options[key]
+    && !['output', 'backend-policy', 'backend-policy-sha256'].includes(key)).map((key) => options[key]);
   check(new Set(inputs.map(pathKey)).size === inputs.length, 'baseline and candidate envelopes must be distinct');
   for (const input of inputs) {
     const root = pathKey(dirname(input));
     check(pathKey(options.output) !== root && !pathKey(options.output).startsWith(`${root}${sep}`),
       'verdict output must be outside both immutable evidence directories');
+    if (backends) check(pathKey(options['backend-policy']) !== root
+      && !pathKey(options['backend-policy']).startsWith(`${root}${sep}`), 'backend policy must be outside immutable evidence directories');
   }
-  return { ...options, combined };
+  if (backends) for (const output of [options.output, `${options.output}.in-progress.json`, `${options.output}.lock`]) {
+    check(pathKey(options['backend-policy']) !== pathKey(output)
+      && !pathKey(options['backend-policy']).startsWith(`${pathKey(output)}${sep}`), 'backend policy must not collide with verdict output or ownership paths');
+  }
+  return { ...options, combined, backends };
 }
 
 function freshAttempt(output, attemptId) {
@@ -259,7 +275,7 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
   try {
     const options = parseArguments(argv);
     if (options.help) {
-      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOr: --required-native-scopes --baseline-comparison <envelope.json> --candidate-comparison <envelope.json> --baseline-memory <envelope.json> --candidate-memory <envelope.json> --output <fresh-verdict.json>\nOffline native comparison, native memory or explicitly selected Wasm-flavor scope; single-scope inputs and flavors must match. Combined native mode requires timing and memory with matching candidate identities/conditions, not Wasm coverage. Exit 0: required scope(s) pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization, archive authenticity and release acceptance remain unproven.');
+      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOr: --required-native-scopes --baseline-comparison <envelope.json> --candidate-comparison <envelope.json> --baseline-memory <envelope.json> --candidate-memory <envelope.json> --output <fresh-verdict.json>\nOr: --required-backends --backend-policy <policy.json> --backend-policy-sha256 <sha256> <the four native input flags above> --baseline-wasm-<flavor> <envelope.json> --candidate-wasm-<flavor> <envelope.json> --output <fresh-verdict.json>\nRepeat flavor-specific pairs for exactly the nonempty requiredWasmFlavors policy list (scalar, simd, relaxed-simd). Policy and output must stay outside evidence directories.\nOffline native comparison, native memory or explicitly selected Wasm-flavor scope; single-scope inputs and flavors must match. Combined native mode remains native-only. Required-backend mode covers exactly the declared flavors, not undeclared backends. Exit 0: required scope(s) pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization, archive authenticity and release acceptance remain unproven.');
       return 0;
     }
     state = freshAttempt(options.output, attemptId);
@@ -269,10 +285,22 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
     const inputs = [];
     let evaluate;
     let documents;
-    if (options.combined) {
-      scope = PROTECTED_REQUIRED_NATIVE_SCOPE;
+    let backendPolicy;
+    if (options.combined || options.backends) {
+      scope = options.backends ? PROTECTED_REQUIRED_BACKENDS_SCOPE : PROTECTED_REQUIRED_NATIVE_SCOPE;
       const entries = [];
       documents = {};
+      if (options.backends) {
+        const path = options['backend-policy'];
+        const bytes = await readBoundedFile(dirname(path), path, MAX_REQUIRED_BACKEND_POLICY_BYTES);
+        const policy = readProtectedRequiredBackendPolicy(bytes, options['backend-policy-sha256']);
+        backendPolicy = { bytes, policy, document: { path, sha256: hash(bytes), sizeBytes: bytes.length } };
+        documents.backendPolicy = backendPolicy.document;
+        for (const flavor of PROTECTED_BACKEND_FLAVORS) for (const role of ['baseline', 'candidate']) {
+          check(Boolean(options[`${role}-wasm-${flavor}`]) === policy.requiredWasmFlavors.includes(flavor),
+            `${role} ${flavor} evidence must be supplied exactly when required by backend policy`);
+        }
+      }
       for (const [name, requiredScope] of [['comparison', PROTECTED_BASELINE_SCOPE], ['memory', PROTECTED_MEMORY_SCOPE]]) {
         const baseline = await readProtectedEvidence(options[`baseline-${name}`]);
         const candidate = await readProtectedEvidence(options[`candidate-${name}`]);
@@ -282,7 +310,20 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
         inputs.push(baseline, candidate);
         documents[name] = { baseline: baseline.document, candidate: candidate.document };
       }
-      evaluate = () => evaluateProtectedRequiredScopes(entries);
+      if (options.backends) {
+        documents.wasm = {};
+        for (const flavor of backendPolicy.policy.requiredWasmFlavors) {
+          const baseline = await readProtectedEvidence(options[`baseline-wasm-${flavor}`]);
+          const candidate = await readProtectedEvidence(options[`candidate-wasm-${flavor}`]);
+          check(baseline.envelope.scope === PROTECTED_WASM_SCOPE && candidate.envelope.scope === PROTECTED_WASM_SCOPE,
+            `${flavor} inputs must select the Wasm-flavor scope`);
+          entries.push({ scope: PROTECTED_WASM_SCOPE, flavor, baseline, candidate });
+          inputs.push(baseline, candidate);
+          documents.wasm[flavor] = { baseline: baseline.document, candidate: candidate.document };
+        }
+        evaluate = () => evaluateProtectedRequiredBackends({ policyBytes: backendPolicy.bytes,
+          policySha256: backendPolicy.document.sha256, entries });
+      } else evaluate = () => evaluateProtectedRequiredScopes(entries);
     } else {
       const baseline = await readProtectedEvidence(options.baseline);
       scope = baseline.envelope.scope;
@@ -295,9 +336,14 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
     await afterInputsRead?.();
     verdict = { ...evaluate(), suite: SUITE, attemptId, generatedAt: new Date().toISOString(), documents };
     for (const input of inputs) await revalidateFiles(input);
+    if (backendPolicy) {
+      const { path, sizeBytes, sha256 } = backendPolicy.document;
+      const bytes = await readBoundedFile(dirname(path), path, MAX_REQUIRED_BACKEND_POLICY_BYTES, sizeBytes);
+      check(hash(bytes) === sha256, 'required-backend policy changed after validation');
+    }
     if (verdict.exitCode === 2) failAttempt(state, { verdict });
     else publishVerdict(state, verdict);
-    console.log(`${verdict.status}: ${verdict.rows?.length ?? verdict.scopes.length} ${options.combined ? 'scopes' : 'rows'} in ${scope}; baseline acceptance remains unproven.`);
+    console.log(`${verdict.status}: ${verdict.rows?.length ?? verdict.scopes.length} ${options.combined || options.backends ? 'scopes' : 'rows'} in ${scope}; baseline acceptance remains unproven.`);
     if (verdict.reasons.length) console.error(verdict.reasons.join('\n'));
     return verdict.exitCode;
   } catch (error) {

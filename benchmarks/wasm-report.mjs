@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Counterbalanced, repeated native-versus-Wasm diagnostic report. */
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { createWasmFlavorPackage } from './wasm-flavor-package.mjs';
 import { verifyWasmWorkerArtifacts } from './wasm-provenance.mjs';
 import { WASM_REPORT_SCHEMA, validateWasmEvidenceReport, validateWasmWorkerEvidence } from './wasm-schema.mjs';
 import { runBoundedCommand } from '../scripts/run-bounded-command.mjs';
+import { assertDirectoryChain } from '../scripts/bounded-evidence-file.mjs';
 
 import {
   beginComparisonOutputAttempt,
@@ -51,6 +52,7 @@ Options:
   --wasm-flavor <name>     Isolate scalar, simd, or relaxed-simd (diagnostic; default: auto)
   --out <path>             Markdown report path
   --json <path>            JSON report path
+  --json-only              Publish fresh JSON only; requires --json and forbids --out
   --package-root <path>    Load bindings only from this installed package root
   --release-provenance <path>  Validated retained-archive record below --package-root
   --help                   Show this message
@@ -73,6 +75,7 @@ export function parseArgs(args) {
     threads: '1',
     outPath: DEFAULT_OUT,
     jsonPath: DEFAULT_JSON,
+    jsonOnly: false,
     packageRoot: null,
     releaseProvenance: null,
     caseIds: [],
@@ -87,6 +90,7 @@ export function parseArgs(args) {
     seen.add(key);
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--list-cases') options.listCases = true;
+    else if (arg === '--json-only') options.jsonOnly = true;
     else if (arg === '--case') {
       options.caseIds.push(valueAfter(args, index, arg));
       index += 1;
@@ -128,17 +132,25 @@ export function parseArgs(args) {
   if (options.releaseProvenance && !options.packageRoot) {
     throw new Error('--release-provenance requires --package-root');
   }
+  if (options.jsonOnly) {
+    if (!explicitOutputs.has('json')) throw new Error('--json-only requires an explicit --json path');
+    if (explicitOutputs.has('out')) throw new Error('--json-only forbids --out');
+    if (outputPathKey(options.jsonPath) === outputPathKey(DEFAULT_OUT)) {
+      throw new Error('--json-only must not target the default Markdown report');
+    }
+    options.outPath = null;
+  }
   const selection = wasmSelection(options);
   if (selection.caseSet !== 'full' || selection.timingMode !== 'default' || options.wasmFlavor !== null) {
     // Keep the conventional full-profile files intact during local iterations.
-    if (!explicitOutputs.has('out')) options.outPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.md');
+    if (!options.jsonOnly && !explicitOutputs.has('out')) options.outPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.md');
     if (!explicitOutputs.has('json')) options.jsonPath = join(HERE, 'reports', 'wasm-slowdown.diagnostic.json');
-    if ([DEFAULT_OUT, DEFAULT_JSON].some((path) => [options.outPath, options.jsonPath]
+    if ([DEFAULT_OUT, DEFAULT_JSON].some((path) => [options.outPath, options.jsonPath].filter(Boolean)
       .some((output) => outputPathKey(output) === outputPathKey(path)))) {
       throw new Error('diagnostic selection/timing/flavor must use paths separate from the default full reports');
     }
   }
-  if (outputPathKey(options.outPath) === outputPathKey(options.jsonPath)) {
+  if (options.outPath && outputPathKey(options.outPath) === outputPathKey(options.jsonPath)) {
     throw new Error('--out and --json must be different paths');
   }
   return options;
@@ -331,18 +343,27 @@ function markdown(report) {
 }
 
 export function commitWasmReport(report, markdownAttempt, jsonAttempt, isolation) {
-  const markdownText = markdown(report);
+  const markdownText = markdownAttempt ? markdown(report) : null;
   const jsonText = `${JSON.stringify(report, null, 2)}\n`;
   // A failed cleanup must not leave reports that look successfully finalized.
   // Fingerprints are already captured, and all workers have stopped.
   isolation?.dispose();
-  // Keep the owning attempts unfinished until both files are published. If
-  // the second write fails, the caller can archive the first and mark both
-  // attempts failed using the existing output-attempt failure path.
-  commitComparisonOutput({ ...markdownAttempt }, markdownText);
+  // Keep every requested attempt unfinished until publication is complete. If
+  // paired publication fails, the caller can archive the first file and mark
+  // both attempts failed. JSON-only mode never formats or opens Markdown.
+  if (markdownAttempt) commitComparisonOutput({ ...markdownAttempt }, markdownText);
   commitComparisonOutput({ ...jsonAttempt }, jsonText);
-  markdownAttempt.finished = true;
+  if (markdownAttempt) markdownAttempt.finished = true;
   jsonAttempt.finished = true;
+}
+
+function assertFreshJsonOutput(jsonPath) {
+  assertDirectoryChain(dirname(jsonPath), { create: true });
+  for (const path of [jsonPath, `${jsonPath}.in-progress.json`]) {
+    try { lstatSync(path); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+    throw new Error('--json-only output or attempt marker already exists; choose a fresh --json path');
+  }
 }
 
 async function main() {
@@ -355,6 +376,9 @@ async function main() {
     process.stdout.write(`${JSON.stringify(WASM_BENCHMARK_CASES, null, 2)}\n`);
     return;
   }
+  const outPath = options.outPath ? resolve(ROOT, options.outPath) : null;
+  const jsonPath = resolve(ROOT, options.jsonPath);
+  if (options.jsonOnly) assertFreshJsonOutput(jsonPath);
   const selection = wasmSelection(options);
   if (!existsSync(WORKER)) throw new Error(`missing worker script: ${WORKER}`);
   const packageSource = resolveNdarxPackageRoot(options.packageRoot ?? ROOT, {
@@ -371,10 +395,9 @@ async function main() {
   const packageMode = releaseProvenance ? 'retained-package'
     : packageRootExplicit ? 'package-root' : 'checkout';
   const thread = applyThreadPolicy(options.threads);
-  const outPath = resolve(ROOT, options.outPath);
-  const jsonPath = resolve(ROOT, options.jsonPath);
-  recoverInterruptedComparisonOutput(outPath);
-  recoverInterruptedComparisonOutput(jsonPath);
+  if (outPath) recoverInterruptedComparisonOutput(outPath);
+  if (options.jsonOnly) assertFreshJsonOutput(jsonPath);
+  else recoverInterruptedComparisonOutput(jsonPath);
   const markdownAttempt = beginComparisonOutputAttempt(outPath, { suite: 'ndarx-native-wasm-slowdown' });
   const jsonAttempt = beginComparisonOutputAttempt(jsonPath, { suite: 'ndarx-native-wasm-slowdown' });
   let isolation;
@@ -501,7 +524,7 @@ async function main() {
     const errors = validateWasmEvidenceReport(report);
     if (errors.length) throw new Error(`invalid native/Wasm report: ${errors.join('; ')}`);
     commitWasmReport(report, markdownAttempt, jsonAttempt, isolation);
-    process.stdout.write(`Wasm slowdown report written to ${relative(ROOT, outPath)}\n`);
+    if (outPath) process.stdout.write(`Wasm slowdown report written to ${relative(ROOT, outPath)}\n`);
     process.stdout.write(`Raw JSON written to ${relative(ROOT, jsonPath)}\n`);
   } catch (error) {
     cleanupComplete = error?.cleanupComplete !== false;

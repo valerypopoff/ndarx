@@ -10,6 +10,7 @@ import { BENCHMARK_THREAD_ENV_KEYS, captureBenchmarkThreadEnvironment } from '..
 import { summarizeComparisonRounds } from '../benchmarks/comparison-schema.mjs';
 import { validateMemoryEvidenceReport } from '../benchmarks/memory-schema.mjs';
 import { captureMemoryNativeArtifact } from '../benchmarks/memory-provenance.mjs';
+import { createWasmFlavorCollectionProfile } from './protected-wasm-collection-profile.mjs';
 import {
   evaluateProtectedEvidence, protectedComparisonBuild, protectedComparisonConditions,
   verifyProtectedEvidenceBytes,
@@ -43,6 +44,8 @@ export function normalizeProtectedCollectionEnvironment(environment, platform = 
   for (const [name, value] of owned) if (name !== 'NDARX_FORCE_WASM') normalized[name] = value;
   return normalized;
 }
+
+export const WASM_FLAVOR_COLLECTION = createWasmFlavorCollectionProfile(normalizeProtectedCollectionEnvironment);
 
 export const NATIVE_COMPARISON_COLLECTION = Object.freeze({
   suite: 'ndarx-protected-native-collection', producerSuite: 'comparison', observations: 3,
