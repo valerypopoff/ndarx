@@ -24,6 +24,7 @@ import {
   recoverInterruptedComparisonOutput,
 } from './comparison-output.mjs';
 import { captureBenchmarkEnvironment, captureBenchmarkThreadEnvironment } from './environment.mjs';
+import { captureMemoryNativeArtifact } from './memory-provenance.mjs';
 import {
   MEMORY_GC_TURNS,
   MEMORY_LIMITS_BYTES,
@@ -131,6 +132,9 @@ const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJava
 });
 const runtime = np.showRuntime();
 const runtimeIdentity = runtime.package.buildIdentity;
+const nativeArtifact = np.tier === 'native'
+  ? await captureMemoryNativeArtifact(packageRoot, loadedNativeArtifacts)
+  : null;
 const commandOutput = (command, commandArgs) => {
   const result = spawnSync(command, commandArgs, {
     cwd: checkoutRoot,
@@ -255,7 +259,9 @@ const report = {
     javascriptIdentityReason: javascriptIdentity.reason,
     javascriptClosureKind: javascriptIdentity.closureKind,
     loadedJavaScriptClosure: javascriptIdentity.observedClosure,
+    loadedJavaScriptArtifacts,
     loadedNativeArtifacts,
+    nativeArtifact,
     releaseProvenance,
     sourceArtifactMatch: provenanceAssessment.sourceArtifactMatch,
     sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,

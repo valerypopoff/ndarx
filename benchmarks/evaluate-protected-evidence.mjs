@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Offline native evidence evaluation. This command does not authorize a baseline or run benchmarks. */
+/** Offline scope-specific evidence evaluation; never baseline authorization or collection. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
   linkSync, lstatSync, mkdirSync, mkdtempSync, opendirSync, rmdirSync, unlinkSync,
@@ -13,6 +13,11 @@ import {
   PROTECTED_BASELINE_SCOPE, MAX_PROTECTED_REPORT_BYTES,
   evaluateProtectedEvidence, validateProtectedBaselineEnvelope, verifyProtectedEvidenceBytes,
 } from './protected-baseline-schema.mjs';
+import {
+  PROTECTED_MEMORY_SCOPE, evaluateProtectedMemoryEvidence,
+  validateProtectedMemoryEnvelope, verifyProtectedMemoryEvidenceBytes,
+} from './protected-memory-schema.mjs';
+import { protectedEvidenceReferences } from './protected-evidence-common.mjs';
 import {
   beginComparisonOutputAttempt, commitComparisonOutput, failComparisonOutputAttempt,
 } from './comparison-output.mjs';
@@ -30,9 +35,26 @@ const unlinkIfPresent = (path) => {
   try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 };
 
+// Scope dispatch is explicit. A passing result covers one scope only, never an
+// implicit combination of timing and memory or a future unrecognized profile.
+const profiles = new Map([
+  [PROTECTED_BASELINE_SCOPE, {
+    contractField: 'caseManifest', validate: validateProtectedBaselineEnvelope,
+    verify: verifyProtectedEvidenceBytes, evaluate: evaluateProtectedEvidence,
+  }],
+  [PROTECTED_MEMORY_SCOPE, {
+    contractField: 'workload', validate: validateProtectedMemoryEnvelope,
+    verify: verifyProtectedMemoryEvidenceBytes, evaluate: evaluateProtectedMemoryEvidence,
+  }],
+]);
+function profileFor(scope) {
+  const profile = profiles.get(scope);
+  check(profile, `unsupported protected evidence scope: ${String(scope)}`);
+  return profile;
+}
+
 function references(envelope) {
-  return [envelope.caseManifest, envelope.policy, envelope.hostProfile, envelope.baselineReview,
-    ...envelope.observations.map((observation) => observation.report)];
+  return protectedEvidenceReferences(envelope, profileFor(envelope.scope).contractField);
 }
 
 function assertInventory(root, envelopeFile, refs) {
@@ -77,7 +99,8 @@ export async function readProtectedEvidence(envelopePath) {
   let envelope;
   try { envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(envelopeBytes)); }
   catch { fail(`envelope must contain valid UTF-8 JSON: ${path}`); }
-  const errors = validateProtectedBaselineEnvelope(envelope);
+  const profile = profileFor(envelope?.scope);
+  const errors = profile.validate(envelope);
   check(errors.length === 0, errors.join('; '));
   const refs = references(envelope);
   assertInventory(root, path, refs);
@@ -86,7 +109,7 @@ export async function readProtectedEvidence(envelopePath) {
     const file = assertPathBelow(root, resolve(root, ref.file), 'evidence reference');
     files.set(ref.file, await readBoundedFile(root, file, MAX_PROTECTED_REPORT_BYTES, ref.sizeBytes));
   }
-  verifyProtectedEvidenceBytes(envelope, files);
+  profile.verify(envelope, files);
   return { envelope, files, document: { path, sha256: hash(envelopeBytes), sizeBytes: envelopeBytes.length } };
 }
 
@@ -192,8 +215,8 @@ function publishVerdict(state, verdict) {
   state.attempt.finished = true;
 }
 
-function invalidVerdict(attemptId, error, documents) {
-  return { schemaVersion: 1, scope: PROTECTED_BASELINE_SCOPE, suite: SUITE, attemptId,
+function invalidVerdict(attemptId, error, documents, scope = null) {
+  return { schemaVersion: 1, scope, suite: SUITE, attemptId,
     generatedAt: new Date().toISOString(), status: 'invalid', exitCode: 2, acceptanceEstablished: false,
     reasons: [error], rows: [], ...(documents ? { documents } : {}) };
 }
@@ -202,10 +225,11 @@ function invalidVerdict(attemptId, error, documents) {
 export async function main(argv = process.argv.slice(2), { afterAttemptStarted, afterInputsRead } = {}) {
   let state;
   let verdict;
+  let scope = null;
   const attemptId = randomUUID();
   const interrupt = (signal) => {
     const error = `interrupted by ${signal}`;
-    try { failAttempt(state, { error, signal, verdict: invalidVerdict(attemptId, error) }); state?.cleanup(); }
+    try { failAttempt(state, { error, signal, verdict: invalidVerdict(attemptId, error, undefined, scope) }); state?.cleanup(); }
     catch (error) { console.error(error.message); }
     process.exit(signal === 'SIGINT' ? 130 : 143);
   };
@@ -214,7 +238,7 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
   try {
     const options = parseArguments(argv);
     if (options.help) {
-      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOffline native comparisons only. Exit 0: pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization and archive authenticity remain unproven.');
+      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOffline native comparison or native memory scope; both inputs must select the same scope. Exit 0: scope pass; 1: stable regression; 2: invalid or unstable evidence. A pass does not cover other scopes. Review authorization and archive authenticity remain unproven.');
       return 0;
     }
     state = freshAttempt(options.output, attemptId);
@@ -222,19 +246,21 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
     process.once('SIGTERM', onSigterm);
     await afterAttemptStarted?.();
     const baseline = await readProtectedEvidence(options.baseline);
+    scope = baseline.envelope.scope;
     const candidate = await readProtectedEvidence(options.candidate);
+    check(candidate.envelope.scope === scope, 'baseline and candidate evidence scopes must match');
     await afterInputsRead?.();
-    verdict = { ...evaluateProtectedEvidence(baseline, candidate), suite: SUITE, attemptId,
+    verdict = { ...profileFor(scope).evaluate(baseline, candidate), suite: SUITE, attemptId,
       generatedAt: new Date().toISOString(), documents: { baseline: baseline.document, candidate: candidate.document } };
     await revalidateFiles(baseline);
     await revalidateFiles(candidate);
     if (verdict.exitCode === 2) failAttempt(state, { verdict });
     else publishVerdict(state, verdict);
-    console.log(`${verdict.status}: ${verdict.rows.length} comparison rows; baseline acceptance remains unproven.`);
+    console.log(`${verdict.status}: ${verdict.rows.length} rows in ${scope}; baseline acceptance remains unproven.`);
     if (verdict.reasons.length) console.error(verdict.reasons.join('\n'));
     return verdict.exitCode;
   } catch (error) {
-    const failure = invalidVerdict(attemptId, error.message, verdict?.documents);
+    const failure = invalidVerdict(attemptId, error.message, verdict?.documents, scope);
     try { failAttempt(state, { error: error.message, verdict: failure }); }
     catch (markerError) { console.error(`failed to finalize attempt marker: ${markerError.message}`); }
     console.error(error.message);

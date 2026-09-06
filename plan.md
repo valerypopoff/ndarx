@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline evaluation and retained collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Full canonical compiled-native collection, trusted workflow enforcement, protected memory/flavor decisions and broader stride/matmul probes remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, separate native comparison/memory envelope and offline decisions, native comparison collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Protected memory collection/combined-scope enforcement, full canonical compiled-native collection, trusted workflow enforcement, protected flavor decisions and broader stride/matmul probes remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -639,15 +639,16 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    or retroactively invalidate its record; it belongs to a later source commit.
 5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
-   for bounded before/after investigations. Native-only offline evidence evaluation,
-   retained collector source integration and matched JS/core lifetime and narrow
+   for bounded before/after investigations. Separate native comparison/memory offline evidence evaluation,
+   native comparison collector source integration and matched JS/core lifetime and narrow
    preallocated Add layout probes are implemented.
    Under R5.1-B3, the shifted-loop follow-up is rejected and fixed-cardinality/cold
    pool diagnostics and matched native canary/memory capture are complete locally.
    The host was busy and the canaries unstable: next establish quiet-host conditions
    and repeat matched evidence before deciding the quantized pool trade-off. Keep unresolved
-   Add layout/addon warnings open. Integrate trusted retained collection/enforcement
-   and reviewed memory/flavor evaluation under R5.1-B1–B3. Allocating add at 100K remains
+   Add layout/addon warnings open. The next source step is protected memory collection
+   and explicit combined-scope enforcement under B3 item 1; trusted host/review enforcement
+   and protected flavor evaluation remain separate unfinished work. Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
    baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
@@ -1801,7 +1802,9 @@ real CLI dry-run/list from another directory without loading runtimes or writing
   gate execution remains unfinished.
 - **Atomic memory output DONE under R2.1-B:** `memory-check.mjs` enforces fixed alpha growth
   limits and supports schema-4 atomic `--json` output/failure markers. It still has no
-  accepted-baseline comparison. **Historical selector gap, now repaired for diagnostics:**
+  collector-side accepted-baseline comparison. Separate native-memory pure/offline decisions
+  are now DONE under B3; accepted budgets and trusted collection remain open.
+  **Historical selector gap, now repaired for diagnostics:**
   Wasm reporting originally recorded only the automatically selected flavor. Explicit
   disposable scalar/SIMD/relaxed-SIMD selection is now implemented under B3.
 - `environment.mjs` captures compiler/environment declarations and machine characteristics,
@@ -1828,9 +1831,16 @@ observations per single build on each side. It computes within/across-observatio
 the fixed 90% throughput decision while allowing a changed candidate build. Every verdict
 retains `acceptanceEstablished: false`; declarations do not authenticate review or prove
 physical independence. Tests cover malformed bytes, numeric tampering and identity drift.
+**DONE locally — separate native-memory pure/offline scope (2026-09-06):**
+`protected-memory-schema.mjs` validates original schema-4 reports, byte-bearing artifact
+descriptors and nine sequential observations per side. It evaluates explicit policy-bound
+absolute RSS budgets, exact 110% median growth and 5% within/across-group MAD, without
+changing alpha limits. The offline CLI dispatches by explicit scope and rejects mixed
+inputs; shared envelope mechanics live in `protected-evidence-common.mjs`. See B3 item 1
+for the exact decision contract and remaining collection work.
 **OPEN:** trusted retained producer/collector integration, observation independence and
-accepted host/review authority, plus the memory/flavor scope. B1 is not complete merely
-because a pure native evaluator can pass synthetic evidence.
+accepted host/review authority, protected memory collection/combined enforcement and
+the flavor scope. B1 is not complete merely because a pure evaluator passes synthetic evidence.
 
 1. **DONE for checkout diagnostic data; extend to protected reports in item 2.** Extracted one pure evaluator into `benchmarks/regression-policy.mjs`, called by
    `benchmarks/regression.mjs`. Keep parsing, file I/O, timing and publication outside it.
@@ -1838,7 +1848,7 @@ because a pure native evaluator can pass synthetic evidence.
    non-negative variability, sample counts and repeated observation identity before aggregation.
    Missing, malformed, extra policy-owned cases, wrong families, and invalid individual values
    must fail even if the median would look valid. Baseline preflight must finish before timing.
-2. **DONE for the explicitly native-comparison-only scope; memory/flavor extension OPEN.**
+2. **DONE for separate native-comparison and native-memory pure scopes; flavor extension OPEN.**
    Defined the versioned protected-evidence envelope in
    `benchmarks/protected-baseline-schema.mjs`, referencing original report bytes and their
    digests, exact case manifest, measurement policy, host profile, suite/flavor and baseline
@@ -1853,9 +1863,9 @@ because a pure native evaluator can pass synthetic evidence.
    Proposed beta policy: once stability is at most 5% MAD, enforce the 90% throughput floor
    directly; uncertainty may require more observations but may not relax the floor. Review this
    explicit replacement of the legacy unbounded RSD adjustment before accepting real baselines.
-4. **DONE for checkout diagnostic cases/CLI exits, native-envelope unit decisions and
-   offline native filesystem/CLI integration; trusted collector integration OPEN under B2.** Added
-   `benchmarks/regression-policy.test.mjs` and `protected-baseline-schema.test.mjs`
+4. **DONE for checkout diagnostic cases/CLI exits, native comparison/memory unit decisions and
+   scope-specific offline filesystem/CLI integration; trusted collector integration OPEN under B2/B3.** Added
+   `benchmarks/regression-policy.test.mjs`, `protected-baseline-schema.test.mjs` and `protected-memory-schema.test.mjs`
    to `bench:diagnostic:test`.
    Cover valid pass/improvement/regression, exact threshold boundaries, the two audit examples,
    zero/negative/non-finite/string/null metrics, absent noise/latency, incomplete cases,
@@ -1966,13 +1976,65 @@ replacement lock entries and inspection failures preserve the fixture root for d
 
 ##### R5.1-B3 — Complete memory, flavor and profiling coverage (PARTIAL)
 
-1. **Shared producer contract DONE locally:** `memory-schema.mjs` shares R2.1-B's exact
+1. **Shared producer contract and native-memory pure/offline decisions DONE locally:** `memory-schema.mjs` shares R2.1-B's exact
    schema-4 workload, GC/sampling policy, package/runtime/thread mirrors, RSS arithmetic,
    derived health and unchanged alpha limits between the atomic `--json <path>` producer
-   and candidate collector. **Protected budgets OPEN:** add reviewed absolute steady-state
-   and sampled-peak budgets to protected evaluation with at most
-   10% growth. Define handling for zero/negative post-GC growth and allocator noise explicitly;
-   do not divide by a zero growth baseline or call sampled RSS the process high-water mark.
+   and candidate collector. `memory-check.mjs` now records a bounded native byte digest/size
+   and the complete loaded stable-JavaScript artifact inventory before warmup/GC, through
+   `memory-provenance.mjs`; no hashing buffer remains intentionally retained during RSS sampling.
+   The schema-4 workload, GC policy and alpha health limits are unchanged.
+
+   **DONE locally — protected decision contract:** `protected-memory-schema.mjs` owns
+   `ndarx-protected-native-memory-v1` and `native-memory-110pct-mad5-v1`. Each side requires
+   exactly nine sequential distinct observations in three chronological groups of three,
+   with matching host, workload, policy, single-build identities and distinct declared
+   installed consumers. The native descriptor is bounded to the producer's 512 MiB limit;
+   repetitions also match size-bearing native/JavaScript details, not digests alone.
+   Fixed-one-thread and inherited intent are explicit policy fields; inherited values
+   preserve the producer's strings, including empty and `unset`, without claiming observed pools.
+   Both sampled peak RSS and after-GC RSS must meet 5% within-group and across-group MAD.
+   These are fresh-process group statistics, not within-process variability. Each candidate
+   median of group medians must be at most 110% of baseline, using exact integer comparisons.
+   Explicit positive-byte `maxSampledPeakRssBytes`/`maxAfterGcRssBytes` budgets check every
+   original observation, so a median cannot hide a budget excursion. An over-budget baseline
+   or unstable evidence exits 2; a stable candidate budget/growth regression exits 1.
+   Zero/negative growth is retained diagnostically, never used as a ratio denominator;
+   after-GC RSS may exceed the sampled peak. No production budget values are selected here.
+
+   **DONE locally — scope-specific offline boundary:** `evaluate-protected-evidence.mjs`
+   reuses bounded original-byte reads, exact inventories, revalidation and atomic publication
+   for this scope. Mixed or unknown scopes fail; a passing timing scope never silently
+   covers memory. Tests in `protected-memory-schema.test.mjs`, `memory-provenance.test.mjs`
+   and `evaluate-protected-evidence.test.mjs` cover thresholds, raw outliers, instability,
+   identity/path drift, Windows ordering, stale input, and CLI exits. All verdicts retain
+   `acceptanceEstablished: false`; self-declared reviews/process identities are not authority.
+
+   **Verification (2026-09-06):** 22 memory-scope tests pass within the complete diagnostic
+   suite (200 passed, one platform skip); comparison tests pass (53, one platform skip),
+   as do 68 product test files / 3,787 tests, documentation claims and 412 local links.
+   A fresh `2026-09-06-protected-memory-identity-smoke.json` under the ignored local report
+   directory passes alpha health; its native and 15 JavaScript file digests/sizes were
+   checked against the preserved package. This is a functional package-root smoke with
+   `claimEligibility.eligible: false`, not a retained baseline or comparative memory claim.
+
+   **Next source piece — protected memory collection and combined required-scope gate (OPEN):**
+   - Extract only the shared lifecycle from `scripts/collect-protected-native-evidence.mjs`
+     (lock, cancellation, fresh outputs, receipts, cleanup and final revalidation), then add
+     a memory collector using `scripts/benchmark-retained-package.mjs` with `suite: memory`.
+     Run nine sequential fresh retained consumers; never manufacture groups from the three
+     phases of one report. Keep fixed-one-thread and inherited policies separate.
+   - Verify each observed native digest/size, stable closure and archive identities against
+     the actual installed package/retained sidecar and owned receipt before another process
+     and before sealing. Extend collector unit/integration fixtures for all nine observation
+     boundaries, duplicate consumers, late abort, path replacement and publication failures.
+   - Add an explicit required-scope aggregator beside `evaluate-protected-evidence.mjs` and
+     route the eventual `scripts/run-regression-gate.mjs` retained mode through it. Require
+     timing and memory candidate source/native/archive identities to agree; validate each
+     scope's own closure against its sidecar because stable memory and comparison closures
+     legitimately differ. Missing, failed or incomparable required scopes must exit 2.
+   - Keep trusted workflow activation, real host/budget review and baseline acceptance OPEN
+     under B2/B4. Update `docs/benchmarking.md`, `docs/development.md` and the validation
+     dependency map with the collector and combined-gate owners when implemented.
 2. **DONE locally — explicit diagnostic selection:** `wasm-report.mjs`, its worker and
    `wasm-flavor-package.mjs` provide scalar/SIMD/relaxed-SIMD selection from a disposable
    byte-verified package copy, reusing the packaged flavor smoke's isolation approach.

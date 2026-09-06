@@ -13,10 +13,14 @@ The focused local workflow, early Python discovery, selected Wasm fixtures and
 offline before/after comparison are now implemented; see `bench:local` in
 [`benchmarking.md`](benchmarking.md). Checkout regression evaluation now validates
 each raw measurement and rejects instability without relaxing the throughput floor.
-R2.1-B also completed atomic memory JSON output. The native-only pure protected-envelope
-evaluator, offline filesystem/CLI boundary, matched JS/core add probes and explicit
-isolated Wasm-flavor diagnostics are implemented. Trusted retained collection/enforcement,
-protected memory/flavor decisions, broader stride/matmul probes and controlled-host acceptance remain OPEN.
+R2.1-B also completed atomic memory JSON output. Separate native comparison and native-memory
+pure protected-envelope decisions, their scope-specific offline filesystem/CLI boundary,
+matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are implemented.
+Native memory now binds loaded native bytes and the complete stable-JavaScript inventory;
+its nine-observation policy checks absolute RSS budgets and exact 110% median growth after
+5% group stability passes, without changing alpha health limits or selecting real budgets.
+Protected memory collection, combined required-scope enforcement, trusted host/review
+integration, protected flavor decisions and broader stride/matmul probes remain OPEN.
 The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
 layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
@@ -711,16 +715,19 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   retained-package isolation and shared report eligibility. Preserve their tests;
   do not rebuild this foundation or treat clean checkout reports as retained proof.
 - **PARTIAL source (R5.1-B1/B2):** the pure checkout diagnostic evaluator and its
-  real CLI decision tests, native-only original-byte envelope/evaluator and offline
+  real CLI decision tests, separate native comparison/memory original-byte evaluators and offline
   filesystem/atomic-verdict CLI are DONE. Integrate trusted collection and authenticated
   original retained reports. Reject invalid metrics before aggregation, enforce
   candidate as well as baseline stability, and test numeric decisions and actual
   CLI exit paths. The checkout evaluator's former unbounded RSD allowance is removed.
 - **PARTIAL source (R5.1-B3):** matched JS/core add probes, narrow preallocated Add
   virtual-address diagnostics and explicit diagnostic
-  per-flavor execution in disposable consumers are DONE. Reuse the atomic memory
-  JSON/validator contract shared with R2.1-B, add protected memory/flavor decisions,
-  and implement wider executable layout/layer probes. Keep custom cases report-only.
+  per-flavor execution in disposable consumers are DONE. Native-memory pure/offline
+  decisions and native-byte/stable-closure producer descriptors are also DONE, reusing
+  the unchanged alpha JSON/validator contract. Next implement nine-process retained memory
+  collection and explicit required timing+memory aggregation as detailed in B3 item 1.
+  Protected flavor decisions and wider executable layout/layer probes remain OPEN.
+  Keep custom cases report-only; no scope-only pass establishes combined acceptance.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and
   thermal procedure.

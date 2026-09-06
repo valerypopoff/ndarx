@@ -157,9 +157,23 @@ stable-root parity evidence.
   - Own original-byte native-only envelopes, exact policy/host/review declarations,
     matched execution contracts and multi-observation numeric decisions. Trusted
     review/collection, archive revalidation and actual gate enforcement remain OPEN.
+- `benchmarks/protected-evidence-common.mjs`
+  - Owns shared literal references, original-byte digests, portable build identities
+    and envelope mechanics. Native timing and memory policies stay separate and
+    are verified by their existing/new scope-specific suites.
+- `benchmarks/memory-provenance.mjs`, `benchmarks/protected-memory-schema.mjs`
+  and their Node tests
+  - Own pre-warmup native-byte identity and native-memory-only original-byte
+    evaluation. Nine declared fresh processes form three chronological groups;
+    group/across-group MAD, explicit per-observation absolute RSS budgets and the
+    fixed 110% aggregate ceiling are separate from alpha growth health.
+    Stable JavaScript descriptors are rehashed, legacy identity-less reports are
+    rejected, and no pure result authenticates host/review/process independence.
+    Fixtures live in `tests/support/protected-memory-fixture.mjs`.
 - `benchmarks/evaluate-protected-evidence.mjs`, its Node tests and
   `tests/support/protected-evidence-fixture.mjs`
-  - Own the offline original-byte filesystem boundary, dedicated inventories,
+  - Own explicit native-comparison/native-memory scope dispatch and the offline
+    original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
     Passing fixture evidence still has `acceptanceEstablished: false`.
 - `scripts/bounded-evidence-file.mjs` and its Node tests

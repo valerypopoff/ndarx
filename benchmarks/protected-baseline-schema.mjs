@@ -7,8 +7,6 @@
  * The gate's I/O boundary must establish those facts before enforcing a verdict.
  * Original report bytes remain the evidence; no schema-2 conversion is supported.
  */
-import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import {
   COMPARISON_REPORT_SCHEMA,
   summarizeComparisonRounds,
@@ -16,129 +14,24 @@ import {
   validateComparisonManifest,
 } from './comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
-import { isFullGitSha } from '../scripts/artifact-provenance.mjs';
+import {
+  fail, requireValue, same, fields, nonempty, timestamp, readJson,
+  protectedEvidenceDigest, validateProtectedEnvelope,
+} from './protected-evidence-common.mjs';
+export { MAX_PROTECTED_REPORT_BYTES, MAX_PROTECTED_EVIDENCE_BYTES, protectedEvidenceDigest } from './protected-evidence-common.mjs';
 
 export const PROTECTED_BASELINE_SCHEMA = 1;
 export const PROTECTED_BASELINE_SCOPE = 'ndarx-protected-native-comparison-v1';
 export const PROTECTED_BASELINE_POLICY = 'native-comparison-90pct-mad5-v1';
-export const MAX_PROTECTED_REPORT_BYTES = 32 * 1024 * 1024;
-export const MAX_PROTECTED_EVIDENCE_BYTES = 256 * 1024 * 1024;
 const SUITE = 'ndarx-operation-aligned-comparison';
 const DIGEST = /^[a-f0-9]{64}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const fail = (message) => { throw new Error(`protected evidence: ${message}`); };
-const requireValue = (condition, message) => { if (!condition) fail(message); };
-const same = (left, right, label) => requireValue(isDeepStrictEqual(left, right), `${label} mismatch`);
-const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const fields = (value, keys, label) => {
-  requireValue(record(value), `${label} must be an object`);
-  same(Object.keys(value).sort(), [...keys].sort(), `${label} fields`);
-};
-const nonempty = (value, label) => requireValue(typeof value === 'string' && value.trim().length > 0
-  && value !== 'unavailable', `${label} must be recorded`);
-const timestamp = (value, label) => {
-  const milliseconds = typeof value === 'string' ? Date.parse(value) : NaN;
-  requireValue(Number.isFinite(milliseconds) && new Date(milliseconds).toISOString() === value,
-    `${label} must be a canonical ISO timestamp`);
-  return milliseconds;
-};
-const canonical = (value) => {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (record(value)) return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
-  return value;
-};
-
-// Review binds the entire baseline inventory and identities, without a circular
-// reference to its own file. Changing whitespace in a report changes its digest.
-export function protectedEvidenceDigest(envelope) {
-  const { baselineReview, role, ...subject } = envelope;
-  return hash(JSON.stringify(canonical(subject)));
-}
-
-function reference(value, label, maxBytes = MAX_PROTECTED_REPORT_BYTES) {
-  fields(value, ['file', 'sha256', 'sizeBytes'], label);
-  requireValue(typeof value.file === 'string' && value.file.length <= 240
-    && value.file.split('/').every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(part)
-      && !part.endsWith('.') && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)),
-  `${label}.file must be a portable literal relative path`);
-  requireValue(DIGEST.test(value.sha256), `${label}.sha256 must be a lowercase SHA-256 digest`);
-  requireValue(Number.isSafeInteger(value.sizeBytes) && value.sizeBytes > 0 && value.sizeBytes <= maxBytes,
-    `${label}.sizeBytes is out of bounds`);
-}
 
 /** Structural checks only; use verifyProtectedEvidenceBytes before evaluation. */
 export function validateProtectedBaselineEnvelope(envelope) {
-  try {
-    fields(envelope, ['schemaVersion', 'scope', 'role', 'suite', 'flavor', 'caseManifest', 'policy',
-      'hostProfile', 'baselineReview', 'build', 'observations'], 'envelope');
-    requireValue(envelope.schemaVersion === PROTECTED_BASELINE_SCHEMA, 'unsupported envelope schemaVersion');
-    requireValue(envelope.scope === PROTECTED_BASELINE_SCOPE && envelope.suite === SUITE
-      && envelope.flavor === 'native', 'unsupported scope/suite/flavor; this schema covers native comparisons only');
-    requireValue(['baseline', 'candidate'].includes(envelope.role), 'role must be baseline or candidate');
-    for (const key of ['caseManifest', 'policy', 'hostProfile', 'baselineReview']) {
-      reference(envelope[key], key, 1024 * 1024);
-    }
-    validateBuild(envelope.build);
-    requireValue(Array.isArray(envelope.observations) && envelope.observations.length >= 3
-      && envelope.observations.length <= 64, 'between three and 64 observations are required');
-    const ids = new Set();
-    const digests = new Set();
-    const files = new Set();
-    const refs = ['caseManifest', 'policy', 'hostProfile', 'baselineReview'].map((key) => envelope[key]);
-    let previousEnd = -Infinity;
-    for (const [index, observation] of envelope.observations.entries()) {
-      const at = `observations[${index}]`;
-      fields(observation, ['id', 'startedAt', 'completedAt', 'report'], at);
-      requireValue(typeof observation.id === 'string' && UUID.test(observation.id), `${at}.id must be a UUID`);
-      const id = observation.id.toLowerCase();
-      requireValue(!ids.has(id), `${at}: duplicate observation identity`);
-      ids.add(id);
-      const start = timestamp(observation.startedAt, `${at}.startedAt`);
-      const end = timestamp(observation.completedAt, `${at}.completedAt`);
-      requireValue(end > start && start > previousEnd, `${at}: observations must be ordered, non-overlapping intervals`);
-      previousEnd = end;
-      reference(observation.report, `${at}.report`);
-      requireValue(!digests.has(observation.report.sha256), `${at}: duplicate original report digest`);
-      digests.add(observation.report.sha256);
-      refs.push(observation.report);
-    }
-    let totalSize = 0;
-    for (const ref of refs) {
-      const file = ref.file.toLowerCase();
-      requireValue(!files.has(file), `duplicate or case-colliding evidence path ${ref.file}`);
-      files.add(file);
-      totalSize += ref.sizeBytes;
-    }
-    requireValue(totalSize <= MAX_PROTECTED_EVIDENCE_BYTES, 'total evidence exceeds byte limit');
-    return [];
-  } catch (error) { return [error.message]; }
-}
-
-function validateBuild(build) {
-  fields(build, ['sourceRevision', 'packageIdentity', 'releaseManifestSha256', 'nativeArtifactSha256',
-    'javascriptClosureSha256', 'archives'], 'build');
-  requireValue(isFullGitSha(build.sourceRevision), 'build.sourceRevision must be a full Git SHA');
-  fields(build.packageIdentity, ['name', 'version'], 'build.packageIdentity');
-  requireValue(build.packageIdentity.name === 'ndarx', 'build package must be ndarx');
-  nonempty(build.packageIdentity.version, 'build package version');
-  for (const key of ['releaseManifestSha256', 'nativeArtifactSha256', 'javascriptClosureSha256']) {
-    requireValue(DIGEST.test(build[key]), `build.${key} must be a SHA-256 digest`);
-  }
-  requireValue(Array.isArray(build.archives) && build.archives.length === 2,
-    'build must contain exactly the retained root and native-platform archive identities');
-  const names = new Set();
-  const paths = new Set();
-  for (const archive of build.archives) {
-    fields(archive, ['name', 'file', 'sha256'], 'build archive');
-    nonempty(archive.name, 'archive.name');
-    reference({ file: archive.file, sha256: archive.sha256, sizeBytes: 1 }, 'archive');
-    requireValue(!names.has(archive.name) && !paths.has(archive.file.toLowerCase()), 'duplicate archive identity');
-    names.add(archive.name);
-    paths.add(archive.file.toLowerCase());
-  }
-  requireValue(names.has('ndarx') && [...names].some((name) => /^ndarx-(linux|darwin|win32)-/.test(name)),
-    'build archives must identify ndarx and its native platform package');
+  return validateProtectedEnvelope(envelope, {
+    scope: PROTECTED_BASELINE_SCOPE, suite: SUITE, flavor: 'native', contractField: 'caseManifest',
+    scopeError: 'unsupported scope/suite/flavor; this schema covers native comparisons only',
+  });
 }
 
 /** Portable build identity; temporary installation paths are deliberately excluded. */
@@ -219,15 +112,6 @@ function validateHost(host) {
   Object.values(host.environment.dependencies).forEach((value) => nonempty(value, 'dependency version'));
   fields(host.numpy, [...NUMPY_FIELDS, 'threadPools'], 'host.numpy');
   requireValue(Array.isArray(host.numpy.threadPools) && host.numpy.threadPools.length > 0, 'host must record observed NumPy pools');
-}
-
-function readJson(files, ref, label) {
-  const bytes = files.get(ref.file);
-  requireValue(bytes instanceof Uint8Array, `${label}: original bytes are required`);
-  requireValue(bytes.byteLength === ref.sizeBytes, `${label}: byte size mismatch`);
-  requireValue(hash(bytes) === ref.sha256, `${label}: digest mismatch`);
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-  catch { fail(`${label}: invalid UTF-8 JSON`); }
 }
 
 /**

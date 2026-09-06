@@ -18,7 +18,7 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
-| `benchmarks/evaluate-protected-evidence.mjs` | Validates native envelope directories and writes fresh offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison or native memory envelope directories and writes fresh scope-specific offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
@@ -116,12 +116,40 @@ process execution or archive authenticity. The gate still needs a trusted collec
 archive authentication, memory/flavor coverage and B4 baseline acceptance.
 Schema-2 diagnostics cannot be converted into this format.
 
-The offline filesystem boundary is implemented separately:
+`protected-memory-schema.mjs` defines a separate
+`ndarx-protected-native-memory-v1` scope. It consumes original schema-4 memory
+reports with byte-bound native and stable-JavaScript identities. Historical reports
+without those descriptors remain alpha/diagnostic evidence; never add identities
+retroactively. The `workload` reference binds the unchanged complete alpha workload,
+measurement policy and growth limits instead of a comparison-case manifest.
+
+The memory policy requires exactly nine sequential observations per side, partitioned
+in chronological order into three groups of three fresh processes. Group medians and
+their medians define the aggregate; within-group and across-group MAD must each be
+at most 5%. These are process-group statistics, not within-run samples: baseline,
+sampled peak and final post-GC RSS are different phases of one workload. Reports must
+declare distinct installed consumers, but pure validation cannot prove process independence.
+
+There are two memory decision rows: absolute sampled `rssBytes.peak` and absolute
+`rssBytes.afterGc`. Every observation must satisfy explicit positive-byte budgets
+`maxSampledPeakRssBytes` and `maxAfterGcRssBytes` in the digest-bound policy. There are
+no production budget defaults. A baseline over budget is invalid; a stable candidate
+over budget or above 110% of its baseline aggregate is a regression. Boundary
+decisions use integer arithmetic, not rounded percentage displays. Instability takes
+exit-2 precedence. Keep baseline RSS and zero/negative growth as diagnostics, never
+ratio denominators; post-GC RSS may exceed the separately sampled peak. Alpha growth
+limits remain independently enforced. Host/review authority and retained memory
+collection remain OPEN, and every memory verdict has `acceptanceEstablished: false`.
+
+The shared offline filesystem boundary dispatches only those two recognized scopes:
 
 ```bash
 npm run bench:protected:evaluate -- --baseline <baseline/envelope.json> --candidate <candidate/envelope.json> --output <fresh-verdict.json>
 ```
 
+Both inputs must name the same scope. A pass covers that scope only: it is neither
+a combined performance/memory gate nor Wasm-flavor acceptance. Failures before a
+baseline scope is established carry `scope: null`, not an invented scope.
 Each envelope owns a dedicated directory containing exactly itself and its declared
 references. The CLI rejects links/junctions, special files, missing/extra files,
 unfinished markers, invalid UTF-8 and size/digest changes. Bounded descriptor reads
@@ -711,7 +739,13 @@ unchanged alpha limits, integer RSS arithmetic and derived health. Both the
 producer and candidate collector use it; package/runtime/backend and the complete
 thread-environment mirrors must agree. The final post-GC observation is outside
 the sampled-peak window: it may exceed that peak or fall below the baseline.
-This validation does not supply protected memory budgets or noise estimates.
+This single-report validation does not supply protected memory budgets or noise estimates.
+The producer also records the one loaded native binary's SHA-256/size using a bounded
+physical-file snapshot, plus the loaded JavaScript descriptors used for its stable
+closure. Native bytes are hashed before warmup/GC and the read Buffer is not retained
+through RSS sampling; Wasm reports record `nativeArtifact: null`. These extra schema-4
+fields support the separate protected native-memory scope above, without changing
+the alpha workload or qualifying historical reports retroactively.
 
 The runner validates `release-packages/manifest.json` before it invokes npm, installs the root
 and current-platform archives into a disposable consumer, places a byte-identical native binary

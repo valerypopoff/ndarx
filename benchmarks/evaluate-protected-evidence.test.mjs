@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encode, fixture } from '../tests/support/protected-evidence-fixture.mjs';
+import { memoryFixture } from '../tests/support/protected-memory-fixture.mjs';
+import { PROTECTED_MEMORY_SCOPE } from './protected-memory-schema.mjs';
 import { main, MAX_PROTECTED_ENVELOPE_BYTES, readProtectedEvidence } from './evaluate-protected-evidence.mjs';
 
 const cliUrl = new URL('./evaluate-protected-evidence.mjs', import.meta.url);
@@ -79,6 +81,85 @@ test('real CLI exits 2 for unstable valid reports with the full structured faile
   const marker = await expectFailed(paths, /5% MAD/);
   assert.ok(marker.verdict.rows.some((row) => row.status === 'unstable'));
   assert.equal(marker.verdict.documents.candidate.sha256, hash(await readFile(paths.candidate)));
+});
+
+test('memory CLI dispatch preserves the exact 110% boundary and scope-specific original-byte verdicts', async (t) => {
+  for (const [candidatePeak, expected] of [[110, 0], [111, 1]]) {
+    const paths = await filesFor(t, memoryFixture({ candidatePeak }));
+    const result = run(paths.args);
+    assert.equal(result.status, expected, result.stderr);
+    const verdict = await readJson(paths.output);
+    assert.equal(verdict.scope, PROTECTED_MEMORY_SCOPE);
+    assert.equal(verdict.exitCode, expected);
+    assert.equal(verdict.rows.length, 2);
+    assert.equal(verdict.acceptanceEstablished, false);
+    assert.equal(verdict.documents.baseline.sha256, hash(await readFile(paths.baseline)));
+    assert.equal(verdict.documents.candidate.sha256, hash(await readFile(paths.candidate)));
+    await assert.rejects(readFile(`${paths.output}.in-progress.json`), { code: 'ENOENT' });
+    await assert.rejects(readdir(`${paths.output}.lock`), { code: 'ENOENT' });
+  }
+});
+
+test('memory CLI fails independently on group noise and across-group noise with the complete verdict', async (t) => {
+  for (const candidatePeak of [
+    [80, 100, 120, 80, 100, 120, 80, 100, 120],
+    [80, 80, 80, 100, 100, 100, 120, 120, 120],
+  ]) {
+    const paths = await filesFor(t, memoryFixture({ candidatePeak }));
+    const marker = await expectFailed(paths, /5% MAD/);
+    assert.equal(marker.verdict.scope, PROTECTED_MEMORY_SCOPE);
+    assert.equal(marker.verdict.rows.length, 2);
+    assert.equal(marker.verdict.rows.find((row) => row.metric === 'peak').status, 'unstable');
+  }
+});
+
+test('a memory excursion hidden by the median still fails the absolute budget at the real CLI', async (t) => {
+  const paths = await filesFor(t, memoryFixture({ candidatePeak: [100, 100, 1001, 100, 100, 100, 100, 100, 100] }));
+  const result = run(paths.args);
+  assert.equal(result.status, 1, result.stderr);
+  const verdict = await readJson(paths.output);
+  const peak = verdict.rows.find((row) => row.metric === 'peak');
+  assert.equal(peak.candidate.medianBytes, 100);
+  assert.equal(peak.candidateBudgetExceeded, true);
+  assert.equal(peak.status, 'regression');
+});
+
+test('native comparison and memory scopes cannot be mixed or silently selected by fallback', async (t) => {
+  for (const reverse of [false, true]) {
+    const native = fixture();
+    const memory = memoryFixture();
+    const paths = await filesFor(t, reverse
+      ? { baseline: memory.baseline, candidate: native.candidate }
+      : { baseline: native.baseline, candidate: memory.candidate });
+    await expectFailed(paths, /scopes must match/);
+  }
+  const unknown = memoryFixture();
+  unknown.baseline.envelope.scope = 'future-scope';
+  const marker = await expectFailed(await filesFor(t, unknown), /unsupported protected evidence scope/);
+  assert.equal(marker.verdict.scope, null);
+});
+
+test('memory evidence reuses stale-input revalidation and never publishes a stale pass', async (t) => {
+  const paths = await filesFor(t, memoryFixture());
+  assert.equal(await main(paths.args, { afterInputsRead: async () => {
+    const reportPath = join(dirname(paths.candidate), 'reports/1.json');
+    await writeFile(reportPath, Buffer.concat([await readFile(reportPath), Buffer.from(' ')]));
+  } }), 2);
+  await assert.rejects(readFile(paths.output), { code: 'ENOENT' });
+  const marker = await readJson(`${paths.output}.in-progress.json`);
+  assert.equal(marker.verdict.scope, PROTECTED_MEMORY_SCOPE);
+  assert.equal(marker.verdict.acceptanceEstablished, false);
+  assert.match(marker.error, /byte size mismatch/);
+});
+
+test('memory evidence publication preserves an occupied output unchanged', async (t) => {
+  const paths = await filesFor(t, memoryFixture());
+  assert.equal(run(paths.args).status, 0);
+  const bytes = await readFile(paths.output);
+  const repeated = run(paths.args);
+  assert.equal(repeated.status, 2);
+  assert.match(repeated.stderr, /already exists/);
+  assert.deepEqual(await readFile(paths.output), bytes);
 });
 
 test('literal traversal, unsupported schema, digest mutation and invalid UTF-8 fail before publication', async (t) => {

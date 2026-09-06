@@ -593,6 +593,21 @@ boundary is implemented. `evaluate-protected-evidence.mjs` adds bounded original
 filesystem reads, exact inventory/containment checks and fresh atomic offline verdicts,
 but does not authorize review, authenticate archives or run a protected collector.
 Its real CLI/failure-path tests are included in `bench:diagnostic:test`.
+`protected-evidence-common.mjs` owns only shared reference/build/digest/envelope
+mechanics. `protected-memory-schema.mjs` adds a separate native-memory scope and
+the same offline boundary dispatches explicitly by scope; do not fold optional
+memory fields into the native-comparison contract or infer a combined pass.
+The memory scope requires nine fresh-process declarations in three chronological
+groups, stable group/across-group RSS, explicit absolute budgets and the fixed
+110% aggregate ceiling. It preserves zero/negative growth as diagnostics and checks
+every raw RSS value against its budget. `memory-schema.mjs` still owns the unchanged
+alpha health protocol. `memory-provenance.mjs` captures the native descriptor before
+warmup/GC; protected verification recomputes the stable closure from the emitted
+loaded-JavaScript descriptors and rejects legacy reports missing identities.
+Path checks preserve the producer's Windows absolute-path ordering and reject embedded
+NULs; inherited thread declarations preserve strings exactly, including empty and `unset`.
+Fixtures declare synthetic budgets/hosts, never production acceptance. Memory
+collector integration, real independent execution and approved budgets remain OPEN.
 `scripts/collect-protected-native-evidence.mjs` connects the existing retained runner
 to native envelopes with three sequential full comparisons. `bench:protected:collect`
 requires the exact clean candidate checkout that owns the loaded collector implementation,
