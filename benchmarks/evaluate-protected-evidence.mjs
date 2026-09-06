@@ -18,6 +18,10 @@ import {
   PROTECTED_MEMORY_SCOPE, evaluateProtectedMemoryEvidence,
   validateProtectedMemoryEnvelope, verifyProtectedMemoryEvidenceBytes,
 } from './protected-memory-schema.mjs';
+import {
+  PROTECTED_WASM_SCOPE, evaluateProtectedWasmEvidence,
+  validateProtectedWasmEnvelope, verifyProtectedWasmEvidenceBytes,
+} from './protected-wasm-schema.mjs';
 import { protectedEvidenceReferences } from './protected-evidence-common.mjs';
 import { evaluateProtectedRequiredScopes, PROTECTED_REQUIRED_NATIVE_SCOPE } from './protected-required-scopes.mjs';
 import {
@@ -47,6 +51,10 @@ const profiles = new Map([
   [PROTECTED_MEMORY_SCOPE, {
     contractField: 'workload', validate: validateProtectedMemoryEnvelope,
     verify: verifyProtectedMemoryEvidenceBytes, evaluate: evaluateProtectedMemoryEvidence,
+  }],
+  [PROTECTED_WASM_SCOPE, {
+    contractField: 'workload', validate: validateProtectedWasmEnvelope,
+    verify: verifyProtectedWasmEvidenceBytes, evaluate: evaluateProtectedWasmEvidence,
   }],
 ]);
 function profileFor(scope) {
@@ -251,7 +259,7 @@ export async function main(argv = process.argv.slice(2), { afterAttemptStarted, 
   try {
     const options = parseArguments(argv);
     if (options.help) {
-      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOr: --required-native-scopes --baseline-comparison <envelope.json> --candidate-comparison <envelope.json> --baseline-memory <envelope.json> --candidate-memory <envelope.json> --output <fresh-verdict.json>\nOffline native comparison or native memory scope; single-scope inputs must match. Combined mode requires both scopes and matching candidate identities/conditions. Exit 0: required scope(s) pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization, archive authenticity and release acceptance remain unproven.');
+      console.log('Usage: node benchmarks/evaluate-protected-evidence.mjs --baseline <envelope.json> --candidate <envelope.json> --output <fresh-verdict.json>\nOr: --required-native-scopes --baseline-comparison <envelope.json> --candidate-comparison <envelope.json> --baseline-memory <envelope.json> --candidate-memory <envelope.json> --output <fresh-verdict.json>\nOffline native comparison, native memory or explicitly selected Wasm-flavor scope; single-scope inputs and flavors must match. Combined native mode requires timing and memory with matching candidate identities/conditions, not Wasm coverage. Exit 0: required scope(s) pass; 1: stable regression; 2: invalid or unstable evidence. Review authorization, archive authenticity and release acceptance remain unproven.');
       return 0;
     }
     state = freshAttempt(options.output, attemptId);

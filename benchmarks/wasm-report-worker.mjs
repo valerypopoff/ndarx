@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
 
 import { captureBenchmarkEnvironment } from './environment.mjs';
 import { wasmFlavorFiles } from './wasm-flavor-package.mjs';
+import { captureWasmSelectedArtifacts, captureWasmWorkerArtifacts } from './wasm-provenance.mjs';
 import { normalizeWasmBuildIdentity } from '../scripts/wasm-build-identity.mjs';
 import {
-  assertPathBelow,
-  assertRealPathBelow,
   readJavaScriptBuildIdentity,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
@@ -124,7 +123,7 @@ async function main() {
       && (runtime.backend?.wasmFlavor !== options.wasmFlavor || ndarx.wasmTierFlavor !== options.wasmFlavor)) {
     throw new Error(`requested Wasm flavor ${options.wasmFlavor}, but runtime loaded ${runtime.backend?.wasmFlavor}`);
   }
-  const loadedWasmArtifacts = (() => {
+  const loadedWasmPaths = (() => {
     if (tier !== 'wasm') return [];
     const wasmFlavor = runtime.backend?.wasmFlavor;
     const { wasmLoadCandidates } = loaderRequire(join(packageRoot, 'dist', 'loader-strategy.js'));
@@ -149,19 +148,11 @@ async function main() {
         throw new Error('selected Wasm binding and JavaScript source build identities disagree');
       }
     }
-    return [candidate.modulePath, candidate.binaryPath].map((path) => {
-      const resolvedPath = assertRealPathBelow(packageRoot, path, 'loaded Wasm artifact');
-      if (!existsSync(resolvedPath) || !lstatSync(resolvedPath).isFile()) {
-        throw new Error(`loaded Wasm artifact does not exist: ${resolvedPath}`);
-      }
-      return {
-        path: resolvedPath,
-        relativePath: relative(packageRoot, resolvedPath).replaceAll(sep, '/'),
-        sha256: createHash('sha256').update(readFileSync(resolvedPath)).digest('hex'),
-        sizeBytes: statSync(resolvedPath).size,
-      };
-    });
+    return [candidate.modulePath, candidate.binaryPath];
   })();
+  const selectedArtifactsBeforeWork = tier === 'wasm'
+    ? await captureWasmSelectedArtifacts({ packageRoot, loadedWasmPaths, wasmFlavor: runtime.backend?.wasmFlavor })
+    : [];
 
   // Runtime flavor and selected module identity must be checked before any
   // fixtures or timed calls are created, including explicit-flavor failures.
@@ -169,25 +160,19 @@ async function main() {
 
   // Observe the complete executed closure, including modules first loaded by
   // an operation. Pre-timing flavor checks must not hide these lazy imports.
-  const loadedNativeArtifacts = Object.keys(loaderRequire.cache)
+  const loadedNativePaths = Object.keys(loaderRequire.cache)
     .filter((path) => path.endsWith('.node'))
     .map((path) => resolve(path));
-  for (const path of loadedNativeArtifacts) {
-    assertPathBelow(packageRoot, path, 'loaded native artifact');
-    assertRealPathBelow(packageRoot, path, 'loaded native artifact');
-  }
   const distRoot = `${resolve(packageRoot, 'dist')}${sep}`;
-  const loadedJavaScriptArtifacts = Object.keys(loaderRequire.cache)
+  const loadedJavaScriptPaths = Object.keys(loaderRequire.cache)
     .map((path) => resolve(path))
-    .filter((path) => path.startsWith(distRoot) && path.endsWith('.js'))
-    .sort((left, right) => relative(distRoot, left).localeCompare(relative(distRoot, right)))
-    .map((path) => ({
-      path,
-      relativePath: relative(distRoot, path).replaceAll(sep, '/'),
-      sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
-      sizeBytes: statSync(path).size,
-    }));
-  const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, loadedJavaScriptArtifacts, {
+    .filter((path) => path.startsWith(distRoot) && path.endsWith('.js'));
+  const capturedArtifacts = await captureWasmWorkerArtifacts({ packageRoot, tier, loadedNativePaths,
+    loadedJavaScriptPaths, loadedWasmPaths, wasmFlavor: runtime.backend?.wasmFlavor });
+  if (!isDeepStrictEqual(capturedArtifacts.loadedWasmArtifacts, selectedArtifactsBeforeWork)) {
+    throw new Error('selected Wasm artifact bytes changed during benchmark work');
+  }
+  const javascriptIdentity = verifyJavaScriptBuildIdentity(packageRoot, capturedArtifacts.loadedJavaScriptArtifacts, {
     closureKind: 'stable',
   });
 
@@ -203,9 +188,7 @@ async function main() {
       javascriptBuildIdentity: javascriptIdentity.sidecar?.sourceRevision ?? null,
       javascriptIdentityReason: javascriptIdentity.reason,
       javascriptClosureKind: javascriptIdentity.closureKind,
-      loadedJavaScriptClosure: javascriptIdentity.observedClosure,
-      loadedNativeArtifacts,
-      loadedWasmArtifacts,
+      ...capturedArtifacts,
     },
     runtime,
     environment: await captureBenchmarkEnvironment({

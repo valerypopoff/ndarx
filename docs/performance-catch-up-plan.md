@@ -22,7 +22,9 @@ its nine-observation policy checks absolute RSS budgets and exact 110% median gr
 Nine-process retained native-memory collection and explicit combined timing+memory offline
 enforcement are now implemented, including pre-cleanup installed-byte checks against retained
 archive metadata. Trusted host/review/workflow integration, accepted budgets/baselines,
-protected flavor decisions and broader stride/matmul probes remain OPEN.
+protected flavor collection/required-backend composition and broader stride/matmul probes remain OPEN.
+Schema-4 Wasm producer/alpha validation and separate per-flavor offline decisions are implemented;
+they do not constitute all-backend coverage or controlled performance acceptance.
 The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
 layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
@@ -727,8 +729,10 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   per-flavor execution in disposable consumers are DONE. Native-memory pure/offline
   decisions, native-byte/stable-closure producer descriptors, nine-process retained memory
   collection and explicit required timing+memory offline aggregation are also DONE, reusing
-  the unchanged alpha JSON/validator contract. Next implement protected per-flavor evidence
-  as detailed in B3 item 2; trusted workflow/host activation and reviewed budgets remain OPEN.
+  the unchanged alpha memory JSON/validator contract. Schema-4 Wasm producer/alpha repair
+  and separate protected per-flavor offline decisions are DONE under B3 item 2. Next implement
+  its flavor collector and explicit required-backend composition; trusted workflow/host
+  activation and reviewed budgets remain OPEN.
   Wider executable layout/layer probes remain OPEN.
   Keep custom cases report-only; no scope-only pass establishes combined acceptance.
 - Select a controlled host profile: performance power mode, stable background

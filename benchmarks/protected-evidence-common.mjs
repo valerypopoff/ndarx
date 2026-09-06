@@ -53,7 +53,8 @@ export function protectedEvidenceReferences(envelope, contractField) {
 }
 
 /** Structural checks only; each scope must verify original bytes and semantics. */
-export function validateProtectedEnvelope(envelope, { scope, suite, flavor, contractField = 'caseManifest', scopeError }) {
+export function validateProtectedEnvelope(envelope, { scope, suite, flavor, contractField = 'caseManifest', scopeError,
+  buildValidator = validateBuild }) {
   try {
     fields(envelope, ['schemaVersion', 'scope', 'role', 'suite', 'flavor', contractField, 'policy',
       'hostProfile', 'baselineReview', 'build', 'observations'], 'envelope');
@@ -62,7 +63,7 @@ export function validateProtectedEnvelope(envelope, { scope, suite, flavor, cont
       scopeError ?? 'unsupported scope/suite/flavor');
     requireValue(['baseline', 'candidate'].includes(envelope.role), 'role must be baseline or candidate');
     for (const key of [contractField, 'policy', 'hostProfile', 'baselineReview']) reference(envelope[key], key, 1024 * 1024);
-    validateBuild(envelope.build);
+    buildValidator(envelope.build);
     requireValue(Array.isArray(envelope.observations) && envelope.observations.length >= 3
       && envelope.observations.length <= 64, 'between three and 64 observations are required');
     const ids = new Set();

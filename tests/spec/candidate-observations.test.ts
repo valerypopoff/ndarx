@@ -23,6 +23,7 @@ import {
   FIXTURE_SOURCE_REVISION,
   FIXTURE_TIME,
   fixtureBuildIdentity,
+  wasmEvidenceFixture,
   writeCandidateObservationFixture,
 } from '../support/candidate-observation-fixture.mjs';
 
@@ -438,6 +439,22 @@ describe('candidate observation collection', () => {
     await expect(validateCandidateObservationReport(
       'native-wasm-fixed-1', Buffer.from(JSON.stringify(workerOverride)), context,
     )).rejects.toThrow(/sample 4 wasm must use the full default selection/);
+  });
+
+  it('keeps alpha automatic flavor immutable and rejects historical Wasm schemas', async () => {
+    const fixture = await createCollectorFixture();
+    const context = await observationContext(fixture);
+    for (const flavor of ['scalar', 'simd', 'relaxed-simd']) {
+      const report = wasmEvidenceFixture({ ...context, flavor });
+      await expect(validateCandidateObservationReport(
+        'native-wasm-fixed-1', Buffer.from(JSON.stringify(report)), context,
+      )).rejects.toThrow(/expected flavor/);
+    }
+    const historical = JSON.parse(fixture.reports.get('native-wasm-fixed-1')!.toString('utf8'));
+    historical.schemaVersion = 3;
+    await expect(validateCandidateObservationReport(
+      'native-wasm-fixed-1', Buffer.from(JSON.stringify(historical)), context,
+    )).rejects.toThrow(/schema/);
   });
 
   it('rejects malformed generated timestamps before continuing collection', async () => {

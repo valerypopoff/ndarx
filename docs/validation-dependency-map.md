@@ -220,10 +220,23 @@ stable-root parity evidence.
     The awaited `afterProducer` seam and cleanup/cancellation tests are in
     `tests/spec/retained-benchmark-provenance.test.ts`; archive member digest/size
     snapshot tests are in `tests/spec/release-archives.test.ts`. Shared real installer
-    fixtures live in `tests/support/retained-collector-integration-fixture.mjs`.
+    fixtures live in `tests/support/retained-collector-integration-fixture.mjs`; their alpha
+    schema-4 inventories and mirrors describe actual packaged fixture bytes, not observed timings.
 - `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
   - Own disposable selected-flavor copies, byte/identity checks, source preservation
     and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.
+- `benchmarks/wasm-schema.mjs`, `benchmarks/wasm-provenance.mjs` and their Node tests
+  - Own schema-4 raw timing, worker receipts, runtime mirrors, complete byte-bearing
+    inventories and bounded physical checks. The parent and alpha observation validator
+    share the schema; `wasm-report-parent.test.mjs` covers child-to-parent ownership and
+    fail-fast validation. Alpha retains its automatic-flavor profile.
+- `benchmarks/protected-wasm-schema.mjs` and its Node tests
+  - Own original-byte per-flavor envelopes, three-report/four-pair throughput decisions,
+    exact threshold/stability checks and review/build/host/Node-ABI binding across reports
+    and baseline/candidate. Synthetic fixtures live
+    in `tests/support/protected-wasm-fixture.mjs`; `evaluate-protected-wasm.test.mjs`
+    covers real offline dispatch, mixed flavors/scopes and stale/occupied output handling.
+    Neither a single-flavor verdict nor the native combined verdict supplies all-backend coverage.
 - `benchmarks/add-layers.mjs` and its Node tests
   - Own matched native JS add-layer contracts, counterbalanced order, bounded batches,
     GC/retention policy, output/ownership validation and observed RSS-growth checks.

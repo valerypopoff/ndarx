@@ -18,7 +18,7 @@ that must remain protected while those gaps are closed.
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
-| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison/memory envelope directories and writes fresh single-scope or explicitly required combined offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope or explicitly required combined-native offline verdicts | Original-byte diagnostics; archive/review authentication, required-backend composition and controlled acceptance remain OPEN |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
 | `scripts/collect-protected-memory-evidence.mjs` | Collects nine sequential retained native memory reports and verifies installed artifact bytes before consumer cleanup | Source integration only; real reviewed budgets/baselines and controlled-host acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
@@ -95,8 +95,9 @@ trusted collection of independent candidate and baseline repetitions, shared
 retained-report provenance, memory and per-flavor coverage, and atomic verdict
 retention. B4 then accepts controlled-host evidence. The proposed protected policy
 requires at most 5% MAD and a hard 90% throughput floor once stability passes;
-the local diagnostic evaluator already uses a fixed floor, but protected evidence
-still requires separate implementation and review. Do not treat schema-2 checkout
+the local diagnostic and protected offline evaluators implement fixed floors, but
+trusted collection, required-backend composition and authorized review remain OPEN.
+Do not treat schema-2 checkout
 observations as approved beta baselines.
 
 The shared comparison schema now also verifies serialized median throughput,
@@ -142,14 +143,15 @@ ratio denominators; post-GC RSS may exceed the separately sampled peak. Alpha gr
 limits remain independently enforced. Retained memory collection is implemented below;
 host/review authority remains OPEN and every memory verdict has `acceptanceEstablished: false`.
 
-The shared offline filesystem boundary dispatches only those two recognized scopes:
+The shared offline filesystem boundary dispatches three explicit scopes: native
+comparison, native memory and the per-flavor Wasm scope documented below.
 
 ```bash
 npm run bench:protected:evaluate -- --baseline <baseline/envelope.json> --candidate <candidate/envelope.json> --output <fresh-verdict.json>
 ```
 
-Both inputs must name the same scope. A pass covers that scope only: it is neither
-a combined performance/memory gate nor Wasm-flavor acceptance. Failures before a
+Both inputs must name the same scope and flavor. A pass covers that diagnostic scope
+only, not combined performance/memory, other Wasm flavors or trusted acceptance. Failures before a
 baseline scope is established carry `scope: null`, not an invented scope.
 To explicitly require both native scopes, use:
 
@@ -263,12 +265,12 @@ profile. This verifies the plumbing without treating synthetic data as release t
 Teardown also preserves dangling replacement lock entries and lock-inspection errors;
 an unconfirmed cleanup must not disappear merely because `existsSync` follows a link.
 
-New envelope/record/report reads use bounded descriptors. The reused release-archive
-and alpha-observation validators retain their existing read contracts; this does not
-claim all upstream reads are race-proof or descriptor-bounded. Workflow-run
-authentication, authorized baseline/host review, controlled-host execution, and
-protected Wasm coverage remain R5.1-B work. These commands never dispatch,
-publishes a package or activates the legacy protected workflow.
+Envelope, candidate-record, alpha-report/manifest and retained-archive reads share
+`scripts/bounded-evidence-file.mjs`; selective archive metadata is captured in the
+same bounded parse. This is not a claim that every upstream read is race-proof.
+Workflow-run authentication, authorized baseline/host review, controlled-host execution,
+Wasm collection and required-backend composition remain R5.1-B work. These commands
+never dispatch a workflow, publish a package or activate the legacy protected workflow.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
 to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
@@ -406,8 +408,11 @@ or fallback fail; null dirty-build identities remain diagnostic, not fabricated
 clean identities. Copied artifacts are checked again and the temporary package is
 removed before publishing success; unconfirmed child cleanup preserves it.
 If either paired report write fails, both outputs are invalidated with failed markers.
-Subsets/custom timing/explicit flavor selections use separate diagnostic outputs
-and cannot satisfy the full alpha candidate profile or protected flavor baselines.
+Subsets, custom timing and explicit flavors use separate diagnostic outputs.
+Subsets/custom timing cannot satisfy alpha or protected flavor profiles. Explicit
+flavors with the default full workload, timing and fixed-one-thread policy can supply
+their separate protected offline scope, but never alpha's automatic-flavor profile
+or trusted baseline acceptance by themselves.
 The default paired Wasm report keeps its full inventory and original timing policy.
 
 ### Core allocating-add lifetime diagnostic
@@ -805,13 +810,36 @@ directory and every checkout report remain diagnostic. The runner never falls ba
 `--package-root` or `--release-provenance` arguments. An established `sourceArtifactMatch` is still only a
 provenance prerequisite, not a controlled-host performance or release claim.
 
-The native/Wasm report defaults to four samples with alternating native-first
+The schema-4 native/Wasm report defaults to four samples with alternating native-first
 and Wasm-first worker order, fixed one-thread execution, pre-timing value and
 shape checks, a retained result sink, median/MAD reporting, and full host and
 artifact provenance. It is a tier diagnostic only. Use
 `npm run bench:wasm:report -- --threads inherited --json <distinct-path>` for a
 separately named whole-machine observation; do not compare it directly with the
 fixed-one-thread report.
+
+Every worker records its complete executed stable-JavaScript inventory, a native byte
+descriptor (native only), selected Wasm module/binary descriptors (Wasm only), and its
+runtime/environment. The parent adds the owned child-process receipt, validates raw
+timing arithmetic and re-reads bounded installed bytes before accepting that worker.
+Schema 3 lacks these mandatory fields and is historical evidence, not current input.
+Workers honestly record `package-root` mode under a retained parent: only the parent
+receives and validates the retained release-provenance record. Alpha still requires
+four fixed-one-thread pairs, all default workloads and automatic Wasm selection.
+For a localized harness check, `npm run bench:wasm:test` runs only the worker, isolation,
+schema, parent and protected-flavor tests; the complete diagnostic suite includes them too.
+
+`ndarx-protected-wasm-flavor-v1` evaluates one explicit scalar/SIMD/relaxed-SIMD flavor
+from three original schema-4 reports per side. Each report has four alternating pairs.
+Every native and selected-Wasm throughput row independently requires at least 90% of
+baseline after 5% within-report and across-report MAD checks; native/Wasm slowdown is
+diagnostic only. The original workload, flavor, thread policy, reviewed host and baseline
+review and Node engine/ABI must match across reports and baseline/candidate. Byte-bearing native, JavaScript and selected-Wasm identities must be
+consistent within each build. Use the offline evaluator's ordinary `--baseline`,
+`--candidate`, `--output` interface with these envelopes. A per-flavor pass does not cover
+another flavor, and `--required-native-scopes` does not include Wasm. Flavor collection,
+explicit required-backend composition and trusted host/review activation remain OPEN;
+synthetic fixtures and offline passes always retain `acceptanceEstablished: false`.
 
 The Wasm report requires current native, scalar Wasm, and TypeScript builds. It
 compares both tiers in the same process environment; it is not a cross-machine

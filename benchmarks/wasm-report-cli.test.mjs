@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, open, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { commitWasmReport, parseArgs, wasmWorkerArgs } from './wasm-report.mjs';
-import { createWasmFlavorPackage, WASM_FLAVOR_BASE_NAMES, wasmFlavorFiles } from './wasm-flavor-package.mjs';
+import { createWasmFlavorPackage, MAX_WASM_BINARY_ARTIFACT_BYTES, WASM_FLAVOR_BASE_NAMES, wasmFlavorFiles } from './wasm-flavor-package.mjs';
 import { beginComparisonOutputAttempt, failComparisonOutputAttempt } from './comparison-output.mjs';
 import { collectCompiledJavaScriptArtifacts, javascriptClosureMetadata } from '../scripts/artifact-provenance.mjs';
+import { currentPlatformTarget, nativeBinaryName, platformPackageName } from '../scripts/package-contract.mjs';
 import {
   WASM_BENCHMARK_CASES,
   executeWasmCases,
@@ -88,6 +89,9 @@ async function createFlavorFixture(root, { runtimeFlavor, moduleIdentity = null,
   await writeFile(join(root, 'index.js'), 'module.exports = {};\n');
   await writeFile(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
   await writeFile(join(root, 'dist', 'lazy.js'), 'exports.loadedByOperation = true;\n');
+  const target = currentPlatformTarget();
+  const nativeName = nativeBinaryName(target);
+  await writeFile(join(root, nativeName), 'SYNTHETIC non-executable native artifact; fixture only\n');
   await writeFile(join(root, 'dist', 'loader-strategy.js'), `
 const { join } = require('node:path');
 const names = ${JSON.stringify(WASM_FLAVOR_BASE_NAMES)};
@@ -102,10 +106,21 @@ const candidates = require('./loader-strategy.js').wasmLoadCandidates(join(__dir
 const tier = process.env.NDARX_FORCE_WASM === '1' ? 'wasm' : 'native';
 const selected = candidates.find((entry) => existsSync(entry.modulePath));
 if (tier === 'wasm') require(selected.modulePath);
+else {
+  // No native code is loaded: record the real fixture file used by this facade.
+  const path = join(__dirname, '..', ${JSON.stringify(nativeName)});
+  require.cache[path] = { id: path, filename: path, loaded: true, exports: { syntheticNonExecutableArtifact: true } };
+}
 const flavor = ${JSON.stringify(runtimeFlavor ?? null)} || selected.flavor;
 exports.tier = tier;
 exports.wasmTierFlavor = tier === 'wasm' ? flavor : null;
-exports.showRuntime = () => ({ package: { name: 'ndarx', version: '0.1.0-alpha.1', buildIdentity: ${JSON.stringify(runtimeIdentity)} }, backend: { tier, wasmFlavor: tier === 'wasm' ? flavor : null } });
+exports.showRuntime = () => ({
+  package: { name: 'ndarx', version: '0.1.0-alpha.1', buildIdentity: ${JSON.stringify(runtimeIdentity)} },
+  backend: { tier, wasmFlavor: tier === 'wasm' ? flavor : null, nativeFallbackReason: tier === 'wasm' ? 'forced-wasm' : null },
+  platform: { target: ${JSON.stringify(target)}, package: tier === 'native' ? ${JSON.stringify(platformPackageName('ndarx', target))} : null,
+    os: process.platform, arch: process.arch },
+  runtime: { engine: 'node', node: process.version, v8: process.versions.v8, napi: process.versions.napi, modules: process.versions.modules },
+});
 exports.ones = (shape) => {
   if (process.env.NDARX_FIXTURE_REJECT_TIMING === '1') throw new Error('fixture reached timing setup');
   require('./lazy.js');
@@ -121,43 +136,101 @@ exports.add = (left) => ({ shape: left.shape, item: () => 2 });
 }
 
 test('explicit flavor isolation copies only selected unchanged bytes and rejects absent or changed artifacts', async () => {
-  const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-isolation-test-'));
+  const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-isolation-test-')));
   try {
     await createFlavorFixture(source);
     const originalFiles = await readdir(join(source, 'wasm-dist'));
     for (const flavor of Object.keys(WASM_FLAVOR_BASE_NAMES)) {
-      const isolated = createWasmFlavorPackage(source, flavor);
+      const isolated = await createWasmFlavorPackage(source, flavor);
       try {
         assert.notEqual(isolated.packageRoot, source);
         assert.deepEqual((await readdir(join(isolated.packageRoot, 'wasm-dist'))).sort(), [
           ...wasmFlavorFiles(flavor).map((path) => path.split('/').at(-1)), 'package.json',
         ].sort());
-        isolated.assertUnchanged();
+        await isolated.assertUnchanged();
         const artifacts = isolated.metadata.copiedArtifacts.filter((entry) => wasmFlavorFiles(flavor).includes(entry.relativePath))
           .map((entry) => ({ ...entry, path: join(isolated.packageRoot, entry.relativePath) }));
         isolated.assertSelectedArtifacts(artifacts);
         assert.throws(() => isolated.assertSelectedArtifacts(artifacts.map((entry) => ({ ...entry, sha256: '0'.repeat(64) }))), /does not match/);
         await writeFile(join(isolated.packageRoot, wasmFlavorFiles(flavor)[1]), 'changed copy');
-        assert.throws(() => isolated.assertUnchanged(), /changed during/);
+        await assert.rejects(isolated.assertUnchanged(), /changed during/);
       } finally { isolated.dispose(); }
       assert.equal(existsSync(isolated.packageRoot), false);
     }
     assert.deepEqual(await readdir(join(source, 'wasm-dist')), originalFiles);
     await rm(join(source, wasmFlavorFiles('scalar')[1]));
-    assert.throws(() => createWasmFlavorPackage(source, 'scalar'), /ENOENT|requested Wasm artifact/);
+    await assert.rejects(createWasmFlavorPackage(source, 'scalar'), /ENOENT|package artifact must resolve/);
   } finally { await rm(source, { recursive: true, force: true }); }
 });
+
+test('flavor isolation preserves empty auxiliary files and rejects unexpected copied inventory', async () => {
+  const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-copy-bounds-')));
+  let isolated;
+  try {
+    await createFlavorFixture(source);
+    await writeFile(join(source, 'dist', 'empty.d.ts'), '');
+    isolated = await createWasmFlavorPackage(source, 'scalar');
+    assert.equal((await readFile(join(isolated.packageRoot, 'dist', 'empty.d.ts'))).length, 0);
+    await isolated.assertUnchanged();
+    await mkdir(join(isolated.packageRoot, 'unexpected-empty-directory'));
+    await assert.rejects(isolated.assertUnchanged(), /inventory changed/);
+    await rm(join(isolated.packageRoot, 'unexpected-empty-directory'), { recursive: true });
+    await writeFile(join(source, 'dist', 'empty.d.ts'), 'changed original');
+    await assert.rejects(isolated.assertUnchanged(), /changed during/);
+  } finally { isolated?.dispose(); await rm(source, { recursive: true, force: true }); }
+});
+
+test('flavor isolation rejects oversized sparse source files and source aliases', async () => {
+  const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-source-bounds-')));
+  try {
+    await createFlavorFixture(source);
+    const alias = join(source, 'alias');
+    await symlink(source, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(createWasmFlavorPackage(alias, 'scalar'), /real directory|physical|symlink|junction/);
+    const path = join(source, wasmFlavorFiles('scalar')[1]);
+    const handle = await open(path, 'w');
+    try { await handle.truncate(MAX_WASM_BINARY_ARTIFACT_BYTES + 1); } finally { await handle.close(); }
+    await assert.rejects(createWasmFlavorPackage(source, 'scalar'), /byte size is out of bounds/);
+  } finally { await rm(source, { recursive: true, force: true }); }
+});
+
+for (const replacement of ['temporary-directory', 'package-directory']) {
+  test(`flavor cleanup preserves a replaced ${replacement}`, async () => {
+    const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-owner-')));
+    let temporaryRoot;
+    let backup;
+    try {
+      await createFlavorFixture(source);
+      const isolated = await createWasmFlavorPackage(source, 'scalar');
+      temporaryRoot = dirname(isolated.packageRoot);
+      assert.equal(await realpath(temporaryRoot), temporaryRoot);
+      const replaced = replacement === 'temporary-directory' ? temporaryRoot : isolated.packageRoot;
+      backup = `${replaced}.original`;
+      await rename(replaced, backup);
+      await mkdir(replaced);
+      await writeFile(join(replaced, 'preserve.txt'), 'replacement is not owned');
+      assert.throws(() => isolated.dispose(), /identity changed.*replacement must remain untouched/);
+      assert.equal(await readFile(join(replaced, 'preserve.txt'), 'utf8'), 'replacement is not owned');
+      assert.equal(existsSync(backup), true);
+    } finally {
+      // Both replacement and original directories contain only this test's fixtures.
+      if (temporaryRoot) await rm(temporaryRoot, { recursive: true, force: true });
+      if (backup) await rm(backup, { recursive: true, force: true });
+      await rm(source, { recursive: true, force: true });
+    }
+  });
+}
 
 test('explicit flavor workers reject fallback or mismatched module identity before timing', async () => {
   for (const variant of [
     { runtimeFlavor: 'simd', expected: /requested Wasm flavor scalar/ },
     { moduleIdentity: 'a'.repeat(40), runtimeIdentity: null, expected: /module and runtime build identities disagree/ },
   ]) {
-    const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-identity-test-'));
+    const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-identity-test-')));
     let isolated;
     try {
       await createFlavorFixture(source, variant);
-      isolated = createWasmFlavorPackage(source, 'scalar');
+      isolated = await createWasmFlavorPackage(source, 'scalar');
       const options = parseArgs(['--wasm-flavor', 'scalar', '--case', 'add_100K', '--target-ms', '1']);
       const result = spawnSync(process.execPath, wasmWorkerArgs('wasm', isolated.packageRoot, true, options), {
         env: { ...process.env, NDARX_FIXTURE_REJECT_TIMING: '1' }, encoding: 'utf8', windowsHide: true, timeout: 15_000,
@@ -170,7 +243,7 @@ test('explicit flavor workers reject fallback or mismatched module identity befo
 });
 
 test('actual parent reports each explicit flavor as diagnostic and removes its disposable package', async () => {
-  const source = await mkdtemp(join(tmpdir(), 'ndarx-flavor-report-test-'));
+  const source = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-flavor-report-test-')));
   try {
     await createFlavorFixture(source);
     const originalFiles = await readdir(join(source, 'wasm-dist'));
@@ -196,6 +269,10 @@ test('actual parent reports each explicit flavor as diagnostic and removes its d
         assert.equal(sample.wasm.selection.wasmFlavor, flavor);
         assert.deepEqual(sample.wasm.artifactProvenance.loadedWasmArtifacts.map(({ relativePath }) => relativePath), wasmFlavorFiles(flavor));
         for (const tier of ['native', 'wasm']) {
+          const provenance = sample[tier].artifactProvenance;
+          assert.equal(provenance.loadedNativeArtifacts.length, tier === 'native' ? 1 : 0);
+          assert.equal(provenance.nativeArtifact === null, tier === 'wasm');
+          assert.ok(provenance.loadedJavaScriptArtifacts.some(({ relativePath }) => relativePath === 'lazy.js'));
           assert.deepEqual(sample[tier].artifactProvenance.loadedJavaScriptClosure, expectedClosure,
             'provenance must include modules lazily loaded by benchmark operations');
         }
@@ -258,22 +335,9 @@ test('only selected fixtures are allocated and correctness runs before timing', 
 });
 
 test('actual worker accepts parent-selected arguments and executes a lightweight package', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-wasm-worker-cli-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-wasm-worker-cli-')));
   try {
-    await mkdir(join(root, 'dist'));
-    await mkdir(join(root, 'wasm-dist'));
-    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.1.0-alpha.1', type: 'commonjs' }));
-    await writeFile(join(root, 'index.js'), 'module.exports = {};\n');
-    await writeFile(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
-    await writeFile(join(root, 'dist', 'index.js'), `
-exports.tier = 'native';
-exports.showRuntime = () => ({ package: { name: 'ndarx', version: '0.1.0-alpha.1', buildIdentity: null }, backend: { tier: 'native' } });
-exports.ones = (shape) => {
-  if (shape.join(',') !== '100000') throw new Error('unselected fixture was allocated');
-  return { shape };
-};
-exports.add = (left) => ({ shape: left.shape, item: () => 2 });
-`);
+    await createFlavorFixture(root);
     const options = parseArgs(['--case', 'add_100K', '--target-ms', '2']);
     const args = wasmWorkerArgs('native', root, true, options);
     const parsed = parseWasmWorkerArgs(args.slice(1));

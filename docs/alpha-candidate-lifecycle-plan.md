@@ -258,8 +258,10 @@ Update [`releasing.md`](releasing.md), [`alpha-release-checklist.md`](alpha-rele
 [`performance-catch-up-plan.md`](performance-catch-up-plan.md), `ROADMAP.md` and
 `plan.md`. Document schema rejection, exact report policy, artifact layout, CLI
 arguments, failure recovery and what observations do **not** prove. Mark the shared
-memory producer subtask DONE in R5.1-B3 only when implemented; keep its budget
-comparator, per-flavor selection and controlled evidence OPEN.
+memory producer subtask DONE in R5.1-B3 only when implemented. The memory budget
+comparator/retained collection and explicit per-flavor selection/offline evaluator are
+now DONE locally. Keep real approved budgets/baselines, flavor collection/required-backend
+composition and controlled evidence OPEN; local implementation is not acceptance.
 
 ## Validation and completion gates
 

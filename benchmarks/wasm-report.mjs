@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /** Counterbalanced, repeated native-versus-Wasm diagnostic report. */
 
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { WASM_BENCHMARK_CASES, wasmSelection } from './wasm-report-worker.mjs';
 import { createWasmFlavorPackage } from './wasm-flavor-package.mjs';
+import { verifyWasmWorkerArtifacts } from './wasm-provenance.mjs';
+import { WASM_REPORT_SCHEMA, validateWasmEvidenceReport, validateWasmWorkerEvidence } from './wasm-schema.mjs';
 import { runBoundedCommand } from '../scripts/run-bounded-command.mjs';
 
 import {
@@ -58,12 +59,15 @@ Options:
 
 function valueAfter(args, index, flag) {
   const value = args[index + 1];
-  if (!value || value.startsWith('--')) throw new Error(`missing value after ${flag}`);
+  if (!value || value.trim().length === 0 || value.includes('\0') || value.startsWith('--')) {
+    throw new Error(`missing or invalid value after ${flag}`);
+  }
   return value;
 }
 
 export function parseArgs(args) {
   const explicitOutputs = new Set();
+  const seen = new Set();
   const options = {
     samples: 4,
     threads: '1',
@@ -78,6 +82,9 @@ export function parseArgs(args) {
   };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
+    const key = arg === '-h' ? '--help' : arg;
+    if (key !== '--case' && seen.has(key)) throw new Error(`duplicate option ${arg}`);
+    seen.add(key);
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--list-cases') options.listCases = true;
     else if (arg === '--case') {
@@ -151,19 +158,6 @@ function madPercent(values) {
   return median(values.map((value) => Math.abs(value - middle))) / Math.abs(middle) * 100;
 }
 
-function fingerprint(path) {
-  const absolute = resolve(path);
-  if (!existsSync(absolute)) return { path: relative(ROOT, absolute).replaceAll('\\', '/'), status: 'missing' };
-  const stat = statSync(absolute);
-  return {
-    path: relative(ROOT, absolute).replaceAll('\\', '/'),
-    status: 'present',
-    sha256: createHash('sha256').update(readFileSync(absolute)).digest('hex'),
-    sizeBytes: stat.size,
-    modifiedAt: stat.mtime.toISOString(),
-  };
-}
-
 function commandOutput(command, args) {
   const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
   return result.status === 0 ? String(result.stdout || '').trim() : 'unavailable';
@@ -195,9 +189,11 @@ export function wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options) 
   return args;
 }
 
-async function runTier(tier, sample, order, packageRoot, packageRootExplicit, options) {
+export async function runWasmTier(tier, sample, order, packageRoot, packageRootExplicit, options, {
+  commandRunner = runBoundedCommand, verifyArtifacts = verifyWasmWorkerArtifacts,
+} = {}) {
   const workerArgs = wasmWorkerArgs(tier, packageRoot, packageRootExplicit, options);
-  const result = await runBoundedCommand(process.execPath, workerArgs, {
+  const result = await commandRunner(process.execPath, workerArgs, {
     cwd: packageRoot,
     env: process.env,
     stdio: 'pipe',
@@ -212,7 +208,7 @@ async function runTier(tier, sample, order, packageRoot, packageRootExplicit, op
   } catch (error) {
     throw new Error(`failed to parse ${tier} worker JSON: ${String(error)}`);
   }
-  if (parsed.requestedTier !== tier || parsed.loadedTier !== tier || parsed.correctness?.status !== 'pass') {
+  if (parsed?.requestedTier !== tier || parsed?.loadedTier !== tier || parsed?.correctness?.status !== 'pass') {
     throw new Error(`${tier} worker did not load the requested validated tier`);
   }
   if (tier === 'wasm' && options.wasmFlavor !== null
@@ -224,7 +220,11 @@ async function runTier(tier, sample, order, packageRoot, packageRootExplicit, op
       || !isDeepStrictEqual(Object.keys(parsed.results || {}), selection.selectedCaseIds)) {
     throw new Error(`${tier} worker did not execute the requested case selection and timing policy`);
   }
-  return parsed;
+  const run = { ...parsed, execution: structuredClone(result.execution) };
+  const errors = validateWasmWorkerEvidence(run, { selection, tier });
+  if (errors.length) throw new Error(`invalid ${tier} worker evidence: ${errors.join('; ')}`);
+  await verifyArtifacts(run, { packageRoot });
+  return run;
 }
 
 function assertMatchingProvenance(nativeRun, wasmRun, packageMode) {
@@ -239,6 +239,10 @@ function assertMatchingProvenance(nativeRun, wasmRun, packageMode) {
   if (native.javascriptIdentityReason !== wasm.javascriptIdentityReason
       || native.javascriptBuildIdentity !== wasm.javascriptBuildIdentity) {
     throw new Error('native/Wasm workers disagree about the compiled JavaScript identity');
+  }
+  if (!isDeepStrictEqual(native.loadedJavaScriptArtifacts, wasm.loadedJavaScriptArtifacts)
+      || !isDeepStrictEqual(native.loadedJavaScriptClosure, wasm.loadedJavaScriptClosure)) {
+    throw new Error('native/Wasm workers disagree about the loaded JavaScript artifact bytes');
   }
   if (!Array.isArray(native.loadedWasmArtifacts) || native.loadedWasmArtifacts.length !== 0) {
     throw new Error('native worker unexpectedly recorded Wasm artifacts');
@@ -264,6 +268,9 @@ function assertMatchingProvenance(nativeRun, wasmRun, packageMode) {
     nativeBuildIdentity: native.bindingBuildIdentity,
     wasmBuildIdentity: wasm.bindingBuildIdentity,
     bindingIdentityMatches,
+    nativeArtifact: native.nativeArtifact,
+    loadedJavaScriptArtifacts: native.loadedJavaScriptArtifacts,
+    loadedJavaScriptClosure: native.loadedJavaScriptClosure,
     wasmArtifacts: wasm.loadedWasmArtifacts,
   });
 }
@@ -373,14 +380,15 @@ async function main() {
   let isolation;
   let cleanupComplete = true;
   try {
-    isolation = options.wasmFlavor === null ? null : createWasmFlavorPackage(packageRoot, options.wasmFlavor);
+    isolation = options.wasmFlavor === null ? null : await createWasmFlavorPackage(packageRoot, options.wasmFlavor);
     const workerPackageRoot = isolation?.packageRoot ?? packageRoot;
     const samples = [];
+    let observedProvenance;
     for (let index = 0; index < options.samples; index += 1) {
       const order = index % 2 === 0 ? ['native', 'wasm'] : ['wasm', 'native'];
       const pair = { sample: index + 1, order: order.join('->') };
       for (const tier of order) {
-        pair[tier] = await runTier(
+        pair[tier] = await runWasmTier(
           tier,
           index + 1,
           pair.order,
@@ -390,11 +398,15 @@ async function main() {
         );
       }
       assertMatchingCases(pair.native, pair.wasm);
-      assertMatchingProvenance(pair.native, pair.wasm, packageMode);
+      const pairedProvenance = assertMatchingProvenance(pair.native, pair.wasm, packageMode);
+      if (observedProvenance && !isDeepStrictEqual(pairedProvenance, observedProvenance)) {
+        throw new Error('native/Wasm artifact provenance changed between worker pairs');
+      }
+      observedProvenance = pairedProvenance;
       isolation?.assertSelectedArtifacts(pair.wasm.artifactProvenance.loadedWasmArtifacts);
       samples.push(pair);
     }
-    isolation?.assertUnchanged();
+    await isolation?.assertUnchanged();
     const rows = summarizeWasmSamples(samples);
     const checkoutRevision = options.packageRoot
       ? null
@@ -442,9 +454,8 @@ async function main() {
       sourceArtifactMatch: provenanceAssessment.sourceArtifactMatch,
       sourceArtifactMatchComponents: provenanceAssessment.sourceArtifactMatchComponents,
     };
-    const nativeTarget = runtime.native?.platform?.target;
     const report = {
-      schemaVersion: 3,
+      schemaVersion: WASM_REPORT_SCHEMA,
       suite: 'ndarx-native-wasm-slowdown',
       generatedAt: new Date().toISOString(),
       source,
@@ -480,13 +491,15 @@ async function main() {
       },
       runtime,
       artifacts: [
-        ...(nativeTarget ? [fingerprint(join(workerPackageRoot, `ndarx.${nativeTarget}.node`))] : []),
-        fingerprint(join(workerPackageRoot, 'dist', 'index.js')),
-        ...artifactProvenance.wasmArtifacts.map(({ path }) => fingerprint(path)),
-      ],
+        artifactProvenance.nativeArtifact,
+        artifactProvenance.loadedJavaScriptArtifacts.find((entry) => entry.relativePath === 'index.js'),
+        ...artifactProvenance.wasmArtifacts,
+      ].map((artifact) => ({ ...artifact, status: 'present' })),
       samples,
       rows,
     };
+    const errors = validateWasmEvidenceReport(report);
+    if (errors.length) throw new Error(`invalid native/Wasm report: ${errors.join('; ')}`);
     commitWasmReport(report, markdownAttempt, jsonAttempt, isolation);
     process.stdout.write(`Wasm slowdown report written to ${relative(ROOT, outPath)}\n`);
     process.stdout.write(`Raw JSON written to ${relative(ROOT, jsonPath)}\n`);

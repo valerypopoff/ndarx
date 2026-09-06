@@ -647,7 +647,9 @@ caller-supplied evidence/lock paths. Cleanup still owns only the newly created l
 The integration test additionally uses real archive/candidate/alpha validators and
 offline npm installation into fresh consumers. Its full-profile measurement/native
 payload is synthetic and labeled; a tiny actual comparison-producer report must instead
-reach schema validation and fail the protected profile gate. An additional test covers
+reach schema validation and fail the protected profile gate. Shared alpha fixtures bind
+schema-4 native/JS/Wasm descriptors and all parent/worker mirrors to their actual packaged
+fixture bytes; synthetic timings never authenticate observed execution. An additional test covers
 teardown: inspect the lock entry with `lstat`, not `existsSync`, so dangling replacement
 links or inspection failures preserve the fixture root and cleanup evidence. Full
 canonical compiled-native candidate collection is still required.
@@ -655,6 +657,24 @@ The native collector is not workflow authentication or physical-host/review auth
 Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cleanup
 locks, and use the separate receipt/marker contract documented in
 [`benchmarking.md`](benchmarking.md).
+
+`benchmarks/wasm-schema.mjs` owns schema-4 raw worker/report validation. The producer,
+alpha observation validator and protected per-flavor evaluator share this owner rather
+than maintaining incompatible report shapes. Alpha's auto/default/fixed-one-thread
+profile is immutable; explicit flavors have a separate retained validation profile.
+Worker `package-root` provenance is subordinate to the retained parent's archive record,
+not a claim that each worker independently authenticated archives. Reject old schema-3
+reports; never rewrite preserved observations to supply missing identities or receipts.
+`wasm-provenance.mjs` captures and verifies bounded native/JS/Wasm descriptors. Keep
+per-worker physical checks before the next worker and preserve complete lazy-loaded JS
+inventories. Explicit flavor isolation uses physical OS temporary parents and identity-bound
+cleanup; its source and isolated byte inventories must agree before publication.
+`protected-wasm-schema.mjs` owns three-report/four-pair native and selected-Wasm decisions,
+with independent 90% throughput floors and 5% within/across-report MAD. Raw decimal
+measurements determine threshold decisions; rounded summaries and slowdown ratios cannot
+override them. Require the same Node engine/ABI across every report and both sides while
+allowing candidate package/build identities to change. The offline dispatch covers one flavor only. Shared-collector integration,
+required-backend composition, approved baselines and trusted execution remain separate work.
 
 `scripts/bounded-evidence-file.mjs` owns shared descriptor-bounded reads for offline
 protected evidence, candidate records, alpha reports/manifests and retained archives.

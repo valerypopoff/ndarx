@@ -25,12 +25,12 @@ import {
 } from '../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
 import { MEMORY_REPORT_SCHEMA, validateMemoryEvidenceReport } from '../benchmarks/memory-schema.mjs';
-import { WASM_BENCHMARK_CASES, wasmSelection } from '../benchmarks/wasm-report-worker.mjs';
+import { WASM_REPORT_SCHEMA, validateRetainedWasmEvidenceReport } from '../benchmarks/wasm-schema.mjs';
 
 export const ALPHA_OBSERVATION_PROFILE = 'alpha-observations-v1';
 export const CANDIDATE_OBSERVATION_MANIFEST_SCHEMA = 1;
 export const RETAINED_MEMORY_REPORT_SCHEMA = MEMORY_REPORT_SCHEMA;
-export const RETAINED_WASM_REPORT_SCHEMA = 3;
+export const RETAINED_WASM_REPORT_SCHEMA = WASM_REPORT_SCHEMA;
 export const MAX_OBSERVATION_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_OBSERVATION_REPORT_BYTES = 32 * 1024 * 1024;
 export const MAX_OBSERVATION_TOTAL_BYTES = 128 * 1024 * 1024;
@@ -91,7 +91,6 @@ const isoMilliseconds = (value, label, errors) => {
   }
   return timestamp;
 };
-const positiveFinite = (value) => Number.isFinite(value) && value > 0;
 const positiveSafeInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const matchingClosure = (observed, expected) => isRecord(observed)
   && isRecord(expected)
@@ -127,9 +126,6 @@ function validateArtifactProvenance(provenance, {
   packageIdentity,
   manifestSha256,
   closure,
-  pairedTiers = false,
-  requireReleaseProvenance = true,
-  requireSourceArtifactMatch = true,
 }, label) {
   const errors = [];
   if (!isRecord(provenance)) return [`${label} artifact provenance must be an object`];
@@ -137,14 +133,9 @@ function validateArtifactProvenance(provenance, {
   if (!isDeepStrictEqual(provenance.packageIdentity, packageIdentity)) {
     errors.push(`${label} package identity does not match candidate`);
   }
-  const bindingIdentity = pairedTiers ? provenance.nativeBuildIdentity : provenance.bindingBuildIdentity;
   if (provenance.javascriptBuildIdentity !== sourceRevision
-      || bindingIdentity !== sourceRevision
-      || (pairedTiers && provenance.wasmBuildIdentity !== sourceRevision)) {
+      || provenance.bindingBuildIdentity !== sourceRevision) {
     errors.push(`${label} binding/JavaScript build identity does not match candidate source`);
-  }
-  if (pairedTiers && provenance.bindingIdentityMatches !== true) {
-    errors.push(`${label} native/Wasm build identities must match the candidate source`);
   }
   if (provenance.javascriptIdentityReason !== null) {
     errors.push(`${label} JavaScript identity must be established`);
@@ -153,12 +144,12 @@ function validateArtifactProvenance(provenance, {
       || provenance.loadedJavaScriptClosure?.algorithm !== JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM)) {
     errors.push(`${label} loaded JavaScript closure does not match retained root identity`);
   }
-  if (requireSourceArtifactMatch && provenance.sourceArtifactMatch !== 'established') {
+  if (provenance.sourceArtifactMatch !== 'established') {
     errors.push(`${label} source/artifact match is not established`);
   }
   const release = provenance.releaseProvenance;
-  if (requireReleaseProvenance && (!isRecord(release) || release.manifestSha256 !== manifestSha256
-      || !Array.isArray(release.archives) || release.archives.length < 2)) {
+  if (!isRecord(release) || release.manifestSha256 !== manifestSha256
+      || !Array.isArray(release.archives) || release.archives.length < 2) {
     errors.push(`${label} release provenance does not match the retained archive manifest`);
   }
   return errors;
@@ -214,145 +205,6 @@ async function validateComparisonReport(report, context, reportId) {
   return errors;
 }
 
-const median = (values) => {
-  const sorted = values.slice().sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
-};
-const madPercent = (values) => {
-  const middle = median(values);
-  return middle === 0 ? 0 : median(values.map((value) => Math.abs(value - middle))) / Math.abs(middle) * 100;
-};
-const closeEnough = (actual, expected) => Number.isFinite(actual) && Math.abs(actual - expected) <= Math.max(1e-12, Math.abs(expected) * 1e-9);
-const WASM_CASES = WASM_BENCHMARK_CASES;
-const FULL_WASM_SELECTION = wasmSelection();
-
-function validateWasmReport(report, context) {
-  const errors = [];
-  if (!isRecord(report) || report.schemaVersion !== RETAINED_WASM_REPORT_SCHEMA
-      || report.suite !== 'ndarx-native-wasm-slowdown') {
-    return ['native-wasm-fixed-1: report schema or suite is invalid'];
-  }
-  if (report.policy?.samples !== 4 || report.policy?.threadMode !== '1'
-      || report.policy?.threadPolicy !== 'fixed:1') {
-    errors.push('native-wasm-fixed-1: policy must be four counterbalanced fixed-one-thread pairs');
-  }
-  if (!isDeepStrictEqual(report.selection, FULL_WASM_SELECTION)) {
-    errors.push('native-wasm-fixed-1: selection must include every case with the default timing policy');
-  }
-  if (!fixedOneThreadEnvironment(report.policy?.threadEnvironment)) {
-    errors.push('native-wasm-fixed-1: fixed numeric thread environment must be recorded');
-  }
-  if (report.claimEligibility?.eligible !== true || report.claimEligibility?.reasons?.length !== 0) {
-    errors.push('native-wasm-fixed-1: report eligibility must be established without disqualifiers');
-  }
-  if (report.source?.gitRevision !== context.sourceRevision
-      || report.source?.worktreeDirty !== false) {
-    errors.push('native-wasm-fixed-1: source identity is not the candidate revision');
-  }
-  const raw = report.artifactProvenance;
-  errors.push(...validateArtifactProvenance(raw, {
-    ...context,
-    pairedTiers: true,
-  }, 'native-wasm-fixed-1'));
-  if (!Array.isArray(report.samples) || report.samples.length !== 4 || !Array.isArray(report.rows) || report.rows.length === 0) {
-    return [...errors, 'native-wasm-fixed-1: exactly four raw samples and nonempty rows are required'];
-  }
-  const rowNames = report.rows.map((row) => row?.name);
-  if (!isDeepStrictEqual(rowNames.slice().sort(), WASM_CASES.map(({ name }) => name).sort())) {
-    errors.push('native-wasm-fixed-1: rows must exactly match the declared worker case inventory');
-  }
-  const wasmFlavors = new Set();
-  const orderCounts = new Map([['native->wasm', 0], ['wasm->native', 0]]);
-  for (let index = 0; index < report.samples.length; index += 1) {
-    const sample = report.samples[index];
-    if (!isRecord(sample) || sample.sample !== index + 1
-        || !['native->wasm', 'wasm->native'].includes(sample.order)) {
-      errors.push(`native-wasm-fixed-1: sample ${index + 1} ordering is invalid`);
-      continue;
-    }
-    orderCounts.set(sample.order, orderCounts.get(sample.order) + 1);
-    const nativePackageRoot = sample.native?.artifactProvenance?.packageRoot;
-    const wasmPackageRoot = sample.wasm?.artifactProvenance?.packageRoot;
-    if (typeof nativePackageRoot !== 'string' || nativePackageRoot.length === 0
-        || nativePackageRoot !== wasmPackageRoot
-        || !isDeepStrictEqual(
-          sample.native?.artifactProvenance?.packageIdentity,
-          sample.wasm?.artifactProvenance?.packageIdentity,
-        )) {
-      errors.push(`native-wasm-fixed-1: sample ${index + 1} tiers must load one installed package root`);
-    }
-    for (const tier of ['native', 'wasm']) {
-      const run = sample[tier];
-      if (!isDeepStrictEqual(run?.selection, FULL_WASM_SELECTION)) {
-        errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} must use the full default selection`);
-      }
-      if (run?.requestedTier !== tier || run?.loadedTier !== tier || run?.correctness?.status !== 'pass') {
-        errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} correctness/tier is invalid`);
-      }
-      const names = Object.keys(run?.results || {}).sort();
-      if (JSON.stringify(names) !== JSON.stringify(rowNames.slice().sort())) {
-        errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} case inventory differs from rows`);
-      }
-      for (const [name, result] of Object.entries(run?.results || {})) {
-        const expectedCase = WASM_CASES.find((entry) => entry.name === name);
-        if (result?.size !== expectedCase?.size || !positiveFinite(result?.opsPerSec) || !positiveFinite(result?.meanMs)
-            || !positiveSafeInteger(result?.iterations)) {
-          errors.push(`native-wasm-fixed-1: sample ${index + 1} ${tier} ${name} timing is invalid`);
-        }
-      }
-      if (tier === 'wasm') {
-        const flavor = run?.runtime?.backend?.wasmFlavor;
-        if (typeof flavor !== 'string' || flavor.length === 0) {
-          errors.push(`native-wasm-fixed-1: sample ${index + 1} Wasm flavor is missing`);
-        } else {
-          wasmFlavors.add(flavor);
-        }
-      }
-      errors.push(...validateArtifactProvenance(run?.artifactProvenance, {
-        ...context,
-        closure: context.buildIdentity?.javascriptClosures?.stable,
-        requireReleaseProvenance: false,
-        requireSourceArtifactMatch: false,
-      }, `native-wasm-fixed-1 sample ${index + 1} ${tier}`));
-    }
-  }
-  if (orderCounts.get('native->wasm') !== 2 || orderCounts.get('wasm->native') !== 2) {
-    errors.push('native-wasm-fixed-1: sample order must contain two pairs in each counterbalanced direction');
-  }
-  if (wasmFlavors.size !== 1) errors.push('native-wasm-fixed-1: every sample must load one consistent Wasm flavor');
-  if (!Array.isArray(raw?.wasmArtifacts) || raw.wasmArtifacts.length !== 2) {
-    errors.push('native-wasm-fixed-1: selected Wasm module and binary artifacts must be recorded');
-  }
-  for (const row of report.rows) {
-    const expectedCase = WASM_CASES.find((entry) => entry.name === row?.name);
-    if (row?.size !== expectedCase?.size) errors.push(`native-wasm-fixed-1: ${row?.name ?? 'unknown'} has an unexpected case size`);
-    const samples = report.samples.map((sample) => ({
-      native: sample.native?.results?.[row.name],
-      wasm: sample.wasm?.results?.[row.name],
-    }));
-    const nativeOps = samples.map(({ native }) => native?.opsPerSec);
-    const nativeMeans = samples.map(({ native }) => native?.meanMs);
-    const wasmOps = samples.map(({ wasm }) => wasm?.opsPerSec);
-    const wasmMeans = samples.map(({ wasm }) => wasm?.meanMs);
-    const slowdowns = samples.map(({ native, wasm }) => wasm?.meanMs / native?.meanMs);
-    if ([...nativeOps, ...nativeMeans, ...wasmOps, ...wasmMeans, ...slowdowns].some((value) => !positiveFinite(value))) continue;
-    for (const [actual, expected, label] of [
-      [row.native?.opsPerSec, median(nativeOps), 'native median throughput'],
-      [row.native?.meanMs, median(nativeMeans), 'native median latency'],
-      [row.native?.madPercent, madPercent(nativeOps), 'native MAD'],
-      [row.wasm?.opsPerSec, median(wasmOps), 'Wasm median throughput'],
-      [row.wasm?.meanMs, median(wasmMeans), 'Wasm median latency'],
-      [row.wasm?.madPercent, madPercent(wasmOps), 'Wasm MAD'],
-      [row.wasmSlowdown, median(slowdowns), 'slowdown'],
-      [row.wasmSlowdownMadPercent, madPercent(slowdowns), 'slowdown MAD'],
-    ]) {
-      if (!closeEnough(actual, expected)) errors.push(`native-wasm-fixed-1: ${row.name} ${label} does not match raw samples`);
-    }
-  }
-  return errors;
-}
-
 function validateMemoryReport(report, context) {
   const errors = validateMemoryEvidenceReport(report).map((error) => `memory-native: ${error}`);
   if (!isRecord(report)) return errors;
@@ -395,7 +247,7 @@ export async function validateCandidateObservationReport(id, bytes, context) {
   errors.push(...(id.startsWith('comparison-')
     ? await validateComparisonReport(report, context, id)
     : id === 'native-wasm-fixed-1'
-      ? validateWasmReport(report, context)
+      ? validateRetainedWasmEvidenceReport(report, context, { flavor: null }).map((error) => `native-wasm-fixed-1: ${error}`)
       : validateMemoryReport(report, context)));
   if (errors.length > 0) {
     throw new Error(`invalid candidate observation ${id}:\n- ${errors.join('\n- ')}`);

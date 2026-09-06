@@ -1,9 +1,16 @@
 /** Disposable package isolation for explicit Wasm-flavor diagnostics. */
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { assertRealPathBelow, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
+import { assertDirectoryChain, readBoundedFile } from '../scripts/bounded-evidence-file.mjs';
+import { evidencePathState, sameEvidenceFile, sameEvidenceIdentity } from '../scripts/evidence-file-identity.mjs';
+import { getPhysicalTemporaryDirectory } from '../scripts/physical-temporary-directory.mjs';
+
+export const MAX_WASM_NATIVE_ARTIFACT_BYTES = 512 * 1024 * 1024;
+export const MAX_WASM_BINARY_ARTIFACT_BYTES = 256 * 1024 * 1024;
+export const MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES = 32 * 1024 * 1024;
 
 export const WASM_FLAVOR_BASE_NAMES = Object.freeze({
   scalar: 'ndarx_wasm', simd: 'ndarx_wasm_simd', 'relaxed-simd': 'ndarx_wasm_relaxed_simd',
@@ -17,33 +24,65 @@ export function wasmFlavorFiles(flavor) {
   return [`${base}.js`, `${base}_bg.wasm`];
 }
 
-function fingerprint(path, relativePath) {
-  if (!lstatSync(path).isFile()) throw new Error(`package artifact must be a regular file: ${path}`);
-  const bytes = readFileSync(path);
-  return { relativePath, sha256: createHash('sha256').update(bytes).digest('hex'), sizeBytes: bytes.length };
+async function snapshot(root, relativePath) {
+  const path = assertRealPathBelow(root, join(root, relativePath), 'package artifact');
+  assertDirectoryChain(dirname(path));
+  const before = evidencePathState(path);
+  if (!before.isFile() || before.isSymbolicLink()) throw new Error(`package artifact must be a regular file: ${path}`);
+  let bytes;
+  if (before.size === 0n) {
+    // Empty auxiliary files are valid package members. They have no payload to
+    // read or allocate; preserve their exact empty snapshot with identity checks.
+    try {
+      evidencePathState(`${path}.in-progress.json`);
+      throw new Error(`package artifact has an unfinished attempt marker: ${path}`);
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    bytes = Buffer.alloc(0);
+    if (!sameEvidenceFile(before, evidencePathState(path))) throw new Error(`package artifact changed during snapshot: ${path}`);
+  } else bytes = await readBoundedFile(root, path, relativePath.endsWith('.node') ? MAX_WASM_NATIVE_ARTIFACT_BYTES
+    : relativePath.endsWith('.wasm') ? MAX_WASM_BINARY_ARTIFACT_BYTES : MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES);
+  return { bytes, descriptor: { relativePath, sha256: createHash('sha256').update(bytes).digest('hex'), sizeBytes: bytes.length } };
 }
 
 /** Copy runtime bytes only; omit every unselected flavor, never rename source files. */
-export function createWasmFlavorPackage(sourceRoot, flavor) {
+export async function createWasmFlavorPackage(sourceRoot, flavor) {
   const requiredFiles = wasmFlavorFiles(flavor);
-  const source = resolveNdarxPackageRoot(sourceRoot, { requireWasm: true }).root;
+  const source = assertDirectoryChain(resolveNdarxPackageRoot(sourceRoot, { requireWasm: true }).root);
   for (const relativePath of requiredFiles) {
-    const path = assertRealPathBelow(source, join(source, relativePath), 'requested Wasm artifact');
-    fingerprint(path, relativePath);
+    const captured = await snapshot(source, relativePath);
+    if (captured.descriptor.sizeBytes === 0) throw new Error(`requested Wasm artifact must not be empty: ${relativePath}`);
   }
-  const temporaryRoot = mkdtempSync(join(tmpdir(), 'ndarx-wasm-flavor-'));
+  const temporaryParent = getPhysicalTemporaryDirectory();
+  const temporaryRoot = mkdtempSync(join(temporaryParent, 'ndarx-wasm-flavor-'));
+  const temporaryIdentity = evidencePathState(temporaryRoot);
   const packageRoot = join(temporaryRoot, 'package');
   const artifacts = [];
   let disposed = false;
+  let packageIdentity;
+  const assertOwned = () => {
+    assertDirectoryChain(temporaryRoot);
+    if (!sameEvidenceIdentity(temporaryIdentity, evidencePathState(temporaryRoot))) {
+      throw new Error(`disposable Wasm directory identity changed; replacement must remain untouched: ${temporaryRoot}`);
+    }
+    assertRealPathBelow(temporaryParent, temporaryRoot, 'disposable Wasm package root');
+    if (packageIdentity) {
+      assertDirectoryChain(packageRoot);
+      if (!sameEvidenceIdentity(packageIdentity, evidencePathState(packageRoot))) {
+        throw new Error(`isolated Wasm package identity changed; replacement must remain untouched: ${packageRoot}`);
+      }
+    }
+  };
   const dispose = () => {
     if (disposed) return;
-    assertRealPathBelow(tmpdir(), temporaryRoot, 'disposable Wasm package root');
+    assertOwned();
     rmSync(temporaryRoot, { recursive: true, force: true });
     disposed = true;
   };
   try {
     mkdirSync(packageRoot);
-    const copy = (relativePath) => {
+    packageIdentity = evidencePathState(packageRoot);
+    const copy = async (relativePath) => {
+      assertOwned();
       const from = join(source, relativePath);
       const details = lstatSync(from);
       if (details.isSymbolicLink() || (!details.isDirectory() && !details.isFile())) {
@@ -53,27 +92,29 @@ export function createWasmFlavorPackage(sourceRoot, flavor) {
       const to = join(packageRoot, relativePath);
       if (details.isDirectory()) {
         mkdirSync(to, { recursive: true });
-        for (const name of readdirSync(from).sort()) copy(`${relativePath}/${name}`);
+        for (const name of readdirSync(from).sort()) await copy(`${relativePath}/${name}`);
       } else {
-        const expected = fingerprint(from, relativePath);
+        const { bytes, descriptor: expected } = await snapshot(source, relativePath);
+        assertOwned();
         mkdirSync(dirname(to), { recursive: true });
-        copyFileSync(from, to, constants.COPYFILE_EXCL);
-        const actual = fingerprint(to, relativePath);
+        assertDirectoryChain(dirname(to));
+        await writeFile(to, bytes, { flag: 'wx' });
+        const { descriptor: actual } = await snapshot(packageRoot, relativePath);
         if (expected.sha256 !== actual.sha256 || expected.sizeBytes !== actual.sizeBytes) {
           throw new Error(`copied package artifact differs from source: ${relativePath}`);
         }
         artifacts.push(expected);
       }
     };
-    for (const path of ['package.json', 'index.js', 'dist']) copy(path);
-    for (const name of readdirSync(source).filter((name) => name.endsWith('.node')).sort()) copy(name);
-    for (const path of requiredFiles) copy(path);
+    for (const path of ['package.json', 'index.js', 'dist']) await copy(path);
+    for (const name of readdirSync(source).filter((name) => name.endsWith('.node')).sort()) await copy(name);
+    for (const path of requiredFiles) await copy(path);
     // Preserve the generated package boundary (for example its CommonJS type).
-    if (existsSync(join(source, 'wasm-dist', 'package.json'))) copy('wasm-dist/package.json');
+    if (existsSync(join(source, 'wasm-dist', 'package.json'))) await copy('wasm-dist/package.json');
     // Declarations are unnecessary at runtime but retain available selected
     // flavor companions, matching the existing packed-flavor smoke layout.
     for (const path of [`wasm-dist/${WASM_FLAVOR_BASE_NAMES[flavor]}.d.ts`, `wasm-dist/${WASM_FLAVOR_BASE_NAMES[flavor]}_bg.wasm.d.ts`]) {
-      if (existsSync(join(source, path))) copy(path);
+      if (existsSync(join(source, path))) await copy(path);
     }
     const metadata = Object.freeze({
       schemaVersion: 1,
@@ -86,16 +127,33 @@ export function createWasmFlavorPackage(sourceRoot, flavor) {
     return {
       packageRoot,
       metadata,
-      assertUnchanged() {
+      async assertUnchanged() {
+        assertOwned();
+        const inventory = new Set(artifacts.flatMap(({ relativePath }) => {
+          const segments = relativePath.split('/');
+          return segments.map((_, index) => segments.slice(0, index + 1).join('/'));
+        }));
+        const inspectInventory = (relativePath = '') => {
+          for (const name of readdirSync(join(packageRoot, relativePath))) {
+            const entry = relativePath ? `${relativePath}/${name}` : name;
+            const state = lstatSync(join(packageRoot, entry));
+            if (!inventory.delete(entry) || state.isSymbolicLink() || (!state.isFile() && !state.isDirectory())) {
+              throw new Error(`isolated Wasm package inventory changed: ${entry}`);
+            }
+            if (state.isDirectory()) inspectInventory(entry);
+          }
+        };
+        inspectInventory();
+        if (inventory.size) throw new Error('isolated Wasm package inventory changed: missing copied entries');
         for (const expected of artifacts) {
           for (const root of [source, packageRoot]) {
-            const path = assertRealPathBelow(root, join(root, expected.relativePath), 'verified package artifact');
-            const current = fingerprint(path, expected.relativePath);
+            const { descriptor: current } = await snapshot(root, expected.relativePath);
             if (current.sha256 !== expected.sha256 || current.sizeBytes !== expected.sizeBytes) {
               throw new Error(`package artifact changed during Wasm diagnostic: ${expected.relativePath}`);
             }
           }
         }
+        assertOwned();
       },
       assertSelectedArtifacts(loaded) {
         const selected = requiredFiles.map((path) => artifacts.find((entry) => entry.relativePath === path));
@@ -111,7 +169,11 @@ export function createWasmFlavorPackage(sourceRoot, flavor) {
       dispose,
     };
   } catch (error) {
-    dispose();
+    try { dispose(); } catch (cleanupError) {
+      error.cleanupError = cleanupError;
+      error.cleanupComplete = false;
+      error.message += `; isolated Wasm cleanup failed: ${cleanupError.message}`;
+    }
     throw error;
   }
 }

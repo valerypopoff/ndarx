@@ -26,6 +26,7 @@ import {
 import { MEMORY_WORKLOAD, MEMORY_MEASUREMENT_POLICY } from '../../benchmarks/memory-schema.mjs';
 import { WASM_BENCHMARK_CASES, wasmSelection } from '../../benchmarks/wasm-report-worker.mjs';
 import { summarizeWasmSamples } from '../../benchmarks/wasm-report.mjs';
+import { wasmFlavorFiles } from '../../benchmarks/wasm-flavor-package.mjs';
 
 export const FIXTURE_SOURCE_REVISION = 'a'.repeat(40);
 export const FIXTURE_TIME = '2026-08-26T09:59:00.000Z';
@@ -252,65 +253,98 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
   };
 };
 
-const wasmCases = WASM_BENCHMARK_CASES.map(({ name, size }) => [name, size]);
-const wasmRun = ({ tier, packageIdentity, sourceRevision }) => ({
-  requestedTier: tier,
-  loadedTier: tier,
-  selection: wasmSelection(),
-  artifactProvenance: {
-    packageMode: 'retained-package',
-    packageRoot: '/temporary/package',
-    packageIdentity,
-    bindingBuildIdentity: sourceRevision,
-    javascriptBuildIdentity: sourceRevision,
-    javascriptIdentityReason: null,
-    loadedJavaScriptClosure: stableClosure,
-  },
-  runtime: tier === 'wasm' ? { backend: { wasmFlavor: 'scalar' } } : {},
-  correctness: { status: 'pass' },
-  timestamp: FIXTURE_TIME,
-  results: Object.fromEntries(wasmCases.map(([name, size]) => [name, {
-    size,
-    opsPerSec: 100,
-    meanMs: 1,
-    iterations: 1,
-  }])),
-});
-
-const wasmReport = ({ packageIdentity, sourceRevision, manifestSha256 }) => {
+/** Synthetic schema-4 producer declarations, not authenticated execution or measurements. */
+export const wasmEvidenceFixture = ({ packageIdentity, sourceRevision, manifestSha256, flavor = null,
+  generatedAt = FIXTURE_TIME, packageRoot = '/temporary/package', sourcePackageRoot = '/temporary/source-package',
+}) => {
+  const selectedFlavor = flavor ?? 'scalar';
+  const selection = wasmSelection({ wasmFlavor: flavor });
+  const nativeArtifact = { path: `${packageRoot}/ndarx.linux-x64-gnu.node`, sha256: '1'.repeat(64), sizeBytes: 1024 };
+  const loadedJavaScriptArtifacts = [{ path: `${packageRoot}/dist/index.js`, relativePath: 'index.js', sha256: 'c'.repeat(64), sizeBytes: 1 }];
+  const wasmArtifacts = wasmFlavorFiles(selectedFlavor).map((relativePath, index) => ({
+    path: `${packageRoot}/${relativePath}`, relativePath, sha256: String(index + 2).repeat(64), sizeBytes: 1024,
+  }));
+  const host = { platform: 'linux', arch: 'x64', os: 'fixture Linux', cpuModel: 'fixture CPU', logicalCpuCount: 8,
+    totalMemoryBytes: 16 * 1024 ** 3, node: 'v24.18.0', v8: '13.6', napi: '10', rustc: '1.95.0',
+    rustHost: 'x86_64-unknown-linux-gnu',
+    rustFlags: 'collector-process-v1: {"CARGO_ENCODED_RUSTFLAGS":null,"RUSTFLAGS":null}',
+    targetFeatures: 'collector-process-v1: NDARX_BENCH_TARGET_FEATURES=null; artifact features not observed',
+    compilerMetadata: { scope: 'collector-process-v1', artifactBuild: 'not-observed',
+      declarations: { CARGO_ENCODED_RUSTFLAGS: null, RUSTFLAGS: null, NDARX_BENCH_TARGET_FEATURES: null } },
+  };
+  const policy = { samples: 4, threadMode: '1', threadPolicy: 'fixed:1', threadEnvironment: fixedThreadEnvironment };
+  const run = (tier, ordinal) => {
+    const end = Date.parse(generatedAt) - (7 - ordinal) * 12_000;
+    return {
+      requestedTier: tier, loadedTier: tier, selection: structuredClone(selection),
+      artifactProvenance: {
+        packageMode: 'package-root', packageRoot, packageIdentity: structuredClone(packageIdentity),
+        bindingBuildIdentity: sourceRevision, javascriptBuildIdentity: sourceRevision, javascriptIdentityReason: null,
+        javascriptClosureKind: 'stable', loadedJavaScriptArtifacts: structuredClone(loadedJavaScriptArtifacts),
+        loadedJavaScriptClosure: structuredClone(stableClosure),
+        nativeArtifact: tier === 'native' ? structuredClone(nativeArtifact) : null,
+        loadedNativeArtifacts: tier === 'native' ? [nativeArtifact.path] : [],
+        loadedWasmArtifacts: tier === 'wasm' ? structuredClone(wasmArtifacts) : [],
+      },
+      runtime: {
+        package: { ...packageIdentity, buildIdentity: sourceRevision },
+        backend: { tier, wasmFlavor: tier === 'wasm' ? selectedFlavor : null,
+          nativeFallbackReason: tier === 'wasm' ? 'forced-wasm' : null },
+        platform: { target: 'linux-x64-gnu', package: tier === 'native' ? 'ndarx-linux-x64-gnu' : null, os: 'linux', arch: 'x64' },
+        runtime: { engine: 'node', node: host.node, v8: host.v8, napi: host.napi, modules: '137' },
+      },
+      environment: { ...structuredClone(host), tier, suite: 'native-wasm-slowdown-worker', threadEnvironment: fixedThreadEnvironment,
+        policy: { warmupMilliseconds: selection.warmupMilliseconds,
+          timing: 'one timed window per case; parent aggregates counterbalanced samples', resultRetention: 'process-global last-result sink' } },
+      correctness: { status: 'pass' }, timestamp: new Date(end - 1).toISOString(),
+      execution: { pid: 2000 + ordinal, startedAt: new Date(end - 12_000).toISOString(),
+        completedAt: new Date(end).toISOString(), status: 0, signal: null },
+      results: Object.fromEntries(WASM_BENCHMARK_CASES.map(({ name, size, minTimeMs }) => [name,
+        { size, opsPerSec: 100, meanMs: 10, iterations: Math.ceil(minTimeMs / 10) }])),
+    };
+  };
   const samples = Array.from({ length: 4 }, (_, index) => ({
     sample: index + 1,
     order: index % 2 === 0 ? 'native->wasm' : 'wasm->native',
-    native: wasmRun({ tier: 'native', packageIdentity, sourceRevision }),
-    wasm: wasmRun({ tier: 'wasm', packageIdentity, sourceRevision }),
+    native: run('native', index * 2 + index % 2),
+    wasm: run('wasm', index * 2 + (index + 1) % 2),
   }));
+  const release = { ...releaseProvenance(packageIdentity, manifestSha256),
+    path: `${flavor === null ? packageRoot : sourcePackageRoot}/benchmark-release-provenance.json` };
+  const copiedArtifacts = [
+    { relativePath: 'package.json', sha256: '4'.repeat(64), sizeBytes: 100 },
+    { relativePath: 'index.js', sha256: '5'.repeat(64), sizeBytes: 100 },
+    { relativePath: 'dist/index.js', sha256: loadedJavaScriptArtifacts[0].sha256, sizeBytes: loadedJavaScriptArtifacts[0].sizeBytes },
+    { relativePath: 'ndarx.linux-x64-gnu.node', sha256: nativeArtifact.sha256, sizeBytes: nativeArtifact.sizeBytes },
+    ...wasmArtifacts.map(({ path, ...descriptor }) => descriptor),
+  ].sort((left, right) => left.relativePath.localeCompare(right.relativePath));
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     suite: 'ndarx-native-wasm-slowdown',
-    selection: wasmSelection(),
-    generatedAt: FIXTURE_TIME,
+    selection, generatedAt,
     source: { gitRevision: sourceRevision, worktreeDirty: false },
     artifactProvenance: {
       packageMode: 'retained-package',
-      packageRoot: '/temporary/native',
-      packageIdentity,
+      packageRoot, packageIdentity,
       javascriptBuildIdentity: sourceRevision,
       javascriptIdentityReason: null,
       nativeBuildIdentity: sourceRevision,
       wasmBuildIdentity: sourceRevision,
       bindingIdentityMatches: true,
-      wasmArtifacts: [{ path: 'wasm-dist/ndarx_wasm.js' }, { path: 'wasm-dist/ndarx_wasm_bg.wasm' }],
-      releaseProvenance: releaseProvenance(packageIdentity, manifestSha256),
+      nativeArtifact, loadedJavaScriptArtifacts, loadedJavaScriptClosure: structuredClone(stableClosure), wasmArtifacts,
+      releaseProvenance: release,
+      ...(flavor === null ? {} : { flavorIsolation: { schemaVersion: 1, mode: 'disposable-package-flavor-isolation',
+        requestedFlavor: flavor, sourcePackageRoot, packageRoot, copiedArtifacts } }),
       sourceArtifactMatch: 'established',
       sourceArtifactMatchComponents: matchingComponents(sourceRevision, { wasm: true }),
     },
-    claimEligibility: { eligible: true, scope: REPORT_SCOPE, reasons: [] },
-    policy: {
-      samples: 4,
-      threadMode: '1',
-      threadPolicy: 'fixed:1',
-      threadEnvironment: fixedThreadEnvironment,
-    },
+    claimEligibility: { eligible: flavor === null, reasons: flavor === null ? [] : ['explicit-wasm-flavor-selection'] },
+    environment: { ...structuredClone(host), tier: 'native-versus-wasm diagnostic', suite: 'ndarx-native-wasm-slowdown',
+      threadEnvironment: fixedThreadEnvironment, policy: { ...policy,
+        sampleOrder: 'alternating native->wasm and wasm->native worker pairs', statistic: 'median with median absolute deviation percentage' } },
+    runtime: { native: structuredClone(samples[0].native.runtime), wasm: structuredClone(samples[0].wasm.runtime) },
+    artifacts: [nativeArtifact, loadedJavaScriptArtifacts[0], ...wasmArtifacts].map((artifact) => ({ ...artifact, status: 'present' })),
+    policy,
     samples,
     rows: summarizeWasmSamples(samples),
   };
@@ -367,7 +401,7 @@ export async function writeCandidateObservationFixture({
   const reports = {
     'comparison-fixed-1': comparisonReport({ packageIdentity, sourceRevision, manifestSha256, threadMode: '1' }),
     'comparison-inherited': comparisonReport({ packageIdentity, sourceRevision, manifestSha256, threadMode: 'inherited' }),
-    'native-wasm-fixed-1': wasmReport({ packageIdentity, sourceRevision, manifestSha256 }),
+    'native-wasm-fixed-1': wasmEvidenceFixture({ packageIdentity, sourceRevision, manifestSha256 }),
     'memory-native': memoryReport({ packageIdentity, sourceRevision, manifestSha256 }),
   };
   const files = {
