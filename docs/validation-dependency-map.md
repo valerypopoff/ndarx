@@ -73,6 +73,13 @@ stable-root parity evidence.
 
 ## Benchmark provenance owners
 
+- `crates/core/examples/preallocated_layout.rs` and
+  `crates/core/tests/preallocated_add_placements.rs`
+  - Own the core-only placement/setup-history diagnostic and guarded public-core Add
+    coverage. Untimed preparation must release all 18 fixtures before measured setup;
+    virtual data placement is distinct from storage-lock ordering. Special values and
+    aliases cover multiple vector blocks and tails. Neither functional tests nor a
+    favorable layout report establish product performance preservation.
 - `build-support/build_identity.rs`, root `build.rs`, and `crates/wasm/build.rs`
   - Own the clean full-SHA-or-null compile-time identity contract for every
     native and Wasm binding. Git metadata, dirty worktrees, and untracked files
@@ -143,6 +150,10 @@ stable-root parity evidence.
     validation rather than bypassing it. Workflow authentication, review authority,
     physical-host control and inherited archive/alpha descriptor-read hardening remain
     separate gates; local fixture success is not protected acceptance.
+  - The dedicated integration suite installs real synthetic archive containers offline,
+    reuses candidate/alpha validators and the real retained process runner, and rejects
+    a tiny real producer's diagnostic-only profile. Synthetic native bytes/measurement
+    rows never replace compiled-native, full-canonical or controlled-host evidence.
 - `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
   - Own disposable selected-flavor copies, byte/identity checks, source preservation
     and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.

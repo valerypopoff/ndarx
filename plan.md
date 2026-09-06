@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline evaluation and retained collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Real retained-archive collection, trusted workflow enforcement, protected memory/flavor decisions and broader stride/matmul probes remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline evaluation and retained collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Full canonical compiled-native collection, trusted workflow enforcement, protected memory/flavor decisions and broader stride/matmul probes remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -589,6 +589,35 @@ real retained-archive execution and external acceptance. Cleanup verification pa
 68 files / 3,759 tests during this implementation pass; final documentation claims,
 411 local links and diff checks pass. No product kernel changed. The ten additional
 preserved core reports and unresolved 100K loss are recorded under R5.1-B3.
+
+**DONE locally — setup-history diagnosis and retained integration after `43564c2`:**
+the new untimed preparation and relative data-placement fields separate benchmark
+history without changing kernels. Fourteen fixed-CPU observations preserve the
+size-order warning and show that low within-run MAD does not guarantee repeatability.
+Actual archive/candidate/alpha validation, offline installation and process receipts
+now compose in four integration tests; synthetic native bytes/positive measurement
+rows remain explicitly non-acceptance fixtures. At that checkpoint, 135 diagnostic
+tests passed, as did all 20 Rust diagnostic-example tests with and without default features,
+both example Clippy configurations, formatting, documentation claims and 411 local
+links. The release diagnostic build and every numerical observation completed
+successfully; product kernels and release/host acceptance state remain unchanged.
+
+**DONE locally — bounded block16 experiment and cleanup (not accepted):**
+22 complete matched fixed-CPU reports expose isolated shifted gains and aligned losses;
+the unconditional experiment is rejected. The conditional follow-up has focused
+correctness coverage but no timing evidence and is preserved as local source only.
+The production Add kernel is restored byte-for-byte. Expanded 9/17/33 special-value
+and alias tests remain; R5.1-B3 retains the measured failures and the conditional
+experiment as OPEN work, not a completed optimization.
+The final integration audit also fixed teardown's dangling-lock gap with `lstat` and
+a fifth test. Final cleanup verification passes 136 diagnostic tests (Windows tree
+cleanup requires process-cleanup permission), 44 comparison-tooling tests, complete
+core tests and all 20 examples in both feature configurations, required workspace and
+focused example/placement Clippy, formatting, and 68 files / 3,759 tests on each native
+and forced-Wasm backend. Documentation claims (35 markers) and all 411 local links pass.
+CI now includes placement-test Clippy alongside the allocation
+diagnostic target. Broad all-test Clippy still reports pre-existing warnings in
+untouched tests; that separate cleanup is not claimed DONE or hidden by lint allowances.
 
 ### Current completion order
 
@@ -1857,12 +1886,27 @@ options and keeps standalone cancellation active between child-process phases.
 
 This completes the local native collector portion of items 1, 3 and 4, not their
 trusted workflow/host scope. **OPEN:** actual exact-package collection on the controlled
-host; authenticated workflow/run/attempt and baseline-review authority; full producer-
-to-collector execution with real retained archives; protected memory/flavor integration;
+host; authenticated workflow/run/attempt and baseline-review authority; full canonical
+producer-to-collector execution with a compiled-native retained candidate; protected memory/flavor integration;
 and the existing upstream archive/alpha validators' stat/read versus bounded-descriptor
 gap. Functional fixtures and actual CLI argument checks are not a hosted collection.
 Every result still has `acceptanceEstablished: false`; the legacy protected workflow
 has not been activated or replaced.
+
+**DONE locally — real archive/installer/process integration coverage:**
+`scripts/collect-protected-native-evidence.integration.test.mjs` composes the actual
+candidate-record/alpha/archive validators, offline npm installation, installed JS
+closure checks, real child receipts and collector/evaluator. Three sequential positive
+observations use explicitly synthetic native bytes and full-profile measurements.
+A tiny actual comparison-producer run must establish retained artifact identity and
+then be rejected specifically for quick/subset/no-NumPy policy. Archive corruption
+before installation and archive/alpha mutation after the first child also fail closed.
+The test is in `bench:diagnostic:test`; helpers live in
+`tests/support/retained-{archive,collector-producer}-fixture.mjs`. This closes the
+archive/installer/process composition gap, not compiled-native full-canonical timing,
+workflow authentication, review authority or physical-host control.
+The integration file has four composition cases plus a cleanup regression: dangling
+replacement lock entries and inspection failures preserve the fixture root for diagnosis.
 
 1. Have the gate evaluate full reports from `scripts/benchmark-retained-package.mjs` and the
    existing comparison/Wasm/memory producers. Prefer evaluating those validated reports over
@@ -2180,15 +2224,70 @@ has not been activated or replaced.
    The candidate still fails to establish preservation; the production kernel remains
    unchanged and no candidate addon/backend/memory acceptance run is justified yet.
 
-   **Next executable work (OPEN):** investigate the reproducible size-order/placement
-   sensitivity in the owning core Add path and `preallocated_layout.rs`, using matched
-   source/artifacts and reporting both sequence and isolated profiles. The preserved
+   **DONE locally — fixed-CPU separation of the size-order warning after `43564c2`:**
+   eight fresh observations use unchanged executable identities with parent affinity
+   established before child launch and observed child mask `1`. Forward/reverse pairs
+   preserve the 100K `[0,0,8]` split: about 19.41/20.82 microseconds before and
+   15.60/15.66 after in the 1K-then-100K sequence, versus 108.59–121.15 before and
+   116.79–117.47 after in isolated runs. This rules out CPU migration as the sole
+   explanation, not a hardware cause or the earlier stable loss. Preserve
+   `2026-09-06-add-fixed-cpu0-{before,candidate}-{sequence-r1,sequence-r2,isolated-r1,isolated-r2}.json`;
+   each wrapper retains original JSON stdout and executable/source/process/affinity
+   metadata. Fixture setup/drop, temporary snapshots and retained report formatting
+   also differ between size orders; separate those before another kernel hypothesis.
+
+   **DONE locally — untimed setup/placement separation:** `preallocated_layout.rs`
+   now accepts singleton `--prepare-size N` and reports its contract, higher virtual
+   residues, data-pointer ordering and exact string-encoded pairwise byte distances.
+   Its 11 functional tests pass with default/no-default features, including release of
+   all 18 preparation fixtures before measured setup. Six fixed-CPU observations from
+   the new `30c22e19` executable retain the unchanged production kernel. Prepared
+   shifted 100K is 19.87/19.59 microseconds versus 20.14/19.70 after a timed 1K stage;
+   a long prior timed loop is not required. Isolated runs are 35.55/116.57 despite low
+   within-run MAD and equal relative left/output distance (2097160 bytes). Prepared
+   and sequence instances use distance 1605640. Neither a single virtual distance nor
+   low within-run noise establishes the cause or repeatability. Preserve
+   `2026-09-06-layout-prelude-artifacts` and `2026-09-06-layout-prelude-{isolated,prepared,sequence}-{r1,r2}.json`.
+
+   **DONE locally — unconditional 16-element blocked Add experiment rejected:**
+   candidate `87ff9504` (kernel `2f39db74`) and baseline `30c22e19` (kernel `afe6a187`)
+   use the same `0880b962` diagnostic source. There are three fresh before/candidate
+   pairs for each isolated, prepared and sequence profile (12 rounds, 50 ms), plus
+   two offsets pairs at lengths 7/31/999/1001 (12 rounds, 20 ms). All 22 complete
+   fixed-CPU reports pass full guards and reach their targets. Isolated shifted 100K
+   gains 2.74–2.80x throughput, but aligned `[0,0,0]` loses 2.73–4.77% in every main
+   profile pair. One isolated `[0,0,64]` case loses 55.7% (31.98 versus 14.18
+   microseconds, MAD 0.62/0.29%); low within-run noise does not excuse that unfavorable
+   process. Sequence/prepared shifted results do not consistently gain. Preserve
+   `2026-09-06-add-block16-artifacts` and the 22
+   `2026-09-06-add-block16-{before,candidate}-{sequence-r1,sequence-r2,sequence-r3,isolated-r1,isolated-r2,isolated-r3,prepared-r1,prepared-r2,prepared-r3,offsets-r2,offsets-r3}.json` reports.
+   Preserve the separate truncated `offsets-r1-candidate.capture-failed.json` as
+   unusable, not a valid timing report. Expanded special-value/shared-read/alias
+   tests at 9/17/33 pass with default/no-default features and remain in source.
+
+   **Next executable work (OPEN):** evaluate the bounded shifted-output-only block16
+   hypothesis in `crates/core/src/ufunc.rs::binary_f64_add_into_avx2`. Its unmeasured
+   source is preserved at `2026-09-06-add-block16-shifted-unmeasured-source-artifacts/ufunc.rs`
+   (`c9013f17`); it runs the block16 loop only for a destination not aligned to 32 bytes
+   and keeps the original four-element loop for aligned outputs and remaining tails.
+   Focused correctness tests passed, but this variant has no compiled snapshot or
+   timing result and was removed from production during cleanup. Reapply as a fresh
+   experiment, verify guards/aliases, build new matched diagnostic/source snapshots,
+   then report isolated, untimed-prepared and sequence profiles from
+   `crates/core/examples/preallocated_layout.rs`.
+   Require at least three fresh processes per profile and inspect across-run variation
+   rather than relying on each run's MAD. It must pass both placement sets and
+   `preallocated_add_placements` guards/alias/tails. Do not alter fixture placement merely to remove an unfavorable
+   observation or claim a hardware cause from virtual-address metadata. The preserved
    wrapper candidate may guide that investigation but must not be retained from its
    favorable 1K rows. Do not repeat rejected in-callee variants or waive the stable
    100K loss. Only after preservation holds across both placement sets, short/tail sizes
-   and original size order should an improved candidate advance to rebuilt native
+   and original size order should an improved candidate advance to freshly rebuilt native
    focused/full-order canaries, both backend suites and memory checks. Keep scalar
    fallback and ownership semantics unchanged; avoid duplicated vector kernels.
+   Rebuild both original-kernel baseline and candidate before addon comparisons: the
+   old quantized-v2 native snapshot matches the current addon bytes but lacks a retained
+   `ufunc.rs` source snapshot and cannot establish that source comparison by itself.
    Separately quantify the remaining same-class cold/warm allocation trade-off before
    retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
    `pool::tests`, both complete backend suites, ordered request profiles, matched

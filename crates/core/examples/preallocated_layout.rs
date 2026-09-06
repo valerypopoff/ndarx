@@ -20,6 +20,7 @@ const MAX_BATCHES: usize = 100_000;
 const MAX_OPERATIONS: usize = 1_000_000;
 const WARMUP_OPERATIONS: usize = 3;
 const ROLES: [&str; 3] = ["left", "right", "out"];
+const POINTER_PAIRS: [[usize; 2]; 3] = [[0, 1], [0, 2], [1, 2]];
 const BASELINE_RESIDUES: [[usize; 3]; 6] = [
     [0, 0, 0],
     [0, 0, 8],
@@ -73,6 +74,7 @@ impl LayoutSet {
 #[derive(Debug, PartialEq)]
 struct Config {
     sizes: Vec<usize>,
+    prepare_size: Option<usize>,
     rounds: usize,
     target_ms: u64,
     layout_set: LayoutSet,
@@ -82,6 +84,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             sizes: vec![1_000, 100_000],
+            prepare_size: None,
             rounds: 12,
             target_ms: 20,
             layout_set: LayoutSet::Baseline,
@@ -101,7 +104,15 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
             }
             return Ok(None);
         }
-        if !["--size", "--rounds", "--target-ms", "--layout-set"].contains(&flag.as_str()) {
+        if ![
+            "--size",
+            "--prepare-size",
+            "--rounds",
+            "--target-ms",
+            "--layout-set",
+        ]
+        .contains(&flag.as_str())
+        {
             return Err(format!("unknown argument: {flag}"));
         }
         if flag != "--size" && seen.contains(&flag) {
@@ -134,6 +145,12 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, 
                     "at most four distinct --size values in 1..={MAX_SIZE} are allowed"
                 ));
             }
+            "--prepare-size" if (1..=MAX_SIZE).contains(&value) => {
+                config.prepare_size = Some(value);
+            }
+            "--prepare-size" => {
+                return Err(format!("--prepare-size must be in 1..={MAX_SIZE}"));
+            }
             "--rounds" if (6..=60).contains(&value) && value.is_multiple_of(ORDERS.len()) => {
                 config.rounds = value;
             }
@@ -155,13 +172,28 @@ struct Placement {
     backing_len: usize,
     offset: usize,
     logical_bytes: usize,
-    mod64: usize,
-    mod4096: usize,
+    // Only residues and relative distances are serialized, never this address.
+    logical_pointer: usize,
 }
 
 struct Fixture {
     array: NdArray,
     placement: Placement,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static FIXTURE_COUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+#[cfg(test)]
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        FIXTURE_COUNTS.with(|counts| {
+            let (live, peak) = counts.get();
+            counts.set((live - 1, peak));
+        });
+    }
 }
 
 struct Layout {
@@ -206,10 +238,11 @@ fn fixture(size: usize, residue: usize, role: usize) -> Result<Fixture, String> 
         backing_len: bytes.len(),
         offset,
         logical_bytes,
-        mod64: (base_residue + offset) % 64,
-        mod4096: (base_residue + offset) % PAGE,
+        logical_pointer: (bytes.as_ptr() as usize)
+            .checked_add(offset)
+            .ok_or("logical pointer overflow")?,
     };
-    if placement.mod4096 != residue || !placement.mod64.is_multiple_of(8) {
+    if placement.logical_pointer % PAGE != residue || !placement.logical_pointer.is_multiple_of(8) {
         return Err("logical placement did not meet the requested residue".into());
     }
     let owner = Arc::new(bytes);
@@ -228,7 +261,34 @@ fn fixture(size: usize, residue: usize, role: usize) -> Result<Fixture, String> 
         ArrayFlags::new_c_owned(&[size]),
     )
     .map_err(|error| error.to_string())?;
+    #[cfg(test)]
+    FIXTURE_COUNTS.with(|counts| {
+        let (live, peak) = counts.get();
+        counts.set((live + 1, peak.max(live + 1)));
+    });
     Ok(Fixture { array, placement })
+}
+
+fn data_placement(pointers: [usize; 3]) -> ([usize; 3], [usize; 3]) {
+    let mut order = [0, 1, 2];
+    order.sort_unstable_by_key(|&role| pointers[role]);
+    let distances = POINTER_PAIRS.map(|[a, b]| pointers[a].abs_diff(pointers[b]));
+    (order, distances)
+}
+
+fn data_distances_json(distances: [usize; 3]) -> String {
+    POINTER_PAIRS
+        .iter()
+        .zip(distances)
+        .map(|(&[a, b], distance)| {
+            // A usize distance need not fit JSON consumers' exact integer range.
+            format!(
+                "{{\"roles\":[\"{}\",\"{}\"],\"absoluteDistanceBytes\":\"{distance}\"}}",
+                ROLES[a], ROLES[b]
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn layouts(size: usize, layout_set: LayoutSet) -> Result<Vec<Layout>, String> {
@@ -303,7 +363,7 @@ fn validate(
                 || array.strides_bytes() != [8]
                 || !array.is_c_contiguous()
                 || array.offset() != fixture.placement.offset
-                || fixture.placement.mod4096 != residues[case][role]
+                || fixture.placement.logical_pointer % PAGE != residues[case][role]
             {
                 return Err("unexpected dtype, shape, contiguity, offset or setup residue".into());
             }
@@ -331,6 +391,25 @@ fn add(layout: &Layout) -> Result<(), String> {
         black_box(&layout.arrays[2].array),
     )
     .map_err(|error| error.to_string())
+}
+
+fn prepare_layouts(size: usize, layout_set: LayoutSet) -> Result<Vec<Layout>, String> {
+    let layouts = layouts(size, layout_set)?;
+    validate(&layouts, layout_set, size, false)?;
+    for layout in &layouts {
+        for _ in 0..WARMUP_OPERATIONS {
+            add(layout)?;
+        }
+    }
+    validate(&layouts, layout_set, size, true)?;
+    Ok(layouts)
+}
+
+fn prepare_size(size: usize, layout_set: LayoutSet) -> Result<(), String> {
+    // Destruction finishes before measured fixtures are allocated. This does
+    // not reset allocator/TLS state or mimic a timed size's report allocation.
+    drop(prepare_layouts(size, layout_set)?);
+    Ok(())
 }
 
 fn batch_operations(size: usize) -> usize {
@@ -391,16 +470,9 @@ fn median(values: &mut [f64]) -> f64 {
 
 fn report_size(config: &Config, size: usize) -> Result<String, String> {
     let residues = config.layout_set.residues();
-    let layouts = layouts(size, config.layout_set)?;
     // All 18 fixtures are live before any warmup or sample. Full backing-byte
     // snapshots, input/output checks, and report construction stay outside time.
-    validate(&layouts, config.layout_set, size, false)?;
-    for layout in &layouts {
-        for _ in 0..WARMUP_OPERATIONS {
-            add(layout)?;
-        }
-    }
-    validate(&layouts, config.layout_set, size, true)?;
+    let layouts = prepare_layouts(size, config.layout_set)?;
     let batch = batch_operations(size);
     let mut samples = Vec::with_capacity(config.rounds * residues.len());
     for round in 0..config.rounds {
@@ -420,11 +492,15 @@ fn report_size(config: &Config, size: usize) -> Result<String, String> {
     let cases = layouts.iter().enumerate().map(|(case, layout)| {
         let placements = layout.arrays.iter().enumerate().map(|(role, fixture)| {
             let p = fixture.placement;
-            format!("{{\"role\":\"{}\",\"capacityBytesAtSetup\":{},\"backingLengthBytes\":{},\"logicalOffsetBytes\":{},\"logicalBytes\":{},\"logicalPointerMod64AtSetup\":{},\"logicalPointerMod4096AtSetup\":{}}}",
-                ROLES[role], p.capacity, p.backing_len, p.offset, p.logical_bytes, p.mod64, p.mod4096)
+            format!("{{\"role\":\"{}\",\"capacityBytesAtSetup\":{},\"backingLengthBytes\":{},\"logicalOffsetBytes\":{},\"logicalBytes\":{},\"logicalPointerMod64AtSetup\":{},\"logicalPointerMod4096AtSetup\":{},\"logicalPointerMod65536AtSetup\":{},\"logicalPointerMod2097152AtSetup\":{}}}",
+                ROLES[role], p.capacity, p.backing_len, p.offset, p.logical_bytes, p.logical_pointer % 64, p.logical_pointer % PAGE,
+                p.logical_pointer % 65_536, p.logical_pointer % 2_097_152)
         }).collect::<Vec<_>>().join(",");
         let order = layout.lock_order.iter().map(|&role| format!("\"{}\"", ROLES[role])).collect::<Vec<_>>().join(",");
-        format!("{{\"case\":{case},\"requestedResiduesMod4096\":{:?},\"storageLockOrder\":[{order}],\"placements\":[{placements}]}}", residues[case])
+        let (data_order, distances) = data_placement(layout.arrays.each_ref().map(|fixture| fixture.placement.logical_pointer));
+        let data_order = data_order.iter().map(|&role| format!("\"{}\"", ROLES[role])).collect::<Vec<_>>().join(",");
+        let distances = data_distances_json(distances);
+        format!("{{\"case\":{case},\"requestedResiduesMod4096\":{:?},\"storageLockOrder\":[{order}],\"dataPointerOrderAtSetup\":[{data_order}],\"dataPointerDistancesAtSetup\":[{distances}],\"placements\":[{placements}]}}", residues[case])
     }).collect::<Vec<_>>().join(",");
     let raw = samples.iter().map(|s| format!(
         "{{\"round\":{},\"position\":{},\"case\":{},\"operations\":{},\"batches\":{},\"timedNs\":{},\"wallNs\":{},\"targetReached\":{}}}",
@@ -448,6 +524,7 @@ fn run() -> Result<(), String> {
         println!(
             "Usage: cargo run --release -p ndarx-core --example preallocated_layout -- [OPTIONS]\n\
             --size N          Up to four distinct sizes in 1..249999 (default: 1000, 100000)\n\
+            --prepare-size N  One untimed fixture preparation in 1..249999 before measured sizes\n\
             --rounds N        6..60, multiple of six (default: 12)\n\
             --target-ms N     1..1000 ms wall target per layout/round (default: 20)\n\
             --layout-set NAME baseline or offsets (default: baseline)\n\
@@ -455,11 +532,15 @@ fn run() -> Result<(), String> {
             Each set has six input/output logical-pointer residue triplets. Baseline\n\
             preserves the original placements; offsets adds output residues 16/24\n\
             and independently shifted inputs. Both sets use complete Williams\n\
-            cycles. Core Add, loop and black-box overhead are timed; fixture construction,\n\
+            cycles. Optional preparation constructs all 18 fixtures, validates, runs three\n\
+            adds per layout, validates and drops them; no timed loop or report formatting.\n\
+            It changes process history without resetting allocator/TLS state.\n\
+            Core Add, loop and black-box overhead are timed; fixture construction,\n\
             validation and destruction are excluded. Targets are checked between bounded\n\
             batches, not enforced as timeouts. JSON appears only after all sizes pass.\n\
+            Virtual distances use exact decimal strings; residues are integers.\n\
             This is diagnostic only: no allocator/RSS measurement, protected regression\n\
-            eligibility, CPU pinning, physical page guarantee, or hardware-cause claim."
+            eligibility, in-process CPU pinning, physical page guarantee, or hardware-cause claim."
         );
         return Ok(());
     };
@@ -486,15 +567,19 @@ fn run() -> Result<(), String> {
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_millis();
+    if let Some(size) = config.prepare_size {
+        prepare_size(size, config.layout_set)?;
+    }
     let reports = config
         .sizes
         .iter()
         .map(|&size| report_size(&config, size))
         .collect::<Result<Vec<_>, _>>()?;
     println!(
-        "{{\"schemaVersion\":1,\"suite\":\"ndarx-core-preallocated-layout\",\"diagnosticOnly\":true,\"startedAtUnixMs\":{started_at},\"debugAssertions\":false,\"parallelFeature\":{},\"rayonThreads\":{observed_threads},\"architecture\":\"{}\",\"os\":\"{}\",\"runtimeAvx2Available\":{runtime_avx2_available},\"layoutSet\":\"{}\",\"rounds\":{},\"completeCounterbalance\":true,\"targetMs\":{},\"warmupOperationsPerLayout\":{WARMUP_OPERATIONS},\"maxBatchOperations\":{MAX_BATCH_OPERATIONS},\"maxBatchesPerSample\":{MAX_BATCHES},\"maxOperationsPerSample\":{MAX_OPERATIONS},\"contracts\":{{\"timing\":\"core binary_ufunc_into Add plus loop and black-box overhead; setup, validation and destruction excluded\",\"placement\":\"virtual logical-pointer residues captured before sole-owner checked byte-storage construction; no physical-page or hardware-cause inference\",\"ownership\":\"18 distinct byte-owned fixtures live throughout each size; full logical bytes and sentinel padding checked before warmup, after warmup, and after timing\",\"order\":\"complete six-round Williams cycles; positions and within-round directed pairs balanced; storage lock order recorded separately\",\"limits\":\"wall target checked between bounded batches; targetReached exposes caps; no CPU pinning, allocator or RSS instrumentation; not protected regression evidence\"}},\"sizes\":[{}]}}",
+        "{{\"schemaVersion\":1,\"suite\":\"ndarx-core-preallocated-layout\",\"diagnosticOnly\":true,\"startedAtUnixMs\":{started_at},\"debugAssertions\":false,\"parallelFeature\":{},\"rayonThreads\":{observed_threads},\"architecture\":\"{}\",\"os\":\"{}\",\"runtimeAvx2Available\":{runtime_avx2_available},\"layoutSet\":\"{}\",\"prepareSize\":{},\"rounds\":{},\"completeCounterbalance\":true,\"targetMs\":{},\"warmupOperationsPerLayout\":{WARMUP_OPERATIONS},\"maxBatchOperations\":{MAX_BATCH_OPERATIONS},\"maxBatchesPerSample\":{MAX_BATCHES},\"maxOperationsPerSample\":{MAX_OPERATIONS},\"contracts\":{{\"preparation\":\"prepareSize null means none; otherwise all six layouts (18 fixtures) of the selected set are constructed and fully validated, receive three Add warmups per layout, are fully validated again and dropped before measured fixtures are allocated; no timed loop or per-size report formatting; allocator/TLS state is not reset\",\"timing\":\"core binary_ufunc_into Add plus loop and black-box overhead; setup, validation and destruction excluded\",\"placement\":\"residues and relative data-pointer distances/order derive from virtual logical pointers captured before sole-owner checked byte-storage construction; distances are exact decimal strings; no absolute addresses, physical-page or hardware-cause inference\",\"ownership\":\"18 distinct byte-owned fixtures live throughout each size; full logical bytes and sentinel padding checked before warmup, after warmup, and after timing\",\"order\":\"complete six-round Williams cycles; positions and within-round directed pairs balanced; storage lock order recorded separately from data-pointer order\",\"limits\":\"wall target checked between bounded batches; targetReached exposes caps; no in-process CPU pinning, allocator or RSS instrumentation; not protected regression evidence\"}},\"sizes\":[{}]}}",
         cfg!(feature = "parallel"), std::env::consts::ARCH, std::env::consts::OS,
-        config.layout_set.name(), config.rounds, config.target_ms, reports.join(","),
+        config.layout_set.name(), config.prepare_size.map_or_else(|| "null".to_owned(), |size| size.to_string()),
+        config.rounds, config.target_ms, reports.join(","),
     );
     Ok(())
 }
@@ -532,6 +617,7 @@ mod tests {
             .ok_or("missing config")?,
             Config {
                 sizes: vec![1, MAX_SIZE],
+                prepare_size: None,
                 rounds: 60,
                 target_ms: 1000,
                 layout_set: LayoutSet::Baseline,
@@ -595,6 +681,7 @@ mod tests {
             offsets,
             Config {
                 sizes: vec![9],
+                prepare_size: None,
                 rounds: 6,
                 target_ms: 1,
                 layout_set: LayoutSet::Offsets,
@@ -625,6 +712,95 @@ mod tests {
             ]
         );
         Ok(())
+    }
+
+    #[test]
+    fn preparation_is_optional_bounded_and_singleton() -> Result<(), String> {
+        for size in [1, MAX_SIZE] {
+            let config = parse_args([
+                "--prepare-size".to_owned(),
+                size.to_string(),
+                "--layout-set".to_owned(),
+                "offsets".to_owned(),
+            ])?
+            .ok_or("missing preparation config")?;
+            assert_eq!(config.prepare_size, Some(size));
+            assert_eq!(config.sizes, Config::default().sizes);
+            assert_eq!(config.layout_set, LayoutSet::Offsets);
+        }
+        let config = parse(&["--size", "17", "--prepare-size", "17"])?
+            .ok_or("missing same-size preparation config")?;
+        assert_eq!(config.sizes, [17]);
+        assert_eq!(config.prepare_size, Some(17));
+        for args in [
+            vec!["--prepare-size"],
+            vec!["--prepare-size", ""],
+            vec!["--prepare-size", "0"],
+            vec!["--prepare-size", "250000"],
+            vec!["--prepare-size", "+1"],
+            vec!["--prepare-size", "1.0"],
+            vec!["--prepare-size", "184467440737095516160"],
+            vec!["--prepare-size", "17", "--prepare-size", "17"],
+            vec!["--prepare-size", "17", "--prepare-size", "19"],
+            vec!["--prepare-size", "17", "--help"],
+            vec!["--help", "--prepare-size", "17"],
+        ] {
+            assert!(parse(&args).is_err(), "accepted {args:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn preparation_validates_and_releases_all_fixtures() -> Result<(), String> {
+        for layout_set in [LayoutSet::Baseline, LayoutSet::Offsets] {
+            for size in [1, 17, 1000] {
+                FIXTURE_COUNTS.with(|counts| counts.set((0, 0)));
+                prepare_size(size, layout_set)?;
+                assert_eq!(FIXTURE_COUNTS.with(std::cell::Cell::get), (0, 18));
+            }
+        }
+        FIXTURE_COUNTS.with(|counts| counts.set((0, 0)));
+        assert!(prepare_size(0, LayoutSet::Baseline).is_err());
+        assert!(prepare_size(MAX_SIZE + 1, LayoutSet::Baseline).is_err());
+        assert_eq!(FIXTURE_COUNTS.with(std::cell::Cell::get), (0, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn relative_data_placement_is_ordered_and_overflow_safe() {
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let mut pointers = [0; 3];
+            for (rank, &role) in order.iter().enumerate() {
+                pointers[role] = 65_536 + rank * 2_097_152 + role * 8;
+            }
+            let (observed, distances) = data_placement(pointers);
+            assert_eq!(observed, order);
+            for (&[a, b], distance) in POINTER_PAIRS.iter().zip(distances) {
+                assert_eq!(
+                    distance,
+                    pointers[a].max(pointers[b]) - pointers[a].min(pointers[b])
+                );
+            }
+            for (role, pointer) in pointers.iter().enumerate() {
+                assert_eq!(pointer % 65_536, role * 8);
+                assert_eq!(pointer % 2_097_152, 65_536 + role * 8);
+            }
+        }
+        assert_eq!(
+            data_placement([usize::MAX, 0, 8]),
+            ([1, 2, 0], [usize::MAX, usize::MAX - 8, 8])
+        );
+        let encoded = data_distances_json([usize::MAX, 8, 16]);
+        assert!(encoded.contains(&format!("\"absoluteDistanceBytes\":\"{}\"", usize::MAX)));
+        assert!(encoded.contains("\"roles\":[\"left\",\"out\"],\"absoluteDistanceBytes\":\"8\""));
+        assert!(encoded.contains("\"roles\":[\"right\",\"out\"],\"absoluteDistanceBytes\":\"16\""));
     }
 
     #[test]

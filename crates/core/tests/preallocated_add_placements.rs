@@ -184,10 +184,13 @@ fn preallocated_add_preserves_values_and_guards_at_all_f64_residues(
 #[test]
 fn special_values_work_in_every_vector_lane_and_scalar_tail(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Rotate the edge table so every case reaches each lane and the scalar tail
-    // of a nine-element call. Independent residues also exercise split stores.
+    // Rotate the edge table through every lane and scalar tail, also crossing
+    // 16-element boundaries to cover future blocked-loop changes. Independent
+    // residues exercise split stores.
     for phase in 0..VALUES.len() {
-        check_case(9, [24, 8, 16], phase)?;
+        for size in [9, 17, 33] {
+            check_case(size, [24, 8, 16], phase)?;
+        }
     }
     Ok(())
 }
@@ -259,18 +262,22 @@ fn add_and_check_written_span(
 #[test]
 fn shared_read_views_preserve_their_storage_with_distinct_output(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for right_start in [0, 1] {
-        let source = placed_array(17, 24, Role::Left, 0)?;
-        let left = source.array.slice_axis(0, Some(0), Some(9), 1)?;
-        let right = source
-            .array
-            .slice_axis(0, Some(right_start), Some(right_start + 9), 1)?;
-        let out = placed_array(9, 8, Role::Output, 0)?;
-        assert!(left.shares_storage(&right));
-        assert!(!left.shares_storage(&out.array));
-        assert!(left.offset() > 0 && right.offset() > 0);
-        add_and_check_written_span(&left, &right, &out.array)?;
-        assert_eq!(source.array.snapshot_buffer(), source.original);
+    for size in [9, 17, 33] {
+        let width = size as isize;
+        for right_start in [0, 1] {
+            let source = placed_array(size + 8, 24, Role::Left, 0)?;
+            let left = source.array.slice_axis(0, Some(0), Some(width), 1)?;
+            let right =
+                source
+                    .array
+                    .slice_axis(0, Some(right_start), Some(right_start + width), 1)?;
+            let out = placed_array(size, 8, Role::Output, 0)?;
+            assert!(left.shares_storage(&right));
+            assert!(!left.shares_storage(&out.array));
+            assert!(left.offset() > 0 && right.offset() > 0);
+            add_and_check_written_span(&left, &right, &out.array)?;
+            assert_eq!(source.array.snapshot_buffer(), source.original);
+        }
     }
     Ok(())
 }
@@ -278,30 +285,37 @@ fn shared_read_views_preserve_their_storage_with_distinct_output(
 #[test]
 fn output_views_aliasing_either_input_obey_snapshot_semantics(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for alias_right in [false, true] {
-        // Exact alias, forward/backward overlap, and disjoint views of the same
-        // owner all require the core's shared-storage snapshot/lock boundary.
-        for (input_start, output_start) in [(0, 0), (0, 1), (1, 0), (0, 9)] {
-            let source_role = if alias_right { Role::Right } else { Role::Left };
-            let other_role = if alias_right { Role::Left } else { Role::Right };
-            let source = placed_array(18, 16, source_role, 0)?;
-            let other = placed_array(9, 24, other_role, 0)?;
-            let input = source
-                .array
-                .slice_axis(0, Some(input_start), Some(input_start + 9), 1)?;
-            let out = source
-                .array
-                .slice_axis(0, Some(output_start), Some(output_start + 9), 1)?;
-            assert!(input.shares_storage(&out));
-            assert!(!other.array.shares_storage(&out));
-            assert!(input.offset() > 0 && out.offset() > 0);
-            let (left, right) = if alias_right {
-                (&other.array, &input)
-            } else {
-                (&input, &other.array)
-            };
-            add_and_check_written_span(left, right, &out)?;
-            assert_eq!(other.array.snapshot_buffer(), other.original);
+    for size in [9, 17, 33] {
+        let width = size as isize;
+        for alias_right in [false, true] {
+            // Exact alias, forward/backward overlap, and disjoint views of the
+            // same owner all require the core's snapshot/lock boundary.
+            for (input_start, output_start) in [(0, 0), (0, 1), (1, 0), (0, width)] {
+                let source_role = if alias_right { Role::Right } else { Role::Left };
+                let other_role = if alias_right { Role::Left } else { Role::Right };
+                let source = placed_array(size * 2, 16, source_role, 0)?;
+                let other = placed_array(size, 24, other_role, 0)?;
+                let input =
+                    source
+                        .array
+                        .slice_axis(0, Some(input_start), Some(input_start + width), 1)?;
+                let out = source.array.slice_axis(
+                    0,
+                    Some(output_start),
+                    Some(output_start + width),
+                    1,
+                )?;
+                assert!(input.shares_storage(&out));
+                assert!(!other.array.shares_storage(&out));
+                assert!(input.offset() > 0 && out.offset() > 0);
+                let (left, right) = if alias_right {
+                    (&other.array, &input)
+                } else {
+                    (&input, &other.array)
+                };
+                add_and_check_written_span(left, right, &out)?;
+                assert_eq!(other.array.snapshot_buffer(), other.original);
+            }
         }
     }
     Ok(())
@@ -310,20 +324,24 @@ fn output_views_aliasing_either_input_obey_snapshot_semantics(
 #[test]
 fn output_sharing_both_input_owners_uses_original_logical_values(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    for (left_start, right_start, out_start) in [(0, 0, 0), (0, 2, 1)] {
-        let source = placed_array(17, 8, Role::Left, 0)?;
-        let left = source
-            .array
-            .slice_axis(0, Some(left_start), Some(left_start + 9), 1)?;
-        let right = source
-            .array
-            .slice_axis(0, Some(right_start), Some(right_start + 9), 1)?;
-        let out = source
-            .array
-            .slice_axis(0, Some(out_start), Some(out_start + 9), 1)?;
-        assert!(left.shares_storage(&right) && left.shares_storage(&out));
-        assert!(left.offset() > 0 && right.offset() > 0 && out.offset() > 0);
-        add_and_check_written_span(&left, &right, &out)?;
+    for size in [9, 17, 33] {
+        let width = size as isize;
+        for (left_start, right_start, out_start) in [(0, 0, 0), (0, 2, 1)] {
+            let source = placed_array(size + 8, 8, Role::Left, 0)?;
+            let left = source
+                .array
+                .slice_axis(0, Some(left_start), Some(left_start + width), 1)?;
+            let right =
+                source
+                    .array
+                    .slice_axis(0, Some(right_start), Some(right_start + width), 1)?;
+            let out = source
+                .array
+                .slice_axis(0, Some(out_start), Some(out_start + width), 1)?;
+            assert!(left.shares_storage(&right) && left.shares_storage(&out));
+            assert!(left.offset() > 0 && right.offset() > 0 && out.offset() > 0);
+            add_and_check_written_span(&left, &right, &out)?;
+        }
     }
     Ok(())
 }

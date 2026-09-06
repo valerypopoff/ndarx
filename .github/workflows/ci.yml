@@ -41,8 +41,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace -- -D warnings
 
-      - name: Clippy core allocation diagnostics
-        run: cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations -- -D warnings
+      - name: Clippy core allocation and placement diagnostics
+        run: cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations --test preallocated_add_placements -- -D warnings
 
   rust-test:
     name: Rust Tests

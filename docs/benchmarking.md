@@ -181,6 +181,15 @@ Failure paths must not retain an owned passing verdict. Exit 0 means a comparabl
 diagnostic pass, 1 a stable regression, and 2 invalid/interrupted collection. Every
 result still has `acceptanceEstablished: false`.
 
+The integration tests exercise actual archive/candidate/alpha-bundle validation,
+offline npm installation, installed JavaScript closures, child-process receipts and
+consumer cleanup. Their positive full-profile rows and native bytes are explicitly
+synthetic. A tiny run of the real comparison producer is also checked: its retained
+artifact identity must validate, then the collector must reject its quick/subset/no-NumPy
+profile. This verifies the plumbing without treating synthetic data as release timing.
+Teardown also preserves dangling replacement lock entries and lock-inspection errors;
+an unconfirmed cleanup must not disappear merely because `existsSync` follows a link.
+
 New envelope/record/report reads use bounded descriptors. The reused release-archive
 and alpha-observation validators retain their existing read contracts; this does not
 claim all upstream reads are race-proof or descriptor-bounded. Workflow-run
@@ -457,6 +466,7 @@ For a core-only placement check:
 ```bash
 cargo run --locked --release -p ndarx-core --example preallocated_layout -- --size 1000 --size 100000 --rounds 12 --target-ms 20
 cargo run --locked --release -p ndarx-core --example preallocated_layout -- --layout-set offsets --size 999 --size 1000 --size 1001 --rounds 12 --target-ms 20
+cargo run --locked --release -p ndarx-core --example preallocated_layout -- --prepare-size 1000 --size 100000 --rounds 12 --target-ms 20
 ```
 
 The six fixed left/right/output residues modulo 4096 are `[0,0,0]`, `[0,0,8]`,
@@ -474,6 +484,20 @@ capacity, logical offset and address residues, while storage-lock order is a sep
 relative permutation. No full pointers are emitted. All 18 arrays remain live for a
 size; complete values, non-aliasing, contiguity and padding are checked before warmup,
 after warmup and after timing. Setup, validation and destruction are excluded.
+
+`--prepare-size N` optionally constructs all 18 fixtures of the selected layout set,
+validates them, performs three Add warmups per layout, validates again and drops every
+fixture before measured allocations begin. It does not time or format that size's
+report and does not reset allocator/TLS state. `prepareSize: null` means no prelude;
+compare matching prelude and measured-size order contracts. This separates setup/drop
+history from a preceding timed size, not every possible allocator or CPU effect.
+New placement fields retain virtual residues modulo 65536 and 2097152, data-pointer
+order, and pairwise absolute byte distances encoded as decimal strings. Data-pointer
+order is separate from storage-lock order; these remain virtual, not physical addresses.
+Keep complete raw JSON for every fresh process, including unfavorable repetitions.
+An interrupted or truncated capture is unusable evidence even if the child exits 0;
+preserve that failure and rerun under a fresh observation name with sufficient capture
+capacity. Within-run MAD does not replace checking variation across fresh processes.
 
 The CLI permits up to four distinct sizes in `1..249999`, 6..60 rounds in multiples
 of six, and 1..1000 ms targets. Complete Williams cycles balance positions and

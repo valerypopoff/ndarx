@@ -81,7 +81,7 @@ Run these before submitting a change:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
-cargo clippy --locked -p ndarx-core --examples -- -D warnings
+cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations --test preallocated_add_placements -- -D warnings
 cargo test --locked -p ndarx-core
 cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
 cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
@@ -588,6 +588,13 @@ runner returns them only after consumer cleanup. Keep both install and producer 
 bounded for collection, preserve the primary error when cleanup also fails, and reject
 missing receipts at the collector boundary. Its dedicated Node tests are wired into
 `bench:diagnostic:test`; their fixture execution is not performance-acceptance evidence.
+The integration test additionally uses real archive/candidate/alpha validators and
+offline npm installation into fresh consumers. Its full-profile measurement/native
+payload is synthetic and labeled; a tiny actual comparison-producer report must instead
+reach schema validation and fail the protected profile gate. An additional test covers
+teardown: inspect the lock entry with `lstat`, not `existsSync`, so dangling replacement
+links or inspection failures preserve the fixture root and cleanup evidence. Full
+canonical compiled-native candidate collection is still required.
 The native collector is not workflow authentication or physical-host/review authority.
 Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cleanup
 locks, and use the separate receipt/marker contract documented in
@@ -617,13 +624,32 @@ only like-for-like sets built with the same diagnostic source. The public-core
 `preallocated_add_placements` regressions cover independent mod32 residues, empty/short/
 vector-tail sizes, special numbers, whole-storage guards, shared reads and overlapping
 output views. Capture alias-case inputs before mutation; do not poison aliased sources.
+Special-value, shared-read and aliased-output checks now repeat at lengths 9, 17 and
+33, spanning multiple vector blocks and tails without weakening whole-storage guards.
+The optional singleton `--prepare-size` reuses the same checked setup/three-warmup path,
+then drops all 18 arrays before measured setup without timing or report formatting.
+Test-only live/peak counts enforce that lifetime boundary. Reports distinguish the
+prelude, higher virtual residues, data-pointer order and exact string-encoded pairwise
+distances. Changing diagnostic metadata can itself change allocation history: rebuild
+matched executables and keep old reports unchanged instead of comparing unlike probes.
 The September 6 in-callee Add-only AVX2 output-peeling experiments were rejected:
 shifted-output gains did not compensate for repeated fast-aligned-layout regressions.
-The safe-wrapper-only follow-up is promising but not accepted: shifted 1K gains repeat,
-while one 100K placement is unstable and addon/backend/memory checks remain outstanding.
+The safe-wrapper-only follow-up is not accepted: shifted 1K gains repeat, but later
+observations include a stable 100K loss and a large size-order-sensitive shifted case.
+Pinning unchanged executables to the same logical CPU did not remove the size-order
+split; do not infer that CPU migration or storage-lock order explains it. Candidate
+addon/backend/memory acceptance checks remain outstanding.
 Its source, executable and reports are preserved locally; the production kernel is
 restored byte-for-byte for this diagnostic/test commit. Preserve both fixture sets
 and short-array canaries; a low MAD or improvement in one alignment class is not acceptance.
+The subsequent unconditional 16-element blocked Add loop is also rejected: 22 matched
+fixed-CPU reports show isolated shifted gains but repeated aligned losses, including
+one low-MAD 55.7% throughput loss. A shifted-output-only dispatch passed focused
+correctness checks but was not timed; its source is preserved locally, not shipped.
+The required workspace lint and focused example/allocation/placement lint are green.
+Expanding Clippy to every test target remains separate cleanup work: existing unrelated
+test `expect`/`panic`, unnecessary-mutability and identity-operation warnings are not
+covered by that claim. Do not weaken the production lint policy to hide test-only debt.
 No-default features disable Rayon, not runtime AVX2, so they are not proof that the
 scalar fallback ran. Details and the next bounded experiment are under R5.1-B3 in
 [`plan.md`](../plan.md).

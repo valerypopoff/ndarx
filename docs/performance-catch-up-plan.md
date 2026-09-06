@@ -355,6 +355,49 @@ loss above 4.41%, but their shifted case is near-neutral and much slower on both
 builds. Size order is therefore part of the diagnostic contract; do not mix these
 profiles or infer a hardware cause from virtual address residues. The stable 100K
 loss leaves preservation unresolved, so the production kernel remains unchanged.
+
+The post-`43564c2` affinity check uses the same two preserved executables, with the
+owned parent pinned before launching each child and the child's actual affinity
+mask verified as `1` (logical CPU 0). Eight fresh observations retain forward/reverse
+before/candidate pairs for both size-order profiles. Shifted 100K remains about
+19.41/20.82 microseconds before and 15.60/15.66 after in the 1K-then-100K sequence,
+versus 108.59–121.15 before and 116.79–117.47 after when isolated. CPU migration is
+therefore not the sole explanation. No P/E-core identity or physical-host isolation
+is inferred. The wrapped original stdout, executable/source digests, actual child
+PID/affinity and process bounds are preserved in
+`2026-09-06-add-fixed-cpu0-{before,candidate}-{sequence-r1,sequence-r2,isolated-r1,isolated-r2}.json`.
+The original low-noise 100K loss is not waived by these differently controlled runs.
+
+The diagnostic-only setup prelude then separates prior setup from a long timed size.
+One new matched executable (`30c22e19`, unchanged production kernel) runs isolated,
+`--prepare-size 1000`, and timed 1K-then-100K profiles twice on logical CPU 0. Prepared
+shifted 100K is 19.87/19.59 microseconds, close to the sequence's 20.14/19.70; the long
+preceding timed loop is therefore unnecessary to reproduce the faster behavior.
+Isolated observations are 35.55/116.57 microseconds despite only 1.10/0.67% within-run
+MAD. Both isolated instances record the same left/output distance of 2097160 bytes,
+versus 1605640 in prepared/sequence instances. Relative placement is informative but
+does not by itself explain the isolated run-to-run difference. No hardware cause or
+product speedup is established. Preserve the new source/executable snapshot in
+`2026-09-06-layout-prelude-artifacts` and six wrapped raw reports
+`2026-09-06-layout-prelude-{isolated,prepared,sequence}-{r1,r2}.json`.
+
+The subsequent unconditional 16-element Add block experiment is **DONE locally —
+rejected**, not a product improvement. The same diagnostic source (`0880b962`) compares
+baseline executable `30c22e19` with candidate `87ff9504`, both pinned to logical CPU 0
+before launch. Three fresh before/candidate pairs for each isolated, prepared and
+sequence profile plus two offsets pairs give 22 complete reports. Isolated shifted
+100K throughput improves 2.74–2.80x, but aligned `[0,0,0]` loses 2.73–4.77% across all
+nine profile pairs. One isolated aligned `[0,0,64]` candidate takes 31.98 microseconds
+versus 14.18 before (55.7% throughput loss), with only 0.62/0.29% within-run MAD.
+Sequence/prepared shifted results do not reproduce the isolated gain consistently.
+The production kernel is restored byte-for-byte; expanded boundary/alias tests stay.
+Preserve `2026-09-06-add-block16-artifacts` and
+`2026-09-06-add-block16-{before,candidate}-{sequence-r1,sequence-r2,sequence-r3,isolated-r1,isolated-r2,isolated-r3,prepared-r1,prepared-r2,prepared-r3,offsets-r2,offsets-r3}.json`.
+The earlier `offsets-r1-candidate.capture-failed.json` is explicitly unusable because
+stdout was truncated despite child exit 0; it is not one of the 22 complete reports.
+A shifted-output-only block dispatch is preserved as unmeasured source in
+`2026-09-06-add-block16-shifted-unmeasured-source-artifacts`, after focused correctness
+checks. It is not retained in production and has no performance acceptance result.
 Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context
