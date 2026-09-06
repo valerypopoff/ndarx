@@ -395,9 +395,71 @@ Preserve `2026-09-06-add-block16-artifacts` and
 `2026-09-06-add-block16-{before,candidate}-{sequence-r1,sequence-r2,sequence-r3,isolated-r1,isolated-r2,isolated-r3,prepared-r1,prepared-r2,prepared-r3,offsets-r2,offsets-r3}.json`.
 The earlier `offsets-r1-candidate.capture-failed.json` is explicitly unusable because
 stdout was truncated despite child exit 0; it is not one of the 22 complete reports.
-A shifted-output-only block dispatch is preserved as unmeasured source in
-`2026-09-06-add-block16-shifted-unmeasured-source-artifacts`, after focused correctness
-checks. It is not retained in production and has no performance acceptance result.
+A shifted-output-only block dispatch was then rebuilt as `b8d21328` (source
+`c9013f17`, diagnostic `0880b962`) and **rejected** after eight fresh fixed-CPU reports.
+Both forward/reverse execution orders repeat aligned 1K losses of 24.78–30.37% with low
+MAD; some 100K cases also lose more than 10%. The one isolated shifted 100K gain of
+2.78x cannot compensate. This decisive screen stopped before the remaining acceptance
+matrix or addon rebuilds. The production kernel is again restored byte-for-byte.
+Preserve `2026-09-06-add-shifted-block16-artifacts` and
+`2026-09-06-add-shifted-block16-{before,candidate}-{sequence-r1,sequence-r2,isolated-r1,prepared-r1}.json`.
+Source-level retention of the old loop did not establish performance preservation;
+do not repeat this dispatch unchanged or infer a hardware cause from its source.
+
+The subsequent fixed-cardinality pool diagnosis is **DONE locally**: 48 fresh
+untimed reports compare e12e2a5 sources with only the before-side pool replaced by
+7d6b253. Batches 8/32/40/41/42 run in both size orders, twice per side, with two
+isolated batch-41 controls per side. All 24 repeated report pairs have identical
+allocation/release deltas. After the first capacity transition, warm payload requests
+per burst (excluding the common 72 metadata bytes per output) are:
+
+| Retained outputs | Before policy | V2 at 100000 elements | V2 at 131072 elements |
+| --- | --- | --- | --- |
+| 8, 32 or 40 | 0 | 0 | 0 |
+| 41 | 0 | 802816 bytes | 1048576 bytes |
+| 42 | 0 | 1605632 bytes | 2097152 bytes |
+
+The isolated 100K batch-41 control has no warm payload request; the isolated 131072
+control does. This is the forty-1-MiB-buffer retention boundary, not an unexplained
+miss or proof the policy is fast. The first small-to-large transition additionally
+allocates every larger output under v2 because 802816-byte buffers cannot fit 1 MiB.
+Preserve `2026-09-06-pool-cardinality-{before,v2}-artifacts`, the local runner, and all
+`2026-09-06-pool-cardinality-{before,v2}-{forward-bN,reverse-bN,isolated-S-b41}-r{1,2}.json`
+reports. Only the `pool_transitions-isolated.exe` artifacts (`17fd7955` / `ff68a1c6`)
+were executed. Shared-target archive builds reused one executable across policies;
+those unselected artifacts and the invalid-cache marker remain preserved.
+The explicit cold mode in `add_lifetime.rs` now has **DONE local capture**, not policy
+acceptance: 48 fresh-process observations (three per side/profile) cover batches
+40/41/42 in both six-stage orders and isolated batch-41 two-stage controls. Matching
+diagnostic `82b27d07` was built with each pool in separate fresh targets; executable
+identities are `5f7ed1f1` / `8b581c04`. All runs passed complete correctness, used one
+Rayon thread and inherited an observed CPU0 affinity mask before measurement on
+the Intel Core Ultra 5 245KF. Affinity alone does not establish an idle controlled host.
+
+The median of each process's allocation-plus-release windows gives these forward
+sequence observations (milliseconds per retained burst; validation/setup excluded):
+
+| Batch | First 100K, before / v2 | First 131072 transition, before / v2 |
+| --- | --- | --- |
+| 40 | 7.387 / 6.009 | 4.126 / 12.454 |
+| 41 | 7.580 / 5.985 | 4.252 / 12.662 |
+| 42 | 9.094 / 6.375 | 4.350 / 13.210 |
+
+V2's first larger transition also spends 2.36–3.04 ms returning/freeing output
+buffers, versus 6.2–7.2 microseconds before. Batch-42 later-stage median combined
+windows are 16.9–26.4% higher in forward order and 8.6–20.4% higher in reverse order.
+These are latency changes, not throughput changes or accepted product regressions.
+Across-process noise remains significant: preserve the v2 141.223 ms reverse-b42
+second-stage observation and the 10.415 ms forward-b41 third-stage observation,
+as well as baseline outliers. Three-point medians/MAD must not hide their ranges.
+Preserve `2026-09-06-pool-cold-{before,v2}-artifacts`, all
+`2026-09-06-pool-cold-{before,v2}-*-r{1,2,3}.json` and
+`2026-09-06-pool-cold-summary.json` (original values, medians, MAD and ranges).
+Requested-byte savings alone cannot accept the 16 KiB quantum or 32 MiB surplus;
+matched native canaries and absolute memory observations remain the next decision gate.
+The JS layer runner still calibrates batch counts per size/package; add explicit
+bounded retained-count support with tests before calling its comparison fixed-count
+(the detailed next step is R5.1-B3 in `plan.md`).
 Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context
@@ -596,9 +658,10 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
 - **DONE for elapsed add timing:** diagnostic harnesses cover stable facade,
   experimental entry point, raw native adapter and Rust core with explicit
   allocation/lifetime differences. **DONE locally:** ordered Rust System-request
-  counters and repeated-size JS stages. **OPEN:** causal before/after allocation
-  analysis, direct pool-hit instrumentation if needed, isolating wrapping costs
-  and broader operation/layout coverage.
+  counters, repeated-size JS stages, fixed-cardinality pool request diagnosis and
+  cold allocation/release observations. **OPEN:** pool latency/memory acceptance,
+  causal analysis for other operations, direct pool-hit instrumentation if needed,
+  isolating wrapping costs and broader operation/layout coverage.
 - **DONE locally:** deterministic contiguous neighboring sizes in
   `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride and non-square/batched
   probes still need executable coverage under B3; the current sidecar only plans

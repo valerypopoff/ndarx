@@ -73,6 +73,12 @@ stable-root parity evidence.
 
 ## Benchmark provenance owners
 
+- `crates/core/examples/add_lifetime.rs`
+  - Owns warmed lifetime profiles and the separate opt-in unwarmed retained-burst
+    sequence. Explicit stage/batch/input/output bounds, no hidden Add preflight,
+    complete live-output validation, post-release input checks and positive timing
+    windows are tested in both feature configurations. Cold stage observations do
+    not substitute for warmed rounds, allocator counters or memory acceptance.
 - `crates/core/examples/preallocated_layout.rs` and
   `crates/core/tests/preallocated_add_placements.rs`
   - Own the core-only placement/setup-history diagnostic and guarded public-core Add

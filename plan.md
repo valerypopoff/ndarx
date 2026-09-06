@@ -642,8 +642,10 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    for bounded before/after investigations. Native-only offline evidence evaluation,
    retained collector source integration and matched JS/core lifetime and narrow
    preallocated Add layout probes are implemented.
-   Next investigate the reproduced placement-sensitive Add case under R5.1-B3 without
-   discarding unresolved addon warnings; integrate trusted retained collection/enforcement
+   Under R5.1-B3, the shifted-loop follow-up is rejected and fixed-cardinality/cold
+   pool diagnostics are complete locally. Next resolve the quantized pool trade-off
+   with matched native canaries and absolute memory observations; keep unresolved
+   Add layout/addon warnings open. Integrate trusted retained collection/enforcement
    and reviewed memory/flavor evaluation under R5.1-B1–B3. Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
@@ -2265,30 +2267,110 @@ replacement lock entries and inspection failures preserve the fixture root for d
    unusable, not a valid timing report. Expanded special-value/shared-read/alias
    tests at 9/17/33 pass with default/no-default features and remain in source.
 
-   **Next executable work (OPEN):** evaluate the bounded shifted-output-only block16
-   hypothesis in `crates/core/src/ufunc.rs::binary_f64_add_into_avx2`. Its unmeasured
-   source is preserved at `2026-09-06-add-block16-shifted-unmeasured-source-artifacts/ufunc.rs`
-   (`c9013f17`); it runs the block16 loop only for a destination not aligned to 32 bytes
-   and keeps the original four-element loop for aligned outputs and remaining tails.
-   Focused correctness tests passed, but this variant has no compiled snapshot or
-   timing result and was removed from production during cleanup. Reapply as a fresh
-   experiment, verify guards/aliases, build new matched diagnostic/source snapshots,
-   then report isolated, untimed-prepared and sequence profiles from
-   `crates/core/examples/preallocated_layout.rs`.
-   Require at least three fresh processes per profile and inspect across-run variation
-   rather than relying on each run's MAD. It must pass both placement sets and
-   `preallocated_add_placements` guards/alias/tails. Do not alter fixture placement merely to remove an unfavorable
-   observation or claim a hardware cause from virtual-address metadata. The preserved
-   wrapper candidate may guide that investigation but must not be retained from its
-   favorable 1K rows. Do not repeat rejected in-callee variants or waive the stable
-   100K loss. Only after preservation holds across both placement sets, short/tail sizes
-   and original size order should an improved candidate advance to freshly rebuilt native
-   focused/full-order canaries, both backend suites and memory checks. Keep scalar
-   fallback and ownership semantics unchanged; avoid duplicated vector kernels.
+   **DONE locally — shifted-output-only block16 follow-up rejected after `e12e2a5`:**
+   source `c9013f17` rebuilds to executable `b8d21328` with the unchanged `0880b962`
+   diagnostic. Eight fixed-CPU reports comprise two opposite-order sequence pairs and
+   one pair each for isolated and prepared 100K. Aligned 1K loses 24.78–30.37% in both
+   sequence pairs (all these rows below 1.3% within-run MAD); 100K also has losses over
+   10%. The isolated shifted case gains 2.78x, not preservation. This decisive screen
+   justifies stopping before additional placement/profile repetitions or addon builds.
+   Preserve `2026-09-06-add-shifted-block16-artifacts` and
+   `2026-09-06-add-shifted-block16-{before,candidate}-{sequence-r1,sequence-r2,isolated-r1,prepared-r1}.json`.
+   The original production kernel is restored exactly. Reusing its loop in a modified
+   function did not preserve its throughput; do not repeat this dispatch unchanged.
+
+   **DONE locally — fixed-cardinality pool diagnosis; policy acceptance OPEN.** The old
+   32 MiB auto-budget same-class profile retains 41 outputs at 100000 elements but only
+   32 at 131072, mixing capacity rounding with live-result count. In
+   `crates/core/examples/pool_transitions.rs`, fixed batches 8/32/40/41/42 were run with
+   `--budget-mib 64 --cycles 2`, both `100000,131072,100000` and the reverse sequence,
+   two fresh processes per side/profile, plus isolated 100000 and 131072 controls
+   at batch 41. Both sides use matching `e12e2a5` sources: baseline overrides
+   only `crates/core/src/pool.rs` with `7d6b253`, while v2 retains the current policy.
+   All 48 reports pass, with identical allocation/release deltas in all 24 repeat pairs.
+   After both capacities have appeared, batches through 40 need only metadata; at
+   41/42, v2 needs one/two 802816-byte warm small payloads and one/two 1-MiB large
+   payloads, while before needs none. Isolated 100K at batch 41 has no warm payload
+   miss, but isolated 131072 does. The first small-to-large transition also allocates
+   every larger v2 output. This explains the remaining counter trade-off without
+   establishing its latency or memory acceptability. Eight protected
+   1 MiB slots plus 32 MiB surplus can retain forty such buffers; misses above that
+   count are not automatically defects. Do not enlarge either cap to hide the boundary.
+   Use distinct Cargo target directories for the two archived source trees: a shared
+   target reused the before executable for v2 during this preparation, before any run.
+   Preserve that invalid artifact; only isolated-target executables `17fd7955` and
+   `ff68a1c6` were run. Source snapshots, identities, local runner and raw reports remain
+   under `2026-09-06-pool-cardinality-*` in the ignored local report directory.
+   If needed after locating the count transition, test 100352/100353 at the 16 KiB
+   quantum and 131071/131072/131073 at the explicit/large bucket boundary.
+
+   **DONE locally — unwarmed retained-burst diagnostic implementation/coverage:**
+   `crates/core/examples/add_lifetime.rs` now accepts `--cold-sequence ... --batch N`:
+   explicit ordered sizes and batch, persistent
+   validated inputs, no allocating-add preflight, separate allocation/destruction
+   windows, complete output validation outside both windows, and fresh-process repeats.
+   Existing warm modes remain unchanged. Setup still affects process state; only the
+   first measured stage lacks an earlier Add burst, not a pristine allocator or cache.
+   Bounds are 16 stages, 64 results and 64 MiB each for output and distinct input-pair
+   payload; incompatible warm flags and zero-duration windows fail closed. All seven
+   example tests pass with default/no-default features, including exact Add call counts,
+   weak-owner lifetime checks, post-release input validation and bounded parsing.
+   Both focused Clippy modes pass; all 23 diagnostic-example tests pass in both modes.
+
+   **DONE locally — cold allocation/release capture; policy acceptance OPEN:** 48
+   reports cover batches 40/41/42 in both six-stage orders plus isolated batch-41
+   controls, three fresh processes per side/profile. Separate fresh target builds
+   use identical diagnostic `82b27d07` and pool-only before/v2 differences; executables
+   are `5f7ed1f1` / `8b581c04`. All reports pass correctness on one Rayon thread with
+   CPU0 affinity established before launch. In forward order, median combined
+   allocation/release improves 18.7–29.9% for first 100K but costs 197.8–203.7% more
+   on the first 131072 transition; later batch-42 stages also have higher medians.
+   Significant fresh-process outliers remain (including v2 141.223 ms reverse-b42
+   stage 1 and 10.415 ms forward-b41 stage 2; indexes are zero-based). Keep every
+   original window and range; these observations do not establish accepted speed
+   floors or causality for noise. Local `2026-09-06-pool-cold-*` artifacts/reports
+   and summary preserve raw values, median/MAD/ranges and source/executable identity.
+
+   **Next executable work (OPEN):** add opt-in exact retained-count support to
+   `benchmarks/add-layers.mjs` before comparing fixed-cardinality native workloads.
+   Its current budget/calibration can choose different counts per size or package;
+   it cannot yet reproduce the core batch-40/41/42 matrix. Add a bounded `--batch`
+   for explicit `--allocation allocate --retention batch`, reject other contracts,
+   require each stage to fit the configured payload budget, and bypass allocating
+   calibration only for that opt-in path. Preserve existing automatic counts,
+   validation, ordered stages, balanced layer/round schedule, GC and RSS guards.
+   Record exact-count versus calibrated policy unambiguously in the report; this is
+   still warmed/post-transition JS timing, not the core cold contract. Extend
+   `benchmarks/add-layers.test.mjs` with invalid/oversized/conflicting flags, equal
+   counts across repeated sizes/layers, no calibration on the explicit path, and
+   unchanged default behavior. Update `docs/benchmarking.md`, `docs/development.md`
+   and `docs/validation-dependency-map.md` with that contract and test ownership.
+
+   Then resolve pool acceptance using fresh, separately built matched native
+   packages: current reviewed source on both sides, overriding
+   only baseline `crates/core/src/pool.rs` with `7d6b253`. Preserve package/source/native
+   identities. Use `benchmarks/add-layers.mjs` for allocating Add in both repeated size
+   orders with equal retained batches, then `bench:local -- --operation add --canaries`
+   and `benchmarks/memory-check.mjs` against each retained package. Capture at least
+   three fresh processes per decision case under a recorded quiet-host procedure,
+   inspect ranges as well as the 5% MAD gate, and preserve all prior observations.
+   Keep JS post-transition latency distinct from core cold windows; do not replace
+   one with the other. Reject acceptance on unresolved preservation/memory failures;
+   use that decision to retain or revise normalization in `pool.rs`, without enlarging
+   caps. Any revision repeats the counter/cold matrix, pool tests and both backends.
+
+   Future Add hypotheses must pass guards/aliases and both placement sets, then at
+   least three fresh processes for isolated/prepared/sequence profiles and short/tail
+   canaries before addon acceptance. Inspect across-run variation, not only each MAD;
+   do not alter fixtures to remove unfavorable instances or claim a hardware cause
+   from virtual addresses. Keep the rejected wrappers/in-callee loops out of production.
+   Only after preservation should a candidate advance to native focused/full-order
+   canaries, both backend suites and memory checks. Keep scalar fallback and ownership
+   semantics unchanged; avoid duplicated vector kernels.
    Rebuild both original-kernel baseline and candidate before addon comparisons: the
    old quantized-v2 native snapshot matches the current addon bytes but lacks a retained
    `ufunc.rs` source snapshot and cannot establish that source comparison by itself.
-   Separately quantify the remaining same-class cold/warm allocation trade-off before
+   Resolve the remaining same-class cold/warm latency and memory trade-off before
    retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
    `pool::tests`, both complete backend suites, ordered request profiles, matched
    canaries and absolute memory observations.

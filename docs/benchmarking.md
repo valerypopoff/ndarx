@@ -360,6 +360,31 @@ elapsed time, not allocation counts or RSS, and has no protected provenance. The
 matched stable/experimental/raw-adapter runner below complements it; do not infer
 cross-layer speedups from different lifetime contracts.
 
+For the unwarmed transition cost, opt into a separate bounded sequence:
+
+```bash
+cargo run --locked --release -p ndarx-core --example add_lifetime -- --cold-sequence 100000,131072,100000 --batch 41 --budget-mib 64
+```
+
+`--cold-sequence` keeps 1..16 ordered stages, including repeated sizes, and requires
+`--batch 1..64`. It excludes `--size`, `--rounds` and `--target-ms`; `--batch` alone is
+invalid. Cold mode permits `--budget-mib 1..64` (default: 32); each stage's retained
+output payload must fit that configured budget. Aggregate distinct input-pair
+payload has a separate 64 MiB cap. There is exactly one retained Add burst per stage, no
+allocating-add preflight or calibration, and no preallocated output. Typed inputs
+remain alive across the complete sequence. Holder allocation/destruction and full
+value/shape/storage/input checks are outside both allocation and release windows;
+input immutability is checked again after release. Zero-resolution timing windows
+fail instead of producing valid-looking zero latency; use a larger batch in a new
+process, never warm up or silently retry the same stage.
+
+The separate `ndarx-core-add-cold-sequence` report records original stage order,
+`allocationNs`, `releaseNs`, operation counts and payload contracts. Only the first
+stage has no prior Add burst; subsequent stages share the resulting pool. Setup and
+validation scratch still affect allocator/cache state. Repeat fresh processes in
+opposite policy orders and examine each stage; these are not counterbalanced warm
+rounds, pristine-cache measurements, allocator counts, RSS or protected evidence.
+
 ### Untimed core allocation transitions
 
 ```bash
@@ -498,6 +523,11 @@ Keep complete raw JSON for every fresh process, including unfavorable repetition
 An interrupted or truncated capture is unusable evidence even if the child exits 0;
 preserve that failure and rerun under a fresh observation name with sufficient capture
 capacity. Within-run MAD does not replace checking variation across fresh processes.
+For policy builds from separate archived source trees, use a distinct Cargo target
+directory per tree (`--target-dir <fresh-directory>`). Archived source timestamps can
+let a shared target cache reuse the preceding policy's executable even when source
+bytes differ. Preserve source and executable hashes, inspect the build result, and
+invalidate a reused artifact before measurement; never relabel it as the new policy.
 
 The CLI permits up to four distinct sizes in `1..249999`, 6..60 rounds in multiples
 of six, and 1..1000 ms targets. Complete Williams cycles balance positions and

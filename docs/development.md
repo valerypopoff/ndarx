@@ -600,14 +600,29 @@ Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cl
 locks, and use the separate receipt/marker contract documented in
 [`benchmarking.md`](benchmarking.md). The inherited archive/alpha read contracts still
 need broader descriptor-bounded hardening before claiming that protection end-to-end.
-The dependency-free Rust `add_lifetime` example separately
-tests core lifetime contracts. The `pool_transitions` example observes untimed,
+The dependency-free Rust `add_lifetime` example separately tests core lifetime
+contracts. Its opt-in `--cold-sequence ... --batch N` branch observes one retained
+burst per ordered stage, without an Add warmup before the first, and records separate
+allocation and destruction windows. The default warmed contracts remain unchanged.
+It preserves repeated input identities,
+avoids throwaway pooled outputs and Add preflight, validates all results and inputs
+outside timing (including after release), and fails on zero-duration windows.
+Parsing stops after the 17th token before enforcing the 16-stage limit. Tests use
+weak storage owners and call counts to prove live-burst ownership, complete release
+and no hidden warmup, plus bad-value/alias/CLI/zero-duration failure cases.
+The `pool_transitions` example observes untimed,
 process-wide System allocation requests across ordered, repeated-size add stages,
 using a counting allocator confined to that executable. It preserves the first
 output transition without an add warmup and validates all held results before
 counting release separately. Counters are not pool-hit, live-byte or RSS metrics;
 input/holder/validation allocations sit outside the observation windows. CI tests
 these examples with default and no-default features and lints the examples.
+When comparing archived policy sources, keep both the source tree and Cargo target
+directory separate for each build. A shared target directory reused the before-policy
+counter executable for v2 because archived timestamps did not trigger recompilation;
+this was caught before numerical execution. Both selected artifacts must come from
+isolated builds, with original source/executable identities retained and invalid
+cache-reuse artifacts explicitly excluded. Do not mutate source snapshots after sealing.
 The separate `preallocated_layout` example varies six f64-aligned virtual-address
 residue triplets while all 18 byte-owned arrays remain live per size. It records
 setup capacity/offset/modulo-64/modulo-4096 and relative storage-lock order separately,
@@ -644,8 +659,11 @@ restored byte-for-byte for this diagnostic/test commit. Preserve both fixture se
 and short-array canaries; a low MAD or improvement in one alignment class is not acceptance.
 The subsequent unconditional 16-element blocked Add loop is also rejected: 22 matched
 fixed-CPU reports show isolated shifted gains but repeated aligned losses, including
-one low-MAD 55.7% throughput loss. A shifted-output-only dispatch passed focused
-correctness checks but was not timed; its source is preserved locally, not shipped.
+one low-MAD 55.7% throughput loss. The shifted-output-only follow-up also failed its
+fresh fixed-CPU screen: aligned 1K losses repeat at 24.78–30.37%, despite retaining the
+original loop in source. Its executable/source/eight reports are preserved locally;
+the original production kernel is restored. Favorable isolated shifted cases do not
+justify proceeding to addon acceptance after this decisive failure.
 The required workspace lint and focused example/allocation/placement lint are green.
 Expanding Clippy to every test target remains separate cleanup work: existing unrelated
 test `expect`/`panic`, unnecessary-mutability and identity-operation warnings are not
