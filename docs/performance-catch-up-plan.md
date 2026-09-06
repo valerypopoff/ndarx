@@ -455,11 +455,53 @@ as well as baseline outliers. Three-point medians/MAD must not hide their ranges
 Preserve `2026-09-06-pool-cold-{before,v2}-artifacts`, all
 `2026-09-06-pool-cold-{before,v2}-*-r{1,2,3}.json` and
 `2026-09-06-pool-cold-summary.json` (original values, medians, MAD and ranges).
-Requested-byte savings alone cannot accept the 16 KiB quantum or 32 MiB surplus;
-matched native canaries and absolute memory observations remain the next decision gate.
-The JS layer runner still calibrates batch counts per size/package; add explicit
-bounded retained-count support with tests before calling its comparison fixed-count
-(the detailed next step is R5.1-B3 in `plan.md`).
+Requested-byte savings alone cannot accept the 16 KiB quantum or 32 MiB surplus.
+
+**DONE locally — exact retained-count JS control:** `add-layers.mjs --batch 1..256`
+requires explicit allocating-only batch retention, enforces each stage's budget,
+rejects unused target flags and skips calibration. Twenty-six focused tests cover
+count/contract/parser boundaries, repeated-stage/layer call counts, unchanged defaults
+and failure short-circuiting. A distinct fixed-count report policy prevents silent
+comparison with historical calibrated runs. This enables the matched native
+investigation; it does not establish full-burst JS validation.
+
+**DONE locally — matched native builds, fixed-count capture and memory capture:**
+the `2026-09-06-pool-fixed-native-*` evidence uses b2af5aa sources on both sides,
+with only baseline `pool.rs` replaced by 7d6b253. Separate fresh build targets produced
+native SHA-256 prefixes `2e7e6245` (before) and `3ab1870c` (v2); non-native package
+bytes match. Build records capture inherited `target-cpu=native`, which the runtime
+environment's `rustFlags: "none"` field does not describe. The identical unused Wasm
+fixture is not a source-matched build and supplies no Wasm validation.
+
+All 48 layer reports and six memory reports have matching original-byte receipts,
+helper/host/package identities and successful, non-overlapping child executions.
+Three fresh processes per side cover batches 40/41/42 in both six-stage orders and
+isolated batch-41 controls; repeat two reverses the package execution order. Offline
+recomputation verifies all 720 layer summaries from 8,640 raw samples across 240
+stages, including exact retained counts and balanced layer positions.
+
+At reverse-b42 stage 3 (131072 elements), raw Add's median-of-process-median throughput
+is 16090.46 ops/s before versus 13756.51 ops/s for v2: **14.51% lower throughput**.
+All six within-process MAD values are 0.56–3.53%; across-process MAD is 0.40% before
+and 0.17% for v2. This is a diagnostic preservation failure, not a protected verdict.
+Only 58 of 120 paired stage/layer groups have every within-process MAD at most 5%;
+12 of those lose more than 10%. Keep the noisy groups and ranges: maximum within-run
+MAD is 18.02%, and one case's largest process-median latency is 19.05% above its smallest.
+
+The six full alpha memory observations pass the shared validator and unchanged
+budgets. Median after-GC RSS is 106627072 bytes before versus 96264192 bytes for v2
+(**9.883 MiB lower**); sampled-peak medians are 106659840 versus 106778624 bytes.
+Lower idle RSS is not lower peak RSS, and reverting the policy would surrender that
+observed idle-memory saving. The 32 MiB surplus limit is experimental; the established
+83,853,312-byte bound is per thread-local pool, not process-wide.
+
+Preserve `2026-09-06-pool-fixed-native-{before,v2}-artifacts`, the host record and
+runner, all `2026-09-06-pool-fixed-native-layers-{before,v2}-*-r{1,2,3}.json`, all
+`2026-09-06-pool-fixed-native-memory-{before,v2}-alpha-r{1,2,3}.json`, and their receipts.
+The host record explicitly records other active applications: CPU0 affinity and
+one-thread environment settings do not establish a quiet host or observed Rayon
+pool size. All observations remain local warmed diagnostics. Matched Add/1M/sum/
+concat/sort canaries, quiet-host confirmation and the pool-policy decision are OPEN.
 Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context
@@ -659,7 +701,8 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   experimental entry point, raw native adapter and Rust core with explicit
   allocation/lifetime differences. **DONE locally:** ordered Rust System-request
   counters, repeated-size JS stages, fixed-cardinality pool request diagnosis and
-  cold allocation/release observations. **OPEN:** pool latency/memory acceptance,
+  cold allocation/release observations and exact retained-count JS control.
+  **OPEN:** pool latency/memory acceptance,
   causal analysis for other operations, direct pool-hit instrumentation if needed,
   isolating wrapping costs and broader operation/layout coverage.
 - **DONE locally:** deterministic contiguous neighboring sizes in

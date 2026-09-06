@@ -15,6 +15,7 @@ import { assertPathBelow, assertRealPathBelow, collectCompiledJavaScriptArtifact
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MIB = 1024 ** 2;
+const MAX_ALLOCATING_BATCH = 256;
 const MAX_RSS_GROWTH_BYTES = 512 * MIB;
 let sink;
 const HELP = `Usage: node --expose-gc benchmarks/add-layers.mjs [options]
@@ -23,6 +24,8 @@ const HELP = `Usage: node --expose-gc benchmarks/add-layers.mjs [options]
   --rounds <n>        Complete six-round cycles, 6..60 (default: 6)
   --target-ms <n>     Calibration target, 1..1000 ms (default: 10)
   --budget-mib <n>    Allocating batch payload limit, 1..256 (default: 32)
+  --batch <n>         Exact retained count, 1..256; requires --allocation allocate
+                     and --retention batch; excludes --target-ms and calibration
   --gc-mode <mode>   Between samples: drain (GC/event-loop turns) or sync (GC only)
                      (default: drain; calibration and round boundaries always drain)
   --retention <mode> latest or batch; repeat for both (default: both)
@@ -34,8 +37,9 @@ const HELP = `Usage: node --expose-gc benchmarks/add-layers.mjs [options]
 Native backend only; build numerical/JS changes first. Raw adapters and preallocated
 outputs are internal diagnostics, not public API or operation-aligned NumPy evidence.
 Payload limits exclude inputs, pool capacity, allocator metadata and delayed finalizers.
-Allocating batches hold at most 256 outputs; observed RSS growth above 512 MiB aborts.
-Sequence stages preserve the process pool, with fresh fixtures and calibration per stage;
+Allocating batches hold at most ${MAX_ALLOCATING_BATCH} outputs; observed RSS growth above 512 MiB aborts.
+Sequence stages preserve the process pool, with fresh fixtures and automatic calibration
+per stage unless --batch fixes the count. Correctness preflight remains in both modes;
 they measure post-transition behavior, not cold first-allocation latency.
 `;
 
@@ -45,19 +49,20 @@ export function parseAddLayerArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i];
     if (flag === '--help') { options.help = true; continue; }
-    const key = { '--size': 'sizes', '--sequence': 'sizeSequence', '--rounds': 'rounds', '--target-ms': 'targetMs', '--budget-mib': 'budgetMiB', '--gc-mode': 'gcMode', '--retention': 'retentions', '--allocation': 'allocation', '--package-root': 'packageRoot', '--output': 'output' }[flag];
+    const key = { '--size': 'sizes', '--sequence': 'sizeSequence', '--rounds': 'rounds', '--target-ms': 'targetMs', '--budget-mib': 'budgetMiB', '--batch': 'batch', '--gc-mode': 'gcMode', '--retention': 'retentions', '--allocation': 'allocation', '--package-root': 'packageRoot', '--output': 'output' }[flag];
     const value = args[++i];
     if (!key || !value || value.startsWith('--')) throw new Error(`unknown or missing value: ${flag}`);
     if (!['sizes', 'retentions'].includes(key) && seen.has(key)) throw new Error(`duplicate ${flag}`);
     if (key === 'packageRoot' && !value.trim()) throw new Error('--package-root requires a non-empty path');
     seen.add(key);
     if (key === 'sizeSequence') {
-      const sizes = value.split(',');
+      const sizes = value.split(',', 17);
+      if (sizes.length > 16) throw new Error('--sequence requires 2..16 size stages');
       if (sizes.some((size) => !/^[1-9]\d*$/.test(size) || !Number.isSafeInteger(Number(size)))) {
         throw new Error('--sequence requires comma-separated positive integers');
       }
       options.sizeSequence = { id: 'ordered-size-stages-v1', sizes: sizes.map(Number) };
-    } else if (['sizes', 'rounds', 'targetMs', 'budgetMiB'].includes(key)) {
+    } else if (['sizes', 'rounds', 'targetMs', 'budgetMiB', 'batch'].includes(key)) {
       if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(`${flag} requires a positive integer`);
       if (key === 'sizes') options.sizes.push(Number(value));
       else options[key] = Number(value);
@@ -76,11 +81,23 @@ export function parseAddLayerArgs(args) {
   } else if (options.sizes.length > 16 || new Set(options.sizes).size !== options.sizes.length) throw new Error('at most 16 distinct sizes are allowed');
   if (!['drain', 'sync'].includes(options.gcMode)) throw new Error('gc mode must be drain or sync');
   if (new Set(options.retentions).size !== options.retentions.length || options.retentions.some((value) => !['latest', 'batch'].includes(value))) throw new Error('retention must be latest and/or batch without duplicates');
-  for (const size of options.sizes) allocationCap(size, options.budgetMiB * MIB);
+  if (options.batch !== undefined) {
+    if (options.allocation !== 'allocate' || options.retentions.length !== 1 || options.retentions[0] !== 'batch') {
+      throw new Error('--batch requires --allocation allocate --retention batch');
+    }
+    if (seen.has('targetMs')) throw new Error('--target-ms is unused with --batch');
+    if (options.batch > MAX_ALLOCATING_BATCH) throw new Error('--batch exceeds 256 retained outputs');
+  }
+  for (const size of options.sizes) {
+    const cap = allocationCap(size, options.budgetMiB * MIB);
+    if (options.batch !== undefined && options.batch > cap) {
+      throw new Error('--batch exceeds a stage\'s allocation payload budget');
+    }
+  }
   return options;
 }
 
-/** Preserve ordered stages in one process; each measurement owns its fixtures and calibration. */
+/** Preserve ordered stages in one process; each owns fixtures and optional calibration. */
 export async function runSizeStages(options, { measure, drain = () => settleFinalizers('drain') }) {
   const results = [];
   for (const [stageIndex, size] of options.sizes.entries()) {
@@ -94,7 +111,7 @@ export async function runSizeStages(options, { measure, drain = () => settleFina
 export function allocationCap(size, budgetBytes) {
   const bytes = size * 8;
   if (!Number.isSafeInteger(size) || size <= 0 || !Number.isSafeInteger(bytes) || bytes > budgetBytes) throw new Error('one float64 output must fit in the allocation payload budget');
-  return Math.min(256, Math.floor(budgetBytes / bytes));
+  return Math.min(MAX_ALLOCATING_BATCH, Math.floor(budgetBytes / bytes));
 }
 
 /** A checkpoint guard, not a sampled peak or a hard operating-system memory limit. */
@@ -221,7 +238,7 @@ export async function measureSize(layers, size, options, checkMemory, {
   checkMemory();
   const cap = allocationCap(size, options.budgetMiB * MIB);
   const allocatingIterations = allocation === 'preallocate' ? null
-    : await calibrateBatch(layers.find((layer) => layer.name === 'raw').add, cap, options, checkMemory);
+    : options.batch ?? await calibrateBatch(layers.find((layer) => layer.name === 'raw').add, cap, options, checkMemory);
   const intoLayers = layers.filter((layer) => layer.into);
   const intoIterations = allocation === 'allocate' ? null
     : await calibrateBatch(intoLayers.find((layer) => layer.name === 'raw').into, 500000, options, checkMemory);
@@ -296,16 +313,19 @@ export function captureAddLayerSource(packageSource, nativePaths, runtime) {
 export function createAddLayerPolicy(options) {
   const allocating = options.allocation !== 'preallocate';
   const preallocated = options.allocation !== 'allocate';
-  return { rounds: options.rounds, targetMs: options.targetMs, allocationPayloadBudgetBytes: options.budgetMiB * MIB,
-    measurementContract: 'native-add-layers-v2', allocation: options.allocation,
+  const fixedBatch = options.batch !== undefined;
+  return { rounds: options.rounds, targetMs: fixedBatch ? null : options.targetMs, allocationPayloadBudgetBytes: options.budgetMiB * MIB,
+    measurementContract: fixedBatch ? 'native-add-layers-fixed-batch-v1' : 'native-add-layers-v2', allocation: options.allocation,
     preallocatedApi: preallocated ? 'experimental.addInto(a,b,out)' : null,
     inputFixture: preallocated ? 'arange-zero-output-v1' : 'arange-inputs-v1',
     fixtureSharing: `experimental-and-raw-share-inputs${preallocated ? '-and-output' : ''};${allocating ? 'stable-inputs-independent' : 'stable-fixtures-omitted'}`,
     preallocatedValidation: preallocated ? 'poison-complete-output-before-each-layer-outside-timing' : null,
     gcMode: options.gcMode, gcPasses: 4, calibrationAndRoundBoundaryGcMode: 'drain',
-    maxAllocatingIterations: 256, maxRssGrowthBytes: MAX_RSS_GROWTH_BYTES,
+    maxAllocatingIterations: MAX_ALLOCATING_BATCH, maxRssGrowthBytes: MAX_RSS_GROWTH_BYTES,
     threadPolicy: 'fixed:1', retentions: options.retentions,
-    calibration: 'raw layer sets identical counts within each contract; setup, GC and finalizer settlement excluded',
+    calibration: fixedBatch ? 'none; explicit retained count across every stage and layer; correctness preflight still warms the process'
+      : 'raw layer sets identical counts within each contract; setup, GC and finalizer settlement excluded',
+    ...(fixedBatch ? { fixedAllocatingIterations: options.batch } : {}),
     ...(options.sizeSequence ? { sizeSequence: options.sizeSequence } : {}) };
 }
 

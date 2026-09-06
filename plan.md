@@ -1576,6 +1576,12 @@ interpreting unmarked historical narrative as a contract.
 1. Keep [`scripts/check-doc-links.mjs`](scripts/check-doc-links.mjs) for links and
    [`scripts/generate-api-reference.mjs`](scripts/generate-api-reference.mjs) for generated API
    freshness. Do not add a repository-wide regex that guesses whether prose is stale.
+   **DONE locally — snapshot scope correction:** the link scanner excludes only the
+   repository-relative `benchmarks/reports/local/` historical snapshot tree in addition
+   to existing generated/dependency exclusions. Current docs, other report docs and
+   unrelated `local` directories remain checked; incoming links still require valid
+   targets. Three real-child scope tests in `scripts/check-doc-links.test.mjs` run in
+   CI before the repository check. Historical evidence remains untouched.
 2. Instead add a narrow claim checker (new `scripts/check-documentation-claims.mjs`) and a
    reviewed declaration (new `docs/documentation-claims.json`). Derive only volatile claims from
    [`package.json`](package.json), [`rust-toolchain.toml`](rust-toolchain.toml),
@@ -2331,33 +2337,51 @@ replacement lock entries and inspection failures preserve the fixture root for d
    floors or causality for noise. Local `2026-09-06-pool-cold-*` artifacts/reports
    and summary preserve raw values, median/MAD/ranges and source/executable identity.
 
-   **Next executable work (OPEN):** add opt-in exact retained-count support to
-   `benchmarks/add-layers.mjs` before comparing fixed-cardinality native workloads.
-   Its current budget/calibration can choose different counts per size or package;
-   it cannot yet reproduce the core batch-40/41/42 matrix. Add a bounded `--batch`
-   for explicit `--allocation allocate --retention batch`, reject other contracts,
-   require each stage to fit the configured payload budget, and bypass allocating
-   calibration only for that opt-in path. Preserve existing automatic counts,
-   validation, ordered stages, balanced layer/round schedule, GC and RSS guards.
-   Record exact-count versus calibrated policy unambiguously in the report; this is
-   still warmed/post-transition JS timing, not the core cold contract. Extend
-   `benchmarks/add-layers.test.mjs` with invalid/oversized/conflicting flags, equal
-   counts across repeated sizes/layers, no calibration on the explicit path, and
-   unchanged default behavior. Update `docs/benchmarking.md`, `docs/development.md`
-   and `docs/validation-dependency-map.md` with that contract and test ownership.
+   **DONE locally — exact retained-count JS control:** `benchmarks/add-layers.mjs`
+   accepts `--batch 1..256` only with explicit `--allocation allocate --retention batch`.
+   Every ordered stage must fit its payload budget, and unused `--target-ms` fails.
+   The opt-in path skips calibration but preserves two-output pre/post correctness
+   checks, ordered stages, balanced layer/round schedule, GC and RSS guards. Its
+   `native-add-layers-fixed-batch-v1` policy records exact count and null target;
+   automatic mode keeps the prior `native-add-layers-v2` behavior/report shape.
+   All 26 `benchmarks/add-layers.test.mjs` tests pass, including real timed-helper
+   call counts across repeated stages/layers, no fixed-path calibration, unchanged
+   defaults, budget/parser/contract boundaries and validation/GC/RSS failures.
+   The sequence parser stops at the first overflow token. Developer docs and
+   validation ownership are synchronized. This is post-transition timing, not the
+   core cold contract or full-burst JS/N-API value/independence proof.
 
-   Then resolve pool acceptance using fresh, separately built matched native
-   packages: current reviewed source on both sides, overriding
-   only baseline `crates/core/src/pool.rs` with `7d6b253`. Preserve package/source/native
-   identities. Use `benchmarks/add-layers.mjs` for allocating Add in both repeated size
-   orders with equal retained batches, then `bench:local -- --operation add --canaries`
-   and `benchmarks/memory-check.mjs` against each retained package. Capture at least
-   three fresh processes per decision case under a recorded quiet-host procedure,
-   inspect ranges as well as the 5% MAD gate, and preserve all prior observations.
-   Keep JS post-transition latency distinct from core cold windows; do not replace
-   one with the other. Reject acceptance on unresolved preservation/memory failures;
-   use that decision to retain or revise normalization in `pool.rs`, without enlarging
-   caps. Any revision repeats the counter/cold matrix, pool tests and both backends.
+   **DONE locally — matched native builds and capture:** separate fresh build targets
+   use b2af5aa sources on both sides, replacing only baseline `pool.rs` with 7d6b253.
+   The `2026-09-06-pool-fixed-native-*` packages, host record, runner, 48 fixed-count
+   layer reports, six full alpha memory reports and all receipts are preserved.
+   Original-byte identity checks and recomputation of all 720 layer summaries pass.
+   Three processes per side/profile cover batches 40/41/42 in both orders and isolated
+   batch-41 controls. A low-MAD reverse-b42 raw Add case loses 14.51% throughput;
+   median after-GC RSS saves 9.883 MiB while sampled peak is essentially unchanged.
+   See `docs/performance-catch-up-plan.md` for identities, exact values and noise
+   limits. All memory reports pass unchanged alpha budgets, but the host was not
+   quiet and the unused Wasm fixture is not source-matched backend evidence.
+
+   **Next executable work (OPEN):** run `bench:local -- --operation add --canaries
+   --mode full --skip-python --threads 1 --package-root <preserved-package>` against
+   both matched native packages, with three fresh processes per side, alternating
+   package order and fresh output paths. This selects allocating/preallocated Add
+   at 1K/100K/1M plus sum/concat/sort; it supplies no new NumPy claim. Establish and
+   record quiet-host conditions before decision timing, then repeat noisy or affected
+   fixed-count profiles without discarding earlier reports. Inspect ranges as well
+   as the 5% within/across-process MAD gates and keep the 90% throughput floor.
+   Keep JS post-transition latency distinct from core cold windows and compare
+   absolute sampled peak/after-GC memory as well as unchanged alpha growth limits.
+
+   Reject acceptance on unresolved preservation/memory failures. Use the complete
+   evidence to retain or revise `pool.rs`; do not raise the established per-pool
+   83,853,312-byte ceiling or hide the batch-41/42 boundary with changed workloads.
+   The 16 KiB quantum and 32 MiB surplus limit are still experimental: reverting
+   only `pool.rs` to 7d6b253 is a possible rejection of v2, not automatic acceptance
+   of the older policy, and costs the measured idle-memory saving. Any production
+   revision requires fresh native and Wasm builds, pool tests, both complete backend
+   suites, repeated counter/cold profiles, matched canaries and memory observations.
 
    Future Add hypotheses must pass guards/aliases and both placement sets, then at
    least three fresh processes for isolated/prepared/sequence profiles and short/tail
@@ -2370,10 +2394,6 @@ replacement lock entries and inspection failures preserve the fixture root for d
    Rebuild both original-kernel baseline and candidate before addon comparisons: the
    old quantized-v2 native snapshot matches the current addon bytes but lacks a retained
    `ufunc.rs` source snapshot and cannot establish that source comparison by itself.
-   Resolve the remaining same-class cold/warm latency and memory trade-off before
-   retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
-   `pool::tests`, both complete backend suites, ordered request profiles, matched
-   canaries and absolute memory observations.
    Keep the existing floors/caps and historical reports. Controlled retained evidence
    and reviewed memory budgets remain OPEN.
 

@@ -19,8 +19,11 @@ const toRepoPath = (path) => relative(repoRoot, path).split(sep).join('/');
 function walkMarkdown(directory) {
   const files = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.isDirectory() && ignoredDirectories.has(entry.name)) continue;
     const path = resolve(directory, entry.name);
+    // Local benchmark evidence can contain historical source/documentation
+    // snapshots. Exclude only this repository-relative tree, not every `local`.
+    if (entry.isDirectory() && (ignoredDirectories.has(entry.name)
+        || toRepoPath(path) === 'benchmarks/reports/local')) continue;
     if (entry.isDirectory()) files.push(...walkMarkdown(path));
     else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') files.push(path);
   }

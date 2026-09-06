@@ -317,7 +317,9 @@ jobs:
         run: npm run compat:drift
 
       - name: Check documentation links
-        run: node scripts/check-doc-links.mjs
+        run: |
+          node --test scripts/check-doc-links.test.mjs
+          node scripts/check-doc-links.mjs
 
       - name: Run documented preprocessing example
         run: node examples/preprocess.mjs

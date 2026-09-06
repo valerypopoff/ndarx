@@ -45,6 +45,12 @@ stable-root parity evidence.
     the Tier-1 manifest, and the checked-in fixture corpora; it deliberately
     does not scan historical benchmark prose or otherwise interpret prose as
     a source of truth.
+- `scripts/check-doc-links.mjs` and its Node tests
+  - Own current Markdown link/anchor checks and the exact repository-relative
+    `benchmarks/reports/local/` scan exclusion for historical source snapshots.
+    Other report docs and unrelated `local` directories remain checked, as do
+    incoming links to targets inside the excluded tree. CI runs the scope fixtures
+    before checking the repository; this is distinct from contract-claim validation.
 - `tests/crossval/alpha-crossval.test.ts`
   - Imports only `js/index.js` and executes every fixture ID cited by a
     `parity-tested` record.
@@ -163,12 +169,13 @@ stable-root parity evidence.
 - `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
   - Own disposable selected-flavor copies, byte/identity checks, source preservation
     and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.
-- `crates/core/examples/add_lifetime.rs`
-  - Own dependency-free allocating-add lifetime diagnostics. CI runs four functional
-    tests, not timing; protected provenance remains OPEN.
 - `benchmarks/add-layers.mjs` and its Node tests
   - Own matched native JS add-layer contracts, counterbalanced order, bounded batches,
     GC/retention policy, output/ownership validation and observed RSS-growth checks.
+    Opt-in exact retained counts skip calibration, require allocating-only batch
+    retention, reject unused target flags and preserve stage payload caps and the
+    default automatic contract. Policy metadata distinguishes fixed/calibrated counts;
+    tests cover repeated stages, scheduled call counts, GC/RSS failures and parsing.
     Neither it nor the Rust probe supplies protected or NumPy-comparison evidence.
 - `scripts/benchmark-retained-package.mjs`, `scripts/collect-candidate-observations.mjs`,
   `scripts/candidate-observations.mjs`, `scripts/release-archives.mjs`, and

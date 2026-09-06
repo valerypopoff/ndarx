@@ -98,6 +98,7 @@ npm run runtime:check
 npm run compat:validate
 npm run docs:api -- --check
 npm run docs:claims
+node --test scripts/check-doc-links.test.mjs
 node scripts/check-doc-links.mjs
 npm run test:ci
 npm run compat:drift
@@ -105,6 +106,11 @@ npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
 cargo audit
 ```
+
+The documentation-link check excludes generated/dependency directories and the exact
+repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,
+other report documentation, and unrelated directories named `local` remain checked;
+links from checked documents into the excluded tree still require valid targets.
 
 For a provenance-affecting build or benchmark change, also run the focused identity and report
 checks in native and forced-Wasm modes, then build every shipped Wasm flavor:
@@ -688,9 +694,19 @@ as the native artifact and compiled closure, and record package identity separat
 the benchmark checkout. Help never loads the package or writes output. Historical
 schema-1 `{out}`/separate-fixture observations are not equivalent measurements.
 Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
-process; fresh fixtures and calibration mean post-transition timing, not cold
+process; fresh fixtures and default calibration mean post-transition timing, not cold
 first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
 repeated-size rows. Legacy `--size` runs keep their existing report shape.
+For fixed-cardinality comparisons, `--batch 1..256` requires allocating-only batch
+retention, checks every stage against the payload budget and skips calibration;
+`--target-ms` is rejected as unused. Correctness preflight/postchecks and balanced
+timed rounds remain, so this is still post-transition timing. Its distinct
+`native-add-layers-fixed-batch-v1` policy records the exact count and null target;
+automatic mode keeps its prior metadata. Parser/call-count/schedule/GC/RSS tests in
+`benchmarks/add-layers.test.mjs` own this opt-in seam. Sequence parsing is bounded
+at the first overflow token, rather than allocating an arbitrary comma-separated list.
+Exact timed call counts do not expand the two-output-per-layer correctness preflight
+into full-burst JS/N-API validation; Rust's full-burst checks are a separate contract.
 `bench:local --package-root <directory>` measures an already-built package without
 swapping checkout artifacts; manifest and changed-file selection still belong to
 this checkout. Use `--dry-run` to inspect the absolute forwarded path without

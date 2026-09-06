@@ -432,20 +432,38 @@ npm run bench:add:layers -- --size 100000 --gc-mode sync --retention batch
 npm run bench:add:layers -- --sequence 100000,1000000,100000 --rounds 12 --target-ms 20 --budget-mib 128
 npm run bench:add:layers -- --sequence 1000000,100000,1000000 --rounds 12 --target-ms 20 --budget-mib 128
 npm run bench:add:layers -- --allocation preallocate --size 100000 --rounds 12 --target-ms 150 --package-root <preserved-package>
+npm run bench:add:layers -- --allocation allocate --retention batch --batch 41 --sequence 100000,131072,100000 --rounds 12 --budget-mib 64 --package-root <preserved-package>
 ```
 
 `benchmarks/add-layers.mjs` compares stable, experimental and raw-adapter allocating
 add, with experimental/raw caller-owned output in a separate group. Defaults are
 1K/100K/1M, six rounds, 10 ms calibration target and a 32 MiB payload budget.
-All allocating layers/retentions use the same raw-calibrated count, capped at 256
+By default, allocating layers/retentions use the same raw-calibrated count, capped at 256
 outputs and the payload budget. The cap can shorten a sample below its target;
 raw iterations/elapsed time remain in the report. The Rust probe repeats complete
 batches to its target, so its timing window and immediate-drop mode are not identical
-to JavaScript's `latest` retention. Use the same input size/budget when investigating.
+to JavaScript's `latest` retention. Equal budgets do not imply equal retained counts
+across sizes or separately calibrated packages.
+
+`--batch 1..256` fixes the retained count across every stage, layer and round. It
+requires explicit `--allocation allocate --retention batch`, excludes `--target-ms`,
+and fails before runtime loading if any stage exceeds the selected payload budget.
+There is no calibration on this path; correctness preflight/postchecks, balanced
+round/layer order, GC boundaries and RSS guards still run. This is post-transition
+timing, not an unwarmed burst or proof of prompt native release. The schema-2 report
+uses a distinct `native-add-layers-fixed-batch-v1` measurement contract, records
+`fixedAllocatingIterations` and `targetMs: null`, and describes calibration as absent.
+Compare only matching count/contract policies; old automatic reports retain their
+existing shape and `native-add-layers-v2` contract.
+Allocating correctness checks inspect two independently live results per layer before
+and after measurement. Timed bursts retain the requested count, but do not materialize
+and validate every timed result; do not claim full-burst JS/N-API validation from this.
 
 `--sequence` accepts 2..16 comma-separated positive sizes, preserving repetitions;
 it is mutually exclusive with repeatable, distinct `--size`. Each stage gets fresh
-fixtures, validation and calibration, but shares the process pool with earlier stages.
+fixtures and validation (plus calibration unless `--batch` fixes the count), but
+shares the process pool with earlier stages. Parsing collects at most 17 tokens
+before rejecting sequences longer than 16 stages.
 The report adds `policy.sizeSequence` (`ordered-size-stages-v1`) and a zero-based
 `stageIndex` on each size result. Never merge repeated-size rows or treat their warmed
 samples as cold transition latency. Normal `--size` runs retain their prior policy
