@@ -99,6 +99,34 @@ stable-root parity evidence.
     virtual data placement is distinct from storage-lock ordering. Special values and
     aliases cover multiple vector blocks and tails. Neither functional tests nor a
     favorable layout report establish product performance preservation.
+- `benchmarks/layout-cases.mjs` and `crates/core/examples/layout_matmul.rs`
+  - Own the versioned 90-case matched Add/copy/matmul catalog: contiguous, last-axis
+    +2/-2 and transposed views with identical logical values. Preserve full output
+    oracles, backing/sentinel integrity, exact metadata and independent live results.
+    `benchmarks/check-layout-catalog.mjs` and its Node tests compare the complete
+    core `--list` JSON against the JavaScript catalog without numerical timings.
+    Core unit tests run under default/no-default features; the release-only core
+    runner times immediate destruction, not JavaScript's deferred-finalizer lifetime.
+- `benchmarks/layout-diagnostics.mjs` and `benchmarks/creation-views.microbench.mjs`
+  - Own strict declared-option parsing, selective lazy fixtures, bounded work/payload,
+    exact operation-specific measured/aliased/unsupported layer accounting,
+    pre/post correctness, raw timing accounting and diagnostic-only reports. Layout
+    rounds balance distinct layers and revalidate summaries; creation/views retain
+    all original labels/caps and sampled-value checks. Both reuse the shared four-turn
+    lifecycle and observed RSS guard, not a hard peak-memory/finalizer guarantee.
+    Their Node tests use synthetic clocks; `tests/spec/layout-diagnostic-fixtures.test.ts`
+    validates the actual compiled native catalog without timings and skips forced Wasm.
+    `bench:layout:test`, `bench:layout:fixtures` and `bench:layout:catalog` are the focused
+    commands. Keep `linalg.bench.ts`'s supported-root inventory separate.
+- `benchmarks/local-diagnostic-runtime.mjs` and its Node tests
+  - Own fixed-one-thread native loading, observed module-cache rejection, bounded
+    selected-package snapshots before/after import and before/after measured work,
+    and colocated native-byte enforcement. The full installed dist inventory and
+    explicit runner files do not assert loaded-only or complete dependency coverage,
+    trusted builds/archives, review or host control. Also own exclusive output staging,
+    no-overwrite publication, preserved failure markers and replacement-safe cleanup.
+    This JavaScript boundary does not apply to core stdout capture. All focused Node
+    tests are included in `bench:diagnostic:test`.
 - `build-support/build_identity.rs`, root `build.rs`, and `crates/wasm/build.rs`
   - Own the clean full-SHA-or-null compile-time identity contract for every
     native and Wasm binding. Git metadata, dirty worktrees, and untracked files
@@ -121,15 +149,19 @@ stable-root parity evidence.
 - `benchmarks/diagnostic-slices.mjs`
   - Generates a strict-schema custom manifest in source order with deterministic
     neighboring sizes and a provenance/layout sidecar. Its reports are always
-    report-only and cannot satisfy the canonical evidence prerequisite.
+    report-only and cannot satisfy the canonical evidence prerequisite. Runnable
+    stride metadata points to the separate layout catalog; it does not add strided
+    cases to the strict comparison manifest.
 - `benchmarks/comparison-lifecycle.mjs` and `benchmarks/comparison-schema.mjs`
   - Own the v2 awaited finalizer drains, sampled RSS guard and serialized policy.
     Candidate/protected validation requires v2; historical v1 is diagnostic-only
     and cannot be compared across the lifecycle boundary.
 - `benchmarks/memory-schema.mjs` and its Node tests
   - Share exact alpha workload/GC policy, runtime mirrors, RSS arithmetic, limits
-    and health between the producer and candidate collector. Protected memory
-    comparison and allocator-noise policy remain separate unfinished work.
+    and health between the producer and candidate collector. The implemented
+    protected-memory schema/collector separately own repeated-process RSS budgets,
+    stability and comparison; actual reviewed budgets and controlled acceptance
+    remain OPEN, rather than being supplied by alpha health validation.
 - `scripts/run-regression-gate.mjs` and `.github/workflows/benchmark-gate.yml`
   - Pass explicit baseline paths to the initial checkout/schema-2 comparator on
     a dedicated `ndarx-benchmark` host. Clean identities and launcher guards exist,
@@ -172,7 +204,7 @@ stable-root parity evidence.
     Fixtures live in `tests/support/protected-memory-fixture.mjs`.
 - `benchmarks/evaluate-protected-evidence.mjs`, its Node tests and
   `tests/support/protected-evidence-fixture.mjs`
-  - Own explicit native-comparison/native-memory scope dispatch and the offline
+  - Own explicit native-comparison/native-memory/per-flavor-Wasm dispatch and the offline
     original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
     Passing fixture evidence still has `acceptanceEstablished: false`.

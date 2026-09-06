@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, combined native offline decisions, schema-4 Wasm producer/alpha validation, protected per-flavor collection and explicit required-backend offline composition, matched JS/core add probes and preallocated Add layout diagnostics are DONE locally. Full canonical compiled retained collection, trusted workflow enforcement, real memory budget/baseline approval and broader stride/matmul probes remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, combined native offline decisions, schema-4 Wasm producer/alpha validation, protected per-flavor collection and explicit required-backend offline composition, matched JS/core add probes, preallocated Add diagnostics, the 90-case/16-default native layout catalog with standalone core parity, and bounded 29-case creation/view diagnostics are DONE locally. Causal component profiling, numerical performance acceptance, full canonical compiled retained collection, trusted workflow enforcement and real memory budget/baseline approval remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -649,8 +649,10 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    Add layout/addon warnings open. Protected memory collection and explicit combined-scope
    offline enforcement are implemented under B3 item 1. Protected per-flavor collection,
    JSON-only output and explicit required-backend offline composition are DONE locally
-   under B3 item 2. The next source step is B3 item 3's wider matched stride/layout/matmul
-   diagnostics; trusted host/review enforcement and accepted baselines remain unfinished.
+   under B3 item 2. B3 item 3's wider matched stride/layout/matmul and bounded creation/view
+   diagnostics are also DONE locally. Their presence does not resolve causal component costs:
+   the next executable evidence packet remains the quiet-host matched canary/memory repetition
+   detailed under B3. Trusted host/review enforcement and accepted baselines remain unfinished.
    Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
@@ -2175,15 +2177,91 @@ replacement lock entries and inspection failures preserve the fixture root for d
    baselines, full canonical compiled retained collection, authenticated workflow/host/review
    authority and required-backend activation remain B2/B4. Inherited flavor policy is
    separately reviewed future scope. Every local verdict retains `acceptanceEstablished: false`.
-   The next source implementation is item 3's wider matched stride/layout/matmul diagnostics.
-3. **Focused cases, matched add layers and narrow preallocated Add layout probe DONE;
-   wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
-   `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,
-   `benchmarks/linalg.bench.ts`, and a focused new diagnostic runner where needed. Measure the
-   stable facade, experimental facade, raw adapter and core only where their operation and
-   allocation contracts can match. Add positive/negative strides, neighboring sizes and
-   tall/wide/batched matmul diagnostics. Keep them report-only until reviewed into the canonical
-   schema; core timing and allocation observations must state exactly what they measure.
+   Item 3's wider executable stride/layout/matmul coverage is now DONE locally;
+   its causal profiling and performance-acceptance work remains separate.
+3. **DONE locally — executable layout/layer and creation/view diagnostics;
+   OPEN — causal component profiling and numerical acceptance.** The focused add and narrow
+   preallocated Add probes remain implemented. The wider diagnostic packet now lives in
+   `benchmarks/layout-cases.mjs`, `benchmarks/layout-diagnostics.mjs`,
+   `benchmarks/local-diagnostic-runtime.mjs`, `benchmarks/creation-views.microbench.mjs`, and
+   `crates/core/examples/layout_matmul.rs`. These are report-only tools, not additions to
+   canonical comparison cases, protected floors, or accepted speed claims.
+
+   **DONE locally — versioned 90-case catalog and 16-case default overview:** Float64 allocating
+   add/copy cover 1K/100K/1M and each immediate +/-1 neighbor, with contiguous and genuine
+   last-axis +2/-2 views; 64x64 adds transpose coverage. Matmul covers 63/64/65 squares,
+   128x32 @ 32x16 tall and 16x32 @ 32x128 wide shapes, the recorded
+   [2,2,3] @ [2,3,2] batch and the broader [2,16,32] @ [2,32,24] batch in all four layouts.
+   Logical dyadic values match across layouts and languages. Full outputs, shape/dtype/strides,
+   independently live allocating outputs, and unchanged complete input/backing sentinels are
+   checked outside timed windows. Unsupported stable views/batches are recorded explicitly;
+   identical experimental/raw aliases are measured once. No hidden materialization or extra
+   stable API support is claimed.
+
+   **DONE locally — bounded native layer runner:** `bench:layout` supports exact case order,
+   operation/layout/layer filters and import-safe `--list`/`--help`. Each measured layer uses
+   the same per-case call count and complete six-round Williams cycles. Calibration or fixed
+   counts, output payload and observed RSS growth are bounded. JavaScript retains only the
+   latest result per sample and uses the existing untimed GC/event-loop settlement contract;
+   this is not a hard RSS bound or proof of finalizer completion. Shared local runtime/output
+   mechanics capture bounded package/native/installed-JavaScript and explicit runner-file
+   inventories, recheck sources, and publish only to a fresh owned report path. These local
+   inventories are not authenticated retained evidence or a complete executed-module closure.
+   `diagnostic-slices.mjs` now points its positive/negative-stride sidecar entries to this
+   runnable catalog; `linalg.bench.ts` retains its existing supported-root timing inventory.
+
+   **DONE locally — separate core lifetime and catalog-parity contract:** `layout_matmul.rs`
+   implements the same 90 logical cases and 16 defaults with allocating output dropped inside
+   every timed call. It bounds fixture/output payload, rounds, target/fixed work and emits raw
+   rounds plus physical layout metadata. It does not measure the JavaScript lifetime, RSS,
+   allocation counts or an isolated allocator; its warmed pool is shared. Four functional
+   tests pass with default and no-default features, and formatting passes. A no-timing
+   compiled `--list` comparison matched all 90 ordered case objects. The permanent
+   `bench:layout:catalog` checker and `.github/workflows/ci.yml` now enforce that parity;
+   CI also includes the example's default/no-default functional tests. CI wiring is DONE,
+   not a claim that a new hosted run has completed.
+
+   **DONE locally — bounded creation/view diagnostic modernization:** the original 29 labels
+   and per-case work ceilings remain in `creation-views.microbench.mjs`. Exact selection
+   constructs only selected fixtures; `--help`/`--list` load no package. Fixed rounds split
+   allocating work into 32 MiB-payload/4096-call maximum batches, with untimed settlement and
+   the shared observed RSS guard. Metadata calls also have a call cap. Shape/dtype, sampled
+   values, view/copy sharing and independent allocating outputs are checked; these sampled
+   checks are not the layout catalog's full numerical oracle. Fresh source-bound JSON replaces
+   console-only reporting. This is the native experimental surface, not a fabricated
+   stable/raw/core creation comparison or proof that wrapper overhead has been isolated.
+
+   **DONE locally — cleanup and verification, 2026-09-06:** strict own-key option parsing
+   rejects inherited object-property names. A shared operation-specific layer partition
+   check rejects fabricated stable support, incorrect aliases and duplicate measurements
+   both before timing and before publication. Source snapshots bracket module loading,
+   reject cached/replaced package code and isolate checkout identity from inherited Git
+   overrides. Output publication rechecks ownership after serialization, rejects non-JSON
+   results and retains replacement-safe failure cleanup. Regression tests cover these paths.
+   Final focused Node tests pass 43/43; the full diagnostic suite passes 422 with two skips,
+   and comparison tests pass 54 with one skip. Full native correctness passes 69 files / 3,902
+   tests; forced Wasm passes 68 files / 3,810 tests and deliberately skips the 92 native-only
+   fixture tests. Core default/no-default example tests, Clippy, formatting, public API,
+   adapter contracts, JavaScript syntax, 35 documentation markers and 413 local links pass.
+   Serialized smoke runs validate 22 native layout cases / 46 measured layer rows, all 29
+   creation/view cases and the 16 default core cases. Original JSON is preserved under ignored
+   `benchmarks/reports/local/2026-09-06-layout-cleanup-smoke-1788695775753/`. Native smoke uses
+   the unchanged compiled binary `a28b2f28...`; the release core example was freshly built.
+   These are harness checks with short fixed counts, not accepted performance measurements
+   or proof of a clean retained candidate build. No production numerical kernel changed.
+
+   **OPEN — finish the causal decomposition:** use the next quiet-host evidence packet below
+   before choosing an optimization. For a reproducible gap, select its exact matched
+   `bench:layout` cases and adjacent shapes/layouts, retain at least three fresh-process raw
+   reports, and keep unsupported/alias rows and lifetime distinctions. Trace the measured
+   call through `js/stable-api.ts`, the experimental owner, `src/lib.rs`, and the applicable
+   `crates/core/src/{ufunc,ndarray,blas,pool}.rs` owners. Add only the bounded untimed counters
+   or dedicated component probe needed to separate facade validation, adapter conversion,
+   core work, allocation and result wrapping; test its inclusion/exclusion boundaries before
+   interpreting it. End-to-end subtraction alone is not causal allocation or wrapper evidence.
+   Accept a production change only after matched canaries, memory checks, full backend
+   correctness and the B4 controlled gates pass. No performance gain is established by this
+   tooling slice, and existing pool/Add warnings and original reports remain unchanged.
 
    **Matched add-layer diagnostic packet (DONE locally):** the dependency-free
    `crates/core/examples/add_lifetime.rs` is **DONE locally** with immediate-drop,
@@ -2236,8 +2314,9 @@ replacement lock entries and inspection failures preserve the fixture root for d
    behavior. JS timings are post-transition, not cold allocation latency; Rust counts
    are process-wide request traffic, not pool hits, live bytes, RSS or protected proof.
    **Transition capture and admission regression coverage DONE locally:** the next
-   observations and candidate implementation are recorded below. Broader layout probes,
-   matched JS transition timings and an accepted product optimization remain OPEN.
+   observations and candidate implementation are recorded below. Broader layout probes were
+   still missing at that observation; their executable coverage is now DONE above. Matched
+   JS transition timings and an accepted product optimization remained OPEN at that point.
    Do not confuse allocator-request traffic with direct pool instrumentation, or tune
    a kernel from lifetime timings. Require 1K/100K/1M and existing canaries under the
    same lifecycle; reject regressions instead of weakening limits. Earlier noisy
@@ -2388,8 +2467,8 @@ replacement lock entries and inspection failures preserve the fixture root for d
    changing lock orders. At 100K, medians span 13.6–28.4 microseconds and two rows
    exceed 5% MAD. Preserve `2026-09-06-preallocated-layout-r1/r2/r3.json`. This identifies
    a repeatable narrow diagnostic case, not a physical-page/hardware cause or proof
-   that the Node addon regression has the same origin. Broader layout coverage and
-   product performance acceptance remain OPEN.
+   that the Node addon regression has the same origin. Broader executable coverage is now
+   DONE above; analysis of that coverage and product performance acceptance remain OPEN.
 
    **DONE locally — output-peeling experiment assessed and rejected after `756b97e`:**
    original executable/source snapshots were retained before edits. A scalar prefix
@@ -2424,7 +2503,8 @@ replacement lock entries and inspection failures preserve the fixture root for d
    claims, all 410 checked local links and diff hygiene. These backend tests use the
    unchanged product artifacts, not an accepted alignment candidate.
    No-default features disable Rayon, not AVX2. Broader stride/matmul performance
-   coverage and controlled acceptance remain OPEN.
+   coverage analysis and controlled acceptance remain OPEN; the wider executable catalog is
+   now DONE above.
 
    **DONE locally — initial safe-wrapper-only follow-up measured; acceptance OPEN:**
    candidate `5cda93c2` leaves `binary_f64_add_into_avx2` unchanged and peels only in
@@ -2606,7 +2686,8 @@ replacement lock entries and inspection failures preserve the fixture root for d
    real native metadata smoke pass. Developer documentation and validation ownership
    record the boundary; smoke timings are not performance evidence.
 
-   **Next executable work (OPEN):** establish and record quiet-host conditions, then
+   **Next executable evidence packet (OPEN; unchanged by completing the new harnesses):**
+   establish and record quiet-host conditions, then
    repeat `bench:local -- --operation add --canaries --mode full --skip-python
    --threads 1 --package-root <preserved-package>` for both matched native packages,
    with three fresh processes per side, alternating package order and a fresh evidence

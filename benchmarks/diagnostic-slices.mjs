@@ -42,13 +42,19 @@ const LAYOUT_PROBES = Object.freeze([
   }),
   Object.freeze({
     id: 'strided-positive',
-    status: 'planned',
-    description: 'Same logical shape backed by a positive-stride view; run through a dedicated layout harness.',
+    status: 'runnable',
+    runner: 'benchmarks/layout-diagnostics.mjs',
+    layout: 'stride2',
+    operations: Object.freeze(['add', 'copy', 'matmul']),
+    description: 'Dedicated layout catalog: identical logical values backed by last-axis +2 views; not generated comparison-manifest cases.',
   }),
   Object.freeze({
     id: 'strided-negative',
-    status: 'planned',
-    description: 'Same logical shape backed by a negative-stride view; run through a dedicated layout harness.',
+    status: 'runnable',
+    runner: 'benchmarks/layout-diagnostics.mjs',
+    layout: 'reverse2',
+    operations: Object.freeze(['add', 'copy', 'matmul']),
+    description: 'Dedicated layout catalog: identical logical values backed by last-axis -2 views; not generated comparison-manifest cases.',
   }),
 ]);
 

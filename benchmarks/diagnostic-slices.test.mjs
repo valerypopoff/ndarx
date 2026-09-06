@@ -128,6 +128,13 @@ test('file generation atomically binds the sidecar to the emitted manifest bytes
     ]);
     assert.equal(result.manifest.cases.length, 3);
     assert.equal(metadata.reportOnly, true);
+    for (const [id, layout] of [['strided-positive', 'stride2'], ['strided-negative', 'reverse2']]) {
+      const probe = metadata.layoutProbes.find((entry) => entry.id === id);
+      assert.equal(probe.status, 'runnable');
+      assert.equal(probe.runner, 'benchmarks/layout-diagnostics.mjs');
+      assert.equal(probe.layout, layout);
+      assert.deepEqual(probe.operations, ['add', 'copy', 'matmul']);
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

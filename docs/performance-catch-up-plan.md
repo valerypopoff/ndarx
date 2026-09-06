@@ -5,7 +5,8 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-06 through retained flavor collection and required-backend composition:
+Status reconciled on 2026-09-06 through retained flavor collection, required-backend composition
+and wider executable layout/creation diagnostics:
 R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
 with source gaps as well as controlled-host evidence still needed. The percentages
 below are dated diagnostic snapshots, not accepted baselines or release claims.
@@ -25,8 +26,11 @@ archive metadata. Schema-4 Wasm producer/alpha validation, three-report retained
 collection and explicit digest-bound required-backend offline composition are implemented.
 The collector binds the complete selected runtime inventory to the original retained archive;
 composition reevaluates original native timing/memory and every required flavor's evidence.
-Trusted host/review/workflow integration, accepted budgets/baselines and broader stride/matmul
-probes remain OPEN. Local source integration does not establish controlled performance acceptance.
+The 90-case/16-default matched native layout catalog, standalone core counterpart, bounded
+29-case creation/view runner and no-timing Rust/JavaScript catalog-parity CI wiring are DONE
+locally. Causal component profiling, trusted host/review/workflow integration and accepted
+budgets/baselines remain OPEN. Local source integration does not establish controlled
+performance acceptance.
 The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
 layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
@@ -543,7 +547,50 @@ declarations, not artifact build facts. The preserved canaries keep their origin
 metadata; fresh comparisons must capture both sides under the new scope, never
 rewrite the old reports or combine interpretations. A native 17-element smoke checks
 the new asynchronous path only and contributes no performance acceptance evidence.
-Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
+Wider executable layout coverage is now DONE locally, as recorded below. Causal analysis,
+pool trade-offs and protected acceptance stay OPEN; this does not change the preserved results.
+
+### Wider executable diagnostic packet — DONE locally, numerical acceptance OPEN
+
+`benchmarks/layout-cases.mjs` defines a versioned 90-case Float64 add/copy/matmul catalog;
+`bench:layout` runs a 16-case default overview or explicit bounded selections. Allocating
+add/copy cover 1K/100K/1M and each +/-1 neighbor with contiguous and genuine last-axis
++2/-2 views, plus 64x64 transpose coverage. Matmul covers 63/64/65 squares, tall/wide
+rectangles, the recorded stable batch and a broader batch across all four layouts.
+Stable, experimental and raw APIs share logical values and per-case work counts where
+supported. Unsupported stable contracts are explicit, identical aliases are measured once,
+and full numerical/backing/ownership checks stay outside timed regions. Complete Williams
+cycles, payload/call bounds, raw rounds and the shared finalizer-aware RSS checkpoints
+prevent this from becoming an unbounded bulk microbenchmark. Local package/native/source
+fingerprints and fresh owned output handling are shared with the creation/view runner;
+they are not authenticated retained evidence or complete executed-module coverage.
+
+The dependency-free `crates/core/examples/layout_matmul.rs` uses the same logical cases
+but drops each output inside its timed operation. It records that distinct lifetime,
+layout/stride metadata and bounded raw rounds, with full correctness and unchanged-backing
+checks. It does not identify core-only allocation cost, RSS or JavaScript finalizer behavior.
+Its four functional tests pass with default and no-default features, formatting passes,
+and a compiled no-timing `--list` comparison matched all 90 ordered JS case objects.
+`bench:layout:catalog` and CI now enforce that parity; wiring does not imply a completed
+hosted run. Canonical comparison cases and the existing supported-root linalg inventory
+are unchanged; the diagnostic sidecar now points to runnable stepped-view probes.
+
+`bench:views` preserves all 29 original native experimental creation/view labels and work
+caps, adds lazy exact-case selection and import-safe help/list, and splits fixed rounds
+into at most 4096 calls / 32 MiB of output payload per batch. Untimed settlement, observed
+RSS guards, sampled shape/dtype/value checks and view/copy ownership checks bound and
+characterize this diagnostic; the samples are not a full numerical oracle or a matched
+stable/raw/core decomposition. It now writes fresh source-bound JSON. Payload ceilings
+exclude wrappers/allocator overhead, RSS checkpoints are not peaks, and GC settlement
+does not prove finalizer completion.
+
+**Next executable evidence packet remains OPEN:** establish quiet-host conditions and
+repeat the matched native Add/canary and memory packet specified in R5.1-B3 of `plan.md`,
+using three fresh processes per side and new report paths. Once a gap is reproducible,
+use the new explicit layout selections and adjacent shapes to narrow it, then add only
+the bounded component instrumentation needed in the facade/adapter/core owners to explain
+it. Whole-operation timing differences do not by themselves isolate wrapping, allocation
+or kernel cost. This tooling slice supplies no accepted throughput gain or new NumPy ratio.
 
 ### Historical baseline context
 
@@ -633,8 +680,8 @@ archive runner and matching source, package and emitted-closure identities.
 Historical decision: retain the general 128-row policy, which remains implemented
 in `crates/core/src/tuning.rs`. The sampled medium-size behavior improved, but
 the historical runs do not establish a protected-canary pass or rule out a
-large-matrix regression. Current next step: complete R5.1-B's evaluator and
-measurement coverage, then accept fresh controlled evidence before further
+large-matrix regression. Current next step: complete R5.1-B's causal profiling and trusted
+enforcement, then accept fresh controlled evidence before further
 kernel selection. Profile backend/core/task layers and evaluate a packageable
 backend or calibrated crossover; do not add thresholds from the July runs alone.
 Reprioritize Workstreams 1–6 from that evidence while preserving all canaries.
@@ -733,9 +780,11 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   collection and explicit required timing+memory offline aggregation are also DONE, reusing
   the unchanged alpha memory JSON/validator contract. Schema-4 Wasm producer/alpha repair
   and protected per-flavor decisions/collection plus explicit required-backend offline
-  composition are DONE locally under B3 item 2. Trusted workflow/host activation and reviewed
-  budgets/baselines remain OPEN. Next implement B3 item 3's wider executable stride/layout/
-  matmul probes without promoting diagnostic cases into the protected canonical contract.
+  composition are DONE locally under B3 item 2. B3 item 3's versioned 90-case/16-default
+  stride/layout/matmul catalog, matched supported native layers, separate core immediate-drop
+  runner, bounded 29-case creation/view CLI and catalog-parity CI wiring are also DONE locally.
+  Causal component profiling, trusted workflow/host activation and reviewed budgets/baselines
+  remain OPEN. Do not promote diagnostic cases into the protected canonical contract.
   Keep custom cases report-only; no scope-only pass establishes combined acceptance.
 - Select a controlled host profile: performance power mode, stable background
   load, fixed Node/Rust/Python versions, compiler flags, CPU topology, and
@@ -751,11 +800,12 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   cold allocation/release observations and exact retained-count JS control.
   **OPEN:** pool latency/memory acceptance,
   causal analysis for other operations, direct pool-hit instrumentation if needed,
-  isolating wrapping costs and broader operation/layout coverage.
+  isolating wrapping costs and performance analysis of the new operation/layout coverage.
 - **DONE locally:** deterministic contiguous neighboring sizes in
-  `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride and non-square/batched
-  probes still need executable coverage under B3; the current sidecar only plans
-  layout probes. Do not add diagnostics to canonical cases without review.
+  `benchmarks/diagnostic-slices.mjs`. Positive/negative-stride, transpose and non-square/batched
+  probes now have executable coverage in `layout-cases.mjs`, `layout-diagnostics.mjs` and
+  the standalone core example; the sidecar names their owning runner. Their causal analysis
+  and numerical acceptance remain OPEN. Do not add diagnostics to canonical cases without review.
 
 Implementation status (local): the manual workflow, shell-safe launcher, clean
 identity checks and contiguous generator exist. However, `regression.mjs` still

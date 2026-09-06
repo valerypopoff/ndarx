@@ -83,8 +83,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
 cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations --test preallocated_add_placements -- -D warnings
 cargo test --locked -p ndarx-core
-cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
-cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
+cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
+cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
 cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
@@ -427,18 +427,62 @@ node --expose-gc benchmarks/comparison-report.mjs \
 ```
 
 The generator keeps all selected canonical base cases, adds sorted numeric
-neighbors until the optional cap, and writes a provenance/layout sidecar. The
-result is a custom report-only
+neighbors until the optional cap, and writes a provenance/layout sidecar. Its
+positive/negative-stride entries now point to the separate runnable local layout
+catalog, not extra comparison-manifest cases. The result is a custom report-only
 manifest; it must not be copied into the canonical case file without review.
 The initial multi-baseline checkout regression workflow is manual and requires the
 dedicated `self-hosted, ndarx-benchmark` runner described in
 [`benchmarking.md`](benchmarking.md). Use
 `scripts/run-regression-gate.mjs` only through that workflow so its explicit
 baseline list and MAD policy remain visible. It is not yet an accepted protected
-gate: the pure policy and CLI tests now cover individual numeric/stability
-decisions, while R5.1-B in [`../plan.md`](../plan.md) still covers independent
-observations, retained-report consumption, memory/flavor coverage and controlled
-evidence acceptance.
+gate: separate retained native/memory/per-flavor collectors and offline required-
+backend composition now implement repeated-observation and coverage contracts.
+R5.1-B in [`../plan.md`](../plan.md) still requires authorized baseline/host review,
+controlled full-workload evidence, trusted collection and actual gate activation.
+
+For local layout or allocation-lifetime diagnosis, use the bounded native runners
+instead of widening the stable Vitest inventory in `benchmarks/linalg.bench.ts`:
+
+```bash
+npm run bench:layout -- --list --operation matmul
+npm run bench:views -- --list
+npm run bench:layout:test
+npm run bench:layout:fixtures
+npm run bench:layout:catalog
+npm run bench:layout -- --case matmul-64x64-by-64x64-reverse2 --rounds 6 --iterations 2
+npm run bench:views -- --case "zeros [1M]" --rounds 2 --iterations 4
+```
+
+`layout-cases.mjs` owns the 90 matched logical-value fixtures and support/alias
+declarations. Keep genuine stride/transpose views, full backing/sentinel checks
+and independent live output storage intact. The Node harness tests use synthetic
+clocks; the compiled-native fixture suite checks the full catalog without timings
+and skips forced Wasm. `layout_matmul.rs` mirrors the versioned catalog, and
+`check-layout-catalog.mjs` checks the exact full JSON inventory via compile/list
+only. Core example tests run with both feature configurations. The Node tests are
+also in `bench:diagnostic:test`; compiled fixtures belong to the product test suite.
+
+`layout-diagnostics.mjs` selects only requested fixtures/layers, shares per-case
+call counts, balances layer order and retains raw rounds plus recomputed summaries.
+Unsupported stable layouts/batches stay explicit; copy's experimental/raw alias
+is one measured row. The creation/view runner retains all original labels/caps,
+lazy setup and fixed-work raw batch accounting. Both use four awaited GC/event-loop
+turns, latest-result retention and a 512 MiB observed RSS-growth guard. Payload caps
+(layout 1..64 MiB, default 32; creation/views 32 MiB and at most 4096 calls/batch)
+are not hard memory/peak guarantees. Keep correctness and cleanup outside timing.
+
+`local-diagnostic-runtime.mjs` owns fixed-one-thread environment setup, fresh native
+package loading, bounded source snapshots before/after load and before/after work,
+and exclusive fresh-output publication/failure markers. It requires the selected
+package's colocated binary. Its full installed `dist` inventory and explicit runner
+files are conservative source diagnostics, not loaded-only execution coverage,
+trusted archive identity or a complete module closure. Failed/replaced outputs are
+not reusable or silently overwritten. Core stdout does not use that publisher or
+source snapshot: its immediate-destruction timing and JS finalizer timing must not
+be treated as equivalent lifetime contracts. See [`benchmarking.md`](benchmarking.md#local-layout-and-creationview-diagnostics)
+for exact CLI bounds and core limitations. None of these new rows extend the
+canonical comparison manifest or establish protected performance acceptance.
 
 The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
 to one thread, requires exposed Node garbage collection, and records its
@@ -541,13 +585,13 @@ requires matching retained-artifact evidence and synchronized product docs.
 The main workflow enforces:
 
 - Rust formatting and warning-free Clippy on the pinned toolchain.
-- Rust core tests using the committed lockfile.
+- Rust core tests using the committed lockfile, default/no-default diagnostic-example tests, and exact core/JavaScript layout catalog parity without numerical timings.
 - Default, scalar-only, and optional faer feature compilation.
 - Native JS tests on Linux, Windows, and macOS with both Node 22 and 24.
 - Exact supported-root CommonJS/ESM/declaration snapshots, public type cases, and runtime-matrix validation on every native JS row.
 - A fresh Node-targeted Wasm build followed by the complete public-facade suite, documented example, package-layout verification, and clean packed-consumer smoke under forced-Wasm selection.
 - A from-scratch native and TypeScript build before compatibility generation.
-- Benchmark schema, deterministic diagnostic-slice, and controlled-gate launcher contract tests on the primary Node 24 Linux job.
+- Benchmark schema, deterministic diagnostic-slice, local layout/creation runner, and controlled-gate launcher contract tests on the primary Node 24 Linux job.
 - Byte-for-byte direct and randomized NumPy fixture reproducibility under exact NumPy 2.2.6, plus full generated JSON and Markdown inventory freshness (apart from inventory timestamps), Tier-1 evidence validation, and compatibility drift checks. The Tier-1 validator rejects non-exported API roots, duplicate selected fixture IDs, fixture-operation gaps, incomplete randomized API/family coverage, schema/seed/budget/order drift, oversized records, and Wasm evidence commands that do not actually force Wasm.
 - Generated API-reference freshness, explicit current-document claim integrity, local documentation-link validation, and execution of the documented preprocessing example.
 - Root production/development npm dependency and RustSec audits.
@@ -587,7 +631,7 @@ producer fixture explicitly rejects unused ndarray/ndarray-ops imports, so the
 normal correctness suite does not require the separate benchmark installation.
 Changed-path selection retains both sides of renames. `protected-baseline-schema.mjs`
 and its tests own the pure native-only, original-byte multi-observation contract;
-they do not authenticate review or replace the unfinished protected collector/gate.
+they do not authenticate review or replace trusted collection/gate activation.
 Keep its explicit scope and `acceptanceEstablished: false` until the owning trusted
 boundary is implemented. `evaluate-protected-evidence.mjs` adds bounded original-byte
 filesystem reads, exact inventory/containment checks and fresh atomic offline verdicts,

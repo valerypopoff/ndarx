@@ -3,6 +3,11 @@
  *
  * Covers: 1D dot, 2D matmul at various matrix sizes
  * Sizes: 10×10 to 1000×1000
+ *
+ * Keep this supported-root Vitest inventory unchanged. Local rectangular,
+ * batched, stepped and transposed allocating matmul probes live in
+ * layout-diagnostics.mjs, with explicit stable/experimental/raw support and
+ * bounded finalizer-aware batches. Run `npm run bench:layout -- --list`.
  */
 import { bench, describe } from 'vitest';
 import { arange, dot, matmul } from '../js/index.js';

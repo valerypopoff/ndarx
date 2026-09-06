@@ -26,6 +26,9 @@ that must remain protected while those gaps are closed.
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
+| `benchmarks/layout-diagnostics.mjs` + `benchmarks/layout-cases.mjs` | Run matched contiguous, stepped, reversed and transposed Add/copy/matmul fixtures across actual native API layers | Local diagnostic only; unsupported stable cases and shared aliases are explicit, not extra coverage |
+| `benchmarks/creation-views.microbench.mjs` | Selects the original creation/view cases with lazy fixtures and bounded fixed-call batches | Native experimental diagnostic only; no competitor or protected-baseline claim |
+| `crates/core/examples/layout_matmul.rs` | Runs the matching layout catalog with core allocation and immediate destruction in each timing window | Core-only lifetime diagnosis; not interchangeable with JavaScript finalizer timing |
 | `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
 | `benchmarks/phase0-gate.mjs` | Preserved under `bench:legacy:phase0*` for investigation | Quarantined; it is not CI or release evidence |
 
@@ -330,9 +333,11 @@ node --expose-gc benchmarks/comparison-report.mjs \
   --output benchmarks/reports/matmul-256-neighbors.json
 ```
 
-The sidecar lists positive- and negative-stride layout probes as planned
-follow-up work; the generated comparison manifest currently measures the
-canonical contiguous fixture only. Do not promote a neighbor or layout probe
+The sidecar points positive- and negative-stride probes to the executable
+`layout-diagnostics.mjs` catalog (`stride2` and `reverse2`). These are separate
+local Add/copy/matmul fixtures, not generated comparison-manifest cases; the
+generated comparison manifest still measures the canonical contiguous fixture only.
+Do not promote a neighbor or layout probe
 into `comparison-cases.json` without a reviewed workload contract and stable
 evidence. A generated slice is always a custom manifest, so its report remains
 diagnostic even when the operation and source revision match the canonical
@@ -344,6 +349,126 @@ focused Node tests:
 ```bash
 npm run bench:diagnostic:test
 ```
+
+## Local layout and creation/view diagnostics
+
+After building native code and TypeScript, inspect the immutable catalogs before
+selecting work. Listing/help load no ndarx runtime and write no reports:
+
+```bash
+npm run bench:layout -- --list --operation matmul
+npm run bench:views -- --list
+npm run bench:layout -- --case matmul-64x64-by-64x64-stride2 --rounds 6 --iterations 2
+npm run bench:views -- --case "copy flatten() 100x100 T" --rounds 3 --iterations 10
+```
+
+Both npm entry points expose GC. `--package-root <path>` selects an already-built
+native package with a colocated current-platform binary, not a sibling-package
+fallback. Each measurement invocation must be a fresh process. Both accept a
+fresh `--output <path>.json`; otherwise they choose a unique ignored report under
+`benchmarks/reports/local/`. They do not require NumPy or competitor dependencies.
+Both parsers accept only declared options and reject unknown names (including
+inherited object keys), duplicate singleton options and conflicting selections
+before runtime loading or output creation.
+
+`layout-cases.mjs` owns the version-1, 90-case `ndarx-layout-fixtures-v1` catalog:
+Add/copy at 999/1000/1001, 99999/100000/100001 and 999999/1000000/1000001 elements;
+64×64 Add/copy; 63/64/65 square, two rectangular and two batched matmul shapes.
+Contiguous, last-axis +2/-2 and last-two-axis transpose views preserve identical
+dyadic logical values. Setup checks exact shape, dtype, strides, view ownership
+and caller-buffer detachment; untimed pre/post checks compare every output value
+and the complete persistent input backing, including unused sentinels. Independent
+live allocating outputs must not alias inputs or each other.
+
+The native layout runner defaults to 16 focused cases. `--all` selects all 90;
+repeat `--case` for explicit order or filter by repeated `--operation`/`--layout`.
+Repeat `--layer stable|experimental|raw` to narrow actual API layers. Stable Add
+and matmul require C-contiguous inputs; stable copy also accepts transpose views
+but not stepped views. The larger unrecorded batch is experimental/raw only.
+Unsupported stable cases are recorded without materialization or fake timing.
+Experimental/raw copy share the backend array method and produce one raw row with
+an alias declaration; function-identical exports are likewise collapsed. This
+does not invent a private raw copy export or broaden the supported API.
+Each requested layer must be accounted for exactly once as measured, aliased or
+unsupported, using operation-specific rules checked before timing and publication.
+
+Layout timing uses common calls across layers and complete six-round Williams
+cycles (`--rounds 6..60`, multiple of six; default six). By default a shared
+reference layer calibrates toward `--target-ms 1..1000` (default 10);
+`--iterations 1..256` instead fixes calls and excludes that flag. Each sample also fits an
+output-payload budget (`--budget-mib 1..64`, default 32). Calibration is bounded
+and target misses remain visible. Raw scheduled rounds and median/MAD summaries
+are revalidated before publication. Case order itself is not counterbalanced.
+
+The creation/view runner preserves all 29 original labels and numerical operations.
+Repeat exact `--case` labels; selections execute in catalog order and prepare only
+their selected fixtures. `--rounds` is 1..20, default one. `--iterations` may only
+reduce every selected case's original per-round cap; omitting it retains those
+caps. Each round is split into batches of at most 4096 calls and 32 MiB of numeric
+output payload. The report keeps raw calls/times per batch, complete rounds and
+their median/MAD summary. Pre/post checks cover shape, dtype, sampled values and
+view/copy ownership; these are not the layout catalog's exhaustive value oracle.
+
+Both JavaScript runners retain only the latest result and clear it before the
+shared `comparison-lifecycle.mjs` four GC/event-loop turns. Setup, correctness
+checks, source hashing and drains are outside timed intervals. The shared 512 MiB
+observed RSS-growth guard covers checkpoints, not process peaks. Output-payload
+caps exclude fixture storage, wrappers, pools and allocator overhead; four turns
+do not prove native finalizer completion. Results always declare diagnostic-only,
+ineligible status, regardless of low MAD or favorable throughput.
+
+`local-diagnostic-runtime.mjs` pins numeric thread environment variables to one
+before runtime loading and rejects observed cached package/native modules. It
+ignores inherited `GIT_*` overrides when identifying the benchmark checkout. It
+captures bounded physical bytes before importing the selected package, compares
+them immediately after loading, and rechecks the same source/runtime snapshot
+before measured work and after completion. Its inventory is all installed `dist`
+JavaScript, the selected native binary, root loader/package and optional build
+sidecar, plus explicit authored runner files. It is neither a loaded-only closure
+nor a complete runner dependency closure, and cannot authenticate a build, archive,
+review or physical host. Source changes fail the attempt rather than silently
+relabeling old code with new bytes.
+
+The same helper owns exclusive output staging/markers and hard-link no-overwrite
+publication, with ownership rechecked after JSON serialization and before staging.
+Successful completion removes owned staging and the in-progress marker.
+Caught failures mark the still-owned marker failed and do not publish success;
+interruption or unconfirmed cleanup can retain in-progress markers/staging instead.
+Replaced or foreign paths are preserved. Use a new output path after failure, and
+never treat an unfinished marker as success. These guarantees apply to the JavaScript
+JSON runners, not shell redirection of core stdout.
+
+For the matching core-only diagnostic and non-timing validation:
+
+```bash
+npm run bench:layout:test
+npm run bench:layout:fixtures
+npm run bench:layout:catalog
+cargo test --locked -p ndarx-core --example layout_matmul
+cargo test --locked -p ndarx-core --no-default-features --example layout_matmul
+npm run bench:layout:core -- --case matmul-64x64-by-64x64-stride2 --rounds 6 --iterations 2
+```
+
+The Node suite uses synthetic clocks/APIs; the compiled-native fixture suite checks
+all 90 catalog cases without measuring performance and is skipped under forced
+Wasm. `check-layout-catalog.mjs` compiles/lists the core example and compares the
+full versioned JSON catalog exactly with JavaScript; it runs no numerical timings.
+Core example unit tests run with default and no-default features in CI, which also
+runs the exact core/JavaScript catalog parity check.
+
+Core measurement requires a release build and defaults to the same 16-case subset.
+It accepts repeated exact `--case`, 1..60 rounds, a 1..1000 ms target or exclusive
+fixed iterations up to one million. It caps aggregate requested windows at 120
+seconds, fixed logical work at two billion elements/products, and declared
+fixture/validation payload at 64 MiB. These are work/payload bounds, not a hard
+wall-clock or process-memory guarantee. Every measured operation includes immediate
+result destruction; JavaScript's deferred-finalizer lifetime is different, so do
+not turn their timing ratio into an isolated FFI-cost claim. Correctness, setup
+and warmup perturb shared pools/cache state; no cross-case order balancing or
+allocator/RSS/hardware-counter observation is supplied. Rayon is fixed to one when
+enabled; optional self-threading matmul backends are not controlled or observed.
+No-default features disable Rayon, not CPU SIMD. Core JSON is printed only after
+all cases validate; the caller owns safe capture and source/build provenance.
 
 ## Dependency setup
 

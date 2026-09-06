@@ -1,0 +1,71 @@
+import { createRequire } from 'node:module';
+import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createLayoutCaseLayers, LAYOUT_CASES } from '../../benchmarks/layout-cases.mjs';
+
+const forcedWasm = ['1', 'true'].includes((process.env.NDARX_FORCE_WASM ?? '').trim().toLowerCase());
+const require = createRequire(import.meta.url);
+const compiled = (name: string) => import(pathToFileURL(fileURLToPath(new URL(`../../dist/${name}.js`, import.meta.url))).href);
+
+// These are the native diagnostic's actual compiled three entry points, not a
+// fake timing backend. Forced-Wasm product runs deliberately do not load native.
+describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correctness only)', () => {
+  let stable: any, experimental: any, raw: any;
+  beforeAll(async () => {
+    stable = await compiled('index');
+    experimental = await compiled('experimental');
+    raw = require(fileURLToPath(new URL('../../index.js', import.meta.url)));
+    expect(stable.tier).toBe('native');
+    expect(experimental.tier).toBe('native');
+    expect(experimental.add).not.toBe(raw.add);
+    // The loader adds promotion/error/arena handling; this is a distinct seam.
+    expect(experimental.matmul).not.toBe(raw.matmul);
+  });
+
+  for (const spec of LAYOUT_CASES) {
+    it(`${spec.id}: exact logical result, full backing integrity and independent live outputs`, async () => {
+      const fixture = createLayoutCaseLayers(spec, { stable, experimental, raw });
+      for (const layer of fixture.layers) {
+        layer.validatePair(layer.run(), layer.run());
+        await setImmediate(); // Let Vitest report progress between exhaustive scans.
+      }
+      fixture.validateInputs();
+      expect(fixture.metadata.outputPayloadBytes).toBe(spec.outputPayloadBytes);
+      if (spec.operation === 'copy') {
+        expect(fixture.aliases).toEqual([{
+          name: 'experimental', target: 'raw', reason: 'identical shared backend array.copy method',
+        }]);
+      }
+    }, 60_000); // Bounded full-million-element verification, not a timing gate.
+  }
+
+  it('selected-only raw and experimental-copy cases do not create stable fixtures', () => {
+    const unusedStable = new Proxy({}, { get() { throw new Error('unused stable API accessed'); } });
+    for (const spec of [
+      LAYOUT_CASES.find((entry: any) => entry.id === 'add-1000-by-1000-contiguous'),
+      LAYOUT_CASES.find((entry: any) => entry.id === 'copy-1000-contiguous'),
+    ]) {
+      const requestedLayers = [spec.operation === 'copy' ? 'experimental' : 'raw'];
+      const fixture = createLayoutCaseLayers(spec, { stable: unusedStable, experimental, raw, requestedLayers });
+      expect(fixture.layers.map((entry: any) => entry.name)).toEqual(['raw']);
+      expect(fixture.metadata.inputs.map((entry: any) => entry.owner)).toEqual(['experimental/raw']);
+      fixture.layers[0].validatePair(fixture.layers[0].run(), fixture.layers[0].run());
+    }
+  });
+
+  it('stable rejects declared unsupported views/batches without silently making them contiguous', () => {
+    const vector = stable.fromFloat64Array(new Float64Array(15), [15]);
+    for (const view of [vector.getItem('1:14:2'), vector.getItem('13:0:-2')]) {
+      expect(() => stable.add(view, view)).toThrow(/C-contiguous/);
+      expect(() => view.copy()).toThrow(/contiguous arrays or transpose views/);
+    }
+    const matrix = stable.fromFloat64Array(new Float64Array(64 * 64), [64, 64]).T;
+    expect(() => stable.add(matrix, matrix)).toThrow(/C-contiguous/);
+    expect(() => stable.matmul(matrix, matrix)).toThrow(/C-contiguous/);
+    expect(() => matrix.copy()).not.toThrow();
+    const a = stable.fromFloat64Array(new Float64Array(2 * 16 * 32), [2, 16, 32]);
+    const b = stable.fromFloat64Array(new Float64Array(2 * 32 * 24), [2, 32, 24]);
+    expect(() => stable.matmul(a, b)).toThrow(/recorded.*batch case/);
+  });
+});
