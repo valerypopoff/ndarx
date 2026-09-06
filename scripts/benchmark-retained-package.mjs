@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   copyFile,
   mkdir,
   mkdtemp,
-  readFile,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -96,9 +94,6 @@ const resolveNpmCli = () => {
   }
   return npmCli;
 };
-
-const sha256 = async (path) =>
-  createHash('sha256').update(await readFile(path)).digest('hex');
 
 function validateRetainedBenchmarkOptions(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)
@@ -211,7 +206,6 @@ export async function runRetainedBenchmark(options, {
   createTemporaryRoot = (prefix) => mkdtemp(prefix),
   prepareConsumer = prepareInstalledConsumer,
   commandRunner = runBoundedCommand,
-  hashFile = sha256,
   remove = rm,
   write = writeFile,
   environment = process.env,
@@ -238,6 +232,10 @@ export async function runRetainedBenchmark(options, {
   throwIfAborted(signal);
   const archives = await loadArchives(releaseDirectory, { root: benchmarkRoot });
   throwIfAborted(signal);
+  const manifestSha256 = archives.manifestSha256;
+  if (typeof manifestSha256 !== 'string' || !/^[a-f\d]{64}$/.test(manifestSha256)) {
+    throw new Error('validated retained archives must provide a lowercase manifest SHA-256 snapshot');
+  }
   const target = targetForHost();
   const platformTarball = archives.platformTarballs.get(target);
   if (!platformTarball) throw new Error(`retained archives do not contain ${target}`);
@@ -270,7 +268,6 @@ export async function runRetainedBenchmark(options, {
     const packageRoot = packageSource.root;
 
     const provenancePath = join(packageRoot, 'benchmark-release-provenance.json');
-    const manifestSha256 = await hashFile(join(archives.stagingDirectory, 'manifest.json'));
     await write(provenancePath, `${JSON.stringify({
       schemaVersion: 1,
       packageRoot,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,7 @@ async function writeBundle(root, input) {
   return path;
 }
 async function filesFor(t, pair = fixture()) {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-protected-cli-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-protected-cli-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const baseline = await writeBundle(join(root, 'baseline'), pair.baseline);
   const candidate = await writeBundle(join(root, 'candidate'), pair.candidate);

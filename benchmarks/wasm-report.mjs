@@ -460,7 +460,7 @@ async function main() {
           ...(options.wasmFlavor !== null ? ['explicit-wasm-flavor-selection'] : []),
         ],
       },
-      environment: captureBenchmarkEnvironment({
+      environment: await captureBenchmarkEnvironment({
         tier: 'native-versus-wasm diagnostic',
         suite: 'ndarx-native-wasm-slowdown',
         policy: {

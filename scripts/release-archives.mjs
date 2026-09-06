@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
+import { readBoundedFile } from './bounded-evidence-file.mjs';
 import {
   PLATFORM_PACKAGES,
   platformPackageName,
@@ -9,8 +10,19 @@ import {
 import {
   assertPlatformArchiveContents,
   assertRootArchiveContents,
-  inspectNpmArchive,
+  inspectNpmArchiveBytes,
+  MAX_ARCHIVE_MANIFEST_BYTES,
+  MAX_COMPRESSED_ARCHIVE_BYTES,
 } from './npm-archive.mjs';
+
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const parseManifest = (bytes, label) => {
+  try {
+    return JSON.parse(strictUtf8.decode(bytes));
+  } catch (error) {
+    throw new Error(`Invalid ${label}: ${error.message}`, { cause: error });
+  }
+};
 
 const isRecord = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -46,8 +58,11 @@ const validateArchiveEntry = async ({
   }
 
   const path = join(stagingDirectory, entry.file);
+  const compressed = await readBoundedFile(
+    stagingDirectory, path, MAX_COMPRESSED_ARCHIVE_BYTES,
+  );
   const actualDigest = createHash('sha256')
-    .update(await readFile(path))
+    .update(compressed)
     .digest('hex');
   if (actualDigest !== entry.sha256) {
     throw new Error(
@@ -56,7 +71,7 @@ const validateArchiveEntry = async ({
   }
   let contents;
   try {
-    contents = await inspectNpmArchive(path);
+    contents = inspectNpmArchiveBytes(compressed, { includeBuildIdentity: target === null });
     if (target) {
       assertPlatformArchiveContents(
         contents,
@@ -72,20 +87,29 @@ const validateArchiveEntry = async ({
       cause: error,
     });
   }
-  return path;
+  return { path, contents };
 };
 
+/** Validate snapshots, not future path reads: returned metadata is bound to the
+ * bytes checked here; consumers reopening tarball paths must protect that use.
+ */
 export const loadReleaseArchives = async (
   directory,
   { root = process.cwd() } = {},
 ) => {
   const stagingDirectory = resolve(root, directory);
-  const rootPackage = JSON.parse(
-    await readFile(join(root, 'package.json'), 'utf8'),
+  const normalizedRoot = resolve(root);
+  const rootPackage = parseManifest(
+    await readBoundedFile(
+      normalizedRoot, join(normalizedRoot, 'package.json'), MAX_ARCHIVE_MANIFEST_BYTES,
+    ),
+    'checkout root package.json',
   );
-  const manifest = JSON.parse(
-    await readFile(join(stagingDirectory, 'manifest.json'), 'utf8'),
+  const manifestBytes = await readBoundedFile(
+    stagingDirectory, join(stagingDirectory, 'manifest.json'), MAX_ARCHIVE_MANIFEST_BYTES,
   );
+  const manifest = parseManifest(manifestBytes, 'release archive manifest');
+  const manifestSha256 = createHash('sha256').update(manifestBytes).digest('hex');
   if (!isRecord(manifest) || manifest.schemaVersion !== 1) {
     throw new Error('Release archive manifest schemaVersion must equal 1');
   }
@@ -115,7 +139,7 @@ export const loadReleaseArchives = async (
     throw new Error('Release staging directory does not exactly match its manifest');
   }
 
-  const rootTarball = await validateArchiveEntry({
+  const rootArchive = await validateArchiveEntry({
     entry: manifest.root,
     expectedName: rootPackage.name,
     expectedVersion: rootPackage.version,
@@ -143,10 +167,13 @@ export const loadReleaseArchives = async (
   for (const { target } of PLATFORM_PACKAGES) {
     const entry = entriesByTarget.get(target);
     if (!entry) throw new Error(`Missing platform archive for ${target}`);
-    const expectedPackageManifest = JSON.parse(
-      await readFile(join(root, 'npm', target, 'package.json'), 'utf8'),
+    const expectedPackageManifest = parseManifest(
+      await readBoundedFile(
+        normalizedRoot, join(normalizedRoot, 'npm', target, 'package.json'), MAX_ARCHIVE_MANIFEST_BYTES,
+      ),
+      `${target} checkout package.json`,
     );
-    const path = await validateArchiveEntry({
+    const archive = await validateArchiveEntry({
       entry,
       expectedName: platformPackageName(rootPackage.name, target),
       expectedVersion: rootPackage.version,
@@ -156,13 +183,15 @@ export const loadReleaseArchives = async (
       expectedPackageManifest,
       target,
     });
-    platformTarballs.set(target, path);
+    platformTarballs.set(target, archive.path);
   }
 
   return {
     manifest,
+    manifestSha256,
     rootPackage,
-    rootTarball,
+    rootTarball: rootArchive.path,
+    rootBuildIdentity: rootArchive.contents.buildIdentity,
     platformTarballs,
     stagingDirectory,
   };

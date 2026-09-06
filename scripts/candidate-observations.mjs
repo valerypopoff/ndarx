@@ -7,9 +7,10 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 import {
   JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
@@ -17,6 +18,7 @@ import {
   assertRealPathBelow,
   isFullGitSha,
 } from './artifact-provenance.mjs';
+import { readBoundedFile } from './bounded-evidence-file.mjs';
 import {
   COMPARISON_REPORT_SCHEMA,
   validateComparisonEvidenceReport,
@@ -60,6 +62,7 @@ const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sha256 = (contents) => createHash('sha256').update(contents).digest('hex');
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const exactFields = (value, fields, label, errors) => {
   if (!isRecord(value)) {
     errors.push(`${label} must be an object`);
@@ -109,8 +112,12 @@ async function readCanonicalComparisonManifest() {
   if (canonicalComparisonManifest) {
     return { manifest: canonicalComparisonManifest, sha256: canonicalComparisonManifestSha256 };
   }
-  const bytes = await readFile(CANONICAL_COMPARISON_MANIFEST);
-  canonicalComparisonManifest = JSON.parse(bytes.toString('utf8'));
+  const bytes = await readBoundedFile(
+    fileURLToPath(new URL('../benchmarks/', import.meta.url)),
+    fileURLToPath(CANONICAL_COMPARISON_MANIFEST),
+    MAX_OBSERVATION_MANIFEST_BYTES,
+  );
+  canonicalComparisonManifest = JSON.parse(utf8.decode(bytes));
   canonicalComparisonManifestSha256 = sha256(bytes);
   return { manifest: canonicalComparisonManifest, sha256: canonicalComparisonManifestSha256 };
 }
@@ -379,9 +386,9 @@ export async function validateCandidateObservationReport(id, bytes, context) {
   }
   let report;
   try {
-    report = JSON.parse(bytes.toString('utf8'));
+    report = JSON.parse(utf8.decode(bytes));
   } catch (error) {
-    throw new Error(`candidate observation ${id} must contain JSON: ${error.message}`);
+    throw new Error(`candidate observation ${id} must contain JSON encoded as valid UTF-8: ${error.message}`);
   }
   const errors = [];
   isoMilliseconds(report?.generatedAt, `${id} generatedAt`, errors);
@@ -425,17 +432,12 @@ function validateManifest(manifest, expected) {
   return { errors, startedAt, completedAt };
 }
 
-async function readEvidenceFile(root, relativePath, label, maximumBytes) {
+async function readEvidenceFile(root, relativePath, label, maximumBytes, expectedSize) {
   if (typeof relativePath !== 'string' || basename(relativePath) !== relativePath) {
     throw new Error(`${label} must be one filename below the observations directory`);
   }
   const path = assertPathBelow(root, resolve(root, relativePath), label);
-  const details = await lstat(path);
-  if (!details.isFile() || details.isSymbolicLink() || details.size > maximumBytes) {
-    throw new Error(`${label} must be a regular file no larger than ${maximumBytes} bytes`);
-  }
-  assertRealPathBelow(root, path, label);
-  return { path, bytes: await readFile(path), sizeBytes: details.size };
+  return readBoundedFile(root, path, maximumBytes, expectedSize);
 }
 
 /** Validate an observation directory against exact archive/candidate identities. */
@@ -445,9 +447,9 @@ export async function verifyCandidateObservationBundle({ observationsDirectory, 
   const details = await lstat(directory);
   if (!details.isDirectory() || details.isSymbolicLink()) throw new Error('observations directory must be a real directory');
   assertRealPathBelow(normalizedRoot, directory, 'observations directory');
-  const manifestFile = await readEvidenceFile(directory, 'manifest.json', 'observation manifest', MAX_OBSERVATION_MANIFEST_BYTES);
+  const manifestBytes = await readEvidenceFile(directory, 'manifest.json', 'observation manifest', MAX_OBSERVATION_MANIFEST_BYTES);
   let manifest;
-  try { manifest = JSON.parse(manifestFile.bytes.toString('utf8')); } catch (error) { throw new Error(`observation manifest must contain JSON: ${error.message}`); }
+  try { manifest = JSON.parse(utf8.decode(manifestBytes)); } catch (error) { throw new Error(`observation manifest must contain JSON encoded as valid UTF-8: ${error.message}`); }
   const context = {
     repository: expected?.repository,
     sourceRevision: expected?.sourceRevision,
@@ -473,18 +475,19 @@ export async function verifyCandidateObservationBundle({ observationsDirectory, 
     const expectedReport = expectedReportsById.get(entry?.id);
     if (!expectedReport || !exactFields(entry, ['id', 'file', 'schemaVersion', 'sha256', 'sizeBytes'], `observation ${entry?.id ?? '(unknown)'}`, errors)) continue;
     if (entry.file !== expectedReport.file || entry.schemaVersion !== expectedReport.schemaVersion
-        || !SHA256_PATTERN.test(entry.sha256 || '') || !positiveSafeInteger(entry.sizeBytes)) {
+        || !SHA256_PATTERN.test(entry.sha256 || '') || !positiveSafeInteger(entry.sizeBytes)
+        || entry.sizeBytes > MAX_OBSERVATION_REPORT_BYTES) {
       errors.push(`observation ${entry.id} metadata does not match its required profile`);
       continue;
     }
     try {
-      const file = await readEvidenceFile(directory, entry.file, `observation ${entry.id}`, MAX_OBSERVATION_REPORT_BYTES);
-      totalBytes += file.sizeBytes;
-      if (file.sizeBytes !== entry.sizeBytes || sha256(file.bytes) !== entry.sha256) {
+      const bytes = await readEvidenceFile(directory, entry.file, `observation ${entry.id}`, MAX_OBSERVATION_REPORT_BYTES, entry.sizeBytes);
+      totalBytes += bytes.length;
+      if (sha256(bytes) !== entry.sha256) {
         errors.push(`observation ${entry.id} bytes do not match its manifest`);
         continue;
       }
-      reports[entry.id] = await validateCandidateObservationReport(entry.id, file.bytes, context);
+      reports[entry.id] = await validateCandidateObservationReport(entry.id, bytes, context);
     } catch (error) {
       errors.push(`${entry?.id ?? 'unknown'} could not be read: ${error.message}`);
     }
@@ -505,7 +508,7 @@ export async function verifyCandidateObservationBundle({ observationsDirectory, 
   return Object.freeze({
     directory,
     manifest,
-    manifestSha256: sha256(manifestFile.bytes),
+    manifestSha256: sha256(manifestBytes),
     reports: Object.freeze(reports),
   });
 }

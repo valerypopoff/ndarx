@@ -353,7 +353,7 @@ export async function main(args = process.argv.slice(2)) {
     const require = createRequire(join(packageSource.root, 'package.json'));
     const paths = Object.keys(require.cache).filter((path) => path.endsWith('.node'));
     const policy = createAddLayerPolicy(options);
-    const environment = captureBenchmarkEnvironment({ tier: 'native', suite: 'ndarx-native-add-layers', policy });
+    const environment = await captureBenchmarkEnvironment({ tier: 'native', suite: 'ndarx-native-add-layers', policy });
     const source = captureAddLayerSource(packageSource, paths, stable.showRuntime());
     const sizes = await runSizeStages(options, {
       measure: (size) => measureSize(createAddLayers(stable, experimental, raw, size, options.allocation), size, options, checkMemory),

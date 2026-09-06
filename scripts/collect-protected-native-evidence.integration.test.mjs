@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { appendFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createCandidateRecord, CANDIDATE_REQUIRED_JOBS, verifyCandidateRecord } from './candidate-record.mjs';
@@ -116,7 +116,7 @@ async function cleanupFixture(t, root) {
 }
 
 async function setup(t, { realDiagnostic = false } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-integration-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-integration-')));
   t.after(() => cleanupFixture(t, root));
   const archives = await writeRetainedArchiveFixture({ root });
   const observationsDirectory = await writeAlphaFixture(archives);
@@ -167,7 +167,7 @@ async function setup(t, { realDiagnostic = false } = {}) {
 }
 
 test('fixture cleanup preserves a dangling replacement lock and removes only unlocked fixtures', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-retained-cleanup-test-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-retained-cleanup-test-')));
   const lock = join(root, 'measurement.lock');
   const target = join(root, 'lock-target');
   const diagnostics = [];
@@ -249,15 +249,21 @@ test('real archive corruption is rejected before any installer process', { timeo
 });
 
 test('archive and alpha-report changes after the first real child prevent the second installation', { timeout: 60_000 }, async (t) => {
-  for (const target of ['archive', 'alpha-report']) {
+  for (const target of ['archive', 'alpha-report', 'alpha-report-size']) {
     const paths = await setup(t);
     paths.dependencies.afterObservation = async ({ index }) => {
       if (index !== 0) return;
       const path = target === 'archive' ? paths.archives.platformTarballs.get(paths.archives.target)
         : join(paths.options.observationsDirectory, 'comparison.fixed-1.json');
-      await appendFile(path, '\n');
+      if (target === 'alpha-report') {
+        const bytes = await readFile(path);
+        bytes[0] ^= 1;
+        await writeFile(path, bytes);
+      } else await appendFile(path, '\n');
     };
-    await assert.rejects(collectProtectedNativeEvidence(paths.options, paths.dependencies), /checksum mismatch|bytes do not match/);
+    const rejection = target === 'archive' ? /checksum mismatch/
+      : target === 'alpha-report' ? /bytes do not match/ : /evidence byte size mismatch/;
+    await assert.rejects(collectProtectedNativeEvidence(paths.options, paths.dependencies), rejection);
     assert.equal(paths.runs.length, 1);
     assert.equal(paths.commands.filter((command) => command.args[1] === 'install').length, 1);
     assert.equal(existsSync(join(paths.options.outputDirectory, 'collection.json')), false);

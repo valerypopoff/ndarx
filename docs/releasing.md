@@ -98,6 +98,18 @@ Assembly rejects missing, duplicate, empty, and unexpected native files. It gene
 
 `release:pack` is the only release archive-creation step. It first verifies that `dist/release-metadata/build-identity.json` is valid, names a clean full source revision, and matches each stable, experimental, and combined emitted-JavaScript closure. Only then does it safely recreate the canonical ignored `release-packages/` directory, rejecting links or redirection before cleanup. It runs one real `npm pack` for each platform package and then the root and inspects the file inventory reported for each created archive. It rejects a missing or extra platform entry, a root native binary, leaked TypeScript source, missing root runtime files, and a missing build-identity sidecar. It writes `release-packages/manifest.json`, which records the name, version, filename, and SHA-256 digest of the root archive and all seven platform archives. Every later consumer requires the staging directory to contain exactly that manifest and those eight declared regular files; extra archives, directories, and links are rejected. Archive validation compares each archived `package.json` with its checkout manifest exactly, rejects `preinstall`, `install`, and `postinstall` hooks, rejects a regular-file path that is also used as a descendant's parent directory, and treats local tar extensions as one-entry state: stacked, interrupted, or dangling PAX/GNU headers fail closed. Keep that directory intact: subsequent smokes, retained-package benchmarks, and publication consume it and never repack the source directories.
 
+Retained archive validation uses `scripts/bounded-evidence-file.mjs`: one bounded
+regular-file descriptor snapshot, no linked ancestors or unfinished-attempt markers,
+and file identity/size/timestamp checks across the read. Compressed and unpacked
+archives are each limited to 512 MiB. Checkout and archived package manifests and
+the release manifest are limited to 1 MiB; archived build identity remains limited
+to 64 KiB. JSON must be strict UTF-8 without a BOM. The compressed archive digest
+and tar inspection consume the same buffer. `loadReleaseArchives` returns the
+release manifest digest and root build identity from those exact validated
+snapshots; downstream candidate/benchmark code must not reopen paths to derive
+replacement provenance. These are read-time guarantees, not a freeze on files
+later reopened by npm. Preserve immutable staging and final input revalidation.
+
 The pack also generates a deterministic SPDX 2.3 inventory and
 `THIRD_PARTY_NOTICES.md`. Unknown license expressions, missing reviewed license
 choices, and missing license/NOTICE text fail closed. The notice bundle records

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import {
 } from '../../scripts/collect-candidate-observations.mjs';
 import {
   ALPHA_OBSERVATION_REPORTS,
+  MAX_OBSERVATION_MANIFEST_BYTES,
+  MAX_OBSERVATION_REPORT_BYTES,
   validateCandidateObservationReport,
   verifyCandidateObservationBundle,
 } from '../../scripts/candidate-observations.mjs';
@@ -33,7 +35,7 @@ afterEach(async () => {
 });
 
 async function createCollectorFixture() {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-candidate-observation-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-candidate-observation-')));
   temporaryRoots.push(root);
   const releaseDirectory = join(root, 'release-packages');
   const seedDirectory = join(root, 'seed-observations');
@@ -54,6 +56,9 @@ async function createCollectorFixture() {
     stagingDirectory: releaseDirectory,
     rootTarball: join(releaseDirectory, 'ndarx.tgz'),
     rootPackage: packageIdentity,
+    manifestSha256: createHash('sha256')
+      .update(await readFile(join(releaseDirectory, 'manifest.json'))).digest('hex'),
+    rootBuildIdentity: fixtureBuildIdentity(),
   };
   return { root, releaseDirectory, seedDirectory, reports, archives };
 }
@@ -61,11 +66,25 @@ async function createCollectorFixture() {
 const observationContext = async (fixture: Awaited<ReturnType<typeof createCollectorFixture>>) => ({
   sourceRevision: FIXTURE_SOURCE_REVISION,
   packageIdentity,
-  manifestSha256: createHash('sha256')
-    .update(await readFile(join(fixture.releaseDirectory, 'manifest.json')))
-    .digest('hex'),
-  buildIdentity: fixtureBuildIdentity(),
+  manifestSha256: fixture.archives.manifestSha256,
+  buildIdentity: fixture.archives.rootBuildIdentity,
 });
+
+const verifyFixture = async (fixture: Awaited<ReturnType<typeof createCollectorFixture>>) =>
+  verifyCandidateObservationBundle({
+    observationsDirectory: fixture.seedDirectory,
+    root: fixture.root,
+    expected: {
+      repository, runId: 1234, runAttempt: 2,
+      ...await observationContext(fixture),
+    },
+  });
+
+const invalidUtf8Json = (value: Record<string, unknown>) => {
+  const bytes = Buffer.from(JSON.stringify({ ...value, utf8Diagnostic: 'UTF8_SENTINEL' }));
+  bytes[bytes.indexOf('UTF8_SENTINEL')] = 0xff;
+  return bytes;
+};
 
 describe('candidate observation collection', () => {
   it('seals exactly the fixed profile from fresh retained-package children', async () => {
@@ -86,7 +105,6 @@ describe('candidate observation collection', () => {
         archiveLoads += 1;
         return fixture.archives;
       },
-      readBuildIdentity: async () => fixtureBuildIdentity(),
       now: () => timestamps.shift() ?? '2026-08-26T09:59:30.000Z',
       environment: {
         NDARX_FORCE_WASM: '1',
@@ -147,7 +165,6 @@ describe('candidate observation collection', () => {
     }, {
       root: fixture.root,
       loadArchives: async () => fixture.archives,
-      readBuildIdentity: async () => fixtureBuildIdentity(),
       now: () => FIXTURE_TIME,
       runRetained: async () => { throw new Error('synthetic retained report failure'); },
     })).rejects.toThrow(/synthetic retained report failure/);
@@ -169,7 +186,6 @@ describe('candidate observation collection', () => {
     }, {
       root: fixture.root,
       loadArchives: async () => fixture.archives,
-      readBuildIdentity: async () => fixtureBuildIdentity(),
       now: () => FIXTURE_TIME,
       runRetained: async ({ suite, passthrough }) => {
         suites.push(suite);
@@ -179,6 +195,117 @@ describe('candidate observation collection', () => {
     })).rejects.toThrow(/comparison-fixed-1 must contain JSON/);
     expect(suites).toEqual(['comparison']);
     await expect(readFile(join(fixture.root, 'observations', 'manifest.json'))).rejects.toThrow();
+  });
+
+  it.each(['oversized', 'empty', 'directory', 'marked', 'invalid-utf8'])
+  ('rejects %s producer output before later workloads or manifest sealing', async (kind) => {
+    const fixture = await createCollectorFixture();
+    let producers = 0;
+    await expect(collectCandidateObservations({
+      releaseDirectory: 'release-packages', outputDirectory: 'observations',
+      repository, sourceRevision: FIXTURE_SOURCE_REVISION, runId: 1234, runAttempt: 2,
+    }, {
+      root: fixture.root,
+      loadArchives: async () => fixture.archives,
+      now: () => FIXTURE_TIME,
+      runRetained: async ({ passthrough }) => {
+        producers += 1;
+        const output = passthrough[passthrough.indexOf('--output') + 1];
+        if (kind === 'directory') { await mkdir(output); return; }
+        await writeFile(output, kind === 'invalid-utf8'
+          ? invalidUtf8Json(JSON.parse(fixture.reports.get('comparison-fixed-1')!.toString('utf8')))
+          : kind === 'empty' ? '' : fixture.reports.get('comparison-fixed-1')!);
+        if (kind === 'oversized') await truncate(output, MAX_OBSERVATION_REPORT_BYTES + 1);
+        if (kind === 'marked') await writeFile(`${output}.in-progress.json`, '{}');
+      },
+    })).rejects.toThrow(/byte size is out of bounds|regular file|unfinished or failed attempt marker|valid UTF-8/);
+    expect(producers).toBe(1);
+    await expect(readFile(join(fixture.root, 'observations', 'manifest.json'))).rejects.toThrow();
+    await expect(readFile(join(fixture.root, 'observations', 'collection.failed.json'), 'utf8'))
+      .resolves.toContain('error');
+  });
+
+  it.each(['manifestSha256', 'rootBuildIdentity'])
+  ('requires the validated archive snapshot %s before any producer', async (field) => {
+    const fixture = await createCollectorFixture();
+    let producers = 0;
+    const incomplete = { ...fixture.archives, [field]: undefined };
+    await expect(collectCandidateObservations({
+      releaseDirectory: 'release-packages', outputDirectory: 'observations',
+      repository, sourceRevision: FIXTURE_SOURCE_REVISION, runId: 1234, runAttempt: 2,
+    }, {
+      root: fixture.root,
+      loadArchives: async () => incomplete,
+      now: () => FIXTURE_TIME,
+      runRetained: async () => { producers += 1; },
+    })).rejects.toThrow(/retained archive identity/);
+    expect(producers).toBe(0);
+    await expect(readFile(join(fixture.root, 'observations', 'manifest.json'))).rejects.toThrow();
+  });
+
+  it.each(['manifest.json', 'comparison.fixed-1.json'])
+  ('bounds and rejects nonregular, empty and marked %s evidence', async (file) => {
+    for (const kind of ['oversized', 'empty', 'directory', 'marked']) {
+      const fixture = await createCollectorFixture();
+      const path = join(fixture.seedDirectory, file);
+      if (kind === 'oversized') {
+        await truncate(path, (file === 'manifest.json' ? MAX_OBSERVATION_MANIFEST_BYTES : MAX_OBSERVATION_REPORT_BYTES) + 1);
+      } else if (kind === 'empty') {
+        await truncate(path, 0);
+      } else if (kind === 'directory') {
+        await rm(path);
+        await mkdir(path);
+      } else {
+        await writeFile(`${path}.in-progress.json`, '{}');
+      }
+      await expect(verifyFixture(fixture))
+        .rejects.toThrow(/byte size is out of bounds|regular file|unfinished or failed attempt marker/);
+    }
+  });
+
+  it('rejects declared oversize and actual size drift before parsing observation bytes', async () => {
+    for (const size of [1, MAX_OBSERVATION_REPORT_BYTES + 1]) {
+      const fixture = await createCollectorFixture();
+      const path = join(fixture.seedDirectory, 'manifest.json');
+      const manifest = JSON.parse(await readFile(path, 'utf8'));
+      manifest.reports[0].sizeBytes = size;
+      await writeFile(path, JSON.stringify(manifest));
+      await expect(verifyFixture(fixture)).rejects.toThrow(size === 1
+        ? /evidence byte size mismatch/ : /metadata does not match its required profile/);
+    }
+  });
+
+  it('rejects invalid UTF-8 in manifest and report JSON without replacement decoding', async () => {
+    const fixture = await createCollectorFixture();
+    const manifestPath = join(fixture.seedDirectory, 'manifest.json');
+    await writeFile(manifestPath, invalidUtf8Json(JSON.parse(await readFile(manifestPath, 'utf8'))));
+    await expect(verifyFixture(fixture)).rejects.toThrow(/observation manifest.*valid UTF-8/);
+    await expect(validateCandidateObservationReport('comparison-fixed-1',
+      invalidUtf8Json(JSON.parse(fixture.reports.get('comparison-fixed-1')!.toString('utf8'))),
+      await observationContext(fixture),
+    )).rejects.toThrow(/comparison-fixed-1.*valid UTF-8/);
+  });
+
+  it('continues rejecting BOM-prefixed manifest and report JSON', async () => {
+    const fixture = await createCollectorFixture();
+    const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+    const path = join(fixture.seedDirectory, 'manifest.json');
+    await writeFile(path, Buffer.concat([bom, await readFile(path)]));
+    await expect(verifyFixture(fixture)).rejects.toThrow(/observation manifest must contain JSON/);
+    await expect(validateCandidateObservationReport('comparison-fixed-1',
+      Buffer.concat([bom, fixture.reports.get('comparison-fixed-1')!]),
+      await observationContext(fixture),
+    )).rejects.toThrow(/comparison-fixed-1 must contain JSON/);
+  });
+
+  it('rejects observation directory junctions even when their target stays below the fixture root', async () => {
+    const fixture = await createCollectorFixture();
+    const alias = join(fixture.root, 'observations-alias');
+    await symlink(fixture.seedDirectory, alias, 'junction');
+    await expect(verifyCandidateObservationBundle({
+      observationsDirectory: alias, root: fixture.root,
+      expected: { repository, runId: 1234, runAttempt: 2, ...await observationContext(fixture) },
+    })).rejects.toThrow(/observations directory must be a real directory/);
   });
 
   it('derives the native memory health outcome from the recorded RSS values', async () => {

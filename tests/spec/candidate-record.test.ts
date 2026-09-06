@@ -4,7 +4,10 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
+  symlink,
+  truncate,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -131,7 +134,7 @@ const createReleaseFixture = async ({
   identity = buildIdentity(),
   version,
 }: { identity?: ReturnType<typeof buildIdentity>; version?: string } = {}) => {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-candidate-record-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-candidate-record-')));
   temporaryDirectories.push(root);
   const staging = join(root, 'release-packages');
   await mkdir(staging);
@@ -373,7 +376,11 @@ describe('candidate evidence records', () => {
   it('revalidates each report rather than trusting only the observation-manifest digest', async () => {
     const fixture = await createReleaseFixture();
     const record = await createRecord(fixture);
-    await writeFile(join(fixture.observations, 'memory.native.json'), '{"schemaVersion":4}\n');
+    const memoryPath = join(fixture.observations, 'memory.native.json');
+    const changedBytes = await readFile(memoryPath);
+    // Preserve size so this exercises digest verification after bounded size checks.
+    changedBytes[0] = 91;
+    await writeFile(memoryPath, changedBytes);
     await expect(verifyCandidateRecord({
       record,
       releaseDirectory: 'release-packages',
@@ -422,6 +429,46 @@ describe('candidate evidence records', () => {
     const fixture = await createReleaseFixture();
     await expect(readCandidateRecord('../candidate-record.json', { root: fixture.root }))
       .rejects.toThrow(/must remain below/);
+  });
+
+  it.each(['oversized', 'empty', 'directory', 'marked', 'invalid-utf8', 'bom'])
+  ('rejects %s candidate-record input before JSON can be trusted', async (kind) => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-record-input-')));
+    temporaryDirectories.push(root);
+    const path = join(root, 'candidate-record.json');
+    if (kind === 'directory') {
+      await mkdir(path);
+    } else {
+      await writeFile(path, kind === 'invalid-utf8'
+        ? Buffer.from([123, 34, 110, 111, 116, 101, 34, 58, 34, 255, 34, 125])
+        : kind === 'bom' ? Buffer.from([0xef, 0xbb, 0xbf, 123, 125])
+          : kind === 'empty' ? '' : '{}');
+      if (kind === 'oversized') await truncate(path, 1024 * 1024 + 1);
+      if (kind === 'marked') await writeFile(`${path}.in-progress.json`, '{}');
+    }
+    await expect(readCandidateRecord(path, { root }))
+      .rejects.toThrow(/byte size is out of bounds|regular file|unfinished or failed attempt marker|valid JSON encoded as UTF-8/);
+  });
+
+  it('reads valid UTF-8 JSON at the exact candidate-record byte limit', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-record-input-')));
+    temporaryDirectories.push(root);
+    const bytes = Buffer.alloc(1024 * 1024, 32);
+    bytes.write('{"note":"café"}', 0, 'utf8');
+    await writeFile(join(root, 'candidate-record.json'), bytes);
+    await expect(readCandidateRecord('candidate-record.json', { root })).resolves.toEqual({ note: 'café' });
+  });
+
+  it('rejects a candidate-record parent junction instead of reading its redirected target', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-record-input-')));
+    temporaryDirectories.push(root);
+    const physical = join(root, 'physical');
+    await mkdir(physical);
+    await writeFile(join(physical, 'candidate-record.json'), '{}');
+    const alias = join(root, 'alias');
+    await symlink(physical, alias, 'junction');
+    await expect(readCandidateRecord(join(alias, 'candidate-record.json'), { root }))
+      .rejects.toThrow(/physical.*symlink\/junction/);
   });
 
   it('rejects unsupported candidate-record CLI arguments before reading artifacts', () => {

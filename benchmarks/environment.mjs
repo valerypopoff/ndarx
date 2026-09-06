@@ -1,5 +1,5 @@
 import { cpus, release, totalmem, type as osType } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { runBoundedCommand } from '../scripts/run-bounded-command.mjs';
 
 export const BENCHMARK_BASELINE_SCHEMA = 2;
 export const BENCHMARK_THREAD_ENV_KEYS = Object.freeze([
@@ -12,44 +12,45 @@ export const BENCHMARK_THREAD_ENV_KEYS = Object.freeze([
   'BLIS_NUM_THREADS',
 ]);
 
-export function captureBenchmarkThreadEnvironment() {
+export function captureBenchmarkThreadEnvironment(env = process.env) {
   return Object.fromEntries(
-    BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, process.env[key] ?? 'unset']),
+    BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, env[key] ?? 'unset']),
   );
 }
 
-function commandOutput(command, args) {
-  const run = spawnSync(command, args, {
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  if (run.status !== 0) return 'unavailable';
-  return String(run.stdout || '').trim() || 'unavailable';
+async function rustcMetadata(commandRunner, env, signal) {
+  const unavailable = { version: 'unavailable', host: 'unavailable' };
+  try {
+    const run = await commandRunner('rustc', ['--version', '--verbose'], {
+      env, signal, timeout: 5000, stdio: 'pipe', maxBuffer: 64 * 1024,
+    });
+    if (run.status !== 0) return unavailable;
+    const verbose = String(run.stdout || '');
+    const releaseLine = /^release:[ \t]*([^\r\n]*)/m.exec(verbose)?.[1].trim();
+    const hostLine = /^host:[ \t]*([^\r\n]*)/m.exec(verbose)?.[1].trim();
+    const versionLine = /^rustc[ \t]+([^\r\n]*)/m.exec(verbose)?.[1].trim();
+    return { version: releaseLine || versionLine || 'unavailable', host: hostLine || 'unavailable' };
+  } catch (error) {
+    // Optional metadata must not hide cancellation or a process that may still
+    // be running while the benchmark continues.
+    if (error?.cleanupComplete === false || ['ABORT_ERR', 'SIGINT', 'SIGTERM'].includes(error?.code)) throw error;
+    return unavailable;
+  }
 }
 
-function rustcMetadata() {
-  const verbose = commandOutput('rustc', ['--version', '--verbose']);
-  const releaseLine = /^release:\s*(.+)$/m.exec(verbose)?.[1];
-  const hostLine = /^host:\s*(.+)$/m.exec(verbose)?.[1];
-  return {
-    version: releaseLine || commandOutput('rustc', ['--version']),
-    host: hostLine || 'unavailable',
-  };
-}
-
-function targetFeatureDeclaration() {
-  const explicit = String(process.env.NDARX_BENCH_TARGET_FEATURES || '').trim();
-  if (explicit) return explicit;
-
-  const rustflags = String(
-    process.env.CARGO_ENCODED_RUSTFLAGS || process.env.RUSTFLAGS || '',
-  ).trim();
-  return rustflags || 'default compiler target features (no override declared)';
-}
-
-export function captureBenchmarkEnvironment({ tier, suite, policy }) {
+export async function captureBenchmarkEnvironment({ tier, suite, policy }, {
+  commandRunner = runBoundedCommand, env = process.env, signal,
+} = {}) {
+  // Snapshot before the asynchronous probe so declarations and its child
+  // environment describe the same collector state.
+  const collectorEnv = { ...env };
+  const declarations = Object.fromEntries(
+    ['CARGO_ENCODED_RUSTFLAGS', 'RUSTFLAGS', 'NDARX_BENCH_TARGET_FEATURES']
+      .map((key) => [key, collectorEnv[key] ?? null]),
+  );
+  const scope = 'collector-process-v1';
   const cpu = cpus();
-  const compiler = rustcMetadata();
+  const compiler = await rustcMetadata(commandRunner, collectorEnv, signal);
   return {
     suite,
     platform: process.platform,
@@ -64,9 +65,13 @@ export function captureBenchmarkEnvironment({ tier, suite, policy }) {
     tier,
     rustc: compiler.version,
     rustHost: compiler.host,
-    rustFlags: String(process.env.CARGO_ENCODED_RUSTFLAGS || process.env.RUSTFLAGS || '').trim() || 'none',
-    targetFeatures: targetFeatureDeclaration(),
-    threadEnvironment: captureBenchmarkThreadEnvironment(),
+    // Keep the legacy compared string keys, but scope every value (including
+    // explicit overrides) so old and new interpretations cannot compare equal.
+    // Cargo configuration and the selected artifact's compiler are not probed.
+    rustFlags: `${scope}: ${JSON.stringify({ CARGO_ENCODED_RUSTFLAGS: declarations.CARGO_ENCODED_RUSTFLAGS, RUSTFLAGS: declarations.RUSTFLAGS })}`,
+    targetFeatures: `${scope}: NDARX_BENCH_TARGET_FEATURES=${JSON.stringify(declarations.NDARX_BENCH_TARGET_FEATURES)}; artifact features not observed`,
+    compilerMetadata: { scope, artifactBuild: 'not-observed', declarations },
+    threadEnvironment: captureBenchmarkThreadEnvironment(collectorEnv),
     policy,
   };
 }

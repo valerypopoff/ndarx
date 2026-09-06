@@ -7,9 +7,8 @@
  * only consume that already-proven evidence.
  */
 
-import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +20,7 @@ import {
   assertRealPathBelow,
   isFullGitSha,
 } from './artifact-provenance.mjs';
-import { readRootArchiveBuildIdentity } from './npm-archive.mjs';
+import { readBoundedFile } from './bounded-evidence-file.mjs';
 import { PLATFORM_PACKAGES, platformPackageName } from './package-contract.mjs';
 import { assertRecoveryAlphaVersion } from './release-policy.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
@@ -158,10 +157,6 @@ export const validateCandidateWorkflowRun = (workflowRun, {
   }
   return workflowRun;
 };
-
-const hashFile = async (path) => createHash('sha256')
-  .update(await readFile(path))
-  .digest('hex');
 
 const assertValidBuildIdentity = (value, sourceRevision, label = 'build identity') => {
   assertExactFields(value, ['schemaVersion', 'sourceRevision', 'javascriptClosures'], label);
@@ -331,9 +326,9 @@ export const createCandidateRecord = async ({
   const stagingDirectory = normalizeReleaseDirectory(normalizedRoot, releaseDirectory);
   const archives = await loadReleaseArchives(stagingDirectory, { root: normalizedRoot });
   assertRecoveryAlphaVersion(archives.rootPackage.version, 'retained candidate package version');
-  const buildIdentity = await readRootArchiveBuildIdentity(archives.rootTarball);
+  const buildIdentity = archives.rootBuildIdentity;
   const created = assertExactIsoTimestamp(createdAt, 'candidate createdAt');
-  const manifestSha256 = await hashFile(join(stagingDirectory, 'manifest.json'));
+  const manifestSha256 = archives.manifestSha256;
   const observation = await verifyCandidateObservationBundle({
     observationsDirectory,
     root: normalizedRoot,
@@ -414,7 +409,7 @@ export const verifyCandidateRecord = async ({
   const normalizedRoot = resolve(root);
   const stagingDirectory = normalizeReleaseDirectory(normalizedRoot, releaseDirectory);
   const archives = await loadReleaseArchives(stagingDirectory, { root: normalizedRoot });
-  const actualManifestSha256 = await hashFile(join(stagingDirectory, 'manifest.json'));
+  const actualManifestSha256 = archives.manifestSha256;
   if (actualManifestSha256 !== record.manifest.sha256) {
     throw new Error('retained manifest SHA-256 does not match the candidate record');
   }
@@ -426,7 +421,7 @@ export const verifyCandidateRecord = async ({
   if (!isDeepStrictEqual(actualArchives, record.archives)) {
     throw new Error('retained archive identities do not match the candidate record');
   }
-  const actualBuildIdentity = await readRootArchiveBuildIdentity(archives.rootTarball);
+  const actualBuildIdentity = archives.rootBuildIdentity;
   if (!isDeepStrictEqual(actualBuildIdentity, record.buildIdentity)) {
     throw new Error('retained root build identity does not match the candidate record');
   }
@@ -465,15 +460,11 @@ export const readCandidateRecord = async (path, { root = process.cwd() } = {}) =
     resolve(normalizedRoot, path),
     'candidate record',
   );
-  const details = await lstat(recordPath);
-  if (!details.isFile() || details.isSymbolicLink() || details.size > MAX_RECORD_BYTES) {
-    throw new Error('candidate record must be a regular JSON file no larger than 1 MiB');
-  }
-  assertRealPathBelow(normalizedRoot, recordPath, 'candidate record');
+  const bytes = await readBoundedFile(normalizedRoot, recordPath, MAX_RECORD_BYTES);
   try {
-    return JSON.parse(await readFile(recordPath, 'utf8'));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   } catch (error) {
-    throw new Error(`candidate record must contain valid JSON: ${error.message}`);
+    throw new Error(`candidate record must contain valid JSON encoded as UTF-8: ${error.message}`);
   }
 };
 

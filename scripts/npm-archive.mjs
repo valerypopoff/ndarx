@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { gunzipSync } from 'node:zlib';
+import { readBoundedFile } from './bounded-evidence-file.mjs';
 import {
   DIRECT_PUBLISH_GUARD,
   PLATFORM_LEGAL_FILES,
@@ -12,8 +13,11 @@ import {
 
 const TAR_BLOCK_SIZE = 512;
 const MAX_UNPACKED_ARCHIVE_BYTES = 512 * 1024 * 1024;
+export const MAX_COMPRESSED_ARCHIVE_BYTES = MAX_UNPACKED_ARCHIVE_BYTES;
+export const MAX_ARCHIVE_MANIFEST_BYTES = 1024 * 1024;
 const MAX_BUILD_IDENTITY_BYTES = 64 * 1024;
 const ROOT_BUILD_IDENTITY_PATH = 'dist/release-metadata/build-identity.json';
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 const readString = (buffer, start, length) => {
   const field = buffer.subarray(start, start + length);
@@ -117,8 +121,13 @@ const normalizePackagePath = (path) => {
  * read only the root package's packaged build-identity sidecar, never an
  * arbitrary archive path supplied by a workflow input.
  */
-export const inspectNpmArchive = async (path, { includeBuildIdentity = false } = {}) => {
-  const compressed = await readFile(path);
+export const inspectNpmArchiveBytes = (compressed, { includeBuildIdentity = false } = {}) => {
+  if (!Buffer.isBuffer(compressed)) {
+    throw new TypeError('Compressed npm archive must be a Buffer');
+  }
+  if (compressed.length > MAX_COMPRESSED_ARCHIVE_BYTES) {
+    throw new Error('Compressed npm archive exceeds the 512 MiB archive limit');
+  }
   const tar = gunzipSync(compressed, {
     maxOutputLength: MAX_UNPACKED_ARCHIVE_BYTES,
   });
@@ -197,8 +206,11 @@ export const inspectNpmArchive = async (path, { includeBuildIdentity = false } =
       seenPaths.add(packagePath);
       if (type === '0') files.add(packagePath);
       if (type === '0' && packagePath === 'package.json') {
+        if (data.length > MAX_ARCHIVE_MANIFEST_BYTES) {
+          throw new Error('Archived package.json exceeds the 1 MiB metadata limit');
+        }
         try {
-          packageManifest = JSON.parse(data.toString('utf8'));
+          packageManifest = JSON.parse(strictUtf8.decode(data));
         } catch (error) {
           throw new Error(`Invalid archived package.json: ${error.message}`);
         }
@@ -208,7 +220,7 @@ export const inspectNpmArchive = async (path, { includeBuildIdentity = false } =
           throw new Error('Archived build identity exceeds the 64 KiB metadata limit');
         }
         try {
-          buildIdentity = JSON.parse(data.toString('utf8'));
+          buildIdentity = JSON.parse(strictUtf8.decode(data));
         } catch (error) {
           throw new Error(`Invalid archived build identity: ${error.message}`);
         }
@@ -245,6 +257,15 @@ export const inspectNpmArchive = async (path, { includeBuildIdentity = false } =
     }
   }
   return { files, packageManifest, ...(includeBuildIdentity ? { buildIdentity } : {}) };
+};
+
+/** Read one bounded, regular-file snapshot before inspecting its bytes. */
+export const inspectNpmArchive = async (path, options) => {
+  const absolutePath = resolve(path);
+  const compressed = await readBoundedFile(
+    dirname(absolutePath), absolutePath, MAX_COMPRESSED_ARCHIVE_BYTES,
+  );
+  return inspectNpmArchiveBytes(compressed, options);
 };
 
 /** Read only the root archive's packaged JavaScript build-identity sidecar. */

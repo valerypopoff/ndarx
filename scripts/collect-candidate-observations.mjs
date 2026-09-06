@@ -2,23 +2,23 @@
 
 /** Collect the fixed alpha observation profile from one immutable archive set. */
 
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import { assertPathBelow, assertRealPathBelow, isFullGitSha } from './artifact-provenance.mjs';
+import { readBoundedFile } from './bounded-evidence-file.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
 import {
   ALPHA_OBSERVATION_REPORTS,
+  MAX_OBSERVATION_REPORT_BYTES,
   createCandidateObservationManifest,
   validateCandidateObservationReport,
   verifyCandidateObservationBundle,
 } from './candidate-observations.mjs';
 import { runRetainedBenchmark } from './benchmark-retained-package.mjs';
-import { readRootArchiveBuildIdentity } from './npm-archive.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -28,7 +28,6 @@ const positiveInteger = (value, label) => {
   if (!Number.isSafeInteger(parsed)) throw new Error(`${label} must be a safe integer`);
   return parsed;
 };
-const sha256 = async (path) => createHash('sha256').update(await readFile(path)).digest('hex');
 const boundedFailureMessage = (error) => String(error instanceof Error ? error.message : error)
   .slice(0, 4 * 1024);
 
@@ -98,7 +97,6 @@ export async function collectCandidateObservations(options, {
   root = process.cwd(),
   runRetained = runRetainedBenchmark,
   loadArchives = loadReleaseArchives,
-  readBuildIdentity = readRootArchiveBuildIdentity,
   now = () => new Date().toISOString(),
   environment = process.env,
 } = {}) {
@@ -127,9 +125,10 @@ export async function collectCandidateObservations(options, {
   };
   try {
     const archives = await loadArchives(options.releaseDirectory, { root: normalizedRoot });
-    const manifestSha256 = await sha256(resolve(archives.stagingDirectory, 'manifest.json'));
-    const buildIdentity = await readBuildIdentity(archives.rootTarball);
-    if (archives.rootPackage.name !== 'ndarx' || buildIdentity?.sourceRevision !== options.sourceRevision) {
+    const manifestSha256 = archives.manifestSha256;
+    const buildIdentity = archives.rootBuildIdentity;
+    if (!/^[a-f0-9]{64}$/.test(manifestSha256)
+        || archives.rootPackage.name !== 'ndarx' || buildIdentity?.sourceRevision !== options.sourceRevision) {
       throw new Error('retained archive identity does not match the requested source revision');
     }
     const reportContext = {
@@ -148,7 +147,7 @@ export async function collectCandidateObservations(options, {
         root: normalizedRoot,
         environment: childEnvironment,
       });
-      const bytes = await readFile(outputPathFor(outputDirectory, id));
+      const bytes = await readBoundedFile(outputDirectory, outputPathFor(outputDirectory, id), MAX_OBSERVATION_REPORT_BYTES);
       const report = await validateCandidateObservationReport(id, bytes, reportContext);
       reports[id] = { bytes };
       return report;
@@ -186,8 +185,8 @@ export async function collectCandidateObservations(options, {
     // collection. Re-read the complete set before sealing so a changed archive
     // cannot inherit observations from the earlier bytes.
     const finalArchives = await loadArchives(options.releaseDirectory, { root: normalizedRoot });
-    const finalManifestSha256 = await sha256(resolve(finalArchives.stagingDirectory, 'manifest.json'));
-    const finalBuildIdentity = await readBuildIdentity(finalArchives.rootTarball);
+    const finalManifestSha256 = finalArchives.manifestSha256;
+    const finalBuildIdentity = finalArchives.rootBuildIdentity;
     if (finalManifestSha256 !== manifestSha256
         || !isDeepStrictEqual(finalArchives.rootPackage, archives.rootPackage)
         || !isDeepStrictEqual(finalBuildIdentity, buildIdentity)) {

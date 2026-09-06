@@ -229,7 +229,7 @@ const report = {
     worktreeDirty,
   },
   workload: MEMORY_WORKLOAD,
-  environment: captureBenchmarkEnvironment({
+  environment: await captureBenchmarkEnvironment({
     tier: np.tier,
     suite: MEMORY_REPORT_SUITE,
     policy: {

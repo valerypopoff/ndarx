@@ -3,14 +3,18 @@ import { createHash } from 'node:crypto';
 import {
   mkdir,
   mkdtemp,
+  open,
   readFile,
+  realpath,
+  rename,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DIRECT_PUBLISH_GUARD,
@@ -19,11 +23,19 @@ import {
   nativeBinaryName,
   platformPackageName,
 } from '../../scripts/package-contract.mjs';
-import { inspectNpmArchive } from '../../scripts/npm-archive.mjs';
+import {
+  inspectNpmArchive,
+  inspectNpmArchiveBytes,
+  MAX_ARCHIVE_MANIFEST_BYTES,
+  MAX_COMPRESSED_ARCHIVE_BYTES,
+} from '../../scripts/npm-archive.mjs';
+import * as boundedEvidence from '../../scripts/bounded-evidence-file.mjs';
 import { loadReleaseArchives } from '../../scripts/release-archives.mjs';
 
 const temporaryDirectories: string[] = [];
 const TAR_BLOCK_SIZE = 512;
+const BUILD_IDENTITY_PATH = 'dist/release-metadata/build-identity.json';
+const ROOT_BUILD_IDENTITY = { schemaVersion: 1, fixture: 'retained-root-build-identity' };
 const ROOT_REQUIRED_FILES = [
   'LICENSE',
   'README.md',
@@ -42,6 +54,7 @@ const ROOT_REQUIRED_FILES = [
 type PlatformDescriptor = (typeof PLATFORM_PACKAGES)[number];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(temporaryDirectories.splice(0).map((directory) =>
     rm(directory, { recursive: true, force: true })));
 });
@@ -117,7 +130,10 @@ const rootArchiveBytes = (
     path: 'package/package.json',
     data: JSON.stringify({ ...packageManifest, ...overrides }),
   },
-  ...ROOT_REQUIRED_FILES.map((path) => ({ path: `package/${path}` })),
+  ...ROOT_REQUIRED_FILES.map((path) => ({
+    path: `package/${path}`,
+    data: path === BUILD_IDENTITY_PATH ? JSON.stringify(ROOT_BUILD_IDENTITY) : '',
+  })),
 ]);
 
 const platformPackageManifest = (
@@ -180,7 +196,7 @@ const replaceRetainedArchive = async (
 };
 
 const createValidRelease = async () => {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-release-archives-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-release-archives-')));
   temporaryDirectories.push(root);
   const staging = join(root, 'release-packages');
   await mkdir(staging);
@@ -235,10 +251,125 @@ describe('retained release archive validation', () => {
     const loaded = await loadReleaseArchives('release-packages', { root: release.root });
     expect(loaded.platformTarballs.size).toBe(7);
     expect(loaded.rootTarball).toBe(join(release.staging, release.manifest.root.file));
+    expect(loaded.rootBuildIdentity).toEqual(ROOT_BUILD_IDENTITY);
+    expect(loaded.manifestSha256).toBe(createHash('sha256')
+      .update(await readFile(join(release.staging, 'manifest.json'))).digest('hex'));
+  });
+
+  it('binds parsed manifest, checksum, contents, and build identity to one snapshot each', async () => {
+    const release = await createValidRelease();
+    const manifestPath = join(release.staging, 'manifest.json');
+    const archivePath = join(release.staging, release.manifest.root.file);
+    const manifestBytes = await readFile(manifestPath);
+    const originalRead = boundedEvidence.readBoundedFile;
+    const reads = new Map<string, number>();
+    vi.spyOn(boundedEvidence, 'readBoundedFile').mockImplementation(async (...args) => {
+      const bytes = await originalRead(...args);
+      const file = String(args[1]);
+      reads.set(file, (reads.get(file) ?? 0) + 1);
+      // Replace only disposable fixture paths after the reader has returned a
+      // valid snapshot. A second path read would either fail or change identity.
+      if (file === manifestPath) await writeFile(file, '{"schemaVersion":0}');
+      if (file === archivePath) await writeFile(file, 'not a gzip archive');
+      return bytes;
+    });
+
+    const loaded = await loadReleaseArchives('release-packages', { root: release.root });
+    expect(loaded.manifest).toEqual(release.manifest);
+    expect(loaded.manifestSha256).toBe(createHash('sha256').update(manifestBytes).digest('hex'));
+    expect(loaded.rootBuildIdentity).toEqual(ROOT_BUILD_IDENTITY);
+    expect(reads.get(manifestPath)).toBe(1);
+    expect(reads.get(archivePath)).toBe(1);
+  });
+
+  it('rejects oversized compressed archives before reading sparse payloads', async () => {
+    const release = await createValidRelease();
+    const archivePath = join(release.staging, release.manifest.root.file);
+    const handle = await open(archivePath, 'w');
+    try {
+      await handle.truncate(MAX_COMPRESSED_ARCHIVE_BYTES + 1);
+    } finally {
+      await handle.close();
+    }
+    await expect(inspectNpmArchive(archivePath)).rejects.toThrow(/size|limit|large|maximum/i);
+    await expect(loadReleaseArchives('release-packages', { root: release.root }))
+      .rejects.toThrow(/size|limit|large|maximum/i);
+  });
+
+  it('rejects oversized checkout, release, and archived package metadata', async () => {
+    for (const relativePath of [
+      ['package.json'],
+      ['release-packages', 'manifest.json'],
+      ['npm', PLATFORM_PACKAGES[0].target, 'package.json'],
+    ]) {
+      const release = await createValidRelease();
+      await writeFile(join(release.root, ...relativePath), Buffer.alloc(MAX_ARCHIVE_MANIFEST_BYTES + 1, 32));
+      await expect(loadReleaseArchives('release-packages', { root: release.root }))
+        .rejects.toThrow(/size|limit|large|maximum/i);
+    }
+    expect(() => inspectNpmArchiveBytes(npmArchive([{
+      path: 'package/package.json', data: Buffer.alloc(MAX_ARCHIVE_MANIFEST_BYTES + 1, 32),
+    }]))).toThrow(/package.json exceeds the 1 MiB metadata limit/);
+    expect(() => inspectNpmArchiveBytes(npmArchive([
+      { path: 'package/package.json', data: '{}' },
+      { path: `package/${BUILD_IDENTITY_PATH}`, data: Buffer.alloc(64 * 1024 + 1, 32) },
+    ]), { includeBuildIdentity: true })).toThrow(/build identity exceeds the 64 KiB metadata limit/);
+  });
+
+  it('rejects malformed UTF-8 in every parsed manifest and packaged build identity', async () => {
+    const malformedJson = Buffer.concat([Buffer.from('{"probe":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    for (const relativePath of [
+      ['package.json'],
+      ['release-packages', 'manifest.json'],
+      ['npm', PLATFORM_PACKAGES[0].target, 'package.json'],
+    ]) {
+      const release = await createValidRelease();
+      await writeFile(join(release.root, ...relativePath), malformedJson);
+      await expect(loadReleaseArchives('release-packages', { root: release.root }))
+        .rejects.toThrow(/encoded data|encoding|UTF-8/i);
+    }
+    expect(() => inspectNpmArchiveBytes(npmArchive([
+      { path: 'package/package.json', data: malformedJson },
+    ]))).toThrow(/Invalid archived package.json/);
+    expect(() => inspectNpmArchiveBytes(npmArchive([
+      { path: 'package/package.json', data: '{}' },
+      { path: `package/${BUILD_IDENTITY_PATH}`, data: malformedJson },
+    ]), { includeBuildIdentity: true })).toThrow(/Invalid archived build identity/);
+  });
+
+  it('rejects non-regular archives and metadata and symlinked staging directories', async () => {
+    for (const relativePath of [
+      ['package.json'],
+      ['release-packages', 'manifest.json'],
+      ['npm', PLATFORM_PACKAGES[0].target, 'package.json'],
+    ]) {
+      const release = await createValidRelease();
+      const path = join(release.root, ...relativePath);
+      await rm(path);
+      await mkdir(path);
+      await expect(loadReleaseArchives('release-packages', { root: release.root }))
+        .rejects.toThrow(/regular|file|staging entry/i);
+    }
+    const directoryRelease = await createValidRelease();
+    const archivePath = join(directoryRelease.staging, directoryRelease.manifest.root.file);
+    await rm(archivePath);
+    await mkdir(archivePath);
+    await expect(inspectNpmArchive(archivePath)).rejects.toThrow(/regular|file/i);
+    await expect(loadReleaseArchives('release-packages', { root: directoryRelease.root }))
+      .rejects.toThrow(/Unexpected release staging entry/);
+
+    const linkedRelease = await createValidRelease();
+    const physicalStaging = join(linkedRelease.root, 'physical-release-packages');
+    await rename(linkedRelease.staging, physicalStaging);
+    await symlink(physicalStaging, linkedRelease.staging, process.platform === 'win32' ? 'junction' : 'dir');
+    await expect(loadReleaseArchives('release-packages', { root: linkedRelease.root }))
+      .rejects.toThrow(/physical|symlink|symbolic/i);
+    await expect(inspectNpmArchive(join(linkedRelease.staging, linkedRelease.manifest.root.file)))
+      .rejects.toThrow(/physical|symlink|symbolic/i);
   });
 
   it('rejects unsafe paths, archive links, and duplicate entries', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'ndarx-malicious-archive-'));
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-malicious-archive-')));
     temporaryDirectories.push(directory);
     for (const [name, bytes, message] of [
       [
@@ -276,7 +407,7 @@ describe('retained release archive validation', () => {
   });
 
   it('contains extended paths to one entry and rejects hidden trailing data', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'ndarx-hostile-pax-'));
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-hostile-pax-')));
     temporaryDirectories.push(directory);
     const leakedPaxPath = gzipSync(Buffer.concat([
       tarEntry(
@@ -473,7 +604,7 @@ describe('retained release archive validation', () => {
   });
 
   it('requires an explicit checked-out promotion tag before inspecting archives or npm', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'ndarx-publish-tag-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-publish-tag-')));
     temporaryDirectories.push(root);
     await writeFile(join(root, 'package.json'), JSON.stringify({
       name: 'ndarx',
@@ -503,7 +634,7 @@ describe('retained release archive validation', () => {
   });
 
   it('validates retained archives before invoking npm or querying the registry', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'ndarx-publish-order-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-publish-order-')));
     temporaryDirectories.push(root);
     const staging = join(root, 'release-packages');
     await mkdir(staging);

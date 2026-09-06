@@ -643,8 +643,9 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    retained collector source integration and matched JS/core lifetime and narrow
    preallocated Add layout probes are implemented.
    Under R5.1-B3, the shifted-loop follow-up is rejected and fixed-cardinality/cold
-   pool diagnostics are complete locally. Next resolve the quantized pool trade-off
-   with matched native canaries and absolute memory observations; keep unresolved
+   pool diagnostics and matched native canary/memory capture are complete locally.
+   The host was busy and the canaries unstable: next establish quiet-host conditions
+   and repeat matched evidence before deciding the quantized pool trade-off. Keep unresolved
    Add layout/addon warnings open. Integrate trusted retained collection/enforcement
    and reviewed memory/flavor evaluation under R5.1-B1–B3. Allocating add at 100K remains
    a strong profiling priority in the 2026-09-05 local observation.
@@ -1895,11 +1896,36 @@ options and keeps standalone cancellation active between child-process phases.
 This completes the local native collector portion of items 1, 3 and 4, not their
 trusted workflow/host scope. **OPEN:** actual exact-package collection on the controlled
 host; authenticated workflow/run/attempt and baseline-review authority; full canonical
-producer-to-collector execution with a compiled-native retained candidate; protected memory/flavor integration;
-and the existing upstream archive/alpha validators' stat/read versus bounded-descriptor
-gap. Functional fixtures and actual CLI argument checks are not a hosted collection.
+producer-to-collector execution with a compiled-native retained candidate; and protected
+memory/flavor integration. Functional fixtures and actual CLI argument checks are
+not a hosted collection.
 Every result still has `acceptanceEstablished: false`; the legacy protected workflow
 has not been activated or replaced.
+
+**DONE locally — shared bounded archive/alpha evidence snapshots:**
+`scripts/bounded-evidence-file.mjs` centralizes the offline evaluator's physical-file
+checks and extends them to candidate records, alpha manifests/reports and retained
+archive metadata/tarballs. Expected sizes are checked before allocation; reads use
+one descriptor with an initial-size-plus-one bound, exact BigInt identity/timestamps
+and post-read marker/path checks. Actual report bytes count toward existing bundle
+limits. JSON rejects malformed UTF-8/BOM. Compressed/unpacked archives each have a
+512 MiB cap, package/release metadata a 1 MiB cap, and build identity a 64 KiB cap.
+`release-archives.mjs` hashes and parses the same compressed snapshot and supplies
+the exact manifest digest/root build identity to candidate and retained benchmark
+owners, eliminating redundant path reopens. Deterministic shared-reader tests cover
+growth, truncation, same-size changes, path replacement, late markers and descriptor
+cleanup; POSIX nonblocking open prevents a replacement FIFO from hanging before
+validation (the real FIFO subprocess test is Unix-only). Archive/alpha/retained tests
+cover caps, physical paths, strict JSON and snapshot provenance. Temporary fixture
+roots resolve physical paths so macOS `/var` aliases do not invalidate positive
+tests; intentional link rejection remains intact. This closes the named upstream
+stat/read hardening gap, not later npm path races, installed-artifact provenance
+reads or trusted-host authority.
+Keep final collection revalidation and `acceptanceEstablished: false` unchanged.
+Cleanup verification on Windows passed 3,787 tests across 68 Vitest files, 172
+diagnostic tests (one Unix-only FIFO test skipped), 44 comparison tests, documentation
+claims/link checks and diff checks. macOS/Unix execution is still a CI requirement,
+not something established by Windows fixture coverage.
 
 **DONE locally — real archive/installer/process integration coverage:**
 `scripts/collect-protected-native-evidence.integration.test.mjs` composes the actual
@@ -2363,13 +2389,38 @@ replacement lock entries and inspection failures preserve the fixture root for d
    limits. All memory reports pass unchanged alpha budgets, but the host was not
    quiet and the unused Wasm fixture is not source-matched backend evidence.
 
-   **Next executable work (OPEN):** run `bench:local -- --operation add --canaries
-   --mode full --skip-python --threads 1 --package-root <preserved-package>` against
-   both matched native packages, with three fresh processes per side, alternating
-   package order and fresh output paths. This selects allocating/preallocated Add
-   at 1K/100K/1M plus sum/concat/sort; it supplies no new NumPy claim. Establish and
-   record quiet-host conditions before decision timing, then repeat noisy or affected
-   fixed-count profiles without discarding earlier reports. Inspect ranges as well
+   **DONE locally — matched native canary capture:** all six full-round, nine-case
+   reports and receipts in `2026-09-06-pool-fixed-native-canaries-*` pass original-byte
+   identity and lifecycle/schema checks. The three pairwise verdicts and repeated
+   statistics preserve 162 measurements / 1,944 rounds. Only one of 14 ndarx rows
+   passes all within/across-process MAD checks; even that row has a 20.14% baseline
+   max/min spread. Preallocated 100K warns at -21.76% aggregate throughput but is not
+   repeat-stable. The live preflight again records a busy host. This completes capture,
+   not preservation or a safe rollback decision; no production pool change follows
+   from the unstable canaries. `docs/performance-catch-up-plan.md` records the details.
+
+   **DONE locally — bounded, truthful collector metadata:** `benchmarks/environment.mjs`
+   now performs one awaited PATH compiler probe with a 5-second execution timeout and
+   64 KiB output cap. Ordinary confirmed failures remain unavailable; cancellation or
+   unconfirmed cleanup stops collection. All eight callers await it. Raw declarations
+   preserve unset/empty/encoded values, and compared flag/feature strings carry the
+   explicit `collector-process-v1` scope. They do not infer artifact build flags from
+   the collector environment or current Cargo configuration. Existing regression,
+   local and protected condition owners reject legacy/new scope mismatches without
+   changing the protected envelope schema or rewriting original reports. Eight focused
+   tests, the 150-test diagnostic suite, 44 comparison tests, three link tests and a
+   real native metadata smoke pass. Developer documentation and validation ownership
+   record the boundary; smoke timings are not performance evidence.
+
+   **Next executable work (OPEN):** establish and record quiet-host conditions, then
+   repeat `bench:local -- --operation add --canaries --mode full --skip-python
+   --threads 1 --package-root <preserved-package>` for both matched native packages,
+   with three fresh processes per side, alternating package order and a fresh evidence
+   namespace. This selects allocating/preallocated Add at 1K/100K/1M plus sum/concat/
+   sort and supplies no new NumPy claim. Reuse existing immutable packages only while
+   their native/JS bytes remain verified; do not reuse occupied report paths. Repeat
+   noisy or affected fixed-count profiles without discarding earlier reports. Do not
+   combine reports across a collector-metadata contract change. Inspect ranges as well
    as the 5% within/across-process MAD gates and keep the 90% throughput floor.
    Keep JS post-transition latency distinct from core cold windows and compare
    absolute sampled peak/after-GC memory as well as unchanged alpha growth limits.

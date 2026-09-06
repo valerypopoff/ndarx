@@ -840,8 +840,18 @@ families. A schema-2 baseline records:
 - exact operating system release, architecture, CPU model, logical CPU count, physical-memory capacity, and every relevant thread environment variable;
 - exact Node.js, V8, and N-API versions;
 - native or Wasm backend tier;
-- exact Rust compiler and host target;
-- declared Rust flags and target-feature policy;
+- the Rust compiler version and host target probed on the collector's `PATH`,
+  not the compiler that produced the selected artifact; the single verbose probe
+  has a 5-second execution timeout and 64 KiB output limit, with ordinary failures
+  reported as unavailable after owned-process cleanup; cancellation or unconfirmed
+  cleanup stops collection;
+- raw collector-process Rust flag and target-feature declarations (unset is
+  `null`, distinct from an empty declaration), explicitly scoped as
+  `collector-process-v1`; these do not resolve Cargo configuration or establish
+  artifact build flags/features. The legacy compared string fields carry that
+  scope too, so old and new automatic reports cannot silently compare as the same
+  compiler conditions. Artifact compiler facts require separate artifact-bound
+  build evidence; historical reports are not rewritten;
 - source revision and worktree state observed at measurement, loaded native and
   JavaScript build identities, and their identity comparison (these fields do
   not themselves recompute the loaded closure);

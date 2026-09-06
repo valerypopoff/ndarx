@@ -388,6 +388,16 @@ To run a specific JavaScript test file:
 npm run test:ci -- tests/spec/creation.test.ts
 ```
 
+Benchmark environment metadata describes the collector, not a retained artifact's
+build. `benchmarks/environment.mjs` performs one awaited, bounded PATH `rustc`
+probe (5 seconds, 64 KiB output); confirmed ordinary failures record unavailable
+metadata, while cancellation or unconfirmed child cleanup stops the caller.
+Compiler flag/feature strings are explicitly `collector-process-v1` scoped, with
+raw unset/empty declarations retained separately. Cargo configuration and actual
+artifact compiler options require artifact-bound build evidence. Existing comparison
+owners reject mixed old/new scope through their compared string fields: preserve
+historical reports and recapture both sides instead of relabeling them.
+
 Benchmarks must be non-interactive in automation. Prefer the existing
 `npm run bench` or focused benchmark scripts. When invoking Vitest directly,
 always use `vitest bench --run ...`; plain `vitest bench ...` starts watch mode.
@@ -604,8 +614,33 @@ canonical compiled-native candidate collection is still required.
 The native collector is not workflow authentication or physical-host/review authority.
 Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cleanup
 locks, and use the separate receipt/marker contract documented in
-[`benchmarking.md`](benchmarking.md). The inherited archive/alpha read contracts still
-need broader descriptor-bounded hardening before claiming that protection end-to-end.
+[`benchmarking.md`](benchmarking.md).
+
+`scripts/bounded-evidence-file.mjs` owns shared descriptor-bounded reads for offline
+protected evidence, candidate records, alpha reports/manifests and retained archives.
+It rejects empty/oversized inputs, nonregular files, linked directory ancestors and
+unfinished-attempt markers. Expected sizes are checked before opening/allocation;
+one descriptor reads at most the initial size plus one sentinel byte, with exact
+BigInt file identity/timestamp checks before and after reading. POSIX nonblocking
+open also prevents a replacement FIFO from hanging before descriptor validation.
+Keep its deterministic replacement/growth/truncation/marker and descriptor-cleanup tests in
+`bench:diagnostic:test`; candidate/archive integration tests live in `tests/spec`.
+Alpha reports retain the 32 MiB per-report and 128 MiB bundle limits, counted from
+actual bytes; candidate/observation manifests are capped at 1 MiB. Candidate, alpha
+and archive JSON is strict UTF-8, without replacing malformed bytes or accepting a BOM.
+`release-archives.mjs` hashes and inspects the same bounded compressed buffer and
+returns `manifestSha256` and `rootBuildIdentity` from the parsed, validated snapshots.
+Candidate collection/verification and retained benchmark provenance must consume
+those values, not reopen paths to label earlier validation with later bytes.
+See [`releasing.md`](releasing.md) for archive/metadata caps. These checks protect
+individual read snapshots, not filesystem authenticity or all later consumers:
+npm installation still opens archive paths, installed-artifact provenance has its
+own reads, and collection must revalidate inputs before sealing. Do not describe
+this as an immutable filesystem or trusted workflow/host proof. Test fixtures must
+canonicalize their freshly created temporary roots with `realpath` before use:
+macOS temporary paths can have a symlinked `/var` ancestor. Explicit link-rejection
+fixtures must still pass the linked path to the validator.
+
 The dependency-free Rust `add_lifetime` example separately tests core lifetime
 contracts. Its opt-in `--cold-sequence ... --batch N` branch observes one retained
 burst per ordered stage, without an Add warmup before the first, and records separate

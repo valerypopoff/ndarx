@@ -79,6 +79,13 @@ stable-root parity evidence.
 
 ## Benchmark provenance owners
 
+- `benchmarks/environment.mjs` and its Node tests
+  - Own the single bounded asynchronous PATH compiler probe and collector-process
+    environment declarations. Cancellation and unconfirmed cleanup cannot become
+    optional-metadata success. Scoped legacy string keys keep old and new collector
+    interpretations incomparable without claiming the selected artifact's compiler,
+    Cargo configuration or target features were observed. Artifact build evidence
+    remains a separate owner.
 - `crates/core/examples/add_lifetime.rs`
   - Owns warmed lifetime profiles and the separate opt-in unwarmed retained-burst
     sequence. Explicit stage/batch/input/output bounds, no hidden Add preflight,
@@ -155,12 +162,22 @@ stable-root parity evidence.
   - Own the offline original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
     Passing fixture evidence still has `acceptanceEstablished: false`.
+- `scripts/bounded-evidence-file.mjs` and its Node tests
+  - Own shared nonempty size-bounded descriptor snapshots, physical ancestor/path
+    checks, unfinished markers, exact BigInt identity/timestamp comparisons and
+    cleanup. Deterministic read-race tests are in `bench:diagnostic:test`.
+    Offline evaluation, candidate records, alpha collection/verification and archive
+    loading use this boundary. Archive hashes/content/build identity use the same
+    buffers; candidate and retained-runner manifest digests must come from those
+    validated snapshots. Their integration tests live in `tests/spec`.
+    This does not freeze later npm reads or replace installed-artifact provenance,
+    final input revalidation, workflow authentication or physical-host control.
 - `scripts/collect-protected-native-evidence.mjs` and its Node tests
   - Own fixed-three native retained collection, exact candidate-checkout binding,
     cooperating-runner measurement locking, original-byte envelope assembly, process
     receipts and fail-closed collection publication. Reuse candidate/archive/alpha
     validation rather than bypassing it. Workflow authentication, review authority,
-    physical-host control and inherited archive/alpha descriptor-read hardening remain
+    physical-host control and full canonical compiled-native collection remain
     separate gates; local fixture success is not protected acceptance.
   - The dedicated integration suite installs real synthetic archive containers offline,
     reuses candidate/alpha validators and the real retained process runner, and rejects

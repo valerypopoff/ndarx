@@ -1333,7 +1333,7 @@ if (manifest.provenance.manifestKind !== 'canonical') claimEligibilityReasons.pu
 if (manifest.provenance.caseSet !== 'full') claimEligibilityReasons.push('case-subset');
 if (options.skipPython) claimEligibilityReasons.push('numpy-skipped');
 if (options.quick) claimEligibilityReasons.push('quick-smoke-policy');
-const environment = captureBenchmarkEnvironment({
+const environment = await captureBenchmarkEnvironment({
   tier: 'native release build (caller-built artifact)',
   suite: 'operation-aligned-comparison',
   policy: {

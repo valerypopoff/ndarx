@@ -500,8 +500,39 @@ runner, all `2026-09-06-pool-fixed-native-layers-{before,v2}-*-r{1,2,3}.json`, a
 `2026-09-06-pool-fixed-native-memory-{before,v2}-alpha-r{1,2,3}.json`, and their receipts.
 The host record explicitly records other active applications: CPU0 affinity and
 one-thread environment settings do not establish a quiet host or observed Rayon
-pool size. All observations remain local warmed diagnostics. Matched Add/1M/sum/
-concat/sort canaries, quiet-host confirmation and the pool-policy decision are OPEN.
+pool size. All observations remain local warmed diagnostics.
+
+**DONE locally — matched native canary capture, not acceptance:** six fresh processes
+under `2026-09-06-pool-fixed-native-canaries-{before,v2}-add-canaries-r{1,2,3}.json`
+complete the nine-case full-round Add/1M/sum/concat/sort selection. Original reports,
+receipts and three pairwise comparison verdicts are preserved. All six pass the
+current lifecycle/schema validator; 162 measurements contain 1,944 timing rounds.
+`2026-09-06-pool-fixed-native-canaries-summary.json` and its adjacent helper retain
+all 27 implementation rows, original-byte identities, every process median/MAD and
+range, and the historical producer hashes verified before subsequent tooling edits.
+The supplemental `2026-09-06-pool-fixed-native-canaries-preflight.json` again records
+active unrelated applications. No builds/tests overlapped the serialized observations.
+
+Only one of 14 ndarx case/surface rows passes all six within-process and both
+across-process 5% MAD checks: preallocated 1K Add is 7.89% faster for v2 by the
+median-of-process-medians. Even there, baseline process medians span 3.350–4.025
+million ops/s (20.14% max/min spread), so this is not controlled preservation proof.
+Preallocated 100K Add is 21.76% slower in the aggregate, but v2's within-process MAD
+reaches 5.55%, across-process MAD is 5.52%, and process medians span 47929.27–68435.49
+ops/s. Its pairwise throughput changes are -20.63%, -29.40% and +5.54%: retain the
+warning and every observation, not a single accepted-regression claim. Apparent
+allocating 100K gains are also unstable, including the Float64Array control; do not
+attribute them to the pool policy. Neither retaining v2 nor reverting the complete
+pool bundle has earned acceptance from these runs.
+
+Quiet-host confirmation, repeated stable canaries and the pool-policy decision are
+OPEN. The deterministic 40-buffer boundary and cold capacity-transition cost remain
+valid diagnoses, but these noisy canaries cannot validate a production replacement.
+Subsequent tooling now bounds the compiler probe and scopes its fields as collector
+declarations, not artifact build facts. The preserved canaries keep their original
+metadata; fresh comparisons must capture both sides under the new scope, never
+rewrite the old reports or combine interpretations. A native 17-element smoke checks
+the new asynchronous path only and contributes no performance acceptance evidence.
 Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context

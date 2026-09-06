@@ -225,7 +225,7 @@ async function main() {
       suite: 'ndarx-vitest-benchmark-inventory',
       generatedAt: new Date().toISOString(),
       source: gitSource(),
-      environment: captureBenchmarkEnvironment({
+      environment: await captureBenchmarkEnvironment({
         tier: runtime.backend?.tier ?? options.tier,
         suite: 'ndarx-vitest-benchmark-inventory',
         policy,

@@ -403,7 +403,7 @@ const bindingMatchesJavaScript = loaderProvenance.loaderArtifactProvenance?.bind
 const provenance = sourceProvenance({ ignoreBaselineEvidence: options.saveMode });
 const nativeBuildIdentity = runtime?.package?.buildIdentity ?? null;
 const environment = {
-  ...captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY }),
+  ...await captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY }),
   ...provenance,
   nativeBuildIdentity: FULL_SHA.test(nativeBuildIdentity || '') ? nativeBuildIdentity : null,
   javascriptBuildIdentity: FULL_SHA.test(javascriptBuildIdentity || '') ? javascriptBuildIdentity : null,

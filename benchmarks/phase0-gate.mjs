@@ -200,7 +200,7 @@ const {
   sort,
   concatenate,
 } = ndarx;
-const environment = captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY });
+const environment = await captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY });
 let comparisonBaseline = null;
 
 if (!saveMode) {

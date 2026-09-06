@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,6 +39,7 @@ async function createRunnerFixture() {
   const root = await createPackageRoot();
   await mkdir(join(root, 'wasm-dist'));
   const archives = {
+    manifestSha256: DIGEST,
     stagingDirectory: root,
     rootTarball: join(root, 'ndarx.tgz'),
     platformTarballs: new Map([['win32-x64-msvc', join(root, 'platform.tgz')]]),
@@ -62,7 +64,6 @@ async function createRunnerFixture() {
       createTemporaryRoot: async () => root,
       prepareConsumer: async () => root,
       commandRunner: async () => commandResult,
-      hashFile: async () => DIGEST,
       remove: async () => {},
     },
   };
@@ -255,6 +256,7 @@ exports.tier = 'native';
       readFile(join(stagingDirectory, 'ndarx-win32-x64-msvc.tgz'), 'utf8'),
     ]);
     const archives = {
+      manifestSha256: DIGEST,
       stagingDirectory,
       rootTarball: join(stagingDirectory, 'ndarx.tgz'),
       platformTarballs: new Map([['win32-x64-msvc', join(stagingDirectory, 'ndarx-win32-x64-msvc.tgz')]]),
@@ -288,8 +290,9 @@ exports.tier = 'native';
       });
     }
     const provenancePath = join(packageRoot, 'benchmark-release-provenance.json');
-    const provenance = JSON.parse(await readFile(provenancePath, 'utf8')) as { packageRoot: string };
+    const provenance = JSON.parse(await readFile(provenancePath, 'utf8')) as { packageRoot: string; manifestSha256: string };
     expect(provenance.packageRoot).toBe(packageRoot);
+    expect(provenance.manifestSha256).toBe(DIGEST);
     expect(removals).toEqual([root, root, root]);
     expect(events).toEqual([
       'comparison completed', 'comparison removed',
@@ -320,6 +323,49 @@ exports.tier = 'native';
       passthrough: ['--samples', '2'],
     });
     expect(() => parseRetainedBenchmarkArgs(['--samples', '2'])).toThrow(/put benchmark options after --/);
+  });
+
+  it('rejects missing or invalid manifest snapshots before temporary output or installation', async () => {
+    const fixture = await createRunnerFixture();
+    const archives = await fixture.dependencies.loadArchives();
+    const events: string[] = [];
+    for (const digest of [undefined, null, '', 'B'.repeat(64), 'b'.repeat(63), 'g'.repeat(64), 123, {}]) {
+      await expect(runRetainedBenchmark(fixture.options, {
+        ...fixture.dependencies,
+        loadArchives: async () => ({ ...archives, manifestSha256: digest }),
+        createTemporaryRoot: async () => { events.push('created'); return fixture.root; },
+        prepareConsumer: async () => { events.push('installed'); return fixture.root; },
+        write: async () => { events.push('wrote'); },
+        commandRunner: async () => { events.push('ran'); return fixture.commandResult; },
+        remove: async () => { events.push('removed'); },
+      })).rejects.toThrow(/lowercase manifest SHA-256 snapshot/);
+    }
+    expect(events).toEqual([]);
+  });
+
+  it('keeps the validated manifest digest when its path changes during installation', async () => {
+    const fixture = await createRunnerFixture();
+    const archives = await fixture.dependencies.loadArchives();
+    const originalBytes = JSON.stringify(archives.manifest);
+    const originalDigest = createHash('sha256').update(originalBytes).digest('hex');
+    archives.manifestSha256 = originalDigest;
+    const manifestPath = join(fixture.root, 'manifest.json');
+    await writeFile(manifestPath, originalBytes);
+
+    const receipt = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      prepareConsumer: async () => {
+        await writeFile(manifestPath, '{"replacedDuringInstallation":true}');
+        archives.manifestSha256 = 'c'.repeat(64);
+        return fixture.root;
+      },
+    });
+    const provenance = JSON.parse(await readFile(
+      join(fixture.root, 'benchmark-release-provenance.json'), 'utf8',
+    ));
+    expect(provenance.manifestSha256).toBe(originalDigest);
+    expect(receipt.archiveManifestSha256).toBe(originalDigest);
+    expect(createHash('sha256').update(await readFile(manifestPath)).digest('hex')).not.toBe(originalDigest);
   });
 
   it('rejects duplicate owned options, ambiguous help and malformed direct arguments before archive access', async () => {
@@ -557,6 +603,7 @@ exports.tier = 'native';
       releaseDirectory: 'release-packages', suite: 'comparison', passthrough: [],
     }, {
       loadArchives: async () => ({
+        manifestSha256: DIGEST,
         platformTarballs: new Map([['win32-x64-msvc', 'platform.tgz']]),
         manifest: { platforms: [{ target: 'win32-x64-msvc' }] },
       }),
@@ -592,6 +639,7 @@ exports.tier = 'native';
       passthrough: [],
     }, {
       loadArchives: async () => ({
+        manifestSha256: DIGEST,
         platformTarballs: new Map([['win32-x64-msvc', 'platform.tgz']]),
         manifest: { platforms: [{ target: 'win32-x64-msvc' }] },
       }),

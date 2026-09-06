@@ -2,12 +2,13 @@
 /** Offline native evidence evaluation. This command does not authorize a baseline or run benchmarks. */
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  constants, linkSync, lstatSync, mkdirSync, mkdtempSync, opendirSync, rmdirSync, unlinkSync,
+  linkSync, lstatSync, mkdirSync, mkdtempSync, opendirSync, rmdirSync, unlinkSync,
 } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPathBelow, assertRealPathBelow } from '../scripts/artifact-provenance.mjs';
+import { assertDirectoryChain, readBoundedFile } from '../scripts/bounded-evidence-file.mjs';
+export { assertDirectoryChain, readBoundedFile } from '../scripts/bounded-evidence-file.mjs';
 import {
   PROTECTED_BASELINE_SCOPE, MAX_PROTECTED_REPORT_BYTES,
   evaluateProtectedEvidence, validateProtectedBaselineEnvelope, verifyProtectedEvidenceBytes,
@@ -28,55 +29,6 @@ const exists = (path) => {
 const unlinkIfPresent = (path) => {
   try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 };
-
-export function assertDirectoryChain(directory, { create = false } = {}) {
-  const absolute = resolve(directory);
-  let current = parse(absolute).root;
-  for (const component of relative(current, absolute).split(sep).filter(Boolean)) {
-    current = join(current, component);
-    if (create && !exists(current)) mkdirSync(current);
-    const state = lstatSync(current);
-    check(state.isDirectory() && !state.isSymbolicLink(), `directory must be physical and cannot be a symlink/junction: ${current}`);
-  }
-  return absolute;
-}
-
-function assertRegularEvidenceFile(root, file) {
-  assertPathBelow(root, file, 'evidence file');
-  assertDirectoryChain(dirname(file));
-  const state = lstatSync(file);
-  check(state.isFile() && !state.isSymbolicLink(), `evidence must be a regular file, not a symlink: ${file}`);
-  assertRealPathBelow(root, file, 'evidence file');
-  check(!exists(`${file}.in-progress.json`), `evidence has an unfinished or failed attempt marker: ${file}`);
-  return state;
-}
-
-const sameFile = (left, right) => left.dev === right.dev && left.ino === right.ino
-  && left.size === right.size && left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
-
-/** Bounded descriptor reads prevent a growing file from turning readFile into an unbounded allocation. */
-export async function readBoundedFile(root, file, maximum, expectedSize) {
-  const before = assertRegularEvidenceFile(root, file);
-  check(Number.isSafeInteger(before.size) && before.size > 0 && before.size <= maximum,
-    `evidence byte size is out of bounds: ${file}`);
-  if (expectedSize !== undefined) check(before.size === expectedSize, `evidence byte size mismatch: ${file}`);
-  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
-  try {
-    const opened = await handle.stat();
-    check(opened.isFile() && sameFile(before, opened), `evidence changed while opening: ${file}`);
-    const bytes = Buffer.alloc(opened.size + 1);
-    let length = 0;
-    while (length < bytes.length) {
-      const read = await handle.read(bytes, length, bytes.length - length, length);
-      if (read.bytesRead === 0) break;
-      length += read.bytesRead;
-    }
-    check(length === opened.size, `evidence changed size while reading: ${file}`);
-    check(sameFile(opened, await handle.stat()) && sameFile(opened, assertRegularEvidenceFile(root, file)),
-      `evidence changed while reading: ${file}`);
-    return bytes.subarray(0, length);
-  } finally { await handle.close(); }
-}
 
 function references(envelope) {
   return [envelope.caseManifest, envelope.policy, envelope.hostProfile, envelope.baselineReview,

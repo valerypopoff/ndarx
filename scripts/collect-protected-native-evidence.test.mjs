@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,7 @@ async function writeBundle(directory, input) {
 }
 
 async function setup(t, pair = fixture()) {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-protected-collector-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-protected-collector-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const record = {
     repository: 'fixture/ndarx', sourceRevision: 'c'.repeat(40),
@@ -161,7 +161,7 @@ async function expectFailed(paths, pattern, message) {
 }
 
 async function checkoutFixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'ndarx-protected-checkout-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-protected-checkout-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const environment = { ...process.env };
   for (const name of Object.keys(environment)) if (/^GIT_/i.test(name)) delete environment[name];

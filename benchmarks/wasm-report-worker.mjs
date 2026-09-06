@@ -208,7 +208,7 @@ async function main() {
       loadedWasmArtifacts,
     },
     runtime,
-    environment: captureBenchmarkEnvironment({
+    environment: await captureBenchmarkEnvironment({
       tier,
       suite: 'native-wasm-slowdown-worker',
       policy: {
