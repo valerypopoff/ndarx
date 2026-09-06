@@ -42,21 +42,30 @@ installed ndarx directory through --package-root and cannot load checkout dist.
 }
 
 export function parseRetainedBenchmarkArgs(args) {
+  if (!Array.isArray(args) || args.some((argument) => typeof argument !== 'string' || argument.includes('\0'))) {
+    throw new Error('retained benchmark arguments must be an array of strings without NUL bytes');
+  }
   const options = {
     releaseDirectory: 'release-packages',
     suite: 'comparison',
     passthrough: [],
   };
+  if (args.length === 1 && ['--help', '-h'].includes(args[0])) return { ...options, help: true };
+  const seen = new Set();
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === '--') {
       options.passthrough = args.slice(index + 1);
       break;
     }
-    if (arg === '--help' || arg === '-h') options.help = true;
-    else if (arg === '--release-directory') {
+    if (arg === '--help' || arg === '-h') throw new Error('--help must be used alone');
+    if (seen.has(arg)) throw new Error(`duplicate retained benchmark option ${arg}`);
+    seen.add(arg);
+    if (arg === '--release-directory') {
       const value = args[index + 1];
-      if (!value || value.startsWith('--')) throw new Error('--release-directory requires a path');
+      if (!value?.trim() || value.startsWith('--') || value === '-h') {
+        throw new Error('--release-directory requires a path');
+      }
       options.releaseDirectory = value;
       index += 1;
     } else if (arg === '--suite') {
@@ -70,6 +79,7 @@ export function parseRetainedBenchmarkArgs(args) {
       throw new Error(`unknown option ${arg}; put benchmark options after --`);
     }
   }
+  validateRetainedBenchmarkOptions(options);
   return options;
 }
 
@@ -91,16 +101,61 @@ const sha256 = async (path) =>
   createHash('sha256').update(await readFile(path)).digest('hex');
 
 function validateRetainedBenchmarkOptions(options) {
-  if (!options || !['comparison', 'wasm', 'memory'].includes(options.suite)) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)
+      || !['comparison', 'wasm', 'memory'].includes(options.suite)) {
     throw new Error('retained benchmark suite must be comparison, wasm, or memory');
+  }
+  if (typeof options.releaseDirectory !== 'string' || !options.releaseDirectory.trim()
+      || options.releaseDirectory.includes('\0')) {
+    throw new Error('retained benchmark releaseDirectory must be a non-empty path without NUL bytes');
+  }
+  if (options.help !== undefined && options.help !== false) {
+    throw new Error('help must be handled without running a retained benchmark');
   }
   if (!Array.isArray(options.passthrough)) {
     throw new Error('retained benchmark passthrough arguments must be an array');
   }
   for (const argument of options.passthrough) {
-    if (argument === '--package-root' || argument === '--release-provenance') {
+    if (typeof argument !== 'string' || argument.includes('\0')) {
+      throw new Error('retained benchmark passthrough arguments must be strings without NUL bytes');
+    }
+    if (/^--(?:package-root|release-provenance)(?:=|$)/.test(argument)) {
       throw new Error(`${argument} is owned by the retained-package runner and cannot be passed after --`);
     }
+  }
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    const error = new Error('retained benchmark cancelled');
+    error.code = 'ABORT_ERR';
+    throw error;
+  }
+}
+
+const asError = (value) => value instanceof Error ? value : new Error(String(value), { cause: value });
+
+function assertSuccessfulCommandResult(result, label = 'retained producer') {
+  // Old fixture runners returned void. They remain usable for boundary tests,
+  // but cannot produce the execution receipt a protected collector requires.
+  if (result === undefined) return;
+  if (result?.status !== 0 || result?.signal !== null) {
+    const error = new Error(`${label} did not complete successfully (${result?.signal ?? result?.status ?? 'missing status'})`);
+    Object.assign(error, {
+      code: result?.signal || 'COMMAND_FAILED',
+      status: result?.status,
+      signal: result?.signal,
+      stdout: result?.stdout ?? '',
+      stderr: result?.stderr ?? '',
+      execution: result?.execution ?? null,
+    });
+    throw error;
+  }
+  if (result.execution != null && (result.execution.status !== result.status
+      || result.execution.signal !== result.signal)) {
+    const error = new Error(`${label} execution receipt disagrees with its command result`);
+    error.code = 'INVALID_COMMAND_RECEIPT';
+    throw error;
   }
 }
 
@@ -112,6 +167,8 @@ async function prepareInstalledConsumer({
   npmCli = resolveNpmCli(),
   environment = process.env,
   signal,
+  stdio = 'inherit',
+  maxBuffer = 16 * 1024 * 1024,
 }) {
   const consumer = join(temporaryRoot, 'consumer');
   await mkdir(consumer);
@@ -121,7 +178,7 @@ async function prepareInstalledConsumer({
     'utf8',
   );
   const platformTarball = archives.platformTarballs.get(target);
-  await commandRunner(process.execPath, [
+  const installResult = await commandRunner(process.execPath, [
     npmCli,
     'install',
     '--ignore-scripts',
@@ -131,7 +188,8 @@ async function prepareInstalledConsumer({
     '--no-package-lock',
     archives.rootTarball,
     platformTarball,
-  ], { cwd: consumer, env: environment, timeout: 5 * 60 * 1000, signal });
+  ], { cwd: consumer, env: environment, timeout: 5 * 60 * 1000, signal, stdio, maxBuffer });
+  assertSuccessfulCommandResult(installResult, 'retained installer');
 
   const packageRoot = join(consumer, 'node_modules', archives.rootPackage.name);
   const platformPackage = platformPackageName(archives.rootPackage.name, target);
@@ -158,9 +216,28 @@ export async function runRetainedBenchmark(options, {
   write = writeFile,
   environment = process.env,
   signal,
+  stdio = 'inherit',
+  maxBuffer = 16 * 1024 * 1024,
 } = {}) {
   validateRetainedBenchmarkOptions(options);
-  const archives = await loadArchives(options.releaseDirectory, { root });
+  if (!['inherit', 'pipe'].includes(stdio)) throw new Error('retained benchmark stdio must be inherit or pipe');
+  if (!Number.isSafeInteger(maxBuffer) || maxBuffer <= 0) {
+    throw new Error('retained benchmark maxBuffer must be a positive integer');
+  }
+  if (signal !== undefined && (typeof signal?.aborted !== 'boolean'
+      || typeof signal?.addEventListener !== 'function'
+      || typeof signal?.removeEventListener !== 'function')) {
+    throw new Error('retained benchmark signal must be an AbortSignal');
+  }
+  // Do not let a caller mutate validated provenance ownership while async
+  // archive validation or installation is in progress.
+  const { releaseDirectory, suite } = options;
+  const passthrough = [...options.passthrough];
+  const childEnvironment = { ...environment };
+  const benchmarkRoot = resolve(root);
+  throwIfAborted(signal);
+  const archives = await loadArchives(releaseDirectory, { root: benchmarkRoot });
+  throwIfAborted(signal);
   const target = targetForHost();
   const platformTarball = archives.platformTarballs.get(target);
   if (!platformTarball) throw new Error(`retained archives do not contain ${target}`);
@@ -168,16 +245,22 @@ export async function runRetainedBenchmark(options, {
   if (!platformEntry) throw new Error(`retained manifest does not describe ${target}`);
 
   const temporaryRoot = await createTemporaryRoot(join(tmpdir(), 'ndarx-retained-benchmark-'));
-  let cleanupComplete = true;
+  let failure = null;
+  let receipt;
+  let consumerCleanupComplete = false;
   try {
+    throwIfAborted(signal);
     const preparedPackageRoot = await prepareConsumer({
       archives,
       target,
       temporaryRoot,
       commandRunner,
-      environment,
+      environment: childEnvironment,
       signal,
+      stdio,
+      maxBuffer,
     });
+    throwIfAborted(signal);
     assertRealPathBelow(temporaryRoot, preparedPackageRoot, 'installed package root');
     const packageSource = resolveNdarxPackageRoot(preparedPackageRoot, { requireWasm: true });
     if (packageSource.packageMetadata.name !== archives.rootPackage.name
@@ -187,6 +270,7 @@ export async function runRetainedBenchmark(options, {
     const packageRoot = packageSource.root;
 
     const provenancePath = join(packageRoot, 'benchmark-release-provenance.json');
+    const manifestSha256 = await hashFile(join(archives.stagingDirectory, 'manifest.json'));
     await write(provenancePath, `${JSON.stringify({
       schemaVersion: 1,
       packageRoot,
@@ -194,7 +278,7 @@ export async function runRetainedBenchmark(options, {
         name: archives.rootPackage.name,
         version: archives.rootPackage.version,
       },
-      manifestSha256: await hashFile(join(archives.stagingDirectory, 'manifest.json')),
+      manifestSha256,
       archives: [
         {
           name: archives.manifest.root.name,
@@ -210,47 +294,111 @@ export async function runRetainedBenchmark(options, {
     }, null, 2)}\n`, 'utf8');
 
     const common = ['--package-root', packageRoot, '--release-provenance', provenancePath];
-    if (options.suite === 'comparison') {
-      await commandRunner(process.execPath, [
-        '--expose-gc',
-        join(root, 'benchmarks', 'comparison-report.mjs'),
-        ...common,
-        ...options.passthrough,
-      ], { cwd: root, env: environment, timeout: 20 * 60 * 1000, signal });
-    } else if (options.suite === 'wasm') {
-      await commandRunner(process.execPath, [
-        join(root, 'benchmarks', 'wasm-report.mjs'),
-        ...common,
-        ...options.passthrough,
-      ], { cwd: root, env: environment, timeout: 10 * 60 * 1000, signal });
-    } else {
-      await commandRunner(process.execPath, [
-        '--expose-gc',
-        join(root, 'benchmarks', 'memory-check.mjs'),
-        ...common,
-        ...options.passthrough,
-      ], { cwd: root, env: environment, timeout: 5 * 60 * 1000, signal });
-    }
+    const profile = {
+      comparison: { file: 'comparison-report.mjs', timeout: 20 * 60 * 1000, exposeGc: true },
+      wasm: { file: 'wasm-report.mjs', timeout: 10 * 60 * 1000, exposeGc: false },
+      memory: { file: 'memory-check.mjs', timeout: 5 * 60 * 1000, exposeGc: true },
+    }[suite];
+    const entrypoint = join(benchmarkRoot, 'benchmarks', profile.file);
+    const args = [...(profile.exposeGc ? ['--expose-gc'] : []), entrypoint, ...common, ...passthrough];
+    throwIfAborted(signal);
+    const commandResult = await commandRunner(process.execPath, [...args], {
+      cwd: benchmarkRoot, env: childEnvironment, timeout: profile.timeout, signal, stdio, maxBuffer,
+    });
+    assertSuccessfulCommandResult(commandResult);
+    receipt = {
+      schemaVersion: 1,
+      suite,
+      target,
+      packageIdentity: { name: archives.rootPackage.name, version: archives.rootPackage.version },
+      archiveManifestSha256: manifestSha256,
+      packageRoot,
+      producer: {
+        command: process.execPath,
+        entrypoint,
+        args,
+        // Legacy injected runners may return nothing. Protected collectors must
+        // reject absent receipts; this is never filled from report declarations.
+        execution: commandResult?.execution ?? null,
+        stdout: commandResult?.stdout ?? '',
+        stderr: commandResult?.stderr ?? '',
+      },
+    };
+    throwIfAborted(signal);
   } catch (error) {
-    cleanupComplete = error?.cleanupComplete !== false;
-    if (!cleanupComplete) error.message += `; retained consumer preserved at ${temporaryRoot}`;
-    throw error;
-  } finally {
-    if (cleanupComplete) await remove(temporaryRoot, { recursive: true, force: true });
+    failure = asError(error);
   }
+  if (failure?.cleanupComplete === false) {
+    failure.consumerCleanupComplete = false;
+    failure.message += `; retained consumer preserved at ${temporaryRoot}`;
+  } else {
+    try {
+      await remove(temporaryRoot, { recursive: true, force: true });
+      consumerCleanupComplete = true;
+    } catch (error) {
+      const cleanupError = asError(error);
+      if (failure) {
+        failure.cleanupError = cleanupError;
+        failure.message += `; retained consumer cleanup failed: ${cleanupError.message}`;
+      } else failure = cleanupError;
+      failure.consumerCleanupComplete = false;
+      failure.message += `; retained consumer preserved at ${temporaryRoot}`;
+    }
+  }
+  if (!failure) {
+    // An abort during asynchronous consumer removal must not produce success.
+    try { throwIfAborted(signal); } catch (error) { failure = asError(error); }
+  }
+  if (failure) {
+    failure.consumerCleanupComplete = consumerCleanupComplete;
+    if (!Object.hasOwn(failure, 'execution') && receipt?.producer.execution) {
+      failure.execution = receipt.producer.execution;
+    }
+    throw failure;
+  }
+  return { ...receipt, consumerCleanupComplete: true };
 }
 
-async function main() {
-  const options = parseRetainedBenchmarkArgs(process.argv.slice(2));
+export async function runRetainedBenchmarkCli(args, {
+  runBenchmark = runRetainedBenchmark,
+  signals = process,
+  writeHelp = (text) => process.stdout.write(text),
+} = {}) {
+  const options = parseRetainedBenchmarkArgs(args);
   if (options.help) {
-    process.stdout.write(usage());
+    writeHelp(usage());
     return;
   }
-  await runRetainedBenchmark(options);
+  // Keep cancellation active between archive/installation/producer/cleanup
+  // phases, not only while runBoundedCommand owns a live child process.
+  const controller = new AbortController();
+  const cancel = (code) => {
+    const reason = Object.assign(new Error(`retained benchmark interrupted by ${code}`), { code });
+    controller.abort(reason);
+  };
+  const interrupt = () => cancel('SIGINT');
+  const terminate = () => cancel('SIGTERM');
+  signals.on('SIGINT', interrupt);
+  signals.on('SIGTERM', terminate);
+  try {
+    const result = await runBenchmark(options, { signal: controller.signal });
+    throwIfAborted(controller.signal);
+    return result;
+  } catch (error) {
+    const failure = asError(error);
+    if (failure.code === 'ABORT_ERR' && controller.signal.aborted) {
+      failure.code = controller.signal.reason.code;
+      failure.message = `${controller.signal.reason.message}; ${failure.message}`;
+    }
+    throw failure;
+  } finally {
+    signals.removeListener('SIGINT', interrupt);
+    signals.removeListener('SIGTERM', terminate);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  runRetainedBenchmarkCli(process.argv.slice(2)).catch((error) => {
     console.error(`Retained-package benchmark failed: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   });

@@ -16,6 +16,7 @@ import {
   CANDIDATE_RECORD_RETENTION_DAYS,
   CANDIDATE_REQUIRED_JOBS,
   createCandidateRecord,
+  parseCandidateRecordArgs,
   readCandidateRecord,
   validateCandidateWorkflowRun,
   validateCandidateRecord,
@@ -432,6 +433,51 @@ describe('candidate evidence records', () => {
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`)
       .toMatch(/Unsupported candidate-record argument --unreviewed/);
+  });
+
+  it.each(['create', 'verify'])('rejects every duplicate %s option before reading artifacts', (command) => {
+    const shared = [
+      ['release-directory', 'missing-archives'],
+      ['repository', 'owner/ndarx'],
+      ['source-revision', SOURCE_REVISION],
+      ['run-id', '1234'],
+      ['run-attempt', '2'],
+      ['observations-directory', 'missing-observations'],
+    ];
+    const options = [...shared, ...(command === 'create' ? [
+      ['output', 'candidate.json'], ['jobs', 'missing-jobs.json'], ['created-at', CREATED_AT],
+    ] : [
+      ['record', 'missing-candidate.json'], ['manifest-sha256', SHA256], ['observations-sha256', SHA256],
+    ])];
+    const args = options.flatMap(([name, value]) => [`--${name}`, value]);
+    expect(parseCandidateRecordArgs([command, ...args])).toEqual({
+      command, values: Object.fromEntries(options),
+    });
+    for (const [name, value] of options) {
+      for (const duplicate of [value, `${value}-different`]) {
+        for (const position of ['before', 'after']) {
+          const pair = [`--${name}`, duplicate];
+          expect(() => parseCandidateRecordArgs([
+            command,
+            ...(position === 'before' ? [...pair, ...args] : [...args, ...pair]),
+          ])).toThrow(/candidate-record arguments must be unique --key value pairs/);
+        }
+      }
+    }
+  });
+
+  it('routes both real CLI commands through duplicate validation before any file read', () => {
+    for (const command of ['create', 'verify']) {
+      const result = spawnSync(process.execPath, [
+        resolve('scripts/candidate-record.mjs'), command,
+        '--release-directory', 'missing-archives', '--release-directory', 'another-missing-directory',
+      ], { cwd: process.cwd(), encoding: 'utf8', windowsHide: true, timeout: 5_000 });
+      expect(result.error).toBeUndefined();
+      expect(result.signal).toBeNull();
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toMatch(/candidate-record arguments must be unique --key value pairs/);
+    }
   });
 
   it('keeps archive package contracts aligned with the generated platform manifests', async () => {

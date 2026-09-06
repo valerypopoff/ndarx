@@ -7,6 +7,28 @@ import test from 'node:test';
 
 import { runBoundedCommand } from './run-bounded-command.mjs';
 
+function assertExecutionBounds(execution, { before, after, status, signal }) {
+  assert.ok(Number.isSafeInteger(execution?.pid) && execution.pid > 0);
+  for (const value of [execution.startedAt, execution.completedAt]) {
+    assert.equal(new Date(value).toISOString(), value);
+  }
+  assert.ok(Date.parse(execution.startedAt) >= before);
+  assert.ok(Date.parse(execution.completedAt) >= Date.parse(execution.startedAt));
+  assert.ok(Date.parse(execution.completedAt) <= after);
+  assert.equal(execution.status, status);
+  assert.equal(execution.signal, signal);
+}
+
+test('execution receipts identify the actual child and parent-observed lifetime', async () => {
+  const before = Date.now();
+  const result = await runBoundedCommand(process.execPath, ['-e', 'console.log(process.pid)'], {
+    stdio: 'pipe', timeout: 5000,
+  });
+  assertExecutionBounds(result.execution, { before, after: Date.now(), status: 0, signal: null });
+  assert.equal(result.execution.pid, Number(result.stdout.trim()));
+  assert.notEqual(result.execution.pid, process.pid);
+});
+
 test('successful commands return captured output and nonzero exits retain diagnostics', async () => {
   const result = await runBoundedCommand(process.execPath, ['-e', 'console.log("ok"); console.error("diagnostic")'], {
     stdio: 'pipe', timeout: 5000,
@@ -14,15 +36,26 @@ test('successful commands return captured output and nonzero exits retain diagno
   assert.equal(result.status, 0);
   assert.equal(result.stdout.trim(), 'ok');
   assert.equal(result.stderr.trim(), 'diagnostic');
+  const beforeFailure = Date.now();
   await assert.rejects(
     runBoundedCommand(process.execPath, ['-e', 'console.error("failed"); process.exit(7)'], { stdio: 'pipe' }),
-    (error) => error.code === 'COMMAND_FAILED' && error.status === 7 && error.stderr.trim() === 'failed',
+    (error) => {
+      assert.equal(error.code, 'COMMAND_FAILED');
+      assert.equal(error.status, 7);
+      assert.equal(error.stderr.trim(), 'failed');
+      assertExecutionBounds(error.execution, { before: beforeFailure, after: Date.now(), status: 7, signal: null });
+      return true;
+    },
   );
 });
 
 test('spawn errors and pre-start cancellation reject without leaking signal handlers', async () => {
   const before = ['SIGINT', 'SIGTERM'].map((signal) => process.listenerCount(signal));
-  await assert.rejects(runBoundedCommand('ndarx-nonexistent-command-for-test', [], { stdio: 'pipe' }), { code: 'ENOENT' });
+  await assert.rejects(runBoundedCommand('ndarx-nonexistent-command-for-test', [], { stdio: 'pipe' }), (error) => {
+    assert.equal(error.code, 'ENOENT');
+    assert.equal(error.execution, null);
+    return true;
+  });
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(runBoundedCommand(process.execPath, ['-e', 'process.exit(99)'], {
@@ -90,6 +123,7 @@ for (const mode of ['timeout', 'abort', 'SIGINT', 'SIGTERM']) {
       'setInterval(() => {}, 1000);',
     ].join('\n');
     const controller = new AbortController();
+    const before = Date.now();
     const outcome = runBoundedCommand(process.execPath, ['-e', childCode], {
       timeout: mode === 'timeout' ? 3000 : 10_000,
       signal: controller.signal,
@@ -103,6 +137,10 @@ for (const mode of ['timeout', 'abort', 'SIGINT', 'SIGTERM']) {
       const error = await outcome;
       assert.equal(error?.code, mode === 'timeout' ? 'ETIMEDOUT' : mode === 'abort' ? 'ABORT_ERR' : mode);
       assert.notEqual(error.cleanupComplete, false, error.message);
+      assertExecutionBounds(error.execution, {
+        before, after: Date.now(), status: error.execution.status, signal: error.execution.signal,
+      });
+      assert.equal(error.execution.pid, processes.parentPid);
       assert.equal(await isRunning(processes.pid), false, 'grandchild survived command cleanup');
       assert.equal(await isRunning(processes.parentPid), false, 'child survived command cleanup');
       // Removing the consumer directory is safe as soon as the helper settles.

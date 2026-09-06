@@ -50,6 +50,8 @@ async function terminateOwnedTree(pid) {
  * abort, or output overflow. Sync command-runner injections remain compatible
  * with callers that await this function. A cleanupComplete=false error means
  * callers must preserve directories that a surviving process might still use.
+ * Execution timestamps are parent-observed spawn/close bounds, not OS process
+ * start times or authenticated evidence of physical host isolation.
  */
 export async function runBoundedCommand(command, args, {
   cwd = process.cwd(),
@@ -72,6 +74,7 @@ export async function runBoundedCommand(command, args, {
   if (signal?.aborted) throw commandError('command cancelled before starting', 'ABORT_ERR');
 
   return new Promise((resolve, reject) => {
+    const startedAt = new Date().toISOString();
     const child = spawn(command, args, {
       cwd,
       env,
@@ -84,6 +87,7 @@ export async function runBoundedCommand(command, args, {
     let outputBytes = 0;
     let spawnError;
     let closeResult;
+    let completedAt = null;
     let stopReason;
     let settled = false;
     let timer;
@@ -104,10 +108,21 @@ export async function runBoundedCommand(command, args, {
         stdout: Buffer.concat(stdout).toString('utf8'),
         stderr: Buffer.concat(stderr).toString('utf8'),
       };
+      const execution = Number.isSafeInteger(child.pid) && child.pid > 0 ? {
+        pid: child.pid,
+        startedAt,
+        completedAt,
+        status: closeResult?.status ?? null,
+        signal: closeResult?.signal ?? null,
+      } : null;
       if (error) {
-        Object.assign(error, output);
+        if (closeResult) {
+          error.status ??= closeResult.status;
+          error.signal ??= closeResult.signal;
+        }
+        Object.assign(error, output, { execution });
         reject(error);
-      } else resolve({ ...result, ...output });
+      } else resolve({ ...result, ...output, execution });
     }
 
     function stop(error) {
@@ -143,6 +158,7 @@ export async function runBoundedCommand(command, args, {
     child.stderr?.on('data', (chunk) => capture(stderr, chunk));
     child.once('error', (error) => { spawnError = error; });
     child.once('close', (status, exitSignal) => {
+      completedAt = new Date().toISOString();
       closeResult = { status, signal: exitSignal };
       closeResolve(closeResult);
       if (stopReason && child.pid) return;

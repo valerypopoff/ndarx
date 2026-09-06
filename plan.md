@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes, preallocated Add address-layout diagnostics and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and broader stride/matmul probes remain source work. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline evaluation and retained collector source integration, matched JS/core add probes, preallocated Add layout diagnostics and isolated Wasm-flavor diagnostics are DONE locally. Real retained-archive collection, trusted workflow enforcement, protected memory/flavor decisions and broader stride/matmul probes remain open. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -578,6 +578,18 @@ all three allocation selections; these 17-element, 1 ms smokes prove correctness
 and report contracts only. The Windows process-tree tests pass with the required
 process-cleanup access. Generated artifacts and raw reports remain ignored.
 
+**DONE locally — native retained collector and commit-prep after `db4fa49`:**
+three sequential observations now bind the original reports to exact retained candidate
+inputs, an owning clean checkout and parent-observed process receipts. Ambiguous CLI
+arguments fail before artifact access; cancellation and cleanup failures cannot leave
+owned success receipts. The R5.1-B2 entry below separates this source integration from
+real retained-archive execution and external acceptance. Cleanup verification passes
+131 diagnostic tests (including 27 collector cases), 44 comparison-tooling tests and
+39 focused candidate-record/retained-runner tests. Both complete backend suites passed
+68 files / 3,759 tests during this implementation pass; final documentation claims,
+411 local links and diff checks pass. No product kernel changed. The ten additional
+preserved core reports and unresolved 100K loss are recorded under R5.1-B3.
+
 ### Current completion order
 
 1. **Next external gate: R2.2 hosted archive bundle.** The completed candidate lifecycle closure
@@ -598,8 +610,9 @@ process-cleanup access. Generated artifacts and raw reports remain ignored.
    or retroactively invalidate its record; it belongs to a later source commit.
 5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
-   for bounded before/after investigations. Native-only offline evidence evaluation and
-   matched JS/core lifetime and narrow preallocated Add layout probes are implemented.
+   for bounded before/after investigations. Native-only offline evidence evaluation,
+   retained collector source integration and matched JS/core lifetime and narrow
+   preallocated Add layout probes are implemented.
    Next investigate the reproduced placement-sensitive Add case under R5.1-B3 without
    discarding unresolved addon warnings; integrate trusted retained collection/enforcement
    and reviewed memory/flavor evaluation under R5.1-B1–B3. Allocating add at 100K remains
@@ -798,6 +811,12 @@ reject duplicate flags before archive access, including identical and conflictin
 values in either argument order. `tests/spec/candidate-observations.test.ts` covers
 the valid tuple and all 24 duplicate cases. This repairs the existing alpha collector;
 it does not complete R5.1-B2's protected evidence collector or hosted acceptance.
+
+**DONE locally — adjacent candidate-record parser hardening:** `create` and `verify`
+now check normalized option ownership before accepting any duplicate. All nine options
+per command cover same/conflicting values in both orders (72 rejection cases), plus
+valid tuples and bounded real-CLI checks before file reads. Exhaustive cases run
+in-process instead of launching 72 Node children.
 
 The shared async command runner now stops the owned process tree before consumer cleanup
 on timeout/cancellation; real Windows child/grandchild tests pass, and unconfirmed cleanup
@@ -1820,7 +1839,30 @@ interruption and output collisions; shared fixtures live in
 `tests/support/protected-evidence-fixture.mjs`. `bench:protected:evaluate` runs no timing.
 Every verdict keeps `acceptanceEstablished: false`. This completes the offline native
 portion of items 2–4, not archive authentication, authorized review or workflow integration.
-**OPEN:** the trusted retained collector/gate and all acceptance boundaries below.
+
+**DONE locally — native retained collection source integration:**
+`scripts/collect-protected-native-evidence.mjs` connects the existing retained runner,
+candidate/archive/alpha-observation validators, native envelope verifier and evaluator.
+It fixes three sequential full native/NumPy observations at one thread, binds the exact
+clean candidate checkout, checks actual report artifact paths against parent-observed
+process receipts and revalidates inputs before sealing. Original bytes and process
+receipt/verdict digests stay separate from the exact candidate envelope inventory.
+`bench:protected:collect` owns the command; its Node tests join `bench:diagnostic:test`.
+The shared measurement lock covers expensive preflight as well as timing. Fresh output
+identities, a cooperative 90-minute deadline and late-failure rollback prevent owned
+passing receipts/verdicts from surviving cancellation, input mutation or cleanup failure.
+Unconfirmed cleanup preserves the consumer and measurement lock. The retained runner
+now bounds installer/producer capture, preserves primary errors, rejects ambiguous CLI
+options and keeps standalone cancellation active between child-process phases.
+
+This completes the local native collector portion of items 1, 3 and 4, not their
+trusted workflow/host scope. **OPEN:** actual exact-package collection on the controlled
+host; authenticated workflow/run/attempt and baseline-review authority; full producer-
+to-collector execution with real retained archives; protected memory/flavor integration;
+and the existing upstream archive/alpha validators' stat/read versus bounded-descriptor
+gap. Functional fixtures and actual CLI argument checks are not a hosted collection.
+Every result still has `acceptanceEstablished: false`; the legacy protected workflow
+has not been activated or replaced.
 
 1. Have the gate evaluate full reports from `scripts/benchmark-retained-package.mjs` and the
    existing comparison/Wasm/memory producers. Prefer evaluating those validated reports over
@@ -2126,16 +2168,27 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    for the diagnostic/test commit. This candidate is promising, not rejected or accepted;
    no candidate addon/backend/memory acceptance checks have run.
 
-   **Next executable work (OPEN):** resume only the preserved safe-wrapper hypothesis
-   in `crates/core/src/ufunc.rs`; do not repeat the rejected in-callee variants. Repeat
-   the offsets profile in opposite process order and resolve the unstable 100K placement
-   with fresh matched core observations. Keep `preallocated_layout.rs` identical between
-   executables, include both placement sets and short/vector-tail sizes, and preserve
-   every result. Repeated aligned/short-case loss or unresolved instability prevents
-   acceptance. Only after that core gate passes, rebuild the native addon and run
-   focused/full-order canaries, both backend suites and memory checks. Restore an
-   unhelpful candidate; avoid duplicated vector kernels or unconditional alignment
-   requirements, and keep scalar fallback and ownership semantics unchanged.
+   **DONE locally — opposite-order offsets repeat and additional 100K checks:** ten
+   further reports after `db4fa49` retain the unchanged `323114c3` / `5cda93c2` pair.
+   Offsets r2 confirms about 31–34% shifted neighboring-1K gains; the worst short-case
+   loss is 3.63%. Two new 1K/100K sequence pairs retain shifted 1K gains of 31.78–32.87%
+   and shifted 100K gains around 25%, but sequence r4 loses 17.09% at aligned 100K
+   `[0,0,64]` with 0.73% candidate MAD. Two separately labeled 100K-only pairs show no
+   loss over 4.41%; their shifted case is near-neutral and far slower in absolute time
+   on both builds. Do not mix these size-order profiles or infer a hardware cause.
+   Reports use `2026-09-06-add-wrapper-align-{before,candidate}-{offsets-r2,main-r3,main-r4,100k-r3,100k-r4}.json`.
+   The candidate still fails to establish preservation; the production kernel remains
+   unchanged and no candidate addon/backend/memory acceptance run is justified yet.
+
+   **Next executable work (OPEN):** investigate the reproducible size-order/placement
+   sensitivity in the owning core Add path and `preallocated_layout.rs`, using matched
+   source/artifacts and reporting both sequence and isolated profiles. The preserved
+   wrapper candidate may guide that investigation but must not be retained from its
+   favorable 1K rows. Do not repeat rejected in-callee variants or waive the stable
+   100K loss. Only after preservation holds across both placement sets, short/tail sizes
+   and original size order should an improved candidate advance to rebuilt native
+   focused/full-order canaries, both backend suites and memory checks. Keep scalar
+   fallback and ownership semantics unchanged; avoid duplicated vector kernels.
    Separately quantify the remaining same-class cold/warm allocation trade-off before
    retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
    `pool::tests`, both complete backend suites, ordered request profiles, matched

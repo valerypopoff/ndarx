@@ -344,6 +344,17 @@ No candidate addon/backend/memory acceptance checks ran. The production `ufunc.r
 restored byte-for-byte before committing diagnostics and tests; this candidate remains
 available for bounded follow-up, not rejected or performance-accepted. R5.1-B3 records
 the remaining gates before any kernel change may be retained.
+
+The post-`db4fa49` repeat retains ten additional reports with the same preserved
+executables: offsets r2, sequence main r3/r4, and separately labeled 100K-only r3/r4,
+each with before/candidate sides. The opposite-order offsets repeat confirms shifted
+999/1001 gains around 31–34%, with a worst short-case loss of 3.63%. Sequence r3/r4
+again improve shifted 1K about 32% and shifted 100K about 25%, but r4 loses 17.09%
+at aligned 100K `[0,0,64]` with 0.73% candidate MAD. The isolated 100K pairs have no
+loss above 4.41%, but their shifted case is near-neutral and much slower on both
+builds. Size order is therefore part of the diagnostic contract; do not mix these
+profiles or infer a hardware cause from virtual address residues. The stable 100K
+loss leaves preservation unresolved, so the production kernel remains unchanged.
 Wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context

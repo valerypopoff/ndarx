@@ -124,6 +124,9 @@ stable-root parity evidence.
 - `scripts/run-bounded-command.mjs` and its real child/grandchild tests
   - Own local/retained process completion and bounded tree cleanup. Retained consumers
     are removed only after awaited completion; unconfirmed cleanup preserves them.
+    Parent-observed PID/start/close receipts are execution evidence, not physical-host
+    attestation. Retained collection bounds installation and producer output and keeps
+    the primary failure when consumer cleanup also fails.
 - `benchmarks/protected-baseline-schema.mjs` and its Node tests
   - Own original-byte native-only envelopes, exact policy/host/review declarations,
     matched execution contracts and multi-observation numeric decisions. Trusted
@@ -133,6 +136,13 @@ stable-root parity evidence.
   - Own the offline original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
     Passing fixture evidence still has `acceptanceEstablished: false`.
+- `scripts/collect-protected-native-evidence.mjs` and its Node tests
+  - Own fixed-three native retained collection, exact candidate-checkout binding,
+    cooperating-runner measurement locking, original-byte envelope assembly, process
+    receipts and fail-closed collection publication. Reuse candidate/archive/alpha
+    validation rather than bypassing it. Workflow authentication, review authority,
+    physical-host control and inherited archive/alpha descriptor-read hardening remain
+    separate gates; local fixture success is not protected acceptance.
 - `benchmarks/wasm-flavor-package.mjs` and `benchmarks/wasm-report-cli.test.mjs`
   - Own disposable selected-flavor copies, byte/identity checks, source preservation
     and cleanup. Explicit flavor reports cannot replace auto-selection alpha evidence.

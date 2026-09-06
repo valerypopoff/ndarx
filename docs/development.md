@@ -554,6 +554,10 @@ timing floors.
 `release:observe` accepts each of its six `--key value` options exactly once; even
 same-value duplicates fail before archive access. The parser and all six options'
 same/conflicting duplicate cases are covered by `tests/spec/candidate-observations.test.ts`.
+The candidate-record `create` and `verify` commands apply the same singleton rule
+to all their owned options. Keep exhaustive parser cases in-process, with a bounded
+real-CLI routing check for each command, so input hardening does not add dozens of
+child-process launches to every correctness run.
 Use `npm run bench:local -- --operation <family> --canaries` during performance
 development, `--mode full` for stronger local observations, and
 `npm run bench:local:compare -- --before <report> --after <report>` for a strict
@@ -573,6 +577,22 @@ boundary is implemented. `evaluate-protected-evidence.mjs` adds bounded original
 filesystem reads, exact inventory/containment checks and fresh atomic offline verdicts,
 but does not authorize review, authenticate archives or run a protected collector.
 Its real CLI/failure-path tests are included in `bench:diagnostic:test`.
+`scripts/collect-protected-native-evidence.mjs` connects the existing retained runner
+to native envelopes with three sequential full comparisons. `bench:protected:collect`
+requires the exact clean candidate checkout that owns the loaded collector implementation,
+retained candidate/archive/alpha-observation identities and an existing baseline envelope;
+all inputs are revalidated before sealing. Keep the real cross-checkout CLI rejection test
+so running another checkout's script cannot bypass the source identity requirement.
+`run-bounded-command.mjs` supplies parent-observed process receipts, and the retained
+runner returns them only after consumer cleanup. Keep both install and producer output
+bounded for collection, preserve the primary error when cleanup also fails, and reject
+missing receipts at the collector boundary. Its dedicated Node tests are wired into
+`bench:diagnostic:test`; their fixture execution is not performance-acceptance evidence.
+The native collector is not workflow authentication or physical-host/review authority.
+Keep `acceptanceEstablished: false`, preserve failed attempts and unconfirmed-cleanup
+locks, and use the separate receipt/marker contract documented in
+[`benchmarking.md`](benchmarking.md). The inherited archive/alpha read contracts still
+need broader descriptor-bounded hardening before claiming that protection end-to-end.
 The dependency-free Rust `add_lifetime` example separately
 tests core lifetime contracts. The `pool_transitions` example observes untimed,
 process-wide System allocation requests across ordered, repeated-size add stages,

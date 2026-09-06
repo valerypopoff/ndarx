@@ -29,7 +29,7 @@ const unlinkIfPresent = (path) => {
   try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 };
 
-function assertDirectoryChain(directory, { create = false } = {}) {
+export function assertDirectoryChain(directory, { create = false } = {}) {
   const absolute = resolve(directory);
   let current = parse(absolute).root;
   for (const component of relative(current, absolute).split(sep).filter(Boolean)) {
@@ -55,7 +55,7 @@ const sameFile = (left, right) => left.dev === right.dev && left.ino === right.i
   && left.size === right.size && left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
 
 /** Bounded descriptor reads prevent a growing file from turning readFile into an unbounded allocation. */
-async function readBoundedFile(root, file, maximum, expectedSize) {
+export async function readBoundedFile(root, file, maximum, expectedSize) {
   const before = assertRegularEvidenceFile(root, file);
   check(Number.isSafeInteger(before.size) && before.size > 0 && before.size <= maximum,
     `evidence byte size is out of bounds: ${file}`);

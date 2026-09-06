@@ -515,7 +515,7 @@ const CLI_ARGUMENTS = Object.freeze({
   ]),
 });
 
-const parseArguments = (args) => {
+export const parseCandidateRecordArgs = (args) => {
   const [command, ...rest] = args;
   if (command !== 'create' && command !== 'verify') {
     throw new Error('Usage: candidate-record.mjs <create|verify> --key value');
@@ -524,10 +524,13 @@ const parseArguments = (args) => {
   for (let index = 0; index < rest.length; index += 2) {
     const key = rest[index];
     const value = rest[index + 1];
-    if (!key?.startsWith('--') || value === undefined || Object.hasOwn(values, key)) {
+    if (!key?.startsWith('--') || value === undefined) {
       throw new Error('candidate-record arguments must be unique --key value pairs');
     }
     const name = key.slice(2);
+    if (Object.hasOwn(values, name)) {
+      throw new Error('candidate-record arguments must be unique --key value pairs');
+    }
     if (!CLI_ARGUMENTS[command].includes(name)) {
       throw new Error(`Unsupported candidate-record argument --${name}`);
     }
@@ -549,7 +552,7 @@ const parsePositiveIntegerArgument = (values, key) => {
 };
 
 async function main() {
-  const { command, values } = parseArguments(process.argv.slice(2));
+  const { command, values } = parseCandidateRecordArgs(process.argv.slice(2));
   const root = process.cwd();
   const releaseDirectory = requiredArgument(values, 'release-directory');
   if (command === 'create') {

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ import {
 import {
   parseRetainedBenchmarkArgs,
   runRetainedBenchmark,
+  runRetainedBenchmarkCli,
 } from '../../scripts/benchmark-retained-package.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -30,6 +32,40 @@ async function createPackageRoot(): Promise<string> {
   await writeFile(join(root, 'dist', 'index.js'), 'exports.index = true;\n', 'utf8');
   await writeFile(join(root, 'dist', 'experimental.js'), 'exports.experimental = true;\n', 'utf8');
   return root;
+}
+
+async function createRunnerFixture() {
+  const root = await createPackageRoot();
+  await mkdir(join(root, 'wasm-dist'));
+  const archives = {
+    stagingDirectory: root,
+    rootTarball: join(root, 'ndarx.tgz'),
+    platformTarballs: new Map([['win32-x64-msvc', join(root, 'platform.tgz')]]),
+    rootPackage: { name: 'ndarx', version: '0.0.1' },
+    manifest: {
+      root: { name: 'ndarx', file: 'ndarx.tgz', sha256: DIGEST },
+      platforms: [{ target: 'win32-x64-msvc', name: 'ndarx-win32-x64-msvc', file: 'platform.tgz', sha256: DIGEST }],
+    },
+  };
+  const options = { releaseDirectory: 'release-packages', suite: 'comparison', passthrough: ['--threads', '1'] };
+  const execution = {
+    pid: 12345, startedAt: '2026-01-01T00:00:00.000Z', completedAt: '2026-01-01T00:00:01.000Z',
+    status: 0, signal: null,
+  };
+  const commandResult = { status: 0, signal: null, stdout: 'producer output', stderr: 'producer diagnostic', execution };
+  return {
+    root, options, execution, commandResult,
+    dependencies: {
+      root,
+      loadArchives: async () => archives,
+      targetForHost: () => 'win32-x64-msvc',
+      createTemporaryRoot: async () => root,
+      prepareConsumer: async () => root,
+      commandRunner: async () => commandResult,
+      hashFile: async () => DIGEST,
+      remove: async () => {},
+    },
+  };
 }
 
 async function writeProvenance(root: string, overrides: Record<string, unknown> = {}): Promise<string> {
@@ -284,6 +320,232 @@ exports.tier = 'native';
       passthrough: ['--samples', '2'],
     });
     expect(() => parseRetainedBenchmarkArgs(['--samples', '2'])).toThrow(/put benchmark options after --/);
+  });
+
+  it('rejects duplicate owned options, ambiguous help and malformed direct arguments before archive access', async () => {
+    for (const flag of ['--release-directory', '--suite']) {
+      const values = flag === '--suite' ? ['comparison', 'memory'] : ['one', 'two'];
+      for (const second of values) {
+        expect(() => parseRetainedBenchmarkArgs([flag, values[0], flag, second])).toThrow(/duplicate/);
+      }
+    }
+    for (const args of [
+      ['--help', '--suite', 'comparison'], ['--suite', 'comparison', '-h'], ['--help', '--'],
+      ['-h', '--help'], ['--release-directory', ' '], ['--release-directory', '-h'],
+    ]) expect(() => parseRetainedBenchmarkArgs(args)).toThrow();
+    expect(parseRetainedBenchmarkArgs(['--help']).help).toBe(true);
+    expect(parseRetainedBenchmarkArgs(['-h']).help).toBe(true);
+    let archiveReads = 0;
+    const valid = { releaseDirectory: 'release-packages', suite: 'comparison', passthrough: [] };
+    for (const options of [
+      null, [], { ...valid, releaseDirectory: undefined }, { ...valid, releaseDirectory: ' ' },
+      { ...valid, releaseDirectory: 'bad\0path' }, { ...valid, suite: 'other' },
+      { ...valid, passthrough: null }, { ...valid, passthrough: [3] },
+      { ...valid, passthrough: ['bad\0argument'] }, { ...valid, help: true },
+    ]) {
+      await expect(runRetainedBenchmark(options, {
+        loadArchives: async () => { archiveReads += 1; throw new Error('unexpected archive read'); },
+      })).rejects.toThrow();
+    }
+    expect(archiveReads).toBe(0);
+  });
+
+  it.each(['--package-root', '--release-provenance'])('rejects every spelling of owned %s passthrough before preparation', async (flag) => {
+    for (const passthrough of [[flag, 'other'], [`${flag}=other`]]) {
+      expect(() => parseRetainedBenchmarkArgs(['--', ...passthrough])).toThrow(/owned by/);
+      await expect(runRetainedBenchmark({
+        releaseDirectory: 'release-packages', suite: 'comparison', passthrough,
+      }, { loadArchives: async () => { throw new Error('unexpected archive read'); } })).rejects.toThrow(/owned by/);
+    }
+  });
+
+  it('returns producer receipts only after consumer cleanup and forwards bounded capture to both phases', async () => {
+    const fixture = await createRunnerFixture();
+    const events: string[] = [];
+    const receipt = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      stdio: 'pipe', maxBuffer: 1024,
+      prepareConsumer: async (options) => {
+        expect(options.stdio).toBe('pipe');
+        expect(options.maxBuffer).toBe(1024);
+        events.push('prepared');
+        return fixture.root;
+      },
+      commandRunner: async (_command, _args, options) => {
+        expect(options.stdio).toBe('pipe');
+        expect(options.maxBuffer).toBe(1024);
+        events.push('producer closed');
+        return fixture.commandResult;
+      },
+      remove: async () => { await Promise.resolve(); events.push('consumer removed'); },
+    });
+    events.push('resolved');
+    expect(events).toEqual(['prepared', 'producer closed', 'consumer removed', 'resolved']);
+    expect(receipt).toEqual({
+      schemaVersion: 1, suite: 'comparison', target: 'win32-x64-msvc',
+      packageIdentity: { name: 'ndarx', version: '0.0.1' },
+      archiveManifestSha256: DIGEST, packageRoot: fixture.root, consumerCleanupComplete: true,
+      producer: {
+        command: process.execPath,
+        entrypoint: join(fixture.root, 'benchmarks', 'comparison-report.mjs'),
+        args: [
+          '--expose-gc', join(fixture.root, 'benchmarks', 'comparison-report.mjs'),
+          '--package-root', fixture.root, '--release-provenance',
+          join(fixture.root, 'benchmark-release-provenance.json'), '--threads', '1',
+        ],
+        execution: fixture.execution, stdout: 'producer output', stderr: 'producer diagnostic',
+      },
+    });
+  });
+
+  it('does not invent execution receipts for legacy void-returning fixture runners', async () => {
+    const fixture = await createRunnerFixture();
+    const result = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, commandRunner: async () => {},
+    });
+    expect(result.producer.execution).toBeNull();
+    expect(result.consumerCleanupComplete).toBe(true);
+  });
+
+  it('freezes validated arguments and child environment before asynchronous preparation', async () => {
+    const fixture = await createRunnerFixture();
+    const environment = { RAYON_NUM_THREADS: '1' };
+    const receipt = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, environment,
+      loadArchives: async () => {
+        fixture.options.suite = 'memory';
+        fixture.options.passthrough.push('--package-root', 'unvalidated root');
+        environment.RAYON_NUM_THREADS = '99';
+        return fixture.dependencies.loadArchives();
+      },
+      commandRunner: async (_command, args, options) => {
+        expect(args).not.toContain('unvalidated root');
+        expect(options.env.RAYON_NUM_THREADS).toBe('1');
+        return fixture.commandResult;
+      },
+    });
+    expect(receipt.suite).toBe('comparison');
+    expect(receipt.producer.args.slice(-2)).toEqual(['--threads', '1']);
+  });
+
+  it('preserves the primary command failure when consumer cleanup also fails', async () => {
+    const fixture = await createRunnerFixture();
+    const primary = Object.assign(new Error('producer timed out'), { code: 'ETIMEDOUT', status: null, cleanupComplete: true });
+    const cleanup = Object.assign(new Error('consumer is locked'), { code: 'EACCES' });
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      commandRunner: async () => { throw primary; },
+      remove: async () => { throw cleanup; },
+    }).catch((error) => error);
+    expect(error).toBe(primary);
+    expect(error.code).toBe('ETIMEDOUT');
+    expect(error.status).toBeNull();
+    expect(error.cleanupComplete).toBe(true);
+    expect(error.consumerCleanupComplete).toBe(false);
+    expect(error.cleanupError).toBe(cleanup);
+    expect(error.message).toContain('producer timed out');
+    expect(error.message).toContain(`retained consumer preserved at ${fixture.root}`);
+  });
+
+  it.each(['preparation', 'producer', 'cleanup'])('rejects cancellation during %s without leaving a successful receipt', async (phase) => {
+    const fixture = await createRunnerFixture();
+    const controller = new AbortController();
+    let removed = false;
+    let producerCalls = 0;
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies, signal: controller.signal,
+      prepareConsumer: async () => {
+        if (phase === 'preparation') controller.abort();
+        return fixture.root;
+      },
+      commandRunner: async () => {
+        producerCalls += 1;
+        if (phase === 'producer') controller.abort();
+        return fixture.commandResult;
+      },
+      remove: async () => {
+        if (phase === 'cleanup') controller.abort();
+        removed = true;
+      },
+    }).catch((error) => error);
+    expect(error.code).toBe('ABORT_ERR');
+    expect(error.consumerCleanupComplete).toBe(true);
+    expect(removed).toBe(true);
+    expect(producerCalls).toBe(phase === 'preparation' ? 0 : 1);
+    if (phase !== 'preparation') expect(error.execution).toEqual(fixture.execution);
+  });
+
+  it.each(['SIGINT', 'SIGTERM'])('keeps CLI %s cancellation active between child phases and removes handlers', async (signalName) => {
+    for (const phase of ['preparation', 'cleanup']) {
+      const fixture = await createRunnerFixture();
+      const signals = new EventEmitter();
+      let removed = false;
+      const error = await runRetainedBenchmarkCli([], {
+        signals,
+        runBenchmark: async (options, { signal }) => runRetainedBenchmark(options, {
+          ...fixture.dependencies, signal,
+          prepareConsumer: async () => {
+            await Promise.resolve();
+            if (phase === 'preparation') signals.emit(signalName);
+            return fixture.root;
+          },
+          remove: async () => {
+            await Promise.resolve();
+            if (phase === 'cleanup') signals.emit(signalName);
+            removed = true;
+          },
+        }),
+      }).catch((error) => error);
+      expect(error.code).toBe(signalName);
+      expect(error.consumerCleanupComplete).toBe(true);
+      expect(removed).toBe(true);
+      expect(signals.listenerCount('SIGINT')).toBe(0);
+      expect(signals.listenerCount('SIGTERM')).toBe(0);
+    }
+  });
+
+  it('keeps CLI help side-effect-free and removes signal handlers on ordinary failure', async () => {
+    const signals = new EventEmitter();
+    let calls = 0;
+    let help = '';
+    const primary = new Error('fixture failed before launch');
+    const runBenchmark = async () => { calls += 1; throw primary; };
+    await runRetainedBenchmarkCli(['--help'], { signals, runBenchmark, writeHelp: (text) => { help = text; } });
+    expect(help).toMatch(/^Usage:/);
+    expect(calls).toBe(0);
+    expect(signals.eventNames()).toEqual([]);
+    await expect(runRetainedBenchmarkCli([], { signals, runBenchmark })).rejects.toBe(primary);
+    expect(calls).toBe(1);
+    expect(signals.eventNames()).toEqual([]);
+  });
+
+  it('rejects pre-start cancellation and invalid capture options before archive reads', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const options = { releaseDirectory: 'release-packages', suite: 'comparison', passthrough: [] };
+    let reads = 0;
+    const loadArchives = async () => { reads += 1; throw new Error('unexpected archive read'); };
+    await expect(runRetainedBenchmark(options, { loadArchives, signal: controller.signal })).rejects.toHaveProperty('code', 'ABORT_ERR');
+    for (const invalid of [{ stdio: 'ignore' }, { maxBuffer: 0 }, { maxBuffer: Infinity }, { signal: {} }]) {
+      await expect(runRetainedBenchmark(options, { loadArchives, ...invalid })).rejects.toThrow();
+    }
+    expect(reads).toBe(0);
+  });
+
+  it.each([
+    { status: 7, signal: null }, { status: null, signal: 'SIGTERM' },
+    { status: 0, signal: null, execution: { status: 7, signal: null } },
+  ])('rejects unsuccessful or inconsistent resolved producer results %#', async (result) => {
+    const fixture = await createRunnerFixture();
+    let removed = false;
+    const error = await runRetainedBenchmark(fixture.options, {
+      ...fixture.dependencies,
+      commandRunner: async () => result,
+      remove: async () => { removed = true; },
+    }).catch((error) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(removed).toBe(true);
+    expect(error.consumerCleanupComplete).toBe(true);
   });
 
   it.each([true, false])('waits for installation failure and removes the consumer only when cleanupComplete=%s', async (cleanupComplete) => {

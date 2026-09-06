@@ -19,6 +19,7 @@ that must remain protected while those gaps are closed.
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native envelope directories and writes fresh offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
@@ -135,6 +136,57 @@ interruption preserves a failed marker; a hard kill can leave an in-progress mar
 and lock. Choose a new output after either failure; do not rewrite the evidence.
 `acceptanceEstablished` remains false on every path. This CLI runs no benchmarks
 and does not authenticate archives/review or activate the protected workflow.
+
+The native retained collector uses that envelope contract and the existing comparison
+producer, rather than a second timing implementation:
+
+```bash
+npm run bench:protected:collect -- \
+  --baseline-envelope <baseline/envelope.json> \
+  --candidate-record <retained/candidate-record.json> \
+  --release-directory release-packages \
+  --observations-directory <retained/alpha-observations> \
+  --output-directory benchmarks/reports/protected/<fresh-attempt> \
+  --repository <owner/name> --source-revision <full-lowercase-sha> \
+  --run-id <run-id> --run-attempt <attempt> \
+  --manifest-sha256 <archive-manifest-sha256> \
+  --observations-sha256 <alpha-observation-manifest-sha256>
+```
+
+This is a command template, not evidence that a reviewed baseline or hosted candidate
+exists. All inputs must be inside the runner checkout, separate from the fresh output;
+downloaded evidence should use ignored paths. The checkout must be clean at exactly
+the candidate source SHA, and the output must be ignored so collection cannot dirty
+that source identity. Run the collector from the checkout containing its implementation;
+an absolute script path from another checkout is rejected before input reads or locking.
+The retained archive validator also checks that checkout's package manifests.
+
+All eleven options are singleton. Collection fixes three full native/NumPy comparisons
+at one thread, 12 rounds, 150 ms and the canonical lifecycle policy. There is no quick,
+subset, skip-Python, custom-policy, inherited-thread or Wasm mode. Each fresh consumer
+must finish and be removed before the next starts. Original reports go in a dedicated
+`candidate/` envelope directory; parent-observed child-process receipts live separately
+in `processes/`. The retained runner bounds captured child output and preserves the
+original failure if consumer cleanup also fails. A process receipt is not OS-level
+start-time attestation or proof of physical-host independence.
+
+The collection takes a shared lock before expensive preflight so cooperating collectors
+on the runner account cannot hash archives while another collector is timing. It uses
+identity-bound fresh outputs, a 90-minute cooperative cancellation deadline and input
+revalidation; the deadline is not an OS-enforced hard wall-clock limit.
+Unconfirmed process/consumer cleanup preserves the lock and evidence for inspection;
+never remove that lock until the owning processes are verified terminal. A complete
+`collection.json` without an in-progress/failed marker is required alongside the verdict.
+Failure paths must not retain an owned passing verdict. Exit 0 means a comparable
+diagnostic pass, 1 a stable regression, and 2 invalid/interrupted collection. Every
+result still has `acceptanceEstablished: false`.
+
+New envelope/record/report reads use bounded descriptors. The reused release-archive
+and alpha-observation validators retain their existing read contracts; this does not
+claim all upstream reads are race-proof or descriptor-bounded. Workflow-run
+authentication, authorized baseline/host review, controlled-host execution, and
+protected memory/Wasm coverage remain R5.1-B work. This command never dispatches,
+publishes a package or activates the legacy protected workflow.
 
 `npm run bench:diagnostic:slices` writes an ignored custom comparison manifest
 to `benchmarks/reports/diagnostic-slices.json` and a sidecar with the source
