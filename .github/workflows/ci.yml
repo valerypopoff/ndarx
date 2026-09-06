@@ -61,10 +61,10 @@ jobs:
       - name: Run Rust tests
         run: cargo test --locked -p ndarx-core
 
-      - name: Test core allocation diagnostic contracts
+      - name: Test core diagnostic contracts
         run: |
-          cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions
-          cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions
+          cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
+          cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
           cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations
 
   rust-feature-check:

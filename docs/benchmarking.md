@@ -20,6 +20,7 @@ that must remain protected while those gaps are closed.
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native envelope directories and writes fresh offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `benchmarks/add-layers.mjs` + `crates/core/examples/add_lifetime.rs` | Decompose allocating add by facade and result-lifetime contract | Profiling only; different lifetimes are not interchangeable speed evidence |
+| `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
 | `.github/workflows/benchmark-gate.yml` + `scripts/run-regression-gate.mjs` | Initial manual checkout gate on a runner labelled `ndarx-benchmark` | Incomplete for protected evidence; R5.1-B1–B3 source work and B4 accepted host/baselines are required |
@@ -344,6 +345,7 @@ npm run bench:add:layers -- --size 100000 --rounds 12 --target-ms 20 --budget-mi
 npm run bench:add:layers -- --size 100000 --gc-mode sync --retention batch
 npm run bench:add:layers -- --sequence 100000,1000000,100000 --rounds 12 --target-ms 20 --budget-mib 128
 npm run bench:add:layers -- --sequence 1000000,100000,1000000 --rounds 12 --target-ms 20 --budget-mib 128
+npm run bench:add:layers -- --allocation preallocate --size 100000 --rounds 12 --target-ms 150 --package-root <preserved-package>
 ```
 
 `benchmarks/add-layers.mjs` compares stable, experimental and raw-adapter allocating
@@ -364,8 +366,25 @@ samples as cold transition latency. Normal `--size` runs retain their prior poli
 and result shape. Failures stop the sequence without publishing partial success;
 the same RSS-growth guard spans every stage. Use fresh processes for opposite orders.
 
-Values, float64 shape/contiguity, independently live output storage, input immutability
-and actual experimental `{out}` return identity are checked before and after timing.
+Schema 2 (`native-add-layers-v2`) matches the canonical `arange` inputs and `zeros`
+destination, calling direct `experimental.addInto(a,b,out)` rather than `add(a,b,{out})`.
+Experimental and raw layers share the exact input/output objects to remove a physical
+fixture confound; stable allocating inputs remain independent. Before every layer's
+preallocated correctness check, the entire output is filled with NaN outside timing,
+so an earlier layer's correct result cannot conceal a no-op or partial write. Full values,
+float64 shape/contiguity, independently live output storage and input immutability are
+checked before and after timing. Schema-1 observations used a different API and fixtures;
+preserve them but do not treat them as matched schema-2 comparisons.
+`--allocation preallocate` skips allocating-add construction, validation, calibration
+and samples, and rejects `--retention`; `--allocation allocate` skips preallocated work.
+`both` remains the default. Report metadata describes only selected fixtures, with null
+preallocated API/validation fields in allocating-only mode. These selectors do not make
+setup or validation allocation-free.
+`--package-root <directory>` selects an already-built native package, resolved relative
+to the caller. Package/loader/native files must stay within its real directory. Reports
+fingerprint the native artifact, compiled closure and root loader/manifest, and
+separate selected package/runtime/artifact identity from `source.benchmarkCheckout`;
+they never attribute a snapshot's code to the runner checkout's revision.
 `latest` keeps only the latest wrapper reachable; `batch` retains every output through
 the timed batch. Neither implies prompt native destruction. Both contract and layer
 orders use complete Williams cycles. GC, setup, holder cleanup and finalizer turns
@@ -378,8 +397,33 @@ guard, not a process peak or hard OS memory limit. GC turns do not prove finaliz
 completed; payload bounds exclude input storage, pool capacity and allocator overhead.
 Reports record this policy, raw rounds, memory snapshots, runtime/native artifact,
 compiled JS closure and runner digest. Outputs are fresh atomic ignored local JSON;
-failure markers remain. This native-checkout-only probe never grants protected or
+failure markers remain. This native-only probe never grants protected or
 NumPy-comparison eligibility and never changes the public API or builds implicitly.
+
+For a core-only placement check:
+
+```bash
+cargo run --locked --release -p ndarx-core --example preallocated_layout -- --size 1000 --size 100000 --rounds 12 --target-ms 20
+```
+
+The six fixed left/right/output residues modulo 4096 are `[0,0,0]`, `[0,0,8]`,
+`[0,0,32]`, `[0,0,64]`, `[0,0,2048]`, and `[0,2048,0]`. Every logical span is
+f64-aligned inside a byte-owned allocation with initialized guard padding. The
+checked sole-owner constructor preserves the placement; setup metadata records
+capacity, logical offset and address residues, while storage-lock order is a separate
+relative permutation. No full pointers are emitted. All 18 arrays remain live for a
+size; complete values, non-aliasing, contiguity and padding are checked before warmup,
+after warmup and after timing. Setup, validation and destruction are excluded.
+
+The CLI permits up to four distinct sizes in `1..249999`, 6..60 rounds in multiples
+of six, and 1..1000 ms targets. Complete Williams cycles balance positions and
+within-round directed pairs. Samples expose operations, elapsed/wall time and
+`targetReached` so bounded iteration/batch caps are visible. Build first and run the
+resulting executable in fresh, otherwise quiet processes for repetitions. The JSON
+is diagnostic-only and printed only after every size passes. Virtual address residues,
+relative lock order and timings do not establish physical page placement, CPU affinity,
+allocator traffic, RSS, a default-constructor problem, or the cause of a prior addon
+regression. A new example executable is not the same artifact as a preserved Node addon.
 
 Build release artifacts before measuring:
 

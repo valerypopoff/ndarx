@@ -5,7 +5,7 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-06 after `7d6b253` and the preallocated-metadata cleanup:
+Status reconciled on 2026-09-06 after `9124523` and the preallocated-isolation tooling:
 R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
 with source gaps as well as controlled-host evidence still needed. The percentages
 below are dated diagnostic snapshots, not accepted baselines or release claims.
@@ -16,7 +16,9 @@ each raw measurement and rejects instability without relaxing the throughput flo
 R2.1-B also completed atomic memory JSON output. The native-only pure protected-envelope
 evaluator, offline filesystem/CLI boundary, matched JS/core add probes and explicit
 isolated Wasm-flavor diagnostics are implemented. Trusted retained collection/enforcement,
-protected memory/flavor decisions, broader layout probes and controlled-host acceptance remain OPEN.
+protected memory/flavor decisions, broader stride/matmul probes and controlled-host acceptance remain OPEN.
+The narrow preallocated Add virtual-address probe and corrected direct-API/shared-fixture
+layer diagnostic are DONE locally; their findings do not close performance acceptance.
 The current pool and borrowed-metadata candidates are correctness-tested but not
 performance-accepted. The local 1K preallocated gain does not close the full-order
 100K warning or the pool's higher native idle RSS; see the assessments below.
@@ -249,10 +251,51 @@ Wasm post-GC RSS is 118,689,792 / 118,939,648 before and 120,049,664 / 119,992,3
 after (roughly 1.1–1.3 MiB higher). The native improvement does not restore the
 original eight-slot pool's roughly 74 MB idle observation, and none of these
 dirty/snapshot diagnostics meet retained-package provenance requirements.
-Keep the candidate performance-unaccepted. The next step is focused/full-order
-preallocated warning isolation, followed by a policy decision that considers
-same-class misses, timing and memory together; see the executable R5.1-B3 work
-in [`plan.md`](../plan.md).
+Keep the candidate performance-unaccepted. The focused isolation below advances the
+investigation, but a policy decision still needs same-class misses, timing and memory
+together; see the executable R5.1-B3 work in [`plan.md`](../plan.md).
+
+### Preallocated call-seam and placement isolation — 2026-09-06
+
+Two focused canonical pairs reuse `5e6d9e63` and `a28b2f28`, selecting only preallocated
+Add at 1K/100K with 12 rounds, 150 ms targets, fixed-one-thread policy and opposite
+process orders. Each report takes about 17–18 seconds instead of roughly 49 seconds
+for the nine-case selection; this reduces the selected work, not its timing policy.
+At 100K the first pair reproduces -25.20% without the full allocating prefix, while
+the second is +0.38%; 1K is +22.94% / -8.32%. All four ndarx comparisons have MAD below
+1.5%. Thus low within-run MAD is not proof of a process-independent result. Preserve
+`2026-09-06-quantized-isolation-*`, including the regression verdict.
+
+The add-layer diagnostic previously used `add(a,b,{out})` and separate fixtures,
+unlike the canonical direct `experimental.addInto` call. Schema 2 corrects both:
+experimental/raw share canonical `arange` inputs and `zeros` output, and
+`--allocation preallocate` omits allocating-add validation/calibration/samples.
+Per-layer full-output NaN poisoning prevents a previous correct writer from masking
+a no-op or partial write. Preserved-package selection records native/compiled/root-loader
+identities separately from the runner checkout. Historical schema-1 observations stay
+unchanged and cannot be treated as matched schema-2 measurements.
+
+Two corrected layer pairs (`2026-09-06-layer-isolation-*`) show 100K improvements of
+2.85–5.32% across experimental and raw seams. At 1K both seams move together: about
++21–25% in the first pair and -4% in the second. The observed experimental-minus-raw
+cost at 1K is about 57–64 ns. These are separate diagnostic observations, not a
+decomposition of the canonical slow process or an explanation of its 25.20% loss.
+
+The new core `preallocated_layout` example retains byte ownership and forces six
+logical address-residue triplets while recording storage-lock order separately.
+Three runs of executable `814e3644` (12 rounds, 50 ms, 1K/100K) all pass full correctness
+and reach their targets. At 1K, `[0,0,8]` takes 126.7–128.0 ns against 72.4–77.1 ns for
+the other five placements, with every row below 0.8% MAD despite changing lock orders.
+At 100K the medians span 13.6–28.4 microseconds; two rows exceed 5% MAD (6.10% and 7.51%).
+Raw reports are `2026-09-06-preallocated-layout-r1/r2/r3.json` under ignored local reports.
+Virtual placement is not physical-page, hardware-cause, default-constructor, or addon
+regression evidence, and this core executable is not the preserved Node artifact.
+
+The next bounded experiment is to test output-alignment peeling in the Add-only AVX2
+loop against every placement and short/vector-tail sizes, then verify any improvement
+in rebuilt native focused/full-order canaries. Keep or revert it from repeated evidence,
+not the alignment hypothesis alone. No numerical kernel changes are part of this
+diagnostic packet; wider layout coverage, pool trade-offs and protected acceptance stay OPEN.
 
 ### Historical baseline context
 
@@ -435,7 +478,8 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   original retained reports. Reject invalid metrics before aggregation, enforce
   candidate as well as baseline stability, and test numeric decisions and actual
   CLI exit paths. The checkout evaluator's former unbounded RSD allowance is removed.
-- **PARTIAL source (R5.1-B3):** matched JS/core add probes and explicit diagnostic
+- **PARTIAL source (R5.1-B3):** matched JS/core add probes, narrow preallocated Add
+  virtual-address diagnostics and explicit diagnostic
   per-flavor execution in disposable consumers are DONE. Reuse the atomic memory
   JSON/validator contract shared with R2.1-B, add protected memory/flavor decisions,
   and implement wider executable layout/layer probes. Keep custom cases report-only.

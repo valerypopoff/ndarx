@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and executable layout probes remain source work. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, strict checkout diagnostics, native-only envelope/offline filesystem evaluation, matched JS/core add probes, preallocated Add address-layout diagnostics and explicit isolated Wasm-flavor diagnostics are DONE locally. Trusted retained collection/enforcement, protected memory/flavor decisions and broader stride/matmul probes remain source work. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -559,6 +559,25 @@ typechecking, documentation claims and 408 local links. Fresh native and auto-
 selected Wasm memory checks pass the unchanged alpha limits, not a protected
 absolute-RSS budget. Generated binaries, snapshots and raw diagnostics remain ignored.
 
+**DONE locally — preallocated layer/layout isolation after `9124523` (2026-09-06):**
+the native add-layer runner selects preserved packages and allocation contracts,
+uses canonical direct `addInto` with shared experimental/raw fixtures, poisons
+outputs independently for correctness, and fingerprints root loader/manifest bytes.
+Schema-2 metadata describes only selected work. The new `preallocated_layout`
+core example covers six guarded virtual-address residue triplets, records relative
+lock order, validates all live storage and emits bounded, counterbalanced raw timings.
+Its six tests join the default/no-default example CI checks. These changes do not
+modify product kernels or accept a speedup. Focused canonical pairs, corrected
+layer pairs and three core-layout observations are preserved under ignored local
+report names; the findings and remaining acceptance work are in R5.1-B3 below.
+Cleanup verification passes 103 diagnostic and 44 comparison-tooling tests, all
+15 core-example tests in each default/no-default configuration, example Clippy,
+formatting, and 68 files / 3,738 tests on each native and forced-Wasm backend.
+Documentation claims and 409 local links pass. Fresh real-package CLI smokes cover
+all three allocation selections; these 17-element, 1 ms smokes prove correctness
+and report contracts only. The Windows process-tree tests pass with the required
+process-cleanup access. Generated artifacts and raw reports remain ignored.
+
 ### Current completion order
 
 1. **Next external gate: R2.2 hosted archive bundle.** The completed candidate lifecycle closure
@@ -580,9 +599,11 @@ absolute-RSS budget. Generated binaries, snapshots and raw diagnostics remain ig
 5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
    for bounded before/after investigations. Native-only offline evidence evaluation and
-   matched JS/core lifetime probes are implemented. Next integrate trusted retained
-   collection/enforcement and reviewed memory/flavor evaluation under R5.1-B1–B3; allocating
-   add at 100K remains a strong profiling priority in the 2026-09-05 local observation.
+   matched JS/core lifetime and narrow preallocated Add layout probes are implemented.
+   Next investigate the reproduced placement-sensitive Add case under R5.1-B3 without
+   discarding unresolved addon warnings; integrate trusted retained collection/enforcement
+   and reviewed memory/flavor evaluation under R5.1-B1–B3. Allocating add at 100K remains
+   a strong profiling priority in the 2026-09-05 local observation.
    R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
    baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
    floors are not prerequisites for a narrow alpha without performance claims, but the alpha
@@ -1834,7 +1855,8 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    before success publication. All three flavors and failure paths have functional tests.
    **OPEN:** protected per-flavor envelope/evaluation and trusted collector integration.
    Explicit selections stay diagnostic-only and cannot replace the fixed alpha auto profile.
-3. **Focused cases and matched add layers DONE; wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
+3. **Focused cases, matched add layers and narrow preallocated Add layout probe DONE;
+   wider layer/layout decomposition OPEN.** Implement the still-missing layer decomposition and executable layout probes in
    `benchmarks/diagnostic-slices.mjs`, `benchmarks/creation-views.microbench.mjs`,
    `benchmarks/linalg.bench.ts`, and a focused new diagnostic runner where needed. Measure the
    stable facade, experimental facade, raw adapter and core only where their operation and
@@ -1853,8 +1875,8 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    diagnostic output. At 1K/100K/1M it compares stable, experimental and raw allocating
    add with identical inputs/counts, explicit latest/batch retention, 256-output/payload
    caps and Williams-balanced contract/layer order. Preallocated output is separate.
-   Tests cover values, dtype/shape/contiguity, ownership, real experimental output-return
-   identity, CLI bounds, scheduling and the 512 MiB observed RSS-growth guard. Calibration
+   Tests cover values, dtype/shape/contiguity, ownership, supplied output identity,
+   CLI bounds, scheduling and the 512 MiB observed RSS-growth guard. Calibration
    and round boundaries always drain GC/event-loop turns; sync mode only changes between-sample
    settlement. Checkpoints are not peaks, and GC turns do not prove finalizer completion.
    The Rust probe repeats retained batches to its target and also measures immediate-drop;
@@ -2022,16 +2044,46 @@ portion of items 2–4, not archive authentication, authorized review or workflo
    118.69–118.94 MB to 119.99–120.05 MB. All eight old/new alpha health checks pass
    unchanged limits, but these are local diagnostics, not protected acceptance.
 
-   **Next executable work (OPEN):** isolate the preallocated 1K/100K warnings before
-   further tuning. Use `benchmarks/local-comparison.mjs --package-root` with preserved
-   `5e6d9e63` and `a28b2f28` packages for focused and full-order observations; use
-   `benchmarks/add-layers.mjs` / `crates/core/examples/add_lifetime.rs` to separate
-   the core loop from adapters and preceding allocation/fixture effects. Inspect
-   `crates/core/src/ufunc.rs` and `pool.rs` only where the reproduction points; do
-   not infer a hardware/alignment cause from low within-run MAD. Quantify the remaining
-   same-class cold/warm allocation trade-off before retaining or replacing the 16 KiB /
-   32 MiB policy. Any policy change must rerun `pool::tests`, both complete backend
-   suites, ordered request profiles, matched canaries and absolute memory observations.
+   **DONE locally — focused warning and call-seam isolation:** two canonical 1K/100K
+   pairs compare the same `5e6d9e63` / `a28b2f28` packages with 12 rounds, 150 ms
+   targets and opposite run orders. The 100K warning reproduces without the full
+   allocating prefix (-25.20%), but the reverse-order pair is +0.38%; 1K is +22.94%
+   / -8.32%, with all these rows below 1.5% MAD. Preserve
+   `2026-09-06-quantized-isolation-*`; low within-run noise does not establish
+   repeatability across processes. Corrected schema-2 add-layer pairs use direct
+   `experimental.addInto`, canonical fixtures shared with raw, no allocating-add work,
+   full-output poisoning and selected-package fingerprints. At 100K both seams improve
+   2.85–5.32% in these separate observations; 1K shifts in the same direction at both
+   seams (+21–25% then about -4%). These `2026-09-06-layer-isolation-*` reports do not
+   explain or invalidate the canonical loss. Historical schema-1 probes are not matched.
+
+   **DONE locally — bounded core placement probe and repeated observations:**
+   `crates/core/examples/preallocated_layout.rs` varies six logical residue triplets
+   using 18 simultaneously live byte-owned arrays, not changed allocator ownership.
+   Full values/padding and distinct storage are checked before/after timing; relative
+   lock order is recorded independently. Three release-executable runs (`814e3644`,
+   12 rounds, 50 ms, 1K/100K) all pass correctness and reach their targets. At 1K,
+   `[0,0,8]` takes about 127–128 ns versus 72–77 ns for the other placements, despite
+   changing lock orders. At 100K, medians span 13.6–28.4 microseconds and two rows
+   exceed 5% MAD. Preserve `2026-09-06-preallocated-layout-r1/r2/r3.json`. This identifies
+   a repeatable narrow diagnostic case, not a physical-page/hardware cause or proof
+   that the Node addon regression has the same origin. Broader layout coverage and
+   product performance acceptance remain OPEN.
+
+   **Next executable work (OPEN):** preserve the pre-change core executable and
+   `ufunc.rs`, then test a bounded Add-only hypothesis in `binary_f64_add_into_avx2`:
+   whether peeling a scalar prefix to align the output helps the repeated shifted
+   placement without hurting aligned inputs/outputs. Extend the diagnostic/tests for
+   short sizes and vector tails (including neighboring 1K sizes); do not assume
+   alignment is the cause or change other operations from this one observation.
+   Repeat all six layouts in fresh processes before/after, then rebuild and compare
+   the native addon with focused and full-order canaries. Revert an unhelpful candidate.
+   Preserve the scalar fallback, no-default-feature behavior and full numeric/ownership correctness, and
+   run both backend suites plus memory checks before accepting any kernel change.
+   Separately quantify the remaining same-class cold/warm allocation trade-off before
+   retaining or replacing the 16 KiB / 32 MiB pool policy. Any pool change must rerun
+   `pool::tests`, both complete backend suites, ordered request profiles, matched
+   canaries and absolute memory observations.
    Keep the existing floors/caps and historical reports. Controlled retained evidence
    and reviewed memory budgets remain OPEN.
 

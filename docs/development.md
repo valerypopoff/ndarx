@@ -83,8 +83,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
 cargo clippy --locked -p ndarx-core --examples -- -D warnings
 cargo test --locked -p ndarx-core
-cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions
-cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions
+cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout
+cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
 cargo check --locked -p ndarx-core --no-default-features --features faer-backend
@@ -576,11 +576,32 @@ using a counting allocator confined to that executable. It preserves the first
 output transition without an add warmup and validates all held results before
 counting release separately. Counters are not pool-hit, live-byte or RSS metrics;
 input/holder/validation allocations sit outside the observation windows. CI tests
-both examples with default and no-default features and lints the examples.
+these examples with default and no-default features and lints the examples.
+The separate `preallocated_layout` example varies six f64-aligned virtual-address
+residue triplets while all 18 byte-owned arrays remain live per size. It records
+setup capacity/offset/modulo-64/modulo-4096 and relative storage-lock order separately,
+without exposing full addresses or adding a product API. Sole-owner checked byte
+construction must preserve the captured data pointer; never reinterpret allocation
+ownership to force alignment. Full input/output and sentinel-padding checks run before
+and after samples. Sizes stay below the 250K parallel threshold; six-round Williams
+cycles balance layout position and within-round directed pairs. Fixed Rayon count is
+not CPU pinning, and virtual residues are not physical-page or hardware-cause evidence.
 `bench:add:layers`
 compares matched native JS layers with balanced contract order, bounded result counts,
-explicit GC policy and a soft RSS-growth guard. Keep actual `{out}` return identity,
-contiguity, full values and non-aliasing covered when changing this probe.
+explicit GC policy and a soft RSS-growth guard. Its schema-2 contract uses canonical
+`arange`/`zeros` fixtures and direct `experimental.addInto`, sharing input/output objects
+with the raw adapter. Poison the entire supplied output before every preallocated
+correctness call, outside timing: shared fixtures must not hide a no-op or partial writer.
+Keep contiguity, full values, input immutability and non-aliasing covered.
+`--allocation preallocate` skips allocating-add fixtures, calls, calibration and samples;
+`--allocation allocate` skips preallocated work. The former rejects unused `--retention`.
+Report fixture/validation metadata must follow the selection; omitted preallocated API
+and validation fields are null, and absent stable fixtures are explicitly labelled.
+`--package-root` loads a preserved native package without replacing checkout artifacts;
+validate package/loader/native containment, fingerprint the root loader/manifest as well
+as the native artifact and compiled closure, and record package identity separately from
+the benchmark checkout. Help never loads the package or writes output. Historical
+schema-1 `{out}`/separate-fixture observations are not equivalent measurements.
 Its explicit `--sequence 100000,1000000,100000` mode retains stage order in one
 process; fresh fixtures and calibration mean post-transition timing, not cold
 first-allocation latency. Preserve the zero-based `stageIndex` and do not merge
