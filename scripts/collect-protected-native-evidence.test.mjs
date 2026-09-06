@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fixtureBuildIdentity } from '../tests/support/candidate-observation-fixture.mjs';
+import { javascriptClosureMetadata } from './artifact-provenance.mjs';
 import { encode, fixture } from '../tests/support/protected-evidence-fixture.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
 import { readProtectedEvidence } from '../benchmarks/evaluate-protected-evidence.mjs';
@@ -26,6 +28,16 @@ const CLI_KEYS = [
   ['manifest-sha256', 'manifestSha256'], ['observations-sha256', 'observationsSha256'],
 ];
 const cliArgs = (options) => CLI_KEYS.flatMap(([flag, key]) => [`--${flag}`, String(options[key])]);
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const nativeBytes = Buffer.from('TEST ONLY: synthetic native comparison artifact');
+const nativeDescriptor = { sha256: digest(nativeBytes), sizeBytes: nativeBytes.length };
+const javascriptBytes = new Map([
+  ['experimental.js', Buffer.from('/* TEST ONLY: synthetic comparison experimental module */\n')],
+  ['index.js', Buffer.from('/* TEST ONLY: synthetic comparison stable module */\n')],
+]);
+const javascriptArtifacts = [...javascriptBytes].map(([relativePath, bytes]) => ({
+  relativePath, sha256: digest(bytes), sizeBytes: bytes.length,
+}));
 
 function bindReportPaths(report, packageRoot) {
   const source = report.source;
@@ -35,6 +47,19 @@ function bindReportPaths(report, packageRoot) {
   source.loadedJavaScriptClosure.root = join(packageRoot, 'dist');
   for (const artifact of source.loadedJavaScriptArtifacts) artifact.path = join(packageRoot, 'dist', artifact.relativePath);
   source.releaseProvenance.path = join(packageRoot, 'benchmark-release-provenance.json');
+}
+
+function bindInstalledReport(report, packageRoot) {
+  report.source.nativeArtifact = { ...report.source.nativeArtifact, ...nativeDescriptor };
+  report.source.loadedJavaScriptArtifacts = javascriptArtifacts.map((entry) => ({ ...entry,
+    modifiedAt: report.source.nativeArtifact.modifiedAt }));
+  report.source.loadedJavaScriptClosure = javascriptClosureMetadata('', javascriptArtifacts);
+  bindReportPaths(report, packageRoot);
+  const release = { schemaVersion: 1, packageRoot, packageIdentity: report.source.packageIdentity,
+    manifestSha256: report.source.releaseProvenance.manifestSha256, archives: report.source.releaseProvenance.archives };
+  const bytes = encode(release);
+  report.source.releaseProvenance.sha256 = digest(bytes);
+  return bytes;
 }
 
 async function writeBundle(directory, input) {
@@ -52,13 +77,15 @@ async function writeBundle(directory, input) {
 async function setup(t, pair = fixture()) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-protected-collector-')));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const buildIdentity = structuredClone(fixtureBuildIdentity('c'.repeat(40)));
+  buildIdentity.javascriptClosures.comparison = javascriptClosureMetadata('', javascriptArtifacts);
   const record = {
     repository: 'fixture/ndarx', sourceRevision: 'c'.repeat(40),
     package: { name: 'ndarx', version: '0.1.0-alpha.2' },
     workflow: { runId: 123, runAttempt: 2 },
     manifest: { file: 'manifest.json', sha256: 'd'.repeat(64) },
     observations: { manifest: { file: 'manifest.json', sha256: 'e'.repeat(64) } },
-    buildIdentity: fixtureBuildIdentity('c'.repeat(40)),
+    buildIdentity,
     archives: pair.candidate.envelope.build.archives,
   };
   const options = {
@@ -80,7 +107,12 @@ async function setup(t, pair = fixture()) {
   const retainedPath = join(options.releaseDirectory, 'retained-archive.fixture');
   const retainedBytes = Buffer.from('immutable retained archive fixture');
   await writeFile(retainedPath, retainedBytes);
+  const archives = { manifest: { root: record.archives.find((entry) => entry.name === 'ndarx'),
+    platforms: [{ ...record.archives.find((entry) => entry.name !== 'ndarx'), target: 'linux-x64-gnu' }] },
+  platformNativeArtifacts: new Map([['linux-x64-gnu', nativeDescriptor]]) };
+  const control = {};
   const calls = [];
+  const events = [];
   const originalReports = [];
   let active = 0;
   let verifierCalls = 0;
@@ -113,11 +145,14 @@ async function setup(t, pair = fixture()) {
       assert.equal(++active, 1, 'retained consumers must never overlap');
       const index = calls.length;
       calls.push({ input, context });
+      const consumer = join(root, `consumer-${control.consumerIndex ?? index + 1}`);
+      const packageRoot = join(consumer, 'node_modules', 'ndarx');
       try {
         assert.equal(input.suite, 'comparison');
         assert.equal(input.releaseDirectory, options.releaseDirectory);
         assert.equal(context.root, root);
         assert.ok(context.signal instanceof AbortSignal, 'the producer must receive the collection cancellation signal');
+        assert.equal(typeof context.afterProducer, 'function', 'installed bytes must be inspected before cleanup');
         assert.deepEqual(input.passthrough.slice(0, 3), ['--threads', '1', '--output']);
         assert.equal(input.passthrough.length, 4, 'no quick, subset, or policy overrides may leak through');
         for (const key of BENCHMARK_THREAD_ENV_KEYS) assert.equal(context.environment[key], '1', key);
@@ -125,8 +160,14 @@ async function setup(t, pair = fixture()) {
         const startedAt = now();
         const report = JSON.parse(pair.candidate.files.get(`reports/${index + 1}.json`));
         report.generatedAt = now();
-        const packageRoot = join(root, `consumer-${index + 1}`, 'node_modules', 'ndarx');
-        bindReportPaths(report, packageRoot);
+        const releaseBytes = bindInstalledReport(report, packageRoot);
+        for (const [relativePath, bytes] of javascriptBytes) {
+          const path = join(packageRoot, 'dist', relativePath);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, bytes);
+        }
+        await writeFile(report.source.nativeArtifact.path, nativeBytes);
+        await writeFile(report.source.releaseProvenance.path, releaseBytes);
         const bytes = Buffer.from(`${JSON.stringify(report, null, 2)}\n`);
         originalReports.push(bytes);
         const output = input.passthrough[3];
@@ -134,7 +175,7 @@ async function setup(t, pair = fixture()) {
         await writeFile(output, bytes);
         const completedAt = now();
         const entrypoint = join(root, 'benchmarks', 'comparison-report.mjs');
-        return {
+        const receipt = {
           schemaVersion: 1, suite: 'comparison', target: 'linux-x64-gnu',
           packageIdentity: record.package, archiveManifestSha256: record.manifest.sha256, packageRoot,
           producer: { command: process.execPath, entrypoint, stdout: '', stderr: '',
@@ -143,12 +184,29 @@ async function setup(t, pair = fixture()) {
             execution: { pid: 123, startedAt, completedAt, status: 0, signal: null } },
           consumerCleanupComplete: true,
         };
+        const hook = { suite: 'comparison', packageRoot, target: receipt.target, archives, buildIdentity,
+          manifestSha256: record.manifest.sha256, signal: context.signal,
+          producer: { command: receipt.producer.command, entrypoint, args: [...receipt.producer.args],
+            result: { execution: structuredClone(receipt.producer.execution) } } };
+        const details = { index, packageRoot, report, output, hook };
+        await control.beforeHook?.(details);
+        context.signal.throwIfAborted();
+        if (!control.skipHook) {
+          await context.afterProducer(hook);
+          events.push(`inspected:${index}`);
+          if (control.repeatHook) await context.afterProducer(hook);
+        }
+        await control.afterHook?.(details);
+        context.signal.throwIfAborted();
+        return receipt;
       } finally {
+        await rm(consumer, { recursive: true, force: true });
+        events.push(`cleaned:${index}`);
         active -= 1;
       }
     },
   };
-  return { root, pair, record, options, dependencies, calls, originalReports, retainedPath,
+  return { root, pair, record, options, dependencies, calls, originalReports, retainedPath, control, archives, events,
     verifierCalls: () => verifierCalls };
 }
 
@@ -260,6 +318,7 @@ test('collects exactly three sequential retained consumers and verifies their or
   const paths = await setup(t);
   const { receipt, verdict, envelopePath } = await collectProtectedNativeEvidence(paths.options, paths.dependencies);
   assert.equal(paths.calls.length, 3);
+  assert.deepEqual(paths.events, ['inspected:0', 'cleaned:0', 'inspected:1', 'cleaned:1', 'inspected:2', 'cleaned:2']);
   assert.ok(paths.verifierCalls() >= 2, 'candidate archives must be revalidated before sealing');
   assert.equal(envelopePath, join(paths.options.outputDirectory, 'candidate', 'envelope.json'));
   const candidate = await readProtectedEvidence(envelopePath);
@@ -325,6 +384,39 @@ test('a malformed first report stops before any second retained consumer', async
   await assert.rejects(readdir(paths.dependencies.hostLockDirectory), { code: 'ENOENT' });
 });
 
+test('comparison requires exactly one installed-consumer inspection and still cleans failed consumers', async (t) => {
+  for (const control of ['skipHook', 'repeatHook']) {
+    const paths = await setup(t);
+    paths.control[control] = true;
+    await expectFailed(paths, /inspected|inspection|exactly once|bytes verified/i);
+    assert.equal(paths.calls.length, 1);
+    assert.equal(paths.events.at(-1), 'cleaned:0');
+    assert.equal(existsSync(join(paths.root, 'consumer-1')), false);
+  }
+});
+
+test('comparison mutation after physical inspection cannot inherit its original report binding', async (t) => {
+  const paths = await setup(t);
+  paths.control.afterHook = async ({ output, report }) => {
+    report.generatedAt = '2026-09-06T12:00:05.001Z';
+    await writeFile(output, encode(report));
+  };
+  await expectFailed(paths, /report bytes verified before installed consumer cleanup/);
+  assert.equal(paths.calls.length, 1);
+  assert.deepEqual(paths.events, ['inspected:0', 'cleaned:0']);
+});
+
+test('cancellation after comparison inspection cleans its consumer and never seals a successful receipt', async (t) => {
+  const paths = await setup(t);
+  const controller = new AbortController();
+  paths.dependencies.signal = controller.signal;
+  paths.control.afterHook = async () => controller.abort();
+  await expectFailed(paths, /abort|cancel/i);
+  assert.equal(paths.calls.length, 1);
+  assert.deepEqual(paths.events, ['inspected:0', 'cleaned:0']);
+  await assert.rejects(readdir(paths.dependencies.hostLockDirectory), { code: 'ENOENT' });
+});
+
 test('valid reports with different host or measurement policy cannot enter the envelope', async (t) => {
   for (const mutate of [
     (report) => { report.environment.cpuModel = 'another host'; },
@@ -332,14 +424,9 @@ test('valid reports with different host or measurement policy cannot enter the e
     (report) => { report.selection.numpyIncluded = false; },
   ]) {
     const paths = await setup(t);
-    const run = paths.dependencies.runRetained;
-    paths.dependencies.runRetained = async (...args) => {
-      const receipt = await run(...args);
-      const path = args[0].passthrough[3];
-      const report = await readJson(path);
+    paths.control.beforeHook = async ({ output, report }) => {
       mutate(report);
-      await writeFile(path, encode(report));
-      return receipt;
+      await writeFile(output, encode(report));
     };
     await expectFailed(paths, /host|environment|policy|timing|NumPy|numpy|observation/i);
     assert.equal(paths.calls.length, 1);
@@ -348,16 +435,11 @@ test('valid reports with different host or measurement policy cannot enter the e
 
 test('a second report cannot silently switch the retained native build', async (t) => {
   const paths = await setup(t);
-  const run = paths.dependencies.runRetained;
-  paths.dependencies.runRetained = async (...args) => {
-    const receipt = await run(...args);
-    if (paths.calls.length === 2) {
-      const path = args[0].passthrough[3];
-      const report = await readJson(path);
+  paths.control.beforeHook = async ({ index, output, report }) => {
+    if (index === 1) {
       report.source.nativeArtifact.sha256 = '9'.repeat(64);
-      await writeFile(path, encode(report));
+      await writeFile(output, encode(report));
     }
-    return receipt;
   };
   await expectFailed(paths, /build|identity|artifact/i);
   assert.equal(paths.calls.length, 2);
@@ -395,14 +477,9 @@ test('reported native and JavaScript artifact paths must belong to the exact ins
     (report, root) => { report.source.loadedJavaScriptArtifacts[0].path = join(root, 'wrong-consumer', 'dist', 'experimental.js'); },
   ]) {
     const paths = await setup(t);
-    const run = paths.dependencies.runRetained;
-    paths.dependencies.runRetained = async (...args) => {
-      const receipt = await run(...args);
-      const path = args[0].passthrough[3];
-      const report = await readJson(path);
+    paths.control.beforeHook = async ({ output, report }) => {
       mutate(report, paths.root);
-      await writeFile(path, encode(report));
-      return receipt;
+      await writeFile(output, encode(report));
     };
     await expectFailed(paths, /native|artifact|entry|consumer|root|path|JavaScript/i);
     assert.equal(paths.calls.length, 1);
@@ -411,21 +488,7 @@ test('reported native and JavaScript artifact paths must belong to the exact ins
 
 test('reusing an installed consumer directory is not an independent observation', async (t) => {
   const paths = await setup(t);
-  const run = paths.dependencies.runRetained;
-  let packageRoot;
-  paths.dependencies.runRetained = async (...args) => {
-    const receipt = await run(...args);
-    packageRoot ??= receipt.packageRoot;
-    receipt.packageRoot = packageRoot;
-    receipt.producer.args[receipt.producer.args.indexOf('--package-root') + 1] = packageRoot;
-    receipt.producer.args[receipt.producer.args.indexOf('--release-provenance') + 1]
-      = join(packageRoot, 'benchmark-release-provenance.json');
-    const output = args[0].passthrough[3];
-    const report = await readJson(output);
-    bindReportPaths(report, packageRoot);
-    await writeFile(output, encode(report));
-    return receipt;
-  };
+  paths.control.consumerIndex = 1;
   await expectFailed(paths, /consumer|package.*root|distinct|fresh|independent/i);
   assert.equal(paths.calls.length, 2);
 });

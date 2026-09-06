@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { bindReview } from '../tests/support/protected-evidence-fixture.mjs';
 import { mutateMemoryJson, bindMemoryReview, encodeMemory, putMemoryFile } from '../tests/support/protected-memory-fixture.mjs';
 import { requiredFixture, rewriteComparison } from '../tests/support/protected-required-scopes-fixture.mjs';
-import { PROTECTED_BASELINE_SCOPE, evaluateProtectedEvidence } from './protected-baseline-schema.mjs';
-import { PROTECTED_MEMORY_SCOPE, evaluateProtectedMemoryEvidence } from './protected-memory-schema.mjs';
+import { PROTECTED_BASELINE_SCOPE, evaluateProtectedEvidence, verifyProtectedEvidenceBytes } from './protected-baseline-schema.mjs';
+import { PROTECTED_MEMORY_SCOPE, evaluateProtectedMemoryEvidence, verifyProtectedMemoryEvidenceBytes } from './protected-memory-schema.mjs';
 import {
   PROTECTED_REQUIRED_NATIVE_SCOPE, REQUIRED_PROTECTED_NATIVE_SCOPES, evaluateProtectedRequiredScopes,
+  validateRequiredNativeConditions,
 } from './protected-required-scopes.mjs';
 
 const document = (input, ref) => JSON.parse(Buffer.from(input.files.get(ref.file)).toString('utf8'));
@@ -134,6 +135,26 @@ test('a different separately reviewed baseline source is allowed across required
   const result = evaluateProtectedRequiredScopes(entries);
   assert.equal(result.exitCode, 0, result.reasons.join('; '));
   assertScopesPass(result);
+  const verifiedComparison = verifyProtectedEvidenceBytes(comparison.baseline.envelope, comparison.baseline.files);
+  const verifiedMemory = verifyProtectedMemoryEvidenceBytes(memory.baseline.envelope, memory.baseline.files);
+  const before = structuredClone([verifiedComparison, verifiedMemory]);
+  assert.notEqual(verifiedComparison.envelope.baselineReview.sha256, verifiedMemory.envelope.baselineReview.sha256);
+  assert.equal(validateRequiredNativeConditions(verifiedComparison, verifiedMemory), undefined);
+  assert.deepEqual([verifiedComparison, verifiedMemory], before, 'conditions must not mutate verified inputs');
+});
+
+test('baseline-only condition preflight rejects incompatible native host and thread declarations', () => {
+  const host = requiredFixture();
+  rewriteComparison(host.comparison, ['baseline'], (report) => { report.environment.cpuModel += '-other'; });
+  assert.throws(() => validateRequiredNativeConditions(
+    verifyProtectedEvidenceBytes(host.comparison.baseline.envelope, host.comparison.baseline.files),
+    verifyProtectedMemoryEvidenceBytes(host.memory.baseline.envelope, host.memory.baseline.files),
+  ), /host environment cpuModel mismatch/);
+  const threads = requiredFixture({ memoryOptions: { threadMode: 'inherited' } });
+  assert.throws(() => validateRequiredNativeConditions(
+    verifyProtectedEvidenceBytes(threads.comparison.baseline.envelope, threads.comparison.baseline.files),
+    verifyProtectedMemoryEvidenceBytes(threads.memory.baseline.envelope, threads.memory.baseline.files),
+  ), /threadMode mismatch/);
 });
 
 test('all shared host, runtime and compiler fields are bound across independently passing scopes', () => {

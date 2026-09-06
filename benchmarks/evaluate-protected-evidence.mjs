@@ -22,7 +22,7 @@ import {
   PROTECTED_WASM_SCOPE, evaluateProtectedWasmEvidence,
   validateProtectedWasmEnvelope, verifyProtectedWasmEvidenceBytes,
 } from './protected-wasm-schema.mjs';
-import { protectedEvidenceReferences } from './protected-evidence-common.mjs';
+import { fields, protectedEvidenceReferences } from './protected-evidence-common.mjs';
 import { evaluateProtectedRequiredScopes, PROTECTED_REQUIRED_NATIVE_SCOPE } from './protected-required-scopes.mjs';
 import {
   PROTECTED_REQUIRED_BACKENDS_SCOPE, PROTECTED_BACKEND_FLAVORS, MAX_REQUIRED_BACKEND_POLICY_BYTES,
@@ -105,11 +105,23 @@ function assertInventory(root, envelopeFile, refs) {
   check(found.size === expectedFiles.size, 'evidence tree is missing a referenced file');
 }
 
-/** Each envelope owns a dedicated directory containing exactly itself and its declared files. */
-export async function readProtectedEvidence(envelopePath) {
+/** Each envelope owns a dedicated directory containing exactly itself and its declared files.
+ * An optional caller-owned envelope pin is checked before inspecting or reading payloads.
+ */
+export async function readProtectedEvidence(envelopePath, expectedEnvelope) {
+  let pin;
+  if (expectedEnvelope !== undefined) {
+    fields(expectedEnvelope, ['sha256', 'sizeBytes'], 'expected envelope');
+    pin = { sha256: expectedEnvelope.sha256, sizeBytes: expectedEnvelope.sizeBytes };
+    check(typeof pin.sha256 === 'string' && /^[a-f0-9]{64}$/.test(pin.sha256),
+      'expected envelope digest must be lowercase SHA-256');
+    check(Number.isSafeInteger(pin.sizeBytes) && pin.sizeBytes > 0 && pin.sizeBytes <= MAX_PROTECTED_ENVELOPE_BYTES,
+      'expected envelope size must be a positive integer within the envelope byte limit');
+  }
   const path = resolve(envelopePath);
   const root = assertDirectoryChain(dirname(path));
-  const envelopeBytes = await readBoundedFile(root, path, MAX_PROTECTED_ENVELOPE_BYTES);
+  const envelopeBytes = await readBoundedFile(root, path, MAX_PROTECTED_ENVELOPE_BYTES, pin?.sizeBytes);
+  if (pin !== undefined) check(hash(envelopeBytes) === pin.sha256, 'expected envelope digest mismatch');
   let envelope;
   try { envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(envelopeBytes)); }
   catch { fail(`envelope must contain valid UTF-8 JSON: ${path}`); }

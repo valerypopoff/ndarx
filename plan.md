@@ -491,7 +491,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 finalizer-aware comparisons, shared alpha memory validation, native comparison/memory collection source integration, combined native offline decisions, schema-4 Wasm producer/alpha validation, protected per-flavor collection and explicit required-backend offline composition, matched JS/core add probes, preallocated Add diagnostics, the 90-case/16-default native layout catalog with standalone core parity, and bounded 29-case creation/view diagnostics are DONE locally. Causal component profiling, numerical performance acceptance, full canonical compiled retained collection, trusted workflow enforcement and real memory budget/baseline approval remain open. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 comparisons, shared alpha memory validation, retained native comparison/memory/per-flavor collection, required-backend offline composition, native comparison pre-cleanup artifact binding, digest-pinned whole-baseline-set preflight, matched JS/core add probes, preallocated Add diagnostics, the 90-case/16-default layout catalog with core parity, and bounded 29-case creation/view diagnostics are DONE locally. Whole-attempt coordination, causal profiling, performance acceptance, full canonical compiled retained collection, trusted workflow enforcement and real memory budget/baseline approval remain OPEN. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -1765,7 +1765,8 @@ hot path.
 **DONE locally:** deterministic contiguous neighbor manifests and sidecars, CLI argument guards,
 baseline path containment/tracking checks, UUID duplicate detection, the initial multi-file
 comparison, and manual `self-hosted, ndarx-benchmark` workflow exist. Positive/negative-stride
-sidecar entries are explicitly planned. These are useful components, not a completed beta gate.
+sidecar entries now point to the executable layout catalog (B3 item 3); their causal profiling
+and numerical acceptance remain OPEN. These are useful components, not a completed beta gate.
 
 **DONE locally — focused development workflow (2026-09-05):**
 `benchmarks/local-comparison.mjs` selects canonical families, exact cases, allocation modes,
@@ -1964,30 +1965,81 @@ The test is in `bench:diagnostic:test`; helpers live in
 `tests/support/retained-{archive,collector-producer}-fixture.mjs`. This closes the
 archive/installer/process composition gap, not compiled-native full-canonical timing,
 workflow authentication, review authority or physical-host control.
-The integration file has four composition cases plus a cleanup regression: dangling
-replacement lock entries and inspection failures preserve the fixture root for diagnosis.
+The integration file also covers pre-cleanup native artifact tampering and a cleanup
+regression: dangling replacement lock entries and inspection failures preserve the fixture
+root for diagnosis.
 
-1. Have the gate evaluate full reports from `scripts/benchmark-retained-package.mjs` and the
-   existing comparison/Wasm/memory producers. Prefer evaluating those validated reports over
-   adding a second release-eligible timing loop to the legacy regression suite. Every accepted
-   report must pass `scripts/artifact-provenance.mjs`, including the loaded closure and archive
-   identities; remove any weaker alternate eligibility route from protected enforcement.
-2. Change `.github/workflows/benchmark-gate.yml` and `scripts/run-regression-gate.mjs` to accept
-   the exact retained candidate run/attempt/manifest identity and separately reviewed baseline
-   record. Validate existence, size, schema, literal paths, regular files, realpath containment
-   and tracked baseline acceptance before loading evidence. Do not infer review from
-   `git ls-files` alone or allow Git pathspec syntax to substitute for a literal filename.
-   The workflow should download/validate the candidate, not rebuild it. Keep the weekly workflow
-   report-only and keep the dedicated runner label.
-3. Write atomic candidate reports and a structured verdict containing required case results,
-   thresholds, stability, failure reasons, host/policy identity and input digests. Retain these
-   as attempt-qualified artifacts on success and failure. An interrupted or invalid run must
-   never leave an earlier passing report looking current. Add bounded child timeouts and output
-   limits, preserve nonzero/signal failures, and allow only one measurement process on the host.
-4. Extend retained-runner tests and workflow-policy tests for actual producer-to-validator-to-
-   evaluator compatibility, every owned CLI argument, missing dependencies, stale/modified
-   outputs and retry identity. Fixture tests must test both the called producer's accepted
-   arguments and the launcher's construction, not only mocked child invocation.
+**DONE locally — baseline-set and native artifact prerequisites (2026-09-06):**
+
+- `scripts/protected-gate-inputs.mjs` and `bench:protected:preflight` read an externally
+  digest-pinned `ndarx-protected-baseline-set-v1` index with exact repository, native scopes
+  and explicit canonical-order Wasm flavors. Dedicated non-overlapping evidence inventories,
+  strict JSON/physical paths and original index/policy/envelope/report hashes are enforced.
+  All bounded headers and the 256 MiB whole-set original-byte budget are checked before
+  report reads; `readProtectedEvidence` pins expected envelope size/digest before parsing
+  or loading references, so replacement cannot bypass that aggregate preflight. Final
+  byte/inventory checks and fresh `revalidate()` preserve the original private pin.
+- Existing scope validators enforce canonical workloads, stability and explicit memory
+  budgets. Shared condition/observation helpers in `protected-required-scopes.mjs` and
+  `protected-required-backends.mjs` reject incompatible host/runtime/thread conditions,
+  duplicate observations, overlapping intervals and consumer/worker reuse. Independent
+  baseline builds and reviews remain separate; candidate artifact equality is unchanged.
+- `protected-collection-profiles.mjs` now shares a bounded native/JS/release inspector
+  between comparison and memory. The native artifact, appropriate comparison/stable closure
+  and exact root/platform archive references are bound while the consumer exists. Missing,
+  duplicate or failed hooks, coherently tampered bytes and cancellation cannot seal success.
+  Unit and real offline installer/process integrations cover those boundaries.
+- `local-comparison.mjs` rejects inherited-property CLI flags and removes case-insensitive
+  `GIT_*` overrides from selection subprocesses without changing the caller environment.
+  Real temporary-repository coverage preserves rename selection and literal Python args.
+- The new preflight and regression tests are in `bench:diagnostic:test`. Input validation
+  runs no installer/timing and creates no output files or accepted baselines. All acceptance
+  and authority flags remain false; the legacy protected workflow is unchanged.
+
+Commit-prep verification (2026-09-06) passed 3,908 native tests across 69 files and 3,816
+forced-Wasm tests (92 native-fixture skips; 68 files passed, one skipped), 452 diagnostic
+tests (two platform skips), 54 comparison tests (one platform skip), all 35 documentation
+claim markers and 416 local links. A reproducible five-second fixture timeout was fixed
+by splitting `candidate-record.test.ts`'s seven-version archive loop into independent
+awaited cases, preserving every assertion and the existing timeout. No numerical kernels,
+accepted baselines or performance results changed.
+
+**Next source packet — OPEN: one retained required-backend attempt, then trusted workflow.**
+
+1. Add `scripts/run-protected-gate.mjs` and its focused tests as the attempt coordinator.
+   Consume the implemented pinned baseline set plus exact candidate record/archive/alpha
+   observation inputs; collect native comparison, native memory and each required Wasm
+   flavor sequentially through the existing wrappers/profiles. Reuse original reports and
+   `evaluate-protected-evidence.mjs --required-backends`; do not create another timing loop,
+   trust saved per-scope verdicts, rebuild packages or fall back to schema-2 evidence.
+2. Refactor the lock lifecycle in `scripts/collect-protected-evidence.mjs` into an owned
+   attempt-level lease shared with standalone collectors. Acquire once before expensive
+   preflight and retain it across all installs, measurements, revalidation and cleanup.
+   Nested collection must require that exact owned lease, not a boolean lock bypass.
+   Bound the whole packet's deadline/output in addition to children, propagate cancellation,
+   and preserve the lock on uncertain process/consumer cleanup. Test concurrent attempts,
+   lease replacement, cancellation between scopes and late failures without erasing evidence.
+3. Give the coordinator one fresh identity-bound attempt directory. Retain per-scope original
+   envelopes, reports and verified cleanup/process receipts; revalidate the baseline set,
+   candidate/archive/alpha bytes and every scope before publishing one atomic combined verdict.
+   Preserve attempt-qualified failed/in-progress evidence on invalidity or interruption;
+   no owned pass may survive a failed scope, mutation or incomplete cleanup. Add real CLI
+   exit 0/1/2 fixtures, omitted/extra flavor tests, retry isolation and late-mutation tests.
+4. Replace the protected execution path in `.github/workflows/benchmark-gate.yml`; retire
+   `scripts/run-regression-gate.mjs` from protected authority while preserving explicitly
+   diagnostic compatibility. Follow `publish-candidate.yml` and
+   `candidate-record.mjs::validateCandidateWorkflowRun` for exact named run/attempt artifact
+   download and source/manifest/observation identity checks. Establish baseline digest and
+   review-revision authorization outside the candidate-controlled bundle; Git tracking and
+   self-declared reviewers do not authenticate approval. Keep the dedicated host labels and
+   weekly report-only workflow. Align workflow timeout with the bounded whole packet, retain
+   success/failure artifacts under unique attempts, and extend workflow-policy/installer/CLI
+   tests for dependency failure, exact producer arguments and no-build/no-fallback behavior.
+
+**Acceptance remains OPEN under B2/B4:** run the full canonical compiled-native retained
+candidate and all reviewed required scopes on the controlled host, independently approve
+baseline budgets/review records, and authenticate workflow/run authority. Synthetic fixtures,
+local preflight and composition passes cannot mark these items DONE.
 
 ##### R5.1-B3 — Complete memory, flavor and profiling coverage (PARTIAL)
 

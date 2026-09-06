@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { affectedOperations, collectChangedPaths, localRunPlan, parseLocalArgs, selectLocalCases } from './local-comparison.mjs';
+import { affectedOperations, collectChangedPaths, localRunPlan, parseLocalArgs, runLocalSelectionGit, selectLocalCases } from './local-comparison.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('./comparison-cases.json', import.meta.url)));
 const select = (args, paths = []) => selectLocalCases(manifest, parseLocalArgs(args), paths).cases;
@@ -67,6 +67,60 @@ test('unknown, incompatible or empty selectors fail before loading numerical run
   assert.throws(() => parseLocalArgs(['--all', '--operation', 'add']), /narrowing/);
   for (const value of ['0', '1e2', '-1', 'Infinity', '99999999999999999999']) assert.throws(() => parseLocalArgs(['--threads', value]));
   assert.equal(select(['--list']).length, manifest.cases.length);
+});
+
+test('only declared option keys are accepted, including before a value is consumed', () => {
+  for (const flag of ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'unknown']) {
+    for (const args of [[flag], [flag, 'value'], ['--list', flag], [flag, '--list']]) {
+      assert.throws(() => parseLocalArgs(args), (error) => error instanceof Error && error.message === `unknown option ${flag}`);
+    }
+  }
+});
+
+test('repeatable selectors and literal launcher arguments keep their existing order and behavior', () => {
+  const options = parseLocalArgs([
+    '--operation', 'add', '--operation', 'matmul', '--operation', 'add',
+    '--case', 'add/float64/allocate/1M', '--case', 'matmul/float64/allocate/256',
+    '--allocation', 'allocate', '--allocation', 'preallocate',
+    '--python-bin', 'py', '--python-arg', '-3.12', '--python-arg', 'constructor', '--python-arg', '__proto__',
+    '--mode', 'full', '--mode', 'quick', '--threads', '2', '--threads', 'inherited',
+    '--output', 'first.json', '--output', 'second.json', '--list', '--list',
+  ]);
+  assert.deepEqual(options.operations, ['add', 'matmul', 'add']);
+  assert.deepEqual(options.caseIds, ['add/float64/allocate/1M', 'matmul/float64/allocate/256']);
+  assert.deepEqual(options.allocations, ['allocate', 'preallocate']);
+  assert.deepEqual(options.pythonArgs, ['-3.12', 'constructor', '__proto__']);
+  assert.equal(options.mode, 'quick'); assert.equal(options.threads, 'inherited');
+  assert.equal(options.output, 'second.json'); assert.equal(options.list, true);
+  const plan = localRunPlan(manifest, options);
+  assert.deepEqual(plan.args.filter((_, index) => plan.args[index - 1] === '--python-arg'), options.pythonArgs);
+});
+
+test('changed-selection Git owner ignores inherited redirection and preserves caller environment', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ndarx-local-git-env-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
+  const git = (args, environment = baseEnv) => runLocalSelectionGit(args, { root, environment });
+  git(['init', '--quiet']);
+  git(['config', 'user.name', 'ndarx test']);
+  git(['config', 'user.email', 'ndarx-test@example.invalid']);
+  git(['config', 'core.hooksPath', join(root, 'no-hooks')]);
+  mkdirSync(join(root, 'crates', 'core', 'src'), { recursive: true });
+  const input = join(root, 'crates', 'core', 'src', 'ufunc.rs');
+  writeFileSync(input, 'fn original() {}\n');
+  git(['add', '.']);
+  git(['-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'selection fixture']);
+  writeFileSync(input, 'fn changed() {}\n');
+  for (const names of [['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'], ['git_dir', 'Git_Work_Tree', 'GiT_InDeX_FiLe']]) {
+    const env = { ...baseEnv, ...Object.fromEntries(names.map((name) => [name, join(root, `missing-${name}`)])),
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.worktree', GIT_CONFIG_VALUE_0: root };
+    const before = { ...env };
+    const paths = collectChangedPaths(parseLocalArgs(['--changed', '--since', 'HEAD']), (args) => git(args, env));
+    assert.deepEqual(paths, ['crates/core/src/ufunc.rs']);
+    assert.ok(select(['--changed'], paths).every((entry) => entry.operation === 'add'));
+    assert.deepEqual(env, before);
+  }
+  assert.throws(() => git(['rev-parse', '--verify', 'missing-ref^{commit}']), /git selection failed/);
 });
 
 test('package root is a single non-empty path and preserves literal spaces', () => {

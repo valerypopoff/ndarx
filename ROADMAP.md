@@ -584,7 +584,9 @@ Beta requires a controlled protected gate:
 The current manual gate remains a checkout/schema-2 implementation with strict individual
 measurement preflight and fixed-threshold evaluation. Retained native, memory and per-flavor
 Wasm collectors, offline evaluators and required-backend composition are DONE locally;
-their local validation is not trusted workflow enforcement or accepted baseline evidence.
+native comparison's pre-cleanup artifact binding and digest-pinned baseline-set preflight
+are also DONE locally. Whole-attempt collection/measurement-lease coordination and trusted
+workflow integration remain OPEN; local validation is not accepted baseline evidence.
 Matched JS/core add probes, the 90-case localized layout/matmul catalog and the bounded
 29-case creation/view runner are also DONE locally. R5.1-B still requires trusted
 collector/gate integration, independent controlled candidate/baseline observations and

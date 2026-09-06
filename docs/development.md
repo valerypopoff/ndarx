@@ -629,7 +629,13 @@ local comparison policy are covered by the benchmark Node test scripts.
 Selected cases load only their required competitor libraries. The real retained
 producer fixture explicitly rejects unused ndarray/ndarray-ops imports, so the
 normal correctness suite does not require the separate benchmark installation.
-Changed-path selection retains both sides of renames. `protected-baseline-schema.mjs`
+Changed-path selection retains both sides of renames. The local selector rejects inherited
+object-property names as CLI flags and sanitizes all case-insensitive `GIT_*` variables only
+for its Git subprocesses. This keeps `--changed` and `--since` anchored to the selected
+repository without mutating the caller environment; repeatable selectors and literal
+`--python-arg` values retain their existing behavior.
+
+`protected-baseline-schema.mjs`
 and its tests own the pure native-only, original-byte multi-observation contract;
 they do not authenticate review or replace trusted collection/gate activation.
 Keep its explicit scope and `acceptanceEstablished: false` until the owning trusted
@@ -678,8 +684,10 @@ memory observations, preflights baseline RSS budgets/stability, and supports sep
 reviewed fixed/inherited thread intent. Keep alpha's fixed-memory observation validator
 unchanged: protected inherited runs use the shared memory schema and stronger identity owner.
 The retained runner awaits its injected `afterProducer` hook before removing a consumer.
-Memory collection uses it to inspect bounded installed native/JS/provenance bytes and
-bind the exact child and original report to the returned cleanup receipt. Missing,
+Native comparison and memory collection share its bounded installed native/JS/provenance
+inspector, selecting comparison and stable closures respectively. It binds the native
+descriptor and release root/platform references to the original archive snapshot; collection
+then binds the exact child and original report to the returned cleanup receipt. Missing,
 duplicate or failed hooks cannot qualify. `loadReleaseArchives` exposes
 `platformNativeArtifacts` from selectively hashed members of the same verified archive
 snapshot; metadata-only digest selection must not retain decompressed buffers across RSS sampling.
@@ -733,6 +741,31 @@ hashes without archive binding. Preserve nested worker-to-parent receipt interva
 nonempty flavor policy; it does not widen `--required-native-scopes`. It requires absolute
 comparison consumer identities and shared candidate build/runtime bytes while preserving
 separate closures and baseline reviews. The offline boundary revalidates policy bytes too.
+Its exported `validateRequiredBackendConditions` and `validateRequiredBackendObservations`
+reuse the existing composition checks for baseline-only preflight; the native condition
+projection lives in `validateRequiredNativeConditions`. Call these only on already
+scope-verified inputs. Original-byte validation and exact scope/flavor inventory stay with
+the caller, while final composition still separately enforces candidate build/artifact
+equality and checks both roles for reused observations. Do not manufacture a candidate by
+self-comparing a baseline just to validate prospective conditions.
+
+`scripts/protected-gate-inputs.mjs` owns the read-only `bench:protected:preflight` CLI and
+strict `ndarx-protected-baseline-set-v1` index. It requires an external index digest and
+repository, an exact dedicated inventory, bounded original bytes and healthy scope inputs.
+It checks the whole 256 MiB declared set budget before report reads. The shared offline
+reader verifies a supplied expected envelope digest/size before parsing or reading any
+references, closing replacement between header preflight and payload loading. Final byte
+and inventory revalidation cannot substitute for that early pin. After awaited work, call
+the returned `revalidate()` and use its fresh snapshot; returned objects are not authority
+or immutable capabilities. Independent per-scope baseline builds/reviews remain valid.
+`scripts/protected-gate-inputs.test.mjs` belongs to `bench:diagnostic:test` and exercises
+the real read-only CLI, tampering, inventories, aggregate budget and condition/observation
+failures. The index schema and trust limitations are in
+[`benchmarks/baselines/README.md`](../benchmarks/baselines/README.md). Do not add a review
+revision inside the index to attest the commit containing its own digest; trusted review
+identity must be supplied outside that self-reference. A coordinator-level measurement
+lease, authenticated workflow inputs and controlled-host approval remain separate work.
+
 Full-profile integration fixtures use virtual timing receipts and label them explicitly;
 actual reporting-child launch/PID/exit and installation/cleanup are separate observations.
 Approved baselines, authenticated workflows and controlled-host acceptance remain OPEN.

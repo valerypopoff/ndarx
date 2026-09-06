@@ -178,7 +178,9 @@ stable-root parity evidence.
   `benchmarks/python-discovery.mjs`, and their Node tests
   - Own focused case/change selection, balanced quick schedules, validated offline
     percentage/MAD comparisons and early interpreter selection. Real selected Wasm
-    worker execution is covered by `benchmarks/wasm-report-cli.test.mjs`.
+    worker execution is covered by `benchmarks/wasm-report-cli.test.mjs`. Local selector
+    tests also reject inherited-property CLI flags and verify that Git environment
+    overrides cannot redirect change detection away from the selected repository.
 - `scripts/run-bounded-command.mjs` and its real child/grandchild tests
   - Own local/retained process completion and bounded tree cleanup. Retained consumers
     are removed only after awaited completion; unconfirmed cleanup preserves them.
@@ -207,7 +209,17 @@ stable-root parity evidence.
   - Own explicit native-comparison/native-memory/per-flavor-Wasm dispatch and the offline
     original-byte filesystem boundary, dedicated inventories,
     bounded reads, input revalidation and fresh atomic verdict/failure publication.
+    An optional expected envelope digest/size is checked on the initial snapshot
+    before parsing or loading payloads, so callers can enforce a prior aggregate budget.
     Passing fixture evidence still has `acceptanceEstablished: false`.
+- `scripts/protected-gate-inputs.mjs` and `scripts/protected-gate-inputs.test.mjs`
+  - Own read-only `bench:protected:preflight`: externally pinned baseline-set index,
+    exact required scopes/flavors and physical inventory, a 256 MiB whole-set original-byte
+    budget before report reads, scope-owned health checks and fresh pinned revalidation.
+    Reuse native/backend condition and observation validators on verified baselines
+    without imposing candidate build equality or inventing a candidate. CLI success
+    never authorizes review, workflow execution or host control. Tests run in
+    `bench:diagnostic:test`; no accepted baseline or measurement lease is created.
 - `benchmarks/protected-required-scopes.mjs`, its Node tests and
   `benchmarks/evaluate-protected-required-scopes.test.mjs`
   - Own mandatory native timing+memory composition, candidate cross-scope identities,
@@ -247,8 +259,10 @@ stable-root parity evidence.
     reuses candidate/alpha validators and the real retained process runner, and rejects
     a tiny real producer's diagnostic-only profile. Synthetic native bytes/measurement
     rows never replace compiled-native, full-canonical or controlled-host evidence.
-  - `scripts/collect-protected-memory-evidence.integration.test.mjs` checks original reports against actual installed
-    native/JS/provenance bytes before the retained runner removes each consumer.
+  - Native and memory integration suites check original reports against actual installed
+    native/JS/provenance bytes before the retained runner removes each consumer. The shared
+    inspector binds native bytes and root/platform release references to original archive
+    metadata, and selects the comparison or stable closure without conflating them.
     The awaited `afterProducer` seam and cleanup/cancellation tests are in
     `tests/spec/retained-benchmark-provenance.test.ts`, including physical outer temporary-root
     identity checks and preservation of replacements at every awaited phase; archive member digest/size
@@ -304,6 +318,9 @@ stable-root parity evidence.
     archive identities, source SHA, closure identities and workflow run/attempt.
     Candidate records accept only `0.1.0-alpha.N`, with publication authority
     still split between the alpha.1 bootstrap and tokenless later-alpha OIDC.
+    `tests/spec/candidate-record.test.ts` gives each accepted/rejected version its
+    own awaited fixture and cleanup cycle; do not combine seven archive setups under
+    one per-test timeout, since timeout does not cancel an unfinished asynchronous loop.
     Retained archives and observations are inputs, never mutable workspaces;
     promotion consumes the named record without rebuilding or recollecting.
 - `tests/spec/build-identity.test.ts`, `crates/core/tests/build_identity.rs`,

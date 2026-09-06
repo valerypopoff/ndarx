@@ -76,6 +76,29 @@ test('real CLI returns 0/1 for stable pass/regression and binds original envelop
   }
 });
 
+test('an optional original envelope pin rejects digest/size changes before inspecting report payloads', async (t) => {
+  const paths = await filesFor(t);
+  const original = await readFile(paths.baseline);
+  const pin = { sha256: hash(original), sizeBytes: original.length };
+  const mutablePin = { ...pin };
+  const pending = readProtectedEvidence(paths.baseline, mutablePin);
+  mutablePin.sha256 = 'f'.repeat(64); mutablePin.sizeBytes = 1;
+  const pinned = await pending;
+  assert.equal(pinned.document.sha256, pin.sha256);
+  assert.equal(pinned.document.sizeBytes, pin.sizeBytes);
+  // If envelope pinning were late, the absent report would fail inventory/read first.
+  const report = JSON.parse(original).observations[0].report.file;
+  await rm(join(dirname(paths.baseline), report));
+  for (const invalid of [
+    { ...pin, sha256: 'f'.repeat(64) }, { ...pin, sizeBytes: pin.sizeBytes + 1 },
+  ]) await assert.rejects(readProtectedEvidence(paths.baseline, invalid), /expected envelope digest mismatch|evidence byte size mismatch/);
+  for (const invalid of [null, {}, { ...pin, extra: true }, { ...pin, sha256: pin.sha256.toUpperCase() },
+    { ...pin, sizeBytes: undefined }, { ...pin, sizeBytes: null }, { ...pin, sizeBytes: NaN },
+    { ...pin, sizeBytes: 0 }, { ...pin, sizeBytes: MAX_PROTECTED_ENVELOPE_BYTES + 1 }]) {
+    await assert.rejects(readProtectedEvidence(paths.baseline, invalid), /expected envelope|evidence expected byte size/);
+  }
+});
+
 test('real CLI exits 2 for unstable valid reports with the full structured failed verdict', async (t) => {
   const paths = await filesFor(t, fixture(undefined, [80, 100, 120]));
   const marker = await expectFailed(paths, /5% MAD/);

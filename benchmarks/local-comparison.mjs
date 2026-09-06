@@ -50,18 +50,18 @@ export function parseLocalArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i];
     const switches = { '--changed': 'changed', '--canaries': 'canaries', '--all': 'all', '--list': 'list', '--dry-run': 'dryRun', '--skip-python': 'skipPython', '--help': 'help', '-h': 'help' };
-    if (switches[flag]) { options[switches[flag]] = true; continue; }
+    if (Object.hasOwn(switches, flag)) { options[switches[flag]] = true; continue; }
+    const arrays = { '--operation': 'operations', '--case': 'caseIds', '--allocation': 'allocations', '--python-arg': 'pythonArgs' };
+    const singles = { '--mode': 'mode', '--threads': 'threads', '--output': 'output', '--since': 'since', '--python-bin': 'pythonBin', '--package-root': 'packageRoot' };
+    if (!Object.hasOwn(arrays, flag) && !Object.hasOwn(singles, flag)) throw new Error(`unknown option ${flag}`);
     const value = args[++i];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} requires a value`);
     if (flag === '--package-root') {
       if (options.packageRoot !== undefined) throw new Error('--package-root may be specified only once');
       if (!value.trim()) throw new Error('--package-root requires a non-empty path');
     }
-    const arrays = { '--operation': 'operations', '--case': 'caseIds', '--allocation': 'allocations', '--python-arg': 'pythonArgs' };
-    const singles = { '--mode': 'mode', '--threads': 'threads', '--output': 'output', '--since': 'since', '--python-bin': 'pythonBin', '--package-root': 'packageRoot' };
-    if (arrays[flag]) options[arrays[flag]].push(value);
-    else if (singles[flag]) options[singles[flag]] = value;
-    else throw new Error(`unknown option ${flag}`);
+    if (Object.hasOwn(arrays, flag)) options[arrays[flag]].push(value);
+    else options[singles[flag]] = value;
   }
   if (!['quick', 'full'].includes(options.mode)) throw new Error('--mode must be quick or full');
   if (options.threads !== 'inherited'
@@ -125,13 +125,16 @@ export function selectLocalCases(manifest, options, changedPaths = []) {
   return { cases: selected, reasons: affected.reasons };
 }
 
-function git(args) {
-  const child = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
+export function runLocalSelectionGit(args, { root = ROOT, environment = process.env } = {}) {
+  // Source selection belongs to this benchmark checkout, not a shell-selected
+  // Git directory, worktree or index (including Windows key-case variants).
+  const env = Object.fromEntries(Object.entries(environment).filter(([name]) => !/^GIT_/i.test(name)));
+  const child = spawnSync('git', args, { cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
   if (child.error || child.status !== 0) throw new Error(`git selection failed: ${child.error?.message || child.stderr || child.signal}`);
   return child.stdout;
 }
 
-export function collectChangedPaths(options, runGit = git) {
+export function collectChangedPaths(options, runGit = runLocalSelectionGit) {
   if (!options.changed) return [];
   const revision = runGit(['rev-parse', '--verify', '--end-of-options', `${options.since || 'HEAD'}^{commit}`]).trim();
   return [...new Set([

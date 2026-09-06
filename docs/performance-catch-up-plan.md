@@ -5,8 +5,8 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-Status reconciled on 2026-09-06 through retained flavor collection, required-backend composition
-and wider executable layout/creation diagnostics:
+Status reconciled on 2026-09-06 through retained flavor collection, required-backend composition,
+baseline-set preflight and wider executable layout/creation diagnostics:
 R5.1-A's retained-artifact foundation is DONE locally. Phase 0 / R5.1-B is PARTIAL,
 with source gaps as well as controlled-host evidence still needed. The percentages
 below are dated diagnostic snapshots, not accepted baselines or release claims.
@@ -26,6 +26,11 @@ archive metadata. Schema-4 Wasm producer/alpha validation, three-report retained
 collection and explicit digest-bound required-backend offline composition are implemented.
 The collector binds the complete selected runtime inventory to the original retained archive;
 composition reevaluates original native timing/memory and every required flavor's evidence.
+Native comparison now shares memory's pre-cleanup installed-byte/archive checks. A read-only
+digest-pinned baseline-set preflight checks exact required scope/flavor inventory, whole-set
+byte limits, scope health and prospective common conditions/observations before collection.
+This closes local input-validation prerequisites, not the whole-attempt coordinator,
+authenticated baseline/run authority or protected workflow integration.
 The 90-case/16-default matched native layout catalog, standalone core counterpart, bounded
 29-case creation/view runner and no-timing Rust/JavaScript catalog-parity CI wiring are DONE
 locally. Causal component profiling, trusted host/review/workflow integration and accepted
@@ -773,6 +778,12 @@ see R5.1-B1–B4 in [`../plan.md`](../plan.md) for file-level tasks and acceptan
   original retained reports. Reject invalid metrics before aggregation, enforce
   candidate as well as baseline stability, and test numeric decisions and actual
   CLI exit paths. The checkout evaluator's former unbounded RSD allowance is removed.
+  **DONE locally:** native comparison pre-cleanup artifact/archive binding and digest-pinned
+  baseline-set preflight (`scripts/protected-gate-inputs.mjs`), including early envelope pinning
+  before payload reads and shared baseline condition/observation checks. **Next source step:**
+  a sequential retained required-backend attempt under one owned measurement lease, followed
+  by exact-run artifact download and separately authorized baseline review in the protected
+  workflow. Preserve the B2/B4 distinction; no successful preflight grants execution authority.
 - **PARTIAL source (R5.1-B3):** matched JS/core add probes, narrow preallocated Add
   virtual-address diagnostics and explicit diagnostic
   per-flavor execution in disposable consumers are DONE. Native-memory pure/offline

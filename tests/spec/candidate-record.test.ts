@@ -353,24 +353,26 @@ describe('candidate evidence records', () => {
     await expect(createRecord(mismatch)).rejects.toThrow(/sourceRevision must equal/);
   });
 
-  it('carries the same evidence contract across alpha.1 and later recovery alphas only', async () => {
-    for (const version of ['0.1.0-alpha.1', '0.1.0-alpha.2', '0.1.0-alpha.17']) {
-      const fixture = await createReleaseFixture({ version });
-      const record = await createRecord(fixture);
-      expect(record.package.version).toBe(version);
-      await expect(verifyCandidateRecord({
-        record,
-        releaseDirectory: 'release-packages',
-        observationsDirectory: 'observations',
-        root: fixture.root,
-        now: Date.parse(CREATED_AT),
-      })).resolves.toMatchObject({ observationsSha256: record.observations.manifest.sha256 });
-    }
+  // Each version owns one awaited archive/observation fixture and cleanup cycle.
+  // Combining all seven under one timeout let later setup race afterEach removal.
+  it.each(['0.1.0-alpha.1', '0.1.0-alpha.2', '0.1.0-alpha.17'])
+  ('carries the complete retained evidence contract for recovery version %s', async (version) => {
+    const fixture = await createReleaseFixture({ version });
+    const record = await createRecord(fixture);
+    expect(record.package.version).toBe(version);
+    await expect(verifyCandidateRecord({
+      record,
+      releaseDirectory: 'release-packages',
+      observationsDirectory: 'observations',
+      root: fixture.root,
+      now: Date.parse(CREATED_AT),
+    })).resolves.toMatchObject({ observationsSha256: record.observations.manifest.sha256 });
+  });
 
-    for (const version of ['0.1.0-beta.1', '0.1.0', '0.1.0-alpha.0', '0.1.0-alpha.02']) {
-      const fixture = await createReleaseFixture({ version });
-      await expect(createRecord(fixture)).rejects.toThrow(/recovery alpha version/);
-    }
+  it.each(['0.1.0-beta.1', '0.1.0', '0.1.0-alpha.0', '0.1.0-alpha.02'])
+  ('rejects retained evidence creation outside the recovery alpha contract: %s', async (version) => {
+    const fixture = await createReleaseFixture({ version });
+    await expect(createRecord(fixture)).rejects.toThrow(/recovery alpha version/);
   });
 
   it('revalidates each report rather than trusting only the observation-manifest digest', async () => {

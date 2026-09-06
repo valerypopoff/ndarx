@@ -45,6 +45,53 @@ export function normalizeProtectedCollectionEnvironment(environment, platform = 
   return normalized;
 }
 
+const nativeArtifactDetails = (provenance) => ({
+  native: { sha256: provenance.nativeArtifact.sha256, sizeBytes: provenance.nativeArtifact.sizeBytes },
+  javascript: provenance.loadedJavaScriptArtifacts.map(({ relativePath, sha256, sizeBytes }) => ({ relativePath, sha256, sizeBytes })),
+});
+
+/** Compare original report declarations with live installed bytes before their owned consumer is removed. */
+async function inspectInstalledNativeArtifacts({ profile, report, context, expected, provenance, closureKind, nativePaths }) {
+  const { packageRoot, target, archives, signal } = context;
+  signal?.throwIfAborted();
+  same(context.suite, profile.producerSuite, 'inspected retained suite');
+  same(context.buildIdentity, expected.buildIdentity, 'inspected retained build identity');
+  same(context.manifestSha256, expected.manifestSha256, 'inspected archive manifest');
+  for (const [actual, wanted] of profile.artifactPaths(report, packageRoot, target)) {
+    same(actual, wanted, 'inspected installed artifact path');
+  }
+  const native = await captureMemoryNativeArtifact(packageRoot, nativePaths);
+  same(native, { path: provenance.nativeArtifact.path, sha256: provenance.nativeArtifact.sha256,
+    sizeBytes: provenance.nativeArtifact.sizeBytes },
+    'inspected native artifact bytes');
+  same({ sha256: native.sha256, sizeBytes: native.sizeBytes }, archives.platformNativeArtifacts?.get(target),
+    'installed native bytes against retained platform archive');
+  const artifacts = [];
+  for (const descriptor of provenance.loadedJavaScriptArtifacts) {
+    signal?.throwIfAborted();
+    const bytes = await readBoundedFile(packageRoot, descriptor.path, 32 * 1024 * 1024, descriptor.sizeBytes);
+    const sha256 = hash(bytes);
+    same(sha256, descriptor.sha256, 'inspected JavaScript artifact bytes');
+    artifacts.push({ relativePath: descriptor.relativePath, sha256, sizeBytes: bytes.length });
+  }
+  same(javascriptClosureMetadata('', artifacts), expected.buildIdentity.javascriptClosures[closureKind],
+    `inspected ${closureKind} JavaScript closure`);
+  signal?.throwIfAborted();
+  const releaseBytes = await readBoundedFile(packageRoot, provenance.releaseProvenance.path, 1024 * 1024);
+  same(hash(releaseBytes), provenance.releaseProvenance.sha256, 'inspected release provenance bytes');
+  const release = decode(releaseBytes);
+  const archiveReferences = [archives.manifest.root, archives.manifest.platforms.find((entry) => entry.target === target)]
+    .map((entry) => {
+      check(entry, 'inspected archive snapshot must include the selected platform');
+      const { name, file, sha256 } = entry;
+      return { name, file, sha256 };
+    });
+  same(provenance.releaseProvenance.archives, archiveReferences, 'inspected retained archive references');
+  same(release, { schemaVersion: 1, packageRoot, packageIdentity: expected.packageIdentity,
+    manifestSha256: expected.manifestSha256, archives: archiveReferences }, 'inspected release provenance declarations');
+  signal?.throwIfAborted();
+}
+
 export const WASM_FLAVOR_COLLECTION = createWasmFlavorCollectionProfile(normalizeProtectedCollectionEnvironment);
 
 export const NATIVE_COMPARISON_COLLECTION = Object.freeze({
@@ -84,6 +131,11 @@ export const NATIVE_COMPARISON_COLLECTION = Object.freeze({
       [source.releaseProvenance.path, join(root, 'benchmark-release-provenance.json')],
       [source.loadedJavaScriptClosure.root, join(root, 'dist')],
       ...source.loadedJavaScriptArtifacts.map((entry) => [entry.path, join(root, 'dist', entry.relativePath)])];
+  },
+  artifactDetails: (report) => nativeArtifactDetails(report.source),
+  inspectInstalled(report, context, expected) {
+    return inspectInstalledNativeArtifacts({ profile: NATIVE_COMPARISON_COLLECTION, report, context, expected,
+      provenance: report.source, closureKind: 'comparison', nativePaths: [report.source.nativeArtifact.path] });
   },
 });
 
@@ -131,41 +183,9 @@ export const NATIVE_MEMORY_COLLECTION = Object.freeze({
       [provenance.releaseProvenance.path, join(root, 'benchmark-release-provenance.json')],
       ...provenance.loadedJavaScriptArtifacts.map((entry) => [entry.path, join(root, 'dist', entry.relativePath)])];
   },
-  artifactDetails(report) {
-    const provenance = report.artifactProvenance;
-    return { native: { sha256: provenance.nativeArtifact.sha256, sizeBytes: provenance.nativeArtifact.sizeBytes },
-      javascript: provenance.loadedJavaScriptArtifacts.map(({ path, ...descriptor }) => descriptor) };
-  },
-  async inspectInstalled(report, context, expected) {
-    const { packageRoot, target, archives, signal } = context;
-    signal?.throwIfAborted();
-    same(context.suite, 'memory', 'inspected retained suite');
-    same(context.buildIdentity, expected.buildIdentity, 'inspected retained build identity');
-    same(context.manifestSha256, expected.manifestSha256, 'inspected archive manifest');
-    for (const [actual, wanted] of NATIVE_MEMORY_COLLECTION.artifactPaths(report, packageRoot, target)) {
-      same(actual, wanted, 'inspected installed artifact path');
-    }
-    const provenance = report.artifactProvenance;
-    const native = await captureMemoryNativeArtifact(packageRoot, provenance.loadedNativeArtifacts);
-    same(native, provenance.nativeArtifact, 'inspected native artifact bytes');
-    same({ sha256: native.sha256, sizeBytes: native.sizeBytes }, archives.platformNativeArtifacts?.get(target),
-      'installed native bytes against retained platform archive');
-    const artifacts = [];
-    for (const descriptor of provenance.loadedJavaScriptArtifacts) {
-      signal?.throwIfAborted();
-      const bytes = await readBoundedFile(packageRoot, descriptor.path, 32 * 1024 * 1024, descriptor.sizeBytes);
-      const sha256 = hash(bytes);
-      same(sha256, descriptor.sha256, 'inspected JavaScript artifact bytes');
-      artifacts.push({ ...descriptor, sha256, sizeBytes: bytes.length });
-    }
-    same(javascriptClosureMetadata('', artifacts), expected.buildIdentity.javascriptClosures.stable,
-      'inspected stable JavaScript closure');
-    const releaseBytes = await readBoundedFile(packageRoot, provenance.releaseProvenance.path, 1024 * 1024);
-    same(hash(releaseBytes), provenance.releaseProvenance.sha256, 'inspected release provenance bytes');
-    const release = decode(releaseBytes);
-    same(release, { schemaVersion: 1, packageRoot, packageIdentity: expected.packageIdentity,
-      manifestSha256: expected.manifestSha256, archives: provenance.releaseProvenance.archives },
-    'inspected release provenance declarations');
-    signal?.throwIfAborted();
+  artifactDetails: (report) => nativeArtifactDetails(report.artifactProvenance),
+  inspectInstalled(report, context, expected) {
+    return inspectInstalledNativeArtifacts({ profile: NATIVE_MEMORY_COLLECTION, report, context, expected,
+      provenance: report.artifactProvenance, closureKind: 'stable', nativePaths: report.artifactProvenance.loadedNativeArtifacts });
   },
 });

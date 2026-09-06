@@ -19,6 +19,7 @@ that must remain protected while those gaps are closed.
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope, combined-native or explicit required-backend offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
+| `scripts/protected-gate-inputs.mjs` | Preflights one digest-pinned baseline set with exact native/flavor inventory, original bytes, scope health and shared conditions | Read-only input validation; does not authorize reviews, run measurements or activate a gate |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
 | `scripts/collect-protected-wasm-evidence.mjs` | Collects three exact-retained reports for the reviewed explicit flavor, rebinding copied bytes to the installed source before cleanup | Source integration only; synthetic test intervals are not measured performance or trusted execution |
 | `scripts/collect-protected-memory-evidence.mjs` | Collects nine sequential retained native memory reports and verifies installed artifact bytes before consumer cleanup | Source integration only; real reviewed budgets/baselines and controlled-host acceptance remain OPEN |
@@ -219,6 +220,44 @@ referenced in the verdict and reread before publication. Keep that file outside 
 evidence directories and output/marker/lock paths. A pass covers exactly the declared
 flavors, not undeclared coverage or trusted acceptance.
 
+Before collecting a complete required-backend attempt, validate its baseline inputs with:
+
+```bash
+npm run bench:protected:preflight -- \
+  --baseline-set <dedicated-set/baseline-set.json> \
+  --baseline-set-sha256 <expected-lowercase-sha256> --repository <owner/name>
+```
+
+The versioned index format is documented in
+[`benchmarks/baselines/README.md`](../benchmarks/baselines/README.md). The index binds the
+original required-backend policy and exactly one native-comparison, one native-memory and
+each explicitly required Wasm-flavor envelope in canonical order. Each envelope owns a
+distinct, non-overlapping subdirectory; the complete set directory contains only the
+index, policy, envelopes and their referenced files. Links/junctions, extra files or
+directories, case-colliding paths, stale markers and malformed UTF-8/BOM are rejected.
+The index and each envelope are bounded to 1 MiB; the entire original-byte set, including
+metadata and all scopes, is capped at 256 MiB. This is an input-byte budget, not a bound on
+JavaScript object memory. All envelope headers and declared totals are checked before any
+report payload is loaded. The shared reader checks each expected envelope size/digest on
+the same snapshot it will parse, before loading references; later envelope replacement
+cannot bypass that aggregate preflight. All original bytes and the inventory are rechecked
+after asynchronous reads.
+
+Preflight applies each scope's actual canonical workload, stability and budget rules,
+then checks common host/runtime/thread conditions and cross-scope observation UUIDs,
+report digests, non-overlapping intervals, installed consumers and worker executions.
+It preserves independent baseline builds and review records; those are not candidate
+artifact-equality requirements. A returned `revalidate()` rereads the privately pinned
+inputs and returns a fresh snapshot: use that result after awaited work, not the older
+mutable object. Mutating returned metadata cannot change the original digest pin.
+
+Exit 0 prints `preflight-pass`; invalid input exits 2. No output file, installer, timing
+process, lock lease or accepted baseline is created. The expected index digest and
+repository must come from a separate authorized review boundary; taking them from the
+same untrusted bundle proves only consistency. `acceptanceEstablished` and all review,
+workflow and host authority flags remain false. The whole-attempt coordinator and trusted
+workflow integration are still OPEN; this command does not replace the legacy gate.
+
 Each envelope owns a dedicated directory containing exactly itself and its declared
 references. The CLI rejects links/junctions, special files, missing/extra files,
 unfinished markers, invalid UTF-8 and size/digest changes. Bounded descriptor reads
@@ -290,11 +329,13 @@ observation profile itself remains fixed-one-thread and is not widened by this c
 
 `collect-protected-evidence.mjs` owns the common lock, cancellation, receipts, input
 revalidation and publication lifecycle; fixed policies live in `protected-collection-profiles.mjs`.
-Both collectors share the same cooperating-runner lock. The memory collector also awaits
+Native comparison and memory collectors share the same cooperating-runner lock and await
 the retained runner's internal `afterProducer` hook while the installation still exists.
-It reads native/JavaScript/provenance files through bounded snapshots, compares native
-bytes to metadata derived from the original validated platform archive, and matches the
-stable closure to the retained candidate sidecar. The hook must complete exactly once;
+Their shared inspector reads native/JavaScript/provenance files through bounded snapshots,
+compares native bytes to metadata from the original validated platform archive, and matches
+the comparison or stable closure respectively to the retained candidate sidecar. Release
+provenance must contain the exact original root/platform archive references, not merely
+self-consistent report declarations. The hook must complete exactly once;
 its producer identity and original report bytes must match the post-cleanup receipt/read.
 Hook failure or cancellation cannot leave a successful collection. Archive member digests
 are metadata only, captured in the same validated parse; no decompressed buffer is kept
@@ -521,6 +562,10 @@ concatenate 2x100K and sort 1K. Unknown production code selects all canonical ca
 docs/tests alone select none. The manifest does not cover every operation, so this
 mapping is an investigation aid and does not replace focused correctness tests.
 Renames are treated as deletion plus addition so neither source owner is omitted.
+Changed-file Git queries are anchored to this benchmark checkout and ignore inherited
+`GIT_*` overrides, including directory/worktree/index redirection and Windows key-case
+variants. Option parsing accepts only declared flags, not inherited object keys;
+repeatable selectors and literal Python launcher arguments retain their order.
 `--list` and `--dry-run` load no numerical or Python runtime and write no files.
 
 Use `--package-root <path>` once to measure a complete, already-built ndarx package

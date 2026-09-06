@@ -18,17 +18,26 @@ const BUILD_FIELDS = ['sourceRevision', 'packageIdentity', 'releaseManifestSha25
 const ENVIRONMENT_FIELDS = ['platform', 'arch', 'os', 'cpuModel', 'logicalCpuCount', 'totalMemoryBytes',
   'node', 'v8', 'napi', 'rustc', 'rustHost', 'rustFlags', 'targetFeatures'];
 
-function bindCandidateScopes(comparison, memory) {
-  // Each verifier has already bound every report to its envelope and reviewed
-  // host/policy. Stable memory and stable+experimental comparison closures are
-  // intentionally different; their shared retained archives bind the package.
-  for (const key of BUILD_FIELDS) same(comparison.envelope.build[key], memory.envelope.build[key], `required candidate ${key}`);
+/**
+ * Check prospective shared native execution conditions after owning scope byte
+ * verification. This does not compare build/review identities or observations,
+ * so separately reviewed baseline builds may use it without invented candidates.
+ */
+export function validateRequiredNativeConditions(comparison, memory) {
   same(comparison.host.procedure, memory.host.procedure, 'required candidate host procedure');
   for (const key of ENVIRONMENT_FIELDS) same(comparison.host.environment[key], memory.host.environment[key],
     `required candidate host environment ${key}`);
   same(comparison.host.environment.ndarxTier, memory.host.environment.tier, 'required candidate native tier');
   for (const key of ['threadMode', 'threadEnvironment']) same(comparison.policy.measurement[key], memory.policy.measurement[key],
     `required candidate ${key}`);
+}
+
+function bindCandidateScopes(comparison, memory) {
+  // Each verifier has already bound every report to its envelope and reviewed
+  // host/policy. Stable memory and stable+experimental comparison closures are
+  // intentionally different; their shared retained archives bind the package.
+  for (const key of BUILD_FIELDS) same(comparison.envelope.build[key], memory.envelope.build[key], `required candidate ${key}`);
+  validateRequiredNativeConditions(comparison, memory);
   const memoryArtifacts = memory.reports[0].artifactProvenance;
   const relativeKey = comparison.host.environment.platform === 'win32' ? (value) => value.toLowerCase() : (value) => value;
   const sharedFiles = new Map(memoryArtifacts.loadedJavaScriptArtifacts.map((artifact) => [relativeKey(artifact.relativePath), artifact]));

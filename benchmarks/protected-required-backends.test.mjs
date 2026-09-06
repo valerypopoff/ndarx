@@ -5,8 +5,11 @@ import { requiredBackendsFixture, rewriteBackendWasm, backendPolicyBytes, backen
 import { put, encode, bindReview } from '../tests/support/protected-evidence-fixture.mjs';
 import { rewriteComparison } from '../tests/support/protected-required-scopes-fixture.mjs';
 import { bindWasmReview } from '../tests/support/protected-wasm-fixture.mjs';
-import { evaluateProtectedWasmEvidence } from './protected-wasm-schema.mjs';
-import { evaluateProtectedRequiredBackends, readProtectedRequiredBackendPolicy, PROTECTED_REQUIRED_BACKENDS_SCOPE } from './protected-required-backends.mjs';
+import { evaluateProtectedWasmEvidence, verifyProtectedWasmEvidenceBytes } from './protected-wasm-schema.mjs';
+import { verifyProtectedEvidenceBytes } from './protected-baseline-schema.mjs';
+import { verifyProtectedMemoryEvidenceBytes } from './protected-memory-schema.mjs';
+import { evaluateProtectedRequiredBackends, readProtectedRequiredBackendPolicy, PROTECTED_REQUIRED_BACKENDS_SCOPE,
+  validateRequiredBackendConditions, validateRequiredBackendObservations } from './protected-required-backends.mjs';
 
 function invalid(input, pattern) {
   const result = evaluateProtectedRequiredBackends(input);
@@ -24,6 +27,13 @@ function changePolicy(input, edit) {
 function assertWasmPass(pair) {
   const result = evaluateProtectedWasmEvidence(pair.baseline, pair.candidate);
   assert.equal(result.exitCode, 0, result.reasons.join('; '));
+}
+function verifiedSide(input, role = 'baseline') {
+  return {
+    comparison: verifyProtectedEvidenceBytes(input.comparison[role].envelope, input.comparison[role].files),
+    memory: verifyProtectedMemoryEvidenceBytes(input.memory[role].envelope, input.memory[role].files),
+    flavors: [...input.wasm.values()].map((pair) => verifyProtectedWasmEvidenceBytes(pair[role].envelope, pair[role].files)),
+  };
 }
 
 test('explicit nonempty flavor subsets compose original native and flavor evidence without implying undeclared coverage', () => {
@@ -126,6 +136,79 @@ test('required scopes retain separately reviewed baseline builds and per-flavor 
   assert.equal(result.exitCode, 0, result.reasons.join('; '));
   assert.notEqual(input.wasm.get('simd').baseline.envelope.baselineReview.sha256,
     input.wasm.get('scalar').baseline.envelope.baselineReview.sha256);
+  rewriteBackendWasm(input.wasm.get('simd'), ['baseline'], (report) => {
+    const raw = report.artifactProvenance;
+    raw.loadedJavaScriptArtifacts[0].sha256 = 'f'.repeat(64);
+    raw.loadedJavaScriptClosure = javascriptClosureMetadata('', raw.loadedJavaScriptArtifacts);
+  });
+  const verified = verifiedSide(input);
+  const before = structuredClone(verified);
+  assert.notEqual(verified.flavors[0].envelope.build.javascriptClosureSha256,
+    verified.flavors[1].envelope.build.javascriptClosureSha256);
+  assert.equal(validateRequiredBackendConditions(verified), undefined);
+  assert.equal(validateRequiredBackendObservations([verified]), undefined);
+  assert.deepEqual(verified, before, 'baseline preflight must not mutate verified inputs');
+});
+
+test('baseline-only shared condition checks reject incompatible host, thread, compiler and recorded engine declarations', () => {
+  const host = requiredBackendsFixture();
+  rewriteBackendWasm(host.wasm.get('scalar'), ['baseline'], (report) => {
+    report.environment.cpuModel += '-other';
+    for (const sample of report.samples) for (const tier of ['native', 'wasm']) sample[tier].environment.cpuModel = report.environment.cpuModel;
+  });
+  assert.throws(() => validateRequiredBackendConditions(verifiedSide(host)), /host environment cpuModel mismatch/);
+  const threads = requiredBackendsFixture({ memoryOptions: { threadMode: 'inherited' } });
+  assert.throws(() => validateRequiredBackendConditions(verifiedSide(threads)), /threadMode mismatch/);
+  const abi = requiredBackendsFixture({ flavors: ['scalar', 'simd'] });
+  rewriteBackendWasm(abi.wasm.get('simd'), ['baseline'], (report) => {
+    for (const sample of report.samples) for (const tier of ['native', 'wasm']) sample[tier].runtime.runtime.modules = '138';
+  });
+  assert.throws(() => validateRequiredBackendConditions(verifiedSide(abi)), /Node engine\/ABI mismatch/);
+  for (const [edit, pattern] of [
+    [(report) => { report.source.runtimeIdentity.runtime = { modules: '138' }; }, /comparison engine modules mismatch/],
+    [(report) => { report.environment.compilerMetadata = { artifactBuild: 'different' }; }, /recorded comparison compiler metadata mismatch/],
+  ]) {
+    const input = requiredBackendsFixture();
+    rewriteComparison(input.comparison, ['baseline'], edit);
+    bindBackendComparisonConsumers(input.comparison);
+    assert.throws(() => validateRequiredBackendConditions(verifiedSide(input)), pattern);
+  }
+});
+
+test('shared condition checks retain separate host profile reviews but require the same host procedure', () => {
+  const input = requiredBackendsFixture();
+  const side = input.wasm.get('scalar').baseline;
+  const host = JSON.parse(side.files.get(side.envelope.hostProfile.file));
+  host.id = 'another-reviewed-baseline-host-profile';
+  host.reviewedBy = 'another-baseline-reviewer';
+  side.envelope.hostProfile = put(side, side.envelope.hostProfile.file, encode(host));
+  bindWasmReview(input.wasm.get('scalar'));
+  assert.equal(validateRequiredBackendConditions(verifiedSide(input)), undefined);
+  host.procedure.power += '-other';
+  side.envelope.hostProfile = put(side, side.envelope.hostProfile.file, encode(host));
+  bindWasmReview(input.wasm.get('scalar'));
+  assert.throws(() => validateRequiredBackendConditions(verifiedSide(input)), /host procedure mismatch/);
+});
+
+test('baseline-only observation preflight rejects cross-scope reused identities, intervals and consumers', () => {
+  const base = verifiedSide(requiredBackendsFixture({ flavors: ['scalar', 'simd'] }));
+  // These are unit mutations of verified projections; the owning byte verifiers
+  // remain mandatory before this helper and are exercised by verifiedSide.
+  for (const [edit, pattern] of [
+    [(side) => { side.flavors[0].envelope.observations[0].id = side.memory.envelope.observations[0].id; }, /globally distinct observation UUIDs/],
+    [(side) => { side.flavors[0].envelope.observations[0].report.sha256 = side.memory.envelope.observations[0].report.sha256; }, /distinct original reports/],
+    [(side) => { side.flavors[0].envelope.observations[0].startedAt = side.memory.envelope.observations[0].completedAt; }, /intervals must not overlap or touch/],
+    [(side) => { side.flavors[0].packageRoots.add(side.memory.reports[0].artifactProvenance.packageRoot); }, /distinct installed consumers/],
+    [(side) => { side.flavors[1].executionIdentities.add([...side.flavors[0].executionIdentities][0]); }, /distinct worker executions/],
+  ]) {
+    const side = structuredClone(base); edit(side);
+    assert.throws(() => validateRequiredBackendObservations([side]), pattern);
+  }
+  assert.throws(() => validateRequiredBackendObservations([]), /verified required backend sides/);
+  assert.throws(() => validateRequiredBackendConditions({ ...base, flavors: [] }), /verified required Wasm flavors/);
+  const input = requiredBackendsFixture();
+  assert.equal(validateRequiredBackendObservations([verifiedSide(input), verifiedSide(input, 'candidate')]), undefined);
+  assert.throws(() => validateRequiredBackendObservations([base, base]), /globally distinct observation UUIDs/);
 });
 
 test('stable closure and individual stable file sizes must agree while comparison closure remains separate', () => {

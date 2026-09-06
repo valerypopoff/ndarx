@@ -5,6 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,7 @@ import {
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const helperUrl = new URL('../tests/support/retained-collector-producer-fixture.mjs', import.meta.url).href;
 const producerUrl = new URL('../benchmarks/comparison-report.mjs', import.meta.url).href;
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 async function writeBaselineFixture(root, baseline) {
   const time = Date.now() - 600_000;
@@ -96,11 +98,22 @@ test('fixture cleanup preserves a dangling replacement lock and removes only unl
 
 test('real archives, candidate verification, offline npm, child receipts and collector compose successfully', { timeout: 90_000 }, async (t) => {
   const paths = await setup(t);
+  const run = paths.dependencies.runRetained;
+  const inspected = [];
+  paths.dependencies.runRetained = (input, context) => run(input, { ...context, afterProducer: async (hook) => {
+    const report = await json(input.passthrough[3]);
+    assert.equal(existsSync(hook.packageRoot), true, 'the actual owned consumer must still exist at inspection');
+    const bytes = await readFile(report.source.nativeArtifact.path);
+    assert.deepEqual({ sha256: digest(bytes), sizeBytes: bytes.length }, hook.archives.platformNativeArtifacts.get(hook.target));
+    await context.afterProducer(hook);
+    inspected.push(hook.packageRoot);
+  } });
   const { receipt, verdict, envelopePath } = await collectProtectedNativeEvidence(paths.options, paths.dependencies);
   assert.equal(verdict.exitCode, 0);
   assert.equal(receipt.acceptanceEstablished, false);
   assert.deepEqual(receipt.authority, { workflowAuthenticated: false, baselineReviewAuthorized: false, physicalHostControlEstablished: false });
   assert.equal(paths.runs.length, 3);
+  assert.equal(inspected.length, 3);
   const installers = paths.commands.filter((command) => command.args[1] === 'install');
   const producers = paths.commands.filter((command) => command.args[0] === '--expose-gc');
   assert.equal(installers.length, 3);
@@ -124,6 +137,44 @@ test('real archives, candidate verification, offline npm, child receipts and col
   }
   await verifyCandidateRecord({ record: paths.record, root: paths.root, releaseDirectory: paths.options.releaseDirectory,
     observationsDirectory: paths.options.observationsDirectory });
+});
+
+test('installed artifact corruption and coherent native claims stop before the next real installation', { timeout: 90_000 }, async (t) => {
+  for (const variant of ['native', 'native-and-claim', 'javascript', 'provenance', 'post-inspection-report']) {
+    const paths = await setup(t);
+    const run = paths.dependencies.runRetained;
+    let installedRoot;
+    paths.dependencies.runRetained = (input, context) => run(input, { ...context, afterProducer: async (hook) => {
+      installedRoot = hook.packageRoot;
+      const output = input.passthrough[3];
+      const report = await json(output);
+      if (variant === 'post-inspection-report') {
+        await context.afterProducer(hook);
+        await appendFile(output, '\n');
+        return;
+      }
+      const artifact = variant === 'javascript' ? report.source.loadedJavaScriptArtifacts[0]
+        : variant === 'provenance' ? report.source.releaseProvenance : report.source.nativeArtifact;
+      const bytes = await readFile(artifact.path);
+      bytes[0] ^= 1;
+      await writeFile(artifact.path, bytes);
+      if (variant === 'native-and-claim') {
+        artifact.sha256 = digest(bytes);
+        await writeFile(output, encode(report));
+      }
+      await context.afterProducer(hook);
+    } });
+    const rejection = variant === 'native-and-claim' ? /retained platform archive/
+      : variant === 'post-inspection-report' ? /report bytes verified before installed consumer cleanup/
+        : /inspected (native artifact|JavaScript artifact|release provenance) bytes/;
+    await assert.rejects(collectProtectedNativeEvidence(paths.options, paths.dependencies), rejection);
+    assert.equal(paths.runs.length, 1, variant);
+    assert.equal(paths.commands.filter((command) => command.args[1] === 'install').length, 1);
+    assert.equal(existsSync(installedRoot), false, 'owned consumer must be removed after a failed inspection');
+    assert.equal(existsSync(join(paths.options.outputDirectory, 'collection.json')), false);
+    assert.equal(existsSync(paths.dependencies.hostLockDirectory), false);
+    assert.equal((await json(join(paths.options.outputDirectory, 'collection.failed.json'))).acceptanceEstablished, false);
+  }
 });
 
 test('real installed-package producer diagnostic reaches schema validation and is rejected for its profile', { timeout: 45_000 }, async (t) => {
