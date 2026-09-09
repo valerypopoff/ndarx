@@ -21,8 +21,9 @@ use ndarx_core::sort;
 use ndarx_core::stats;
 use ndarx_core::ufunc::{
     binary_ufunc, binary_ufunc_inplace, binary_ufunc_into, binary_ufunc_scalar,
-    binary_ufunc_scalar_inplace, clip as core_clip, compare_ufunc, fma_f64_contiguous, unary_ufunc,
-    unary_ufunc_into, where_ternary as core_where, BinaryOp, CompareOp, UnaryOp,
+    binary_ufunc_scalar_inplace, binary_ufunc_scalar_left, clip as core_clip, compare_ufunc,
+    fma_f64_contiguous, unary_ufunc, unary_ufunc_into, where_ternary as core_where, BinaryOp,
+    CompareOp, UnaryOp,
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
@@ -1282,6 +1283,14 @@ pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Elementwise addition: scalar + array.
+#[napi(js_name = "addScalarLeft")]
+pub fn add_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_scalar_left(BinaryOp::Add, scalar, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Elementwise subtraction of two arrays.
 #[napi(js_name = "subtract")]
 pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
@@ -1294,6 +1303,14 @@ pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 #[napi(js_name = "subtractScalar")]
 pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
     binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise subtraction: scalar - array.
+#[napi(js_name = "subtractScalarLeft")]
+pub fn subtract_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_scalar_left(BinaryOp::Subtract, scalar, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
@@ -1314,6 +1331,14 @@ pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Elementwise multiplication: scalar * array.
+#[napi(js_name = "multiplyScalarLeft")]
+pub fn multiply_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_scalar_left(BinaryOp::Multiply, scalar, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Elementwise division of two arrays.
 #[napi(js_name = "divide")]
 pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
@@ -1330,6 +1355,14 @@ pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Elementwise division: scalar / array.
+#[napi(js_name = "divideScalarLeft")]
+pub fn divide_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_scalar_left(BinaryOp::Divide, scalar, &b.inner)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
 /// Elementwise power of two arrays.
 #[napi(js_name = "power")]
 pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
@@ -1342,6 +1375,14 @@ pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 #[napi(js_name = "powerScalar")]
 pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
     binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar)
+        .map(|arr| NdArray { inner: arr })
+        .map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// Elementwise power: scalar ** array.
+#[napi(js_name = "powerScalarLeft")]
+pub fn power_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+    binary_ufunc_scalar_left(BinaryOp::Power, scalar, &b.inner)
         .map(|arr| NdArray { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }

@@ -54,14 +54,27 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
     }
   });
 
-  it('stable rejects unsupported views and incompatible rank-3 batches without silently making them contiguous', () => {
-    const vector = stable.fromFloat64Array(new Float64Array(15), [15]);
-    for (const view of [vector.getItem('1:14:2'), vector.getItem('13:0:-2')]) {
-      expect(() => stable.add(view, view)).toThrow(/C-contiguous/);
+  it('stable handles supported strided arithmetic while retaining explicit unsupported-view and batch boundaries', () => {
+    const vector = stable.fromFloat64Array(Float64Array.from({ length: 15 }, (_, index) => index), [15]);
+    for (const [view, expected] of [
+      [vector.getItem('1:14:2'), [2, 6, 10, 14, 18, 22, 26]],
+      [vector.getItem('13:0:-2'), [26, 22, 18, 14, 10, 6, 2]],
+    ]) {
+      // The input view intentionally cannot be materialized through the
+      // stable tolist boundary; arithmetic must nevertheless produce a dense
+      // independent result with the view's logical ordering.
+      expect(stable.add(view, view).tolist()).toEqual(expected);
       expect(() => view.copy()).toThrow(/contiguous arrays or transpose views/);
     }
-    const matrix = stable.fromFloat64Array(new Float64Array(64 * 64), [64, 64]).T;
-    expect(() => stable.add(matrix, matrix)).toThrow(/C-contiguous/);
+    const matrix = stable.fromFloat64Array(
+      Float64Array.from({ length: 64 * 64 }, (_, index) => index),
+      [64, 64],
+    ).T;
+    const doubledTranspose = stable.add(matrix, matrix).tolist();
+    expect(doubledTranspose).toHaveLength(64);
+    expect(doubledTranspose[0]).toHaveLength(64);
+    expect(doubledTranspose[0][1]).toBe(128);
+    expect(doubledTranspose[1][0]).toBe(2);
     expect(() => stable.matmul(matrix, matrix)).toThrow(/C-contiguous/);
     expect(() => matrix.copy()).not.toThrow();
     const a = stable.fromFloat64Array(new Float64Array(2 * 16 * 32), [2, 16, 32]);

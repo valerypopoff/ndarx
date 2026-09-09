@@ -200,6 +200,35 @@ describe('supported alpha package root', () => {
     ) => ndarx.INdArray)(pair, joinOptions).shape).toEqual([2, 1, 2]);
     expect(pairReads).toBe(1);
     expect(joinAxisReads).toBe(1);
+
+    // Validate the list length before allocating a JavaScript staging array.
+    // A Proxy keeps this a bounded regression test rather than an allocation
+    // stress test while exercising the public runtime boundary.
+    const oversizedList = new Proxy([], {
+      get(target, property, receiver) {
+        if (property === 'length') return Number.MAX_SAFE_INTEGER;
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    expectErrorCode(
+      () => (ndarx.concatenate as unknown as (arrays: unknown) => unknown)(oversizedList),
+      'NDARX_E_VALUE',
+    );
+
+    let listLengthReads = 0;
+    const unstableLengthList = new Proxy([row], {
+      get(target, property, receiver) {
+        if (property === 'length') {
+          listLengthReads += 1;
+          return listLengthReads === 1 ? 1 : Number.MAX_SAFE_INTEGER;
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    expect((ndarx.concatenate as unknown as (
+      arrays: unknown,
+    ) => ndarx.INdArray)(unstableLengthList).tolist()).toEqual([[5, 6]]);
+    expect(listLengthReads).toBe(1);
   });
 
   it('uses receiver-sensitive shared methods and rejects forged backend prototypes', () => {
@@ -667,13 +696,13 @@ describe('supported alpha package root', () => {
       { call: () => matrix.getItem('newaxis'), code: 'NDARX_E_INDEX' },
       { call: () => (ndarx.take as unknown as (a: ndarx.INdArray, i: number[]) => unknown)(matrix, [0]), code: 'NDARX_E_TYPE' },
       { call: () => ndarx.take(matrix, [0.5], 0), code: 'NDARX_E_INDEX' },
-      { call: () => (ndarx.concatenate as unknown as (a: ndarx.INdArray[]) => unknown)([matrix]), code: 'NDARX_E_VALUE' },
+      { call: () => (ndarx.concatenate as unknown as (a: ndarx.INdArray[]) => unknown)([]), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.concatenate as unknown as (
         a: ndarx.INdArray[],
         o: { axis: number },
-      ) => unknown)([matrix, matrix], { axis: 1 }), code: 'NDARX_E_AXIS' },
+      ) => unknown)([matrix, matrix], { axis: 2 }), code: 'NDARX_E_AXIS' },
       { call: () => (ndarx.concatenate as unknown as (...args: unknown[]) => unknown)([matrix, matrix], { axis: null }), code: 'NDARX_E_AXIS' },
-      { call: () => (ndarx.vstack as unknown as (a: ndarx.INdArray[]) => unknown)([row, row, row]), code: 'NDARX_E_VALUE' },
+      { call: () => ndarx.hstack([matrix, ndarx.array([5, 6])]), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.array as unknown as (value: number[][][]) => unknown)([[[1]]]), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.linspace as unknown as (a: number, b: number) => unknown)(0, 1), code: 'NDARX_E_TYPE' },
       { call: () => (ndarx.zeros as unknown as (...args: unknown[]) => unknown)([1], 'float64', 'extra'), code: 'NDARX_E_TYPE' },
@@ -696,5 +725,54 @@ describe('supported alpha package root', () => {
         expect((error as ndarx.NdarxError).code).toBe(failure.code);
       }
     }
+  });
+
+  it('supports scalar arithmetic on either side and strided Float64 arithmetic', () => {
+    const vector = ndarx.array([1, 2, 3]);
+    const transposed = ndarx.array([[1, 2], [3, 4]]).T;
+
+    expect(ndarx.add(vector, 2).tolist()).toEqual([3, 4, 5]);
+    expect(ndarx.subtract(10, vector).tolist()).toEqual([9, 8, 7]);
+    expect(ndarx.multiply(2, vector).tolist()).toEqual([2, 4, 6]);
+    expect(ndarx.divide(12, vector).tolist()).toEqual([12, 6, 4]);
+    expect(ndarx.power(2, vector).tolist()).toEqual([2, 4, 8]);
+    expect(ndarx.power(vector, 2).tolist()).toEqual([1, 4, 9]);
+    expect(ndarx.add(transposed, transposed).tolist()).toEqual([[2, 6], [4, 8]]);
+    expect(ndarx.negative(transposed).tolist()).toEqual([[-1, -3], [-2, -4]]);
+    expectErrorCode(
+      () => (ndarx.add as unknown as (left: number, right: number) => unknown)(1, 2),
+      'NDARX_E_TYPE',
+    );
+  });
+
+  it('joins n-ary Float64 inputs across documented ranks and layouts', () => {
+    const first = ndarx.array([1, 2]);
+    const second = ndarx.array([3, 4]);
+    const third = ndarx.array([5, 6]);
+    const matrix = ndarx.array([[1, 2], [3, 4]]);
+    const transposed = matrix.T;
+    const scalarOne = ndarx.arrayFromFlat([1], []);
+    const scalarTwo = ndarx.arrayFromFlat([2], []);
+    const cube = ndarx.arrayFromFlat([1, 2, 3, 4], [1, 2, 2]);
+
+    expect(ndarx.concatenate([first, second, third], { axis: -1 }).tolist())
+      .toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ndarx.concatenate([cube, cube, cube], { axis: -3 }).shape).toEqual([3, 2, 2]);
+    expect(ndarx.stack([first, second, third], { axis: -1 }).tolist())
+      .toEqual([[1, 3, 5], [2, 4, 6]]);
+    expect(ndarx.stack([scalarOne, scalarTwo]).tolist()).toEqual([1, 2]);
+    expect(ndarx.stack([transposed, transposed, transposed], { axis: 1 }).tolist())
+      .toEqual([[[1, 3], [1, 3], [1, 3]], [[2, 4], [2, 4], [2, 4]]]);
+    expect(ndarx.vstack([first, second, third]).tolist())
+      .toEqual([[1, 2], [3, 4], [5, 6]]);
+    expect(ndarx.vstack([scalarOne, scalarTwo]).tolist()).toEqual([[1], [2]]);
+    expect(ndarx.hstack([first, second, third]).tolist()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(ndarx.hstack([scalarOne, scalarTwo]).tolist()).toEqual([1, 2]);
+    expect(ndarx.concatenate([transposed, transposed, transposed], { axis: 1 }).tolist())
+      .toEqual([[1, 3, 1, 3, 1, 3], [2, 4, 2, 4, 2, 4]]);
+    expect(ndarx.vstack([transposed, transposed]).tolist())
+      .toEqual([[1, 3], [2, 4], [1, 3], [2, 4]]);
+    expect(ndarx.hstack([transposed, transposed]).tolist())
+      .toEqual([[1, 3, 1, 3], [2, 4, 2, 4]]);
   });
 });

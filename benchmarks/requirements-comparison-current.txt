@@ -1,0 +1,4 @@
+# Current-NumPy performance scorecard only. Correctness fixtures remain pinned
+# separately in requirements-comparison.txt and tests/crossval/generate_crossval.py.
+numpy==2.5.3
+threadpoolctl==3.6.0

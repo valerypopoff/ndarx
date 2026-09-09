@@ -4,19 +4,26 @@ import {
   argmax,
   array,
   arrayFromFlat,
+  divide,
   frombuffer,
   concatenate,
+  hstack,
   linspace,
   matmul,
   mean,
   min,
+  multiply,
+  power,
+  stack,
   std,
+  subtract,
   sum,
   take,
   toBuffer,
   toTypedArray,
   tolist,
   variance,
+  vstack,
   zeros,
 } from 'ndarx';
 import type {
@@ -52,7 +59,15 @@ const boolIntegers = bools.astype('int32');
 const widenedInteger: INdArray = zeros([2], 'int32');
 const samples = linspace(0, 1, 5);
 const gathered = take(arrayValue, [0], 0);
-const joined = concatenate([arrayValue, arrayValue], { axis: 0 });
+const joined = concatenate([arrayValue, arrayValue, arrayValue], { axis: -1 });
+const stacked = stack([arrayValue, arrayValue, arrayValue], { axis: -1 });
+const verticallyJoined = vstack([arrayValue, arrayValue, arrayValue]);
+const horizontallyJoined = hstack([arrayValue, arrayValue, arrayValue]);
+const arrayScalarSum: INdArray = add(arrayValue, 2);
+const scalarArrayDifference: INdArray = subtract(10, arrayValue);
+const scalarArrayProduct: INdArray = multiply(2, arrayValue);
+const arrayScalarQuotient: INdArray = divide(arrayValue, 2);
+const scalarArrayPower: INdArray = power(2, arrayValue);
 const reduceOptions: ReduceOptions = Math.random() > 0.5
   ? {}
   : { axis: 0, keepdims: true };
@@ -78,6 +93,14 @@ void boolIntegers;
 void samples;
 void gathered;
 void joined;
+void stacked;
+void verticallyJoined;
+void horizontallyJoined;
+void arrayScalarSum;
+void scalarArrayDifference;
+void scalarArrayProduct;
+void arrayScalarQuotient;
+void scalarArrayPower;
 void variableReduction;
 void variableStatistic;
 void variableBufferArray;
@@ -119,10 +142,8 @@ min(arrayValue, { axis: 0, keepdims: true });
 argmax(arrayValue, { axis: 0 });
 // @ts-expect-error take requires an explicit axis in the alpha contract
 take(arrayValue, [0]);
-// @ts-expect-error concatenate supports exactly one pair
-concatenate([arrayValue]);
-// @ts-expect-error concatenate is axis-0 only
-concatenate([arrayValue, arrayValue], { axis: 1 });
+// @ts-expect-error stable binary ufuncs do not accept two JavaScript scalars
+add(1, 2);
 // @ts-expect-error linspace requires an explicit sample count
 linspace(0, 1);
 // @ts-expect-error linspace has exactly three positional arguments

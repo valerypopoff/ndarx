@@ -54,6 +54,13 @@ evidence, canaries, authority and publication remain OPEN. The September 5 full 
 is historical; no current-build competitiveness claim can be copied from it. Remote
 publication/permission state still needs direct verification.
 
+The September 10 A1.3 follow-up expands the same provisional checkout—not a
+candidate—to documented Float64 scalar/strided arithmetic and n-ary joins, and
+regenerates the direct NumPy corpus to 742 cases. It also adds a separate
+current-NumPy scorecard manifest and a three-observation evaluator. These source
+changes need the normal clean candidate validation; no current performance result
+has been collected and the historical 2.2.6 fixture oracle remains unchanged.
+
 ## Scope to freeze
 
 **Primary promise:** Float64 vectors/matrices for Node.js preprocessing, reductions,
@@ -68,6 +75,8 @@ Required usability work is bounded to:
 2. Removal of the fixture-shaped batched-matmul exception through the small A1 contract change.
 3. One realistic preprocessing/projection example and a worker-thread recipe using the same workflow.
 4. Verified empty-consumer CJS, ESM, TypeScript, native and fallback behavior.
+5. Float64 arithmetic with a JavaScript scalar on either side and C/F/strided
+   inputs, plus n-ary Float64 joining with documented rank/axis/promotion rules.
 
 Not required: all NumPy names, new dtypes, general arbitrary-rank broadcasting, zero-copy
 interop, Arrow/NumPy file formats, browser/GPU support, a new BLAS dependency, cumsum/sort
@@ -223,6 +232,54 @@ ownership, independent projection checks at 4,096×8 and 32,768×8, nonfinite re
 abort propagation. Both native and Wasm packed empty-consumer smokes run all four examples,
 including the worker, through CJS/ESM/declaration checks; the README, getting-started guide,
 limitations, CI example steps and validation map describe the same bounded behavior.
+
+### A1.3 Stable Float64 ergonomics and a current scorecard
+
+**Owners:** `js/stable-api.ts`, `js/loader.ts`, `src/lib.rs`,
+`crates/wasm/src/lib.rs`, `crates/core/src/{concat.rs,ndarray.rs}`,
+`tests/crossval/{generate_crossval.py,alpha-fixture-runner.ts,fixtures.json}`,
+`tests/spec/alpha-public-api.test.ts`, `tests/types/public-api.ts`,
+`docs/tier1-compatibility.json`, `docs/alpha-limitations.md`, and the
+benchmark/doc owners listed below.
+
+Keep the expansion deliberately narrow. The five documented Float64 arithmetic
+operations accept exactly one JavaScript number on either side, or the recorded
+array/array shapes, without claiming arbitrary scalar coercion or general NumPy
+broadcasting. C, F, and strided Float64 inputs are valid where the core kernel
+already materializes the output correctly. Joins accept nonempty dense lists:
+`concatenate` is rank 1–3 with a signed axis; `stack` is same-shape rank 0–2
+with an insertion axis; `vstack`/`hstack` perform only the documented scalar/
+vector promotion and reject incompatible mixed ranks. Bound JavaScript list
+staging before allocation and preserve the stable rank-three ceiling.
+
+The Rust `stack` implementation must reuse `concatenate` after inserting a
+zero-copy singleton-axis view, so one dtype-promotion and strided-copy path owns
+behavior without an intermediate C-order copy. Do not restore per-element Float64
+staging or create an adapter-only numerical kernel. Add direct NumPy cases for
+both scalar sides, transposes, signed axes, n-ary inputs, rank three and
+scalar/vector promotion; run them through the stable root on native and forced
+Wasm. The TypeScript declarations, capability requirements, generated API
+reference, limitations, Tier-1 records and validation dependency map must name
+the same subset.
+
+For performance decisions, add—not replace—the custom
+`comparison-cases-current.json` policy. It has eight stable-root workloads and
+pins NumPy 2.5.3. `comparison-report.mjs` must choose its separate requirements
+file and validate against the manifest's oracle version; canonical historical
+reports remain pinned to 2.2.6. `alpha-performance-floor.mjs` accepts exactly
+three complete clean retained-package reports with one artifact/condition identity,
+recomputes raw rounds, requires each per-run and aggregate ratio to be >=80% of
+NumPy and MAD <=5%, and fails a material aggregate range. A passing local verdict
+does not certify host control, a protected baseline, release eligibility, or a
+global performance claim.
+
+**Implementation update (2026-09-10): DONE locally, pending clean candidate
+validation.** The stable facade and both backends expose scalar-left/right
+operations; direct fixtures now contain 742 records; native and Wasm source
+builds plus the complete native and forced-Wasm suites, contract, fixture,
+manifest, evaluator, API, type, and documentation checks pass. The scorecard
+tools are implemented but no timing has started on this contended host. The 80%
+floor therefore remains OPEN evidence, not a completed alpha or beta gate.
 
 ## A2 — finish current performance decisions without making alpha equal beta
 

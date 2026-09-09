@@ -39,6 +39,10 @@ const canonicalManifestUrl = new URL('../../benchmarks/comparison-cases.json', i
 const canonicalManifestBytes = await readFile(canonicalManifestUrl);
 const canonicalManifest = JSON.parse(canonicalManifestBytes.toString('utf8'));
 const canonicalManifestSha256 = sha256(canonicalManifestBytes);
+const currentAlphaManifestUrl = new URL('../../benchmarks/comparison-cases-current.json', import.meta.url);
+const currentAlphaManifestBytes = await readFile(currentAlphaManifestUrl);
+const currentAlphaManifest = JSON.parse(currentAlphaManifestBytes.toString('utf8'));
+const currentAlphaManifestSha256 = sha256(currentAlphaManifestBytes);
 const artifact = (relativePath, digest) => ({
   path: `dist/${relativePath}`,
   relativePath,
@@ -132,7 +136,25 @@ const matchingComponents = (sourceRevision, { wasm = false } = {}) => ({
   retainedReleaseProvenanceMatchesPackage: true,
 });
 
-export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, threadMode }) => {
+/**
+ * Make a fully validated comparison-report fixture. The current-alpha variant
+ * deliberately remains a custom manifest: it proves the bounded stable-root
+ * floor only and cannot be mistaken for the historical canonical scorecard.
+ */
+export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha256, threadMode,
+  policy = 'canonical',
+}) => {
+  if (policy !== 'canonical' && policy !== 'current-alpha') {
+    throw new Error(`unknown comparison fixture policy: ${policy}`);
+  }
+  const isCurrentAlpha = policy === 'current-alpha';
+  const fixtureManifest = isCurrentAlpha ? currentAlphaManifest : canonicalManifest;
+  const fixtureManifestSha256 = isCurrentAlpha
+    ? currentAlphaManifestSha256
+    : canonicalManifestSha256;
+  const fixtureManifestPath = isCurrentAlpha
+    ? 'benchmarks/comparison-cases-current.json'
+    : 'benchmarks/comparison-cases.json';
   const timing = {
     targetMillisecondsPerRound: 150,
     rounds: 12,
@@ -169,7 +191,7 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       },
     };
   };
-  const cases = canonicalManifest.cases.map((benchmarkCase) => ({
+  const cases = fixtureManifest.cases.map((benchmarkCase) => ({
     ...benchmarkCase,
     threadPolicy,
     lifecyclePolicy: 'bounded-output-134217728-bytes-v2',
@@ -187,7 +209,7 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
     source: {
       gitRevision: sourceRevision,
       worktreeDirty: false,
-      manifest: { path: 'benchmarks/comparison-cases.json', sha256: canonicalManifestSha256 },
+      manifest: { path: fixtureManifestPath, sha256: fixtureManifestSha256 },
       nativeArtifact: {
         path: 'ndarx.linux-x64-gnu.node',
         sha256: '1'.repeat(64),
@@ -205,13 +227,17 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       stableEntry: 'dist/index.js',
       experimentalEntry: 'dist/experimental.js',
     },
-    claimEligibility: { eligible: true, scope: REPORT_SCOPE, reasons: [] },
+    claimEligibility: {
+      eligible: !isCurrentAlpha,
+      scope: REPORT_SCOPE,
+      reasons: isCurrentAlpha ? ['custom-manifest'] : [],
+    },
     selection: {
-      manifestPath: 'benchmarks/comparison-cases.json',
-      manifestSha256: canonicalManifestSha256,
+      manifestPath: fixtureManifestPath,
+      manifestSha256: fixtureManifestSha256,
       manifestCaseCount: cases.length,
       selectedCaseCount: cases.length,
-      manifestKind: 'canonical',
+      manifestKind: isCurrentAlpha ? 'custom' : 'canonical',
       caseSet: 'full',
       runMode: 'full',
       selectedCaseIds: cases.map((entry) => entry.id),
@@ -221,18 +247,30 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       platform: 'linux',
       arch: 'x64',
       os: 'Linux',
+      logicalCpuCount: 8,
+      totalMemoryBytes: 16 * 1024 ** 3,
       threadMode,
       threadPolicy,
+      threadEnvironment: Object.fromEntries(BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, threadMode === '1' ? '1' : 'unset'])),
       garbageCollectionExposed: true,
       node: 'v24.18.0',
+      v8: '13.6',
+      napi: '10',
+      tier: 'native',
+      rustc: '1.95.0',
+      rustHost: 'x86_64-unknown-linux-gnu',
+      rustFlags: 'collector-process-v1: {"CARGO_ENCODED_RUSTFLAGS":null,"RUSTFLAGS":null}',
+      targetFeatures: 'collector-process-v1: NDARX_BENCH_TARGET_FEATURES=null; artifact features not observed',
+      ndarxTier: 'native',
       cpuModel: 'fixture CPU',
       ndarxLinalgBackends: { matmul: 'matrixmultiply', decomposition: 'nalgebra' },
+      dependencies: { ndarray: '1.0.0', 'ndarray-ops': '1.0.0' },
     },
     numpyPolicy: { ...timing, lifecyclePolicy: 'bounded-output-134217728-bytes-v2', threadPolicy },
     memory: { initialRssBytes: 100, maximumObservedRssBytes: 200, maximumObservedRssGrowthBytes: 100 },
     numpyEnvironment: {
       python: '3.12.10', pythonImplementation: 'CPython', platform: 'Linux', machine: 'x86_64', processor: 'fixture CPU',
-      numpy: '2.2.6', threadpoolctl: '3.6.0', numpyConfig: { 'Build Dependencies': { blas: { name: 'openblas' } } },
+      numpy: isCurrentAlpha ? '2.5.3' : '2.2.6', threadpoolctl: '3.6.0', numpyConfig: { 'Build Dependencies': { blas: { name: 'openblas' } } },
       threadMode, threadPolicy,
       threadEnvironment: Object.fromEntries(BENCHMARK_THREAD_ENV_KEYS.map((key) => [key, threadMode === '1' ? '1' : 'unset'])),
       threadPools: [{ user_api: 'blas', internal_api: 'openblas', num_threads: 1, version: '0.3.29' }],

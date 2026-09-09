@@ -6,7 +6,7 @@ use crate::dtype;
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::{BufferReadGuard, NdArray};
-use crate::shape::{allocation_error, checked_nbytes, checked_shape_size, try_vec_with_capacity};
+use crate::shape::{allocation_error, checked_nbytes, checked_shape_size};
 use half::f16;
 
 struct LockedSources<'a> {
@@ -430,48 +430,16 @@ pub fn stack(arrays: &[&NdArray], axis: usize) -> NdarxResult<NdArray> {
         }
     }
 
-    // Promote dtypes across all inputs (NumPy behavior)
-    let mut out_dtype = arrays[0].dtype();
-    for arr in arrays.iter().skip(1) {
-        out_dtype = dtype::promote(out_dtype, arr.dtype());
+    // Add a zero-copy length-one view axis to each input, then let concatenate
+    // own dtype promotion and copying. This keeps transposed and arbitrary
+    // strided inputs out of the old per-element f64 staging path and avoids a
+    // temporary C-order copy before the final output allocation.
+    let mut expanded = Vec::with_capacity(arrays.len());
+    for array in arrays {
+        expanded.push(array.insert_axis(axis)?);
     }
-
-    // Build output shape: insert len(arrays) at the axis position
-    let mut out_shape = Vec::with_capacity(ndim + 1);
-    for &dim in &ref_shape[..axis] {
-        out_shape.push(dim);
-    }
-    out_shape.push(arrays.len());
-    for &dim in &ref_shape[axis..] {
-        out_shape.push(dim);
-    }
-
-    let out_ndim = out_shape.len();
-    let out_size = checked_shape_size(&out_shape, "stack")?;
-    checked_nbytes(&out_shape, out_dtype.itemsize(), "stack")?;
-    let mut out_data = try_vec_with_capacity::<f64>(out_size, "stack temporary")?;
-
-    let mut indices = vec![0usize; out_ndim];
-    for _ in 0..out_size {
-        let arr_idx = indices[axis];
-        let mut src_indices: Vec<usize> = Vec::with_capacity(ndim);
-        for (d, &idx) in indices.iter().enumerate() {
-            if d != axis {
-                src_indices.push(idx);
-            }
-        }
-        out_data.push(arrays[arr_idx].item(&src_indices)?);
-
-        for d in (0..out_ndim).rev() {
-            indices[d] += 1;
-            if indices[d] < out_shape[d] {
-                break;
-            }
-            indices[d] = 0;
-        }
-    }
-
-    NdArray::from_f64_vec(&out_data, &out_shape, out_dtype)
+    let refs: Vec<&NdArray> = expanded.iter().collect();
+    concatenate(&refs, axis)
 }
 
 /// Vertical stack (row-wise). Equivalent to concatenate along axis 0.
@@ -699,6 +667,21 @@ mod tests {
         assert_eq!(result.shape(), &[2, 3]);
         assert!((result.item(&[0, 0]).unwrap() - 1.0).abs() < 1e-10);
         assert!((result.item(&[1, 0]).unwrap() - 4.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn stack_strided_inputs_preserves_logical_order_without_materializing_inputs() {
+        let base = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let transposed = base.transpose();
+
+        let result = stack(&[&transposed, &transposed], 1).unwrap();
+        assert_eq!(result.shape(), &[3, 2, 2]);
+        assert!(result.is_c_contiguous());
+        assert_eq!(
+            result.to_f64_vec().unwrap(),
+            vec![1.0, 4.0, 1.0, 4.0, 2.0, 5.0, 2.0, 5.0, 3.0, 6.0, 3.0, 6.0]
+        );
     }
 
     #[test]

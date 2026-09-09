@@ -17,6 +17,7 @@ that must remain protected while those gaps are closed.
 | Main CI (`ci.yml`) | Builds, tests, lints, checks compatibility evidence, and audits root dependencies | Correctness and engineering health only; no performance claim |
 | Weekly snapshot (`bench-regression.yml`) | Installs the pinned Python oracle, runs the serialized Vitest inventory and canonical comparison once, saves an environment-stamped native snapshot, and generates a native/Wasm slowdown report | Report-only; command failures fail the workflow, but measured changes are not compared to a protected baseline |
 | `benchmarks/comparison-report.mjs` | Runs the manifest-selected, operation-aligned ndarx/NumPy/JavaScript cases and emits validated pairwise ratios with artifact provenance | Diagnostic by default; only the retained-package runner can satisfy its source/artifact prerequisite |
+| `benchmarks/comparison-cases-current.json` + `benchmarks/alpha-performance-floor.mjs` | Defines and evaluates the eight-case stable-root current-NumPy scorecard: three retained-package, fixed-one-thread reports using NumPy 2.5.3 | Bounded local floor only; every run and aggregate must be at least 80% of NumPy with <=5% MAD. Missing host/runtime/compiler, dependency, Node-thread, observed NumPy pool, or retained-release provenance fails closed; a passing verdict still does not establish host control, protected acceptance, or a general performance guarantee |
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope, combined-native or explicit required-backend offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `scripts/protected-gate-inputs.mjs` | Preflights one digest-pinned baseline set with exact native/flavor inventory, original bytes, scope health and shared conditions | Read-only input validation; does not authorize reviews, run measurements or activate a gate |
@@ -38,6 +39,38 @@ The old Phase-0 CI jobs and warning-swallowing regression wrapper were removed.
 Their Linux baseline files were missing measurement metadata or provenance and
 could either skip comparison or give false confidence. No replacement baseline
 has been invented from this Windows checkout.
+
+## Current-alpha scorecard
+
+The historical canonical comparison and the current-alpha scorecard have
+different purposes and pinned NumPy environments. The former remains the
+2.2.6 broad diagnostic inventory. The latter is a narrow, current NumPy 2.5.3
+decision packet for the supported root only: Float64 allocating `add` at 100K
+and 1M; scalar `sum` at 100K, 1M and 10M; 2x100K `concatenate`; and 256/512
+`matmul`. It must never be relabelled as fixture compatibility, a weighted
+whole-library score, or a protected baseline.
+
+Only after a quiet host has been reserved and a clean retained package has been
+created, make three separate full reports without concurrent builds, tests,
+installers, or unrelated workloads:
+
+```powershell
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r1.json"
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r2.json"
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r3.json"
+npm run bench:alpha:floor -- --report "<fresh>/alpha-current-r1.json" --report "<fresh>/alpha-current-r2.json" --report "<fresh>/alpha-current-r3.json" --output "<fresh>/alpha-current-verdict.json"
+```
+
+The runner selects `requirements-comparison-current.txt` automatically. The
+evaluator requires the exact manifest digest, full selection, NumPy included,
+fixed-one-thread conditions (including every observed NumPy pool), one clean retained
+source/artifact identity, exact host/runtime/methodology agreement, unique completed reports,
+all per-run ratios
+at or above 80%, and per-run plus aggregate MAD at or below 5%. It also rejects
+an aggregate range above 10%, closing the blind spot where a median-of-three MAD
+can be zero despite one materially divergent observation. Exit 0 is a local
+scorecard pass; exit 1 is a valid below-floor scorecard; exit 2 is malformed or
+incomparable evidence. It never creates a release or protected-performance claim.
 
 The weekly workflow grants only read access to repository contents and pins
 every third-party action to a reviewed commit. Updating an action is therefore

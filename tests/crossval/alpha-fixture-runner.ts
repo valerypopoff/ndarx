@@ -366,8 +366,22 @@ function runFlatten(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
 
 function runBinary(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
-  const left = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
-  const right = makeFloatArray(api, args.b as Array<number | string>, args.b_shape as number[]);
+  const leftBase = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
+  const left = args.a_layout === 'transpose' ? leftBase.T : leftBase;
+  const scalar = args.scalar as number | undefined;
+  const scalarOnLeft = args.scalar_position === 'left';
+  if (scalar !== undefined) {
+    switch (op) {
+      case 'add': return { result: scalarOnLeft ? api.add(scalar, left) : api.add(left, scalar) };
+      case 'subtract': return { result: scalarOnLeft ? api.subtract(scalar, left) : api.subtract(left, scalar) };
+      case 'multiply': return { result: scalarOnLeft ? api.multiply(scalar, left) : api.multiply(left, scalar) };
+      case 'divide': return { result: scalarOnLeft ? api.divide(scalar, left) : api.divide(left, scalar) };
+      case 'power': return { result: scalarOnLeft ? api.power(scalar, left) : api.power(left, scalar) };
+      default: throw new Error(`Unsupported stable scalar binary fixture: ${op}`);
+    }
+  }
+  const rightBase = makeFloatArray(api, args.b as Array<number | string>, args.b_shape as number[]);
+  const right = args.b_layout === 'transpose' ? rightBase.T : rightBase;
 
   switch (op) {
     case 'add': return { result: api.add(left, right) };
@@ -381,7 +395,8 @@ function runBinary(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
 
 function runUnary(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
-  const source = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
+  const base = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
+  const source = args.a_layout === 'transpose' ? base.T : base;
 
   switch (op) {
     case 'negative': return { result: api.negative(source) };
@@ -537,6 +552,14 @@ function runAlphaWorkflow(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult 
   const rightValues = args.right as number[][] | undefined;
   const left = leftValues === undefined ? undefined : api.array(leftValues, 'float64');
   const right = rightValues === undefined ? undefined : api.array(rightValues, 'float64');
+  const joinInputs = (args.arrays as Array<{
+    data: Array<number | string>;
+    shape: number[];
+    layout?: string;
+  }> | undefined)?.map((input) => {
+    const base = makeFloatArray(api, input.data, input.shape);
+    return input.layout === 'transpose' ? base.T : base;
+  });
 
   switch (op) {
     case 'arrayNested': return { result: api.array(nested!, 'float64') };
@@ -552,6 +575,10 @@ function runAlphaWorkflow(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult 
     case 'stackAxis1': return { result: api.stack([left!, right!], { axis: 1 }) };
     case 'vstack': return { result: api.vstack([left!, right!]) };
     case 'hstack': return { result: api.hstack([left!, right!]) };
+    case 'concatenateJoin': return { result: api.concatenate(joinInputs!, { axis: args.axis as number }) };
+    case 'stackJoin': return { result: api.stack(joinInputs!, { axis: args.axis as number }) };
+    case 'vstackJoin': return { result: api.vstack(joinInputs!) };
+    case 'hstackJoin': return { result: api.hstack(joinInputs!) };
     default: throw new Error(`Unsupported stable alpha workflow fixture: ${op}`);
   }
 }

@@ -10,9 +10,7 @@ import type { SupportedList, SupportedNdArray } from './supported-array.js';
 import {
   array as internalArray,
   concatenate as internalConcatenate,
-  hstack as internalHstack,
   stack as internalStack,
-  vstack as internalVstack,
 } from './api.js';
 import {
   abs as internalAbs,
@@ -27,10 +25,12 @@ import {
   ones as internalOnes,
   isTrustedNdArray,
   invokeStableBinaryKernel,
+  invokeStableScalarBinaryKernel,
   invokeStableBackendMethod,
   readStableBackendProperty,
   sqrt as internalSqrt,
   type StableBinaryKernel,
+  type StableScalarBinaryKernel,
   type StableBackendMethod,
   type StableBackendProperty,
   tier as internalTier,
@@ -1408,18 +1408,39 @@ export function broadcastTo(
 }
 
 const binaryUfunc = (
-  name: string,
-  operation: StableBinaryKernel,
-  left: SupportedNdArray,
-  right: SupportedNdArray,
+  operation: StableScalarBinaryKernel,
+  left: SupportedNdArray | number,
+  right: SupportedNdArray | number,
 ): SupportedNdArray => invokeSupported(() => {
-  requireArrayDtype(name, left, FLOAT64_ONLY);
-  requireArrayDtype(name, right, FLOAT64_ONLY);
-  const supportsRecordedBroadcasting = name !== 'power';
-  requireCContiguous(`${name} left operand`, left, supportsRecordedBroadcasting);
-  requireCContiguous(`${name} right operand`, right, supportsRecordedBroadcasting);
-  if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(name, left, right);
-  else requireSameShape(name, left, right);
+  if (typeof left === 'number' || typeof right === 'number') {
+    if (typeof left === 'number' && typeof right === 'number') {
+      throw new NdarxError(
+        'NDARX_E_TYPE',
+        `[NDARX_E_TYPE] ${operation} requires at least one Float64 array operand`,
+      );
+    }
+    if (typeof left === 'number') {
+      requireArrayDtype(operation, right, FLOAT64_ONLY);
+      return toSupported(invokeStableScalarBinaryKernel(
+        operation,
+        left,
+        toInternal(right),
+        true,
+      ));
+    }
+    requireArrayDtype(operation, left, FLOAT64_ONLY);
+    return toSupported(invokeStableScalarBinaryKernel(
+      operation,
+      right as number,
+      toInternal(left),
+      false,
+    ));
+  }
+  requireArrayDtype(operation, left, FLOAT64_ONLY);
+  requireArrayDtype(operation, right, FLOAT64_ONLY);
+  const supportsRecordedBroadcasting = operation !== 'power';
+  if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(operation, left, right);
+  else requireSameShape(operation, left, right);
   return toSupported(invokeStableBinaryKernel(
     operation,
     toInternal(left),
@@ -1427,25 +1448,25 @@ const binaryUfunc = (
   ));
 });
 
-type PublicBinaryUfunc = (
-  left: SupportedNdArray<'float64'>,
-  right: SupportedNdArray<'float64'>,
-) => SupportedNdArray<'float64'>;
+type PublicBinaryUfunc = {
+  (left: SupportedNdArray<'float64'>, right: SupportedNdArray<'float64'>): SupportedNdArray<'float64'>;
+  (left: SupportedNdArray<'float64'>, right: number): SupportedNdArray<'float64'>;
+  (left: number, right: SupportedNdArray<'float64'>): SupportedNdArray<'float64'>;
+};
 
 const makeBinaryUfunc = (
-  name: string,
-  operation: StableBinaryKernel,
+  operation: StableScalarBinaryKernel,
 ): PublicBinaryUfunc => ((...args: unknown[]) => {
-  requireCallArity(name, args.length, 2);
-  const [left, right] = args as [SupportedNdArray, SupportedNdArray];
-  return binaryUfunc(name, operation, left, right);
+  requireCallArity(operation, args.length, 2);
+  const [left, right] = args as [SupportedNdArray | number, SupportedNdArray | number];
+  return binaryUfunc(operation, left, right);
 }) as PublicBinaryUfunc;
 
-export const add = makeBinaryUfunc('add', 'add');
-export const subtract = makeBinaryUfunc('subtract', 'subtract');
-export const multiply = makeBinaryUfunc('multiply', 'multiply');
-export const divide = makeBinaryUfunc('divide', 'divide');
-export const power = makeBinaryUfunc('power', 'power');
+export const add = makeBinaryUfunc('add');
+export const subtract = makeBinaryUfunc('subtract');
+export const multiply = makeBinaryUfunc('multiply');
+export const divide = makeBinaryUfunc('divide');
+export const power = makeBinaryUfunc('power');
 
 const unaryUfunc = (
   name: string,
@@ -1453,7 +1474,6 @@ const unaryUfunc = (
   array: SupportedNdArray,
 ): SupportedNdArray => invokeSupported(() => {
   requireArrayDtype(name, array, FLOAT64_ONLY);
-  requireCContiguous(name, array);
   return toSupported(operation(toInternal(array)));
 });
 
@@ -1744,128 +1764,187 @@ const makeStatistic = (
 export const variance = makeStatistic('variance', { all: 'varAll', axis: 'varAxis' });
 export const std = makeStatistic('std', { all: 'stdAll', axis: 'stdAxis' });
 
-type SupportedArrayPair = readonly [
-  SupportedNdArray<'float64'>,
-  SupportedNdArray<'float64'>,
-];
+type SupportedArrayList = readonly SupportedNdArray<'float64'>[];
 
-const snapshotArrayPair = (
+const snapshotArrayList = (
   operation: string,
   arrays: unknown,
-): SupportedArrayPair => {
+): SupportedArrayList => {
   if (!Array.isArray(arrays)) {
     throw new NdarxError(
       'NDARX_E_TYPE',
-      `[NDARX_E_TYPE] ${operation} expects an array pair`,
+      `[NDARX_E_TYPE] ${operation} expects an array of Float64 arrays`,
     );
   }
-  if (arrays.length !== 2) {
+  // Read a potentially proxied list length exactly once before checking it or
+  // allocating the snapshot. Re-reading could turn a small accepted list into
+  // an oversized allocation request after validation.
+  const length = arrays.length;
+  if (length === 0) {
     throw new NdarxError(
       'NDARX_E_VALUE',
-      `[NDARX_E_VALUE] ${operation} supports exactly two arrays in the alpha contract`,
+      `[NDARX_E_VALUE] ${operation} requires at least one array`,
     );
   }
-  if (!Object.hasOwn(arrays, 0) || !Object.hasOwn(arrays, 1)) {
+  if (!Number.isSafeInteger(length) || length > MAX_JS_NUMBER_STAGING_ELEMENTS) {
     throw new NdarxError(
-      'NDARX_E_TYPE',
-      `[NDARX_E_TYPE] ${operation} expects a dense array pair`,
+      'NDARX_E_VALUE',
+      `[NDARX_E_VALUE] ${operation} input list exceeds the temporary staging limit`,
     );
   }
-  return [
-    arrays[0] as SupportedNdArray<'float64'>,
-    arrays[1] as SupportedNdArray<'float64'>,
-  ];
+  const snapshot = new Array<SupportedNdArray<'float64'>>(length);
+  for (let index = 0; index < length; index += 1) {
+    if (!Object.hasOwn(arrays, index)) {
+      throw new NdarxError(
+        'NDARX_E_TYPE',
+        `[NDARX_E_TYPE] ${operation} expects a dense array of Float64 arrays`,
+      );
+    }
+    snapshot[index] = arrays[index] as SupportedNdArray<'float64'>;
+  }
+  return snapshot;
 };
 
-const requireJoinInputs = (operation: string, arrays: SupportedArrayPair): void => {
-  for (const array of arrays) {
-    requireArrayDtype(operation, array, FLOAT64_ONLY);
-    requireCContiguous(operation, array);
-    requireRankExactly(operation, array, 2);
+const requireJoinInputs = (
+  operation: string,
+  arrays: SupportedArrayList,
+  minimumRank: number,
+  maximumRank: number,
+): readonly (readonly number[])[] => arrays.map((array) => {
+  requireArrayDtype(operation, array, FLOAT64_ONLY);
+  const shape = getArrayShape(array);
+  if (shape.length < minimumRank || shape.length > maximumRank) {
+    throw new NdarxError(
+      'NDARX_E_VALUE',
+      `[NDARX_E_VALUE] ${operation} supports Float64 inputs with rank ${minimumRank} through ${maximumRank}; received rank ${shape.length}`,
+    );
   }
-};
+  return shape;
+});
 
 const requireJoinAxis = (
   operation: string,
   options: unknown,
-  supported: readonly number[],
+  rank: number,
+  insertionAxis: boolean,
 ): number => {
   const normalizedOptions = snapshotOptions(operation, options, ['axis']);
   const requestedAxis = normalizedOptions?.axis;
-  const axis = requestedAxis === undefined ? 0 : requestedAxis;
-  requireSafeIntegerAxis(operation, axis);
-  if (!supported.includes(axis)) {
+  const requested = requestedAxis === undefined ? 0 : requestedAxis;
+  requireSafeIntegerAxis(operation, requested);
+  const axisCount = rank + (insertionAxis ? 1 : 0);
+  const axis = requested < 0 ? requested + axisCount : requested;
+  if (axis < 0 || axis >= axisCount) {
+    const allowed = `${-axisCount}..${axisCount - 1}`;
     throw new NdarxError(
       'NDARX_E_AXIS',
-      `[NDARX_E_AXIS] ${operation} supports axis ${formatDtypes(supported.map(String))}`,
+      `[NDARX_E_AXIS] ${operation} axis ${requested} is outside the supported range ${allowed}`,
     );
   }
   return axis;
 };
 
+const requireSameJoinShape = (
+  operation: string,
+  shapes: readonly (readonly number[])[],
+): void => {
+  const reference = shapes[0];
+  for (let index = 1; index < shapes.length; index += 1) {
+    const candidate = shapes[index];
+    if (candidate.length !== reference.length
+        || candidate.some((dimension, axis) => dimension !== reference[axis])) {
+      throw new NdarxError(
+        'NDARX_E_VALUE',
+        `[NDARX_E_VALUE] ${operation} requires all input shapes to match; input ${index} has shape [${candidate.join(', ')}] and input 0 has shape [${reference.join(', ')}]`,
+      );
+    }
+  }
+};
+
+const reshapeJoinInput = (
+  array: SupportedNdArray<'float64'>,
+  shape: readonly number[],
+): InternalNdArray => invokeInternalMethod<InternalNdArray>(
+  toInternal(array),
+  'reshape',
+  [shape],
+);
+
 export function concatenate(
-  arrays: SupportedArrayPair,
-  options?: { axis?: 0 },
+  arrays: SupportedArrayList,
+  options?: { axis?: number },
 ): SupportedNdArray<'float64'> {
   return invokeSupported(() => {
     requireCallArity('concatenate', arguments.length, 1, 2);
-    const pair = snapshotArrayPair('concatenate', arrays);
-    requireJoinInputs('concatenate', pair);
-    const axis = requireJoinAxis('concatenate', options, [0]);
-    const [leftShape, rightShape] = pair.map(getArrayShape);
-    if (leftShape[1] !== rightShape[1]) {
+    const inputs = snapshotArrayList('concatenate', arrays);
+    const shapes = requireJoinInputs('concatenate', inputs, 1, 3);
+    const rank = shapes[0].length;
+    if (shapes.some((shape) => shape.length !== rank)) {
       throw new NdarxError(
         'NDARX_E_VALUE',
-        '[NDARX_E_VALUE] concatenate requires equal widths for its two rank-2 inputs',
+        '[NDARX_E_VALUE] concatenate requires every input to have the same rank',
       );
     }
-    return toSupported<'float64'>(internalConcatenate(pair.map(toInternal), { axis }));
+    const axis = requireJoinAxis('concatenate', options, rank, false);
+    for (let index = 1; index < shapes.length; index += 1) {
+      for (let dimension = 0; dimension < rank; dimension += 1) {
+        if (dimension !== axis && shapes[index][dimension] !== shapes[0][dimension]) {
+          throw new NdarxError(
+            'NDARX_E_VALUE',
+            `[NDARX_E_VALUE] concatenate input ${index} does not match input 0 outside axis ${axis}`,
+          );
+        }
+      }
+    }
+    return toSupported<'float64'>(internalConcatenate(inputs.map(toInternal), { axis }));
   });
 }
 
 export function stack(
-  arrays: SupportedArrayPair,
-  options?: { axis?: 0 | 1 },
+  arrays: SupportedArrayList,
+  options?: { axis?: number },
 ): SupportedNdArray<'float64'> {
   return invokeSupported(() => {
     requireCallArity('stack', arguments.length, 1, 2);
-    const pair = snapshotArrayPair('stack', arrays);
-    requireJoinInputs('stack', pair);
-    const axis = requireJoinAxis('stack', options, [0, 1]);
-    requireSameShape('stack', pair[0], pair[1]);
-    return toSupported<'float64'>(internalStack(pair.map(toInternal), { axis }));
+    const inputs = snapshotArrayList('stack', arrays);
+    const shapes = requireJoinInputs('stack', inputs, 0, 2);
+    const axis = requireJoinAxis('stack', options, shapes[0].length, true);
+    requireSameJoinShape('stack', shapes);
+    return toSupported<'float64'>(internalStack(inputs.map(toInternal), { axis }));
   });
 }
 
-export function vstack(arrays: SupportedArrayPair): SupportedNdArray<'float64'> {
+export function vstack(arrays: SupportedArrayList): SupportedNdArray<'float64'> {
   return invokeSupported(() => {
     requireCallArity('vstack', arguments.length, 1);
-    const pair = snapshotArrayPair('vstack', arrays);
-    requireJoinInputs('vstack', pair);
-    const [leftShape, rightShape] = pair.map(getArrayShape);
-    if (leftShape[1] !== rightShape[1]) {
-      throw new NdarxError(
-        'NDARX_E_VALUE',
-        '[NDARX_E_VALUE] vstack requires equal widths for its two rank-2 inputs',
-      );
-    }
-    return toSupported<'float64'>(internalVstack(pair.map(toInternal)));
+    const inputs = snapshotArrayList('vstack', arrays);
+    const shapes = requireJoinInputs('vstack', inputs, 0, 3);
+    const promoted = inputs.map((array, index) => {
+      const shape = shapes[index];
+      if (shape.length === 0) return reshapeJoinInput(array, [1, 1]);
+      if (shape.length === 1) return reshapeJoinInput(array, [1, shape[0]]);
+      return toInternal(array);
+    });
+    return toSupported<'float64'>(internalConcatenate(promoted, { axis: 0 }));
   });
 }
 
-export function hstack(arrays: SupportedArrayPair): SupportedNdArray<'float64'> {
+export function hstack(arrays: SupportedArrayList): SupportedNdArray<'float64'> {
   return invokeSupported(() => {
     requireCallArity('hstack', arguments.length, 1);
-    const pair = snapshotArrayPair('hstack', arrays);
-    requireJoinInputs('hstack', pair);
-    const [leftShape, rightShape] = pair.map(getArrayShape);
-    if (leftShape[0] !== rightShape[0]) {
+    const inputs = snapshotArrayList('hstack', arrays);
+    const shapes = requireJoinInputs('hstack', inputs, 0, 3);
+    const useVectorAxis = shapes.every((shape) => shape.length <= 1);
+    if (!useVectorAxis && shapes.some((shape) => shape.length < 2)) {
       throw new NdarxError(
         'NDARX_E_VALUE',
-        '[NDARX_E_VALUE] hstack requires equal heights for its two rank-2 inputs',
+        '[NDARX_E_VALUE] hstack cannot mix scalar or vector inputs with rank-2 or rank-3 inputs',
       );
     }
-    return toSupported<'float64'>(internalHstack(pair.map(toInternal)));
+    const promoted = inputs.map((array, index) => (
+      shapes[index].length === 0 ? reshapeJoinInput(array, [1]) : toInternal(array)
+    ));
+    return toSupported<'float64'>(internalConcatenate(promoted, { axis: useVectorAxis ? 0 : 1 }));
   });
 }
 

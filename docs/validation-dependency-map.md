@@ -81,10 +81,13 @@ stable-root parity evidence.
     fixture bytes must remain unchanged when only randomized evidence changes.
 - `tests/spec/alpha-public-api.test.ts`,
   `tests/spec/public-array-contract.test.ts`, and `tests/types/public-api.ts`
-  - Own the stable facade's equal-batch rank-3 `matmul` boundary: general
-    dimensions, empty results, preserved inputs, C-layout/dtype rejection,
-    error normalization, and public declaration use. They complement rather
-    than replace the NumPy fixture runner.
+  - Own the stable facade's bounded contracts: equal-batch rank-3 `matmul`,
+    Float64 scalar/array arithmetic, strided arithmetic, n-ary joins, input
+    staging bounds, error normalization, and public declaration use. Core
+    `NdArray::insert_axis` keeps stack's singleton-axis preparation a zero-copy
+    view for strided inputs; `crates/core/src/concat.rs` owns the resulting copy
+    and promotion behavior. These tests complement rather than replace the
+    NumPy fixture runner.
 - `examples/preprocess-worker.mjs` and
   `tests/spec/alpha-consumer-workflow.test.ts`
   - Own the installed-consumer-shaped preprocessing/projection recipe: a
@@ -208,6 +211,20 @@ stable-root parity evidence.
   - Own the v2 awaited finalizer drains, sampled RSS guard and serialized policy.
     Candidate/protected validation requires v2; historical v1 is diagnostic-only
     and cannot be compared across the lifecycle boundary.
+- `benchmarks/comparison-cases-current.json`,
+  `benchmarks/requirements-comparison-current.txt`, and
+  `benchmarks/alpha-performance-floor.mjs`
+  - Own the separate current-NumPy alpha scorecard policy: exactly eight stable-root
+    workloads against NumPy 2.5.3, fixed one thread, and exactly three completed
+    retained-package reports. The report validator receives the manifest's pinned
+    NumPy version rather than weakening the historical 2.2.6 policy. The evaluator
+    recomputes raw-round median/MAD values, requires every individual and aggregate
+    ratio to be at least 80%, rejects unstable or wide-spread observations, and
+    checks exact artifact/release and complete host, runtime, compiler, dependency,
+    Node-thread, and NumPy-thread condition agreement, including the observed NumPy
+    pool counts. Missing condition fields are never treated as matching. It is
+    explicitly local diagnostic evidence; it cannot establish a controlled host,
+    reviewer independence, a protected baseline, or release eligibility.
 - `benchmarks/memory-schema.mjs` and its Node tests
   - Share exact alpha workload/GC policy, runtime mirrors, RSS arithmetic, limits
     and health between the producer and candidate collector. The implemented

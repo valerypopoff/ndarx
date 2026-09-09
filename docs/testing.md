@@ -8,7 +8,7 @@ The supported `ndarx` root and the broad `ndarx/experimental` surface are
 different test domains. `tests/spec/alpha-public-api.test.ts` snapshots the
 exact root exports and 23-member null-rooted array facade, checks immutable
 metadata, one-read snapshots of caller-owned data/shapes/options/indices/join
-pairs, trusted raw-array boundaries, dtype/value/layout/option guards,
+lists, trusted raw-array boundaries, dtype/value/layout/option guards,
 normalized hostile errors, and explicit rank-zero result deviations.
 `tests/crossval/alpha-crossval.test.ts` imports
 only `js/index.ts` and executes every NumPy fixture ID referenced by the 50
@@ -62,7 +62,7 @@ rank/size overflow, and widened tolerances before the corpus is evidence.
 Its traversal is iterative and rejects cyclic or shared injected containers, so
 a malformed diagnostic input cannot consume the validator call stack.
 Nested `tolist` observations and integer/index results compare exactly. The
-direct 174-case snapshot keeps exact reviewed metadata comparison. Randomized
+direct 204-case snapshot keeps exact reviewed metadata comparison. Randomized
 native/Wasm comparison excludes allocator-specific physical stride values but
 still compares result kind, dtype, shape, logical values, facade invariants,
 view/contiguity flags, size, and byte metadata.

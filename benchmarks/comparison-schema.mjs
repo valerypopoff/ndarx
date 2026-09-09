@@ -19,7 +19,9 @@ import {
  */
 
 export const COMPARISON_MANIFEST_SCHEMA = 1;
+export const CURRENT_ALPHA_COMPARISON_MANIFEST_SCHEMA = 2;
 export const COMPARISON_REPORT_SCHEMA = 3;
+export const CURRENT_ALPHA_COMPARISON_POLICY = 'alpha-current-numpy-v1';
 
 export function summarizeComparisonRounds(roundHz) {
   if (!Array.isArray(roundHz) || roundHz.length === 0
@@ -107,6 +109,51 @@ const OPERATION_CONTRACTS = Object.freeze({
     allocations: Object.freeze({
       allocate: Object.freeze({
         ndarxSurfaces: Object.freeze(['experimental']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+});
+
+const CURRENT_ALPHA_OPERATION_CONTRACTS = Object.freeze({
+  add: Object.freeze({
+    rank: 1,
+    fixture: 'arange',
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+  sum: Object.freeze({
+    rank: 1,
+    fixture: 'arange',
+    allocations: Object.freeze({
+      'scalar-result': Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable']),
+        jsBaselines: Object.freeze(['Float64Array']),
+      }),
+    }),
+  }),
+  matmul: Object.freeze({
+    rank: 2,
+    fixture: 'arange',
+    square: true,
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable']),
+        jsBaselines: Object.freeze([]),
+      }),
+    }),
+  }),
+  concatenate: Object.freeze({
+    rank: 2,
+    fixture: 'arange-rank2',
+    firstDimension: 1,
+    allocations: Object.freeze({
+      allocate: Object.freeze({
+        ndarxSurfaces: Object.freeze(['stable']),
         jsBaselines: Object.freeze(['Float64Array']),
       }),
     }),
@@ -354,15 +401,26 @@ export function buildOperationAlignedWinLossSummary(benchData, includeSection = 
 export function validateComparisonManifest(manifest) {
   const errors = [];
   if (!manifest || typeof manifest !== 'object') return ['manifest must be an object'];
-  if (!arraysEqual(Object.keys(manifest).sort(), ['cases', 'fixture', 'numpyVersion', 'schemaVersion'])) {
-    errors.push('manifest must contain exactly schemaVersion, numpyVersion, fixture, and cases');
+  const isCurrentAlphaPolicy = manifest.schemaVersion === CURRENT_ALPHA_COMPARISON_MANIFEST_SCHEMA;
+  const expectedManifestKeys = isCurrentAlphaPolicy
+    ? ['cases', 'fixture', 'numpyVersion', 'policy', 'schemaVersion']
+    : ['cases', 'fixture', 'numpyVersion', 'schemaVersion'];
+  if (!arraysEqual(Object.keys(manifest).sort(), expectedManifestKeys)) {
+    errors.push(`manifest must contain exactly ${expectedManifestKeys.join(', ')}`);
   }
-  if (manifest.schemaVersion !== COMPARISON_MANIFEST_SCHEMA) {
-    errors.push(`schemaVersion must be ${COMPARISON_MANIFEST_SCHEMA}`);
+  if (!isCurrentAlphaPolicy && manifest.schemaVersion !== COMPARISON_MANIFEST_SCHEMA) {
+    errors.push(`schemaVersion must be ${COMPARISON_MANIFEST_SCHEMA} or ${CURRENT_ALPHA_COMPARISON_MANIFEST_SCHEMA}`);
   }
-  if (manifest.numpyVersion !== '2.2.6') {
-    errors.push('numpyVersion must be exactly 2.2.6');
+  const requiredNumpyVersion = isCurrentAlphaPolicy ? '2.5.3' : '2.2.6';
+  if (manifest.numpyVersion !== requiredNumpyVersion) {
+    errors.push(`numpyVersion must be exactly ${requiredNumpyVersion}`);
   }
+  if (isCurrentAlphaPolicy && manifest.policy !== CURRENT_ALPHA_COMPARISON_POLICY) {
+    errors.push(`policy must be exactly ${CURRENT_ALPHA_COMPARISON_POLICY}`);
+  }
+  const operationContracts = isCurrentAlphaPolicy
+    ? CURRENT_ALPHA_OPERATION_CONTRACTS
+    : OPERATION_CONTRACTS;
   const fixture = manifest.fixture;
   if (!fixture || typeof fixture !== 'object') {
     errors.push('fixture must be an object');
@@ -424,7 +482,7 @@ export function validateComparisonManifest(manifest) {
         errors.push(`${at}.${field} must be a non-empty string`);
       }
     }
-    const operationContract = OPERATION_CONTRACTS[benchmarkCase.operation];
+    const operationContract = operationContracts[benchmarkCase.operation];
     const allocationContract = operationContract?.allocations?.[benchmarkCase.allocation];
     if (!operationContract) {
       errors.push(`${at}.operation is not a supported comparison operation`);
@@ -507,8 +565,15 @@ export function buildPairwiseComparisons(cases) {
 }
 
 /** Validate the policy/provenance fields that make a generated report auditable. */
-export function validateComparisonEvidenceReport(report, { requireCurrentLifecycle = false } = {}) {
+export function validateComparisonEvidenceReport(report, {
+  requireCurrentLifecycle = false,
+  expectedNumpyVersion = '2.2.6',
+} = {}) {
   const errors = [];
+  const supportedNumpyVersions = new Set(['2.2.6', '2.5.3']);
+  if (!supportedNumpyVersions.has(expectedNumpyVersion)) {
+    errors.push('expectedNumpyVersion must be a supported pinned NumPy version');
+  }
   const knownMatmulBackends = new Set(['matrixmultiply', 'openblas', 'faer']);
   const knownDecompositionBackends = new Set(['nalgebra', 'mkl', 'openblas', 'faer']);
   const sha256Pattern = /^[a-f0-9]{64}$/;
@@ -904,8 +969,8 @@ export function validateComparisonEvidenceReport(report, { requireCurrentLifecyc
     for (const key of ['python', 'pythonImplementation', 'platform', 'machine', 'processor']) {
       if (typeof numpy?.[key] !== 'string' || !numpy[key].trim()) errors.push(`numpyEnvironment.${key} must be recorded`);
     }
-    if (numpy?.numpy !== '2.2.6' || numpy?.threadpoolctl !== '3.6.0') {
-      errors.push('numpyEnvironment must record pinned NumPy 2.2.6 and threadpoolctl 3.6.0');
+    if (numpy?.numpy !== expectedNumpyVersion || numpy?.threadpoolctl !== '3.6.0') {
+      errors.push(`numpyEnvironment must record pinned NumPy ${expectedNumpyVersion} and threadpoolctl 3.6.0`);
     }
     if (!numpy?.numpyConfig || typeof numpy.numpyConfig !== 'object' || Array.isArray(numpy.numpyConfig)) {
       errors.push('numpyEnvironment.numpyConfig must record the runtime build configuration');

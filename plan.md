@@ -17,7 +17,7 @@ because its supporting source code exists.
 | Packet | Required outcome | Status |
 | --- | --- | --- |
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide exist; people and access remain open |
-| A1 | Coherent bounded shape contract, real preprocessing/projection workflow, worker recipe and installed-consumer tests/docs | DONE locally — provisional source checkout, not a frozen candidate |
+| A1 | Coherent bounded shape contract, real preprocessing/projection workflow, worker recipe, documented Float64 scalar/strided arithmetic and n-ary joins, and installed-consumer tests/docs | DONE locally — provisional source checkout, not a frozen candidate |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | BLOCKED — the pinned comparison preflight passes, but the 2026-09-09 host sample was materially contended; no timing started and the Q1 retry remains unspent |
 | A3 | Reviewed source freeze and complete clean local validation after A1/A2 | OPEN |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
@@ -33,6 +33,25 @@ broadcasting or an async ndarray API. Do not run builds/tests/installers alongsi
 Any alpha-only risk decision for blocked timing requires explicit maintainer review; it is
 not a Q1/Q2 PASS and cannot waive correctness, memory safety or release gates. After a
 documented A2 disposition, A3 starts with a reviewed clean-source freeze.
+
+**A1.3 follow-up — DONE locally (2026-09-10), not a performance acceptance.** The
+stable Float64 facade now covers JavaScript scalar arithmetic on either side,
+C/F/strided arithmetic, and nonempty n-ary joining within the stated rank/axis
+limits. The core `stack` path inserts zero-copy singleton-axis views, then
+delegates dtype promotion and strided copying to `concatenate`; fixture generation
+raised the direct NumPy corpus to 742 cases. Complete native and forced-Wasm
+suite validation passed; this remains a provisional checkout rather than a
+clean performance candidate.
+`benchmarks/comparison-cases-current.json` and
+`benchmarks/alpha-performance-floor.mjs` define a separate current NumPy 2.5.3,
+fixed-one-thread, three-retained-report 80% local scorecard. It checks raw-round
+MAD/range and exact source/release plus complete host/runtime/compiler/dependency/thread
+conditions, including observed NumPy pool counts, but has no reports yet and cannot
+establish a protected baseline, host control, or alpha-release performance claim.
+The pre-commit cleanup review also made caller-owned join list length snapshots
+single-read before staging allocation and makes scorecard evidence fail closed on
+incomplete retained-release archive identities; no scope or performance status changed.
+The historical 2.2.6 fixture oracle and Q1/Q2 experiment/retry rules are unchanged.
 
 **Planning allowance:** approximately 2–4 focused weeks to a first public alpha if
 runner/access, tester availability and candidate validation cooperate; seven-day validation

@@ -1,6 +1,6 @@
 {
   "numpy_version": "2.2.6",
-  "total_cases": 712,
+  "total_cases": 742,
   "cases": [
     {
       "id": "constant_pi",
@@ -3043,6 +3043,496 @@
       "group": "binary_ufuncs"
     },
     {
+      "id": "add_scalar_right",
+      "op": "add",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "right"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "add_scalar_left",
+      "op": "add",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "left"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "subtract_scalar_right",
+      "op": "subtract",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "right"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          -1.0,
+          0.0,
+          1.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "subtract_scalar_left",
+      "op": "subtract",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "left"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          0.0,
+          -1.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "multiply_scalar_right",
+      "op": "multiply",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "right"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0,
+          4.0,
+          6.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "multiply_scalar_left",
+      "op": "multiply",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "left"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0,
+          4.0,
+          6.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "divide_scalar_right",
+      "op": "divide",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "right"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          0.5,
+          1.0,
+          1.5
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "divide_scalar_left",
+      "op": "divide",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "left"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0,
+          1.0,
+          0.6666666666666666
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "power_scalar_right",
+      "op": "power",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "right"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          4.0,
+          9.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "power_scalar_left",
+      "op": "power",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "scalar": 2.0,
+        "scalar_position": "left"
+      },
+      "expected": {
+        "shape": [
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0,
+          4.0,
+          8.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "add_transpose",
+      "op": "add",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose",
+        "b": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ],
+        "b_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          2.0,
+          6.0,
+          4.0,
+          8.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "subtract_transpose",
+      "op": "subtract",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose",
+        "b": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ],
+        "b_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "multiply_transpose",
+      "op": "multiply",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose",
+        "b": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ],
+        "b_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          9.0,
+          4.0,
+          16.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "divide_transpose",
+      "op": "divide",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose",
+        "b": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ],
+        "b_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
+      "id": "power_transpose",
+      "op": "power",
+      "args": {
+        "a": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose",
+        "b": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "b_shape": [
+          2,
+          2
+        ],
+        "b_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          27.0,
+          4.0,
+          256.0
+        ]
+      },
+      "group": "binary_ufuncs"
+    },
+    {
       "id": "addScalar_int",
       "op": "addScalar",
       "args": {
@@ -4030,6 +4520,161 @@
         "dtype": "float64",
         "values": [
           2.718281828459045
+        ]
+      },
+      "group": "unary_ufuncs"
+    },
+    {
+      "id": "negative_transpose",
+      "op": "negative",
+      "args": {
+        "a": [
+          1.0,
+          4.0,
+          9.0,
+          16.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          -1.0,
+          -9.0,
+          -4.0,
+          -16.0
+        ]
+      },
+      "group": "unary_ufuncs"
+    },
+    {
+      "id": "abs_transpose",
+      "op": "abs",
+      "args": {
+        "a": [
+          1.0,
+          4.0,
+          9.0,
+          16.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          9.0,
+          4.0,
+          16.0
+        ]
+      },
+      "group": "unary_ufuncs"
+    },
+    {
+      "id": "sqrt_transpose",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          1.0,
+          4.0,
+          9.0,
+          16.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          3.0,
+          2.0,
+          4.0
+        ]
+      },
+      "group": "unary_ufuncs"
+    },
+    {
+      "id": "exp_transpose",
+      "op": "exp",
+      "args": {
+        "a": [
+          1.0,
+          4.0,
+          9.0,
+          16.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          2.718281828459045,
+          8103.083927575384,
+          54.598150033144236,
+          8886110.520507872
+        ]
+      },
+      "group": "unary_ufuncs"
+    },
+    {
+      "id": "log_transpose",
+      "op": "log",
+      "args": {
+        "a": [
+          1.0,
+          4.0,
+          9.0,
+          16.0
+        ],
+        "a_shape": [
+          2,
+          2
+        ],
+        "a_layout": "transpose"
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          2.1972245773362196,
+          1.3862943611198906,
+          2.772588722239781
         ]
       },
       "group": "unary_ufuncs"
@@ -23413,6 +24058,537 @@
           3.0,
           4.0,
           7.0,
+          8.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_concatenate_nary_negative_axis",
+      "op": "concatenateJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              5.0,
+              6.0
+            ],
+            "shape": [
+              2
+            ]
+          }
+        ],
+        "axis": -1
+      },
+      "expected": {
+        "shape": [
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_concatenate_rank3_negative_axis",
+      "op": "concatenateJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              0.0,
+              1.0,
+              2.0,
+              3.0
+            ],
+            "shape": [
+              1,
+              2,
+              2
+            ]
+          },
+          {
+            "data": [
+              0.0,
+              1.0,
+              2.0,
+              3.0
+            ],
+            "shape": [
+              1,
+              2,
+              2
+            ]
+          },
+          {
+            "data": [
+              0.0,
+              1.0,
+              2.0,
+              3.0
+            ],
+            "shape": [
+              1,
+              2,
+              2
+            ]
+          }
+        ],
+        "axis": -3
+      },
+      "expected": {
+        "shape": [
+          3,
+          2,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_concatenate_transposed_nary",
+      "op": "concatenateJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0,
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          },
+          {
+            "data": [
+              5.0,
+              6.0,
+              7.0,
+              8.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          },
+          {
+            "data": [
+              1.0,
+              2.0,
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          }
+        ],
+        "axis": 1
+      },
+      "expected": {
+        "shape": [
+          2,
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          3.0,
+          5.0,
+          7.0,
+          1.0,
+          3.0,
+          2.0,
+          4.0,
+          6.0,
+          8.0,
+          2.0,
+          4.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_stack_nary_negative_axis",
+      "op": "stackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              5.0,
+              6.0
+            ],
+            "shape": [
+              2
+            ]
+          }
+        ],
+        "axis": -1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          3.0,
+          5.0,
+          2.0,
+          4.0,
+          6.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_stack_transposed_nary",
+      "op": "stackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0,
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          },
+          {
+            "data": [
+              5.0,
+              6.0,
+              7.0,
+              8.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          },
+          {
+            "data": [
+              1.0,
+              2.0,
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          }
+        ],
+        "axis": 1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          3.0,
+          5.0,
+          7.0,
+          1.0,
+          3.0,
+          2.0,
+          4.0,
+          6.0,
+          8.0,
+          2.0,
+          4.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_vstack_nary_vectors",
+      "op": "vstackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              5.0,
+              6.0
+            ],
+            "shape": [
+              2
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_vstack_scalars",
+      "op": "vstackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0
+            ],
+            "shape": []
+          },
+          {
+            "data": [
+              2.0
+            ],
+            "shape": []
+          }
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          1
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          2.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_hstack_nary_vectors",
+      "op": "hstackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2
+            ]
+          },
+          {
+            "data": [
+              5.0,
+              6.0
+            ],
+            "shape": [
+              2
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "shape": [
+          6
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_hstack_scalars",
+      "op": "hstackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0
+            ],
+            "shape": []
+          },
+          {
+            "data": [
+              2.0
+            ],
+            "shape": []
+          }
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          2.0
+        ]
+      },
+      "group": "alpha_workflow"
+    },
+    {
+      "id": "alpha_hstack_transposed",
+      "op": "hstackJoin",
+      "args": {
+        "arrays": [
+          {
+            "data": [
+              1.0,
+              2.0,
+              3.0,
+              4.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          },
+          {
+            "data": [
+              5.0,
+              6.0,
+              7.0,
+              8.0
+            ],
+            "shape": [
+              2,
+              2
+            ],
+            "layout": "transpose"
+          }
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          4
+        ],
+        "dtype": "float64",
+        "values": [
+          1.0,
+          3.0,
+          5.0,
+          7.0,
+          2.0,
+          4.0,
+          6.0,
           8.0
         ]
       },

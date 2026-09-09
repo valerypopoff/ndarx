@@ -227,6 +227,36 @@ test('checked-in comparison manifest satisfies the strict schema', () => {
   assert.ok(validateComparisonManifest(invalidBaseline).some((error) => error.includes('jsBaselines')));
 });
 
+test('current-NumPy alpha manifest is a separate stable-root scorecard policy', () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL('./comparison-cases-current.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(validateComparisonManifest(manifest), []);
+  assert.equal(manifest.numpyVersion, '2.5.3');
+  assert.equal(manifest.policy, 'alpha-current-numpy-v1');
+  assert.deepEqual(
+    manifest.cases.map((benchmarkCase) => benchmarkCase.id),
+    [
+      'add/float64/allocate/100K',
+      'add/float64/allocate/1M',
+      'sum/float64/scalar-result/100K',
+      'sum/float64/scalar-result/1M',
+      'sum/float64/scalar-result/10M',
+      'concatenate/float64/allocate/2x100K',
+      'matmul/float64/allocate/256',
+      'matmul/float64/allocate/512',
+    ],
+  );
+  assert.ok(manifest.cases.every((benchmarkCase) => (
+    benchmarkCase.ndarxSurfaces.length === 1
+      && benchmarkCase.ndarxSurfaces[0] === 'stable'
+  )));
+
+  const invalidVersion = structuredClone(manifest);
+  invalidVersion.numpyVersion = '2.2.6';
+  assert.ok(validateComparisonManifest(invalidVersion).some((error) => error.includes('2.5.3')));
+});
+
 test('Williams schedules balance positions and directed carryover', () => {
   for (const count of [3, 4]) {
     const items = Array.from({ length: count }, (_, index) => `i${index}`);

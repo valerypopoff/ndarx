@@ -15,7 +15,7 @@ benchmark framework. Timing work must remain isolated from builds and test runs.
 - Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
 - Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
 - npm with the committed `package-lock.json`.
-- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 712-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
+- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. The historical canonical comparison uses `benchmarks/requirements-comparison.txt` (NumPy 2.2.6 and threadpoolctl 3.6.0). The separate current-alpha scorecard uses `benchmarks/comparison-cases-current.json` and `benchmarks/requirements-comparison-current.txt` (NumPy 2.5.3 and threadpoolctl 3.6.0); `comparison-report.mjs` selects the requirements from the manifest and its validator receives that exact pinned version. Never use a current-alpha report as fixture evidence or substitute the historical requirements for it. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 742-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -550,15 +550,29 @@ be treated as equivalent lifetime contracts. See [`benchmarking.md`](benchmarkin
 for exact CLI bounds and core limitations. None of these new rows extend the
 canonical comparison manifest or establish protected performance acceptance.
 
-The full report requires exactly NumPy 2.2.6, defaults all numeric thread pools
-to one thread, requires exposed Node garbage collection, and records its
-bounded-output lifecycle policy. Use `--threads inherited` only for a second,
-separately named report; it preserves and fingerprints the inherited thread
-environment. Never combine the two policies or infer one global
-speed percentage from the per-case ratios. The supported and experimental
-ndarx rows remain distinct evidence surfaces. Subsets and custom manifests
-must use a distinct output path; the two `current-comparison` paths are
-reserved for the complete checked-in manifest.
+The historical canonical full report requires exactly NumPy 2.2.6, defaults all
+numeric thread pools to one thread, requires exposed Node garbage collection,
+and records its bounded-output lifecycle policy. Use `--threads inherited` only
+for a second, separately named report; it preserves and fingerprints the
+inherited thread environment. Never combine the two policies or infer one
+global speed percentage from the per-case ratios. The supported and experimental
+ndarx rows remain distinct evidence surfaces. Subsets and custom manifests must
+use a distinct output path; the two `current-comparison` paths are reserved for
+the complete historical manifest.
+
+The eight-case `comparison-cases-current.json` scorecard is intentionally a
+different custom-manifest policy: stable root only, fixed one thread, and NumPy
+2.5.3. On a reserved quiet host, collect exactly three fresh **retained-package**
+reports with that manifest, then evaluate their immutable completed outputs with
+`npm run bench:alpha:floor -- --report <r1> --report <r2> --report <r3> --output <fresh-verdict.json>`.
+The evaluator recomputes all statistics from raw rounds, requires every
+per-report and aggregate stable row to reach 80% of NumPy, limits MAD to 5%, and
+also rejects a 10% aggregate spread that a three-point MAD could conceal. It
+accepts no dirty checkout, subset, skipped NumPy, incomplete retained-release
+archive provenance, missing comparable condition fields, mixed artifact, mixed
+host, mixed thread policy, or generic custom manifest. Its pass remains bounded
+local scorecard evidence; it is not a protected baseline, controlled-host
+attestation, release acceptance, or a global claim about ndarx speed.
 
 The current comparison lifecycle is v2: four awaited GC/event-loop turns before
 each warmup, geometric calibration probe and timed batch permit native finalizers

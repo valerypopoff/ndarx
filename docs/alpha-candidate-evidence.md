@@ -5,7 +5,7 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-09. **Status: PARTIAL — local ledger and source-work records exist; no candidate is frozen.**
+Last updated: 2026-09-10. **Status: PARTIAL — local ledger and source-work records exist; no candidate is frozen.**
 
 ## Current checkout and local blockers
 
@@ -14,6 +14,7 @@ Last updated: 2026-09-09. **Status: PARTIAL — local ledger and source-work rec
 | Base revision | `0cb20912dfe4f41b6e9954870619726d38648c10` | The checkout has additional uncommitted product, benchmark, and documentation work. It is not a candidate SHA. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, provisional checkout | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed on 2026-09-09. The worktree is still dirty and no isolated candidate SHA/log bundle exists, so this is not A3/freeze evidence. |
+| A1.3 Float64 ergonomics and scorecard source work | DONE locally, provisional checkout | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins, regenerated 742-case direct fixtures, and the current-NumPy scorecard/evaluator are implemented and focused-tested. No current timing was run and no clean candidate package exists; this is neither an 80% performance result nor A3 evidence. |
 | Q1 local comparison preflight | BLOCKED on this host | The 2026-09-09 pinned Python 3.12 preflight passed with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas. Timing did not begin: a ten-second host sample recorded 52.29–72.42% total CPU usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. The retry remains unspent; obtain a named quiet window and a fresh passing host sample before timing. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
 | Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | Requires a reviewed frozen SHA and authorized hosted execution. |

@@ -1255,6 +1255,34 @@ impl NdArray {
         }
     }
 
+    /// Insert a length-one axis without changing the logical element order.
+    ///
+    /// A singleton axis never contributes to a byte offset, so a zero stride is
+    /// a valid representation for every input layout. Unlike `reshape`, this
+    /// remains a view for transposed and otherwise strided inputs.
+    pub fn insert_axis(&self, axis: usize) -> NdarxResult<Self> {
+        let ndim = self.ndim();
+        if axis > ndim {
+            return Err(NdarxError::AxisError {
+                axis,
+                ndim: ndim + 1,
+            });
+        }
+        let mut shape = self.shape.clone();
+        let mut strides = self.strides.clone();
+        shape.insert(axis, 1);
+        strides.insert(axis, 0);
+        let (c_contig, f_contig) = compute_contiguity(&shape, &strides, self.dtype.itemsize());
+        Ok(Self {
+            buffer: Arc::clone(&self.buffer),
+            shape,
+            strides,
+            offset: self.offset,
+            dtype: self.dtype,
+            flags: self.derived_view_flags(c_contig, f_contig),
+        })
+    }
+
     /// Transpose the array (reverse axes). Always returns a view.
     pub fn transpose(&self) -> Self {
         let new_shape: Vec<usize> = self.shape.iter().rev().copied().collect();
@@ -3018,6 +3046,25 @@ mod tests {
         let v = a.view();
         assert!(a.shares_storage(&v));
         assert!(v.is_view());
+    }
+
+    #[test]
+    fn test_insert_axis_is_a_zero_copy_strided_view() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[2, 3], DType::Float64)
+            .unwrap();
+        let transposed = a.transpose();
+        let expanded = transposed.insert_axis(1).unwrap();
+
+        assert_eq!(expanded.shape(), &[3, 1, 2]);
+        assert_eq!(expanded.strides_bytes(), &[8, 0, 24]);
+        assert!(expanded.shares_storage(&transposed));
+        assert!(expanded.is_view());
+        assert!(!expanded.is_c_contiguous());
+        assert_eq!(expanded.item(&[2, 0, 1]).unwrap(), 6.0);
+        assert!(matches!(
+            transposed.insert_axis(3),
+            Err(NdarxError::AxisError { .. })
+        ));
     }
 
     #[test]

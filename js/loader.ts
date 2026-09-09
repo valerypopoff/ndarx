@@ -123,6 +123,7 @@ if (!binding) {
 }
 
 type RawBinaryBinding = (a: INdArray, b: INdArray) => INdArray;
+type RawScalarLeftBinding = (scalar: number, b: INdArray) => INdArray;
 type RawBinaryIntoBinding = (a: INdArray, b: INdArray, out: INdArray) => void;
 type RawUnaryBinding = (a: INdArray) => INdArray;
 type RawUnaryIntoBinding = (a: INdArray, out: INdArray) => void;
@@ -517,6 +518,21 @@ const _rawStableBinaryKernels = {
   matmul: binding.matmul as RawBinaryBinding,
 } as const;
 export type StableBinaryKernel = keyof typeof _rawStableBinaryKernels;
+const _rawStableScalarRightKernels = {
+  add: binding.addScalar as RawScalarBinaryBinding,
+  subtract: binding.subtractScalar as RawScalarBinaryBinding,
+  multiply: binding.multiplyScalar as RawScalarBinaryBinding,
+  divide: binding.divideScalar as RawScalarBinaryBinding,
+  power: binding.powerScalar as RawScalarBinaryBinding,
+} as const;
+const _rawStableScalarLeftKernels = {
+  add: binding.addScalarLeft as RawScalarLeftBinding,
+  subtract: binding.subtractScalarLeft as RawScalarLeftBinding,
+  multiply: binding.multiplyScalarLeft as RawScalarLeftBinding,
+  divide: binding.divideScalarLeft as RawScalarLeftBinding,
+  power: binding.powerScalarLeft as RawScalarLeftBinding,
+} as const;
+export type StableScalarBinaryKernel = keyof typeof _rawStableScalarRightKernels;
 const _rawKernelFftInto = binding.kernelFftInto as
   | ((real: INdArray, imag: INdArray, outReal: INdArray, outImag: INdArray) => void)
   | undefined;
@@ -542,8 +558,7 @@ const ARENA_RESULT_FUNCTIONS = [
   'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
   'eye', 'diag', 'tril', 'triu',
   // Ufuncs / comparisons
-  'addScalar', 'subtractScalar', 'multiplyScalar',
-  'divideScalar', 'power', 'powerScalar',
+  'addScalar', 'subtractScalar', 'multiplyScalar', 'divideScalar', 'power', 'powerScalar',
   'negative', 'abs', 'sqrt', 'exp', 'log',
   'equal', 'notEqual', 'less', 'lessEqual', 'greater', 'greaterEqual',
   // Linalg / where / clip
@@ -1578,6 +1593,30 @@ export const invokeStableBinaryKernel = (
       _rawStableBinaryKernels[name],
       binding,
       [trustedLeft, trustedRight],
+    ) as INdArray,
+  );
+  return trackIfArenaActive(result);
+};
+
+/** @internal Invoke a captured scalar binary kernel after the stable facade validates its operands. */
+export const invokeStableScalarBinaryKernel = (
+  name: StableScalarBinaryKernel,
+  scalar: number,
+  array: unknown,
+  scalarOnLeft: boolean,
+): INdArray => {
+  const trustedArray = requireTrustedBackendReceiver(array) as INdArray;
+  const kernel = scalarOnLeft
+    ? _rawStableScalarLeftKernels[name]
+    : _rawStableScalarRightKernels[name];
+  if (typeof kernel !== 'function') {
+    throw new Error(`The active ndarx backend does not provide the ${name} scalar kernel`);
+  }
+  const result = trustNdArrayResults(
+    intrinsicApply(
+      kernel,
+      binding,
+      scalarOnLeft ? [scalar, trustedArray] : [trustedArray, scalar],
     ) as INdArray,
   );
   return trackIfArenaActive(result);

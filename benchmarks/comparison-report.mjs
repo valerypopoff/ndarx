@@ -318,6 +318,9 @@ function loadManifest(path) {
 }
 
 const manifest = loadManifest(options.manifest);
+const requirementsFile = manifest.schemaVersion === 2
+  ? 'requirements-comparison-current.txt'
+  : 'requirements-comparison.txt';
 if (!options.preflight && !options.printPythonCommand && typeof globalThis.gc !== 'function') {
   throw new Error('comparison evidence requires node --expose-gc for its declared lifecycle policy');
 }
@@ -441,7 +444,7 @@ function selectPythonCommand() {
       problems: installTarget.problems,
       installArguments: [
         ...installTarget.args,
-        '-m', 'pip', 'install', '-r', join(HERE, 'requirements-comparison.txt'),
+        '-m', 'pip', 'install', '-r', join(HERE, requirementsFile),
       ],
     })}\n`);
     process.exit(0);
@@ -1453,7 +1456,10 @@ const report = {
   stableVsExperimental: surfaceComparisons(nodeCases),
 };
 
-const reportErrors = validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true });
+const reportErrors = validateComparisonEvidenceReport(report, {
+  requireCurrentLifecycle: true,
+  expectedNumpyVersion: manifest.numpyVersion,
+});
 if (reportErrors.length > 0) {
   throw new Error(`generated comparison report is invalid:\n- ${reportErrors.join('\n- ')}`);
 }

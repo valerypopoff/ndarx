@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "contract": "PRODUCT.md#tier-1-operation-families",
-  "lastReviewed": "2026-07-14",
+  "lastReviewed": "2026-09-09",
   "numpyReference": {
     "version": "2.2.6",
     "fixtureFile": "tests/crossval/fixtures.json",
@@ -596,11 +596,11 @@
       "numpy": "np.add",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases.",
+      "scope": "Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
       "support": {
-        "arguments": ["left array", "right array"],
+        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -609,7 +609,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4"],
+          "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4", "add_scalar_right", "add_scalar_left", "add_transpose"],
           "groups": ["binary_ufuncs"],
           "ops": ["add"]
         },
@@ -621,11 +621,11 @@
       "numpy": "np.subtract",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 subtraction for equal shapes and a selected broadcasting case.",
+      "scope": "Elementwise float64 subtraction for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
       "support": {
-        "arguments": ["left array", "right array"],
+        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -634,7 +634,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d"],
+          "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d", "subtract_scalar_right", "subtract_scalar_left", "subtract_transpose"],
           "groups": ["binary_ufuncs"],
           "ops": ["subtract"]
         },
@@ -646,11 +646,11 @@
       "numpy": "np.multiply",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 multiplication for equal shapes and a selected broadcasting case.",
+      "scope": "Elementwise float64 multiplication for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
       "support": {
-        "arguments": ["left array", "right array"],
+        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -659,7 +659,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d"],
+          "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d", "multiply_scalar_right", "multiply_scalar_left", "multiply_transpose"],
           "groups": ["binary_ufuncs"],
           "ops": ["multiply"]
         },
@@ -671,11 +671,11 @@
       "numpy": "np.divide",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 division for equal shapes and a selected broadcasting case.",
+      "scope": "Elementwise float64 division for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
       "support": {
-        "arguments": ["left array", "right array"],
+        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output", "broadcast inputs"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -684,7 +684,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero"],
+          "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero", "divide_scalar_right", "divide_scalar_left", "divide_transpose"],
           "groups": ["binary_ufuncs"],
           "ops": ["divide"]
         },
@@ -696,11 +696,11 @@
       "numpy": "np.power",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 power for same-shape arrays in the listed real-valued cases.",
+      "scope": "Elementwise float64 power for same-shape arrays in the listed real-valued cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
       "support": {
-        "arguments": ["base array", "exponent array"],
+        "arguments": ["base Float64 array or number", "exponent Float64 array or number; at least one operand is an array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -709,7 +709,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["pow_1d", "pow_zero_exp", "pow_one_exp"],
+          "ids": ["pow_1d", "pow_zero_exp", "pow_one_exp", "power_scalar_right", "power_scalar_left", "power_transpose"],
           "groups": ["binary_ufuncs"],
           "ops": ["power"]
         },
@@ -721,11 +721,11 @@
       "numpy": "np.negative",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise negation for C-contiguous float64 arrays, including scalar and 2-D cases.",
+      "scope": "Elementwise negation for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -734,7 +734,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["negative_1d", "negative_2d", "negative_0d"],
+          "ids": ["negative_1d", "negative_2d", "negative_0d", "negative_transpose"],
           "groups": ["unary_ufuncs"],
           "ops": ["negative"]
         },
@@ -746,11 +746,11 @@
       "numpy": "np.abs",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise absolute value for C-contiguous float64 arrays, including scalar and 2-D cases.",
+      "scope": "Elementwise absolute value for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -759,7 +759,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["abs_1d", "abs_2d", "abs_zero"],
+          "ids": ["abs_1d", "abs_2d", "abs_zero", "abs_transpose"],
           "groups": ["unary_ufuncs"],
           "ops": ["abs"]
         },
@@ -771,11 +771,11 @@
       "numpy": "np.sqrt",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise real square root for C-contiguous float64 arrays, including zero and negative-domain NaN behavior.",
+      "scope": "Elementwise real square root for C/F-contiguous and strided Float64 arrays, including zero and negative-domain NaN behavior.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -784,7 +784,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["sqrt_1d", "sqrt_zero", "sqrt_neg", "sqrt_0d"],
+          "ids": ["sqrt_1d", "sqrt_zero", "sqrt_neg", "sqrt_0d", "sqrt_transpose"],
           "groups": ["unary_ufuncs"],
           "ops": ["sqrt"]
         },
@@ -796,11 +796,11 @@
       "numpy": "np.exp",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise exponential for C-contiguous float64 arrays, including zero and scalar cases.",
+      "scope": "Elementwise exponential for C/F-contiguous and strided Float64 arrays, including zero and scalar cases.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -809,7 +809,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["exp_1d", "exp_zero", "exp_0d"],
+          "ids": ["exp_1d", "exp_zero", "exp_0d", "exp_transpose"],
           "groups": ["unary_ufuncs"],
           "ops": ["exp"]
         },
@@ -821,11 +821,11 @@
       "numpy": "np.log",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise natural logarithm for C-contiguous float64 arrays, including zero, one, and negative-domain behavior.",
+      "scope": "Elementwise natural logarithm for C/F-contiguous and strided Float64 arrays, including zero, one, and negative-domain behavior.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -834,7 +834,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["log_1d", "log_zero", "log_one", "log_neg"],
+          "ids": ["log_1d", "log_zero", "log_one", "log_neg", "log_transpose"],
           "groups": ["unary_ufuncs"],
           "ops": ["log"]
         },
@@ -1321,22 +1321,22 @@
       "numpy": "np.concatenate",
       "family": "joining",
       "status": "parity-tested",
-      "scope": "Concatenate two small 2-D float64 arrays along axis 0 through the selected native or Wasm backend.",
+      "scope": "Concatenate one or more Float64 arrays of rank 1 through 3 along a positive or negative axis, including transposed views.",
       "support": {
-        "arguments": ["array list", "axis 0"],
+        "arguments": ["non-empty array list", "axis in -rank through rank-1"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Rejects mismatched non-concatenated dimensions."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["This narrow record covers axis 0 and float64; dtype promotion, other axes, and out need dedicated Tier-1 evidence."],
+      "deviations": ["Float64-only; dtype promotion, an axis omitted as NumPy's flattening shorthand, and out are not part of this alpha record."],
       "evidence": {
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }, { "file": "tests/spec/api.test.ts", "contains": ["concatenates 2-D active-backend arrays along axis 0", "throws on mismatched non-concat dimensions for active-backend inputs"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_concatenate_axis0"],
+          "ids": ["alpha_concatenate_axis0", "alpha_concatenate_nary_negative_axis", "alpha_concatenate_rank3_negative_axis", "alpha_concatenate_transposed_nary"],
           "groups": ["alpha_workflow"],
-          "ops": ["concatenateAxis0"]
+          "ops": ["concatenateAxis0", "concatenateJoin"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1346,22 +1346,22 @@
       "numpy": "np.stack",
       "family": "joining",
       "status": "parity-tested",
-      "scope": "Stack two same-shaped 2-D float64 arrays along axis 0 or 1.",
+      "scope": "Stack one or more same-shaped Float64 arrays of rank 0 through 2 along a positive or negative insertion axis, including transposed views.",
       "support": {
-        "arguments": ["array list", "axis 0 or 1"],
+        "arguments": ["non-empty same-shape array list", "axis in -(rank+1) through rank"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Rejects mismatched shapes and invalid axes; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The alpha record covers two arrays and axes 0 and 1, not the complete NumPy input/axis surface."],
+      "deviations": ["Inputs are limited to rank 2 so the result remains within the stable rank-3 boundary; dtype promotion and out are not claimed."],
       "evidence": {
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_stack_axis0", "alpha_stack_axis1"],
+          "ids": ["alpha_stack_axis0", "alpha_stack_axis1", "alpha_stack_nary_negative_axis", "alpha_stack_transposed_nary"],
           "groups": ["alpha_workflow"],
-          "ops": ["stackAxis0", "stackAxis1"]
+          "ops": ["stackAxis0", "stackAxis1", "stackJoin"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1371,22 +1371,22 @@
       "numpy": "np.vstack",
       "family": "joining",
       "status": "parity-tested",
-      "scope": "Vertically stack two same-width 2-D float64 arrays.",
+      "scope": "Vertically stack one or more Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree.",
       "support": {
-        "arguments": ["array list"],
+        "arguments": ["non-empty Float64 array list"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Rejects incompatible non-leading dimensions; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The alpha record covers two 2-D arrays and does not claim NumPy's dimension-promotion matrix."],
+      "deviations": ["Float64-only; mixed ranks are accepted only when the documented scalar/vector promotion yields compatible dimensions."],
       "evidence": {
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_vstack"],
+          "ids": ["alpha_vstack", "alpha_vstack_nary_vectors", "alpha_vstack_scalars"],
           "groups": ["alpha_workflow"],
-          "ops": ["vstack"]
+          "ops": ["vstack", "vstackJoin"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1396,22 +1396,22 @@
       "numpy": "np.hstack",
       "family": "joining",
       "status": "parity-tested",
-      "scope": "Horizontally stack two same-height 2-D float64 arrays.",
+      "scope": "Horizontally stack one or more Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree.",
       "support": {
-        "arguments": ["array list"],
+        "arguments": ["non-empty Float64 array list"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
+        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
         "errors": ["Rejects incompatible leading dimensions; exact NumPy message parity is outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The alpha record covers two 2-D arrays and does not claim NumPy's one-dimensional special case."],
+      "deviations": ["Float64-only; scalar/vector inputs cannot be mixed with rank-2/rank-3 inputs, and out is not claimed."],
       "evidence": {
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_hstack"],
+          "ids": ["alpha_hstack", "alpha_hstack_nary_vectors", "alpha_hstack_scalars", "alpha_hstack_transposed"],
           "groups": ["alpha_workflow"],
-          "ops": ["hstack"]
+          "ops": ["hstack", "hstackJoin"]
         },
         "backends": ["native", "wasm"]
       }

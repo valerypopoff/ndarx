@@ -307,6 +307,45 @@ def gen_binary_ufuncs():
     # Single-element arrays
     cases.append({"id": "add_single", "op": "add", "args": {"a": [5], "a_shape": [1], "b": [3], "b_shape": [1]}, "expected": arr_result(np.add(np.array([5.0]), np.array([3.0])))})
 
+    scalar_source = np.array([1.0, 2.0, 3.0], dtype=np.float64)
+    for name, fn in [
+        ("add", np.add),
+        ("subtract", np.subtract),
+        ("multiply", np.multiply),
+        ("divide", np.divide),
+        ("power", np.power),
+    ]:
+        cases.append({
+            "id": f"{name}_scalar_right",
+            "op": name,
+            "args": {"a": scalar_source.tolist(), "a_shape": [3], "scalar": 2.0, "scalar_position": "right"},
+            "expected": arr_result(fn(scalar_source, 2.0)),
+        })
+        cases.append({
+            "id": f"{name}_scalar_left",
+            "op": name,
+            "args": {"a": scalar_source.tolist(), "a_shape": [3], "scalar": 2.0, "scalar_position": "left"},
+            "expected": arr_result(fn(2.0, scalar_source)),
+        })
+
+    strided_source = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float64)
+    for name, fn in [
+        ("add", np.add),
+        ("subtract", np.subtract),
+        ("multiply", np.multiply),
+        ("divide", np.divide),
+        ("power", np.power),
+    ]:
+        cases.append({
+            "id": f"{name}_transpose",
+            "op": name,
+            "args": {
+                "a": strided_source.flatten().tolist(), "a_shape": [2, 2], "a_layout": "transpose",
+                "b": strided_source.flatten().tolist(), "b_shape": [2, 2], "b_layout": "transpose",
+            },
+            "expected": arr_result(fn(strided_source.T, strided_source.T)),
+        })
+
     return cases
 
 
@@ -388,6 +427,21 @@ def gen_unary_ufuncs():
     cases.append({"id": "negative_0d", "op": "negative", "args": {"a": [5], "a_shape": []}, "expected": arr_result(np.negative(np.array(5.0)))})
     cases.append({"id": "sqrt_0d", "op": "sqrt", "args": {"a": [9], "a_shape": []}, "expected": arr_result(np.sqrt(np.array(9.0)))})
     cases.append({"id": "exp_0d", "op": "exp", "args": {"a": [1], "a_shape": []}, "expected": arr_result(np.exp(np.array(1.0)))})
+
+    strided_source = np.array([[1.0, 4.0], [9.0, 16.0]], dtype=np.float64)
+    for name, fn in [
+        ("negative", np.negative),
+        ("abs", np.abs),
+        ("sqrt", np.sqrt),
+        ("exp", np.exp),
+        ("log", np.log),
+    ]:
+        cases.append({
+            "id": f"{name}_transpose",
+            "op": name,
+            "args": {"a": strided_source.flatten().tolist(), "a_shape": [2, 2], "a_layout": "transpose"},
+            "expected": arr_result(fn(strided_source.T)),
+        })
 
     return cases
 
@@ -1410,6 +1464,82 @@ def gen_alpha_workflow():
             "op": "hstack",
             "args": pair_args,
             "expected": arr_result(np.hstack([left, right])),
+        },
+    ])
+
+    def join_input(array, layout=None):
+        value = {"data": array.flatten().tolist(), "shape": list(array.shape)}
+        if layout is not None:
+            value["layout"] = layout
+        return value
+
+    first = np.array([1.0, 2.0], dtype=np.float64)
+    second = np.array([3.0, 4.0], dtype=np.float64)
+    third = np.array([5.0, 6.0], dtype=np.float64)
+    cube = np.arange(4.0).reshape(1, 2, 2)
+    scalar_one = np.array(1.0)
+    scalar_two = np.array(2.0)
+    transposed = left.T
+    cases.extend([
+        {
+            "id": "alpha_concatenate_nary_negative_axis",
+            "op": "concatenateJoin",
+            "args": {"arrays": [join_input(first), join_input(second), join_input(third)], "axis": -1},
+            "expected": arr_result(np.concatenate([first, second, third], axis=-1)),
+        },
+        {
+            "id": "alpha_concatenate_rank3_negative_axis",
+            "op": "concatenateJoin",
+            "args": {"arrays": [join_input(cube), join_input(cube), join_input(cube)], "axis": -3},
+            "expected": arr_result(np.concatenate([cube, cube, cube], axis=-3)),
+        },
+        {
+            "id": "alpha_concatenate_transposed_nary",
+            "op": "concatenateJoin",
+            "args": {"arrays": [join_input(left, "transpose"), join_input(right, "transpose"), join_input(left, "transpose")], "axis": 1},
+            "expected": arr_result(np.concatenate([transposed, right.T, transposed], axis=1)),
+        },
+        {
+            "id": "alpha_stack_nary_negative_axis",
+            "op": "stackJoin",
+            "args": {"arrays": [join_input(first), join_input(second), join_input(third)], "axis": -1},
+            "expected": arr_result(np.stack([first, second, third], axis=-1)),
+        },
+        {
+            "id": "alpha_stack_transposed_nary",
+            "op": "stackJoin",
+            "args": {"arrays": [join_input(left, "transpose"), join_input(right, "transpose"), join_input(left, "transpose")], "axis": 1},
+            "expected": arr_result(np.stack([transposed, right.T, transposed], axis=1)),
+        },
+        {
+            "id": "alpha_vstack_nary_vectors",
+            "op": "vstackJoin",
+            "args": {"arrays": [join_input(first), join_input(second), join_input(third)]},
+            "expected": arr_result(np.vstack([first, second, third])),
+        },
+        {
+            "id": "alpha_vstack_scalars",
+            "op": "vstackJoin",
+            "args": {"arrays": [join_input(scalar_one), join_input(scalar_two)]},
+            "expected": arr_result(np.vstack([scalar_one, scalar_two])),
+        },
+        {
+            "id": "alpha_hstack_nary_vectors",
+            "op": "hstackJoin",
+            "args": {"arrays": [join_input(first), join_input(second), join_input(third)]},
+            "expected": arr_result(np.hstack([first, second, third])),
+        },
+        {
+            "id": "alpha_hstack_scalars",
+            "op": "hstackJoin",
+            "args": {"arrays": [join_input(scalar_one), join_input(scalar_two)]},
+            "expected": arr_result(np.hstack([scalar_one, scalar_two])),
+        },
+        {
+            "id": "alpha_hstack_transposed",
+            "op": "hstackJoin",
+            "args": {"arrays": [join_input(left, "transpose"), join_input(right, "transpose")]},
+            "expected": arr_result(np.hstack([transposed, right.T])),
         },
     ])
 

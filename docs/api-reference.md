@@ -12,8 +12,8 @@ The `ndarx` entry point is the supported alpha surface. The broader `ndarx/exper
 |---|---|---|---|
 | `NdArray` | instance-token | contract instance-token | A non-constructible token for instanceof checks on supported facade arrays; create arrays through contracted factories. |
 | `NdarxError` | error | contract error | Backend-independent supported errors with stable NDARX_E_* codes and the original failure retained as cause. |
-| `abs` | operation | `parity-tested` | Elementwise absolute value for C-contiguous float64 arrays, including scalar and 2-D cases. |
-| `add` | operation | `parity-tested` | Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases. |
+| `abs` | operation | `parity-tested` | Elementwise absolute value for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases. |
+| `add` | operation | `parity-tested` | Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views. |
 | `arange` | operation | `parity-tested` | Create 1-D float64 ranges with stop-only, start/stop, positive, fractional, or negative steps; int32 and uint32 ranges require safe-integer parameters whose start and stop fit the requested dtype domain. |
 | `argmax` | operation | `parity-tested` | Return the first maximum index as a JavaScript number over all elements of a C-contiguous float64 array. |
 | `argmin` | operation | `parity-tested` | Return the first minimum index as a JavaScript number over all elements of a C-contiguous float64 array. |
@@ -21,43 +21,43 @@ The `ndarx` entry point is the supported alpha surface. The broader `ndarx/exper
 | `arrayFromFlat` | operation | `parity-tested` | Construct a float64 array from a flat numeric vector and an explicit rank-zero through rank-three shape. |
 | `ascontiguousarray` | operation | `supported subset` | Materialize a C-contiguous array from a native array, including transposed input. |
 | `broadcastTo` | operation | `supported subset` | Create a read-only shared-storage broadcast view for compatible non-negative target shapes. |
-| `concatenate` | operation | `parity-tested` | Concatenate two small 2-D float64 arrays along axis 0 through the selected native or Wasm backend. |
-| `divide` | operation | `parity-tested` | Elementwise float64 division for equal shapes and a selected broadcasting case. |
+| `concatenate` | operation | `parity-tested` | Concatenate one or more Float64 arrays of rank 1 through 3 along a positive or negative axis, including transposed views. |
+| `divide` | operation | `parity-tested` | Elementwise float64 division for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views. |
 | `dot` | operation | `parity-tested` | Float64 dot products for 0-D through 2-D combinations covered by the listed fixtures. |
 | `equal` | operation | `parity-tested` | Elementwise equality for float64 arrays, including scalar, NaN, and infinity cases. |
-| `exp` | operation | `parity-tested` | Elementwise exponential for C-contiguous float64 arrays, including zero and scalar cases. |
+| `exp` | operation | `parity-tested` | Elementwise exponential for C/F-contiguous and strided Float64 arrays, including zero and scalar cases. |
 | `fromFloat64Array` | conversion | `intentional analogue` | Copy a Float64Array into an independent C-contiguous float64 array with an explicit shape. |
 | `fromInt32Array` | conversion | `intentional analogue` | Copy an Int32Array into an independent C-contiguous int32 array with an explicit shape. |
 | `frombuffer` | conversion | `supported subset` | Create a 1-D array from a Node.js Buffer with a supported dtype, count of -1 or a non-negative safe integer, and a non-negative safe-integer byte offset. |
 | `full` | operation | `parity-tested` | Create scalar through 2-D arrays from finite numeric fill values: 0 or 1 for bool, representable safe integers for int32, finite-after-conversion values for float32, and finite values for float64. |
 | `greater` | operation | `parity-tested` | Elementwise greater-than comparison for float64 arrays, including a broadcasting case. |
 | `greaterEqual` | operation | `parity-tested` | Elementwise greater-than-or-equal comparison for C-contiguous float64 arrays. |
-| `hstack` | operation | `parity-tested` | Horizontally stack two same-height 2-D float64 arrays. |
+| `hstack` | operation | `parity-tested` | Horizontally stack one or more Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree. |
 | `isSupportedDType` | diagnostic | contract diagnostic | Test whether a string is one of the six dtype labels with at least one supported alpha role. |
 | `less` | operation | `parity-tested` | Elementwise less-than comparison for float64 arrays, including scalar, NaN, and infinity cases. |
 | `lessEqual` | operation | `parity-tested` | Elementwise less-than-or-equal comparison for float64 arrays, including a broadcasting case. |
 | `linspace` | operation | `parity-tested` | Create 1-D float64 samples for explicit start, stop, and sample count. |
-| `log` | operation | `parity-tested` | Elementwise natural logarithm for C-contiguous float64 arrays, including zero, one, and negative-domain behavior. |
+| `log` | operation | `parity-tested` | Elementwise natural logarithm for C/F-contiguous and strided Float64 arrays, including zero, one, and negative-domain behavior. |
 | `matmul` | operation | `parity-tested` | Float64 C-contiguous vector/matrix pairs plus equal-batch rank-3 [B,M,K] @ [B,K,N] operands; broader NumPy batch broadcasting is excluded. |
 | `max` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis. |
 | `mean` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis, including keepdims. |
 | `min` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis. |
-| `multiply` | operation | `parity-tested` | Elementwise float64 multiplication for equal shapes and a selected broadcasting case. |
+| `multiply` | operation | `parity-tested` | Elementwise float64 multiplication for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views. |
 | `nanmax` | operation | `parity-tested` | NaN-skipping maximum globally or along one axis for C-contiguous float64 arrays. |
 | `nanmean` | operation | `parity-tested` | NaN-skipping mean globally or along one axis for C-contiguous float64 arrays. |
 | `nanmin` | operation | `parity-tested` | NaN-skipping minimum globally or along one axis for C-contiguous float64 arrays. |
 | `nansum` | operation | `parity-tested` | NaN-skipping sum globally or along one axis for C-contiguous float64 arrays. |
-| `negative` | operation | `parity-tested` | Elementwise negation for C-contiguous float64 arrays, including scalar and 2-D cases. |
+| `negative` | operation | `parity-tested` | Elementwise negation for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases. |
 | `notEqual` | operation | `parity-tested` | Elementwise inequality for float64 arrays, including NaN behavior. |
 | `ones` | operation | `parity-tested` | Create one-filled arrays for scalar through 2-D shapes in the listed dtypes. |
-| `power` | operation | `parity-tested` | Elementwise float64 power for same-shape arrays in the listed real-valued cases. |
+| `power` | operation | `parity-tested` | Elementwise float64 power for same-shape arrays in the listed real-valued cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views. |
 | `prod` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis, including empty-product identity. |
 | `showRuntime` | diagnostic | contract diagnostic | Return sanitized, deeply immutable package, backend, runtime, and platform diagnostics; platform.package is null for Wasm and a sanitized native-package label for the native tier. |
 | `show_runtime` | diagnostic | contract diagnostic | Snake-case alias of showRuntime with the same sanitized immutable result. |
-| `sqrt` | operation | `parity-tested` | Elementwise real square root for C-contiguous float64 arrays, including zero and negative-domain NaN behavior. |
-| `stack` | operation | `parity-tested` | Stack two same-shaped 2-D float64 arrays along axis 0 or 1. |
+| `sqrt` | operation | `parity-tested` | Elementwise real square root for C/F-contiguous and strided Float64 arrays, including zero and negative-domain NaN behavior. |
+| `stack` | operation | `parity-tested` | Stack one or more same-shaped Float64 arrays of rank 0 through 2 along a positive or negative insertion axis, including transposed views. |
 | `std` | operation | `parity-tested` | Population standard deviation globally or along one axis for C-contiguous float64 arrays. |
-| `subtract` | operation | `parity-tested` | Elementwise float64 subtraction for equal shapes and a selected broadcasting case. |
+| `subtract` | operation | `parity-tested` | Elementwise float64 subtraction for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views. |
 | `sum` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis, including keepdims and a negative axis. |
 | `supportedDtypes` | diagnostic | contract diagnostic | Immutable metadata for the six dtype labels with an explicitly contracted alpha role. |
 | `take` | operation | `parity-tested` | Gather float64 elements by integer index list along an explicit axis, including negative and duplicate indices. |
@@ -66,7 +66,7 @@ The `ndarx` entry point is the supported alpha surface. The broader `ndarx/exper
 | `toTypedArray` | conversion | `intentional analogue` | Copy a C-contiguous int32 or a C-contiguous/strided float64 ndarray into a dtype-matching JavaScript TypedArray. |
 | `tolist` | conversion | `parity-tested` | Convert scalar through 3-D float64 arrays to equivalent nested JavaScript numbers and arrays. |
 | `variance` | operation | `parity-tested` | Population variance globally or along one axis for C-contiguous float64 arrays. |
-| `vstack` | operation | `parity-tested` | Vertically stack two same-width 2-D float64 arrays. |
+| `vstack` | operation | `parity-tested` | Vertically stack one or more Float64 scalars, vectors, or rank-2/rank-3 arrays, with scalar/vector promotion and strided views where dimensions agree. |
 | `wasmTierFlavor` | diagnostic | contract diagnostic | Report the selected Wasm flavor, or null when the native backend is active. |
 | `zeros` | operation | `parity-tested` | Create zero-filled arrays for scalar through 3-D shapes in the listed dtypes. |
 
