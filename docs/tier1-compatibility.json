@@ -1446,20 +1446,20 @@
       "numpy": "np.matmul",
       "family": "linear-algebra",
       "status": "parity-tested",
-      "scope": "Float64 vector, matrix, and one selected batched matrix-multiplication shape.",
+      "scope": "Float64 vector/matrix pairs and C-contiguous equal-batch rank-3 [B,M,K] @ [B,K,N] matrix multiplication.",
       "support": {
-        "arguments": ["left array", "right array"],
+        "arguments": ["left array", "right array", "equal batch dimensions for rank-3 pairs"],
         "dtypes": ["float64"],
         "layouts": ["C-contiguous input and output"],
-        "errors": ["Shape-error and out-option parity are outside this fixture-backed scope."],
+        "errors": ["Rejects unequal rank-3 batch dimensions, mixed rank-2/rank-3 inputs, ranks above 3, incompatible contracted dimensions, unsupported dtypes, and non-C-contiguous views. Exact NumPy message and out-option parity are outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record.", "A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar."],
+      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record. In particular, rank-3 batches must be equal; singleton-batch broadcasting, mixed rank-2/rank-3 calls, and ranks above 3 are rejected.", "A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar."],
       "evidence": {
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_3d_batched"],
+          "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_3d_batched", "matmul_3d_batch1_rectangular", "matmul_3d_batch3_rectangular", "matmul_3d_empty_batch", "matmul_3d_empty_contract"],
           "groups": ["matmul"],
           "ops": ["matmul"]
         },

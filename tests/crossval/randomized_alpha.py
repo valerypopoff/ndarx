@@ -483,7 +483,7 @@ def _linalg(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]
             ([3], [3], "vector-vector"), ([2, 3], [3], "matrix-vector"),
             ([3, 2], [2], "matrix-vector"), ([2], [2, 3], "vector-matrix"),
             ([2, 3], [3, 2], "matrix-matrix"), ([3, 2], [2, 4], "matrix-matrix"),
-            ([2, 2, 3], [2, 3, 2], "batched"), ([2, 2, 3], [2, 3, 2], "batched"),
+            ([1, 2, 3], [1, 3, 4], "batched"), ([3, 1, 2], [3, 2, 3], "batched"),
         ]
     specs: list[FixtureSpec] = []
     np_fn = np.dot if api == "dot" else np.matmul

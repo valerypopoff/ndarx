@@ -2,6 +2,11 @@
 
 This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../ROADMAP.md) owns milestone intent; this page records the evidence that must be attached to one immutable candidate.
 
+The [alpha delivery plan](alpha-delivery-plan.md) sequences the local work, hosted bundle,
+two independent real-workflow integrations and authorized promotion. Its planned evidence
+ledger will index this checklist's candidate-specific proof; it does not replace the
+machine-validated candidate record or mark any box complete before execution.
+
 Local implementation status is in `plan.md`; these boxes describe a particular candidate and
 stay unchecked until its evidence is observed. The R2.1-B/C source contract is implemented:
 schema-2 candidate records bind retained alpha observations and accept only recovery

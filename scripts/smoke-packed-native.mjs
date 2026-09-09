@@ -199,7 +199,7 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     env: nativeEnvironment,
   });
 
-  for (const example of ['preprocess.mjs', 'interop.mjs', 'matrix.mjs']) {
+  for (const example of ['preprocess.mjs', 'preprocess-worker.mjs', 'interop.mjs', 'matrix.mjs']) {
     const installedExample = join(consumerDirectory, example);
     await copyFile(join(root, 'examples', example), installedExample);
     run(process.execPath, [installedExample], {

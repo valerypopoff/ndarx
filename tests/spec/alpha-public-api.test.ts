@@ -559,6 +559,74 @@ describe('supported alpha package root', () => {
     }
   });
 
+  it('supports the documented equal-batch rank-3 matmul family without widening batch broadcasting', () => {
+    const batchOneLeft = ndarx.arrayFromFlat([1, 2, 3, 4, 5, 6], [1, 2, 3]);
+    const batchOneRight = ndarx.arrayFromFlat(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      [1, 3, 4],
+    );
+    const batchOneProduct = ndarx.matmul(batchOneLeft, batchOneRight);
+    expect(batchOneProduct.shape).toEqual([1, 2, 4]);
+    expect(batchOneProduct.tolist()).toEqual([[[38, 44, 50, 56], [83, 98, 113, 128]]]);
+    expect(batchOneLeft.tolist()).toEqual([[[1, 2, 3], [4, 5, 6]]]);
+    expect(batchOneRight.tolist()).toEqual([[[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]]);
+
+    const batchThreeProduct = ndarx.matmul(
+      ndarx.arrayFromFlat(Array.from({ length: 6 }, (_, index) => index), [3, 1, 2]),
+      ndarx.arrayFromFlat(Array.from({ length: 18 }, (_, index) => index + 1), [3, 2, 3]),
+    );
+    expect(batchThreeProduct.shape).toEqual([3, 1, 3]);
+    expect(batchThreeProduct.tolist()).toEqual([[[4, 5, 6]], [[44, 49, 54]], [[132, 141, 150]]]);
+
+    const emptyBatch = ndarx.matmul(
+      ndarx.arrayFromFlat([], [0, 2, 3]),
+      ndarx.arrayFromFlat([], [0, 3, 4]),
+    );
+    expect(emptyBatch.shape).toEqual([0, 2, 4]);
+    expect(emptyBatch.toF64Array()).toEqual([]);
+
+    const emptyContract = ndarx.matmul(
+      ndarx.arrayFromFlat([], [2, 3, 0]),
+      ndarx.arrayFromFlat([], [2, 0, 4]),
+    );
+    expect(emptyContract.shape).toEqual([2, 3, 4]);
+    expect(Array.from(emptyContract.toF64Array())).toEqual(new Array(24).fill(0));
+
+    const mismatchedBatch = expectErrorCode(
+      () => ndarx.matmul(
+        ndarx.zeros([1, 2, 3]),
+        ndarx.zeros([2, 3, 4]),
+      ),
+      'NDARX_E_VALUE',
+    );
+    expect(mismatchedBatch.message).toContain('equal batch dimensions');
+    expectErrorCode(
+      () => ndarx.matmul(
+        ndarx.zeros([2, 2, 3]),
+        ndarx.zeros([2, 4, 2]),
+      ),
+      'NDARX_E_VALUE',
+    );
+    expectErrorCode(
+      () => ndarx.matmul(
+        ndarx.zeros([2, 3]),
+        ndarx.zeros([1, 3, 4]),
+      ),
+      'NDARX_E_VALUE',
+    );
+    expectErrorCode(
+      () => ndarx.matmul(batchOneLeft.T, batchOneRight),
+      'NDARX_E_VALUE',
+    );
+    expectErrorCode(
+      () => ndarx.matmul(
+        ndarx.zeros([1, 2, 3], 'int32') as unknown as ndarx.INdArray,
+        batchOneRight,
+      ),
+      'NDARX_E_DTYPE',
+    );
+  });
+
   it('contracts TypedArray and Buffer import/export paths', () => {
     const typedInput = new Float64Array([1.25, 2.5]);
     const array = ndarx.fromFloat64Array(typedInput, [2]);

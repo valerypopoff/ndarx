@@ -1,3 +1,661 @@
+# Active delivery milestone — one candidate, two real users (2026-09-09)
+
+**Status: OPEN — A0 is partial and A1 is DONE locally; no candidate is delivered.**
+Produce one immutable, installable alpha candidate that two independent developers
+successfully use in real Node.js numerical workflows, then record an evidence-backed
+publish/no-publish decision. Authorized public promotion and seven-day validation are the
+follow-through, not implied by this plan.
+
+The detailed implementation owners, dependencies, tests, stop conditions and acceptance
+criteria are in [`docs/alpha-delivery-plan.md`](docs/alpha-delivery-plan.md).
+This section supersedes older delivery-priority/"next" wording. The Q1/Q2 queue below
+remains the bounded performance-decision track; its retry budgets, preservation rules and
+acceptance floors are unchanged. Universal NumPy parity and a new optimization win are
+not prerequisites for a narrow alpha. No candidate-specific external gate becomes DONE
+because its supporting source code exists.
+
+| Packet | Required outcome | Status |
+| --- | --- | --- |
+| A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide exist; people and access remain open |
+| A1 | Coherent bounded shape contract, real preprocessing/projection workflow, worker recipe and installed-consumer tests/docs | DONE locally — provisional source checkout, not a frozen candidate |
+| A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | BLOCKED — the pinned comparison preflight passes, but the 2026-09-09 host sample was materially contended; no timing started and the Q1 retry remains unspent |
+| A3 | Reviewed source freeze and complete clean local validation after A1/A2 | OPEN |
+| A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
+| A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
+| A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
+
+**Next executable packet:** obtain a named quiet window, then execute Q1 once under its
+existing retry budget. The pinned Python 3.12 comparison preflight now passes with NumPy
+2.2.6, threadpoolctl 3.6.0 and scipy-openblas; the completed
+A1 scope is only equal-batch C-contiguous Float64 3-D matmul, a copy-based preprocessing
+workflow, and an owned Node.js worker recipe; it does not add general NumPy batch
+broadcasting or an async ndarray API. Do not run builds/tests/installers alongside timing.
+Any alpha-only risk decision for blocked timing requires explicit maintainer review; it is
+not a Q1/Q2 PASS and cannot waive correctness, memory safety or release gates. After a
+documented A2 disposition, A3 starts with a reviewed clean-source freeze.
+
+**Planning allowance:** approximately 2–4 focused weeks to a first public alpha if
+runner/access, tester availability and candidate validation cooperate; seven-day validation
+may extend beyond publication. This is conditional, not a deadline. The milestone has no
+claim of beta readiness or widespread adoption.
+
+# Local performance execution plan — reliability and speed, quickly (2026-09-07)
+
+**Objective:** produce a reproducible current-build scorecard, resolve the reduction and
+pool warnings, then deliver measured improvements to supported bulk workloads without
+losing correctness, memory discipline or existing wins. More infrastructure is not itself
+a performance result. Within the performance track, this section supersedes older
+priority/"next" statements below; the September 9 delivery milestone above governs release sequencing.
+historical evidence, completed source work and release-acceptance requirements remain intact.
+
+**Starting point:** the last committed cleanup is `0cb2091`; subsequent worker-aware
+reduction, pool-teardown safety, localized-runner and required-backend coordinator/lease
+changes are still uncommitted. The latest retained diagnostic test log has 538 passes,
+two skips and no failures; that validates its source slice, not numerical performance.
+Implementation, local correctness, measured speedup and release acceptance are separate
+statuses. A passing test suite does not finish a performance decision.
+**Shortest path:** finish the reduction decision using the already-built matched packages,
+settle the pool trade-off, then deliver one supported Add or matmul improvement. Fix a
+reproduced wrong-result, crash, memory-safety or data-lifetime defect immediately in its
+owning path, even while timing is waiting. Do not make experimental API breadth, a new
+benchmark framework or general architecture cleanup prerequisites for that first gain.
+The latest complete 23-case NumPy report is the September 5 local
+`2026-09-05-borrowed-pool-before-full-r1.json`, using native artifact `9402d606...`,
+not the later `a28b2f28...` addon. It is a dirty, non-retained, diagnostic snapshot.
+September 6 canaries omit NumPy and only 1/14 ndarx rows passes all variability checks.
+Therefore, neither July headline wins nor that September report is a current-build scorecard.
+The latest comparative interpretation is in
+[`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md#september-7-reprioritization--current-evidence-first).
+
+## Immediate execution queue
+
+Q0 is **DONE locally**; Q1 is **PARTIAL** and Q2–Q5 remain **OPEN**. Continue Q1's
+current-package evidence/decision work, not Q0's completed tooling or tests. One product-performance
+hypothesis is active at a time; independent correctness review and release preparation may
+proceed in parallel, but never builds/tests/installers alongside benchmark measurements.
+
+| Order | Outcome, not just tooling | Primary files and acceptance boundary |
+| --- | --- | --- |
+| Q0 — DONE locally | Make localized benchmark execution safe and genuinely bounded | `vitest.config.ts`, `benchmarks/run-vitest-benches.mjs`, their Node/discovery tests, and the lazy reduction inventory. Real archive-safe discovery, lossless failure/retry evidence and native/Wasm one-case smokes pass. This is runner/reliability work, not a numerical speedup. |
+| Q1 — now, P0 | Establish reliable current-build reductions and decide the worker-aware candidate | `benchmarks/local-comparison.mjs`, `comparison-report.mjs`, `comparison-lifecycle.mjs`, `compare-local-reports.mjs`; `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, `crates/core/src/reduce.rs`. Follow the bounded packet below. Require a tested, source-backed decision and stable current-build target/preservation evidence. Dispose of the historical anomaly explicitly; neither an unexplained noisy rerun nor archival alone completes Q1. |
+| Q2 — next, P0 | Decide the current pool trade-off before another Add loop experiment | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. Recheck the stable 14.51% reverse-b42/131072 loss, batches 40/41/42, preallocated 100K and both size orders against matched builds differing only in pool policy. Keep, simplify or revise from latency and absolute RSS together; a revert also needs evidence. |
+| Q3 — P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | Same Add/pool/facade owners and current diagnostics. Confirm allocation, finalizer lifetime, copies or kernel time actually dominate; change one owner. Target >=80% of NumPy, then 100%, and >=100% of matched JS. Preserve 1M Add, preallocated Add, reductions, joins and memory. Fresh evidence may reorder Q3/Q4, with a written reason. |
+| Q4 — P1 | Improve native matmul with the smallest justified dispatch/backend change | `crates/core/src/{blas,tuning,linalg}.rs`, `benchmarks/linalg.bench.ts`, `layout-diagnostics.mjs`, `crates/core/examples/layout_matmul.rs`. Establish current supported-path performance first: September's experimental 512 result was already approximately 80% of NumPy, not proof that the current stable facade passes. Start with existing backend/task granularity and copies at 64/128/256/512/1024 plus neighboring and rectangular/batched shapes. Target fixed-thread 256/512 >=80%, then 100%, and a repeatable gain over the current baseline; inherited threading must be stable. No multi-library migration without core evidence; a new backend also owns packaging/license/ABI validation. |
+| Q5 — P2 | Improve experimental sort or Wasm only after supported native blockers, unless a real user workload changes priority | `crates/core/src/sort.rs`, `crates/wasm/src/lib.rs`, `scripts/build-wasm.mjs`, `benchmarks/{sorting.bench.ts,wasm-report.mjs,wasm-report-worker.mjs}`. Sort 100K/1M first target 80%, then 100% of NumPy with exact special-value semantics. Measure scalar/SIMD/relaxed-SIMD separately; prefer shared-core wins and preserve fallback correctness/memory. Do not silently promote experimental APIs. |
+| Preservation, every retained candidate | Keep demonstrated strengths and characterize the uncertain ones | Large concatenate and allocating/preallocated cumsum are preservation targets, not automatic rewrite targets. Sum remains a protected investigation target, not a currently proven win. Use explicit extended case selections alongside the existing four fast canaries; do not silently make every `--canaries` invocation a full-suite run. |
+
+### Q0 — finish fast, reliable local feedback before more timing
+
+**Status: DONE locally (2026-09-07).** Real discovery, failure/retry evidence and native/
+Wasm one-case execution are verified. The requirements below document the completed
+packet; they are not instructions to rebuild the runner. No numerical speedup is claimed.
+
+- **DONE locally — product safety:** `crates/core/src/pool.rs` tolerates unavailable or
+  borrowed optional TLS caches during final array destruction, with real teardown-order
+  and cache-borrow regressions. Keep this correctness fix in every later policy experiment.
+- **DONE locally — allocation-bounded selection:** the reduction inventory registers
+  twelve cases without numeric allocation; untimed setup creates only selected fixtures,
+  with kind/size reuse across warmup, run and operations. Seventeen lifecycle tests pass.
+  Selecting 1M no longer allocates the unused 800 MB 100M fixture. An explicitly selected
+  100M case still needs that storage; no immediate RSS-release claim follows.
+- **DONE locally — named selection primitives:** `--name` requires an explicit file
+  filter, is passed as one literal argument, and is recorded with file selectors; empty
+  measurements fail closed. The complete selection/output tests and separate installed-
+  Vitest discovery checks below now verify both parsing and actual selection behavior.
+- **DONE locally — archive-safe discovery:** the initial 1M smoke discovered six archived
+  source copies and failed. `vitest.config.ts` now copies Vitest's public exclusions and
+  shares one per-config test/benchmark array, preserving CLI exclusions without mutating
+  global defaults. The wrapper also always excludes `benchmarks/reports/**`. Default
+  first-party runs exclude `vs-alternatives.bench.ts`, while explicit competitor selection
+  still works. Nine tests use installed Vitest's real loaded configuration and globbing:
+  direct/default/custom/competitor selections, direct and wrapper archive filters, and
+  dependency/build exclusions. They execute no benchmark modules or numerical timings.
+- **DONE locally — lossless failure and retry evidence:** the tested output lifecycle
+  keeps produced raw bytes and file/name/exclusion/backend/thread metadata on failure.
+  Raw cleanup happens only after successful wrapped publication; cleanup errors warn
+  without invalidating a committed report. Before retry recovery, an exclusive
+  `.previous-attempt.json` copy preserves the original marker bytes, including malformed
+  ones. History collisions fail before launching a child. The shared output schema is
+  unchanged; failed-child, malformed/empty output, wrapping and retry paths are covered.
+
+**DONE local verification:** 21 wrapper/output tests plus nine discovery tests pass;
+all 17 reduction lifecycle tests pass in both normal and forced-Wasm invocations.
+The new discovery test is wired into `bench:diagnostic:test`; developer documentation
+and validation ownership are synchronized. The log-retaining full diagnostic run passes
+491 tests with two skips in `2026-09-07-q0-diagnostic-tests-r2.tap`.
+**OPEN validation observation:** the preceding full run reported 490 passes, one failure
+and two skips, but its tool output truncated the failure block. The unchanged logged
+repeat did not reproduce it. Do not invent a cause or hide the failed run; retain complete
+test logs on future full runs and isolate the named test if the failure recurs. Q0's
+focused checks and actual positive/negative CLI behavior are independently verified.
+
+**DONE real execution:** with all owned builds/tests stopped, native and scalar Wasm
+each measured exactly one live-file `sumAll (ones, current adaptive kernel)` 1M case.
+Reports `2026-09-07-q1-localized-vitest-{native,wasm}-smoke-v2.json` retain selectors,
+fixed-one-thread policy and the correct loaded tier; success markers were removed.
+Native artifact `9c60abe2...` and scalar Wasm `03c0d586...` match the rebuilt TLS-safe
+product. A real all-skipped selection failed and retained its raw JSON and selectors in
+`2026-09-07-q0-vitest-empty-selection.json.in-progress.json`. All artifacts are under
+ignored `benchmarks/reports/local/`. These are runner-health checks, not speedup evidence.
+The original failed `...native-smoke.json.in-progress.json` remains preserved; its
+previously deleted raw data cannot be reconstructed.
+
+### Delivery checkpoints — finish decisions, not an expanding investigation
+
+1. **Usable local loop — DONE locally:** Q0 is verified. Tests and discovery checks do not require a certified
+   quiet host. Do not wait for performance conditions to repair reproduced correctness or
+   runner failures.
+2. **Reduction decision:** matched current-source packages are **DONE locally**, including
+   metadata and public scalar-sum smoke checks, with the TLS safety fix on both sides
+   and only the worker guard changed. Revalidate and reuse them; complete Q1's bounded
+   target/preservation packet in a named quiet window; retain, revise or reject the guard
+   from evidence. A rejection removes only the unhelpful optimization, not safety fixes.
+3. **Pool decision and honest scorecard:** finish Q2's batch-40/41/42, placement/order,
+   latency and absolute-memory trade-off. Then collect the current complete 23-case
+   fixed-thread scorecard once as three fresh-process observations, not after every edit.
+4. **First substantial supported gain:** choose Q3 or Q4 from that scorecard using
+   repeat-stable time lost, supported workload relevance and likely cost to fix. Unstable
+   7.6%-of-NumPy Add and 0.42%-of-NumPy sum warnings are not confirmed deficit rankings.
+   Prefer a small owning-path change that clears the target and preservation gates over
+   several speculative optimizations. Sort/Wasm tuning and long-tail refactors remain later.
+
+For every checkpoint record the exact source/package, tests, report paths, per-case result,
+decision and one next action. If a timing packet remains inconclusive after the one allowed
+named-condition retry, leave its acceptance OPEN and stop that experiment. Continue only
+one bounded independent correctness, documentation or release-preparation packet; do not queue more
+unvalidated kernel changes or treat a quiet host observed earlier as permanently quiet.
+
+### Delivery control — fewer detours, completed product decisions
+
+**This revision changes execution order and stop rules, not numerical or release floors.**
+Work in three product decision packets: Q1 reduction, Q2 pool, then the highest-value
+supported Q3/Q4 bottleneck. Do not turn each review into a new architecture or benchmark
+project. The existing local runner, comparison evaluator and protected coordinator are
+implemented; reopen an owner only for a reproduced defect or a specific missing measurement
+that prevents the current decision.
+
+| Packet | Concrete handoff | Work excluded from its critical path |
+| --- | --- | --- |
+| Q1 | Reuse the TLS-safe pair; record retain/revise/reject or an explicitly blocked decision, exact evidence and historical-warning disposition. A blocked decision is not DONE performance. | Rebuilding unchanged packages, another full scorecard, renewed core profiling without a discriminator, workflow authentication. |
+| Q2 | Isolate only pool policy on the chosen Q1 state; resolve the batch/order latency loss and absolute RSS together; retain the safety fixes. Capture the three-report current scorecard only after this decision. | Another Add-loop candidate, raising memory caps, adopting an old entire source file as a rollback. |
+| First supported win | One source-backed Add or matmul improvement, ideally >=10% throughput, with required preservation, correctness, memory and user-workflow checks. A smaller gain is worthwhile only if repeatable and it reduces complexity. | Experimental breadth, a second optimizer, mandatory backend migration, or an all-platform performance campaign before local evidence is viable. |
+
+**Benchmark-window dependency:** use one read-only current preflight, not repeated idle
+polling. If contention remains, record the specific external condition and requested quiet
+window; never stop unrelated processes without permission. While waiting, finish at most
+one explicitly named independent deliverable and report its outcome. B2's authenticated
+workflow is eligible only as that bounded release deliverable with its existing item-4 exit;
+it is not permission to expand the DONE lease/collector/evaluator framework. If no useful
+independent work remains, ask for the missing window and leave timing OPEN. A fresh date,
+new report directory, metadata-only correction or continuation is not a changed condition.
+
+**Non-resetting experiment record:** for each source hypothesis keep one compact entry here
+with exact pair/contract identity, initial packet, permitted changed-condition retry (used
+or unused), all stop reasons, disposition and reopening evidence. Historical failed/noisy
+packets remain linked even when a necessary product fix requires a new matched pair.
+The prepared TLS-safe pair has not had a timing packet; it needs a genuinely changed host
+condition from the already noisy historical runs, not an automatic new run budget.
+After its allowed retry is exhausted, record `BLOCKED — no retry authorized by this plan`
+until new evidence supports an explicitly reviewed experiment. Do not reset the allowance
+by renaming the candidate or asking another reviewer.
+
+**Current Q1 experiment record:** the historical
+`2026-09-07-q1-{before,after}-{sum,neighbors,preservation}-r{1,2,3}.json` packet and its
+verdicts are the initial noisy observation set for the worker-count hypothesis. The next
+named quiet-window packet uses the TLS-safe `2026-09-07-q1-tls-matched-v1` pair as the
+necessary current-source replacement and consumes the **one remaining changed-condition
+retry**, not a new initial allowance. Remaining timing attempts: **1 before that packet,
+0 once it starts**. Untimed preflight failure does not consume a timing attempt. Reaching
+an early stop preserves the incomplete packet and leaves performance OPEN; reopening after
+that requires new discriminating evidence and an explicit plan decision. No current-pair
+timing or accepted improvement is being asserted by this record.
+
+**Keep the plan usable:** update the active queue and its decision entry in place; put raw
+logs and detailed per-run measurements in the existing report namespace. Preserve the
+historical ledger, but do not keep appending another competing "next step". DONE must name
+which of source, correctness, local performance decision or protected acceptance it means.
+
+### Q1 execution update — 2026-09-07
+
+- **DONE locally — bounded repeated-report comparison:** `compare-local-reports.mjs`
+  accepts three or more observations per package, retains each paired verdict and original
+  input digest, and checks within/across MAD, ranges, chronological metadata and unchanged
+  per-side artifacts and the complete measurement methodology. Inputs are capped at
+  64 MiB each / 128 MiB combined. Fourteen focused tests pass; the complete diagnostic
+  suite passes 461 tests with two skips. Existing localized selection needs only 27 seconds
+  of scheduled timing for the three sums versus 149.4 seconds for the full inventory;
+  setup/GC are additional.
+- **DONE locally — worker-aware reduction candidate and correctness:** parallel full
+  reductions now require more than one actual Rayon worker after size/dtype/layout
+  eligibility. Thresholds and numerical kernels are unchanged. Explicit one-/two-worker
+  core tests pass with default and no-default features (115/113); native public suites
+  pass 3,914 tests and rebuilt scalar Wasm passes 3,822 with 92 native-only skips.
+  This is a tested source candidate, not completed performance acceptance.
+- **DONE locally — localized core probe:** `sum_dispatch.rs` / `bench:sum:core` selects
+  affected operations, sizes and actual worker profiles with sequential bounded fixtures,
+  raw calibration/rounds and exact scalar guards. Both feature-profile example test suites
+  pass four tests. CI owns those tests; it does not enforce machine-speed assertions.
+- **DONE diagnostic capture — three matched native pairs:** immutable local package/native
+  snapshots `2026-09-07-q1-before-package` (`57c0ecdd...`) and `...after-package`
+  (`fb9c56e1...`) have identical compiled JavaScript and differ in the worker-aware core
+  dispatch. Original `2026-09-07-q1-{before,after}-sum-r{1,2,3}.json` reports and
+  final strict `2026-09-07-q1-sum-verdict-v2.json` remain under ignored
+  `benchmarks/reports/local/`; the earlier verdict is preserved too.
+  Experimental 100K sum improves **105.47%** and supported 1M sum **65.28%**, passing
+  ndarx-to-ndarx local repeated-row checks. The 100K experimental row also has stable
+  JS/NumPy controls; the 1M competitor controls are noisy, so its ndarx-row gain is not
+  complete matched-workload acceptance. Other measured ndarx gains remain inconclusive
+  because baseline rows are noisy; do not convert the complete packet's exit 2 into acceptance.
+- **DONE diagnostic capture — affected-operation/core-worker matrix:**
+  `2026-09-07-q1-core-worker-matrix.json` preserves 15 fresh-process observations:
+  three before/after pairs for each one-/two-worker default-feature profile, plus three
+  separately labelled no-default serial controls. All eight affected operations have
+  1M-element `ones` and `mixed-safe` fixtures; all 240 row observations pass scalar guards.
+  Of 32 before/after rows, 18 are stable unchanged and 14 noisy, with no repeat-stable
+  regression. This probe times execution inside a local Rayon worker, not the native
+  caller's handoff to the global pool; its results do not establish that a numerical
+  kernel explains the native sum gain.
+- **DONE diagnostic capture — threshold neighbors:** three before/after pairs at
+  99,999 / 100,000 / 100,001 elements use the existing `diagnostic-slices.mjs` selector,
+  without NumPy. `2026-09-07-q1-sum-neighbors-verdict.json` finds experimental 99,999
+  unchanged (**+0.21%**); the other five ndarx rows are inconclusive, with baseline
+  within-run MAD reaching **18.82%**. The threshold-region median pattern is consistent
+  with the dispatch hypothesis, but this packet adds no accepted performance gain.
+- **DONE diagnostic capture — matched preservation packet:** three before/after pairs
+  cover nine selected Add, concatenate, cumsum and sort cases without NumPy.
+  `2026-09-07-q1-preservation-verdict.json` finds only 2/11 ndarx rows stable unchanged
+  (preallocated Add 1M and sort 1K); the other nine remain inconclusive. Preallocated
+  cumsum 100K loses **11.53%** in the first stable pair, while the next two pairs are
+  unchanged. Its aggregate **-0.15%** must not average away that failed pair: preservation
+  acceptance is OPEN, not passed and not a demonstrated repeat-stable regression.
+- **DONE diagnostic capture — absolute memory:** all six
+  `2026-09-07-q1-{before,after}-memory-r{1,2,3}.json` reports pass schema and alpha-health
+  checks. Median absolute sampled peak RSS is 108,892,160 before / 108,662,784 bytes after
+  (**-0.21%**); after-GC RSS is 98,328,576 / 98,172,928 bytes (**-0.16%**), essentially flat.
+  These three-process-per-build diagnostics do not satisfy protected nine-observation
+  grouping or establish accepted absolute budgets.
+- **Historical anomaly remains unexplained:** the unchanged freshly built baseline gives
+  roughly 23 microseconds at 100K, both alone and after the selected allocating-Add history;
+  it does not reproduce September 5's roughly 4.4 milliseconds. The worker guard's measured
+  improvement is not an explanation for that much larger historical warning. The host has
+  a busy unrelated app worker and is not certified quiet; it was not terminated.
+- **OPEN — before retaining the candidate:** explain the preservation disagreement and
+  resolve the noisy required sum/neighbor/preservation rows under a named, controlled
+  host/harness condition. The source candidate remains
+  provisional despite its correctness coverage and two repeat-stable local sum gains.
+  Keep source snapshots and all failed/noisy observations; do not repeat the same noisy
+  native packet without a named condition change. Quiet-host/local performance acceptance,
+  protected acceptance, the historical cause and the full post-Q2 scorecard remain OPEN.
+
+### Q1 — remaining decision and packet protocol
+
+**Reliability/localization follow-up:** a separate correctness audit reproduced a TLS
+teardown panic in `pool.rs`: a final `NdArray` could outlive the pool's thread-local key.
+The source fix skips destroyed/borrowed optional caches without changing retention policy;
+all 40 pool tests pass with default features and all 40 with no-default features. The
+reduction Vitest inventory's eager 800 MB fixture gap is also fixed: all twelve cases are
+registered allocation-free and only the selected case is constructed outside timing.
+Executable lifecycle tests also check reuse across warmup/run and operations, preserving
+the original full inventory's five shared fixtures. These source changes are newer than the frozen
+Q1 native snapshots above; those reports do not establish performance for the combined
+current source. Rebuilt product validation and final performance acceptance remain distinct.
+
+**DONE locally — current matched-package preparation (2026-09-07):**
+`benchmarks/reports/local/2026-09-07-q1-tls-matched-v1/` contains the before/after packages,
+separate build targets, source inventories and original compiler logs. Both include the
+current TLS safety fix; only the copied reduction worker-count guard differs. Native hashes
+are `3b415604...` before and `d8facc19...` after; the 43-file compiled-JavaScript closure
+is identical. Locked/offline builds use identical recorded flags and prevent ignored source
+exports from inheriting the parent checkout's Git identity. These dirty local exports
+correctly retain null clean-build identities; they are not retained release candidates.
+The authoritative `receipt-metadata-recovery-v1.json` records successful metadata verification.
+The initial verifier's wrong native export name and its `failure.json` remain preserved;
+correcting the verifier required no rebuild.
+
+**DONE locally — untimed public-API smoke:** fresh before/after native processes each pass
+12 scalar-sum assertions using `sum(ones([n]))` and `sum(arange(n))` at
+0 / 1 / 99,999 / 100,000 / 100,001 / 1,000,000 elements, with one Rayon worker and unchanged
+native hashes. The first ad-hoc probes had an incorrect public method name and then a
+signed-zero error in the empty-range expected-value formula; neither was a product defect.
+The corrected check is narrow arithmetic evidence, not full-package conformance or timing.
+The metadata receipt predates this smoke and truthfully records no arithmetic run at its
+own verification time. No current-pair performance packet has been collected.
+
+**Current execution condition (2026-09-09):** the pinned Python 3.12 preflight passes with
+NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas, so the former dependency blocker is
+resolved. A new ten-second host sample instead showed 52.29–72.42% total CPU usage; two
+unrelated `node` workers consumed 16.59 and 10.14 CPU-seconds. Their command lines were not
+available to this session, so neither was terminated. This is current evidence of contention,
+not a quiet-host certification: Q1 timing did not start and its remaining retry is unspent.
+Obtain a named quiet benchmark window, resample, then run the prepared packet below.
+Q0's discovery, output lifecycle and native/Wasm health checks are DONE. Revalidate the
+prepared package snapshots and record the named condition change, then run one bounded three-process-per-build
+packet for the unresolved sum/neighbor and preservation selections, with the existing stable
+controls retained. Old snapshots remain useful for isolating the worker guard, but current
+source acceptance uses the new TLS-safe pair above, not the historical pair. Rebuild only
+if the intended product source/build contract changes; never build alongside timing. No new kernel
+experiment or full inventory is needed for this decision. If the changed-condition packet is still inconclusive, freeze the
+candidate and record the missing control rather than spending further identical runs.
+
+**Quiet-window preflight / stop rule:** first verify package/native/JavaScript identities,
+exact case IDs and the existing full-policy scheduled budget with `--dry-run`; prepare
+dependencies and untimed guards before measuring. Ensure owned builds/tests/hash jobs are
+terminal and record current host/thread conditions. Stop before timing if any preflight
+fails. If quiet conditions are unavailable, leave Q1 performance acceptance OPEN and
+follow the bounded independent-work rule above. The B2 coordinator/lease source packet is
+DONE; only its separately scoped authenticated workflow remains eligible release work.
+Do not start another numerical candidate or repeat the same noisy measurements. This
+dependency pauses timing, not a reproduced independent correctness fix.
+
+Use `node benchmarks/comparison-report.mjs --preflight --threads 1` for untimed
+Python/NumPy/BLAS dependency checks, adding the recorded `--python-bin`/`--python-arg`
+selection when needed. Do not invoke preflight through `bench:comparisons`: that npm
+script supplies `--output`, which preflight intentionally rejects. The local runner's
+`--dry-run` validates selection/budget but does not replace this dependency check.
+
+**Predeclared current-pair packet (OPEN; use existing runners):** use a fresh unoccupied
+`benchmarks/reports/local/<date>-q1-tls-decision-<attempt>/` directory. Preserve the run
+order and use `{before,after}-{sum,neighbors,preservation,memory}-r{1,2,3}.json` names;
+never overwrite prior attempts. For each packet collect before/after, then after/before,
+then before/after, using separate fresh processes and fixed-one-thread policy. Required
+collection rows are every declared ndarx surface and matched control for these selections;
+the local candidate decision and cross-library claim rules below have distinct scopes:
+
+- **Sum:** `--operation sum`, full policy, with NumPy: canonical
+  `sum/float64/scalar-result/{100K,1M,10M}` (three cases).
+- **Neighbors:** reuse the existing custom sum-neighbor manifest only after verifying its
+  canonical parent/fixture contract; otherwise regenerate with `diagnostic-slices.mjs`.
+  Select `sum/float64/scalar-result/100K` and its `/neighbor-m1` / `/neighbor-p1` cases,
+  full policy without NumPy. Do not mix this diagnostic manifest with canonical ratios.
+  `bench:local` has no `--manifest` option. If regeneration is necessary, request exactly
+  two offsets rather than the generator's six-offset default:
+
+  ```powershell
+  npm run bench:diagnostic:slices -- --case sum/float64/scalar-result/100K --offsets "-1,1" --output "<fresh-neighbors.json>"
+  node --expose-gc benchmarks/comparison-report.mjs --manifest "<neighbors.json>" --case sum/float64/scalar-result/100K --case sum/float64/scalar-result/100K/neighbor-m1 --case sum/float64/scalar-result/100K/neighbor-p1 --rounds 12 --target-ms 150 --warmup 3 --threads 1 --skip-python --package-root "<snapshot>" --output "<fresh-neighbors-r1.json>"
+  ```
+
+  Preserve and verify the generated metadata sidecar. Expand placeholders to actual fresh
+  paths and repeat the timing command only as prescribed by the three-pair stage below.
+- **Preservation:** full policy without NumPy, explicit canonical case IDs:
+  `add/float64/allocate/1M`, `add/float64/preallocate/{1K,100K,1M}`,
+  `concatenate/float64/allocate/2x100K`, `cumsum/float64/allocate/1M`,
+  `cumsum/float64/preallocate/{100K,1M}`, `sort/float64/allocate/1K` (nine cases).
+  Braces here enumerate separate IDs, not a CLI glob. Pass one `--case` per ID.
+- **Memory:** run the unchanged `memory-check.mjs` workflow separately after timing,
+  three fresh observations per package. Require all alpha-health checks and <=5%
+  across-process MAD for sampled peak and after-GC RSS. For this local dispatch-only
+  decision, candidate medians must be <=110% of the matched-before absolute medians
+  for both metrics; report all absolute byte values and investigate any disagreeing
+  pair instead of averaging it away. This is a predeclared local diagnostic growth guard,
+  not an approved absolute release budget or protected nine-observation acceptance.
+  Use `npm run memory:alpha -- --package-root "<snapshot>" --json "<fresh-memory-r1.json>"`.
+  This producer accepts neither `--threads` nor `--output` and does not pin thread counts.
+  Launch each fresh memory child with the seven `BENCHMARK_THREAD_ENV_KEYS` from
+  `benchmarks/environment.mjs` set to `1` (Rayon, OMP, MKL, OpenBLAS, NumExpr, vecLib, BLIS),
+  no forced-Wasm/preload override, and identical captured environment on both sides.
+  Confine those changes to the benchmark children or a dedicated benchmark shell, not
+  unrelated processes. Verify native tier and recorded policy in every resulting report.
+
+The three timing selections contain 15 / 12 / 23 implementation measurements. At the
+unchanged 12 rounds x 150 ms policy they schedule 27 / 21.6 / 41.4 seconds per report,
+or 540 seconds across all 18 timing reports. Calibration, setup, GC and memory
+checks are additional, so this is not a nine-minute wall-clock promise. Recheck the
+inventory and budget with the existing selectors before launch; fail on unexpected
+rows rather than silently widening the packet. Run the existing repeated comparator
+separately for each selection and preserve its individual pair verdicts. No new runner,
+schema, full canonical inventory or additional A/A packet is needed.
+
+**Execute this packet in stages, with early rejection rather than early acceptance:**
+
+| Stage | Full-policy scheduled timing | Continue only when |
+| --- | --- | --- |
+| 1. Three before/after sum pairs | 162 seconds | The repeated comparator has no required ndarx instability/regression, and control review finds no unresolved common-host/order explanation. An unchanged but otherwise valid result may continue for a simplification decision; it is not a speedup. |
+| 2. Three before/after neighbor pairs | 129.6 seconds | Every required ndarx neighbor row passes the same stability/preservation policy. |
+| 3. Three before/after preservation pairs | 248.4 seconds | Every required ndarx preservation row passes, including the previously disagreeing cumsum 100K case. |
+| 4. Six memory observations and final decision | Separate measured wall time | Alpha health, absolute-memory guards and all required correctness/integration evidence pass. |
+
+Evaluate each completed stage immediately with the existing comparator; do not run later
+stages if the candidate cannot currently be retained. A collection/identity/correctness
+failure stops immediately. Also inspect each original pair as it arrives: a required
+ndarx row already above 5% within-run MAD cannot become a passing repeated packet by
+adding more observations, so stop and retain it. A single clean pair never permits
+acceptance; all three pairs and all later required stages remain mandatory.
+Preserve a stopped packet as incomplete, never as a reduced
+passing matrix; a later changed-condition attempt follows the retry rule, not a search
+for replacement observations that turn the old packet green. At worst the viable packet
+keeps the same 540 scheduled seconds; an inconclusive sum stage avoids 378 seconds of
+later scheduled timing plus memory work. Setup and calibration still cost wall time.
+
+The protocol below is a reference for that decision, not an instruction to redo the tooling,
+correctness suites or captures marked DONE above.
+
+1. **Pin the actual package and establish an A/A control.** Reuse the prepared local pair
+   above while its product-source/build contract remains current. Preserve the exact source
+   inventory (including dirty changes) and immutable package bytes; record actual build flags, backend,
+   native/JavaScript hashes, Node/Python/NumPy versions and host/thread conditions. Do not
+   require or fabricate a clean identity for a diagnostic export; clean retained artifacts
+   belong to the separate release gate. Reuse the completed fixture smoke unless its owning
+   bytes change, and verify selection and dependencies without timing.
+   Collect three fresh-process full-policy sum observations of that identical package
+   at 100K/1M/10M, with NumPy and matching JS controls. Use the existing runner:
+
+   ```bash
+   npm run bench:local -- --operation sum --mode full --threads 1 --dry-run
+   npm run bench:local -- --operation sum --mode full --threads 1 --package-root <snapshot> --output <fresh-sum-r1.json>
+   ```
+
+   Repeat the second command for fresh `r2`/`r3` paths. Those same baseline observations
+   supply the same-package repeatability control and the baseline half of the matched
+   packet when identity, timing policy and the collection window remain valid; do not
+   collect a redundant second baseline inventory or present reused observations as new
+   independent evidence. No timing while builds/tests, archive
+   hashing or other owned heavy work runs. Record background/power/thermal conditions; obtain
+   permission before closing unrelated applications. Affinity or `RAYON_NUM_THREADS=1`
+   alone does not establish quiet-host control. Do not spend a full-suite run on a failed
+   dependency, source identity, correctness, memory or focused stability preflight.
+2. **Separate invocation, history and kernel cost.** On the same package compare sum alone
+   with sum after the documented allocating-Add history, keeping the measured sum fixture,
+   scalar-return contract and timing policy identical. Compare stable, experimental and raw
+   native calls: public stable `sum(array)` invokes the private backend instance `sumAll`;
+   experimental `sum(array)` uses the free `sumAllScalar` for a raw native input (Lite
+   dispatch has its own path). Both raw native entries ultimately share `reduce_to_scalar`,
+   but traverse different JS/N-API seams. Check both raw entries; do not expose private
+   methods on the supported array facade merely to make a probe work.
+   Check scalar dispatch, input materialization/copies, cached metadata,
+   compiler/features, thread behavior and finalizer/GC settlement. Add only the missing
+   history/layer control to `comparison-report.mjs` with explicit diagnostic metadata and
+   focused tests if the existing selection cannot express it. Do not change canonical case
+   order or conflate a different lifecycle with an A/B comparison. Escalate to a small core
+   reduction probe only if the adapter/core split is still necessary to distinguish causes.
+   **Baseline hypothesis, now implemented as a provisional candidate:** the old
+   `reduce.rs::should_use_parallel_reduce_all` checked dtype/contiguity/size but not worker
+   count. At `tuning.rs`'s 100K threshold it could select
+   Rayon chunks even with one worker; that path uses `sum_f64_unrolled`, while the serial
+   path can use vectorized `sum_f64`. This is a dispatch distinction, not an established
+   cause. Check 99,999/100,000/100,001 and 1M/10M with actual one/multiple workers and
+   separately labelled default/no-default core profiles before changing a threshold.
+   If needed, the bounded new owners are `benchmarks/sum-layers.mjs` plus its Node test and
+   `crates/core/examples/sum_dispatch.rs` plus functional tests; reuse existing runtime,
+   lifecycle, counterbalancing and output helpers, and wire new checks in `package.json`
+   and `.github/workflows/ci.yml`. **DONE — localized legacy inventory:**
+   `reduction-parallel.bench.ts` now creates only selected fixtures in untimed
+   setup, preserves kind/size sharing and correctly describes worker-aware dispatch. Its one-shot named-case smoke
+   is runner verification, not a substitute for the canonical matched Sum/NumPy packet.
+   Backend/thread/feature experiments are a diagnostic matrix; the local A/B comparator
+   correctly rejects changed conditions and must not be weakened to merge these profiles.
+3. **Fix a reproduced cause, not a guessed algorithm.** Production owners are the files in
+   Q1; keep scalar and axis/keepdims paths distinct. Add targeted coverage in
+   `tests/spec/{reductions,nan-reductions,numeric-contract,public-array-contract}.test.ts` and the core
+   reduction tests for any affected dtype, empty domain, axis, strided view, NaN/infinity,
+   accumulation or error behavior. If only the harness is wrong, repair its owning test
+   and rerun unchanged product bytes. If the cause is host contention, report the specific
+   condition and pause timing rather than changing kernels or dismissing the anomaly.
+4. **Close the packet with a result.** Retain all original reports, run order, byte identities
+   and failure reasons. Use `compare-local-reports.mjs` for paired diagnostics and reuse the
+   shared statistics/validators for a bounded three-process summary; extend that owner/test
+   only if a new failing case demonstrates a missing requirement; repeated-report
+   aggregation is already DONE. Never infer repetition from one report.
+   Then run matched before/after sum plus preservation cases and absolute memory checks.
+   Q1 closes on focused evidence; do not duplicate a full-suite run before the pool decision.
+   At the Q2 milestone, once the focused results are plausible and stable, capture three
+   complete 23-case fixed-one-thread reports including NumPy from the current snapshot. Report per-case
+   percentages, variability and stable/experimental scope; retain inconclusive rows visibly.
+   Hosted/trusted claims still require B2/B4, not this local scorecard.
+5. **Give the historical warning an explicit disposition.** If the September 5 anomaly
+   cannot be reproduced after the bounded current-build and history controls, retain its
+   original report and mark the historical cause **UNKNOWN / archived for reproduction**.
+   Name the missing original artifact/host/lifecycle information and reopen only on a new
+   reproducer or recovered evidence. This is not a fix claim and does not waive current-build
+   correctness, stable preservation or the candidate decision. Once those current gates
+   pass, an unrecoverable historical host condition must not indefinitely block Q2.
+
+### Fast feedback and keep/reject rules
+
+- **Use the narrowest existing tool:** `bench:local -- --list` / `--dry-run` for selection
+  and budget; `--operation` / repeated `--case` for matched NumPy/JS comparisons; the named
+  Vitest wrapper for isolated inventory health only; existing Add/core/layout probes for
+  one unresolved layer or threshold. Reuse unchanged built packages and completed test
+  evidence only when their exact owning source/artifact identity remains valid. Do not
+  replace the canonical runner, reduce full-policy rounds to save time, or repeatedly
+  run the full suite to answer a one-case question.
+- **Do not let the dirty tree widen the inner loop accidentally:** `--changed` is a
+  conservative discovery aid, not a small-packet guarantee. Shared pool/adapter/script
+  edits currently select all families. Inspect its dry-run, then use explicit operation
+  or case IDs for the hypothesis and list required preservation separately. Quick mode
+  checks execution and gross behavior only; it cannot admit or reject a numerical
+  optimization. Q1's already-DONE smokes need no new quick run unless their owning bytes
+  change. After a docs-only edit run documentation checks, not builds or benchmarks.
+- **Bound each experiment:** one declared hypothesis, one owning change and a predeclared
+  three-process packet per package, with package order alternated for A/B. Allow one new
+  packet only after identifying and changing a named host/harness condition. If still noisy,
+  stop that timing investigation and record the missing condition; do not rerun until green.
+- **Escalate verification with risk:** focused correctness tests and quick diagnostic checks
+  during investigation; full-policy selected family plus explicit preservation cases for a
+  candidate; complete native/Wasm correctness, core default/no-default tests where affected,
+  public API/types and full relevant comparison/memory checks before retaining it. Full
+  benchmark inventories are milestone checks, not the inner edit loop. Quick mode never
+  establishes a speedup. Always use one-shot Vitest benchmark commands.
+- **Local decision:** recompute raw rounds and three-process aggregates. Require <=5% MAD
+  within and across observations, comparable per-side artifacts/conditions, and the existing >=90%
+  preservation floor for every required canary; inspect ranges and package-order reversals
+  too. Unexplained order reversals or between-process ranges larger than the claimed gain
+  remain inconclusive even if MAD passes. A reproducible >10% loss rejects the candidate;
+  no failed case can be averaged away. Prefer >=10% gains on the target; smaller wins need
+  repeatable evidence and less complexity, not a new special-case branch.
+- **Separate a local gain from a competitor claim:** the existing comparator's exit
+  code is based on ndarx rows; it still reports all competitor rows and warnings. Review
+  those controls for common-host/order drift before retaining a local result. Noisy
+  competitors cannot establish a NumPy/JS percentage and an unresolved shared-condition
+  explanation still blocks retention; neither may be silently ignored. If a warning is
+  demonstrably reference-specific, retain the supporting diagnosis and label that ratio
+  inconclusive while keeping separately valid ndarx-to-ndarx evidence. Do not rewrite the
+  evaluator or weaken protected requirements to produce a green whole-library claim.
+- **Memory is independent:** compare absolute sampled peak and after-GC RSS, not just growth
+  after a warmed baseline. Alpha health limits are necessary but not memory-neutrality.
+  Use an explicit diagnostic budget before an experiment; no production budget is invented
+  here. Lower idle RSS cannot excuse an unexplained throughput regression.
+- **Reliability travels with the owning change:** cover final-owner release, TLS teardown
+  and cache reuse for pool edits; aliases/overlap, views, dtypes and empty/special values for
+  array/kernel edits; requested versus loaded backend and setup/teardown/failure paths for
+  runner edits. Follow the existing validation dependency map, including native/Wasm and
+  default/no-default profiles where affected. One reproduced bug gets a focused regression
+  test and adjacent boundary checks, not an unrelated architecture rewrite.
+- **Preserve the right cases:** 1M allocating Add; preallocated Add 1K/100K/1M; sum
+  100K/1M/10M; concatenate 2x100K; allocating cumsum 1M and preallocated cumsum 100K/1M;
+  sort 1K plus affected large sizes. Add neighboring sizes/layouts and alias/dtype cases
+  for the owner being changed. Keep experimental results labelled experimental.
+- **No speculative breadth:** do not reopen completed provenance/schema work without a
+  failing test; do not grow a general profiler, add broad dependencies, change public APIs,
+  or tune literal benchmark sizes to manufacture a win. Remove disproven experimental
+  complexity and preserve its reports. Do not silently revert user changes.
+
+**Candidate disposition must be actionable:** retain only after the target, correctness,
+preservation and diagnostic-memory gates pass; record no speed claim if the result is
+merely unchanged. Reject a repeat-stable regression or a disproven optimization and
+remove only that candidate's added complexity, preserving independent safety fixes.
+For inconclusive evidence, freeze the candidate without promoting it, name the missing
+condition and the retry allowance remaining in the non-resetting experiment record. If
+none remains, name the evidence required to reopen it, not another automatically permitted
+packet. A rejected candidate is a completed decision,
+not a failed project milestone; an indefinitely provisional stack is not progress.
+
+### Product reliability and user-workflow check
+
+The first Q3/Q4 handoff must work through the supported root, not only a raw or experimental
+entry point. Reuse `scripts/alpha-workflow-smoke.mjs`, the packed native/Wasm smoke owners,
+and `examples/{preprocess,interop,matrix}.mjs`: construction, axis mean/std, broadcasting,
+matmul and copy-safe TypedArray/Buffer round trips already have a composed workflow.
+Run it against the exact final package, with requested/loaded backend verified, alongside
+the affected spec/core suites in `docs/validation-dependency-map.md`. If a new interaction
+fails, add the regression at its semantic owner and adjacent lifetime/layout boundaries;
+do not duplicate the entire example suite or add performance assertions to unit tests.
+
+Keep end-to-end and kernel conclusions separate. If profiling a composed workload is
+needed to choose or explain the first supported gain, use a bounded diagnostic fixture
+derived from these examples, deterministic data and the existing timing/lifecycle helpers.
+Declare construction/conversion, computation and output-materialization boundaries before
+timing; retain total latency and peak/after-GC RSS as well as the affected operation.
+Match those boundaries in any reference implementation. No new general runner or canonical
+manifest expansion is prerequisite to Q1/Q2. A raw-only improvement is not a supported
+product win; a microbenchmark ratio is not an end-to-end service-latency claim.
+
+Reproduced wrong results, crashes, invalid lifetime/storage ownership or supported-backend
+divergence remain immediate blockers. Fix them even if an optimization becomes smaller or
+must be rejected. Simplification means deleting disproven optimization complexity while
+preserving the supported contract, general fallback and independent safety fixes.
+
+### Scorecard and completion contract
+
+At the Q2 milestone, update `docs/performance-catch-up-plan.md` from the actual current
+reports and synchronize this plan and `ROADMAP.md`. Each case must name size, dtype,
+layout, allocation/result contract, stable or experimental surface, actual backend/thread
+policy, ndarx latency, reference latency, throughput ratio and within/across-process MAD.
+Separate **ahead**, **behind** and **inconclusive**; do not produce one library-wide average.
+
+- Throughput relative to a reference is `100 * reference latency / ndarx latency` for
+  the same work: 80% means ndarx takes 1.25x as long; 200% means twice the throughput.
+  A before/after improvement is `100 * (before latency / after latency - 1)` and is not
+  the percentage of NumPy. Report the two separately.
+- Apply the existing beta destinations, without relaxing them: supported bulk >=100%
+  of each applicable matched JS baseline; >=80% of NumPy first, then target >=100%;
+  stable >=95% of experimental only where both call the same supported raw kernel;
+  every required preservation row >=90% of its accepted baseline after stability passes.
+  Absolute-memory acceptance still needs reviewed budgets, not just alpha health.
+- Name each competitor actually measured. Plain-JS/typed-array baselines are not proof
+  against every third-party library. Use the existing operation-equivalent alternatives
+  inventory when making a named-library claim; a faster algorithm with different dtype,
+  allocation, output or backend semantics is not an equivalent result.
+- Reaching a floor is not itself a new speedup. Distinguish **DONE implementation**,
+  **DONE local correctness**, **DONE local performance decision** and **OPEN protected
+  acceptance**. Existing historical DONE entries remain evidence of their stated slice,
+  not blanket proof for a changed combined candidate.
+
+### Parallel release track and definition of success
+
+R5.1-B2's owned required-backend attempt and measurement lease are **DONE locally**;
+the authenticated workflow is the **next release-integration packet**, not the next
+product-speed packet. Reuse the DONE coordinator, baseline preflight, collectors and
+evaluators; do not expand them into another framework.
+External host/review authority and R1/R2/R6 hosted/canary/publication gates remain OPEN.
+They may proceed independently of local Q1–Q4 source work. Their absence blocks protected
+performance acceptance/public claims, not a reproduced correctness fix or an explicitly
+diagnostic candidate experiment. Work that changes the frozen candidate requires fresh
+candidate artifacts and repeated release evidence.
+
+**Near-term success:** Q0 passes its real execution and failure-path checks; Q1 has a
+source-backed current-candidate decision, regression protection and an explicit historical
+warning disposition (explained or UNKNOWN with a reopening condition); Q2 has
+an evidence-backed keep/simplify/revise decision; at least one supported bulk bottleneck
+improves without failing the preservation/memory matrix; a current-build scorecard states
+all remaining deficits honestly and the exact package passes the composed user workflow.
+Do not delay an otherwise eligible narrow alpha for universal NumPy parity: the existing
+alpha install/correctness/canary/release gates remain mandatory, while competitive beta
+floors belong to beta. **Beta success:** the unchanged quantitative gates in
+`ROADMAP.md`, exact retained/native/flavor/memory evidence, trusted protection and external
+reliability/adoption gates all pass. Neither more tests alone nor a historical best ratio
+counts as completion. Update DONE/OPEN status only against these deliverables.
+
 # Critical findings (pre-recovery snapshot)
 
 > **Execution status (2026-07-14):** This document preserves the audit that initiated the
@@ -491,7 +1149,7 @@ not become current acceptance facts.
 | R4.1/R4.2 conformance | DONE locally | Shared runner, 170 direct and 336 randomized fixture selections, validation and reproducibility CI. Exact-candidate hosted proof remains R1/R2. |
 | R4.3 current-document claims | DONE locally | `documentation-claims.json`, checker, negative fixtures, 35 markers across nine documents, CI. |
 | R5.1-A retained provenance | DONE locally for comparison/Wasm/memory | Shared archive/closure policy and injected runner tests exist. Running the complete hosted archive bundle is still external evidence; legacy regression is not integrated with this path. |
-| R5.1-B gate and diagnostics | PARTIAL | Focused v2 comparisons, shared alpha memory validation, retained native comparison/memory/per-flavor collection, required-backend offline composition, native comparison pre-cleanup artifact binding, digest-pinned whole-baseline-set preflight, matched JS/core add probes, preallocated Add diagnostics, the 90-case/16-default layout catalog with core parity, and bounded 29-case creation/view diagnostics are DONE locally. Whole-attempt coordination, causal profiling, performance acceptance, full canonical compiled retained collection, trusted workflow enforcement and real memory budget/baseline approval remain OPEN. |
+| R5.1-B gate and diagnostics | PARTIAL | Focused v2 comparisons, shared alpha memory validation, retained native comparison/memory/per-flavor collection, required-backend offline composition, native comparison pre-cleanup artifact binding, digest-pinned whole-baseline-set preflight, owned whole-attempt coordination/measurement leases, matched JS/core add probes, preallocated Add diagnostics, the 90-case/16-default layout catalog with core parity, and bounded 29-case creation/view diagnostics are DONE locally. Causal profiling, performance acceptance, full canonical compiled retained collection, trusted workflow enforcement and real memory budget/baseline approval remain OPEN. |
 | R1, R2.2–R2.4, R6 release operations | OPEN / dependent on the specified evidence | No hosted candidate, authority, publication, canary or soak completion was verified in this audit. |
 
 The preceding audit passed full native and forced-Wasm suites (67 files / 3,717 tests each),
@@ -619,7 +1277,14 @@ CI now includes placement-test Clippy alongside the allocation
 diagnostic target. Broad all-test Clippy still reports pre-existing warnings in
 untouched tests; that separate cleanup is not claimed DONE or hidden by lint allowances.
 
-### Current completion order
+### Release completion order and parallel product work
+
+The [active delivery milestone](#active-delivery-milestone--one-candidate-two-real-users-2026-09-09)
+sets the A0–A5 readiness, bounded product-work and candidate sequence. The
+[local performance queue](#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07)
+still owns Q1/Q2 dispositions and subsequent measured optimization. The sequence below
+summarizes external release dependencies; A1/A2 and source freeze precede hosted execution,
+without requiring external approval before investigating current performance defects.
 
 1. **Next external gate: R2.2 hosted archive bundle.** The completed candidate lifecycle closure
    collects four retained alpha reports, seals schema-2 evidence, revalidates it at every
@@ -637,7 +1302,7 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    then activate public-install documentation and complete the seven-day alpha validation.
    Documentation activation after verified publication does not rewrite the published artifact
    or retroactively invalidate its record; it belongs to a later source commit.
-5. **Performance track:** focused local tooling and strict checkout diagnostic evaluation are
+5. **Performance track — execute Q1/Q2 first:** focused local tooling and strict checkout diagnostic evaluation are
    implemented. Use `bench:local -- --operation <family> --canaries` and the offline comparator
    for bounded before/after investigations. Separate native comparison/memory offline evidence evaluation,
    native comparison/memory collector source integration and matched JS/core lifetime and narrow
@@ -651,12 +1316,13 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
    JSON-only output and explicit required-backend offline composition are DONE locally
    under B3 item 2. B3 item 3's wider matched stride/layout/matmul and bounded creation/view
    diagnostics are also DONE locally. Their presence does not resolve causal component costs:
-   the next executable evidence packet remains the quiet-host matched canary/memory repetition
-   detailed under B3. Trusted host/review enforcement and accepted baselines remain unfinished.
-   Allocating add at 100K remains
-   a strong profiling priority in the 2026-09-05 local observation.
-   R5.1-B4 captures and accepts evidence on that host. R5.2 kernel acceptance requires those
-   baselines; profiling/tooling work may proceed earlier. Controlled competitive ratios and beta
+   immediate evidence work starts with Q1's current-build sum A/A/history investigation,
+   followed by Q2's quiet-host matched canary/memory packet detailed under B3. Trusted
+   host/review enforcement and accepted baselines remain unfinished. Allocating add at 100K
+   remains a profiling priority after those reliability warnings are resolved.
+   R5.1-B4 accepts protected evidence on that host. R5.2 protected performance/release acceptance
+   requires those baselines; local fixes and diagnostic candidate evaluation may proceed earlier.
+   Controlled competitive ratios and beta
    floors are not prerequisites for a narrow alpha without performance claims, but the alpha
    observation/health checks in R2.1-B remain required.
 6. Use the alpha releases and adoption/soak evidence in R6.2 to choose beta scope. Complete the
@@ -2004,28 +2670,53 @@ by splitting `candidate-record.test.ts`'s seven-version archive loop into indepe
 awaited cases, preserving every assertion and the existing timeout. No numerical kernels,
 accepted baselines or performance results changed.
 
-**Next source packet — OPEN: one retained required-backend attempt, then trusted workflow.**
+**Local required-backend attempt — DONE locally (2026-09-07); authenticated workflow OPEN.**
 
-1. Add `scripts/run-protected-gate.mjs` and its focused tests as the attempt coordinator.
-   Consume the implemented pinned baseline set plus exact candidate record/archive/alpha
-   observation inputs; collect native comparison, native memory and each required Wasm
-   flavor sequentially through the existing wrappers/profiles. Reuse original reports and
-   `evaluate-protected-evidence.mjs --required-backends`; do not create another timing loop,
-   trust saved per-scope verdicts, rebuild packages or fall back to schema-2 evidence.
-2. Refactor the lock lifecycle in `scripts/collect-protected-evidence.mjs` into an owned
-   attempt-level lease shared with standalone collectors. Acquire once before expensive
-   preflight and retain it across all installs, measurements, revalidation and cleanup.
-   Nested collection must require that exact owned lease, not a boolean lock bypass.
-   Bound the whole packet's deadline/output in addition to children, propagate cancellation,
-   and preserve the lock on uncertain process/consumer cleanup. Test concurrent attempts,
-   lease replacement, cancellation between scopes and late failures without erasing evidence.
-3. Give the coordinator one fresh identity-bound attempt directory. Retain per-scope original
-   envelopes, reports and verified cleanup/process receipts; revalidate the baseline set,
-   candidate/archive/alpha bytes and every scope before publishing one atomic combined verdict.
-   Preserve attempt-qualified failed/in-progress evidence on invalidity or interruption;
-   no owned pass may survive a failed scope, mutation or incomplete cleanup. Add real CLI
-   exit 0/1/2 fixtures, omitted/extra flavor tests, retry isolation and late-mutation tests.
-4. Replace the protected execution path in `.github/workflows/benchmark-gate.yml`; retire
+This runs alongside the active Q1–Q4 product queue; it is not a prerequisite to bounded
+local diagnosis or correctness fixes. It remains mandatory before protected gate activation.
+
+1. **DONE locally — coordinator/source composition:** `scripts/run-protected-gate.mjs`
+   and `bench:protected:attempt` consume the pinned baseline set and exact candidate
+   record/archive/alpha inputs, then call the existing native comparison, memory and
+   policy-ordered Wasm collection profiles sequentially. Final original-byte evaluation
+   uses `evaluateProtectedRequiredBackends`, the same owner as the offline CLI's
+   `--required-backends` mode. A stable regression continues through the other required
+   scopes; invalid/noisy evidence stops. No new timing loop, per-scope verdict trust,
+   rebuild, implicit extra flavor or schema-2 fallback is introduced.
+2. **DONE locally — owned attempt lease:** `protected-measurement-lease.mjs` extracts
+   the existing collector lock into private in-process owner/borrow capabilities.
+   Acquisition precedes expensive preflight; exactly one nested collector may borrow
+   it, and cannot release its parent. Standalone collectors retain their own lifecycle.
+   Owner/path/directory replacement and unconfirmed process/consumer cleanup preserve
+   the lease. The whole attempt has a cooperative 90-minute deadline, remaining-time
+   child bounds, and a checked 256 MiB/1024-entry evidence budget. Budget checks occur
+   after observations and at finalization; they are not an OS memory/disk quota.
+3. **DONE locally — publication/rollback and functional boundary tests:** one fresh,
+   identity-bound directory holds exactly the selected scopes and original evidence.
+   Collector-returned original summary descriptors and process-receipt references pin
+   the first snapshot; later reads cannot adopt modified bytes. Completed scopes are
+   revalidated across later phases and immediately before completion, including exact
+   nested directory membership. Parent failures use each collector's original-identity
+   `retractSummary()` capability to remove unchanged summary claims while retaining
+   original reports/process receipts and preserving replacements. Failure markers record
+   the settled lease disposition; completion timestamps cover all completed scopes.
+   Fifteen focused coordinator tests and seventeen lease tests pass (32 direct
+   `bench:protected:attempt:test` tests), including `main` exit 0/1/2 through synthetic
+   collection fixtures, actual CLI help/argument rejection, exact scopes/flavors, late
+   mutation, cancellation, concurrency, retry isolation, bounds and publication rollback.
+   Both new test files join `bench:diagnostic:test`; the wider collector contracts remain
+   covered by that separate inventory. These fixtures execute real filesystem/schema/
+   evaluator owners, not numerical workloads. Full compiled-native retained CLI execution
+   and controlled-host proof remain OPEN; function/fixture coverage does not stand in for them.
+
+   **Hardening update (2026-09-09):** the deadline/budget regression exposed a fall-through
+   from an overdue `verifyCandidate` call into `verifyCheckout`. The coordinator now checks
+   cancellation and lease/output ownership after every awaited candidate/check-out verifier
+   and before continuing from baseline revalidation. The exact deadline test and the direct
+   32-test attempt suite pass after the fix. This is coordinator reliability work only: it
+   changes no numerical kernel, Q1 package or timing result. Q1's one quiet-window retry
+   remains unspent and Q2 remains gated by Q1's documented disposition.
+4. **OPEN — authenticated protected workflow:** replace the protected execution path in `.github/workflows/benchmark-gate.yml`; retire
    `scripts/run-regression-gate.mjs` from protected authority while preserving explicitly
    diagnostic compatibility. Follow `publish-candidate.yml` and
    `candidate-record.mjs::validateCandidateWorkflowRun` for exact named run/attempt artifact
@@ -2035,6 +2726,21 @@ accepted baselines or performance results changed.
    weekly report-only workflow. Align workflow timeout with the bounded whole packet, retain
    success/failure artifacts under unique attempts, and extend workflow-policy/installer/CLI
    tests for dependency failure, exact producer arguments and no-build/no-fallback behavior.
+
+**DONE local verification:** the complete diagnostic inventory passes 538 tests with
+two platform skips (540 total) in the retained
+`benchmarks/reports/local/2026-09-07-b2-attempt-diagnostic-tests-r1.tap` log; no failure
+blocks were found. Syntax, actual coordinator CLI help, 35 documentation-claim markers,
+424 local documentation links and `git diff --check` also pass. Numerical product code
+was unchanged in this B2 packet; no performance-acceptance measurements were collected.
+The earlier Q0 unlocated one-failure observation remains preserved in its own ledger;
+this later passing suite does not retroactively explain it.
+
+**Current execution condition:** Q1 timing was not rerun while this independent source
+packet was implemented. The 2026-09-07 04:49 UTC sample still found the same unrelated
+PID 317540 consuming 2.4375 CPU-seconds over 2.0132 wall-seconds; it was not terminated.
+The new collector/coordinator code changes no numerical kernels or the frozen Q1 pair.
+Revalidate current conditions before timing; this observation is not permanent host state.
 
 **Acceptance remains OPEN under B2/B4:** run the full canonical compiled-native retained
 candidate and all reviewed required scopes on the controlled host, independently approve
@@ -2738,15 +3444,33 @@ local preflight and composition passes cannot mark these items DONE.
    real native metadata smoke pass. Developer documentation and validation ownership
    record the boundary; smoke timings are not performance evidence.
 
-   **Next executable evidence packet (OPEN; unchanged by completing the new harnesses):**
+   **Q2 evidence packet (OPEN; after Q1's current-build reduction triage):**
    establish and record quiet-host conditions, then
    repeat `bench:local -- --operation add --canaries --mode full --skip-python
    --threads 1 --package-root <preserved-package>` for both matched native packages,
    with three fresh processes per side, alternating package order and a fresh evidence
    namespace. This selects allocating/preallocated Add at 1K/100K/1M plus sum/concat/
-   sort and supplies no new NumPy claim. Reuse existing immutable packages only while
-   their native/JS bytes remain verified; do not reuse occupied report paths. Repeat
-   noisy or affected fixed-count profiles without discarding earlier reports. Do not
+   sort and supplies no new NumPy claim. This is the **initial screen, not the complete
+   preservation matrix**: the four default canaries do not cover every active requirement.
+   If the screen passes, collect three matched pairs for the five missing cases separately:
+
+   ```powershell
+   npm run bench:local -- --case sum/float64/scalar-result/100K --case sum/float64/scalar-result/10M --case cumsum/float64/allocate/1M --case cumsum/float64/preallocate/100K --case cumsum/float64/preallocate/1M --mode full --skip-python --threads 1 --package-root "<snapshot>" --output "<fresh-q2-extended-r1.json>"
+   ```
+
+   Do not add `--operation add` to this follow-up: different selectors intersect.
+   Both selections must pass the repeated comparator and control review; no Q1 report
+   certifies preservation for a package whose pool policy has since changed. Keep the
+   additional fixed-count/placement profiles and memory checks below; do not widen the
+   global `--canaries` set or rerun already-covered cases as a second full inventory.
+   Both packages must come from the current Q1
+   source state with only the declared pool-policy difference, identical build features
+   and the same runner/metadata contract. Reuse immutable packages only when those
+   source/build conditions and their native/JS bytes are verified; byte identity alone
+   does not make a historical package current. A Q1 product fix requires rebuilding
+   both sides. Do not reuse occupied report paths. Repeat
+   affected fixed-count profiles under the active plan's bounded retry rule, without
+   discarding earlier reports or repeating indefinitely to obtain a pass. Do not
    combine reports across a collector-metadata contract change. Inspect ranges as well
    as the 5% within/across-process MAD gates and keep the 90% throughput floor.
    Keep JS post-transition latency distinct from core cold windows and compare
@@ -2755,9 +3479,11 @@ local preflight and composition passes cannot mark these items DONE.
    Reject acceptance on unresolved preservation/memory failures. Use the complete
    evidence to retain or revise `pool.rs`; do not raise the established per-pool
    83,853,312-byte ceiling or hide the batch-41/42 boundary with changed workloads.
-   The 16 KiB quantum and 32 MiB surplus limit are still experimental: reverting
-   only `pool.rs` to 7d6b253 is a possible rejection of v2, not automatic acceptance
-   of the older policy, and costs the measured idle-memory saving. Any production
+   The 16 KiB quantum and 32 MiB surplus limit are still experimental. Reconstructing
+   the `7d6b253` retention policy on current source is a possible rejection of v2,
+   not automatic acceptance of the older policy, and costs the measured idle-memory
+   saving. Do not replace the whole `pool.rs` with that historical file: preserve
+   subsequent TLS-teardown/cache-borrow safety fixes on both sides. Any production
    revision requires fresh native and Wasm builds, pool tests, both complete backend
    suites, repeated counter/cold profiles, matched canaries and memory observations.
 
@@ -2802,12 +3528,17 @@ the exact verdict and inputs. A green legacy schema-2 checkout gate cannot satis
 
 #### R5.2 — Work through the measured kernel backlog
 
-**Status: kernel acceptance BLOCKED by R5.1-B4.** Bounded profiling, case-contract design and
-diagnostic harness implementation may proceed under R5.1-B1–B3. Preserve current wins and
-require accepted evidence before choosing a new kernel, crossover, dependency or thread policy.
+**Status: local diagnosis/fixes/candidate evaluation OPEN; protected performance acceptance
+requires R5.1-B4.** Follow Q1–Q5 at the top of this plan, not the historical table order.
+Use stable matched local evidence and correctness/memory preservation to keep or reject a
+diagnostic candidate; record performance acceptance OPEN until the exact retained build passes
+B2/B4. Noisy experiments cannot justify a new kernel, crossover, dependency or thread policy.
+Do not wait for external release authority to fix a reproduced product or harness defect.
 
 | Priority target | Change only after layer profiling | Primary source owners | Required preservation evidence |
 |---|---|---|---|
+| Reduction reliability — first | Explain current sum 100K/1M/10M behavior in isolated versus post-Add runs; separate scalar dispatch, validation/materialization, finalizer/history, threading and the core loop before changing algorithms. | `benchmarks/comparison-report.mjs`, `comparison-lifecycle.mjs`, `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, [`crates/core/src/reduce.rs`](crates/core/src/reduce.rs). | Raw/experimental/stable scalar agreement, axis/keepdims/empty/NaN/dtype/layout correctness; three-process stable sum/control observations and unchanged Add/join/cumsum/memory canaries. |
+| Pool trade-off — second | Resolve the measured retained-batch loss and absolute idle/peak RSS together, using current matched builds with only pool policy changed. Do not add another loop/placement experiment first. | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`, `benchmarks/add-layers.mjs`, existing core examples and `benchmarks/memory-check.mjs`. | Batches 40/41/42, reverse-b42/131072, both size orders and extended canaries; keep/simplify/revise decision with no unexplained >10% loss. |
 | Matmul | Preserve the current general 128-row policy until a 64/128/256/512/1024, tall/wide/batched diagnostic matrix proves a better crossover; then compare `matrixmultiply`, faer, and a packageable tuned BLAS, never wrapping a self-threading backend in outer Rayon. | [`crates/core/src/blas.rs`](crates/core/src/blas.rs), [`crates/core/src/tuning.rs`](crates/core/src/tuning.rs), [`benchmarks/linalg.bench.ts`](benchmarks/linalg.bench.ts), root/core Cargo manifests; if exposing backend identity, then `src/lib.rs`, `crates/wasm/src/lib.rs`, `js/loader.ts`, and `js/diagnostics.ts`. | Core boundary-dispatch/matmul tests plus native/Wasm correctness, fixed 256/512 >=80% of NumPy, stable >=95% of experimental, inherited MAD <=5%, and no add/reduction/join/memory canary regression. |
 | Allocating add / `astype` / materialization | Separate facade, adapter, allocation, core kernel, and result-wrap time; remove a copy only with preserved storage layout ownership and general fallback behavior. | [`js/stable-api.ts`](js/stable-api.ts), `src/lib.rs`, [`crates/core/src/ufunc.rs`](crates/core/src/ufunc.rs), [`crates/core/src/ndarray.rs`](crates/core/src/ndarray.rs), [`crates/core/src/pool.rs`](crates/core/src/pool.rs), and dtype/cast core owners. | Same-shape/broadcast/strided/aliasing/integer/Wasm tests; protect the strong 1M add canary and the bounded-memory check. |
 | Concatenate | Measure pair snapshot, list marshalling, allocation, lock order, and copies; consider an internal two-source adapter only if marshalling dominates, always delegating to the same core operation. | `js/stable-api.ts`, `src/lib.rs`, `crates/wasm/src/lib.rs`, [`crates/core/src/concat.rs`](crates/core/src/concat.rs). | Axis/promotion/strided/empty/aliasing/multi-input tests; stable bulk >= matched JavaScript baseline and >=95% of experimental. |
@@ -2823,10 +3554,14 @@ For the indexing row, first add the matched `take` workload to
 benchmark schema tests. Preserve public behavior with
 [`tests/spec/advanced-indexing.test.ts`](tests/spec/advanced-indexing.test.ts),
 [`tests/spec/public-array-contract.test.ts`](tests/spec/public-array-contract.test.ts), and
-cross-validation before profiling the gather/output core path. For every accepted workstream
-change, run the focused Rust/TypeScript tests, native and forced-Wasm contract suites, the full
-canonical comparison report, the protected regression comparison, and the memory guard from the
-same built candidate; a fast benchmark alone is not acceptance evidence.
+cross-validation before profiling the gather/output core path. Local work follows the active
+plan's graduated validation: focused owner tests during iteration; full-policy target and
+required preservation/memory evidence plus affected complete correctness suites before
+retaining a candidate; the full canonical scorecard at the stated milestone, not every edit.
+Protected release acceptance additionally requires the same retained candidate's canonical
+comparison, required native/Wasm scopes and reviewed memory/regression gate. External B2/B4
+authority is not a prerequisite to a local candidate decision. A fast benchmark alone is
+not acceptance evidence at either boundary.
 
 **Done when:** the exact release artifact has repeatable, source-matched, operation-aligned
 native and per-flavor Wasm reports; protected baselines fail closed on regression; and only

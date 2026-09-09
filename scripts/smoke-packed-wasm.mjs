@@ -272,7 +272,7 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
   });
   console.log('Packed ndarx Wasm package-root memory smoke passed.');
 
-  for (const example of ['preprocess.mjs', 'interop.mjs', 'matrix.mjs']) {
+  for (const example of ['preprocess.mjs', 'preprocess-worker.mjs', 'interop.mjs', 'matrix.mjs']) {
     const installedExample = join(consumerDirectory, example);
     await copyFile(join(root, 'examples', example), installedExample);
     run(process.execPath, [installedExample], {

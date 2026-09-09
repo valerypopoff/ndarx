@@ -38,7 +38,7 @@ The `ndarx` entry point is the supported alpha surface. The broader `ndarx/exper
 | `lessEqual` | operation | `parity-tested` | Elementwise less-than-or-equal comparison for float64 arrays, including a broadcasting case. |
 | `linspace` | operation | `parity-tested` | Create 1-D float64 samples for explicit start, stop, and sample count. |
 | `log` | operation | `parity-tested` | Elementwise natural logarithm for C-contiguous float64 arrays, including zero, one, and negative-domain behavior. |
-| `matmul` | operation | `parity-tested` | Float64 vector, matrix, and one selected batched matrix-multiplication shape. |
+| `matmul` | operation | `parity-tested` | Float64 C-contiguous vector/matrix pairs plus equal-batch rank-3 [B,M,K] @ [B,K,N] operands; broader NumPy batch broadcasting is excluded. |
 | `max` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis. |
 | `mean` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis, including keepdims. |
 | `min` | operation | `parity-tested` | Reduce C-contiguous float64 arrays globally or along one axis. |

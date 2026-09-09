@@ -68,6 +68,13 @@ pool/arena. Extra storage owners or overlapping last drops can bypass reuse and
 deallocate normally; they must never permit premature reclamation. Typed owners
 retain their original allocation layout and never enter this byte cache.
 
+Caching is optional at thread teardown and on reentrant access. An array-owning TLS
+key can outlive the cache keys: allocating or dropping that array must not access a
+destroyed `LocalKey` with a panicking operation. Unavailable or already borrowed arena
+and global caches are skipped, preserving ownership through fresh allocation or ordinary
+`Vec<u8>` deallocation. A skipped arena can fall back to the available global cache;
+it must not alter the unavailable/borrowed arena or duplicate the buffer's ownership.
+
 `SharedBuffer` privately owns either `Storage::Bytes(Vec<u8>)` or
 `Storage::F64(Vec<f64>)`. Guards expose both variants as bytes while the enum
 retains the allocation's real owner and layout. GEMM and other audited

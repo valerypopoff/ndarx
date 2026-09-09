@@ -55,7 +55,10 @@ stable-root parity evidence.
   - Imports only `js/index.js` and executes every fixture ID cited by a
     `parity-tested` record.
   - This is the stable-root NumPy evidence runner. CI executes it once with the
-    native binding and again in a separate forced-Wasm process.
+    native binding and again in a separate forced-Wasm process. Its matmul
+    selection includes equal-batch rank-3 rectangular, empty-batch, and
+    empty-contraction fixtures; it must not be reduced to the former literal
+    `[2,2,3] @ [2,3,2]` case.
 - `tests/crossval/alpha-randomized-crossval.test.ts`
   - Executes all 336 checked-in randomized NumPy cases through the same stable
     root and shared observation/comparison owner.
@@ -76,9 +79,58 @@ stable-root parity evidence.
   - It also calls `tests/crossval/randomized_alpha.py` to emit the separate
     manifest-bounded corpus with fixed NumPy PCG64 seed substreams. The legacy
     fixture bytes must remain unchanged when only randomized evidence changes.
+- `tests/spec/alpha-public-api.test.ts`,
+  `tests/spec/public-array-contract.test.ts`, and `tests/types/public-api.ts`
+  - Own the stable facade's equal-batch rank-3 `matmul` boundary: general
+    dimensions, empty results, preserved inputs, C-layout/dtype rejection,
+    error normalization, and public declaration use. They complement rather
+    than replace the NumPy fixture runner.
+- `examples/preprocess-worker.mjs` and
+  `tests/spec/alpha-consumer-workflow.test.ts`
+  - Own the installed-consumer-shaped preprocessing/projection recipe: a
+    JavaScript-owned `Float64Array` is copied into an owned Node.js worker,
+    standardized, projected, and returned as small copied observations. The
+    test independently checks tiny output, 4,096 x 8 and 32,768 x 8 workloads,
+    non-finite input errors, caller ownership, and abort cleanup. It allocates
+    data only in invoked functions; it must not add data allocation at module
+    import or a public asynchronous ndarray API.
+- `scripts/smoke-packed-native.mjs`, `scripts/smoke-packed-wasm.mjs`, and
+  `.github/workflows/ci.yml`
+  - Copy and run all four supported examples, including the worker recipe,
+    from an empty packaged consumer and from native/forced-Wasm checkout jobs.
+    These local/package checks do not substitute for a retained hosted archive
+    bundle or independent canary reports.
 
 ## Benchmark provenance owners
 
+- `benchmarks/run-vitest-benches.mjs` and its Node tests
+  - Own explicit file/name selection, one-shot serialized invocation, selection metadata
+    and rejection of empty completed output. The executed output lifecycle preserves
+    failed raw bytes and selectors, and cleans raw output only after publication.
+    These are local inventory diagnostics,
+    not canonical cross-library or protected acceptance evidence.
+- `vitest.config.ts` and `benchmarks/vitest-discovery.test.mjs`
+  - Own archive-safe real benchmark discovery with installed Vitest. Tests cover direct,
+    default and custom selections, explicit alternatives, archived sources and dependency/
+    build exclusions without importing or timing benchmark fixtures.
+- `benchmarks/reduction-parallel.bench.ts` and
+  `tests/spec/reduction-benchmark-lifecycle.test.ts`
+  - Own the existing twelve reduction cases with selected-only, untimed shared-fixture
+    creation, scalar guards and task-binding cleanup. Tests import the real registration
+    with instrumented factories and exercise installed Tinybench hooks; they do not
+    allocate the 800 MB fixture or assert timing performance.
+- `crates/core/examples/sum_dispatch.rs`
+  - Owns bounded, sequential full-reduction fixtures, explicit one-/two-worker core
+    execution and raw calibrated timing windows. Default and no-default-feature
+    example tests validate selectors, scalar results and calibration bounds in CI.
+    It is source-executable diagnosis, not native-package, JavaScript invocation,
+    NumPy, memory or protected evidence. `bench:sum:core` is the local entry point.
+- `benchmarks/compare-local-reports.mjs` and its Node tests
+  - Own single-pair and repeated local report comparison, original input digests,
+    strict same-condition/per-side artifact checks and within/across-observation
+    variability. Repeated reports preserve pair verdicts and ranges; aggregate
+    medians cannot hide an individual loss. This does not authenticate independent
+    execution or convert diagnostic snapshots into protected baselines.
 - `benchmarks/environment.mjs` and its Node tests
   - Own the single bounded asynchronous PATH compiler probe and collector-process
     environment declarations. Cancellation and unconfirmed cleanup cannot become
@@ -255,6 +307,15 @@ stable-root parity evidence.
     validation rather than bypassing it. Workflow authentication, review authority,
     physical-host control and full canonical compiled-native collection remain
     separate gates; local fixture success is not protected acceptance.
+  - `scripts/protected-measurement-lease.mjs` and its Node tests own the extracted
+    lock capability, exclusive nested borrowing, standalone compatibility, replacement
+    preservation and original-identity summary retraction. No serialized token or boolean
+    can authorize nested collection.
+  - `scripts/run-protected-gate.mjs` and its Node tests own complete local attempt
+    ordering, exact native/flavor inventory, overall deadline/output bounds, mutation/
+    cancellation rollback and original-byte required-backend evaluation. Both new test
+    files join `bench:diagnostic:test`; synthetic rows prove coordination, not speed,
+    full compiled-native collection, workflow authentication or physical-host control.
   - The dedicated integration suite installs real synthetic archive containers offline,
     reuses candidate/alpha validators and the real retained process runner, and rejects
     a tiny real producer's diagnostic-only profile. Synthetic native bytes/measurement

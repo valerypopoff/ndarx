@@ -6,13 +6,45 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { zeros, array, arange, NdArray } from '../../js/experimental.js';
+import { zeros, array, arange, NdArray, sum, mean } from '../../js/experimental.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
+import * as stable from '../../js/index.js';
+import { sumAllScalar, meanAllScalar } from '../../js/loader.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];
 }
+
+describe('large scalar reduction entry points', () => {
+  it.each([99_999, 100_000, 100_001])('preserves sum and mean across the dispatch boundary at %i elements', (length) => {
+    // Dyadic mixed-sign inputs have an exact sum under either association order.
+    const pattern = [0.25, -0.5, 0.75, -1];
+    const input = Array.from({ length }, (_, index) => pattern[index % pattern.length]);
+    const expected = input.reduce((total, value) => total + value, 0);
+    const supported = stable.array(input);
+    const experimental = array(input, [length]);
+    expect(stable.sum(supported)).toBe(expected);
+    expect(sum(experimental)).toBe(expected);
+    expect(experimental.sumAll()).toBe(expected);
+    expect(sumAllScalar(experimental)).toBe(expected);
+    for (const actual of [stable.mean(supported), mean(experimental), experimental.meanAll(), meanAllScalar(experimental)]) {
+      expect(actual).toBe(expected / length);
+    }
+  });
+
+  it.each([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN])(
+    'preserves nonfinite scalar results across a chunk boundary (%s)', (special) => {
+      const input = new Array<number>(100_001).fill(0.25);
+      input[65_536] = special;
+      const supported = stable.array(input);
+      const experimental = array(input, [input.length]);
+      for (const actual of [stable.sum(supported), sum(experimental), experimental.sumAll(), sumAllScalar(experimental)]) {
+        expect(actual).toBe(special);
+      }
+    },
+  );
+});
 
 describe('Full reductions (all axes)', () => {
   describe('sumAll', () => {

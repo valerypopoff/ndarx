@@ -246,20 +246,23 @@ fn update_arena_depth_from_len(len: usize) {
 
 #[inline]
 fn sync_arena_depth_empty() {
-    ARENA_DEPTH.with(|d| d.set(0));
+    let _ = ARENA_DEPTH.try_with(|d| d.set(0));
 }
 
 #[inline]
 fn try_take_from_arena(start_bucket: usize, min_capacity: usize) -> Option<Vec<u8>> {
-    ARENA_POOL_STACK.with(|stack| {
-        let mut stack = stack.borrow_mut();
-        let Some(current) = stack.last_mut() else {
-            // Defensive self-heal if depth bookkeeping is stale.
-            sync_arena_depth_empty();
-            return None;
-        };
-        current.take(start_bucket, min_capacity)
-    })
+    ARENA_POOL_STACK
+        .try_with(|stack| {
+            let mut stack = stack.try_borrow_mut().ok()?;
+            let Some(current) = stack.last_mut() else {
+                // Defensive self-heal if depth bookkeeping is stale.
+                sync_arena_depth_empty();
+                return None;
+            };
+            current.take(start_bucket, min_capacity)
+        })
+        .ok()
+        .flatten()
 }
 
 #[inline]
@@ -400,13 +403,19 @@ pub fn try_take_buffer(min_capacity: usize) -> Result<Vec<u8>, std::collections:
 
     // Fast path: skip arena borrow when no arena is active (common case).
     // Cell<u32> read is essentially free compared to RefCell::borrow_mut.
-    if ARENA_DEPTH.with(|d| d.get()) > 0 {
+    if ARENA_DEPTH.try_with(|d| d.get()).unwrap_or(0) > 0 {
         if let Some(buf) = try_take_from_arena(start_bucket, min_capacity) {
             return Ok(buf);
         }
     }
 
-    let pooled = BUFFER_POOL.with(|pool| pool.borrow_mut().take(start_bucket, min_capacity));
+    // A cache may already be destroyed during a later TLS destructor, or be
+    // borrowed by a reentrant caller. Optional reuse must not prevent a fresh
+    // allocation in either case.
+    let pooled = BUFFER_POOL
+        .try_with(|pool| pool.try_borrow_mut().ok()?.take(start_bucket, min_capacity))
+        .ok()
+        .flatten();
     if let Some(buffer) = pooled {
         return Ok(buffer);
     }
@@ -418,6 +427,8 @@ pub fn try_take_buffer(min_capacity: usize) -> Result<Vec<u8>, std::collections:
 
 /// Return a buffer to the pool for future reuse.
 /// Only pools buffers above the minimum size threshold.
+/// Unavailable or borrowed thread-local caches are skipped; ownership then
+/// falls through to the next cache or ordinary vector destruction.
 #[inline]
 pub fn return_buffer(buf: Vec<u8>) {
     let cap = buf.capacity();
@@ -425,10 +436,12 @@ pub fn return_buffer(buf: Vec<u8>) {
         return;
     }
     // Fast path: skip arena borrow when no arena is active (common case).
-    if ARENA_DEPTH.with(|d| d.get()) > 0 {
+    if ARENA_DEPTH.try_with(|d| d.get()).unwrap_or(0) > 0 {
         let mut maybe_buf = Some(buf);
-        ARENA_POOL_STACK.with(|stack| {
-            let mut stack = stack.borrow_mut();
+        let _ = ARENA_POOL_STACK.try_with(|stack| {
+            let Ok(mut stack) = stack.try_borrow_mut() else {
+                return;
+            };
             let Some(current) = stack.last_mut() else {
                 // Defensive self-heal if depth bookkeeping is stale.
                 sync_arena_depth_empty();
@@ -439,17 +452,21 @@ pub fn return_buffer(buf: Vec<u8>) {
             }
         });
         // If arena consumed the buf (maybe_buf is None), we're done.
-        // If arena stack was empty (maybe_buf is still Some), fall through to global pool.
+        // Empty, unavailable, or borrowed arenas fall through to the global pool.
         if let Some(buf) = maybe_buf {
-            BUFFER_POOL.with(|pool| {
-                let _ = try_push_into_pool(buf, &mut pool.borrow_mut());
+            let _ = BUFFER_POOL.try_with(|pool| {
+                if let Ok(mut pool) = pool.try_borrow_mut() {
+                    let _ = try_push_into_pool(buf, &mut pool);
+                }
             });
         }
         return;
     }
 
-    BUFFER_POOL.with(|pool| {
-        let _ = try_push_into_pool(buf, &mut pool.borrow_mut());
+    let _ = BUFFER_POOL.try_with(|pool| {
+        if let Ok(mut pool) = pool.try_borrow_mut() {
+            let _ = try_push_into_pool(buf, &mut pool);
+        }
     });
 }
 
@@ -1680,5 +1697,114 @@ mod tests {
         })
         .join()
         .map_err(|_| "source pool test thread panicked".to_owned())?
+    }
+
+    #[test]
+    fn thread_local_array_drop_survives_pool_teardown() -> Result<(), String> {
+        struct LateArray {
+            array: RefCell<Option<crate::NdArray>>,
+            result: RefCell<Option<std::sync::mpsc::Sender<bool>>>,
+        }
+
+        impl Drop for LateArray {
+            fn drop(&mut self) {
+                // Catch here so the regression reports an ordinary test failure
+                // instead of aborting the process during TLS destruction.
+                let succeeded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    drop(self.array.get_mut().take());
+                    // Allocation from a later TLS destructor must also work
+                    // after optional caches are gone; the new array drops here.
+                    crate::NdArray::try_zeros(&[1024], crate::DType::Float64).is_ok()
+                }))
+                .unwrap_or(false);
+                if let Some(result) = self.result.get_mut().take() {
+                    let _ = result.send(succeeded);
+                }
+            }
+        }
+
+        thread_local! {
+            static LATE_ARRAY: LateArray = const { LateArray {
+                array: RefCell::new(None),
+                result: RefCell::new(None),
+            } };
+        }
+
+        for active_arena in [false, true] {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || -> Result<(), String> {
+                // Register the holder first, so the subsequently initialized
+                // pool keys are destroyed before the holder's final array.
+                LATE_ARRAY.with(|holder| *holder.result.borrow_mut() = Some(sender));
+                if active_arena {
+                    arena_enter();
+                }
+                let array = crate::NdArray::try_zeros(&[1024], crate::DType::Float64)
+                    .map_err(|error| error.to_string())?;
+                LATE_ARRAY.with(|holder| *holder.array.borrow_mut() = Some(array));
+                Ok(())
+            })
+            .join()
+            .map_err(|_| "TLS array test thread panicked".to_owned())??;
+            assert!(
+                receiver.recv().map_err(|error| error.to_string())?,
+                "array destruction must survive torn-down pools (active arena: {active_arena})"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn borrowed_global_cache_does_not_block_allocation_or_drop() -> Result<(), String> {
+        std::thread::spawn(|| -> Result<(), String> {
+            return_buffer(Vec::with_capacity(8192));
+            BUFFER_POOL.with(|cache| -> Result<(), String> {
+                let pool = cache.borrow_mut();
+                let pointer = pool.buckets[1][0].as_ptr();
+                let fresh = try_take_buffer(8192).map_err(|error| error.to_string())?;
+                assert!(fresh.is_empty());
+                assert!(fresh.capacity() >= 8192);
+                assert_ne!(fresh.as_ptr(), pointer);
+                return_buffer(fresh);
+                assert_eq!(pool.retained_bytes, 8192);
+                assert_eq!(pool.buckets[1][0].as_ptr(), pointer);
+                assert_pool_invariants(&pool);
+                Ok(())
+            })
+        })
+        .join()
+        .map_err(|_| "borrowed global cache test thread panicked".to_owned())?
+    }
+
+    #[test]
+    fn borrowed_arena_cache_falls_back_to_global_without_changing_arena() -> Result<(), String> {
+        std::thread::spawn(|| -> Result<(), String> {
+            return_buffer(Vec::with_capacity(8192));
+            arena_enter();
+            return_buffer(Vec::with_capacity(8192));
+            ARENA_POOL_STACK.with(|stack| -> Result<(), String> {
+                let stack = stack.borrow_mut();
+                let arena_pointer = stack[0].buckets[1][0].as_ptr();
+                let global_pointer = BUFFER_POOL.with(|pool| pool.borrow().buckets[1][0].as_ptr());
+                let reused = try_take_buffer(8192).map_err(|error| error.to_string())?;
+                assert_eq!(reused.as_ptr(), global_pointer);
+                assert_ne!(reused.as_ptr(), arena_pointer);
+                return_buffer(reused);
+                assert_eq!(stack[0].retained_bytes, 8192);
+                assert_eq!(stack[0].buckets[1][0].as_ptr(), arena_pointer);
+                assert_pool_invariants(&stack[0]);
+                BUFFER_POOL.with(|pool| {
+                    let pool = pool.borrow();
+                    assert_eq!(pool.retained_bytes, 8192);
+                    assert_eq!(pool.buckets[1][0].as_ptr(), global_pointer);
+                    assert_pool_invariants(&pool);
+                });
+                Ok(())
+            })?;
+            arena_exit();
+            Ok(())
+        })
+        .join()
+        .map_err(|_| "borrowed arena cache test thread panicked".to_owned())?
     }
 }

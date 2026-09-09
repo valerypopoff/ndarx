@@ -20,6 +20,7 @@ that must remain protected while those gaps are closed.
 | `benchmarks/regression.mjs` | Strictly validates raw diagnostic measurements and compares checkout workload families with schema-2 baselines | Diagnostic comparison; independent observations and retained-report enforcement remain under R5.1-B |
 | `benchmarks/evaluate-protected-evidence.mjs` | Validates native comparison, native memory and per-flavor Wasm envelopes; writes fresh single-scope, combined-native or explicit required-backend offline verdicts | Original-byte diagnostics; archive/review authentication and controlled acceptance remain OPEN |
 | `scripts/protected-gate-inputs.mjs` | Preflights one digest-pinned baseline set with exact native/flavor inventory, original bytes, scope health and shared conditions | Read-only input validation; does not authorize reviews, run measurements or activate a gate |
+| `scripts/run-protected-gate.mjs` | Coordinates native comparison, native memory and exactly the required Wasm flavors under one owned measurement lease | Local source integration only; final pass still does not authenticate workflow, review or physical-host control |
 | `scripts/collect-protected-native-evidence.mjs` | Collects three sequential exact-retained native reports and evaluates their original-byte envelope | Source integration only; workflow/review authority and physical-host acceptance remain OPEN |
 | `scripts/collect-protected-wasm-evidence.mjs` | Collects three exact-retained reports for the reviewed explicit flavor, rebinding copied bytes to the installed source before cleanup | Source integration only; synthetic test intervals are not measured performance or trusted execution |
 | `scripts/collect-protected-memory-evidence.mjs` | Collects nine sequential retained native memory reports and verifies installed artifact bytes before consumer cleanup | Source integration only; real reviewed budgets/baselines and controlled-host acceptance remain OPEN |
@@ -255,8 +256,9 @@ Exit 0 prints `preflight-pass`; invalid input exits 2. No output file, installer
 process, lock lease or accepted baseline is created. The expected index digest and
 repository must come from a separate authorized review boundary; taking them from the
 same untrusted bundle proves only consistency. `acceptanceEstablished` and all review,
-workflow and host authority flags remain false. The whole-attempt coordinator and trusted
-workflow integration are still OPEN; this command does not replace the legacy gate.
+workflow and host authority flags remain false. The whole-attempt coordinator is implemented
+in `scripts/run-protected-gate.mjs`; authenticated workflow integration remains OPEN. This
+read-only preflight command does not replace the legacy gate.
 
 Each envelope owns a dedicated directory containing exactly itself and its declared
 references. The CLI rejects links/junctions, special files, missing/extra files,
@@ -327,7 +329,8 @@ Both profiles normalize owned Windows environment-key casing, reject conflicting
 and effective `NODE_OPTIONS`, and remove forced-Wasm overrides. The alpha candidate
 observation profile itself remains fixed-one-thread and is not widened by this command.
 
-`collect-protected-evidence.mjs` owns the common lock, cancellation, receipts, input
+`protected-measurement-lease.mjs` owns the identity-bound cooperating-runner lock;
+`collect-protected-evidence.mjs` owns cancellation, receipts, input
 revalidation and publication lifecycle; fixed policies live in `protected-collection-profiles.mjs`.
 Native comparison and memory collectors share the same cooperating-runner lock and await
 the retained runner's internal `afterProducer` hook while the installation still exists.
@@ -340,6 +343,42 @@ its producer identity and original report bytes must match the post-cleanup rece
 Hook failure or cancellation cannot leave a successful collection. Archive member digests
 are metadata only, captured in the same validated parse; no decompressed buffer is kept
 through measurement. No hook is exposed as a CLI option.
+
+### One complete required-backend attempt
+
+`npm run bench:protected:attempt --` uses the same candidate identity/path options as
+the standalone collector, replacing `--baseline-envelope` with `--baseline-set <path>`
+and `--baseline-set-sha256 <digest>`. Its output directory must be fresh, separate
+from all inputs, and ignored by the exact clean candidate checkout. The baseline-set
+digest must ultimately come from the separate reviewed workflow boundary; accepting a
+CLI digest does not authenticate its review.
+
+The coordinator acquires the cooperating-runner lease before expensive preflight,
+then collects `comparison`, `memory` and policy-ordered `wasm-<flavor>` directories
+sequentially. A policy selecting only SIMD is valid; it never adds omitted flavors,
+changes thread/round policies, rebuilds a package or falls back to schema-2 reports.
+Nested collectors borrow the exact in-process lease capability; copied objects or a
+boolean cannot bypass acquisition, and simultaneous borrowers are rejected.
+
+The whole attempt has a 90-minute cooperative deadline, including preflight and
+cleanup, while each child retains its own existing bounds. Output is checked after
+each produced observation and before completion against a 256 MiB/1024-entry limit;
+each file also retains its bounded producer/read policy. These are evidence limits,
+not an OS process-memory quota or a claim that a child cannot temporarily exceed the
+whole-attempt budget before its observation finishes.
+
+Each completed scope's exact bytes and file identities are rechecked across later
+scopes. Final evaluation rereads original envelopes/reports and uses the existing
+required-backend evaluator, not saved per-scope verdicts. A stable regression remains
+valid evidence and collection continues to the other required scopes; invalid/noisy
+evidence, mutation or cancellation stops the attempt. Success requires `attempt.json`
+and `verdict.json` without `attempt.in-progress.json` or `attempt.failed.json`.
+Failure preserves original reports/process receipts and retracts only unchanged owned
+summary files using the collector's private retraction handle. Replacements remain
+untouched. Uncertain process, consumer or summary cleanup preserves the lease; never
+remove it without establishing the owning work is terminal and reviewing its evidence.
+Every terminal result retains `acceptanceEstablished: false` and false authority flags.
+The authenticated workflow replacement and real controlled-host acceptance remain OPEN.
 
 The integration tests exercise actual archive/candidate/alpha-bundle validation,
 offline npm installation, installed JavaScript closures, child-process receipts and
@@ -602,6 +641,39 @@ recomputes median/MAD from raw rounds, and reports per-implementation percentage
 changes. Exit 1 means a stable ndarx loss above 10%; exit 2 means invalid,
 incomparable or unstable ndarx evidence (MAD above 5%). Even exit 0 is a local
 single-observation diagnostic. Retained protected baseline acceptance remains R5.1-B.
+
+For a repeated before/after packet, repeat each input flag with an equal group of
+3..32 original reports in chronological order within its group. Pairing is by the
+supplied index; keep the actual acquisition order visible and alternate fresh
+before/after processes during collection when feasible. For example:
+
+```bash
+npm run bench:local:compare -- --before benchmarks/reports/local/sum-before-r1.json --after benchmarks/reports/local/sum-after-r1.json --before benchmarks/reports/local/sum-before-r2.json --after benchmarks/reports/local/sum-after-r2.json --before benchmarks/reports/local/sum-before-r3.json --after benchmarks/reports/local/sum-after-r3.json --output benchmarks/reports/local/sum-repeated-verdict.json
+```
+
+Repeated mode keeps every original pair verdict and input path/digest, recomputes
+per-process medians, MAD and raw ranges, then reports the median of those medians,
+within/across-process MAD and the range of process medians. All reports must retain
+the same case/host/dependency/thread and complete declared methodology (including
+case history, timed fixture/correctness work, and result retention); each side must
+also retain one actual native, compiled-JavaScript, package and runtime identity.
+An unavailable source revision remains unavailable. Identical report bytes and
+duplicate or out-of-order completion timestamps are rejected. Timestamps cannot
+prove independent or non-overlapping processes: this remains local, ineligible
+diagnostic evidence, never a protected baseline or release acceptance.
+The CLI limits each original report to 64 MiB and the complete input packet to
+128 MiB, checking the remaining budget before each read. Reads are bounded on
+the opened file descriptor, and changed/truncated/growing inputs are rejected;
+the size check cannot be bypassed by growing a file after its initial stat.
+
+Both within- and across-process MAD must be at most 5%, and the throughput floor
+stays at 90%. An original stable pair loss cannot be averaged into a green packet:
+paired stable verdicts disagreeing with the aggregate, or observation ranges
+larger than a claimed improvement/regression, produce an inconclusive exit 2.
+Stable aggregate losses below 90% produce exit 1; inspect the retained pairs and
+ranges even when exit 0 reports no warning. The original single-pair CLI and
+`compareLocalReports()` API remain unchanged; `compareLocalReportSets()` provides
+the repeated evaluator without launching processes or rerunning measurements.
 
 Wasm diagnostics also support `--list-cases`, repeatable `--case`, a bounded
 `--target-ms` override and `--wasm-flavor scalar|simd|relaxed-simd`:
@@ -883,6 +955,40 @@ Git state, and loaded-artifact fingerprints. Use the separately named
 `npm run bench:parallel` for an inherited-thread observation; it writes
 `current-vitest.inherited-threads.json` and must not be compared directly with
 the fixed-one-thread report.
+
+For a localized Vitest observation, select the owning file and one name regex:
+
+```bash
+npm run bench -- --filter benchmarks/reduction-parallel.bench.ts --name 'sumAll \(ones, current adaptive kernel\).* 1M elements$' --output benchmarks/reports/local/sum-1M-vitest.json
+```
+
+`--name` is a single nonempty JavaScript regular expression passed to Vitest's
+`--testNamePattern`; it matches the full suite/benchmark name. An explicit
+`--filter` is required so name selection does not load the entire inventory.
+File filters remain repeatable. Name filtering does not suppress module-level
+setup inside selected files; benchmark fixtures must be allocated lazily to
+avoid unrelated work. The exact file/name selectors are recorded in both the
+output-attempt metadata and report policy. Empty/all-skipped or non-measured
+JSON results fail instead of publishing a successful report. Use a distinct
+output path; a named subset is diagnostic evidence, not the complete inventory.
+Archived source under `benchmarks/reports/**` is excluded even for a custom filter;
+default first-party selection also excludes the legacy alternatives file, while
+an explicit alternatives filter remains supported. Discovery tests use the installed
+Vitest configuration and actual file globbing, not just CLI parsing.
+
+The in-progress marker names the unique raw output path before the child starts.
+On child failure, malformed/empty output, or report-wrapping failure, produced raw
+bytes remain untouched and the failed marker retains selectors, exclusions, requested
+tier and thread policy (with a null raw path if no raw output was produced). Temporary
+raw output is removed only after successful wrapped publication. Cleanup errors after
+publication warn and retain the extra raw file; they do not invalidate the completed
+report. Before a reused output path begins another attempt, the wrapper copies the exact
+previous marker bytes beside the new unique raw path as `.previous-attempt.json`,
+without overwriting an existing history file. Thus retrying cannot erase the old failure's
+selectors or raw-file location, even when the prior marker is malformed. Prefer fresh
+paths for diagnostic attempts and preserve failed/noisy observations.
+Parser, invocation, no-op import/help, report-shape and output-lifecycle tests are
+included in `bench:diagnostic:test` without running numerical benchmarks.
 
 The full and quick scripts write
 `benchmarks/reports/current-comparison.json` and

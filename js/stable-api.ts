@@ -1910,6 +1910,32 @@ export const dot: PublicBinaryArrayOperation = ((...args: unknown[]) => {
     )) as SupportedNdArray<'float64'>;
   });
 }) as PublicBinaryArrayOperation;
+
+const requireSupportedMatmulShapes = (
+  leftShape: readonly number[],
+  rightShape: readonly number[],
+): void => {
+  const rankAtMostTwo = leftShape.length >= 1
+    && rightShape.length >= 1
+    && leftShape.length <= 2
+    && rightShape.length <= 2;
+  if (rankAtMostTwo) return;
+
+  const bothRankThree = leftShape.length === 3 && rightShape.length === 3;
+  if (!bothRankThree) {
+    throw new NdarxError(
+      'NDARX_E_VALUE',
+      '[NDARX_E_VALUE] matmul supports 1-D/2-D pairs or two rank-3 [B,M,K] @ [B,K,N] operands',
+    );
+  }
+  if (leftShape[0] !== rightShape[0]) {
+    throw new NdarxError(
+      'NDARX_E_VALUE',
+      `[NDARX_E_VALUE] matmul rank-3 operands require equal batch dimensions; received ${leftShape[0]} and ${rightShape[0]}`,
+    );
+  }
+};
+
 export const matmul: PublicBinaryArrayOperation = ((...args: unknown[]) => {
   requireCallArity('matmul', args.length, 2);
   const [a, b] = args as [SupportedNdArray, SupportedNdArray];
@@ -1920,18 +1946,7 @@ export const matmul: PublicBinaryArrayOperation = ((...args: unknown[]) => {
     requireCContiguous('matmul right operand', b);
     const leftShape = getArrayShape(a);
     const rightShape = getArrayShape(b);
-    const rankAtMostTwo = leftShape.length >= 1
-      && rightShape.length >= 1
-      && leftShape.length <= 2
-      && rightShape.length <= 2;
-    const recordedBatchCase = shapesEqual(leftShape, [2, 2, 3])
-      && shapesEqual(rightShape, [2, 3, 2]);
-    if (!rankAtMostTwo && !recordedBatchCase) {
-      throw new NdarxError(
-        'NDARX_E_VALUE',
-        '[NDARX_E_VALUE] matmul supports 1-D/2-D operands and the recorded [2,2,3] @ [2,3,2] batch case',
-      );
-    }
+    requireSupportedMatmulShapes(leftShape, rightShape);
     requireContractedAxesMatch('matmul', leftShape, rightShape);
     return toSupported(invokeStableBinaryKernel(
       'matmul',

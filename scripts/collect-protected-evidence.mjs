@@ -2,7 +2,7 @@
 /** Shared retained collection lifecycle; measurement policy belongs to fixed scope profiles. */
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { linkSync, mkdirSync, unlinkSync } from 'node:fs';
 import { evidencePathState as lstatSync, sameEvidenceIdentity as identityMatches,
   sameEvidenceFile as unchangedFile } from './evidence-file-identity.mjs';
 import { writeFile } from 'node:fs/promises';
@@ -13,7 +13,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assertPathBelow, isFullGitSha } from './artifact-provenance.mjs';
 import { verifyCandidateRecord } from './candidate-record.mjs';
 import { runRetainedBenchmark } from './benchmark-retained-package.mjs';
-import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
+import {
+  acquireProtectedMeasurementLease, assertProtectedMeasurementLeaseOwned, borrowProtectedMeasurementLease,
+  defaultHostMeasurementLockDirectory, finishProtectedMeasurementBorrow, getProtectedMeasurementLeaseState,
+  preserveProtectedMeasurementLease, releaseProtectedMeasurementLease,
+} from './protected-measurement-lease.mjs';
 import { PLATFORM_PACKAGES, platformPackageName } from './package-contract.mjs';
 import {
   assertDirectoryChain, readBoundedFile, readProtectedEvidence,
@@ -45,7 +49,7 @@ const abortIfNeeded = (signal) => {
   if (signal?.aborted) throw Object.assign(new Error('protected collection cancelled'), { code: 'ABORT_ERR' });
 };
 
-function validateOptions(options) {
+export function validateProtectedEvidenceOptions(options) {
   check(options && typeof options === 'object', 'collector options are required');
   for (const field of Object.values(FIELDS)) check(options[field] !== undefined, `missing collector option ${field}`);
   for (const field of ['baselineEnvelope', 'candidateRecord', 'releaseDirectory', 'observationsDirectory', 'outputDirectory']) {
@@ -73,7 +77,7 @@ export function parseProtectedEvidenceArgs(argv) {
       options[field] = Number(value);
     } else options[field] = value;
   }
-  validateOptions(options);
+  validateProtectedEvidenceOptions(options);
   return options;
 }
 
@@ -162,10 +166,10 @@ function validateProcessReceipt(receipt, { profile, root, record, report, output
 async function collect(profile, options, {
   root = process.cwd(), verifyCandidate = verifyCandidateRecord, verifyCheckout = verifyProtectedCollectorCheckout,
   runRetained = runRetainedBenchmark, now = () => new Date().toISOString(), environment = process.env,
-  hostLockDirectory = join(getPhysicalTemporaryDirectory(), 'ndarx-protected-native-measurement.lock'), signal, afterObservation,
+  hostLockDirectory = defaultHostMeasurementLockDirectory(), measurementLease, signal, afterObservation,
 } = {}) {
   const SUITE = profile.suite;
-  validateOptions(options);
+  validateProtectedEvidenceOptions(options);
   abortIfNeeded(signal);
   root = assertDirectoryChain(resolve(root));
   if (verifyCheckout === verifyProtectedCollectorCheckout) {
@@ -181,31 +185,55 @@ async function collect(profile, options, {
   const checkout = () => verifyCheckout({ root, sourceRevision: options.sourceRevision, outputDirectory: paths.outputDirectory });
   assertDirectoryChain(paths.releaseDirectory);
   assertDirectoryChain(paths.observationsDirectory);
-  let lock;
+  let lease;
+  let borrow;
+  let ownsLease = false;
   let output;
   let markerIdentity;
-  let ownerIdentity;
   let preserveLock = false;
   let success = false;
   const publishedSuccess = [];
+  const retractedSuccess = new Set();
+  // This in-process capability retains the original directory/file snapshots.
+  // A parent collector must not rediscover ownership from summary path names.
+  const retractSummary = () => {
+    const failures = [];
+    for (const published of publishedSuccess) {
+      if (retractedSuccess.has(published.path)) continue;
+      try {
+        output.assertOwned();
+        check(unchangedFile(published.identity, lstatSync(published.path)),
+          `published summary identity changed; replacement must remain untouched: ${published.path}`);
+        unlinkSync(published.path);
+        retractedSuccess.add(published.path);
+      } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw new AggregateError(failures,
+      `original collection summaries could not all be retracted: ${failures.map((error) => error.message).join('; ')}`);
+  };
   const attemptId = randomUUID();
   const startedAt = now();
   timestamp(startedAt);
-  const releaseLock = () => {
-    if (!lock || preserveLock) return;
-    lock.assertOwned();
-    const owner = join(lock.path, 'owner.json');
-    check(ownerIdentity && unchangedFile(ownerIdentity, lstatSync(owner)), 'measurement lock owner identity changed');
-    unlinkSync(owner);
-    rmdirSync(lock.path);
-    lock = null;
+  const releaseLock = (completing = false) => {
+    if (completing) assertProtectedMeasurementLeaseOwned(lease, { hostLockDirectory });
+    if (borrow) {
+      finishProtectedMeasurementBorrow(borrow);
+      borrow = null;
+    }
+    if (!lease || !ownsLease || preserveLock) return;
+    check(releaseProtectedMeasurementLease(lease).released, 'measurement lock remains preserved');
+    lease = null;
   };
   try {
     abortIfNeeded(signal);
-    lock = ownDirectory(resolve(hostLockDirectory));
-    await publishJson(lock, 'owner.json', { attemptId, pid: process.pid, startedAt, outputDirectory: paths.outputDirectory,
-      scope: 'cooperating collectors on this runner account; physical host exclusivity is not established' });
-    ownerIdentity = lstatSync(join(lock.path, 'owner.json'));
+    if (measurementLease !== undefined) {
+      borrow = borrowProtectedMeasurementLease(measurementLease, { hostLockDirectory });
+      lease = measurementLease;
+    } else {
+      lease = await acquireProtectedMeasurementLease({ hostLockDirectory,
+        owner: { attemptId, startedAt, outputDirectory: paths.outputDirectory } });
+      ownsLease = true;
+    }
     // Even a rejected concurrent collector must not hash archives or load large
     // baseline reports while another collector is measuring on this account.
     const input = await readRecord(root, paths.candidateRecord);
@@ -235,8 +263,8 @@ async function collect(profile, options, {
     const reportsDirectory = ownDirectory(join(candidateDirectory.path, 'reports'));
     const processesDirectory = ownDirectory(join(output.path, 'processes'));
     const owned = () => {
-      output.assertOwned(); candidateDirectory.assertOwned(); reportsDirectory.assertOwned(); processesDirectory.assertOwned(); lock.assertOwned();
-      check(unchangedFile(ownerIdentity, lstatSync(join(lock.path, 'owner.json'))), 'measurement lock owner identity changed');
+      output.assertOwned(); candidateDirectory.assertOwned(); reportsDirectory.assertOwned(); processesDirectory.assertOwned();
+      assertProtectedMeasurementLeaseOwned(lease, { hostLockDirectory });
       check(unchangedFile(markerIdentity, lstatSync(marker)), 'collection marker identity changed');
     };
     const envelope = { ...baseline.envelope, role: 'candidate', observations: [] };
@@ -374,19 +402,23 @@ async function collect(profile, options, {
     const receiptPath = await publishJson(output, 'collection.json', receipt);
     publishedSuccess.push({ path: receiptPath, identity: lstatSync(receiptPath) });
     abortIfNeeded(signal);
-    releaseLock();
+    releaseLock(true);
     output.assertOwned();
     check(unchangedFile(lstatSync(marker), markerIdentity), 'collection marker identity changed');
     unlinkSync(marker);
     success = true;
-    return { receipt, verdict, envelopePath };
+    return { receipt, verdict, envelopePath, retractSummary, summaryDocuments: {
+      collection: reference('collection.json', encode(receipt)), verdict: reference('verdict.json', verdictBytes),
+    } };
   } catch (error) {
-    preserveLock = error.cleanupComplete === false || error.consumerCleanupComplete === false;
-    if (lock && !preserveLock) {
-      try {
-        lock.assertOwned();
-        check(ownerIdentity && unchangedFile(ownerIdentity, lstatSync(join(lock.path, 'owner.json'))), 'measurement lock owner changed');
-      } catch { preserveLock = true; }
+    preserveLock = error.measurementLockPreserved === true || error.cleanupComplete === false || error.consumerCleanupComplete === false;
+    if (lease) {
+      if (preserveLock) preserveProtectedMeasurementLease(lease, `collection cleanup is uncertain: ${error.message}`);
+      else {
+        try { assertProtectedMeasurementLeaseOwned(lease, { hostLockDirectory }); }
+        catch (ownershipError) { preserveProtectedMeasurementLease(lease, ownershipError.message); }
+      }
+      preserveLock = getProtectedMeasurementLeaseState(lease).preserved;
     }
     if (output) {
       for (const published of publishedSuccess) {
@@ -402,7 +434,7 @@ async function collect(profile, options, {
     }
     throw error;
   } finally {
-    if (!success && lock && !preserveLock) {
+    if (!success && (lease || borrow)) {
       try { releaseLock(); }
       catch { /* An altered/nonempty lock remains evidence and must never be force-removed. */ }
     }

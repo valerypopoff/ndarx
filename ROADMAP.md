@@ -1,6 +1,7 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-05 (benchmark cleanup after `4bbc4a5`; external release state unverified)
+Last reviewed: 2026-09-09 (two-user alpha delivery sequence planned; local source statuses preserved;
+external release state unverified)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -14,6 +15,15 @@ gaps without regressing current strengths lives in
 ## Recommendation
 
 Do not label the next release beta. Ship a deliberately narrow `0.1.0-alpha.1`, use it to validate installation and semantics with real consumers, then earn `0.1.0-beta.1` through API stability, full target-dtype evidence, repeated releases, and a measured soak period.
+
+The active delivery milestone is **OPEN**: one immutable, installable candidate used
+successfully by two independent developers in real workflows, followed by a reviewed
+publish/no-publish decision. The [alpha delivery plan](docs/alpha-delivery-plan.md) owns
+packets A0–A5: readiness, bounded contract/workflow work, performance dispositions,
+clean source freeze, hosted archives and independent integrations. A6 is separately
+authorized publication and seven-day validation. Existing DONE source slices remain DONE;
+neither planning nor local tests complete candidate-specific release gates. Q1/Q2 remain
+the performance track, without making universal NumPy parity an alpha requirement.
 
 The shortest credible path is:
 
@@ -59,13 +69,13 @@ release. The intended first external candidate remains
 |---|---|---|
 | Product and API | `ndarx` is a machine-checked alpha surface, `ndarx/experimental` owns the prototype long tail, and the generated reference is driven by the public-contract and Tier-1 manifests. | Review the final candidate contract against real canary use before freezing it. |
 | Numeric semantics | Integer add/subtract/multiply/power paths use exact modular typed kernels across contiguous, strided, broadcast, scalar, `out=`, and in-place paths. Integer reductions use checked exact accumulation and reject unsafe JavaScript scalar results. The supported alpha facade deliberately restricts broader arithmetic to recorded dtype roles. | Run the same immutable candidate under the hosted native/Wasm and detector matrices. BigInt-backed 64-bit integer arithmetic remains outside alpha. |
-| Compatibility | The Tier-1 manifest has <!-- ndarx-claim: tier1-operation-count -->57<!-- /ndarx-claim --> records: <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> `parity-tested`, <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> `supported subset`, and <!-- ndarx-claim: intentional-analogue-count -->4<!-- /ndarx-claim --> `intentional analogue`; no stable-root operation is presence-only. The direct <!-- ndarx-claim: direct-alpha-selection-count -->170<!-- /ndarx-claim -->-case alpha selection and a separate deterministic <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case, <!-- ndarx-claim: randomized-family-count -->8<!-- /ndarx-claim -->-family randomized corpus run through the supported root in native and forced-Wasm processes. All three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
+| Compatibility | The Tier-1 manifest has <!-- ndarx-claim: tier1-operation-count -->57<!-- /ndarx-claim --> records: <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> `parity-tested`, <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> `supported subset`, and <!-- ndarx-claim: intentional-analogue-count -->4<!-- /ndarx-claim --> `intentional analogue`; no stable-root operation is presence-only. The direct <!-- ndarx-claim: direct-alpha-selection-count -->174<!-- /ndarx-claim -->-case alpha selection and a separate deterministic <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case, <!-- ndarx-claim: randomized-family-count -->8<!-- /ndarx-claim -->-family randomized corpus run through the supported root in native and forced-Wasm processes. All three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
 | Types and errors | Supported declarations are separately generated and checked for `any`, invalid overloads have negative compile tests, and supported calls normalize failures to documented `NdarxError` codes. | Verify declarations and error codes again from the exact retained archives and public registry installs. |
 | Safety and memory | Miri/ASan/fuzz workflows, three bounded targets with reviewed seed corpora, checked metadata arithmetic, the temporary 1 GiB per-array limit, and a repeat-workload RSS/allocation-failure check are wired into release prerequisites. | Hosted pinned Miri, full scalar ASan, pull-request fuzz smokes, the longer scheduled campaigns, and review of any detector artifacts must be green on one immutable SHA. |
 | Distribution | One seven-target contract owns platform manifests, Node <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
 | Release authority | Quality and extended safety workflows are hard prerequisites; local policy, archive validation, temporary-registry, bootstrap/OIDC, root-last, post-publish, containment machinery, and a 30-day candidate-record/promotion firewall exist. `release.yml` now rehearses only, while `publish-candidate.yml` consumes the named prior-run artifact without rebuilding. | Run and retain the first hosted candidate, configure protected GitHub/npm authority, have reviewers approve the exact run/attempt/tag/digest tuple, and perform the real bootstrap. |
 | Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
-| Performance and users | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Clean build identities, emitted-JavaScript closure digests, installed package-root isolation, shared retained comparison/Wasm/memory provenance, and retained-runner isolation tests are implemented. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened. No current ratio is a release claim. | Measure one immutable candidate under fixed-one-thread and inherited-thread policies on a controlled host, then protect reviewed baselines before further kernel selection and complete the M7 adoption/30-day beta gates. |
+| Performance and users | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Clean build identities, emitted-JavaScript closure digests, installed package-root isolation, shared retained comparison/Wasm/memory provenance, and retained-runner isolation tests are implemented. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened. No current ratio is a release claim. | Measure one immutable candidate under fixed-one-thread and inherited-thread policies on a controlled host, protect reviewed baselines for beta acceptance, and complete the M7 adoption/30-day gates. Local diagnostic optimization follows the active plan without claiming protected acceptance. |
 
 The recovery baseline included four known wrong-result classes: `uint32`
 multiplication through floating traversal, layout-dependent integer overflow,
@@ -585,13 +595,29 @@ The current manual gate remains a checkout/schema-2 implementation with strict i
 measurement preflight and fixed-threshold evaluation. Retained native, memory and per-flavor
 Wasm collectors, offline evaluators and required-backend composition are DONE locally;
 native comparison's pre-cleanup artifact binding and digest-pinned baseline-set preflight
-are also DONE locally. Whole-attempt collection/measurement-lease coordination and trusted
-workflow integration remain OPEN; local validation is not accepted baseline evidence.
+are also DONE locally. Whole-attempt collection/measurement-lease coordination is now
+DONE locally, with exact inventory, original-byte revalidation and failure rollback tests.
+Trusted workflow integration remains OPEN; local validation is not accepted baseline evidence.
 Matched JS/core add probes, the 90-case localized layout/matmul catalog and the bounded
 29-case creation/view runner are also DONE locally. R5.1-B still requires trusted
 collector/gate integration, independent controlled candidate/baseline observations and
 causal profiling before B4 accepts the real baseline.
 The source work is PARTIAL; controlled-host execution is a separate dependency.
+
+**Immediate product priority (2026-09-07):** follow Q1–Q5 at the top of
+[`plan.md`](plan.md): establish reliable current-build reductions and decide the worker-aware
+candidate, resolve the measured
+pool latency/absolute-memory trade-off, then optimize allocating Add and matmul from fresh
+evidence. Preserve large concatenate and experimental cumsum strengths; do not use July's
+best ratios as current facts. Use bounded focused experiments before full benchmark runs.
+Q0's localized-runner health work is DONE locally. Q1's TLS-safe matched packages and
+untimed scalar-sum checks are also DONE locally; performance acceptance still awaits a
+quiet-window packet. Reuse those packages while their source/build contract remains
+current. A rejected optimization may close a decision; noisy evidence may not be promoted
+to a speed claim. Reproduced correctness defects take priority without waiting for timing.
+The owned required-backend coordinator is DONE locally; the trusted workflow is the next
+parallel release-integration packet. Both remain required for protected performance acceptance, but do not block local
+correctness fixes or explicitly diagnostic candidate evaluation. No beta threshold changes.
 
 The beta performance gates are per-case; they do not create a global library
 score. The initial quantitative policy is:
@@ -618,8 +644,9 @@ All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:eleme
 
 This is the original recovery sequence, not a queue to reopen from item 1. R2.1-B/C are
 implemented locally; the next external step is exact hosted evidence and retained canaries.
-The performance source track continues with R5.1-B's trusted collector/gate integration,
-reviewed memory/flavor decisions and measured layout profiling. Matched JS/core add and
+The immediate performance source track follows the active reduction/pool/product queue;
+R5.1-B's trusted collector/gate integration and reviewed memory/flavor decisions proceed
+as a separate release track. Matched JS/core add and
 broader layout diagnostics, retained collectors and offline evaluators are implemented,
 not protected acceptance proof.
 

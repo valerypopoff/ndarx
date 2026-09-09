@@ -5,6 +5,14 @@ import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2);
 const forceWasm = args.includes('--force-wasm');
 const passthrough = args.filter((arg) => arg !== '--force-wasm');
+const hasVitestOption = (name) => passthrough.some((arg) => arg === `--${name}` || arg.startsWith(`--${name}=`));
+// Full source validation includes fresh-process package/native contracts and
+// exhaustive million-element layout scans. Running an unconstrained number of
+// Vitest forks can close a child IPC channel before a contract reports its own
+// result on high-core Windows hosts. Keep the canonical launcher deterministic;
+// maintainers can still opt into a measured worker count explicitly.
+const callerControlsWorkers = hasVitestOption('maxWorkers') || hasVitestOption('minWorkers');
+const workerBounds = callerControlsWorkers ? [] : ['--maxWorkers=1', '--minWorkers=1'];
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const vitestCli = join(__dirname, '..', 'node_modules', 'vitest', 'vitest.mjs');
@@ -24,7 +32,7 @@ const identity = spawnSync(process.execPath, [identityWriter, '--source'], {
 if (identity.error) throw identity.error;
 if (identity.status !== 0) process.exit(identity.status ?? 1);
 
-const result = spawnSync(process.execPath, [vitestCli, 'run', ...passthrough], {
+const result = spawnSync(process.execPath, [vitestCli, 'run', ...workerBounds, ...passthrough], {
   stdio: 'inherit',
   env,
 });

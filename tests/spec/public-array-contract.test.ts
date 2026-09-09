@@ -58,6 +58,10 @@ import {
 } from '../../js/experimental.js';
 import type { INdArray } from '../../js/ndarray.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
+import {
+  arrayFromFlat as stableArrayFromFlat,
+  matmul as stableMatmul,
+} from '../../js/index.js';
 
 const forcedWasm = ['1', 'true'].includes(
   (process.env.NDARX_FORCE_WASM ?? '').trim().toLowerCase(),
@@ -78,6 +82,19 @@ describe('public array contract', () => {
     } else {
       expect(tier).toBe('native');
     }
+  });
+
+  it('keeps the stable rank-3 matmul boundary independent of the broad backend surface', () => {
+    const result = stableMatmul(
+      stableArrayFromFlat(Array.from({ length: 6 }, (_, index) => index), [3, 1, 2]),
+      stableArrayFromFlat(Array.from({ length: 18 }, (_, index) => index + 1), [3, 2, 3]),
+    );
+    expect(result.shape).toEqual([3, 1, 3]);
+    expect(result.tolist()).toEqual([[[4, 5, 6]], [[44, 49, 54]], [[132, 141, 150]]]);
+    expect(() => stableMatmul(
+      stableArrayFromFlat([1, 2, 3, 4, 5, 6], [1, 2, 3]),
+      stableArrayFromFlat(Array.from({ length: 24 }, (_, index) => index), [2, 3, 4]),
+    )).toThrow(/equal batch dimensions/);
   });
 
   it('keeps factory identity stable across scalar, empty, threshold, and dtype cases', () => {

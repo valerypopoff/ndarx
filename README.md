@@ -31,7 +31,7 @@ See [PRODUCT.md](https://github.com/valerypopoff/ndarx/blob/main/PRODUCT.md) for
 The first dependable release is intentionally narrower than the API currently exported by the prototype.
 
 - **Primary user:** Node.js backend developers doing numerical or data preprocessing.
-- **Core operations:** construction, shapes and views, indexing, broadcasting, arithmetic, comparisons, reductions, common statistics, stacking, `dot`, and `matmul`.
+- **Core operations:** construction, shapes and views, indexing, bounded broadcasting, arithmetic, comparisons, reductions, common statistics, stacking, `dot`, and `matmul`. The alpha workflow includes copy-based JavaScript interchange and an owned Node.js worker recipe; see [the getting-started guide](https://github.com/valerypopoff/ndarx/blob/main/docs/getting-started.md).
 - **Final `v0.1` dtype target:** `bool`, `int8`, `int16`, `int32`, `uint8`, `uint16`, `uint32`, `float32`, and `float64`. The first alpha is intentionally narrower and supports only the dtype roles backed by its manifest.
 - **NumPy reference:** checked-in cross-validation fixtures generated with NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim -->.
 

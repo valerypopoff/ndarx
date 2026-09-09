@@ -54,7 +54,7 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
     }
   });
 
-  it('stable rejects declared unsupported views/batches without silently making them contiguous', () => {
+  it('stable rejects unsupported views and incompatible rank-3 batches without silently making them contiguous', () => {
     const vector = stable.fromFloat64Array(new Float64Array(15), [15]);
     for (const view of [vector.getItem('1:14:2'), vector.getItem('13:0:-2')]) {
       expect(() => stable.add(view, view)).toThrow(/C-contiguous/);
@@ -66,6 +66,10 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
     expect(() => matrix.copy()).not.toThrow();
     const a = stable.fromFloat64Array(new Float64Array(2 * 16 * 32), [2, 16, 32]);
     const b = stable.fromFloat64Array(new Float64Array(2 * 32 * 24), [2, 32, 24]);
-    expect(() => stable.matmul(a, b)).toThrow(/recorded.*batch case/);
+    // The matching layout fixture above independently validates this documented
+    // equal-batch case through stable, experimental, and raw entry points.
+    expect(stable.matmul(a, b).shape).toEqual([2, 16, 24]);
+    const unequalBatch = stable.fromFloat64Array(new Float64Array(32 * 24), [1, 32, 24]);
+    expect(() => stable.matmul(a, unequalBatch)).toThrow(/equal batch dimensions/);
   });
 });

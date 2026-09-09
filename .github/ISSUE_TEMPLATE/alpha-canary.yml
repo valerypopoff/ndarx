@@ -12,6 +12,13 @@ body:
     validations:
       required: true
   - type: input
+    id: candidate
+    attributes:
+      label: Candidate SHA and tag/version
+      description: Record the full source SHA and supplied candidate tag or version. It must match the manifest-bound archives.
+    validations:
+      required: true
+  - type: input
     id: environment
     attributes:
       label: Environment
@@ -37,6 +44,8 @@ body:
           required: true
         - label: Preprocessing example
           required: true
+        - label: Worker-thread preprocessing and projection recipe
+          required: true
         - label: TypedArray and Buffer example
           required: true
         - label: Matrix example
@@ -45,6 +54,34 @@ body:
           required: true
         - label: TypeScript declaration compilation
           required: true
+  - type: textarea
+    id: application-task
+    attributes:
+      label: Application-specific numerical task
+      description: Describe one real Node.js task performed with the documented stable root. Do not include private data or credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: shapes-layouts
+    attributes:
+      label: Input sizes and layouts
+      description: Record representative shapes, dtype, whether inputs were C-contiguous, and repeat-workload count.
+    validations:
+      required: true
+  - type: textarea
+    id: oracle
+    attributes:
+      label: Independent expected-result source
+      description: State how output was independently checked, such as a small reference calculation or another trusted tool. Do not attach private payloads.
+    validations:
+      required: true
+  - type: textarea
+    id: resources
+    attributes:
+      label: Latency and memory for this task
+      description: Record what was acceptable before testing and what you observed. A universal microbenchmark target is not required.
+    validations:
+      required: true
   - type: textarea
     id: diagnostics
     attributes:
@@ -56,3 +93,13 @@ body:
     id: notes
     attributes:
       label: Problems, confusing behavior, or requested improvements
+  - type: dropdown
+    id: would-use-again
+    attributes:
+      label: Would you use this candidate again for this task?
+      options:
+        - Yes
+        - With the documented limitation or workaround
+        - No
+    validations:
+      required: true

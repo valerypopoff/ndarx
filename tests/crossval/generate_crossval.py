@@ -604,10 +604,27 @@ def gen_matmul():
     b = np.array([4, 5, 6], dtype=np.float64)
     cases.append({"id": "matmul_1d_1d", "op": "matmul", "args": {"a": [1,2,3], "a_shape": [3], "b": [4,5,6], "b_shape": [3]}, "expected": arr_result(np.matmul(a, b))})
 
-    # Batched 3D
+    # Equal-batch 3D (the supported root intentionally does not broadcast batches).
     X = np.arange(12, dtype=np.float64).reshape(2, 2, 3)
     Y = np.arange(12, dtype=np.float64).reshape(2, 3, 2)
     cases.append({"id": "matmul_3d_batched", "op": "matmul", "args": {"a": list(range(12)), "a_shape": [2, 2, 3], "b": list(range(12)), "b_shape": [2, 3, 2]}, "expected": arr_result(np.matmul(X, Y))})
+
+    # The same family must not be tied to one fixture's batch or matrix dimensions.
+    B1_left = np.arange(6, dtype=np.float64).reshape(1, 2, 3)
+    B1_right = np.arange(12, dtype=np.float64).reshape(1, 3, 4)
+    cases.append({"id": "matmul_3d_batch1_rectangular", "op": "matmul", "args": {"a": to_list(B1_left), "a_shape": [1, 2, 3], "b": to_list(B1_right), "b_shape": [1, 3, 4]}, "expected": arr_result(np.matmul(B1_left, B1_right))})
+
+    B3_left = np.arange(6, dtype=np.float64).reshape(3, 1, 2)
+    B3_right = np.arange(18, dtype=np.float64).reshape(3, 2, 3)
+    cases.append({"id": "matmul_3d_batch3_rectangular", "op": "matmul", "args": {"a": to_list(B3_left), "a_shape": [3, 1, 2], "b": to_list(B3_right), "b_shape": [3, 2, 3]}, "expected": arr_result(np.matmul(B3_left, B3_right))})
+
+    empty_batch_left = np.empty((0, 2, 3), dtype=np.float64)
+    empty_batch_right = np.empty((0, 3, 4), dtype=np.float64)
+    cases.append({"id": "matmul_3d_empty_batch", "op": "matmul", "args": {"a": to_list(empty_batch_left), "a_shape": [0, 2, 3], "b": to_list(empty_batch_right), "b_shape": [0, 3, 4]}, "expected": arr_result(np.matmul(empty_batch_left, empty_batch_right))})
+
+    empty_contract_left = np.empty((2, 3, 0), dtype=np.float64)
+    empty_contract_right = np.empty((2, 0, 4), dtype=np.float64)
+    cases.append({"id": "matmul_3d_empty_contract", "op": "matmul", "args": {"a": to_list(empty_contract_left), "a_shape": [2, 3, 0], "b": to_list(empty_contract_right), "b_shape": [2, 0, 4]}, "expected": arr_result(np.matmul(empty_contract_left, empty_contract_right))})
 
     # 2D x 1D
     M = np.array([[1, 2, 3], [4, 5, 6]], dtype=np.float64)

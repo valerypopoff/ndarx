@@ -52,7 +52,12 @@ The following public path is intentionally **inactive until the M6 post-publicat
 npm install ndarx@next
 ```
 
-The checked-in `examples/preprocess.mjs`, `examples/interop.mjs`, and `examples/matrix.mjs` import the package name directly. Copy them into the empty consumer and run all three with Node; the retained native and Wasm package smokes do exactly that. The matrix example also shows the alpha layout boundary explicitly by copying a transposed view before converting it with `tolist`.
+The checked-in `examples/preprocess.mjs`, `examples/preprocess-worker.mjs`,
+`examples/interop.mjs`, and `examples/matrix.mjs` import the package name
+directly. Copy them into the empty consumer and run all four with Node; the
+retained native and Wasm package smokes do exactly that. The matrix example
+shows the alpha layout boundary explicitly by copying a transposed view before
+converting it with `tolist`.
 
 ## Build the native development runtime
 
@@ -101,6 +106,23 @@ console.log(tolist(standardized));
 ```
 
 These operations are inside the intended Tier-1 families, but pre-alpha still means that only the precise cases marked `parity-tested` in [`compatibility.md`](compatibility.md) carry an evidence-backed NumPy compatibility claim. An exported name by itself is not a support guarantee.
+
+## Move the workflow to a Node.js worker
+
+Native ndarx calls are synchronous JavaScript calls. If preprocessing should not
+block the calling Node.js thread, run the checked-in worker recipe:
+
+```bash
+node examples/preprocess-worker.mjs
+```
+
+It builds a bounded 4,096 x 8 JavaScript-owned `Float64Array` with varied,
+non-collinear columns, clones it into an owned worker, copies it into ndarx,
+standardizes columns, applies a matrix projection, and returns small copied results. The recipe rejects missing,
+non-finite, and constant-column input explicitly; it does not transfer native
+array handles or turn Rust parallelism into a public asynchronous ndarray API.
+For the precise accepted matmul/broadcast/layout combinations, see
+[`alpha-limitations.md`](alpha-limitations.md#shapes-layouts-and-the-primary-workflow).
 
 ## Exercise the Node.js Wasm fallback
 

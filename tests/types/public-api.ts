@@ -3,9 +3,11 @@ import {
   add,
   argmax,
   array,
+  arrayFromFlat,
   frombuffer,
   concatenate,
   linspace,
+  matmul,
   mean,
   min,
   std,
@@ -30,6 +32,9 @@ import { array as experimentalArray } from 'ndarx/experimental';
 import type { DTypeLike } from 'ndarx/experimental';
 
 const arrayValue = array([[1, 2], [3, 4]], 'float64');
+const batchedLeft = arrayFromFlat([1, 2, 3, 4, 5, 6], [1, 2, 3]);
+const batchedRight = arrayFromFlat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [1, 3, 4]);
+const batchedProduct: INdArray = matmul(batchedLeft, batchedRight);
 const supportedDtype: SupportedDType = arrayValue.dtype;
 const scalarSum: number = sum(arrayValue);
 const axisSum: INdArray = sum(arrayValue, { axis: 0, keepdims: true });
@@ -77,6 +82,7 @@ void variableReduction;
 void variableStatistic;
 void variableBufferArray;
 void stableAlias;
+void batchedProduct;
 
 // @ts-expect-error axis reductions return an array, not a scalar
 const invalidAxisResult: number = sum(arrayValue, { axis: 0 });

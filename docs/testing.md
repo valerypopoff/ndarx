@@ -36,6 +36,14 @@ The parity driver bounds each fresh worker to two minutes and a 16 MiB JSON
 result, and rejects both missing and unexpected fixture keys so a hung or
 truncated worker cannot look like a partial pass.
 
+`scripts/run-vitest.mjs`, which owns `npm run test:ci` and the forced-Wasm
+variant, defaults to one Vitest worker. Full validation combines fresh-process
+native/package contracts with exhaustive million-element layout checks; an
+unconstrained fork count can close a child IPC channel before the affected
+contract reports its result on high-core Windows hosts. A maintainer explicitly
+investigating parallelism can append `-- --maxWorkers=N --minWorkers=N`; that is
+an execution choice, not a coverage change.
+
 `tests/crossval/randomized-alpha-fixtures.json` adds 336 deterministic NumPy
 2.2.6 cases across all 50 `parity-tested` APIs. Its eight family maps, fixed
 PCG64 seed substreams, per-API budgets, scenario vocabulary, 256-element
@@ -54,7 +62,7 @@ rank/size overflow, and widened tolerances before the corpus is evidence.
 Its traversal is iterative and rejects cyclic or shared injected containers, so
 a malformed diagnostic input cannot consume the validator call stack.
 Nested `tolist` observations and integer/index results compare exactly. The
-direct 170-case snapshot keeps exact reviewed metadata comparison. Randomized
+direct 174-case snapshot keeps exact reviewed metadata comparison. Randomized
 native/Wasm comparison excludes allocator-specific physical stride values but
 still compares result kind, dtype, shape, logical values, facade invariants,
 view/contiguity flags, size, and byte metadata.

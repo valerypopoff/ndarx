@@ -805,14 +805,19 @@ fn should_use_parallel_reduce_all(
         return false;
     }
 
-    match op {
+    let enough_elements = match op {
         ReduceOp::ArgMin | ReduceOp::ArgMax => size >= PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS,
         ReduceOp::Min | ReduceOp::Max => size >= PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS,
         ReduceOp::Sum | ReduceOp::Mean | ReduceOp::Prod | ReduceOp::NanSum => {
             size >= PARALLEL_REDUCE_ALL_MIN_ELEMS
         }
         _ => false,
-    }
+    };
+
+    // A one-worker pool cannot amortize scheduling with concurrent work. Check
+    // eligibility first so small or unsupported reductions do not initialize
+    // the global Rayon pool just to discover its worker count.
+    enough_elements && rayon::current_num_threads() > 1
 }
 
 #[cfg(feature = "parallel")]
@@ -1911,7 +1916,7 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     }
 
     // --- Parallel contiguous fast path (P1-B) ---
-    // Only use rayon when large enough to amortize parallel scheduling overhead.
+    // Require enough work and multiple workers to amortize Rayon scheduling.
     #[cfg(feature = "parallel")]
     if should_use_parallel_reduce_all(op, dtype, a.is_c_contiguous(), size) {
         if let Some(result) = reduce_all_contiguous_parallel(op, a) {
@@ -3590,43 +3595,242 @@ mod tests {
         assert_eq!(r.item(&[]).unwrap(), 6.0);
     }
 
-    #[cfg(feature = "parallel")]
-    #[test]
-    fn test_parallel_reduce_all_heuristic_threshold() {
-        assert!(!should_use_parallel_reduce_all(
-            ReduceOp::Sum,
-            DType::Float64,
-            true,
-            PARALLEL_REDUCE_ALL_MIN_ELEMS - 1,
-        ));
-        assert!(should_use_parallel_reduce_all(
-            ReduceOp::Sum,
-            DType::Float64,
-            true,
-            PARALLEL_REDUCE_ALL_MIN_ELEMS,
-        ));
+    fn with_reduction_worker_counts(test: impl Fn(usize) + Sync) {
+        #[cfg(feature = "parallel")]
+        for workers in [1, 2] {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap()
+                .install(|| {
+                    assert_eq!(rayon::current_num_threads(), workers);
+                    test(workers);
+                });
+        }
+        #[cfg(not(feature = "parallel"))]
+        test(1);
     }
 
     #[cfg(feature = "parallel")]
     #[test]
-    fn test_parallel_reduce_all_heuristic_dtype_and_layout() {
-        assert!(!should_use_parallel_reduce_all(
-            ReduceOp::Sum,
-            DType::Float32,
-            true,
-            PARALLEL_REDUCE_ALL_MIN_ELEMS,
-        ));
-        assert!(!should_use_parallel_reduce_all(
-            ReduceOp::Sum,
-            DType::Float64,
-            false,
-            PARALLEL_REDUCE_ALL_MIN_ELEMS,
-        ));
-        assert!(!should_use_parallel_reduce_all(
-            ReduceOp::ArgMin,
-            DType::Float64,
-            true,
-            PARALLEL_REDUCE_ALL_MIN_ELEMS,
-        ));
+    fn test_parallel_reduce_all_heuristic_threshold_and_workers() {
+        with_reduction_worker_counts(|workers| {
+            for (op, threshold) in [
+                (ReduceOp::Sum, PARALLEL_REDUCE_ALL_MIN_ELEMS),
+                (ReduceOp::Mean, PARALLEL_REDUCE_ALL_MIN_ELEMS),
+                (ReduceOp::Prod, PARALLEL_REDUCE_ALL_MIN_ELEMS),
+                (ReduceOp::NanSum, PARALLEL_REDUCE_ALL_MIN_ELEMS),
+                (ReduceOp::Min, PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS),
+                (ReduceOp::Max, PARALLEL_REDUCE_ALL_MINMAX_MIN_ELEMS),
+                (ReduceOp::ArgMin, PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS),
+                (ReduceOp::ArgMax, PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS),
+            ] {
+                for size in [threshold - 1, threshold, threshold + 1] {
+                    assert_eq!(
+                        should_use_parallel_reduce_all(op, DType::Float64, true, size),
+                        workers > 1 && size >= threshold,
+                        "{op:?}, size={size}, workers={workers}",
+                    );
+                }
+            }
+        });
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn test_parallel_reduce_all_heuristic_dtype_layout_and_operation() {
+        with_reduction_worker_counts(|_| {
+            for dtype in [DType::Float32, DType::Int32, DType::Int64] {
+                assert!(!should_use_parallel_reduce_all(
+                    ReduceOp::Sum,
+                    dtype,
+                    true,
+                    usize::MAX,
+                ));
+            }
+            assert!(!should_use_parallel_reduce_all(
+                ReduceOp::Sum,
+                DType::Float64,
+                false,
+                usize::MAX,
+            ));
+            for op in [ReduceOp::NanMean, ReduceOp::NanMin, ReduceOp::NanMax] {
+                assert!(!should_use_parallel_reduce_all(
+                    op,
+                    DType::Float64,
+                    true,
+                    usize::MAX
+                ));
+            }
+        });
+    }
+
+    #[test]
+    fn test_full_reduction_sum_mean_worker_boundary() {
+        let threshold = crate::tuning::PARALLEL_REDUCE_ALL_MIN_ELEMS;
+        with_reduction_worker_counts(|workers| {
+            for size in [threshold - 1, threshold, threshold + 1] {
+                // Small integral values keep every intermediate sum exact;
+                // differences in grouping need no widened floating tolerance.
+                let data: Vec<f64> = (0..size).map(|i| (i % 9) as f64 - 4.0).collect();
+                let expected = (0..size).map(|i| (i % 9) as i64 - 4).sum::<i64>() as f64;
+                let a = arr_1d(&data);
+                for (op, value) in [
+                    (ReduceOp::Sum, expected),
+                    (ReduceOp::NanSum, expected),
+                    (ReduceOp::Mean, expected / size as f64),
+                ] {
+                    assert_eq!(
+                        reduce_to_scalar(op, &a).unwrap(),
+                        value,
+                        "{op:?}, size={size}, workers={workers}"
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn test_full_reduction_nonfinite_worker_paths() {
+        let size = crate::tuning::PARALLEL_REDUCE_ALL_MIN_ELEMS + 1;
+        let chunk = crate::tuning::PARALLEL_REDUCE_CHUNK_ELEMS;
+        with_reduction_worker_counts(|workers| {
+            for position in [0, chunk - 1, chunk, size - 1] {
+                for special in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                    let mut data = vec![1.0; size];
+                    data[position] = special;
+                    let a = arr_1d(&data);
+                    for op in [
+                        ReduceOp::Sum,
+                        ReduceOp::Mean,
+                        ReduceOp::Prod,
+                        ReduceOp::NanSum,
+                    ] {
+                        let actual = reduce_to_scalar(op, &a).unwrap();
+                        if special.is_nan() && op == ReduceOp::NanSum {
+                            assert_eq!(actual, (size - 1) as f64);
+                        } else if special.is_nan() {
+                            assert!(
+                                actual.is_nan(),
+                                "{op:?}, position={position}, workers={workers}"
+                            );
+                        } else {
+                            assert_eq!(
+                                actual, special,
+                                "{op:?}, position={position}, workers={workers}"
+                            );
+                        }
+                    }
+                }
+            }
+            let mut data = vec![1.0; size];
+            data[chunk - 1] = f64::INFINITY;
+            data[chunk] = f64::NEG_INFINITY;
+            let a = arr_1d(&data);
+            for op in [ReduceOp::Sum, ReduceOp::Mean, ReduceOp::NanSum] {
+                assert!(reduce_to_scalar(op, &a).unwrap().is_nan());
+            }
+        });
+    }
+
+    #[test]
+    fn test_full_reduction_zero_and_product_worker_paths() {
+        let size = crate::tuning::PARALLEL_REDUCE_ALL_MIN_ELEMS + 1;
+        with_reduction_worker_counts(|_| {
+            for value in [f64::NAN, -0.0] {
+                let a = arr_1d(&vec![value; size]);
+                assert_eq!(
+                    reduce_to_scalar(ReduceOp::NanSum, &a).unwrap().to_bits(),
+                    0.0f64.to_bits()
+                );
+            }
+            let mut data = vec![1.0; size];
+            data[0] = -0.0;
+            let a = arr_1d(&data);
+            assert_eq!(
+                reduce_to_scalar(ReduceOp::Prod, &a).unwrap().to_bits(),
+                (-0.0f64).to_bits()
+            );
+            data[0] = -2.0;
+            data[size - 1] = 4.0;
+            assert_eq!(
+                reduce_to_scalar(ReduceOp::Prod, &arr_1d(&data)).unwrap(),
+                -8.0
+            );
+            data[0] = 0.0;
+            data[size - 1] = f64::INFINITY;
+            assert!(reduce_to_scalar(ReduceOp::Prod, &arr_1d(&data))
+                .unwrap()
+                .is_nan());
+        });
+    }
+
+    #[test]
+    fn test_full_reduction_extrema_worker_paths() {
+        let size = crate::tuning::PARALLEL_REDUCE_ALL_ARGMINMAX_MIN_ELEMS + 1;
+        let chunk = crate::tuning::PARALLEL_REDUCE_CHUNK_ELEMS;
+        with_reduction_worker_counts(|workers| {
+            let mut data = vec![0.0; size];
+            data[chunk - 1] = -2.0;
+            data[size - 2] = -2.0;
+            data[chunk] = 3.0;
+            data[size - 1] = 3.0;
+            let a = arr_1d(&data);
+            for (op, expected) in [
+                (ReduceOp::Min, -2.0),
+                (ReduceOp::Max, 3.0),
+                (ReduceOp::ArgMin, (chunk - 1) as f64),
+                (ReduceOp::ArgMax, chunk as f64),
+            ] {
+                assert_eq!(
+                    reduce_to_scalar(op, &a).unwrap(),
+                    expected,
+                    "{op:?}, workers={workers}"
+                );
+            }
+            data[chunk] = f64::NAN;
+            data[size - 1] = f64::NAN;
+            let a = arr_1d(&data);
+            for op in [ReduceOp::Min, ReduceOp::Max] {
+                assert!(reduce_to_scalar(op, &a).unwrap().is_nan());
+            }
+            for op in [ReduceOp::ArgMin, ReduceOp::ArgMax] {
+                assert_eq!(reduce_to_scalar(op, &a).unwrap(), chunk as f64);
+            }
+        });
+    }
+
+    #[test]
+    fn test_full_reduction_views_worker_paths() {
+        let size = crate::tuning::PARALLEL_REDUCE_ALL_MIN_ELEMS + 2;
+        with_reduction_worker_counts(|workers| {
+            let data: Vec<f64> = (0..size).map(|i| (i % 9) as f64 - 4.0).collect();
+            let expected = (0..size).map(|i| (i % 9) as i64 - 4).sum::<i64>() as f64;
+            let mut storage = vec![f64::NAN];
+            storage.extend_from_slice(&data);
+            storage.push(f64::NAN);
+            let owner = arr_1d(&storage);
+            let offset = owner
+                .slice_axis(0, Some(1), Some((size + 1) as isize), 1)
+                .unwrap();
+            assert!(offset.is_c_contiguous());
+            assert!(offset.offset() > 0);
+            let reversed = offset.slice_axis(0, None, None, -1).unwrap();
+            let matrix = NdArray::from_f64_vec(&data, &[2, size / 2], DType::Float64).unwrap();
+            let transposed = matrix.transpose();
+            assert!(!reversed.is_c_contiguous());
+            assert!(!transposed.is_c_contiguous());
+            for a in [&offset, &reversed, &transposed] {
+                assert_eq!(
+                    reduce_to_scalar(ReduceOp::Sum, a).unwrap(),
+                    expected,
+                    "workers={workers}"
+                );
+                assert_eq!(
+                    reduce_to_scalar(ReduceOp::Mean, a).unwrap(),
+                    expected / size as f64
+                );
+            }
+        });
     }
 }

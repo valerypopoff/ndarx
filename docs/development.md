@@ -2,12 +2,20 @@
 
 This document is the canonical setup and verification guide for ndarx contributors. Product scope and compatibility claims live in [`PRODUCT.md`](../PRODUCT.md); this guide covers reproducible builds and checks.
 
+The planned next delivery sequence is [one alpha candidate, two real users](alpha-delivery-plan.md).
+It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
+workflow work, source freeze, hosted archives and canaries. Proposed A1 behavior is not an
+implemented support claim: update its owning contract, generated fixtures/reference,
+native/Wasm tests and developer documentation together when implementing it. Reuse the
+validation commands here and the CI-owned inventory; do not create another release or
+benchmark framework. Timing work must remain isolated from builds and test runs.
+
 ## Supported development toolchain
 
 - Rust `1.95.0`, selected by the committed `rust-toolchain.toml`.
 - Node.js `22.x` or `24.x`. These are the only current target majors. CI tests both on Linux, Windows, and macOS, and retained-package Wasm smokes also run on both majors. Root and platform manifests use the disjoint `>=22 <23 || >=24 <25` range to mark untested Node 23/25 lines unsupported. npm warns on an engine mismatch by default and rejects it when `engine-strict` is enabled. The runtime `@types/node` dependency stays on the Node 22 declaration line because public declarations must compile against the oldest supported major.
 - npm with the committed `package-lock.json`.
-- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 708-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
+- Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for canonical cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. Comparison work uses `npm run bench:install:python`: it selects the same interpreter that the runner will use, then installs the separate `benchmarks/requirements-comparison.txt` pins (NumPy 2.2.6 and threadpoolctl 3.6.0) so fixed BLAS/OpenMP thread counts can be verified. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 712-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -371,6 +379,41 @@ suite additionally rejects a manifest path outside the repository.
 
 The default Rust feature set includes `parallel`. CI also compiles the scalar
 core without default features and the optional pure-Rust `faer-backend`.
+Full Float64 contiguous reductions in `crates/core/src/reduce.rs` require both
+their operation-specific size threshold and more than one actual Rayon worker
+before entering the parallel path. A one-worker pool stays in the existing
+contiguous kernel (including runtime AVX2 dispatch for sum/mean); ineligible
+small, dtype, or layout cases do not query or initialize the Rayon pool.
+Keep worker-count changes separate from threshold or chunk-kernel tuning when
+measuring a candidate. Core regression tests use explicit one-/two-worker local
+pools and also run their semantic cases without default features; they cover
+threshold boundaries, chunk-edge nonfinite values, extrema ties, signed zero,
+and offset/noncontiguous views. This dispatch rule is not a performance claim:
+retaining a candidate still requires matched package measurements and canaries.
+
+The [active execution plan](../plan.md#immediate-execution-queue) owns the current
+product-performance order and the bounded before/after packet. Reuse verified diagnostic
+packages while their source/build contract is unchanged; clean retained-artifact identity
+is a separate release requirement. Run exact selected families plus explicit preservation
+cases during a candidate decision, and reserve complete benchmark inventories for the
+documented milestones. A public sum probe must call `sum(array)`: the stable facade's
+internal `sumAll` method is not a supported array-instance API.
+
+For a localized source-only reduction profile, build and test
+`crates/core/examples/sum_dispatch.rs` with
+`cargo test --locked -p ndarx-core --example sum_dispatch` and its
+`--no-default-features` variant. The release executable accepts repeatable
+`--operation` and `--size` selectors, `--workers 1|2`, bounded `--rounds`, and
+`--target-ms`; defaults cover only sum's 100K threshold neighbors. Fixtures are
+sequential (at most 80 MB of Float64 payload), with exact ones/mixed-sign oracles
+before and after timing. JSON retains calibration and raw round counts/times,
+actual worker count, feature/debug-assertion profile, and execution context.
+The parallel build executes inside an explicit local Rayon worker, not across
+the JavaScript/FFI-to-global-pool seam. Keep each worker/build profile separate;
+no-parallel builds support only one worker. Calibrated rounds cap both calls and
+processed elements, so a requested target duration is not guaranteed to be
+reached. This executable cannot establish package or protected acceptance.
+
 Matrix multiplication reports the backend it actually calls: `openblas` when
 that feature is built, otherwise `faer` when `faer-backend` is built, and
 `matrixmultiply` for the portable default. OpenBLAS and faer own their internal
@@ -401,6 +444,29 @@ historical reports and recapture both sides instead of relabeling them.
 Benchmarks must be non-interactive in automation. Prefer the existing
 `npm run bench` or focused benchmark scripts. When invoking Vitest directly,
 always use `vitest bench --run ...`; plain `vitest bench ...` starts watch mode.
+
+The localized Vitest wrapper always excludes benchmark-report source snapshots and
+preserves raw failed observations with their file/name selectors and backend/thread
+policy. Retrying an output path preserves the exact previous marker in an exclusive
+attempt-history file before recovery changes it. Only validated, successfully wrapped reports trigger raw cleanup. The wrapper's
+Node tests exercise child failures, malformed/empty reports and publication ordering;
+installed-Vitest discovery tests cover the actual resolved file set. These checks do
+not perform numerical timings. See [`benchmarking.md`](benchmarking.md) for invocation
+and evidence-lifecycle details.
+
+`benchmarks/reduction-parallel.bench.ts` registers its twelve existing cases without
+allocating data. Each selected case creates and checks only its own fixture in
+Tinybench's untimed setup. A file-owned kind/size cache preserves sharing across warmup,
+measurement and operations: the full inventory still uses the original five fixtures,
+not a separate large allocation per phase or operation. Teardown checks the scalar result
+and clears the task binding even on validation failure; shared fixtures remain owned by
+the file until worker cleanup. This is not immediate RSS release. The 100M case still
+needs 800 MB when selected. Lazy preparation differs from the old eagerly allocated
+inventory, so old/new inventory timings need a new matched baseline.
+`tests/spec/reduction-benchmark-lifecycle.test.ts` captures the actual registration and
+executes the installed Tinybench lifecycle with allocation spies and a deterministic
+clock; it tests selection, untimed allocation, exact oracles and failure cleanup without
+allocating large arrays or asserting machine speed.
 
 Legacy comparison libraries are not part of the root install. Before running cross-library benchmarks, install their separate lockfile with `npm run bench:install`. This isolated tree intentionally keeps unmaintained competitors such as numjs out of normal builds, tests, audits, and consumer packages. See [`benchmarking.md`](benchmarking.md) for its known audit risk and the current report-only performance policy.
 
@@ -626,6 +692,14 @@ offline percentage/variability comparison. The source ownership map in
 new kernel owner can be mapped accurately. Keep full-case canonical defaults and
 balanced implementation order intact. The focused runner, Python discovery and
 local comparison policy are covered by the benchmark Node test scripts.
+Follow the active [delivery plan](../plan.md#delivery-control--fewer-detours-completed-product-decisions)
+for bounded decisions: inspect selection/budget without timing, use explicit families/cases
+for the inner loop, evaluate each full-policy stage before spending the next stage, and
+collect full scorecards at milestones. `--changed` can legitimately select the whole
+inventory for shared owners; it does not promise a localized runtime. Quick mode is health
+evidence only. The local comparator exits on ndarx rows, so inspect competitor warnings
+separately before any reference ratio or attribution; a green exit is not a NumPy claim.
+Documentation-only changes need documentation checks, not rebuilt numerical artifacts.
 Selected cases load only their required competitor libraries. The real retained
 producer fixture explicitly rejects unused ndarray/ndarray-ops imports, so the
 normal correctness suite does not require the separate benchmark installation.
@@ -683,6 +757,25 @@ wrappers select fixed profiles in `protected-collection-profiles.mjs`. Memory se
 memory observations, preflights baseline RSS budgets/stability, and supports separately
 reviewed fixed/inherited thread intent. Keep alpha's fixed-memory observation validator
 unchanged: protected inherited runs use the shared memory schema and stronger identity owner.
+`protected-measurement-lease.mjs` owns the cooperating-runner lock separately from
+scope collection. Its opaque in-process lease/borrow capabilities cannot be recreated
+from metadata; only one scope may borrow a lease, and a child cannot release its
+parent's lease. Replaced owner/directory state and uncertain cleanup are preserved.
+Standalone collectors acquire/release their own lease as before. Successful collection
+also returns an identity-bound `retractSummary()` closure for parent-attempt rollback;
+it never removes original reports, process receipts or candidate envelopes.
+
+`run-protected-gate.mjs` owns the bounded sequential required-backend attempt and
+`bench:protected:attempt`. It preflights the exact pinned baseline set/candidate before
+collection, rereads original evidence for the shared required-backend evaluator, and
+revalidates completed scopes, inputs and summary bytes before sealing. Exact scope
+directories, a whole-attempt deadline/output budget and one shared lease prevent
+independent per-scope passes from masquerading as a completed attempt. It rechecks
+deadline/cancellation and lease ownership after every awaited candidate or checkout
+verifier, so an expired attempt cannot begin a later expensive preflight. Its functional
+tests use explicitly synthetic measurements with real filesystem/schema evaluation;
+they perform no numerical benchmark. The source command cannot authenticate workflow
+or reviewer declarations and must keep all acceptance/authority flags false.
 The retained runner awaits its injected `afterProducer` hook before removing a consumer.
 Native comparison and memory collection share its bounded installed native/JS/provenance
 inspector, selecting comparison and stable closures respectively. It binds the native
@@ -763,8 +856,9 @@ the real read-only CLI, tampering, inventories, aggregate budget and condition/o
 failures. The index schema and trust limitations are in
 [`benchmarks/baselines/README.md`](../benchmarks/baselines/README.md). Do not add a review
 revision inside the index to attest the commit containing its own digest; trusted review
-identity must be supplied outside that self-reference. A coordinator-level measurement
-lease, authenticated workflow inputs and controlled-host approval remain separate work.
+identity must be supplied outside that self-reference. The coordinator-level owned measurement
+lease is implemented in `scripts/protected-measurement-lease.mjs`; authenticated workflow
+inputs and controlled-host approval remain separate OPEN work.
 
 Full-profile integration fixtures use virtual timing receipts and label them explicitly;
 actual reporting-child launch/PID/exit and installation/cleanup are separate observations.
@@ -913,6 +1007,13 @@ If smaller quanta saturate surplus, a larger return may replace one or two
 strictly smaller surplus buffers in its own bucket after protected upgrades are
 unavailable. Plan victims and check both final budgets before mutation; never
 evict another bucket, protected storage or equal/larger capacity in this fallback.
+Pool access is optional even during thread teardown: `try_take_buffer` and
+`return_buffer` must skip destroyed or currently borrowed thread-local caches. A take
+can allocate fresh storage; a return can try the global cache after an unavailable
+arena, then deallocate normally. Never panic in `NdArray::drop` merely because a cache
+was destroyed before an array-owning TLS key. The pool regressions exercise real TLS
+destructor ordering (with a caught failure to protect the test process), allocation from
+a late destructor and borrowed-cache ownership; ordinary retention policy is unchanged.
 Run the focused `pool::tests` under default/no-default features, both complete
 backend suites after rebuilding, and matched transition/canary/memory observations.
 `storage-invariants.md` owns capacity accounting and final-view/arena semantics;

@@ -35,6 +35,37 @@ Use `showRuntime()` in a bug report. It reports the package version, backend, Wa
 - Views can share storage. Broadcast views are read-only. Use `sharesMemory()` when aliasing affects correctness.
 - Raw storage addresses, memory mapping, genuine DLPack, the Python Array API protocol, Arrow, and `.npy`/`.npz` are not supported alpha interchange contracts.
 
+## Shapes, layouts, and the primary workflow
+
+The stable root favors explicit, small contracts over NumPy's full shape and
+layout surface. The table describes accepted alpha inputs; it is not a list of
+future automatic conversions.
+
+| Operation | Accepted alpha contract | Rejected or requires an explicit copy |
+| --- | --- | --- |
+| `matmul` | Float64 C-contiguous 1-D/2-D pairs, or two rank-3 `[B,M,K] @ [B,K,N]` arrays with equal `B`; empty batch and empty-contraction dimensions follow the checked fixture cases. | Unequal/singleton-broadcast batches, mixed 2-D/3-D calls, ranks above 3, mismatched `K`, non-Float64 inputs, and strided views. |
+| Arithmetic broadcast | The manifest's equal-shape cases, 2-D plus trailing 1-D cases, and `add([M,1], [1,N])`. `broadcastTo` creates a read-only shared zero-stride view. | Other shape combinations are not a general broadcasting promise. Do not pass a broadcast or transposed view to an operation that requires C-contiguous input. |
+| Joining | `concatenate` accepts exactly two C-contiguous rank-2 Float64 arrays on axis 0; `stack` accepts its documented two-array rank-2 axis 0/1 cases; `vstack`/`hstack` have their recorded width/height rules. | More inputs, unrecorded axes, shape promotion, dtype promotion, and incompatible dimensions. |
+| Conversion | `toTypedArray` and `toBuffer` make JavaScript-owned copies; `tolist` accepts C-contiguous Float64 arrays through rank 3. | Native/Wasm storage aliasing, raw pointers, and using a strided view where a C-contiguous conversion is required. |
+
+For example, make a view explicit before a C-layout-only operation:
+
+```js
+const projected = matmul(observations, weights);
+const serializableTranspose = projected.T.copy();
+console.log(tolist(serializableTranspose));
+```
+
+The worker recipe in [`preprocess-worker.mjs`](../examples/preprocess-worker.mjs)
+copies a JavaScript `Float64Array` into ndarx, rejects missing/non-finite input
+and constant columns at the recipe boundary, requires a positive row count whose
+fixed eight-column shape has a safe JavaScript length, standardizes the data,
+projects it, and copies small results back. It also terminates the worker it
+owns if input cloning, computation, cancellation, or worker startup fails.
+Native Rust work is synchronous on the calling JavaScript thread; use the
+recipe's owned worker when that blocking boundary matters. Rust parallelism does
+not create an asynchronous JavaScript API.
+
 ## Numerical and compatibility limits
 
 - Floating-point results use documented tolerances; bit-for-bit equality across native, Wasm flavors, BLAS implementations, and parallel reductions is not promised.

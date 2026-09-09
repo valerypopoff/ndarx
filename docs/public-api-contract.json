@@ -34,7 +34,7 @@
     { "name": "lessEqual", "category": "operation", "compatibilityRecord": "lessEqual", "stability": "alpha" },
     { "name": "linspace", "category": "operation", "compatibilityRecord": "linspace", "stability": "alpha" },
     { "name": "log", "category": "operation", "compatibilityRecord": "log", "stability": "alpha" },
-    { "name": "matmul", "category": "operation", "compatibilityRecord": "matmul", "stability": "alpha" },
+    { "name": "matmul", "category": "operation", "compatibilityRecord": "matmul", "scope": "Float64 C-contiguous vector/matrix pairs plus equal-batch rank-3 [B,M,K] @ [B,K,N] operands; broader NumPy batch broadcasting is excluded.", "stability": "alpha" },
     { "name": "max", "category": "operation", "compatibilityRecord": "max", "stability": "alpha" },
     { "name": "mean", "category": "operation", "compatibilityRecord": "mean", "stability": "alpha" },
     { "name": "min", "category": "operation", "compatibilityRecord": "min", "stability": "alpha" },

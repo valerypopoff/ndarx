@@ -63,8 +63,8 @@ jobs:
 
       - name: Test core diagnostic contracts
         run: |
-          cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
-          cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
+          cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
+          cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
           cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements
 
       - name: Set up Node for diagnostic catalog parity
@@ -198,6 +198,7 @@ jobs:
       - name: Run supported examples
         run: |
           node examples/preprocess.mjs
+          node examples/preprocess-worker.mjs
           node examples/interop.mjs
           node examples/matrix.mjs
 
@@ -249,6 +250,7 @@ jobs:
           NDARX_FORCE_WASM: "1"
         run: |
           node examples/preprocess.mjs
+          node examples/preprocess-worker.mjs
           node examples/interop.mjs
           node examples/matrix.mjs
 

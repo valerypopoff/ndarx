@@ -6,86 +6,59 @@
  * its operation-specific threshold; a one-worker or unsupported path remains
  * scalar. This file does not claim to compare parallel and scalar kernels.
  *
- * Note: 100M float64 = 800 MB — allocation may take a moment on first run.
+ * Fixtures are created only for selected cases, outside warmup/run timing,
+ * and shared by kind/size for this file, as in the original inventory.
+ * A selected 100M case still needs 800 MB; selecting 1M must not allocate it. This lazy setup
+ * differs from the old eagerly allocated inventory.
  */
 import { bench, describe } from 'vitest';
 import { ones, arange } from '../js/experimental.js';
 
-// Pre-allocate once to avoid measuring allocation time
-const arr1M   = ones([1_000_000]);
-const arr10M  = ones([10_000_000]);
-const arr100M = ones([100_000_000]);
+type Reduction = 'sumAll' | 'meanAll' | 'minAll' | 'maxAll';
+const fixtures = new Map<string, ReturnType<typeof ones>>();
 
-// Also test with arange (non-constant values, harder for CPU prefetch)
-const range1M  = arange(1_000_000);
-const range10M = arange(10_000_000);
-
-// ---------------------------------------------------------------------------
-// sumAll — current adaptive kernel throughput
-// ---------------------------------------------------------------------------
-
-describe('reduction-throughput — sumAll (ones, current adaptive kernel)', () => {
-  bench('1M elements', () => {
-    arr1M.sumAll();
+function reductionSuite(title: string, operation: Reduction, sizes: readonly number[], kind: 'ones' | 'arange' = 'ones') {
+  describe(title, () => {
+    for (const size of sizes) {
+      let array: ReturnType<typeof ones> | undefined;
+      const expected = kind === 'ones'
+        ? (operation === 'sumAll' ? size : 1)
+        : ({ sumAll: size * (size - 1) / 2, meanAll: (size - 1) / 2, minAll: 0, maxAll: size - 1 })[operation];
+      const validate = (fixture: ReturnType<typeof ones>) => {
+        const actual = fixture[operation]();
+        if (actual !== expected) throw new Error(`${operation} ${kind} ${size}: expected ${expected}, received ${actual}`);
+      };
+      bench(`${size / 1_000_000}M elements`, () => {
+        array![operation]();
+      }, {
+        setup() {
+          // Tinybench calls setup separately for warmup and measured run. Share
+          // the selected input across both phases and later operations so the
+          // 800 MB fixture is never duplicated merely to run another case.
+          const key = `${kind}/${size}`;
+          const fixture = fixtures.get(key) ?? (kind === 'ones' ? ones([size]) : arange(size));
+          validate(fixture);
+          fixtures.set(key, fixture);
+          array = fixture;
+        },
+        teardown() {
+          try {
+            if (array) validate(array);
+          } finally {
+            // Clear the task's binding; the file owns the shared selected cache.
+            array = undefined;
+          }
+        },
+      });
+    }
   });
+}
 
-  bench('10M elements', () => {
-    arr10M.sumAll();
-  });
+const sizes = [1_000_000, 10_000_000] as const;
+const largeSizes = [...sizes, 100_000_000];
 
-  bench('100M elements', () => {
-    arr100M.sumAll();
-  });
-});
-
-describe('reduction-throughput — sumAll (arange, current adaptive kernel)', () => {
-  bench('1M elements', () => {
-    range1M.sumAll();
-  });
-
-  bench('10M elements', () => {
-    range10M.sumAll();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// meanAll — current adaptive kernel plus final division
-// ---------------------------------------------------------------------------
-
-describe('reduction-throughput — meanAll (ones, current adaptive kernel)', () => {
-  bench('1M elements', () => {
-    arr1M.meanAll();
-  });
-
-  bench('10M elements', () => {
-    arr10M.meanAll();
-  });
-
-  bench('100M elements', () => {
-    arr100M.meanAll();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// minAll / maxAll — current adaptive comparison kernels
-// ---------------------------------------------------------------------------
-
-describe('reduction-throughput — minAll (current adaptive kernel)', () => {
-  bench('1M elements', () => {
-    arr1M.minAll();
-  });
-
-  bench('10M elements', () => {
-    arr10M.minAll();
-  });
-});
-
-describe('reduction-throughput — maxAll (current adaptive kernel)', () => {
-  bench('1M elements', () => {
-    arr1M.maxAll();
-  });
-
-  bench('10M elements', () => {
-    arr10M.maxAll();
-  });
-});
+reductionSuite('reduction-throughput — sumAll (ones, current adaptive kernel)', 'sumAll', largeSizes);
+reductionSuite('reduction-throughput — sumAll (arange, current adaptive kernel)', 'sumAll', sizes, 'arange');
+reductionSuite('reduction-throughput — meanAll (ones, current adaptive kernel)', 'meanAll', largeSizes);
+reductionSuite('reduction-throughput — minAll (current adaptive kernel)', 'minAll', sizes);
+reductionSuite('reduction-throughput — maxAll (current adaptive kernel)', 'maxAll', sizes);
