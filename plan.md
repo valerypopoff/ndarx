@@ -1,6 +1,7 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
-**Status: OPEN — A0 is partial and A1 is DONE locally; no candidate is delivered.**
+**Reviewed 2026-09-12. Status: OPEN — A1 product behavior and scorecard tooling are
+DONE locally, and A2 source disposition is complete. No immutable candidate is delivered.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -16,47 +17,101 @@ because its supporting source code exists.
 
 | Packet | Required outcome | Status |
 | --- | --- | --- |
-| A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide exist; people and access remain open |
-| A1 | Coherent bounded shape contract, real preprocessing/projection workflow, worker recipe, documented Float64 scalar/strided arithmetic and n-ary joins, and installed-consumer tests/docs | DONE locally — provisional source checkout, not a frozen candidate |
-| A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | BLOCKED — the pinned comparison preflight passes, but the 2026-09-09 host sample was materially contended; no timing started and the Q1 retry remains unspent |
-| A3 | Reviewed source freeze and complete clean local validation after A1/A2 | OPEN |
+| A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide and the committed source baseline exist; people and access remain open |
+| A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
+| A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
+| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — requires an authorized candidate commit and clean-SHA validation; it does not depend on tester enrollment or an optional local speed verdict |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** obtain a named quiet window, then execute Q1 once under its
-existing retry budget. The pinned Python 3.12 comparison preflight now passes with NumPy
-2.2.6, threadpoolctl 3.6.0 and scipy-openblas; the completed
-A1 scope is only equal-batch C-contiguous Float64 3-D matmul, a copy-based preprocessing
-workflow, and an owned Node.js worker recipe; it does not add general NumPy batch
-broadcasting or an async ndarray API. Do not run builds/tests/installers alongside timing.
-Any alpha-only risk decision for blocked timing requires explicit maintainer review; it is
-not a Q1/Q2 PASS and cannot waive correctness, memory safety or release gates. After a
-documented A2 disposition, A3 starts with a reviewed clean-source freeze.
+**Next executable local packet:** review and commit the A1.4/A2 implementation when
+authorized, then run A3's clean-SHA validation/freeze matrix. Owners, checks, exit and
+timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
+The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
+identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
+integration test matrix, each source-risk decision and the ordered clean-candidate checks.
+It records completed local work and the A3 matrix; it is not authorization to commit/publish.
+Do not reopen the completed product API or build another evidence framework. The maintainer
+can arrange A0 operator/access and two tester slots in parallel; missing people do not block
+local source preparation. Commit/freeze and external execution still require their stated
+authority. A reproduced safety/correctness defect takes priority over timing or this sequence.
 
-**A1.3 follow-up — DONE locally (2026-09-10), not a performance acceptance.** The
+**A1.3/A1.4 follow-up — product slice and scorecard tooling DONE locally at
+`940389e` plus the uncommitted evaluator/test/doc packet (2026-09-12).** The
 stable Float64 facade now covers JavaScript scalar arithmetic on either side,
 C/F/strided arithmetic, and nonempty n-ary joining within the stated rank/axis
 limits. The core `stack` path inserts zero-copy singleton-axis views, then
 delegates dtype promotion and strided copying to `concatenate`; fixture generation
 raised the direct NumPy corpus to 742 cases. Complete native and forced-Wasm
-suite validation passed; this remains a provisional checkout rather than a
-clean performance candidate.
+suite validation passed; this is a committed source baseline rather than an
+immutable archive candidate.
 `benchmarks/comparison-cases-current.json` and
 `benchmarks/alpha-performance-floor.mjs` define a separate current NumPy 2.5.3,
 fixed-one-thread, three-retained-report 80% local scorecard. It checks raw-round
 MAD/range and exact source/release plus complete host/runtime/compiler/dependency/thread
-conditions, including observed NumPy pool counts, but has no reports yet and cannot
-establish a protected baseline, host control, or alpha-release performance claim.
+conditions, including observed NumPy pool counts, but has no reports yet. The September 10
+preflight found no usable 2.5.3 profile (the historical 2.2.6 profile cannot certify it), so it
+cannot establish a protected baseline, host control, or alpha-release performance claim.
 The pre-commit cleanup review also made caller-owned join list length snapshots
 single-read before staging allocation and makes scorecard evidence fail closed on
 incomplete retained-release archive identities; no scope or performance status changed.
 The historical 2.2.6 fixture oracle and Q1/Q2 experiment/retry rules are unchanged.
+The September 12 audit found that `alpha-performance-floor.mjs` compared a provenance-file
+hash across reports even though `benchmark-retained-package.mjs` writes each temporary
+installation path into that file. The repair keeps that digest as a per-report receipt and
+compares portable archive identity. A three-install retained-runner integration regression
+now closes the synthetic-fixture gap; no timing result is implied.
 
-**Planning allowance:** approximately 2–4 focused weeks to a first public alpha if
-runner/access, tester availability and candidate validation cooperate; seven-day validation
-may extend beyond publication. This is conditional, not a deadline. The milestone has no
-claim of beta readiness or widespread adoption.
+### Separate evidence tracks — no substitute gates
+
+| Track | Required evidence and purpose | Alpha dependency |
+| --- | --- | --- |
+| Q1/Q2 and post-Q2 historical scorecard | Matched source experiments with unchanged retries/preservation rules; the full 23-case comparison uses NumPy 2.2.6 | Exact included-source risk disposition before A3; measured optimization acceptance may remain OPEN |
+| Current-alpha scorecard | Eight stable-root cases, NumPy 2.5.3, three independent clean retained-package reports, >=80% per-run/aggregate throughput and documented stability limits | Optional speed evidence; A1.4 and a separate passing Python preflight are prerequisites to collecting it |
+| A4 candidate observations | The existing four archive-bound reports: canonical fixed/inherited comparisons, selected native/Wasm comparison, and alpha memory | Mandatory valid reports/values/provenance and passing alpha memory; no added 80% speed floor |
+| Beta protected performance | Reviewed host, immutable baselines, all required scopes/flavors and accepted memory/regression budgets under R5 | Mandatory beta acceptance; supporting local collectors being DONE does not pass it |
+
+The maintainer-selected no-speed-claim policy is already decided. Missing optional local
+timings, unstable ratios, or stable below-floor ratios are distinct disclosed limitations,
+not speed acceptance. A stability failure is **inconclusive**, not proof of a slowdown.
+Missing/invalid A4 evidence, safety/correctness failures and failed canary tasks still block.
+September 9 host contention and September 10 Python checks are dated observations, not live
+September 12 state. Recheck conditions before timing; no retry budget resets with the date.
+
+**Remaining planning allowance:** 1–2 engineering days for A3 after an authorized commit,
+assuming no product blocker; A0 scheduling/access proceeds concurrently.
+Hosted repair/collection, tester availability and promotion dominate the remaining calendar
+time (roughly 1–3 further weeks if available promptly), followed by the seven-day public
+validation. Reforecast after A3 and A4 from actual blockers; these are estimates, not a
+deadline, beta promise, or prediction of adoption.
+
+### Completion reconciliation — 2026-09-12
+
+This audit checked live source ownership, contract manifests, workflow wiring and focused
+behavior at `940389e` plus the existing documentation-only changes. It did not rebuild every
+artifact or rerun the entire Rust/JS matrix, inspect hosted/registry state, or collect timings.
+The September 6 ledger below is historical evidence, not the current command queue.
+
+| Scope | Reconciled status | Evidence/boundary |
+| --- | --- | --- |
+| A0 ledger, guide and canary form | DONE locally | Existing `docs/alpha-candidate-evidence.md`, `docs/alpha-canary-guide.md`, issue form; operator/access/users still OPEN |
+| A1.1/A1.2 and A1.3 product contract | DONE locally | Stable/core/adapter owners and fixtures exist; 42 workflow/public/domain tests pass on each native and forced-Wasm backend |
+| A1.3/A1.4 current scorecard | DONE locally | Schema-valid same-archive reports from three physical retained installs compose with distinct receipt digests; real current-alpha timing remains OPEN |
+| R2.1 candidate machinery and R5.1-A retained foundation | DONE locally | 109 candidate-record/observation/release-policy/retained-provenance tests pass; real hosted execution remains OPEN |
+| R3.2 accepted adapter waves; R4.1–R4.3 contract/conformance/docs tooling | DONE locally | API/types/isolation, native 130 / Wasm 74 raw-export classification, runtime contract and 57 Tier-1 records validate; 204 direct + 336 randomized cases agree across backends |
+| R3.1/R3.3/R3.4 remaining architecture | PARTIAL, demand-driven | Extracted domain slices remain DONE; remaining experimental owners/casts are not an alpha gate or a mandate for wholesale cleanup |
+| Q0 and R5.1-B local coordinator/collector slices | DONE locally as recorded | Owning source/tests remain; this audit does not repeat their earlier full diagnostic evidence or close performance/workflow authority |
+| A2 no-speed-claim policy and exact-source disposition | DONE locally | Inclusion is not performance acceptance; do not reopen the user-selected policy merely because timing is unavailable |
+| A3–A6, Q1/Q2 decisions, current scorecard result and protected beta acceptance | OPEN | No clean isolated candidate, hosted bundle, independent canaries, publication, soak or new accepted performance evidence verified |
+
+The benchmark/schema suite passes 59 tests with one expected skip. One concurrently started
+test launcher hit a build-identity file rename error; serial native/Wasm reruns passed.
+Serialize identity-generating validation commands against one checkout. Passing focused
+checks does not retroactively prove that every historical DONE claim covers every new input.
+The generated API reference, harness typecheck, documentation claims (35 markers across
+nine canonical documents), 451 local links and the documented retained-runner argument
+routing also pass. The routing check performs no installation or timing.
 
 # Local performance execution plan — reliability and speed, quickly (2026-09-07)
 
@@ -67,12 +122,13 @@ a performance result. Within the performance track, this section supersedes olde
 priority/"next" statements below; the September 9 delivery milestone above governs release sequencing.
 historical evidence, completed source work and release-acceptance requirements remain intact.
 
-**Starting point:** the last committed cleanup is `0cb2091`; subsequent worker-aware
-reduction, pool-teardown safety, localized-runner and required-backend coordinator/lease
-changes are still uncommitted. The latest retained diagnostic test log has 538 passes,
-two skips and no failures; that validates its source slice, not numerical performance.
-Implementation, local correctness, measured speedup and release acceptance are separate
-statuses. A passing test suite does not finish a performance decision.
+**September 7 historical starting point:** the last committed cleanup was `0cb2091`; the
+worker-aware reduction, pool-teardown safety, localized-runner and required-backend
+coordinator/lease changes described below were then uncommitted. They are now part of the
+later committed `940389e` source baseline. The retained diagnostic test log cited here has
+538 passes, two skips and no failures; that validates its original source slice, not
+numerical performance. Implementation, local correctness, measured speedup and release
+acceptance are separate statuses. A passing test suite does not finish a performance decision.
 **Shortest path:** finish the reduction decision using the already-built matched packages,
 settle the pool trade-off, then deliver one supported Add or matmul improvement. Fix a
 reproduced wrong-result, crash, memory-safety or data-lifetime defect immediately in its
@@ -653,8 +709,8 @@ Separate **ahead**, **behind** and **inconclusive**; do not produce one library-
 ### Parallel release track and definition of success
 
 R5.1-B2's owned required-backend attempt and measurement lease are **DONE locally**;
-the authenticated workflow is the **next release-integration packet**, not the next
-product-speed packet. Reuse the DONE coordinator, baseline preflight, collectors and
+the authenticated workflow is the **next beta performance-integration packet**, not the
+alpha delivery critical path or next product-speed packet. Reuse the DONE coordinator, baseline preflight, collectors and
 evaluators; do not expand them into another framework.
 External host/review authority and R1/R2/R6 hosted/canary/publication gates remain OPEN.
 They may proceed independently of local Q1–Q4 source work. Their absence blocks protected
@@ -1157,6 +1213,9 @@ means hosted, published, or externally exercised. Historical test counts record 
 not become current acceptance facts.
 
 ### Verified status ledger — 2026-09-06
+
+Historical checkpoint: the September 12 reconciliation at the top owns current statuses
+and counts. Keep this evidence dated rather than reopening completed work from its old queue.
 
 | Work | Reconciled status | Owning evidence and remaining boundary |
 |---|---|---|
@@ -1736,7 +1795,7 @@ until a supported workload requires them; matching raw export counts is not a co
    `tests/crossval/alpha-fixture-runner.ts` so the Vitest oracle and process-isolated snapshot
    cannot drift in what they compare: dtype, shape, logical values/tolerance, read-only/view/alias
    behavior, normalized error code, facade invariants, and diagnostics. **DONE locally:** the
-   injected-API runner now owns manifest selection, all 170 referenced fixture IDs,
+   injected-API runner now owns manifest selection (204 referenced fixture IDs at the September 12 audit),
    special-number serialization, NumPy/backend tolerance checks, exact metadata/facade checks,
    and the supplemental ownership, error, and diagnostics observations. The root-only Vitest
    suite and fresh native/Wasm processes both use that runner; the old nine-case snapshot copy is
@@ -1753,7 +1812,7 @@ until a supported workload requires them; matching raw export counts is not a co
    locally:** the checker validates the checked-in category descriptions, rejects stale or
    ambiguous names, and verifies that the snapshot process loads the direct raw surfaces.
 3. **DONE locally:** Do **not** require raw export counts to match merely to make a count look tidy. The current
-   native binding exposes roughly 124 raw exports versus Wasm's 68; its remaining native-only
+   September 12 capability check reports 130 native raw exports versus Wasm's 74; remaining native-only
    top-level `*Into`,
    in-place, paired-index, raw-view, arena, and `kernel*` paths need an explicit classification,
    not automatic promotion. `toF64View` must remain an internal observation (or return `null` on
@@ -1778,14 +1837,16 @@ until a supported workload requires them; matching raw export counts is not a co
    binary-writer and in-place arithmetic waves are complete, including the five unary writers
    (`negativeInto`, `absInto`, `sqrtInto`, `expInto`, and `logInto`); the shared core now guards
    native SIMD/scalar `exp`/`log` semantics and uses a Wasm `libm` target-safe path instead of
-   trapping or mis-handling transcendental edge values. Paired-index,
-   raw scalar-reduction, arena, and
-   backend-control methods stay deferred until a workload justifies them.
+   trapping or mis-handling transcendental edge values. Native `sumAllScalar`, `meanAllScalar`,
+   `minAllScalar` and `maxAllScalar` accelerators plus the guarded loader/array-method fallbacks
+   are also **DONE locally**; they are classified optional accelerators, not required matching
+   Wasm exports. Further paired-index, Wasm raw scalar-reduction, arena and backend-control
+   promotion stays deferred until a workload justifies it.
 
 #### R3.3 — Split the long tail only after it is characterized
 
 **Status: PARTIAL.** The lower-level internal seam and the characterized construction/grid,
-indexing, ufunc, statistics, FFT, linalg, I/O, random, and first miscellaneous iteration/runtime
+indexing, ufunc, statistics, FFT, linalg, I/O, random, stacking/composition, and first miscellaneous iteration/runtime
 domain-owner slices are **DONE locally**; the broader
 `p2-core.ts` ownership split and remaining miscellaneous/long-tail domains stay OPEN.
 
@@ -1980,7 +2041,8 @@ helper or deleting the compatibility barrel is not an additional release gate.
 
 **Status: PARTIAL.** The named experimental interfaces, loader capability projection, Arrow
 boundary, Lite/ufunc narrowing, and public type tests are **DONE locally**. Per-export raw casts
-and the remaining `p2-*` dynamic boundaries stay OPEN as a beta maintainability gate.
+and the remaining `p2-*` dynamic boundaries stay OPEN only where the selected beta contract
+needs them; unrelated experimental cleanup is DEFERRED, not a release gate.
 
 1. Rename or clearly alias the broad raw interface in [`js/ndarray.ts`](js/ndarray.ts) as
    `ExperimentalNdArray`/`RawNdArray`; it is not the stable public `INdArray`. Export explicit
@@ -2028,8 +2090,10 @@ and the remaining `p2-*` dynamic boundaries stay OPEN as a beta maintainability 
    alias, and the requested type/API checks pass against regenerated declarations.
 
 **Done when:** beta work can add a Tier-1 operation by touching its contract, facade, one core
-owner, thin adapters, and focused evidence without editing an unrelated monolith. Full cleanup
-is a beta maintainability gate, not a reason to re-enable `NdArrayLite` or expand alpha scope.
+owner, thin adapters, and focused evidence without editing an unrelated monolith. Enumerate
+the affected supported/beta-contract seams before a cleanup wave and stop when those seams
+are coherent. Eliminating every experimental cast or emptying `p2-core.ts` is not a beta
+requirement, a reason to re-enable `NdArrayLite`, or permission to expand alpha scope.
 
 ### R4 — Close conformance and documentation evidence gaps (P0/P1; Phase 6)
 
@@ -2054,7 +2118,7 @@ retained-package canary usability to R6.1; these are not unfinished local R4 imp
    [`scripts/check-alpha-backend-parity.mjs`](scripts/check-alpha-backend-parity.mjs) from its
    compact hand-picked snapshot to contract-selected fixture families plus direct evidence; it
    must fail if either fresh native or forced-Wasm process cannot execute a selected case.
-   **DONE locally:** both fresh processes execute and validate all 170 manifest-selected fixture
+   **DONE locally:** both fresh processes execute and validate all 204 manifest-selected fixture
    IDs, compare exact metadata/facade/ownership/error/diagnostic observations, and use the shared
    dtype-aware numeric tolerance.
 3. Keep the direct alpha evidence in [`docs/public-api-contract.json`](docs/public-api-contract.json),
@@ -2077,8 +2141,9 @@ retained-package canary usability to R6.1; these are not unfinished local R4 imp
 
 **Status: DONE locally (2026-08-26).** The checked-in NumPy 2.2.6 corpus contains exactly 336
 deterministic cases across all 50 `parity-tested` operations and eight non-empty families, while
-the original 708 direct fixtures and 170-case alpha selection remain byte-for-byte and
-behavior-for-behavior unchanged. The native and forced-Wasm root suites both pass 3,693 tests;
+the then-current 708 direct fixtures and 170-case alpha selection were preserved by that
+packet. A1 later expanded them to 742 and 204 respectively. At the August checkpoint the
+native and forced-Wasm root suites both passed 3,693 tests;
 fresh process parity passes 170 direct plus 336 randomized observations using relaxed-SIMD Wasm
 locally. These are historical source-checkout results, not hosted candidate proof. R4.3 has
 since completed locally; no local R4 packet remains on that basis.
@@ -2090,8 +2155,9 @@ since completed locally; no local R4 packet remains on that basis.
   matrix from the manifest's prose: add a small structured randomized contract and generate from
   that contract. A dtype, rank, layout, axis, special value, or error class is eligible only when
   the owning operation explicitly allows it.
-- Preserve [`tests/crossval/fixtures.json`](tests/crossval/fixtures.json), its 708 direct NumPy
-  cases, and the R4.1 selection of 170 cases byte-for-byte and behavior-for-behavior. The new
+- Preserve [`tests/crossval/fixtures.json`](tests/crossval/fixtures.json) and its current
+  manifest-selected direct evidence when adding randomized cases. Intentional contract
+  expansion regenerates the corpus and manifest together; historical counts are not a cap. The randomized
   corpus is additional discovery evidence, not a replacement for named direct evidence.
 - Use checked-in NumPy 2.2.6 results. Ordinary tests must not invoke Python, install NumPy, or
   generate inputs at runtime. `Math.random`, Python's salted `hash()`, current time, platform
@@ -2320,9 +2386,10 @@ the R5.1-A artifact/provenance packet. [`benchmarks/baselines/README.md`](benchm
 remains correct: there is no protected controlled-host baseline.
 
 **DONE locally (R5.1-A — artifact provenance and retained-package benchmark execution):** all
-three workstreams and their focused report/runner tests below are complete. Do not start R5.2
-kernel work until R5.1-B has controlled repetitions and accepted baselines: otherwise a faster
-number could still compare different host conditions.
+three workstreams and their focused report/runner tests below are complete. R5.2 local
+diagnosis and bounded matched-candidate work may proceed before protected baselines under
+Q1–Q5's condition/preservation rules. Protected performance acceptance still requires
+R5.1-B's controlled repetitions, independent review and accepted baselines.
 
 **Outcome contract.** Any comparison, Wasm, or memory report used for a baseline or release
 decision may claim an established source/artifact match only when all three loaded layers—the
@@ -3585,7 +3652,9 @@ not acceptance evidence at either boundary.
 **Done when:** the exact release artifact has repeatable, source-matched, operation-aligned
 native and per-flavor Wasm reports; protected baselines fail closed on regression; and only
 measured general policies, never literal benchmark tricks, enter the codebase. The complete
-matmul-backend selection is a beta gate, not a prerequisite for an honest alpha.
+matmul performance/preservation outcome is a beta gate; a backend migration or exhaustive
+library comparison is required only if current-backend evidence justifies it, not merely
+because the backlog names alternatives.
 
 ### R6 — Operate an alpha, then earn beta scope from evidence (P0/P1; Phase 7 and M6–M8)
 

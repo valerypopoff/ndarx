@@ -4,11 +4,19 @@ This document is the canonical setup and verification guide for ndarx contributo
 
 The planned next delivery sequence is [one alpha candidate, two real users](alpha-delivery-plan.md).
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
-workflow work, source freeze, hosted archives and canaries. Proposed A1 behavior is not an
-implemented support claim: update its owning contract, generated fixtures/reference,
-native/Wasm tests and developer documentation together when implementing it. Reuse the
+workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
+is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
+retained-install scorecard composition without weakening provenance validation. Preserve the
+completed contract/fixtures/examples and use the A3 matrix only after selecting a clean SHA.
+Any further behavior change must update its owning contract, generated fixtures/reference,
+native/Wasm tests and developer documentation together. Reuse the
 validation commands here and the CI-owned inventory; do not create another release or
 benchmark framework. Timing work must remain isolated from builds and test runs.
+
+The [candidate-preparation record](alpha-candidate-preparation.md) records the completed
+A1.4 repair and source dispositions plus A3's ordered validation matrix, including the
+distinction between local package smokes and hosted root-plus-seven archive evidence. It
+references this guide and CI as command authority and does not introduce a second runner.
 
 ## Supported development toolchain
 
@@ -18,6 +26,34 @@ benchmark framework. Timing work must remain isolated from builds and test runs.
 - Python is optional for ordinary TypeScript/Rust work. It is required for NumPy reference-fixture regeneration and for cross-library comparisons. Fixture work installs the exact oracle with `python -m pip install -r requirements-fixtures.txt`; both generators reject every version except NumPy 2.2.6. The historical canonical comparison uses `benchmarks/requirements-comparison.txt` (NumPy 2.2.6 and threadpoolctl 3.6.0). The separate current-alpha scorecard uses `benchmarks/comparison-cases-current.json` and `benchmarks/requirements-comparison-current.txt` (NumPy 2.5.3 and threadpoolctl 3.6.0); `comparison-report.mjs` selects the requirements from the manifest and its validator receives that exact pinned version. Never use a current-alpha report as fixture evidence or substitute the historical requirements for it. Hosted fixture freshness uses CPython 3.12.10 and the hash-locked Linux wheel in `requirements-fixtures-ci.txt`. The cross-validation generator computes both outputs before replacing either target, then flushes same-directory temporary files with fixed LF newlines and atomically replaces `fixtures.json` and `randomized-alpha-fixtures.json` only after each complete document has been written and synced. The direct 742-case output remains the named evidence corpus; the deterministic 336-case output uses manifest-owned PCG64 seed substreams and does not require Python during ordinary tests. The gold generator builds a complete sibling staging directory and replaces `tests/gold/fixtures` only after successful generation. Removed fixture definitions therefore cannot leave stale committed data. If a process is interrupted during the Windows directory swap, the next invocation recovers the orphaned backup before generating again, preserving the prior corpus.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
+
+### Isolated comparison profiles
+
+The historical comparison and current-alpha scorecard require incompatible exact NumPy pins
+(`2.2.6` and `2.5.3`). Keep them in separate virtual environments; do not update the
+fixture or historical-comparison interpreter in place. For the current-alpha profile on
+Windows, create it from the supported CPython line and select it explicitly:
+
+```powershell
+py -3.12 -m venv .venv\comparison-current
+$python = '.venv\comparison-current\Scripts\python.exe'
+& $python -m pip install -r benchmarks/requirements-comparison-current.txt
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --preflight
+```
+
+The equivalent platform-specific virtual-environment path is valid elsewhere. A successful
+read-only preflight checks the exact NumPy/threadpoolctl/BLAS profile, but it is not permission
+to time a contended host or a checkout in place of a retained package.
+The [current-scorecard instructions](benchmarking.md#current-alpha-scorecard) document
+the completed A1.4 evaluator repair and the retained-package timing commands. The
+historical Q1/Q2 experiments, optional current scorecard, mandatory A4 alpha observations
+and protected beta floors are different evidence gates.
+
+Run identity-generating validation entrypoints sequentially in one checkout.
+`scripts/run-vitest.mjs` refreshes `js/build-identity.ts` before each suite; simultaneous
+launches can contend on its atomic replacement on Windows. Parallel read-only checks are
+fine when they do not consume artifacts another process is regenerating. Use isolated
+checkouts for concurrent full build/test jobs, and never overlap either with measurements.
 
 The root test stack pins Vitest and both coverage providers together at `3.2.6`, with Vite pinned at `6.4.3`, so the test runner and coverage plugins resolve reproducibly. Update those coupled packages deliberately and verify both supported Node majors.
 
@@ -91,8 +127,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
 cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations --test preallocated_add_placements -- -D warnings
 cargo test --locked -p ndarx-core
-cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
-cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul
+cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
+cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
 cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements
 cargo check --locked --workspace --all-targets
 cargo check --locked -p ndarx-core --no-default-features
@@ -562,7 +598,8 @@ the complete historical manifest.
 
 The eight-case `comparison-cases-current.json` scorecard is intentionally a
 different custom-manifest policy: stable root only, fixed one thread, and NumPy
-2.5.3. On a reserved quiet host, collect exactly three fresh **retained-package**
+2.5.3. With A1.4's independent-install composition repair now passing, on a reserved quiet
+host collect exactly three fresh **retained-package**
 reports with that manifest, then evaluate their immutable completed outputs with
 `npm run bench:alpha:floor -- --report <r1> --report <r2> --report <r3> --output <fresh-verdict.json>`.
 The evaluator recomputes all statistics from raw rounds, requires every
@@ -573,6 +610,15 @@ archive provenance, missing comparable condition fields, mixed artifact, mixed
 host, mixed thread policy, or generic custom manifest. Its pass remains bounded
 local scorecard evidence; it is not a protected baseline, controlled-host
 attestation, release acceptance, or a global claim about ndarx speed.
+
+The scorecard also treats `showRuntime()` as a semantic diagnostic contract,
+not merely four present objects: a native observation has null Wasm/fallback
+fields and the package named by its target, while a Wasm observation records a
+specific flavor and fallback category with no native platform package. The
+completed scorecard and local before/after comparators validate all inputs
+before publishing their short verdicts, then create the requested fresh output
+with same-directory exclusive publication. They never archive or replace a
+pre-existing verdict; an existing unfinished-attempt marker is rejected too.
 
 The current comparison lifecycle is v2: four awaited GC/event-loop turns before
 each warmup, geometric calibration probe and timed batch permit native finalizers

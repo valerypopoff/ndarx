@@ -1,6 +1,6 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-09 (two-user alpha delivery sequence planned; local source statuses preserved;
+Last reviewed: 2026-09-12 (local A1.4 scorecard repair and A2 source dispositions complete;
 external release state unverified)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
@@ -21,8 +21,9 @@ successfully by two independent developers in real workflows, followed by a revi
 publish/no-publish decision. The [alpha delivery plan](docs/alpha-delivery-plan.md) owns
 packets A0–A5: readiness, bounded contract/workflow work, performance dispositions,
 clean source freeze, hosted archives and independent integrations. A6 is separately
-authorized publication and seven-day validation. Existing DONE source slices remain DONE;
-neither planning nor local tests complete candidate-specific release gates. Q1/Q2 remain
+authorized publication and seven-day validation. Verified completed product slices and A1.4
+scorecard tooling remain DONE locally; neither planning nor local tests complete
+candidate-specific release gates. Q1/Q2 remain
 the performance track, without making universal NumPy parity an alpha requirement.
 
 The shortest credible path is:
@@ -103,7 +104,8 @@ is a severity-1 failure, not an experimental-surface allowance.
 | Stage | Meaning | Required evidence |
 |---|---|---|
 | Current pre-alpha | Source-checkout development; broad changes are allowed. | Local correctness and recovery evidence. |
-| Alpha-ready candidate | The exact candidate archives are safe to give to invited testers. | All pre-publication alpha gates below, including two retained-artifact canaries. |
+| Invited-test candidate (A4) | One validated archive bundle is ready for independent testing. | Clean source validation, hosted prerequisite/runtime/archive/registry rehearsal, four valid alpha observations and passing alpha memory. Independent canaries follow in A5. |
+| Alpha-ready candidate (A5) | The same immutable bundle is ready for a publish decision. | All pre-publication alpha gates below, including two successful same-digest independent integrations and explicit issue dispositions. |
 | `0.1.0-alpha.1` | Public, narrow preview on npm tag `next`; API changes remain expected. | Verified publication, root-only registry installs, and clear known limitations. |
 | Alpha-validated | The release process and contract have survived real use. | At least a seven-day public soak with no open severity-0 or severity-1 issue. |
 | `0.1.0-beta.1` | Feature-frozen `v0.1` contract; only corrective breaking changes remain acceptable. | Multiple alphas, full beta matrix, external adoption, support operations, protected performance/memory evidence, and a 30-day stability window. |
@@ -169,7 +171,8 @@ For beta, choose one real ecosystem interchange based on canary demand. Prefer g
 
 ```mermaid
 flowchart LR
-  L["Close local R4.3 claim gate"] --> RC["Freeze alpha.1 candidate SHA"]
+  L["A1 and A2 DONE locally"] --> RC["A3 clean validation and candidate freeze"]
+  A0["A0 operator/access and tester scheduling"] --> H
   RC --> H["R1 + R2 hosted proof and one retained bundle"]
   H --> M6["M6 Canaries on the same manifest bytes"]
   M6 --> P["Protected no-rebuild promotion"]
@@ -177,14 +180,23 @@ flowchart LR
   A1 --> M7["M7 Alpha operation and feedback"]
   M7 --> M8["M8 Beta hardening and freeze"]
   M8 --> B1["0.1.0-beta.1"]
-  R5A["Close R5.1-A provenance"] --> R5B["Controlled baselines"]
+  R5A["R5.1-A provenance DONE locally"] --> R5B["Controlled baselines and trusted enforcement"]
   R5B --> M8
 ```
 
 Architecture cleanup and performance work run alongside the alpha critical path only when they
-reduce contract risk. R5.1-A and controlled baselines become alpha prerequisites only if
-`alpha.1` makes a retained quantitative performance claim; they remain beta prerequisites in all
-cases. Large mechanical rewrites must not delay semantic evidence.
+reduce contract risk. R4.3 claim tooling and R5.1-A retained provenance are already DONE
+locally; fresh candidate-specific validation is still required. Retained provenance is
+mandatory for A4 even without a speed claim. Controlled comparative acceptance is additional
+only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
+must not delay semantic evidence.
+
+**Next local packet:** commit the completed A1.4/A2 working-tree packet when authorized,
+then execute [A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation).
+A1's product contract/workflow and current-scorecard tooling are DONE locally, not a proven
+80% result. The existing no-speed-claim alpha scope permits source preparation while Q1/Q2
+and the current scorecard wait; all four A4 observations and independent canaries remain
+mandatory. Arrange operator/testers concurrently; A0 is not a prerequisite to local work.
 
 M0-M5 remain the evidence categories below, but they are not a license to collect final release
 proof from a mutable pre-candidate checkout. A hosted readiness run before the version change is

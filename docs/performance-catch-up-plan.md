@@ -11,6 +11,15 @@ The local Q1/Q2 performance decisions below continue alongside that delivery wor
 unchanged retry budgets and acceptance floors. Alpha observations are not beta speed gates;
 an explicit alpha-only risk disposition cannot be reported as performance acceptance.
 
+September 12 plan reconciliation: the user-selected alpha scope makes no speed claim.
+Q1/Q2 matched experiments and the post-Q2 23-case NumPy 2.2.6 inventory remain separate
+from the optional eight-case NumPy 2.5.3 scorecard and from A4's four mandatory alpha
+observations. A1.4's independent-install identity repair is DONE locally; do not spend its
+quiet-window timing budget until the separate NumPy 2.5.3 preflight and host checks pass.
+Last-observed host/Python blockers
+are dated evidence, not current host state. Local source disposition and candidate preparation
+can proceed while timing waits; existing Q1/Q2 retry and preservation policies do not change.
+
 Performance priority revised on 2026-09-07: current-build reduction reliability and the pool
 decision come first; local product experiments and trusted release integration are separate
 tracks. The detailed immediate performance packet is the local performance section of

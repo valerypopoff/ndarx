@@ -3,6 +3,7 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -40,8 +41,71 @@ function atomicWrite(path, contents) {
   }
 }
 
+/**
+ * Publish a completed, fresh diagnostic without a check-then-replace window.
+ *
+ * The ordinary attempt lifecycle intentionally archives a prior report before
+ * beginning a replacement run. Consolidated verdicts are different: their
+ * inputs have already been completely validated, so they only need one
+ * all-or-nothing, never-overwrite publication. A same-directory hard link is
+ * atomic and fails when another writer won the destination name.
+ */
+function atomicCreate(path, contents) {
+  const resolvedPath = resolve(path);
+  const directory = dirname(resolvedPath);
+  mkdirSync(directory, { recursive: true });
+  const temporaryPath = join(
+    directory,
+    `.${basename(resolvedPath)}.${process.pid}.${randomUUID()}.tmp`,
+  );
+  let descriptor;
+  try {
+    descriptor = openSync(temporaryPath, 'wx');
+    writeFileSync(descriptor, contents, 'utf8');
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+    // Unlike rename, link cannot replace an existing destination on the
+    // supported filesystems. Keep the staging file in the same directory so
+    // the operation cannot cross a volume boundary.
+    linkSync(temporaryPath, resolvedPath);
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+    rmSync(temporaryPath, { force: true });
+  }
+}
+
 function markerPathFor(outputPath) {
   return `${resolve(outputPath)}.in-progress.json`;
+}
+
+/**
+ * Publish a completed verdict only if neither a prior output nor an unfinished
+ * attempt marker owns its requested path. This is for short, pure consumers
+ * that finish all validation before publishing; long-running collectors must
+ * use the attempt lifecycle below so interrupted work remains diagnosable.
+ */
+export function writeFreshComparisonOutput(outputPath, contents) {
+  if (!outputPath) return null;
+  const resolvedPath = resolve(outputPath);
+  if (existsSync(resolvedPath)) {
+    throw new Error('verdict output already exists; choose a fresh path');
+  }
+  if (existsSync(markerPathFor(resolvedPath))) {
+    throw new Error('verdict output has an unfinished attempt marker; choose a fresh path');
+  }
+  try {
+    atomicCreate(resolvedPath, contents);
+  } catch (error) {
+    // Keep the preflight helpful for ordinary existing files/directories, but
+    // still inspect the destination after a failed link: a concurrent writer
+    // may have claimed it after that preflight.
+    if (error?.code === 'EEXIST' || existsSync(resolvedPath)) {
+      throw new Error('verdict output already exists; choose a fresh path');
+    }
+    throw error;
+  }
+  return resolvedPath;
 }
 
 function archivePathFor(outputPath, timestamp) {

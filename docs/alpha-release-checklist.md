@@ -3,8 +3,8 @@
 This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../ROADMAP.md) owns milestone intent; this page records the evidence that must be attached to one immutable candidate.
 
 The [alpha delivery plan](alpha-delivery-plan.md) sequences the local work, hosted bundle,
-two independent real-workflow integrations and authorized promotion. Its planned evidence
-ledger will index this checklist's candidate-specific proof; it does not replace the
+two independent real-workflow integrations and authorized promotion. The existing
+[evidence ledger](alpha-candidate-evidence.md) indexes this checklist's candidate-specific proof; it does not replace the
 machine-validated candidate record or mark any box complete before execution.
 
 Local implementation status is in `plan.md`; these boxes describe a particular candidate and
@@ -50,7 +50,7 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 - [ ] Every declared native target runs the compact supported workflow, not only array construction.
 - [ ] A root-only installation naturally selects the matching optional native package.
 - [ ] Omitting optional packages naturally reaches the packaged Wasm fallback.
-- [ ] CommonJS, ESM, TypeScript, diagnostics, the `ndarx/experimental` runtime/type entry point, and all three examples pass from empty consumers.
+- [ ] CommonJS, ESM, TypeScript, diagnostics, the `ndarx/experimental` runtime/type entry point, and all four examples (preprocessing, interop, matrix and owned-worker preprocessing) pass from empty consumers.
 - [ ] On Node 22 and 24, the isolated Verdaccio rehearsal rejects anonymous mutation, permits anonymous root installs, selects exactly one native optional package for every declared `os`/`cpu`/`libc` tuple, and completes withdrawal plus synthetic forward-fix retargeting without moving the seeded `latest` tag.
 
 ## Canary evidence
@@ -65,7 +65,7 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 
 - [ ] The representative alpha native/Wasm snapshot, full canonical fixed-one-thread and inherited-thread comparisons, and alpha memory result were collected from this retained bundle.
 - [ ] Required cases, values, report schemas, source/closure/archive identities and the existing alpha memory limits validate; missing or failed collection blocks the candidate.
-- [ ] The reviewer records the actual host, thread policy, selected Wasm flavor, variance and limitations. Hosted ratios do not imply a controlled beta gate or competitive speed guarantee.
+- [ ] The reviewer records the actual host, thread policy, selected Wasm flavor, variance and limitations. Absent optional timings, unstable/inconclusive ratios and stable below-floor results are distinguished and disclosed without a speed claim. The optional eight-case NumPy 2.5.3 floor is not the mandatory canonical A4 observation profile or a beta gate. Missing or invalid retained observations still block the candidate.
 
 ## Authority and publication
 

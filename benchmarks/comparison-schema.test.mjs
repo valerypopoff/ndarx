@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ import {
   beginComparisonOutputAttempt,
   commitComparisonOutput,
   failComparisonOutputAttempt,
+  writeFreshComparisonOutput,
 } from './comparison-output.mjs';
 
 test('comparison JavaScript artifacts require canonical relative file names', () => {
@@ -70,6 +71,38 @@ test('comparison output attempts finalize successful and failed marker states', 
     assert.equal(marker.state, 'failed');
     assert.equal(marker.error, 'synthetic failure');
     assert.equal(existsSync(outputPath), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('fresh consolidated verdict output is atomically create-only', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ndarx-comparison-fresh-output-'));
+  const outputPath = join(directory, 'verdict.json');
+  try {
+    assert.equal(writeFreshComparisonOutput(outputPath, '{"status":"first"}\n'), outputPath);
+    assert.equal(readFileSync(outputPath, 'utf8'), '{"status":"first"}\n');
+    assert.equal(existsSync(`${outputPath}.in-progress.json`), false);
+    assert.throws(
+      () => writeFreshComparisonOutput(outputPath, '{"status":"replacement"}\n'),
+      /output already exists/,
+    );
+    assert.equal(readFileSync(outputPath, 'utf8'), '{"status":"first"}\n');
+
+    const directoryOutput = join(directory, 'verdict-directory.json');
+    mkdirSync(directoryOutput);
+    assert.throws(
+      () => writeFreshComparisonOutput(directoryOutput, '{"status":"unexpected"}\n'),
+      /output already exists/,
+    );
+
+    const markedOutput = join(directory, 'marked-verdict.json');
+    writeFileSync(`${markedOutput}.in-progress.json`, '{"state":"in-progress"}\n');
+    assert.throws(
+      () => writeFreshComparisonOutput(markedOutput, '{"status":"unexpected"}\n'),
+      /unfinished attempt marker/,
+    );
+    assert.equal(existsSync(markedOutput), false);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

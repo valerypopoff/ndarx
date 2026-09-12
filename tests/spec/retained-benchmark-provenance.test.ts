@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as physicalTemporaryDirectory from '../../scripts/physical-temporary-directory.mjs';
 import { readBoundedFile } from '../../scripts/bounded-evidence-file.mjs';
+import { evaluateCurrentAlphaPerformanceFloor } from '../../benchmarks/alpha-performance-floor.mjs';
+import { comparisonReport } from '../support/candidate-observation-fixture.mjs';
 
 import {
   BUILD_IDENTITY_SCHEMA,
@@ -24,6 +26,12 @@ import {
 
 const SHA = 'a'.repeat(40);
 const DIGEST = 'b'.repeat(64);
+const SCORECARD_RUNTIME_IDENTITY = {
+  package: { name: 'ndarx', version: '0.1.0-alpha.1', buildIdentity: SHA },
+  backend: { tier: 'native', wasmFlavor: null, nativeFallbackReason: null },
+  platform: { target: 'win32-x64-msvc', package: 'ndarx-win32-x64-msvc', os: 'win32', arch: 'x64' },
+  runtime: { engine: 'node', node: 'v24.18.0', v8: '13.6', napi: '10', modules: '137' },
+};
 const temporaryRoots: string[] = [];
 
 async function createPackageRoot(): Promise<string> {
@@ -322,6 +330,107 @@ exports.tier = 'native';
     expect(invocations[0].args.slice(-2)).toEqual(suiteArguments.comparison);
     expect(invocations[1].args.slice(-2)).toEqual(suiteArguments.wasm);
     expect(invocations[2].args.slice(-2)).toEqual(suiteArguments.memory);
+  });
+
+  it('composes scorecard reports from three distinct retained installations of one archive set', async () => {
+    const stagingRoot = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-scorecard-archives-')));
+    temporaryRoots.push(stagingRoot);
+    const releaseDirectory = join(stagingRoot, 'release-packages');
+    await mkdir(releaseDirectory, { recursive: true });
+    const rootArchive = join(releaseDirectory, 'ndarx.tgz');
+    const platformArchive = join(releaseDirectory, 'ndarx-win32-x64-msvc.tgz');
+    await writeFile(rootArchive, 'immutable root archive bytes\n', 'utf8');
+    await writeFile(platformArchive, 'immutable platform archive bytes\n', 'utf8');
+    const archiveBytes = await Promise.all([readFile(rootArchive, 'utf8'), readFile(platformArchive, 'utf8')]);
+    const packageIdentity = { name: 'ndarx', version: '0.1.0-alpha.1' };
+    const archives = {
+      manifestSha256: DIGEST,
+      stagingDirectory: releaseDirectory,
+      rootTarball: rootArchive,
+      platformTarballs: new Map([['win32-x64-msvc', platformArchive]]),
+      rootPackage: packageIdentity,
+      rootBuildIdentity: { schemaVersion: BUILD_IDENTITY_SCHEMA, sourceRevision: SHA },
+      manifest: {
+        root: { name: 'ndarx', file: 'ndarx.tgz', sha256: DIGEST },
+        platforms: [{ target: 'win32-x64-msvc', name: 'ndarx-win32-x64-msvc', file: 'ndarx-win32-x64-msvc.tgz', sha256: DIGEST }],
+      },
+    };
+    const reports: Array<Record<string, unknown>> = [];
+    const observedRoots: string[] = [];
+    const observedReceiptDigests: string[] = [];
+    const events: string[] = [];
+
+    for (const ordinal of [0, 1, 2]) {
+      const temporaryRoot = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-scorecard-install-')));
+      temporaryRoots.push(temporaryRoot);
+      await runRetainedBenchmark({
+        releaseDirectory: 'release-packages', suite: 'comparison', passthrough: ['--threads', '1'],
+      }, {
+        root: stagingRoot,
+        loadArchives: async () => archives,
+        targetForHost: () => 'win32-x64-msvc',
+        createTemporaryRoot: async () => temporaryRoot,
+        prepareConsumer: async ({ temporaryRoot: consumerRoot }) => {
+          const packageRoot = join(consumerRoot, 'consumer', 'node_modules', 'ndarx');
+          await writePackageRoot(packageRoot);
+          await mkdir(join(packageRoot, 'wasm-dist'));
+          await writeFile(join(packageRoot, 'package.json'), `${JSON.stringify(packageIdentity)}\n`, 'utf8');
+          return packageRoot;
+        },
+        commandRunner: async () => ({
+          status: 0,
+          signal: null,
+          stdout: 'synthetic producer completed',
+          stderr: '',
+          execution: {
+            pid: 20_000 + ordinal,
+            startedAt: `2026-09-12T12:0${ordinal}:00.000Z`,
+            completedAt: `2026-09-12T12:0${ordinal}:01.000Z`,
+            status: 0,
+            signal: null,
+          },
+        }),
+        afterProducer: async ({ packageRoot, producer }) => {
+          events.push(`producer-${ordinal}`);
+          const provenanceArgument = producer.args[producer.args.indexOf('--release-provenance') + 1];
+          const provenance = readRetainedReleaseProvenance(packageRoot, provenanceArgument);
+          observedRoots.push(packageRoot);
+          observedReceiptDigests.push(provenance.sha256);
+          const report = structuredClone(comparisonReport({
+            packageIdentity,
+            sourceRevision: SHA,
+            manifestSha256: DIGEST,
+            threadMode: '1',
+            policy: 'current-alpha',
+          }));
+          report.generatedAt = `2026-09-12T12:0${ordinal}:02.000Z`;
+          report.source.runtimeIdentity = structuredClone(SCORECARD_RUNTIME_IDENTITY);
+          report.source.releaseProvenance = provenance;
+          reports.push(report);
+        },
+        remove: async (path, options) => {
+          events.push(`cleanup-${ordinal}`);
+          return rm(path, options);
+        },
+      });
+    }
+
+    assert.equal(new Set(observedRoots).size, 3);
+    assert.equal(new Set(observedReceiptDigests).size, 3);
+    assert.deepEqual(events, [
+      'producer-0', 'cleanup-0', 'producer-1', 'cleanup-1', 'producer-2', 'cleanup-2',
+    ]);
+    assert.deepEqual(await Promise.all([readFile(rootArchive, 'utf8'), readFile(platformArchive, 'utf8')]), archiveBytes);
+
+    const verdict = evaluateCurrentAlphaPerformanceFloor(reports);
+    expect(verdict).toMatchObject({ schemaVersion: 2, status: 'pass' });
+    expect(verdict.observations.map((observation) => observation.releaseProvenanceReceiptSha256))
+      .toEqual(observedReceiptDigests);
+
+    const changedArchive = structuredClone(reports);
+    changedArchive[2].source.releaseProvenance.archives[1].sha256 = 'c'.repeat(64);
+    expect(() => evaluateCurrentAlphaPerformanceFloor(changedArchive))
+      .toThrow(/exact retained source\/artifact identity/);
   });
 
   it('keeps benchmark arguments explicitly separated from the runner options', () => {

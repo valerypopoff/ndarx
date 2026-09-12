@@ -5,17 +5,22 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-10. **Status: PARTIAL — local ledger and source-work records exist; no candidate is frozen.**
+Last updated: 2026-09-12. **Status: PARTIAL — product and scorecard tooling are locally
+validated, source dispositions are recorded, and no immutable candidate archive has been
+verified.**
 
 ## Current checkout and local blockers
 
 | Item | State | Evidence or next action |
 | --- | --- | --- |
-| Base revision | `0cb20912dfe4f41b6e9954870619726d38648c10` | The checkout has additional uncommitted product, benchmark, and documentation work. It is not a candidate SHA. |
+| Source baseline | `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` | Committed `main` baseline for the documented A1/A1.3 work. Recheck clean status and create a new immutable SHA when A3 freezes a candidate. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
-| A1 contract/workflow source work | DONE locally, provisional checkout | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed on 2026-09-09. The worktree is still dirty and no isolated candidate SHA/log bundle exists, so this is not A3/freeze evidence. |
-| A1.3 Float64 ergonomics and scorecard source work | DONE locally, provisional checkout | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins, regenerated 742-case direct fixtures, and the current-NumPy scorecard/evaluator are implemented and focused-tested. No current timing was run and no clean candidate package exists; this is neither an 80% performance result nor A3 evidence. |
-| Q1 local comparison preflight | BLOCKED on this host | The 2026-09-09 pinned Python 3.12 preflight passed with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas. Timing did not begin: a ten-second host sample recorded 52.29–72.42% total CPU usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. The retry remains unspent; obtain a named quiet window and a fresh passing host sample before timing. |
+| A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
+| A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
+| A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
+| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim. A3 clean memory/archive source validation, A4 observations and A5 user-task acceptance remain mandatory. |
+| Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | The 2026-09-09 pinned Python 3.12 preflight passed with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas. Timing did not begin because a ten-second host sample recorded 52.29–72.42% total CPU usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. The remaining retry is reserved for a named quiet window. |
+| Current-alpha scorecard preflight | Last check BLOCKED (September 10); not rechecked September 12 | Its separate manifest requires NumPy 2.5.3. The read-only preflight found 2.2.6 in the usable Python 3.12 profile, 2.2.6 in `python`, and 2.4.3 without the required pool metadata in `python3`; no interpreter passed. Select a separate profile from `benchmarks/requirements-comparison-current.txt` with `--python-bin` and preflight it before timing. A1.4 also must pass. Neither optional speed-evidence blocker prevents no-speed-claim alpha source preparation. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
 | Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | Requires a reviewed frozen SHA and authorized hosted execution. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
@@ -25,6 +30,30 @@ Do not erase, overwrite, or relabel historical local reports. A source change ma
 invalidate a release candidate, but the preserved Q1 matched packages remain
 useful only for their isolated worker-guard comparison; they are not evidence for
 the changed checkout.
+
+### Exact-source disposition — complete local A2 review
+
+Follow the [detailed source-review and candidate-validation packet](alpha-candidate-preparation.md).
+Its three source reviews define the symbols, refreshed regressions, inclusion decisions,
+reopening triggers and later clean-candidate evidence.
+
+These rows inventory live provisional owners, not performance acceptance. They apply to
+the unchanged Rust owners at `940389e8b62430fd7891bb141b4e3b8f59fe3fa9`; the current
+uncommitted patch changes evaluator/tests/docs only. Do not copy one historical experiment's
+outcome onto a later combined candidate.
+
+| Included alpha owner | Refreshed boundary | Disposition and remaining uncertainty |
+| --- | --- | --- |
+| Worker-aware reduction guard, `crates/core/src/reduce.rs::should_use_parallel_reduce_all` | Default core check passes the two threshold/worker and dtype/layout/operation tests. It retains contiguous-Float64/eligible-op/threshold guards before checking Rayon worker count. | **INCLUDE FOR ALPHA; Q1 speed decision OPEN.** The historical anomaly stays UNKNOWN and the reserved retry is untouched. Reopen on a numerical/special-value regression, a repeatable Q1 regression under its unchanged protocol, or a canary dispatch issue. |
+| Quantized retention policy, `crates/core/src/pool.rs::{normalized_alloc_capacity,BufferPool::take,try_push_into_pool}` | Both feature configurations pass 40 pool tests: 16 KiB quantization, 32 MiB surplus accounting, zeroing, checked allocation, arena merge, TLS teardown and borrowed-cache fallback. | **INCLUDE FOR ALPHA; Q2 speed decision OPEN.** The policy is not a process-RSS ceiling and its latency/RSS trade-off remains unresolved. Preserve TLS/cache safety fixes; reopen on a health failure, lifetime/reentrancy fault, sustained real-task growth or Q2's controlled decision. |
+| Borrowed preallocated-output metadata, `crates/core/src/ufunc.rs::binary_ufunc_into` | Default and no-default checks pass 3 borrowed-metadata tests plus 2 allocation and 6 placement/alias tests per mode, covering scalar/empty, layouts, error order, shared reads and guarded storage. | **INCLUDE FOR ALPHA; placement speed decision OPEN.** The no-allocation result is limited to its documented warmed Float64 case, and the 100K placement warning remains open. Reopen on alias/output corruption, a bounds/error-order failure or controlled regression. |
+
+This packet rechecked the scorecard harness (64 tests, one platform-specific skip), its
+three-install retained-runner integration (44 tests), public/harness typechecks, documentation
+claims/links, the reduction guard, 40 pool tests in each feature configuration, and the
+borrowed-output unit/allocation/placement checks in each configuration. It did not run a full
+candidate build matrix, real timings, memory collection, hosted jobs or consumer canaries;
+those gates remain A3–A5 evidence.
 
 ## Candidate record template
 
@@ -55,13 +84,20 @@ between candidates.
 - [ ] Tester A is a natural-native environment, preferably Windows 11; if not, a separate Windows canary is scheduled.
 - [ ] Tester B is a different environment and, where possible, the complementary Node major and fallback path.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
-- [ ] A named quiet measurement window is available for Q1/Q2; the pinned Python/BLAS comparison preflight is already verified locally.
+- [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
 - [ ] A candidate SHA has complete clean local validation and release notes/limitations.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 
 Only the checked items above can advance after direct evidence. Unknown access,
 missing people, unavailable runners, or an expired bundle are blockers to
 record—not reasons to infer success.
+
+Separate optional performance readiness (not additional A3 gates):
+
+- [ ] Q1/Q2 has a named quiet window and a fresh host/Python preflight; the September 9 check is historical, and the existing retry budget is unchanged.
+- [x] A1.4's independent retained-install regression and negative identity tests pass; the resulting diagnostic verdict is schema 2 and has no timed scorecard result.
+- [ ] The separate NumPy 2.5.3/threadpoolctl 3.6.0 profile passes through explicit `--python-bin` before the eight-case scorecard is timed.
+- [ ] Three independent clean retained-package reports produce a stable scorecard with per-case pass/below-floor/inconclusive outcomes. A4's four canonical observations cannot be replaced by it.
 
 ## Evidence handling rules
 

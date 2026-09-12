@@ -8,7 +8,7 @@
  * independent review, or release acceptance.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,9 +18,7 @@ import {
   validateComparisonEvidenceReport,
 } from './comparison-schema.mjs';
 import {
-  beginComparisonOutputAttempt,
-  commitComparisonOutput,
-  failComparisonOutputAttempt,
+  writeFreshComparisonOutput,
 } from './comparison-output.mjs';
 import { readReport } from './compare-local-reports.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
@@ -33,22 +31,132 @@ const MAXIMUM_MAD_PERCENT = 5;
 const MAXIMUM_RANGE_PERCENT = 10;
 const MINIMUM_NUMPY_RATIO = 0.8;
 const REPORT_COUNT = 3;
+const SCORECARD_VERDICT_SCHEMA = 2;
+
+function portableRuntimeIdentity(runtimeIdentity) {
+  // showRuntime() is a sanitized diagnostic record. Keep every contracted
+  // semantic field, but spell them out here so a future path-like diagnostic
+  // cannot silently become part of cross-install equality.
+  return {
+    package: {
+      name: runtimeIdentity.package?.name,
+      version: runtimeIdentity.package?.version,
+      buildIdentity: runtimeIdentity.package?.buildIdentity,
+    },
+    backend: {
+      tier: runtimeIdentity.backend?.tier,
+      wasmFlavor: runtimeIdentity.backend?.wasmFlavor,
+      nativeFallbackReason: runtimeIdentity.backend?.nativeFallbackReason,
+    },
+    platform: {
+      target: runtimeIdentity.platform?.target,
+      package: runtimeIdentity.platform?.package,
+      os: runtimeIdentity.platform?.os,
+      arch: runtimeIdentity.platform?.arch,
+    },
+    runtime: {
+      engine: runtimeIdentity.runtime?.engine,
+      node: runtimeIdentity.runtime?.node,
+      v8: runtimeIdentity.runtime?.v8,
+      napi: runtimeIdentity.runtime?.napi,
+      modules: runtimeIdentity.runtime?.modules,
+    },
+  };
+}
+
+function portableJavaScriptClosure(closure) {
+  return {
+    algorithm: closure.algorithm,
+    fileCount: closure.fileCount,
+    totalSizeBytes: closure.totalSizeBytes,
+    sha256: closure.sha256,
+  };
+}
+
+function portableArchives(archives) {
+  return archives
+    .map(({ name, file, sha256 }) => ({ name, file, sha256 }))
+    .sort((left, right) => left.name.localeCompare(right.name) || left.file.localeCompare(right.file));
+}
+
+function requireRuntimeIdentity(source, prefix) {
+  const runtimeIdentity = source.runtimeIdentity;
+  if (!runtimeIdentity || typeof runtimeIdentity !== 'object' || Array.isArray(runtimeIdentity)) {
+    throw new Error(`${prefix} must record complete runtime identity`);
+  }
+  const records = ['package', 'backend', 'platform', 'runtime'];
+  const missingRecords = records.filter((field) => (
+    !runtimeIdentity[field] || typeof runtimeIdentity[field] !== 'object'
+      || Array.isArray(runtimeIdentity[field])
+  ));
+  if (missingRecords.length > 0) {
+    throw new Error(`${prefix} must record runtime identity sections: ${missingRecords.join(', ')}`);
+  }
+  const requiredStrings = [
+    [runtimeIdentity.package, 'name'], [runtimeIdentity.package, 'version'],
+    [runtimeIdentity.backend, 'tier'],
+    [runtimeIdentity.platform, 'target'], [runtimeIdentity.platform, 'os'], [runtimeIdentity.platform, 'arch'],
+    [runtimeIdentity.runtime, 'engine'], [runtimeIdentity.runtime, 'node'], [runtimeIdentity.runtime, 'v8'],
+  ];
+  const missingStrings = requiredStrings
+    .filter(([record, field]) => typeof record[field] !== 'string' || record[field].trim() === '')
+    .map(([, field]) => field);
+  if (missingStrings.length > 0) {
+    throw new Error(`${prefix} must record complete runtime identity strings: ${missingStrings.join(', ')}`);
+  }
+  const nullableStrings = [
+    [runtimeIdentity.package, 'buildIdentity'], [runtimeIdentity.backend, 'wasmFlavor'],
+    [runtimeIdentity.backend, 'nativeFallbackReason'], [runtimeIdentity.platform, 'package'],
+    [runtimeIdentity.runtime, 'napi'], [runtimeIdentity.runtime, 'modules'],
+  ];
+  if (nullableStrings.some(([record, field]) => (
+    record[field] !== null
+      && (typeof record[field] !== 'string' || record[field].trim() === '')
+  ))) {
+    throw new Error(`${prefix} must record nullable runtime identity strings as strings or null`);
+  }
+  if (!['native', 'wasm'].includes(runtimeIdentity.backend.tier)
+      || !['scalar', 'simd', 'relaxed-simd', null].includes(runtimeIdentity.backend.wasmFlavor)
+      || ![null, 'forced-wasm', 'native-package-missing', 'native-binary-incompatible', 'native-load-failed']
+        .includes(runtimeIdentity.backend.nativeFallbackReason)
+      || runtimeIdentity.runtime.engine !== 'node') {
+    throw new Error(`${prefix} records an unsupported runtime identity`);
+  }
+  const { tier, wasmFlavor, nativeFallbackReason } = runtimeIdentity.backend;
+  const platformPackage = runtimeIdentity.platform.package;
+  if (tier === 'native' && (wasmFlavor !== null || nativeFallbackReason !== null)) {
+    throw new Error(`${prefix} records contradictory native runtime diagnostics`);
+  }
+  if (tier === 'wasm' && (wasmFlavor === null || nativeFallbackReason === null)) {
+    throw new Error(`${prefix} records incomplete Wasm fallback diagnostics`);
+  }
+  if ((tier === 'native' && platformPackage !== `ndarx-${runtimeIdentity.platform.target}`)
+      || (tier === 'wasm' && platformPackage !== null)) {
+    throw new Error(`${prefix} records contradictory backend platform diagnostics`);
+  }
+  if (runtimeIdentity.package.name !== source.packageIdentity?.name
+      || runtimeIdentity.package.version !== source.packageIdentity?.version) {
+    throw new Error(`${prefix} runtime package identity must match source.packageIdentity`);
+  }
+}
 
 function reportIdentity(report) {
   const source = report.source;
   return {
     sourceRevision: source.gitRevision,
-    packageIdentity: source.packageIdentity,
+    packageIdentity: {
+      name: source.packageIdentity.name,
+      version: source.packageIdentity.version,
+    },
     nativeArtifact: {
       sha256: source.nativeArtifact.sha256,
       sizeBytes: source.nativeArtifact.sizeBytes,
     },
-    javascriptClosure: source.loadedJavaScriptClosure,
-    runtimeIdentity: source.runtimeIdentity,
+    javascriptClosure: portableJavaScriptClosure(source.loadedJavaScriptClosure),
+    runtimeIdentity: portableRuntimeIdentity(source.runtimeIdentity),
     releaseProvenance: {
-      sha256: source.releaseProvenance.sha256,
       manifestSha256: source.releaseProvenance.manifestSha256,
-      archives: source.releaseProvenance.archives.map(({ name, file, sha256 }) => ({ name, file, sha256 })),
+      archives: portableArchives(source.releaseProvenance.archives),
     },
   };
 }
@@ -59,6 +167,7 @@ function requireComparableCondition(report, index) {
   const environment = report.environment;
   const numpy = report.numpyEnvironment;
   const releaseProvenance = source?.releaseProvenance;
+  requireRuntimeIdentity(source, prefix);
   if (!releaseProvenance || !Array.isArray(releaseProvenance.archives)
       || releaseProvenance.archives.length < 2
       || releaseProvenance.archives.some((archive) => (
@@ -191,7 +300,9 @@ function assertReportContract(report, index) {
 
 /**
  * Evaluate exactly three current-policy reports. Throws for malformed or
- * incomparable evidence; a valid but below-floor scorecard returns `fail`.
+ * incomparable evidence; comparable evidence with a floor or stability failure
+ * returns `fail`. A stability failure is inconclusive performance evidence,
+ * not proof that ndarx is slower.
  */
 export function evaluateCurrentAlphaPerformanceFloor(reports) {
   if (!Array.isArray(reports) || reports.length !== REPORT_COUNT) {
@@ -251,7 +362,7 @@ export function evaluateCurrentAlphaPerformanceFloor(reports) {
     };
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: SCORECARD_VERDICT_SCHEMA,
     suite: 'ndarx-current-alpha-performance-floor',
     generatedAt: new Date().toISOString(),
     acceptanceEstablished: false,
@@ -271,7 +382,14 @@ export function evaluateCurrentAlphaPerformanceFloor(reports) {
     },
     source: identity,
     condition,
-    observations: reports.map((report) => ({ generatedAt: report.generatedAt })),
+    observations: reports.map((report) => ({
+      generatedAt: report.generatedAt,
+      // A retained runner writes this file below a fresh disposable package
+      // root. Its digest binds this observation to that installation, but its
+      // content includes the temporary root and therefore cannot identify the
+      // immutable archive set shared by independent observations.
+      releaseProvenanceReceiptSha256: report.source.releaseProvenance.sha256,
+    })),
     rows,
     status: rows.every((row) => row.status === 'pass') ? 'pass' : 'fail',
   };
@@ -301,7 +419,7 @@ function parseArgs(args) {
 export function main(args = process.argv.slice(2)) {
   const options = parseArgs(args);
   if (options === null) {
-    console.log('Usage: npm run bench:alpha:floor -- --report <report-1.json> --report <report-2.json> --report <report-3.json> [--output <fresh-verdict.json>]\nValidates exactly three completed retained-package reports from comparison-cases-current.json. Exit 0: every stable-root row is >=80% of NumPy with stability controls; 1: valid scorecard below the floor; 2: invalid or incomparable evidence. This remains local diagnostic evidence, not release acceptance.');
+    console.log('Usage: npm run bench:alpha:floor -- --report <report-1.json> --report <report-2.json> --report <report-3.json> [--output <fresh-verdict.json>]\nValidates exactly three completed retained-package reports from comparison-cases-current.json. Exit 0: every stable-root row is >=80% of NumPy with stability controls; 1: comparable evidence failed a floor or stability control (inspect per-row failures; instability is inconclusive); 2: invalid or incomparable evidence. This remains local diagnostic evidence, not release acceptance.');
     return 0;
   }
   let remainingBytes = 128 * 1024 * 1024;
@@ -316,12 +434,7 @@ export function main(args = process.argv.slice(2)) {
   const verdict = evaluateCurrentAlphaPerformanceFloor(entries.map((entry) => entry.report));
   verdict.inputs = entries.map((entry, index) => ({ path: options.reports[index], sha256: entry.sha256 }));
   if (options.output) {
-    if (existsSync(options.output) || existsSync(`${options.output}.in-progress.json`)) {
-      throw new Error('verdict output already exists; choose a fresh path');
-    }
-    const attempt = beginComparisonOutputAttempt(options.output, { suite: verdict.suite });
-    try { commitComparisonOutput(attempt, `${JSON.stringify(verdict, null, 2)}\n`); }
-    catch (error) { failComparisonOutputAttempt(attempt, { error: error.message }); throw error; }
+    writeFreshComparisonOutput(options.output, `${JSON.stringify(verdict, null, 2)}\n`);
   }
   console.table(verdict.rows.map((row) => ({
     case: row.caseId,

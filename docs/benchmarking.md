@@ -42,6 +42,13 @@ has been invented from this Windows checkout.
 
 ## Current-alpha scorecard
 
+**A1.4 integration repair complete locally 2026-09-12:** the evaluator now compares a
+portable source/artifact/archive-set identity and keeps each per-install provenance-file
+digest as an observation receipt. The retained runner embeds a fresh temporary package path
+in that file, so receipts may—and normally will—differ across otherwise identical archive
+installs. The pure and retained-runner integration regressions prove that composition; they
+are not a timed scorecard or an 80% result.
+
 The historical canonical comparison and the current-alpha scorecard have
 different purposes and pinned NumPy environments. The former remains the
 2.2.6 broad diagnostic inventory. The latter is a narrow, current NumPy 2.5.3
@@ -50,14 +57,32 @@ and 1M; scalar `sum` at 100K, 1M and 10M; 2x100K `concatenate`; and 256/512
 `matmul`. It must never be relabelled as fixture compatibility, a weighted
 whole-library score, or a protected baseline.
 
-Only after a quiet host has been reserved and a clean retained package has been
-created, make three separate full reports without concurrent builds, tests,
-installers, or unrelated workloads:
+The historical and current-alpha profiles pin different NumPy versions, so keep
+them in separate virtual environments. Before reserving the quiet host, create
+or select the current-alpha profile from
+`benchmarks/requirements-comparison-current.txt` and prove that exact interpreter
+with `--python-bin`; do not rely on whichever `python` happens to be on `PATH`:
 
 ```powershell
-node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r1.json"
-node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r2.json"
-node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r3.json"
+$python = (Resolve-Path '<current-alpha-venv>\Scripts\python.exe').Path
+& $python -m pip install -r benchmarks/requirements-comparison-current.txt
+node --expose-gc benchmarks/comparison-report.mjs --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --preflight
+```
+
+Only after the A1.4 repair and that read-only preflight pass, a quiet host has been reserved, and a
+clean retained archive set has been created, make three separate full reports without
+concurrent builds, tests, installers, or unrelated workloads. Keep the same
+`--python-bin $python` argument and unchanged archive directory on every report.
+The retained runner owns installation and provenance; a bare `comparison-report.mjs`
+timing command loads the checkout and cannot satisfy the evaluator. Use the existing
+validated root-plus-seven archive set from [release preparation](releasing.md), not an
+ad-hoc local package or fabricated provenance record:
+
+```powershell
+$archives = (Resolve-Path '<retained-release-directory>').Path
+npm run bench:retained -- --release-directory $archives --suite comparison -- --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r1.json"
+npm run bench:retained -- --release-directory $archives --suite comparison -- --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r2.json"
+npm run bench:retained -- --release-directory $archives --suite comparison -- --manifest benchmarks/comparison-cases-current.json --python-bin $python --threads 1 --target-ms 150 --rounds 12 --warmup 3 --output "<fresh>/alpha-current-r3.json"
 npm run bench:alpha:floor -- --report "<fresh>/alpha-current-r1.json" --report "<fresh>/alpha-current-r2.json" --report "<fresh>/alpha-current-r3.json" --output "<fresh>/alpha-current-verdict.json"
 ```
 
@@ -69,8 +94,18 @@ all per-run ratios
 at or above 80%, and per-run plus aggregate MAD at or below 5%. It also rejects
 an aggregate range above 10%, closing the blind spot where a median-of-three MAD
 can be zero despite one materially divergent observation. Exit 0 is a local
-scorecard pass; exit 1 is a valid below-floor scorecard; exit 2 is malformed or
-incomparable evidence. It never creates a release or protected-performance claim.
+scorecard pass; exit 1 means at least one floor **or stability** check failed; exit 2 is
+malformed or incomparable evidence. Inspect each row's `failures`: `*-within-run-mad`,
+`aggregate-mad` or `aggregate-range` makes its speed decision inconclusive, even when a
+`*-below-floor` reason is also present. Only stable below-floor rows demonstrate a
+measured shortfall. It never creates a release or protected-performance claim.
+
+For the invited alpha, an absent scorecard, unstable/inconclusive evidence or a stable below-floor result
+must be recorded as a limitation rather than converted into a speed claim. The absence does
+not block the A3 source-correctness decision, but it does not waive A4's complete valid
+archive-bound observations, alpha-memory limits, or independent-canary validation. Q1/Q2
+and the beta performance gates remain open until a controlled measurement packet establishes
+their separate evidence.
 
 The weekly workflow grants only read access to repository contents and pins
 every third-party action to a reviewed commit. Updating an action is therefore

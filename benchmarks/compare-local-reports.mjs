@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { summarizeComparisonRounds, validateComparisonEvidenceReport } from './comparison-schema.mjs';
-import { beginComparisonOutputAttempt, commitComparisonOutput, failComparisonOutputAttempt } from './comparison-output.mjs';
+import { writeFreshComparisonOutput } from './comparison-output.mjs';
 
 function measuredStatistics(measurement) {
   const { medianHz, madPercent } = summarizeComparisonRounds(measurement.statistics.roundHz);
@@ -259,10 +259,7 @@ export function main(args = process.argv.slice(2)) {
     [side, entries.map((entry, index) => ({ path: options[side][index], sha256: entry.sha256 }))]));
   verdict.inputs = single ? { before: inputs.before[0], after: inputs.after[0] } : inputs;
   if (options.output) {
-    if (existsSync(options.output) || existsSync(`${options.output}.in-progress.json`)) throw new Error('verdict output already exists; choose a fresh path');
-    const attempt = beginComparisonOutputAttempt(options.output, { suite: verdict.suite });
-    try { commitComparisonOutput(attempt, `${JSON.stringify(verdict, null, 2)}\n`); }
-    catch (error) { failComparisonOutputAttempt(attempt, { error: error.message }); throw error; }
+    writeFreshComparisonOutput(options.output, `${JSON.stringify(verdict, null, 2)}\n`);
   }
   console.table(verdict.rows.map((row) => ({ case: row.caseId, implementation: row.implementation, 'change %': row.throughputChangePercent.toFixed(2),
     [single ? 'before MAD %' : 'before max MAD %']: row.beforeMadPercent.toFixed(2),

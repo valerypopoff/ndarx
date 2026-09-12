@@ -1,0 +1,474 @@
+# Next local packet: scorecard repair, source dispositions, candidate validation
+
+Planned and implemented locally 2026-09-12. **Status: PARTIAL — A1.4 and A2's
+source dispositions are complete in the reviewed working tree; A3 requires an
+authorized commit and clean-SHA validation.**
+
+This is the implementation-level expansion of A1.4, A2's source review and A3 in
+[the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;
+[plan.md](../plan.md) owns priority; this document owns this packet's execution details.
+It adds no release framework, performance policy, public API or publishing authority.
+After completion, retain it as the packet's acceptance record, not another active queue.
+
+## 1. Outcome, boundaries and dependency order
+
+Deliver a small, tested evaluator repair; explicit decisions about the three provisional
+source changes already included in ndarx; and one clean, isolated, fully logged local
+candidate validation suitable for the existing hosted rehearsal. If commit authority or a
+required environment is unavailable, finish the independent work and hand off the exact
+remaining action. Do not call an uncommitted tree an immutable candidate.
+
+The product's Float64 contract, joins, equal-batch matmul and worker workflow remain DONE
+locally. Do not expand them during this packet unless a reproduced contract defect demands
+a bounded repair. No new Add loop, pool policy, BLAS backend, dtype, interchange format,
+collector abstraction, trusted workflow or protected baseline is planned here.
+
+Execution order:
+
+1. Capture the actual starting state and add the failing scorecard regression.
+2. Repair portable identity comparison and preserve per-run receipts.
+3. Prove independent retained-install composition and CLI failure behavior.
+4. Complete exact-source risk dispositions, using existing evidence honestly.
+5. Review/commit when authorized, validate the exact SHA in an isolated checkout, then
+   attach final local memory/package evidence to the dispositions.
+6. Hand off that SHA and the remaining external prerequisites to the release operator.
+
+In parallel, the maintainer arranges operator access and two independent testers. No
+tester enrollment, quiet benchmark window or NumPy 2.5.3 installation is needed for
+steps 1–4. Missing people must not block those steps. A4 hosted execution needs operator
+authority; A5 user validation needs the healthy A4 bundle and both testers.
+
+### Planned completion checklist
+
+- [x] Same-archive reports from independent installations pass portable identity checks.
+- [x] Changed immutable bytes/conditions and malformed evidence continue to fail closed.
+- [x] Each original report and per-install provenance receipt remains traceable.
+- [x] Floor, instability and invalid-input CLI outcomes are covered and documented.
+- [x] All three live provisional-source decisions are recorded, with safety fixes separate.
+- [ ] Reviewed candidate changes are committed with authorization and the exact SHA recorded.
+- [ ] Clean isolated source, local package and memory validation passes with complete logs.
+- [ ] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
+
+No real speed result, protected performance PASS, hosted archive or release is implied by
+checking the first four boxes.
+
+## 2. Starting-state capture and change boundary
+
+**Owner:** implementer. **Expected duration:** 30–60 minutes including the failing test.
+
+1. Recheck `git status --short`, `git diff --stat`, branch and full HEAD. The planning
+   baseline is `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` with documentation edits; do not
+   assume that remains the execution baseline. Preserve existing changes and ignored
+   diagnostic packages/reports. Never reset or replace the user's tree to simplify setup.
+2. Read A1.4 and the three A2 ledger rows. Identify any intervening code changes and decide
+   whether they affect this packet's assumptions before choosing a candidate SHA.
+3. Search consumers of `evaluateCurrentAlphaPerformanceFloor` and the
+   `ndarx-current-alpha-performance-floor` verdict. At planning time only the evaluator,
+   CLI and focused tests consume it. Recheck before changing output shape.
+4. Add a failing pure regression first: three valid current-policy reports, identical
+   immutable archives/source/conditions, distinct completion times and distinct provenance
+   receipt hashes. Assert each input passes the existing comparison schema before testing
+   composition. The current code must reject this fixture for the documented identity
+   mismatch, not because a field, dependency or measurement is missing.
+
+### Expected file changes
+
+| File | Intended change | Must remain unchanged |
+| --- | --- | --- |
+| `benchmarks/alpha-performance-floor.mjs` | Portable identity, per-observation receipt traceability, accurate CLI help/JSDoc | Eight-case selection, oracle, ratios, stability limits, raw-round recomputation, no-release-claim policy |
+| `benchmarks/alpha-performance-floor.test.mjs` | Identity/condition mutation matrix, stability distinctions, CLI/output behavior | Existing negative assertions and fixture validity |
+| `tests/spec/retained-benchmark-provenance.test.ts` | Three independent installed roots through the existing injected runner seam | Installation isolation, owned cleanup, archive immutability and cancellation tests |
+| `tests/support/candidate-observation-fixture.mjs` | Only a small reusable fixture option if the tests genuinely need it | Existing alpha/protected/candidate fixtures and default semantics |
+| `docs/benchmarking.md`, `docs/development.md` | Correct verdict/command contract and completed integration status | Distinction between historical, current-scorecard, alpha and beta evidence |
+| `docs/alpha-candidate-evidence.md`, delivery plan, `plan.md`, `ROADMAP.md` | Actual source dispositions, validation references and synchronized statuses | Unexecuted hosted/user/publication boxes stay OPEN |
+
+`scripts/artifact-provenance.mjs`, `scripts/benchmark-retained-package.mjs`, shared
+comparison schemas, producer policies and Rust kernels are inspect/test dependencies,
+not expected production edits. Change one only after reproducing a defect at that owner.
+
+## 3. A1.4 implementation design
+
+### 3.1 Portable artifact identity versus per-install receipt
+
+`reportIdentity` currently includes `source.releaseProvenance.sha256`. That digest hashes
+a real JSON file containing the randomly chosen installation path. It is useful evidence
+of that installation, but it cannot be the equality key for three independent installs.
+
+Use a small local portable-identity projection. Follow the existing principle in
+`benchmarks/protected-baseline-schema.mjs::protectedComparisonBuild`, without importing its
+protected acceptance policy or introducing a shared abstraction for one caller.
+
+| Data | Cross-report rule | Traceability rule |
+| --- | --- | --- |
+| Source revision and package name/version | Exact equality | Preserve in the common verdict source |
+| Native artifact SHA-256 and size | Exact equality | Preserve both, not merely package version |
+| Emitted JavaScript closure and runtime identity | Exact equality of the current semantic fields | Preserve current fields; do not collapse away closure inventory/count/algorithm |
+| Release manifest SHA-256 and archive name/file/digest records | Exact equality as an archive set | Sort a copied archive list deterministically after duplicate validation; never mutate caller reports |
+| Temporary package root, provenance-file path and provenance-file SHA-256 | Not cross-install equality keys | Keep the original reports; include each receipt digest in its own verdict observation |
+| Host/runtime/compiler/dependency/NumPy/thread/methodology conditions | Existing exact comparison remains | Do not normalize away a real configuration difference to make the fixture pass |
+| Original completed report bytes | Distinct inputs at the CLI boundary | Keep `inputs[].path` and SHA-256 from `readReport`, in observation order |
+
+Do not modify provenance generation or make temporary directory names deterministic. Do
+not strip the receipt hash out of original reports or change the shared reader's validation.
+Distinct receipt hashes are allowed, not required: separate observations from one retained
+installation may legitimately share a receipt, while their completed report bytes/times differ.
+
+Validate each report before projecting identity. Preserve clean-source, retained-package,
+established artifact match, exact custom-manifest-only ineligibility, current lifecycle,
+all eight cases, NumPy 2.5.3, fixed-one-thread conditions and required observed-pool checks.
+Duplicate/missing archive records must not become valid because a normalization step hides them.
+
+### 3.2 Verdict compatibility and CLI semantics
+
+Keep the existing evaluator function signature and CLI arguments. The common `source`
+object should contain portable identity only. Add the validated receipt hash beside each
+`observations[].generatedAt`; CLI `inputs[]` already retains original report-file digests.
+Keep observation ordering aligned with CLI input ordering. Avoid adding absolute temporary
+paths to the aggregate verdict; those remain in the original evidence where necessary.
+
+Because removing `source.releaseProvenance.sha256` changes the existing verdict shape,
+version this **existing diagnostic verdict** explicitly (schema 2) and test that shape.
+Do not change any comparison-report, candidate-record or protected-envelope schema.
+There is no conversion job: historical verdict/report bytes remain untouched, and fresh
+evaluation produces the new verdict. If the consumer search reveals another reader, update
+that reader and its tests in this same bounded patch rather than silently breaking it.
+
+Keep exits compatible:
+
+- **0:** every required row meets throughput and stability limits.
+- **1:** comparable evidence fails a floor or stability check; inspect `failures` per row.
+- **2:** malformed, missing, duplicated or incomparable evidence, or failed CLI/output I/O.
+
+Update `main` help and the evaluator JSDoc; both currently equate exit 1 with a below-floor
+result. Within-run MAD, aggregate MAD and aggregate range mean **inconclusive performance**,
+even if the same row also fails a ratio. Stable below-floor measurements demonstrate a
+shortfall. Do not introduce another status vocabulary or silently alter the thresholds.
+Keep `acceptanceEstablished: false` and the existing no-release-claim reasons.
+
+### 3.3 Required regression matrix
+
+Use named, table-driven mutations of valid fixtures. Each negative case should fail at
+the intended boundary; validate or repair unrelated derived metadata in the fixture so
+the test does not accidentally pass because some earlier unrelated field is malformed.
+
+| Family | Cases | Expected outcome |
+| --- | --- | --- |
+| Portable positive | Different install paths and actual receipt hashes; same archives in different list order; repeated receipt with distinct genuine report inputs | Same portable identity, stable rows pass, receipts retained |
+| Immutable identity | Change source SHA, package version, native digest/size, closure digest/metadata, runtime identity, manifest digest, archive name/file/digest | Reject; a common version or one unchanged hash cannot hide different bytes |
+| Missing/ambiguous archive evidence | Missing root/platform record, duplicate name/file, missing/malformed receipt or manifest digest | Reject before identity projection |
+| Conditions and policy | Changed Node/compiler/dependencies/backend, NumPy version/config/pool count, thread policy, or rounds/lifecycle; missing required field | Reject, without broadening the manifest or accepted environment |
+| Input cardinality | Two/four reports, duplicate timestamps, duplicate paths or original bytes | Reject through the owning pure/CLI boundary |
+| Numerical floor | Exactly 80%, stable just below 80%, one failing observation among otherwise passing observations | Boundary passes; either shortfall fails without averaging the failing run away |
+| Stability | Within-run MAD, aggregate MAD, and aggregate range failures; mixed noise plus shortfall | Exit 1 with precise failure reasons, not a stable-slowdown conclusion |
+| Non-mutation | Deep-freeze or snapshot input reports before evaluation, including archive arrays | Original report content/order remains unchanged |
+| Output policy | Existing output/in-progress marker, fresh output, malformed input before publication | No overwritten evidence or false success; fresh schema-2 verdict preserves aligned receipts/input hashes |
+
+Use current policy constants (80%, 5% MAD, 10% aggregate range). Prefer exact/easy-to-audit
+round vectors; recompute summaries and pairwise rows with existing helpers. Do not inject
+an inconsistent median and assume raw-round validation is being exercised.
+
+### 3.4 Real retained-runner composition test, without real benchmarks
+
+Extend the existing fixture in `tests/spec/retained-benchmark-provenance.test.ts` minimally:
+
+1. Reuse one immutable fixture archive metadata set and source/package identity.
+2. Create three physically distinct owned temporary installation roots with the required
+   package/dist/Wasm inventory. Keep package bytes the same. Do not reuse one root or one
+   provenance JSON file for all observations.
+3. Invoke `runRetainedBenchmark` separately for each root through its existing injected
+   archive/consumer/command boundary. Let the production runner write the provenance file.
+4. In the injected producer callback, find the actual `--package-root` and
+   `--release-provenance` arguments and use `readRetainedReleaseProvenance` while the
+   owned installation still exists. Build the current-policy fixture report using its
+   actual returned manifest/archive/receipt fields, not a manually equalized hash.
+5. Preserve each completed report outside the temporary installation before cleanup.
+   Assert three distinct roots and provenance-file digests, unchanged archive contents,
+   and cleanup occurring after producer completion. A fixture may spy on cleanup; the
+   existing afterEach must still remove every owned fixture root.
+6. Validate all reports, compose them, and verify common portable identity plus three
+   original receipt digests. Repeat with one changed immutable archive field and require
+   rejection. Retain the pre-existing runner cancellation/ownership tests.
+
+Only measurement values are synthetic. This test proves real runner/reader/evaluator
+composition, not native execution, archive authenticity, timing, host control or release
+acceptance. It needs neither Python, npm registry access nor a real native build.
+
+### 3.5 Focused verification and completion
+
+Run sequentially where an entrypoint writes build identity:
+
+```bash
+node --test benchmarks/alpha-performance-floor.test.mjs
+npm run test:ci -- tests/spec/retained-benchmark-provenance.test.ts
+npm run bench:comparisons:test
+npm run typecheck:harness
+npm run docs:claims
+node scripts/check-doc-links.mjs
+git diff --check
+```
+
+The CLI tests should invoke `main` or a fresh Node process against fixture reports, capture
+exit/output, and verify atomic output behavior. No quiet-window measurement is involved.
+Check the documented retained-runner argument routing without installing/timing anything.
+If only evaluator/tests/docs changed, do not rebuild Rust or rerun the complete product
+matrix here; A3 owns that once. If a shared provenance owner changes, also run its candidate/
+observation/retained tests and reconsider whether the larger diff is actually necessary.
+
+**A1.4 DONE locally:** the original failing regression, cross-install integration, negative
+matrix, CLI and docs pass; verdict schema change is explicit; no evidence-policy weakening.
+Remove the outstanding-gap warning only then. A1's tooling status may become DONE locally;
+the actual three-report current scorecard remains OPEN until real collection/evaluation.
+
+### 3.6 Implementation record — 2026-09-12
+
+The bounded repair is in `benchmarks/alpha-performance-floor.mjs`. Its schema-2 diagnostic
+verdict now compares only the portable source/package/native/JavaScript/runtime and retained
+archive-set projection. `source.releaseProvenance.sha256` remains mandatory on every validated
+report but is emitted as `observations[].releaseProvenanceReceiptSha256`, rather than being
+mistaken for a shared archive identity. The common verdict intentionally contains no
+installation path or receipt hash. The scorecard additionally requires the complete sanitized
+`showRuntime()` identity (package, backend, platform and Node-runtime sections), so a partial
+general comparison report cannot stand in for a retained current-alpha observation. It rejects
+contradictory backend fields too: native reports have null Wasm/fallback fields and their target's
+platform package, while Wasm reports identify a flavor and fallback with no native package.
+After validation, its short verdict uses same-directory exclusive creation, so a pre-existing
+verdict or unfinished attempt marker remains untouched rather than being replaced.
+
+`benchmarks/alpha-performance-floor.test.mjs` covers three different installation roots and
+receipt digests, reordered archives and non-mutation; source, package, native, closure,
+native-size, runtime, manifest, archive-name/digest/filename differences; incomplete receipts/archive
+records; stability versus stable below-floor outcomes; and CLI fresh-output/no-overwrite
+behavior. Each identity mutation remains schema-valid so it proves the evaluator boundary,
+rather than an earlier report-validator failure. `tests/spec/retained-benchmark-provenance.test.ts` drives three real temporary
+retained-runner installations through the production provenance reader before cleanup, then
+composes their reports. It also proves an archive change remains rejected. The focused
+comparison harness (64 tests, one platform-specific skip) and retained-provenance suite
+(44 tests) pass. No Python profile was installed and no timed scorecard was collected.
+
+## 4. A2 exact-source decisions
+
+**Owner:** implementer prepares the evidence; maintainer reviews candidate inclusion.
+**Output:** complete the existing three rows in `alpha-candidate-evidence.md`, not a new
+machine approval schema. The no-speed-claim scope is already selected and need not be asked again.
+
+For each row record: full source SHA (or explicitly provisional working-tree identity
+before commit), relevant symbols/file digests, hypothesis, original diagnostic references,
+current correctness evidence, local memory/workflow evidence and its source coverage,
+inclusion decision/reviewer, remaining performance uncertainty, and a reopening trigger.
+After the final commit, replace provisional identity with the actual SHA without relabeling
+older measurements as if they were collected from it.
+
+### 4.1 Worker-aware full reductions
+
+Inspect `crates/core/src/reduce.rs::should_use_parallel_reduce_all`,
+`with_reduction_worker_counts` and the existing heuristic/semantic tests; check
+`crates/core/examples/sum_dispatch.rs` and stable/native scalar dispatch only as needed.
+
+- Preserve dtype/layout/size eligibility before querying the Rayon worker count. Small or
+  unsupported reductions must not start a pool just to discover it has one worker.
+- Confirm one-/two-worker behavior, threshold neighbors, sum/mean/prod/nansum and min/max/
+  arg reductions, empty and special-value semantics, and the no-default-feature path.
+- Reuse core tests and the direct/randomized root evidence. Do not modify thresholds or
+  accumulation algorithms while reviewing the guard.
+- Keep the historical anomaly explicitly UNKNOWN unless independently explained. Isolated
+  repeat-stable gains do not close noisy competitor/preservation rows or prove its cause.
+- Reopen on a correctness failure, repeatable material regression under Q1's existing
+  protocol, or a real canary workload affected by dispatch. Q1 retains its one remaining
+  changed-condition retry; this source review consumes none.
+
+### 4.2 Quantized pool retention and independent safety repairs
+
+Inspect `normalized_alloc_capacity`, `BufferPool::take`, `try_push_into_pool`,
+`try_take_buffer`, `return_buffer`, arena merging and their existing tests in
+`crates/core/src/pool.rs`. Record the current cap/quantum constants from source, not memory.
+
+- Separate 16 KiB capacity quantization and surplus retention policy from TLS destruction/
+  borrowed-cache safety. Review current 32 MiB surplus and overall retained bounds; they
+  are per pool/arena, not a universal process RSS ceiling.
+- Keep checked request sizes, smallest-fitting reuse, capacity accounting, allocation
+  failure, zeroed logical bytes, nested-arena and last-view ownership regressions.
+- Explicitly retain `thread_local_array_drop_survives_pool_teardown`,
+  `borrowed_global_cache_does_not_block_allocation_or_drop` and the borrowed-arena fallback
+  coverage. A policy rollback must not erase those safety changes.
+- Record Q2's retained-batch/size-order latency and RSS warnings without inventing a
+  keep/reject performance decision. Fresh local memory health is required in A3; exact
+  retained archive memory health remains A4.
+- Reopen on a failed health bound, crash/reentrancy/lifetime issue, sustained growth in a
+  real task, or Q2's controlled latency/RSS decision. No increased cap or whole-file rollback
+  is part of this packet.
+
+### 4.3 Borrowed preallocated-output metadata
+
+Inspect `crates/core/src/ufunc.rs::binary_ufunc_into`, its equal-shape borrowed broadcast
+metadata path, alias snapshots/ordered locks, and the ndarray metadata/storage invariants.
+This is distinct from the allocating `binary_ufunc` fast path.
+
+- Preserve dtype/read-only/shape error order and failure-before-mutation behavior.
+- Preserve strided/broadcast outputs, same-storage reads, partial overlap, empty/scalar
+  arrays and integer semantics. Do not bypass layout/size validation to retain a fast path.
+- Reuse the `test_binary_into_borrowed_metadata_*` tests, alias snapshot tests and
+  `crates/core/tests/{preallocated_allocations,preallocated_add_placements}.rs` under both
+  feature configurations. The allocation claim remains limited to its documented warmed,
+  uncontended aligned Float64 case, not every operation/shape/thread.
+- Keep the 100K ordering/placement warning separate from the proven local 1K result.
+  Reopen on alias/output corruption, a checked-bound failure or controlled regression.
+
+### 4.4 Decision rules and the A2/A3 boundary
+
+| Finding | Source disposition | Next action |
+| --- | --- | --- |
+| Contract/safety tests pass; no reproduced blocking defect; speed evidence incomplete | INCLUDE FOR ALPHA, performance decision OPEN, final candidate health pending A3/A4/A5 | Explain rationale/limitation; proceed to A3 without a speed claim |
+| Wrong values, crash, unsafe lifetime, invalid output mutation or failed reproducible memory health | REVISE; candidate blocked | Add owning regression and bounded repair, then refresh affected evidence before freeze |
+| Missing local environment/evidence needed to judge safety/health | BLOCKED, exact missing check named | Complete independent work; do not sign off the missing check |
+| Removal is proposed solely because timing is unavailable | No automatic rollback | Review an isolated change with equivalent safety/contract coverage before deciding |
+
+Source-review completion may precede final clean-candidate health evidence: explicitly list
+the pending A3 checks in the row. A3 must close them before the handoff. A4/A5 are later
+archive/user acceptance, not prerequisites that circularly prevent the A2 review.
+Do not mark measured Q1/Q2 performance decisions DONE when source inclusion is approved.
+
+### 4.5 Implemented source dispositions — 2026-09-12
+
+These decisions apply to the source owners at `940389e8b62430fd7891bb141b4e3b8f59fe3fa9`;
+this packet changes only evaluator/tests/docs, so it does not alter the reviewed Rust owners.
+They are alpha inclusion decisions, **not** performance acceptance.
+
+| Owner and included behavior | Focused evidence refreshed | Alpha disposition, limitation and reopen trigger |
+| --- | --- | --- |
+| `crates/core/src/reduce.rs::should_use_parallel_reduce_all` | The parallel threshold/worker and dtype/layout/operation tests pass (2 tests). The guard requires contiguous Float64, an eligible reduction and at least two Rayon workers; it does not start a pool merely to discover one worker. | **INCLUDE FOR ALPHA; Q1 performance OPEN.** Keep the historical anomaly UNKNOWN and the existing retry unused. Reopen on a numerical/empty/special-value regression, a repeatable Q1 regression under its unchanged protocol, or a canary workload affected by dispatch. |
+| `crates/core/src/pool.rs::{normalized_alloc_capacity,BufferPool::take,try_push_into_pool}` | Both feature configurations pass all 40 pool tests, including 16 KiB quantization, 32 MiB surplus accounting, checked requests, zeroing, arena merge, TLS teardown and borrowed cache fallbacks. | **INCLUDE FOR ALPHA; Q2 policy performance OPEN.** The policy is not a process-RSS ceiling, and its latency/RSS trade-off is unresolved. Preserve the independent TLS/cache safety fixes. Reopen on failed health evidence, crash/reentrancy/lifetime fault, sustained real-task growth, or Q2's controlled decision. |
+| `crates/core/src/ufunc.rs::binary_ufunc_into` equal-shape borrowed metadata path | Default and no-default builds pass all three borrowed-metadata tests plus 2 allocation and 6 placement/alias integration tests per configuration. The checks cover scalar/empty, layouts, error order, shared reads, sentinel guards and the narrow no-heap Float64 case. | **INCLUDE FOR ALPHA; placement performance OPEN.** The allocation result is not a universal fast-path claim; the 100K ordering/placement warning remains open. Reopen on alias/output corruption, a bounds/error-order failure, or a controlled regression. |
+
+The source review does not close the A3 clean-memory checks, A4 retained archive observations,
+A5 independent use, Q1/Q2 timing decisions or beta protected acceptance.
+
+## 5. A3 clean candidate validation
+
+**Owner:** implementer; commit/source selection reviewed by maintainer.
+**Planning allowance:** 1–2 engineering days with dependencies available, excluding repairs.
+
+### 5.1 Prepare, review, then select an immutable SHA
+
+1. Finish A1.4 and source dispositions; review the complete intended diff, including
+   existing documentation work. Ensure no reports, temporary packages, credentials or
+   generated binaries are staged. Update shipped limitations/release notes if the behavior
+   changed; do not gratuitously regenerate stable contracts or change the alpha version.
+2. Run focused checks before committing. Commit only with authorization. If it is absent,
+   deliver the reviewed diff and commit-ready check results; final A3 remains OPEN.
+3. Record the full candidate SHA, scope, lockfiles and toolchain. Create a detached isolated
+   checkout of that SHA in an approved path; do not copy ignored native/Wasm/dist artifacts
+   from the working checkout. Do not reset the user's checkout or create a release tag.
+4. Use a dedicated Cargo target and fresh project dependencies/build outputs. Retain full
+   command stdout/stderr, exit status, timestamps, source SHA and environment for each
+   validation step in an ignored log directory or approved durable storage.
+5. Recheck clean tracked/untracked state before building. Nonzero Git/build-identity status
+   is a blocker, not an invitation to manually populate a clean SHA in generated metadata.
+
+### 5.2 Ordered verification matrix
+
+[Development and CI](development.md#required-local-checks), `package.json`, and the actual
+CI/safety workflows remain command authority. Use the rows below as sequencing/coverage,
+not a second generated runner. Commands must retain their real exit status; a later passing
+PowerShell command must not mask an earlier failure. Serialize builds and identity-writing
+test launches against the same checkout; never overlap memory/timing with builds or tests.
+
+| Order | Work and existing entrypoints | Evidence / failure boundary |
+| --- | --- | --- |
+| 1 | `npm ci`, pinned Rust/Node/tool availability, lockfile and runtime policy review | Record actual versions/flags; no opportunistic toolchain/dependency upgrade |
+| 2 | Rust fmt, production/diagnostic Clippy, workspace checks; core default and `--no-default-features` tests; all five diagnostic examples including `sum_dispatch` and both allocation integration targets | Follow `ci.yml` plus the full no-default core run required by A3. Do not execute diagnostic benchmarks while testing their contracts |
+| 3 | Fresh native release build, scalar Wasm build, TypeScript build through npm owners | Clean native/Wasm/JS source identities agree on the candidate SHA; no stale checkout artifacts |
+| 4 | API/declarations/isolation, adapter/runtime/Tier-1 contracts, public/harness typechecks, generated reference, full native and forced-scalar-Wasm suites and process parity | Record skips and loaded backend/flavor. The forced-Wasm full suite runs while only freshly built scalar Wasm is present, matching the scalar CI path |
+| 5 | Build SIMD then relaxed-SIMD via existing flavor scripts; finalize through the normal TS/build-identity owner as needed | Build scalar first: the default Wasm build clears flavor outputs. Do not run it again after adding the other flavors and accidentally erase them |
+| 6 | `package:verify`, `test:package:native`, `test:package:wasm`; existing examples and CJS/ESM/TypeScript consumers | Verify current-platform native and all three required Wasm flavors. These are disposable local package smokes, not the hosted root-plus-seven archive bundle |
+| 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, compatibility drift | Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
+| 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; npm production/development and Rust advisories | Confirm generated fixtures leave the candidate unchanged; record audit database/time and reviewed findings. Never substitute 2.5.3 for the fixture oracle |
+| 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
+| 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory local results present, no unexplained failure, exact final SHA/artifact inventory recorded |
+
+Use process-scoped `NDARX_FORCE_WASM=1` only for intended fallback checks and restore the
+previous environment afterwards. Do not globally disable native loading. The existing packed
+Wasm smoke isolates flavors in its owned temporary consumer; do not remove live project
+artifacts by hand to manufacture a passing flavor result.
+Verify the scalar, SIMD and relaxed-SIMD glue/binary pairs exist before the package smoke
+and that each expected flavor is reported as exercised. The smoke can skip absent optional
+flavor files; that is not evidence that this packet's three-flavor build/validation completed.
+
+The pinned fixture environment and audit tooling are setup dependencies, not performance
+measurements. Install/select them deliberately if needed. If unavailable, state which check
+did not run and keep its gate OPEN. Historical pass counts are not replacements.
+
+### 5.3 Local memory, failures and source changes
+
+- Keep native/Wasm report files distinct and fresh. Record baseline, sampled peak, post-GC
+  RSS, growth limits, allocation-limit rejection and actual loaded tier/flavor. Do not
+  reinterpret growth limits as a protected absolute-RSS budget.
+- A failed health report remains evidence. Investigate relevant contention or a product
+  cause; a justified rerun gets a new path and a named changed condition. Do not retry
+  until green, relax limits or consume/reset Q1's unrelated timing retry allowance.
+- A safety/numerical/contract failure blocks the candidate. Reproduce it locally, add a
+  regression at its owner, and revise source. Any committed source/shipped-input change
+  means a new candidate SHA and a new candidate-specific validation record.
+- Preserve failed logs and earlier identities. Do not splice results from different SHAs
+  into one passing candidate. Once a blocker is diagnosed, perform the smallest repair
+  before repeating the full freeze matrix; avoid full-suite loops on unchanged source.
+- Administrative ledger updates after freeze refer to the original SHA; they do not
+  rewrite the candidate. Changes to shipped docs belong to a new candidate like code.
+
+### 5.4 A3 exit and external handoff
+
+Complete the existing evidence ledger with the full SHA, validation command/log index,
+toolchain/build flags, generated-identity and final artifact references, source dispositions,
+local package/memory outcomes, unresolved nonblocking limitations and reviewer decision.
+Use ordinary human-readable references; do not fabricate `candidate-record.json` or an
+archive digest before A4 creates them.
+
+**A3 DONE locally:** all required local checks pass on the isolated immutable source,
+the three disposition rows link that candidate's health evidence, and no unexplained local
+blocker remains. Local inability to produce other platforms is not a reason to fake them
+or call the hosted gates DONE: those are explicitly handed to A4.
+
+The release operator receives: exact candidate SHA, intended version, scope/limitations,
+local evidence index, authorization needed to run the existing rehearsal, required hosted
+jobs/targets, intended tester windows and the four-observation requirement. All seven native
+archives, temporary-registry matrix, hosted Miri/ASan/fuzz, source/run/attempt binding and
+canary-tested promotion remain in the existing A4–A6 workflow.
+
+## 6. Parallel operator and tester preparation
+
+**Owner:** maintainer/release operator, not an invented agent-owned external action.
+
+- Name the operator, access gaps, reviewer and incident owner; inspect repository/package
+  state when authorized. Do not store credentials or personal contact details in this plan.
+- Confirm two independent developers, expected OS/CPU/libc/Node, native/fallback role,
+  application task, availability and consented report location. Prefer a natural-native
+  Windows tester and a different environment covering fallback/complementary Node major.
+- Use the existing guide/form. Ask each tester to define acceptable task latency/memory
+  before evaluating it; preparation can happen before archives exist.
+- Reserve tentative windows, but distribute only A4's healthy exact bundle and final
+  digest-verification instructions. Both reports must name that same unexpired candidate.
+- If scheduling/access is delayed, finish local work and name the next owner/action.
+  Do not fill the delay with unsolicited API expansion or restart completed cleanup.
+- Contacting testers, pushing, dispatching, provisioning authority, tagging or publishing
+  needs the applicable explicit approval. This planning packet performs none of them.
+
+## 7. Timeboxes, status updates and completion report
+
+Target the evaluator repair, integration tests and source-disposition draft within
+0.5–1 focused engineering day; allow 1–2 more for clean A3 validation after dependencies
+and commit authority are available. These are estimates, not a promise. Reforecast from
+the first concrete failure rather than extending the packet silently.
+
+If a future A1.4 regression appears, preserve its failing test and exact blocker. Because the
+current scorecard is optional for a no-speed-claim alpha, A2/A3 preparation can continue;
+do not retain the DONE-local status unless the repair is restored. A product
+safety/correctness/health blocker cannot be deferred that way. Real Q1/Q2 or
+current-scorecard measurements stay on their own reserved windows.
+
+At each close, update the delivery plan, `plan.md` and evidence ledger once with exact
+results. Keep ROADMAP status synchronized. Avoid copying full logs/test histories into
+every document; keep one evidence index and link it.
+
+The implementation handoff must state: files/behavior changed, source SHA or why uncommitted,
+tests actually run, skipped/blocked checks, the three alpha source decisions, which performance
+decisions remain OPEN, candidate validation status and the single next action/owner.
+No statement of improved speed follows from this packet alone.

@@ -1,6 +1,7 @@
 # Alpha delivery: one candidate, two real users
 
-Planned 2026-09-09. **Status: OPEN — A0 is partial and A1 is DONE locally; candidate
+Planned 2026-09-09; reconciled and locally advanced 2026-09-12. **Status: OPEN — A1
+product work and scorecard tooling plus A2 source disposition are DONE locally. Candidate
 delivery has not started.**
 
 ## Outcome and authority
@@ -38,28 +39,33 @@ substitute for independent user evidence. Public-alpha success additionally requ
 
 ## Starting facts, not new completion claims
 
-The current checkout is based on `0cb2091` and contains uncommitted reduction, pool-safety,
-localized-benchmark and protected-coordinator work. Do not discard or automatically commit
-that work. The alpha source version and R2.1 candidate/observation/promotion machinery are
+The latest local source baseline is committed as
+`940389e8b62430fd7891bb141b4e3b8f59fe3fa9` on `main`. It contains the reduction,
+pool-safety, localized-benchmark, protected-coordinator, A1, and A1.3 source work. It is
+not an immutable candidate: A3 must recheck a clean candidate SHA and retain its own full
+validation logs. The alpha version and R2.1 candidate/observation/promotion machinery are
 already implemented. Reuse them rather than creating another release framework.
 
-The September 9 A1 source packet regenerated 712 direct and 336 randomized NumPy fixtures,
-passed 552 focused tests on each native and forced-Wasm backend, then passed the complete
-native suite (71 files / 3,945 tests), forced-Wasm suite (70 passed files / 3,853 tests and
-one native-only layout file skipped), 764 core Rust tests, public types/contracts/docs, and
-empty-consumer native/Wasm package smokes. Those are provisional-checkout validations, not
-a clean isolated-candidate validation or a frozen source SHA. Q0 runner health and the local
-B2 coordinator/lease are DONE locally. Q1/Q2 performance dispositions, hosted candidate
-evidence, canaries, authority and publication remain OPEN. The September 5 full NumPy report
-is historical; no current-build competitiveness claim can be copied from it. Remote
-publication/permission state still needs direct verification.
+The September 9 A1 source packet and September 10 A1.3 follow-up regenerated 742 direct
+and 336 randomized NumPy fixtures. The staged source content passed the complete native
+suite (71 files / 4,010 tests), forced-Wasm suite (70 files / 3,918 tests with 92 expected
+native-only skips), 766 core Rust tests, public types/contracts/docs, package verification,
+and empty-consumer native/Wasm package smokes before it was committed as `940389e`. Those
+are local source validations, not A3's clean isolated-candidate validation or a frozen
+archive SHA. Q0 runner health and the local B2 coordinator/lease are DONE locally. Q1/Q2
+performance evidence, hosted candidate evidence, canaries, authority, and publication remain
+OPEN. The September 5 full NumPy report is historical; no current-build competitiveness
+claim can be copied from it. Remote publication/permission state still needs direct
+verification.
 
-The September 10 A1.3 follow-up expands the same provisional checkout—not a
-candidate—to documented Float64 scalar/strided arithmetic and n-ary joins, and
-regenerates the direct NumPy corpus to 742 cases. It also adds a separate
-current-NumPy scorecard manifest and a three-observation evaluator. These source
-changes need the normal clean candidate validation; no current performance result
-has been collected and the historical 2.2.6 fixture oracle remains unchanged.
+The September 10 A1.3 follow-up is included in that committed source baseline. It adds
+documented Float64 scalar/strided arithmetic and n-ary joins, regenerates the direct NumPy
+corpus to 742 cases, and adds a separate current-NumPy scorecard manifest plus a
+three-observation evaluator. These source changes still need A3's clean candidate validation;
+no current performance result has been collected and the historical 2.2.6 fixture oracle
+remains unchanged. The September 12 audit reopened the scorecard's cross-install identity
+composition, not the Float64 product contract; see A1.4. Its tests used a common provenance
+hash and did not model independent retained installations.
 
 ## Scope to freeze
 
@@ -92,27 +98,31 @@ operate releases, but the two independent-user requirement must remain real.
 
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
-| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide only; people and access are unassigned |
-| A1 | Coherent bounded contract, realistic workflow, worker example, focused tests/docs | 2–4 engineering days | DONE locally — provisional checkout, not a frozen candidate |
-| A2 | Explicit reduction/pool dispositions and truthful performance limitations | 1–3 engineering days plus a quiet window | BLOCKED before timing — pinned Python/BLAS preflight passes, but the current host is materially contended |
-| A3 | Reviewed source freeze and complete clean local validation, after A1/A2 | 1–2 days | OPEN |
+| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide and a committed source baseline exist; people and access are unassigned |
+| A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
+| A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
+| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–2 days after commit authority | OPEN; an authorized commit and clean SHA are prerequisites, not tester enrollment or optional scorecard results |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
-A0 tester/access preparation and A1 contract design can proceed while A2 waits. Never
-build, run tests or hash large archives alongside measurements. Do not edit the product
-owners behind a frozen A2 package pair while timing it; implement A1 after that packet or
-deliberately replace/revalidate the matched pair. A necessary source change does not reset
-the noise retry budget. A3 waits for both source work and candidate dispositions.
+A0 tester/access preparation can proceed while Q1/Q2 waits. Never build, run tests or hash
+large archives alongside measurements. Do not edit the product owners behind a frozen Q1/Q2
+package pair while timing it; deliberately replace and revalidate the pair after a necessary
+source change. A necessary source change does not reset the noise retry budget. For the
+invited alpha, the documented disposition is that no current speed claim will be made until
+the controlled scorecard exists. This does not waive correctness, memory, archive, or canary
+requirements, and it does not complete Q1/Q2 or any beta performance gate.
 
-The public-alpha estimate remains 2–4 focused weeks if these gates run smoothly, not a
-deadline or a guarantee. Seven-day validation may extend beyond publication. A new safety
-finding, unavailable runner, missing tester or expired bundle changes the forecast openly.
+Estimate remaining work, not the completed A1 implementation: the next local packet plus
+A3 is approximately 1.5–3 engineering days if no new product blocker appears. A4/A5/operator
+availability may add roughly 1–3 calendar weeks; public validation then needs seven clean
+days. Reforecast after source freeze and after the first hosted run. Missing access/testers
+can dominate that estimate. Do not start another feature wave merely to fill that wait.
 
 ## A0 — readiness and evidence ledger
 
-**Files:** create `docs/alpha-candidate-evidence.md`; use `.github/ISSUE_TEMPLATE/alpha-canary.yml`,
+**Files:** maintain the existing `docs/alpha-candidate-evidence.md`; use `.github/ISSUE_TEMPLATE/alpha-canary.yml`,
 `scripts/package-contract.mjs`, `docs/runtime-support.md`, `docs/releasing.md` and this plan.
 
 - Inventory the current tracked/untracked changes by product, harness and release ownership.
@@ -134,9 +144,9 @@ finding, unavailable runner, missing tester or expired bundle changes the foreca
 **Stop:** no external execution if access or approval is missing; finish independent local
 work and request the exact missing action rather than inventing hosted evidence.
 
-**Implementation update (2026-09-09): PARTIAL locally.**
-`docs/alpha-candidate-evidence.md` now holds the provisional-checkout state, candidate
-entry template, explicit Q1 blocker and unchecked human/hosted prerequisites.
+**Implementation update (2026-09-12): local artifacts DONE; overall A0 PARTIAL.**
+`docs/alpha-candidate-evidence.md` now holds the committed source baseline, candidate entry
+template, explicit Q1/Q2 performance limitation, and unchecked human/hosted prerequisites.
 `docs/alpha-canary-guide.md` and the alpha-canary issue form define the future report
 without assigning people, contacting testers, or claiming archive/registry authority.
 The remaining A0 exit is external: record the operator/tester slots and directly inspect
@@ -273,13 +283,74 @@ NumPy and MAD <=5%, and fails a material aggregate range. A passing local verdic
 does not certify host control, a protected baseline, release eligibility, or a
 global performance claim.
 
-**Implementation update (2026-09-10): DONE locally, pending clean candidate
-validation.** The stable facade and both backends expose scalar-left/right
-operations; direct fixtures now contain 742 records; native and Wasm source
-builds plus the complete native and forced-Wasm suites, contract, fixture,
-manifest, evaluator, API, type, and documentation checks pass. The scorecard
-tools are implemented but no timing has started on this contended host. The 80%
-floor therefore remains OPEN evidence, not a completed alpha or beta gate.
+**Implementation update (2026-09-12): product slice DONE locally, scorecard
+scorecard tooling DONE locally; clean candidate validation pending.** The stable facade and both backends expose scalar-left/right
+operations; direct fixtures now contain 742 records. Native/Wasm builds and complete
+suites plus contract, fixture, manifest, evaluator, API, type and documentation checks
+passed for the September 10 source packet. September 12 rechecked focused native/Wasm
+behavior, process parity, contracts and evaluator tests, not the full build matrix. The scorecard
+tools now compose independent retained installs through A1.4's portable identity repair. No timing has
+been collected; the last host sample was contended on September 9 and the September 10
+preflight found no usable separate NumPy 2.5.3 profile. The historical NumPy
+2.2.6 profile cannot substitute for it. The 80% floor therefore remains OPEN
+evidence, not a completed alpha or beta gate.
+
+### A1.4 — close the retained-install scorecard gap
+
+The [detailed local execution packet](alpha-candidate-preparation.md) expands A1.4,
+A2 source dispositions and A3 into exact design decisions, test cases, validation order,
+failure handling and the parallel operator/tester handoff. It is the implementation guide
+for this next packet; the milestone statuses remain owned here.
+
+**Status: DONE locally.** The bounded evaluator/test/doc patch requires no Python installation,
+quiet-host timing, new collector framework or product API change. The separate 2.5.3
+scorecard result remains OPEN.
+
+**Reproduced defect:** `scripts/benchmark-retained-package.mjs` installs each run into a
+fresh temporary directory and writes that `packageRoot` into the provenance JSON.
+`scripts/artifact-provenance.mjs` correctly preserves that file's byte hash as a receipt.
+However, `benchmarks/alpha-performance-floor.mjs::reportIdentity` requires those hashes
+to match between reports. Three otherwise identical, schema-valid reports with distinct
+per-install receipt digests are rejected as different source/artifact identities. The
+temporary receipt is not the immutable archive identity.
+
+1. `benchmarks/alpha-performance-floor.mjs` compares portable source/package/native/
+   JavaScript/runtime and archive-manifest/archive identities. Reuse the identity principles
+   in `benchmarks/protected-baseline-schema.mjs`; do not import protected acceptance policy
+   into this local evaluator. Exclude installation paths and receipt-file hashes from
+   cross-install equality, but retain each original report/receipt digest for traceability.
+   Do not weaken per-report schema or source/artifact validation.
+2. `benchmarks/alpha-performance-floor.test.mjs` covers distinct installation paths
+   and actual differing provenance-file hashes for the same immutable archives. Keep negative
+   cases for changed source, package version, native bytes, emitted closure, runtime identity,
+   manifest/archive digests, missing/duplicate archive records and changed measurement policy.
+   Explicitly test that within-run MAD, aggregate MAD/range and stable below-floor results
+   have different failure reasons; exit 1 alone cannot establish a slowdown.
+3. `tests/spec/retained-benchmark-provenance.test.ts` uses its existing injected
+   runner seam: make separate installations generate their real provenance records, let
+   schema-valid fixture measurements consume those records, and evaluate all three together.
+   Do not patch their receipt digests equal. This is an integration test, not real benchmark
+   or controlled-host evidence. Do not add another producer/report family or fake authority
+   record. The detailed packet versions the existing diagnostic verdict shape only, because
+   receipt hashes move from common source identity into per-run evidence; comparison reports,
+   candidate records and protected envelopes remain unchanged.
+4. `docs/benchmarking.md`, this plan and the evidence ledger are synchronized. The existing
+   diagnostic verdict is schema 2 because receipt hashes moved from common identity into
+   per-observation traceability; comparison reports, candidate records and protected
+   envelopes remain unchanged.
+
+**Validation:** `npm run bench:comparisons:test` (64 tests, one expected platform skip), the
+focused retained-provenance Vitest suite (44 tests), `npm run typecheck:harness`,
+`npm run docs:claims`, and `node scripts/check-doc-links.mjs`. These validate new CLI
+behavior without running timings.
+No Rust rebuild/full product matrix for a pure evaluator/test/doc edit; A3 still owns full
+candidate validation. If a product owner changes, add its focused native/Wasm tests.
+
+**Exit:** independent same-archive installs compose; changed immutable bytes/conditions fail;
+original per-install evidence remains available; all tests/docs agree. Mark A1 tooling DONE
+locally, not the 80% scorecard result. The next local action is A3, after the source disposition
+below. If this optional tooling repair exceeds its timebox, record the specific blocker and
+proceed with no-speed-claim A3 preparation; do not turn it into a new alpha prerequisite.
 
 ## A2 — finish current performance decisions without making alpha equal beta
 
@@ -293,10 +364,10 @@ floor therefore remains OPEN evidence, not a completed alpha or beta gate.
 - Resolve the pool's measured retained-batch latency/RSS trade-off under the Q2 protocol.
   Preserve TLS teardown/cache-borrow safety in every policy variant. Do not replace the
   entire pool with an old file or increase its caps to manufacture a win.
-- Record RETAIN/REVISE/REJECT/BLOCKED for each hypothesis. A source freeze cannot silently
+- Record RETAIN/REVISE/REJECT/BLOCKED for each performance hypothesis. A source freeze cannot silently
   turn a provisional optimization into a performance-accepted one. If timing stays blocked,
-  escalate the explicit choice: defer freeze, or obtain a documented alpha-only risk
-  decision after correctness/memory/workflow review. Removing an isolated optimization
+  use the already selected no-speed-claim alpha scope and finish the exact-source risk
+  review below; a newly discovered blocking defect needs resolution. Removing an isolated optimization
   also needs scoped validation; it is not an automatic safe rollback.
 - Alpha-only risk acceptance is not a local/protected performance PASS, does not relax Q1/Q2
   or beta floors, and permits no speed claim. A reproduced wrong result, crash, memory-safety
@@ -304,12 +375,24 @@ floor therefore remains OPEN evidence, not a completed alpha or beta gate.
 - Prefer one supported gain if evidence makes it inexpensive. New Add loops, BLAS migrations,
   sort tuning and B2 authenticated beta enforcement are not required A3 dependencies.
 
-**Exit:** every included candidate has an explicit rationale, no unresolved blocking product
-defect, and documented limitations. The final archive receives fresh A4 alpha observations
-regardless of earlier local results. A new facade/core/build change invalidates old combined-
-candidate performance claims; reusing a local source experiment is not release certification.
+**A2 source-disposition exit (before A3): DONE locally.** `docs/alpha-candidate-evidence.md`
+with one row for each included provisional change: the worker-aware reduction guard
+(`crates/core/src/reduce.rs`), quantized pool retention policy (`crates/core/src/pool.rs`),
+and borrowed preallocated-output metadata (`crates/core/src/{ndarray,ufunc}.rs`). Record
+exact source SHA/symbols, original hypothesis/report references, current correctness and
+local memory/workflow evidence, included-for-alpha/deferred/revise decision, limitation,
+owner and reopening trigger. Keep TLS teardown/borrow safety explicitly separate from pool
+policy. Verify these are the actual included candidates; add a row only for another live
+provisional change, not every historical rejected experiment. Do not call inclusion a speed
+PASS. This review needs no new optimization or benchmark retry.
 
-**Current state (2026-09-09): BLOCKED before timing.** The required read-only Q1 preflight
+**Later alpha acceptance (A4/A5, not a dependency cycle back into A2):** the included
+candidate still needs all archive-bound observations, passing alpha memory and independent
+canary tasks. Missing or invalid evidence blocks that candidate even with no speed claim.
+A new facade/core/build change invalidates old combined-candidate performance claims;
+reusing a local source experiment is not release certification.
+
+**Last observed timing state (2026-09-09): BLOCKED before timing.** The required read-only Q1 preflight
 now passes through pinned Python 3.12 with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas.
 It did not authorize timing: a fresh ten-second host sample recorded 52.29–72.42% total CPU
 usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. Their command
@@ -318,7 +401,19 @@ no Q1/Q2 disposition or speed claim follows. Obtain a named quiet window and a f
 host sample, then run the existing staged packet exactly once under its remaining retry rule.
 Q2 remains open behind that disposition.
 
+**Invited-alpha scope decision (2026-09-10, clarified September 12):** Q1/Q2 matched
+optimization decisions, the post-Q2 23-case NumPy 2.2.6 report, and the eight-case NumPy
+2.5.3 80% scorecard are separate. An absent optional result, an unstable/inconclusive
+result, or a stable below-floor result must be disclosed without a speed claim. None is a
+local/protected performance PASS. This does not waive a correctness, alpha-memory, archive, hosted,
+or independent-canary failure. A4's archive-bound observations still must be complete and
+valid; the policy does not close Q1/Q2 or any beta performance gate.
+
 ## A3 — freeze and verify the actual source
+
+The [ordered local validation matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
+separates clean-checkout proof from A4's hosted archive/runtime/detector gates. It also
+defines commit authorization, log retention, failure handling and exact-source handoff.
 
 **Owners:** `.github/workflows/ci.yml`, `.github/workflows/safety.yml`, `package.json`, Cargo
 manifests/lockfiles, `scripts/package-contract.mjs`, `CHANGELOG.md`, `README.md`,
@@ -377,10 +472,10 @@ performance limitations. This is the only package input to A5, not a local ad-ho
 
 ## A5 — two independent integrations and publish decision
 
-**Owners:** `.github/ISSUE_TEMPLATE/alpha-canary.yml`, new `docs/alpha-canary-guide.md`,
+**Owners:** `.github/ISSUE_TEMPLATE/alpha-canary.yml`, existing `docs/alpha-canary-guide.md`,
 `docs/alpha-candidate-evidence.md`, `docs/alpha-release-checklist.md`, `docs/releasing.md`.
 
-Prepare the guide/form before A4 finishes. Add application task, input sizes/layouts,
+The guide/form implementation is DONE locally. Fill the real reports with application task, input sizes/layouts,
 expected-results source, observed latency/memory, install friction, issues/workarounds and
 final would-use-again decision. Keep report URLs and reviewed outcomes in the ledger;
 the form is human evidence, not a new trusted machine schema.
@@ -460,7 +555,9 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable local packet:** A0 readiness ledger plus A1 contract/test design, then
-the bounded A1 workflow/shape implementation after preserving or disposing of the active
-A2 timing pair. Obtain the quiet window and tester/operator availability early. No benchmark,
-code implementation, contact, hosted dispatch or publication is claimed by this plan.
+**Next executable local packet:** review and commit the completed A1.4/A2 patch when
+authorized, then execute A3's clean-SHA validation/freeze matrix. Arrange A0 people/access
+in parallel; do not wait for tester names to complete independent local work. A4 needs release
+authority; A5 needs both testers and A4's healthy bundle. Reserve any measurement window
+separately and retain Q1's existing retry budget. This plan audit changes documentation,
+not product code, benchmark results, candidate identity or external state.
