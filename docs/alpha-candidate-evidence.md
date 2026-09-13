@@ -5,26 +5,28 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-12. **Status: PARTIAL — product and scorecard tooling are locally
+Last updated: 2026-09-14. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
-verified. A3's isolated `2bcb8f4` run found a full-suite transform failure; its uncommitted
-successor repair must be committed and revalidated as a new candidate.**
+verified. A3's isolated `b84eda5` run stopped at a false stale API-reference result caused
+solely by CRLF/LF comparison; it is ineligible and a line-ending-invariant successor must
+receive a new clean-SHA validation index.**
 
 Commit reconciliation: the A1.4/A2 packet is committed as
-`2bcb8f4a37d7a84fe9c92986270640bea2282610`; its worktree was verified clean after commit.
-That is the selected starting revision for [the forward execution plan](alpha-execution-plan.md).
-A3's Rust checks and release artifacts ran clean in an isolated checkout, but its full
-native/forced-Wasm suite found a Vite hashbang transform failure in test-imported Node CLIs.
-`vitest.config.ts` now strips that hashbang only during the test transform, with a behavior
-regression test; both full suites pass in the successor working tree. This is a product
-validation failure, not an eligible candidate pass. No hosted candidate or current timed
-scorecard is implied.
+`2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
+`b84eda531886d18fc14699c510cebc42bb3c21c4`. `b84eda5` fixed the test-imported Node-CLI
+hashbang transform and added the report-only peer/workflow diagnostic. Its isolated A3
+checkout passed the Rust, artifact, API, adapter, runtime, type and compatibility rows before
+`docs:api -- --check` compared a CRLF checkout file to LF generator output. Generating the
+same reference produced no semantic Git diff. This is a validation-tool defect, not an
+eligible candidate pass; the successor normalizes line endings while keeping content exact and
+adds a behavioral regression. No hosted candidate or current timed scorecard is implied.
 
 ## Current checkout and local blockers
 
 | Item | State | Evidence or next action |
 | --- | --- | --- |
-| A3 candidate predecessor | `2bcb8f4a37d7a84fe9c92986270640bea2282610` | Its isolated Rust/artifact checks passed, but full native and forced-Wasm suites exposed the CLI-hashbang transform defect. It is ineligible; commit the successor repair and validate that new immutable SHA from scratch. `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` remains the earlier A1/A1.3 source baseline. |
+| A3 candidate predecessor | `2bcb8f4a37d7a84fe9c92986270640bea2282610` | Its isolated full native and forced-Wasm suites exposed the test-imported Node-CLI hashbang transform defect. It is ineligible; `b84eda5` is its committed repair. `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` remains the earlier A1/A1.3 source baseline. |
+| A3 failed clean candidate | `b84eda531886d18fc14699c510cebc42bb3c21c4` | The clean checkout reached the API/documentation row after passing Rust, build, API, adapter, runtime, type and compatibility checks. `docs:api -- --check` failed only because Git materialized `docs/api-reference.md` with CRLF while the generator compared raw LF. Preserve this failure; validate the line-ending-invariant successor from scratch rather than splicing b84 results. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |

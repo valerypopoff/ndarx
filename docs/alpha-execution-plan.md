@@ -7,13 +7,15 @@ It does not reset their acceptance thresholds, observation requirements or retry
 
 ## 1. Starting point and intended outcome
 
-The implementation baseline was **`2bcb8f4a37d7a84fe9c92986270640bea2282610`** on `main`.
-The user authorized and completed its commit. A1 product work, A1.4 evaluator repair and
-A2 source dispositions are DONE locally. The later planning documentation is administrative;
-it does not retroactively become part of that source revision. A3 will explicitly select
-this baseline or a documented successor if a necessary shipped-input repair is found. A3's
-isolated run found a necessary test-transform repair; the successor is not a candidate until
-it is committed and receives a new isolated validation index.
+The A1.4/A2 implementation baseline was **`2bcb8f4a37d7a84fe9c92986270640bea2282610`**
+on `main`; its candidate-preparation successor is
+**`b84eda531886d18fc14699c510cebc42bb3c21c4`**. A1 product work, A1.4 evaluator repair
+and A2 source dispositions are DONE locally. The later planning documentation is
+administrative; it does not retroactively become part of either source revision. A3's
+isolated `b84eda5` run found a necessary documentation-check repair: raw CRLF checkout
+content compared unequal to LF generator output despite no semantic API-reference drift.
+`b84eda5` is ineligible. The line-ending-invariant successor must receive its own complete
+isolated validation index.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -344,10 +346,11 @@ reports instead of copying pass counts everywhere. At each packet exit, update `
 the owning delivery/performance section and ROADMAP status once. Preserve historical dates.
 Mark source implementation DONE separately from measurements, independent use and publication.
 
-- [x] A1/A1.4/A2 source work committed at `2bcb8f4`.
-- [ ] E1: clean candidate validation complete. `2bcb8f4` is ineligible because full native
-  and forced-Wasm validation exposed the Node-CLI hashbang transform failure; the successor
-  repair has focused and full working-tree coverage but still needs a committed clean-SHA rerun.
+- [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
+  is committed at `b84eda5`.
+- [ ] E1: clean candidate validation complete. `b84eda5` is ineligible because the clean
+  documentation gate compared CRLF checkout text against LF generator output. The successor
+  makes that comparison line-ending-invariant and must restart the clean-SHA matrix.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -359,7 +362,6 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** review and commit the A3 transform repair plus P3 diagnostic harness. Then
-create a fresh isolated checkout at that exact successor SHA and restart E1 from tool/dependency
-preflight; never splice the successful working-tree tests onto `2bcb8f4` evidence. E2
-preparation can proceed alongside it.
+**Next action:** create a fresh isolated checkout at the committed line-ending-invariant
+successor SHA and restart E1 from tool/dependency preflight; never splice `b84eda5` rows onto
+its successor evidence. E2 preparation can proceed alongside it.

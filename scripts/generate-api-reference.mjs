@@ -17,6 +17,7 @@ const compatibilityByApi = new Map(
 );
 
 const cell = (value) => String(value ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ');
+const normalizeLineEndings = (value) => value.replace(/\r\n?/g, '\n');
 
 const lines = [
   '# Supported alpha API reference',
@@ -90,7 +91,11 @@ lines.push(
 const rendered = `${lines.join('\n').trimEnd()}\n`;
 if (process.argv.includes('--check')) {
   const current = await readFile(outputPath, 'utf8').catch(() => null);
-  if (current !== rendered) {
+  // The generator deliberately writes LF output, while a normal Windows checkout may
+  // present the tracked document with CRLF line endings. Freshness is about the
+  // generated content; line-ending conversion alone must not make a clean checkout
+  // fail its candidate or CI documentation gate.
+  if (current === null || normalizeLineEndings(current) !== rendered) {
     throw new Error('docs/api-reference.md is stale; run node scripts/generate-api-reference.mjs');
   }
   console.log(

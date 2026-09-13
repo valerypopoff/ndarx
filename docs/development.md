@@ -5,9 +5,10 @@ This document is the canonical setup and verification guide for ndarx contributo
 The planned next delivery sequence is [one alpha candidate, two real users](alpha-delivery-plan.md).
 The [forward execution packet](alpha-execution-plan.md) gives the candidate revision,
 ordered validation/evidence work, proposed competitor/workflow diagnostic files and
-acceptance boundaries. `2bcb8f4` is an ineligible predecessor after its isolated full suite
-exposed a test-imported Node-CLI transform defect; A3 begins from the committed successor
-repair, whose clean isolated checks remain open.
+acceptance boundaries. `b84eda5` repaired the test-imported Node-CLI transform defect but
+is itself an ineligible A3 attempt because its isolated documentation gate compared CRLF
+checkout text with LF output. A3 begins from the line-ending-invariant successor, whose
+clean isolated checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -145,6 +146,7 @@ npm run typecheck:public
 npm run typecheck:harness
 npm run runtime:check
 npm run compat:validate
+npm run docs:api:test
 npm run docs:api -- --check
 npm run docs:claims
 node --test scripts/check-doc-links.test.mjs
@@ -155,6 +157,10 @@ npm audit --audit-level=high
 npm audit --omit=dev --audit-level=high
 cargo audit
 ```
+
+The API-reference freshness check treats CRLF and LF as equivalent, so a normal
+Windows checkout cannot fail solely because Git converted the generated file's
+line endings. Its regression test still rejects semantic reference drift.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,

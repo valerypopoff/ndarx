@@ -43,7 +43,10 @@ The dependency chain is W0 -> W1 -> W2 -> W3 -> W4 -> W5. Operator/tester prepar
 
 ## 4. W0 — make the current work eligible for candidate validation
 
-**Reason:** the current committed baseline is ineligible after the Node CLI hashbang/Vite transform failure. The repair and peer diagnostic have passing working-tree coverage, but no release evidence may be attached to uncommitted source.
+**Reason:** `b84eda5` committed the Node-CLI hashbang/Vite repair and peer/workflow diagnostic,
+but its clean A3 checkout stopped at a false stale API-reference result caused solely by raw
+CRLF/LF comparison. It is ineligible. The narrow line-ending-invariant checker repair must be
+validated from a new clean SHA; no b84 row may be spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
 
@@ -56,7 +59,9 @@ Review the pending change set for one purpose per file and exclude generated bin
 | Candidate documentation | docs/alpha-candidate-evidence.md, docs/alpha-candidate-preparation.md, docs/alpha-delivery-plan.md, docs/alpha-execution-plan.md, docs/benchmarking.md, docs/development.md | No document attaches mutable evidence to the old SHA |
 | Process/release boundary | scripts/collect-protected-memory-evidence.integration.test.mjs, ROADMAP.md, plan.md | Existing Windows receipt and status assertions remain truthful |
 
-Commit the reviewed work as one candidate-preparation change and record its full SHA. This does not by itself make it an alpha candidate.
+The reviewed candidate-preparation packet is committed as
+`b84eda531886d18fc14699c510cebc42bb3c21c4`; it does not by itself make an alpha candidate.
+The next narrow repair needs the same review and a new full SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout
 

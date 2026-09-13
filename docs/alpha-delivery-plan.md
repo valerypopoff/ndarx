@@ -5,10 +5,11 @@ product work and scorecard tooling plus A2 source disposition are DONE locally. 
 delivery has not started.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
-The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`, but A3's
-isolated full suites found its test-imported Node-CLI transform defect. Commit the focused
-successor repair and use that exact SHA as A3's starting revision; independent clean
-validation and all A4–A6 gates remain OPEN.
+The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
+Node-CLI transform/workflow successor is `b84eda531886d18fc14699c510cebc42bb3c21c4`.
+`b84eda5` is not an A3 candidate: its clean checkout stopped at a false stale API-reference
+result caused by CRLF/LF comparison. Use the line-ending-invariant successor as A3's new
+starting revision; independent clean validation and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -107,7 +108,7 @@ operate releases, but the two independent-user requirement must remain real.
 | A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide and a committed source baseline exist; people and access are unassigned |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `2bcb8f4` is an ineligible A1.4/A2 predecessor, so commit the focused repair and validate that exact successor SHA |
+| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` is an ineligible clean-candidate attempt after its CRLF/LF API-reference false failure, so validate the line-ending-invariant successor from scratch |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -561,11 +562,10 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable local packet:** review and commit the Node-CLI transform repair plus its
-workflow diagnostic harness, then execute A3's clean-SHA validation/freeze matrix for that
-exact successor. `2bcb8f4` remains the complete A1.4/A2 predecessor, not an eligible
-candidate. Arrange A0 people/access in parallel; do not wait for tester names to complete
-independent local work. A4 needs release authority; A5 needs both testers and A4's healthy
-bundle. Reserve any measurement window separately and retain Q1's existing retry budget.
-This plan audit changes documentation, not product code, benchmark results, candidate identity
-or external state.
+**Next executable local packet:** execute A3's clean-SHA validation/freeze matrix for the
+committed line-ending-invariant successor. `b84eda5` remains an ineligible A3 attempt; do
+not splice its successful rows into the successor record. Arrange A0 people/access in parallel;
+do not wait for tester names to complete independent local work. A4 needs release authority;
+A5 needs both testers and A4's healthy bundle. Reserve any measurement window separately and
+retain Q1's existing retry budget. This plan audit changes documentation, not product code,
+benchmark results, candidate identity or external state.

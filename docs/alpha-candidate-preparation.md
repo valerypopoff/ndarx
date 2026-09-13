@@ -1,15 +1,17 @@
 # Next local packet: scorecard repair, source dispositions, candidate validation
 
-Commit reconciliation (2026-09-12): A1.4/A2 is committed as
-`2bcb8f4a37d7a84fe9c92986270640bea2282610`. Its commit prerequisite is DONE; A3 remains
-OPEN. The [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted
-archives, real applications, current performance and the beta scope decision.
+Commit reconciliation (2026-09-14): A1.4/A2 is committed as
+`2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
+diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21c4`.
+A3 remains OPEN. The [forward execution plan](alpha-execution-plan.md) connects this matrix
+to hosted archives, real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-12. **Status: PARTIAL — A1.4 and A2's
-source dispositions are complete. A3 began in an isolated `2bcb8f4` checkout,
-where the full suite exposed a Vitest transform failure for test-imported Node
-CLI scripts. The focused repair and regression are now in the successor working
-tree; commit it, then restart clean-SHA validation from that successor.**
+Planned and implemented locally 2026-09-14. **Status: PARTIAL — A1.4 and A2's
+source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
+transform failure, but its isolated A3 run found that the API-reference freshness
+check treats ordinary CRLF checkout text as stale LF output. That immutable SHA is
+ineligible. The narrow line-ending-invariant checker repair must be validated from
+a new clean SHA; do not splice its earlier rows into the successor record.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;

@@ -294,6 +294,7 @@ jobs:
       - name: Validate Tier-1 compatibility evidence
         run: |
           node scripts/validate-tier1-compatibility.mjs
+          npm run docs:api:test
           npm run docs:api -- --check
           npm run docs:claims
 
