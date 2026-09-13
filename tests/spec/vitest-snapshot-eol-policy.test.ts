@@ -3,6 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 const SNAPSHOT_PATH = 'tests/spec/__snapshots__/phase-a-error-snapshots.test.ts.snap';
+const GENERATED_FIXTURE_PATHS = [
+  'tests/crossval/fixtures.json',
+  'tests/crossval/randomized-alpha-fixtures.json',
+] as const;
 
 function gitAttributes(path: string): Map<string, string> {
   const output = execFileSync('git', ['check-attr', 'text', 'eol', '--', path], {
@@ -18,11 +22,19 @@ function gitAttributes(path: string): Map<string, string> {
   return attributes;
 }
 
-describe('Vitest snapshot checkout policy', () => {
-  it('keeps rewritten snapshots LF-stable under core.autocrlf', () => {
-    const attributes = gitAttributes(SNAPSHOT_PATH);
+function expectLfCheckoutPolicy(path: string): void {
+  const attributes = gitAttributes(path);
 
-    expect(attributes.get('text')).toBe('set');
-    expect(attributes.get('eol')).toBe('lf');
+  expect(attributes.get('text')).toBe('set');
+  expect(attributes.get('eol')).toBe('lf');
+}
+
+describe('rewritten checkout file policy', () => {
+  it('keeps rewritten snapshots LF-stable under core.autocrlf', () => {
+    expectLfCheckoutPolicy(SNAPSHOT_PATH);
+  });
+
+  it('keeps pinned generated fixture JSON LF-stable under core.autocrlf', () => {
+    for (const path of GENERATED_FIXTURE_PATHS) expectLfCheckoutPolicy(path);
   });
 });

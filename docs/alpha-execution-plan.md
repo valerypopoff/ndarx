@@ -19,8 +19,10 @@ exposed an LF-only workflow-fixture mutation in `runtime-support.test.ts`. Its `
 fixture-normalizing successor passed that repair but exposed a benchmark-worker CLI hashbang
 outside Vitest's `scripts/`-only transform. The scoped repository-owned CLI-transform
 successor `cca93f7` passed both full backend suites but then
-exposed an `autocrlf` snapshot rewrite before the SIMD identity build. All four attempts are
-ineligible. The snapshot-LF checkout-policy successor must receive its own complete isolated
+exposed an `autocrlf` snapshot rewrite before the SIMD identity build. Its snapshot-LF
+successor `e9984d2` passed the full suites, identity builds, package smokes and diagnostics,
+but generated fixture JSON became operationally dirty under `core.autocrlf`. All five attempts
+are ineligible. The fixture-LF checkout-policy successor must receive its own complete isolated
 validation index.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
@@ -359,8 +361,10 @@ Mark source implementation DONE separately from measurements, independent use an
   successor is ineligible because a runtime-support negative-control fixture assumed LF; and
   its `2050c9b` successor is ineligible because a benchmark worker CLI was outside the
   `scripts/`-only test transform. Its `cca93f7` successor is ineligible because a snapshot
-  rewrite dirtied the `autocrlf` checkout before the SIMD build could establish identity. The
-  snapshot-LF checkout-policy successor must restart the clean-SHA matrix.
+  rewrite dirtied the `autocrlf` checkout before the SIMD build could establish identity. Its
+  `e9984d2` successor is ineligible because generated cross-validation fixture JSON was not
+  checked out LF-stable. The fixture-LF checkout-policy successor must restart the clean-SHA
+  matrix.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -372,7 +376,7 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** create a fresh isolated checkout at the snapshot-LF checkout-policy successor
+**Next action:** create a fresh isolated checkout at the fixture-LF checkout-policy successor
 SHA and restart E1 from tool/dependency preflight; never splice `b84eda5`, `9c604c8`,
-`2050c9b`, or `cca93f7` rows onto its successor evidence. E2 preparation can proceed
+`2050c9b`, `cca93f7`, or `e9984d2` rows onto its successor evidence. E2 preparation can proceed
 alongside it.

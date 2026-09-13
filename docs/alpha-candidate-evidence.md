@@ -7,11 +7,12 @@ owned by the release workflow described in [`releasing.md`](releasing.md).
 
 Last updated: 2026-09-14. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
-verified. A3's `b84eda5`, `9c604c8`, and `2050c9b` attempts exposed separate CRLF/LF
-and test-transform defects. Their `cca93f7` successor passed both full backend suites, but
-Vitest rewrote its snapshot with LF bytes in an `autocrlf` checkout; the resulting dirty
-worktree correctly caused the following SIMD Wasm build to withhold its identity. All four
-attempts are ineligible. The snapshot-LF checkout-policy repair needs a new clean-SHA index.**
+verified. A3's `b84eda5`, `9c604c8`, `2050c9b`, and `cca93f7` attempts exposed separate
+CRLF/LF and test-transform defects. The snapshot-LF successor `e9984d2` passed both full
+backend suites, all three identity-bearing Wasm builds, package smokes and diagnostics, but
+the exact NumPy 2.2.6 fixture generator marked two semantically unchanged LF fixture files
+dirty in an `autocrlf` checkout. All five attempts are ineligible. The fixture-LF
+checkout-policy repair needs a new clean-SHA index.**
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -34,9 +35,16 @@ passed the full native suite (72 files / 4,014 assertions) and forced-scalar-Was
 rewrote its semantically unchanged snapshot with LF bytes in the Windows `core.autocrlf`
 checkout, which made the worktree non-clean for the subsequent SIMD build. The build-identity
 guard correctly reported the SIMD binding identity as null instead of claiming the candidate
-SHA. The next repair pins the snapshot path to LF through `.gitattributes`; it must receive
-a new complete A3 record. No failed SHA is an eligible candidate, and no hosted candidate or
-current timed scorecard is implied.
+SHA. `e9984d2e1236cf3f690d9ea6905adeab88069453` pinned that snapshot path to LF and its
+new clean checkout passed full native (73 files / 4,015 assertions), forced-scalar-Wasm
+(72 files / 3,923 assertions with 92 native-only skips), all three identity-bearing Wasm
+builds, package smokes, and diagnostic harnesses. Its exact NumPy 2.2.6 fixture regeneration
+then wrote LF bytes for `tests/crossval/fixtures.json` and
+`tests/crossval/randomized-alpha-fixtures.json`; their raw Git blob hashes matched `HEAD`,
+but absent path policy made `core.autocrlf` report both files as modified. That clean-state
+failure is ineligible evidence. Pin both generated fixture paths to LF and restart A3 with a
+new complete record. No failed SHA is an eligible candidate, and no hosted candidate or current
+timed scorecard is implied.
 
 ## Current checkout and local blockers
 
@@ -47,6 +55,7 @@ current timed scorecard is implied.
 | A3 second failed clean candidate | `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce` | The line-ending-invariant generator passed in a fresh CRLF checkout, as did the Rust/build/API/adapter/runtime/type/compatibility rows. The full native suite stopped when `runtime-support.test.ts` attempted an LF-only release-workflow fixture mutation. The runtime validator passed; normalize the fixture before mutation and restart A3 rather than treating the failed negative control as a workflow failure. |
 | A3 third failed clean candidate | `2050c9b8429db7c2fc5a212f648b16ac715c88e3` | The normalized workflow fixture passed, along with every preceding source/build/API/adapter/runtime/type/compatibility/documentation row. The full native run reached 69 passing files and 3,916 passing assertions, then three suites failed to parse the hashbang in `benchmarks/wasm-report-worker.mjs` through `wasm-schema.mjs`. The direct Node CLI remains correct; Vitest's scoped transform had covered only `scripts/*.mjs`. Preserve this parser failure, extend the transform only to repository-owned non-dependency `.mjs` modules, and restart A3 from a new SHA. |
 | A3 fourth failed clean candidate | `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd` | The repository-owned CLI transform passed; every preceding source/build/API/adapter/runtime/type/compatibility/documentation row passed, as did full native (72 files / 4,014 assertions) and forced-scalar-Wasm (71 files / 3,922 assertions; 92 native-only skips) suites. The native snapshot test rewrote its unchanged snapshot using LF in the `core.autocrlf` checkout, so the subsequent SIMD Wasm build correctly produced no identity and the flavor verifier rejected it. Pin the rewritten snapshot path to LF in `.gitattributes`, test the Git attribute contract, and restart A3 from a new SHA; do not treat an identity-less SIMD artifact as valid. |
+| A3 fifth failed clean candidate | `e9984d2e1236cf3f690d9ea6905adeab88069453` | The snapshot-LF policy held through full native (73 files / 4,015 assertions), forced-scalar-Wasm (72 files / 3,923 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes and diagnostic harnesses. `npm run fixtures:generate` used NumPy 2.2.6 and produced raw bytes whose Git blob hashes matched `HEAD`, but its LF output left the two generated cross-validation JSON files operationally dirty under `core.autocrlf`. That fails A3 clean-state proof. Pin those exact fixture paths to LF in `.gitattributes`, test the attributes, and restart A3 from a new SHA; do not reinterpret matching normalized contents as a clean candidate. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |

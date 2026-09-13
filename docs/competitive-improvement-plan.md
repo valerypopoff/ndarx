@@ -50,7 +50,9 @@ suite found an LF-only release-workflow fixture mutation. `2050c9b` normalized t
 but its full native suite then imported a benchmark worker CLI whose hashbang was outside the
 prior `scripts/`-only transform. `cca93f7` widened that transform, passed both full backend
 suites, then exposed a snapshot checkout-line-ending mutation before the SIMD identity build.
-All four are ineligible. The narrowly scoped snapshot-LF checkout-policy repair must be
+Its snapshot-LF successor `e9984d2` passed the full suites, all identity builds, package smokes
+and diagnostics, then exposed generated fixture JSON normalization under `core.autocrlf`.
+All five are ineligible. The narrowly scoped fixture-LF checkout-policy repair must be
 validated from a new clean SHA; no earlier A3 row may be spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
@@ -59,10 +61,8 @@ Review the pending change set for one purpose per file and exclude generated bin
 
 | Scope | Files to review | Required decision |
 | --- | --- | --- |
-| Transform repair | package.json, vitest.config.ts, tests/spec/vitest-script-transform.test.ts | The executable/shebang transform works in ordinary Node and test execution |
-| Peer/workflow diagnostic | benchmarks/package.json, benchmarks/package-lock.json, benchmarks/workflow-*.mjs | Dependencies are pinned; worker lifecycle is bounded; results remain report-only |
-| Candidate documentation | docs/alpha-candidate-evidence.md, docs/alpha-candidate-preparation.md, docs/alpha-delivery-plan.md, docs/alpha-execution-plan.md, docs/benchmarking.md, docs/development.md | No document attaches mutable evidence to the old SHA |
-| Process/release boundary | scripts/collect-protected-memory-evidence.integration.test.mjs, ROADMAP.md, plan.md | Existing Windows receipt and status assertions remain truthful |
+| Checkout-normalization repair | `.gitattributes`, `tests/spec/vitest-snapshot-eol-policy.test.ts` | Rewritten snapshot and exact generated fixture JSON remain LF-stable under `core.autocrlf` |
+| Candidate documentation | docs/alpha-candidate-evidence.md, docs/alpha-candidate-preparation.md, docs/alpha-delivery-plan.md, docs/alpha-execution-plan.md, docs/development.md, ROADMAP.md, plan.md | No document attaches mutable evidence to an old SHA or reinterprets normalized contents as clean state |
 
 The reviewed candidate-preparation packet is committed as
 `b84eda531886d18fc14699c510cebc42bb3c21c4`; it does not by itself make an alpha candidate.
@@ -72,7 +72,9 @@ fixture failure. Its fixture-normalizing successor is
 `2050c9b8429db7c2fc5a212f648b16ac715c88e3`; it is ineligible after the benchmark-worker
 parser failure. Its repository-owned CLI-transform successor is
 `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd`; it is ineligible after the snapshot rewrite
-made the later SIMD build identity null. The snapshot-LF checkout-policy repair needs the same
+made the later SIMD build identity null. Its snapshot-LF successor
+`e9984d2e1236cf3f690d9ea6905adeab88069453` is ineligible after exact NumPy fixture output
+made the checkout operationally dirty. The fixture-LF checkout-policy repair needs the same
 review and a new full SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout

@@ -1,4 +1,6 @@
-# Vitest rewrites snapshot files while checking them. Keep their worktree bytes
-# stable when a contributor uses core.autocrlf, so a clean candidate does not
-# become falsely dirty before a subsequent identity-bearing build.
+# Vitest and the pinned NumPy fixture generator rewrite these files while checking.
+# Keep their worktree bytes stable when a contributor uses core.autocrlf, so a
+# clean candidate does not become falsely dirty before a later identity-bearing build.
 tests/spec/__snapshots__/*.snap text eol=lf
+tests/crossval/fixtures.json text eol=lf
+tests/crossval/randomized-alpha-fixtures.json text eol=lf

@@ -13,8 +13,10 @@ an LF-only workflow-fixture mutation in the full native suite. Its `2050c9b` fix
 normalizing successor then found a benchmark-worker CLI hashbang outside the `scripts/`-only
 test transform. Its `cca93f7` CLI-transform successor passed both full backend suites, then
 the Phase-A snapshot rewrite dirtied its Windows `core.autocrlf` checkout before the SIMD
-identity build. Use the snapshot-LF checkout-policy successor as A3's new starting revision;
-independent clean validation and all A4–A6 gates remain OPEN.
+identity build. Its snapshot-LF successor `e9984d2` then passed both backend suites, all
+identity-bearing Wasm builds, package smokes and diagnostics, but generated fixture JSON
+became operationally dirty under `core.autocrlf`. Use the fixture-LF checkout-policy successor
+as A3's new starting revision; independent clean validation and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -113,7 +115,7 @@ operate releases, but the two independent-user requirement must remain real.
 | A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide and a committed source baseline exist; people and access are unassigned |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` failed the CRLF/LF API-reference check, `9c604c8` then failed an LF-only workflow fixture, `2050c9b` exposed a benchmark-worker hashbang outside the `scripts/`-only transform, and `cca93f7` exposed an `autocrlf` snapshot rewrite before the SIMD identity build; validate the snapshot-LF checkout-policy successor from scratch |
+| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` failed the CRLF/LF API-reference check, `9c604c8` then failed an LF-only workflow fixture, `2050c9b` exposed a benchmark-worker hashbang outside the `scripts/`-only transform, `cca93f7` exposed an `autocrlf` snapshot rewrite before the SIMD identity build, and `e9984d2` exposed generated fixture JSON normalization; validate the fixture-LF checkout-policy successor from scratch |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -568,9 +570,9 @@ and adjacent boundaries once, then run the relevant checks; do not repeatedly re
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
 **Next executable local packet:** execute A3's clean-SHA validation/freeze matrix for the
-snapshot-LF checkout-policy successor. `b84eda5`, `9c604c8`, `2050c9b`, and `cca93f7`
-remain ineligible A3 attempts; do not splice their successful rows into the successor record. Arrange A0
-people/access in parallel; do not wait for tester names to complete independent local work. A4
+fixture-LF checkout-policy successor. `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, and
+`e9984d2` remain ineligible A3 attempts; do not splice their successful rows into the successor
+record. Arrange A0 people/access in parallel; do not wait for tester names to complete independent local work. A4
 needs release authority; A5 needs both testers and A4's healthy bundle. Reserve any measurement
 window separately and retain Q1's existing retry budget. This plan audit changes documentation,
 not product code, benchmark results, candidate identity or external state.

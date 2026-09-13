@@ -9,10 +9,12 @@ acceptance boundaries. `b84eda5` repaired the test-imported Node-CLI transform d
 is ineligible because its isolated documentation gate compared CRLF checkout text with LF
 output. Its `9c604c8` successor repaired that checker but exposed an LF-only release-workflow
 fixture mutation in the full native suite. The `2050c9b` fixture-normalizing successor then
-found a benchmark-worker CLI hashbang outside the prior `scripts/`-only test transform. A3
-begins from the snapshot-LF checkout-policy successor: the scoped `cca93f7` CLI-transform
-successor passed both full backend suites but a snapshot rewrite made a Windows `autocrlf`
-checkout dirty before the SIMD Wasm identity build. Its clean isolated checks remain open.
+found a benchmark-worker CLI hashbang outside the prior `scripts/`-only test transform. The
+snapshot-LF successor `e9984d2` passed both full backend suites, all three identity-bearing
+Wasm builds, package smokes and diagnostic harnesses, but its exact NumPy 2.2.6 fixture
+generation marked two semantically unchanged LF JSON fixtures dirty in a Windows `autocrlf`
+checkout. A3 now begins from the fixture-LF checkout-policy successor; its clean isolated
+checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -168,11 +170,12 @@ line endings. Its regression test still rejects semantic reference drift.
 Workflow-policy tests likewise normalize checkout line endings before applying
 literal negative-control mutations; mutation fixtures must exercise their intended
 workflow change on Windows as well as LF-only checkouts.
-The Phase-A Vitest snapshot is explicitly checked out with LF through
-`.gitattributes`. Vitest may rewrite an unchanged snapshot during a full suite; without that
-policy, a Windows `core.autocrlf` checkout can become semantically unchanged but operationally
-dirty, and the provenance guard must correctly withhold a later build identity. Keep the policy
-and its Git-attribute regression test when adding any rewritten snapshot.
+The Phase-A Vitest snapshot and the two exact NumPy 2.2.6 cross-validation fixture JSON files
+are explicitly checked out with LF through `.gitattributes`. Vitest and the fixture generator
+may rewrite unchanged files during a full suite or freshness check; without this policy, a
+Windows `core.autocrlf` checkout can become semantically unchanged but operationally dirty, and
+the provenance guard must correctly withhold a later build identity. Keep the policy and its
+Git-attribute regression test when adding a rewritten snapshot or fixture output.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,
