@@ -9,9 +9,10 @@ The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its fo
 Node-CLI transform/workflow successor is `b84eda531886d18fc14699c510cebc42bb3c21c4`.
 `b84eda5` is not an A3 candidate: its clean checkout stopped at a false stale API-reference
 result caused by CRLF/LF comparison. Its `9c604c8` line-ending-invariant successor then found
-an LF-only workflow-fixture mutation in the full native suite. Use the workflow-fixture-
-normalizing successor as A3's new starting revision; independent clean validation and all
-A4–A6 gates remain OPEN.
+an LF-only workflow-fixture mutation in the full native suite. Its `2050c9b` fixture-
+normalizing successor then found a benchmark-worker CLI hashbang outside the `scripts/`-only
+test transform. Use the scoped repository-owned CLI-transform successor as A3's new starting
+revision; independent clean validation and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -110,7 +111,7 @@ operate releases, but the two independent-user requirement must remain real.
 | A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide and a committed source baseline exist; people and access are unassigned |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` failed the CRLF/LF API-reference check and `9c604c8` then failed an LF-only workflow fixture; validate the workflow-fixture-normalizing successor from scratch |
+| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` failed the CRLF/LF API-reference check, `9c604c8` then failed an LF-only workflow fixture, and `2050c9b` exposed a benchmark-worker hashbang outside the `scripts/`-only transform; validate the scoped repository-owned CLI-transform successor from scratch |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -565,8 +566,8 @@ and adjacent boundaries once, then run the relevant checks; do not repeatedly re
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
 **Next executable local packet:** execute A3's clean-SHA validation/freeze matrix for the
-committed workflow-fixture-normalizing successor. `b84eda5` and `9c604c8` remain ineligible
-A3 attempts; do not splice their successful rows into the successor record. Arrange A0
+scoped repository-owned CLI-transform successor. `b84eda5`, `9c604c8`, and `2050c9b`
+remain ineligible A3 attempts; do not splice their successful rows into the successor record. Arrange A0
 people/access in parallel; do not wait for tester names to complete independent local work. A4
 needs release authority; A5 needs both testers and A4's healthy bundle. Reserve any measurement
 window separately and retain Q1's existing retry budget. This plan audit changes documentation,

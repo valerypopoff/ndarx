@@ -10,9 +10,11 @@ Planned and implemented locally 2026-09-14. **Status: PARTIAL — A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
-LF-only release-workflow fixture mutation in `runtime-support.test.ts`. Both
-immutable SHAs are ineligible. The fixture-normalizing successor must receive a
-new clean validation record; do not splice either attempt's rows into it.**
+LF-only release-workflow fixture mutation in `runtime-support.test.ts`.
+`2050c9b` normalized that fixture but then exposed a benchmark-worker hashbang
+outside Vitest's prior `scripts/`-only transform. All three immutable SHAs are
+ineligible. The repository-owned, non-dependency CLI-transform successor must receive
+a new clean validation record; do not splice any earlier attempt's rows into it.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;

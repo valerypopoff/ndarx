@@ -3,18 +3,25 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+const normalizedProjectRoot = projectRoot.replaceAll('\\', '/').replace(/\/$/, '');
 
 // Vite hoists imports when it transforms a test-loaded ESM module. Its normal
 // transform leaves a Node CLI hashbang behind that prelude, which makes the
 // transformed module invalid JavaScript. Several release validators are both
 // direct `node` CLIs and testable modules, so remove the hashbang only from
-// those test-loaded script modules. The source file keeps its direct-execution
-// contract; this is a test-transform concern, not a package transform.
+// test-loaded, repository-owned `.mjs` modules. This covers both `scripts/`
+// and benchmark worker CLIs without transforming a dependency. The source file
+// keeps its direct-execution contract; this is a test-transform concern, not a
+// package transform.
 const nodeCliShebangPlugin = {
   name: 'ndarx:strip-node-cli-shebang',
   enforce: 'pre' as const,
   transform(code: string, id: string) {
-    if (!/[\\/]scripts[\\/][^\\/]+\.mjs(?:$|\?)/.test(id) || !code.startsWith('#!')) {
+    const normalizedId = id.split('?', 1)[0].replaceAll('\\', '/');
+    const isProjectModule = normalizedId.startsWith(normalizedProjectRoot + '/');
+    const isDependencyModule = normalizedId.split('/').includes('node_modules');
+    const isProjectMjs = isProjectModule && !isDependencyModule && normalizedId.endsWith('.mjs');
+    if (!isProjectMjs || !code.startsWith('#!')) {
       return null;
     }
     return {

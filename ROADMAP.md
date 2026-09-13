@@ -1,8 +1,8 @@
 # ndarx Alpha-to-Beta Roadmap
 
 Last reviewed: 2026-09-14 (local A1.4 scorecard repair and A2 source dispositions complete;
-the `b84eda5` and `9c604c8` clean-candidate attempts are ineligible after distinct CRLF/LF
-validation-fixture failures; external release state remains unverified)
+the `b84eda5`, `9c604c8`, and `2050c9b` clean-candidate attempts are ineligible after
+distinct CRLF/LF and test-transform fixture failures; external release state remains unverified)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -13,10 +13,11 @@ this file and `plan.md` agree. The staged work for closing measured native and W
 gaps without regressing current strengths lives in
 [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
-The [forward execution plan](docs/alpha-execution-plan.md) first validates the workflow-
-fixture-normalizing successor to the ineligible `b84eda5` and `9c604c8` clean-candidate
-attempts, then connects A3, hosted archives and independent applications to current competitor
-measurements, a supported bottleneck improvement and an evidence-backed beta scope.
+The [forward execution plan](docs/alpha-execution-plan.md) first validates the scoped
+repository-owned CLI-transform successor to the ineligible `b84eda5`, `9c604c8`, and
+`2050c9b` clean-candidate attempts, then connects A3, hosted archives and independent
+applications to current competitor measurements, a supported bottleneck improvement and an
+evidence-backed beta scope.
 
 ## Recommendation
 
@@ -199,9 +200,9 @@ must not delay semantic evidence.
 
 **Next local packet:** execute
 [A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation)
-from the committed workflow-fixture-normalizing successor. `b84eda5` and `9c604c8` remain
-ineligible A3 attempts after distinct CRLF/LF fixture failures; do not splice their rows into
-the successor record.
+from the scoped repository-owned CLI-transform successor. `b84eda5`, `9c604c8`, and
+`2050c9b` remain ineligible A3 attempts after distinct CRLF/LF and transform-fixture
+failures; do not splice their rows into the successor record.
 A1's product contract/workflow and current-scorecard tooling are DONE locally, not a proven
 80% result. The existing no-speed-claim alpha scope permits source preparation while Q1/Q2
 and the current scorecard wait; all four A4 observations and independent canaries remain

@@ -8,8 +8,10 @@ ordered validation/evidence work, proposed competitor/workflow diagnostic files 
 acceptance boundaries. `b84eda5` repaired the test-imported Node-CLI transform defect but
 is ineligible because its isolated documentation gate compared CRLF checkout text with LF
 output. Its `9c604c8` successor repaired that checker but exposed an LF-only release-workflow
-fixture mutation in the full native suite. A3 begins from the workflow-fixture-normalizing
-successor, whose clean isolated checks remain open.
+fixture mutation in the full native suite. The `2050c9b` fixture-normalizing successor then
+found a benchmark-worker CLI hashbang outside the prior `scripts/`-only test transform. A3
+begins from the scoped repository-owned CLI-transform successor, whose clean isolated checks
+remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -62,7 +64,7 @@ launches can contend on its atomic replacement on Windows. Parallel read-only ch
 fine when they do not consume artifacts another process is regenerating. Use isolated
 checkouts for concurrent full build/test jobs, and never overlap either with measurements.
 
-The root test stack pins Vitest and both coverage providers together at `3.2.6`, with Vite pinned at `6.4.3`, so the test runner and coverage plugins resolve reproducibly. `vitest.config.ts` strips a hashbang only while Vite transforms an imported `scripts/*.mjs` Node CLI: Vite otherwise hoists imports ahead of the hashbang and produces invalid test code. Keep the hashbang in the actual CLI source, keep the transform limited to that path, and preserve its behavior-level regression test. Update those coupled packages deliberately and verify both supported Node majors.
+The root test stack pins Vitest and both coverage providers together at `3.2.6`, with Vite pinned at `6.4.3`, so the test runner and coverage plugins resolve reproducibly. `vitest.config.ts` strips a hashbang only while Vite transforms a repository-owned `.mjs` Node CLI outside `node_modules`: Vite otherwise hoists imports ahead of the hashbang and produces invalid test code. Keep the hashbang in the actual CLI source, keep the transform scoped to repository modules rather than dependencies, and preserve its behavior-level regression test. Update those coupled packages deliberately and verify both supported Node majors.
 
 Release Linux build and runtime images are pinned by digest in `.github/workflows/release.yml` and `.github/workflows/publish-candidate.yml`. Treat their refresh like a toolchain dependency update: inspect the candidate, review architecture/compiler/libc changes, update every matching digest in both rehearsal and promotion matrices, and rerun the full release contract validation.
 

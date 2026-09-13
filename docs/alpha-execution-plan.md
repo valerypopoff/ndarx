@@ -15,9 +15,11 @@ administrative; it does not retroactively become part of either source revision.
 isolated `b84eda5` run found a necessary documentation-check repair: raw CRLF checkout
 content compared unequal to LF generator output despite no semantic API-reference drift.
 Its `9c604c8` line-ending-invariant successor passed that gate, but its full native suite
-exposed an LF-only workflow-fixture mutation in `runtime-support.test.ts`. Both attempts are
-ineligible. The workflow-fixture-normalizing successor must receive its own complete isolated
-validation index.
+exposed an LF-only workflow-fixture mutation in `runtime-support.test.ts`. Its `2050c9b`
+fixture-normalizing successor passed that repair but exposed a benchmark-worker CLI hashbang
+outside Vitest's `scripts/`-only transform. All three attempts are ineligible. The scoped
+repository-owned CLI-transform successor must receive its own complete isolated validation
+index.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -352,8 +354,10 @@ Mark source implementation DONE separately from measurements, independent use an
   is committed at `b84eda5`.
 - [ ] E1: clean candidate validation complete. `b84eda5` is ineligible because the clean
   documentation gate compared CRLF checkout text against LF generator output; its `9c604c8`
-  successor is ineligible because a runtime-support negative-control fixture assumed LF.
-  The workflow-fixture-normalizing successor must restart the clean-SHA matrix.
+  successor is ineligible because a runtime-support negative-control fixture assumed LF; and
+  its `2050c9b` successor is ineligible because a benchmark worker CLI was outside the
+  `scripts/`-only test transform. The scoped repository-owned CLI-transform successor must
+  restart the clean-SHA matrix.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -365,6 +369,7 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** create a fresh isolated checkout at the committed workflow-fixture-normalizing
-successor SHA and restart E1 from tool/dependency preflight; never splice `b84eda5` or
-`9c604c8` rows onto its successor evidence. E2 preparation can proceed alongside it.
+**Next action:** create a fresh isolated checkout at the scoped repository-owned CLI-transform
+successor SHA and restart E1 from tool/dependency preflight; never splice `b84eda5`,
+`9c604c8`, or `2050c9b` rows onto its successor evidence. E2 preparation can proceed
+alongside it.

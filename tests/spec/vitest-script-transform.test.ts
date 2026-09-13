@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolve } from 'node:path';
 
 import config from '../../vitest.config';
 
@@ -23,20 +24,36 @@ function transformedCode(result: ReturnType<NonNullable<ScriptTransformPlugin['t
   return result?.code ?? null;
 }
 
-describe('Vitest Node CLI script transform', () => {
-  it('strips an imported script hashbang before Vite hoists imports', () => {
-    const result = cliShebangPlugin().transform!(
-      '#!/usr/bin/env node\nexport const releaseCheck = true;\n',
-      'F:/repo/scripts/check-release.mjs',
-    );
+const repositoryModule = (...segments: string[]) => resolve(process.cwd(), ...segments)
+  .replaceAll('\\', '/');
 
-    expect(transformedCode(result)).toBe('export const releaseCheck = true;\n');
+describe('Vitest Node CLI script transform', () => {
+  it('strips imported repository CLI hashbangs before Vite hoists imports', () => {
+    const plugin = cliShebangPlugin();
+    for (const id of [
+      repositoryModule('scripts', 'check-release.mjs'),
+      repositoryModule('benchmarks', 'wasm-report-worker.mjs'),
+    ]) {
+      expect(transformedCode(plugin.transform!(
+        '#!/usr/bin/env node\nexport const cliModule = true;\n',
+        id,
+      ))).toBe('export const cliModule = true;\n');
+    }
   });
 
-  it('leaves non-script modules and ordinary script source unchanged', () => {
+  it('leaves dependency modules and ordinary repository source unchanged', () => {
     const plugin = cliShebangPlugin();
-    expect(plugin.transform!('#!/usr/bin/env node\nexport {}\n', 'F:/repo/benchmarks/report.mjs'))
-      .toBeNull();
-    expect(plugin.transform!('export {}\n', 'F:/repo/scripts/check-release.mjs')).toBeNull();
+    for (const id of [
+      repositoryModule('node_modules', 'example', 'cli.mjs'),
+      repositoryModule('packages', 'demo', 'node_modules', 'example', 'cli.mjs'),
+    ]) {
+      expect(plugin.transform!('#!/usr/bin/env node\nexport {}\n', id)).toBeNull();
+    }
+    expect(plugin.transform!('export {}\n', repositoryModule('scripts', 'check-release.mjs'))).toBeNull();
+  });
+
+  it('loads a benchmark schema whose worker CLI keeps a direct Node hashbang', async () => {
+    const schema = await import('../../benchmarks/wasm-schema.mjs');
+    expect(schema.WASM_REPORT_SCHEMA).toBe(4);
   });
 });

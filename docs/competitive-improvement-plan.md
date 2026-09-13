@@ -46,9 +46,11 @@ The dependency chain is W0 -> W1 -> W2 -> W3 -> W4 -> W5. Operator/tester prepar
 **Reason:** `b84eda5` committed the Node-CLI hashbang/Vite repair and peer/workflow diagnostic,
 but its clean A3 checkout stopped at a false stale API-reference result caused solely by raw
 CRLF/LF comparison. `9c604c8` made that checker line-ending-invariant, then its full native
-suite found an LF-only release-workflow fixture mutation. Both are ineligible. The narrow
-workflow-fixture normalization repair must be validated from a new clean SHA; no earlier A3 row
-may be spliced into that record.
+suite found an LF-only release-workflow fixture mutation. `2050c9b` normalized that fixture,
+but its full native suite then imported a benchmark worker CLI whose hashbang was outside the
+prior `scripts/`-only transform. All three are ineligible. The narrowly scoped
+repository-owned, non-dependency CLI-transform repair must be validated from a new clean SHA;
+no earlier A3 row may be spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
 
@@ -65,8 +67,10 @@ The reviewed candidate-preparation packet is committed as
 `b84eda531886d18fc14699c510cebc42bb3c21c4`; it does not by itself make an alpha candidate.
 Its API-reference line-ending successor is
 `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce`; it too is ineligible after the workflow-
-fixture failure. The workflow-fixture-normalizing repair needs the same review and a new full
-SHA before validation.
+fixture failure. Its fixture-normalizing successor is
+`2050c9b8429db7c2fc5a212f648b16ac715c88e3`; it is ineligible after the benchmark-worker
+parser failure. The repository-owned, non-dependency CLI-transform repair needs the same review
+and a new full SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout
 
