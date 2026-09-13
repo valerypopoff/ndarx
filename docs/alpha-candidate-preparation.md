@@ -8,10 +8,11 @@ to hosted archives, real applications, current performance and the beta scope de
 
 Planned and implemented locally 2026-09-14. **Status: PARTIAL — A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
-transform failure, but its isolated A3 run found that the API-reference freshness
-check treats ordinary CRLF checkout text as stale LF output. That immutable SHA is
-ineligible. The narrow line-ending-invariant checker repair must be validated from
-a new clean SHA; do not splice its earlier rows into the successor record.**
+transform failure, but its isolated A3 run found an API-reference CRLF/LF false
+failure. `9c604c8` repaired that checker, then its full native suite exposed an
+LF-only release-workflow fixture mutation in `runtime-support.test.ts`. Both
+immutable SHAs are ineligible. The fixture-normalizing successor must receive a
+new clean validation record; do not splice either attempt's rows into it.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;

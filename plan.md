@@ -1,8 +1,8 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
 **Reviewed 2026-09-14. Status: OPEN — A1 product behavior and scorecard tooling are
-DONE locally, A2 source disposition is complete, and `b84eda5` is an ineligible A3 attempt
-after a CRLF/LF documentation-check false failure. No immutable candidate is delivered.**
+DONE locally, A2 source disposition is complete, and `b84eda5`/`9c604c8` are ineligible A3
+attempts after distinct CRLF/LF validation-fixture failures. No immutable candidate is delivered.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -24,16 +24,16 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide and the committed source baseline exist; people and access remain open |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — `b84eda5` is the committed but ineligible A3 attempt after its CRLF/LF API-reference false failure; validate the line-ending-invariant successor from scratch; it does not depend on tester enrollment or an optional local speed verdict |
+| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — `b84eda5` and `9c604c8` are committed but ineligible A3 attempts after distinct CRLF/LF fixture failures; validate the workflow-fixture-normalizing successor from scratch; it does not depend on tester enrollment or an optional local speed verdict |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
 **Next executable local packet:** run A3's clean-SHA validation/freeze matrix for the
-committed line-ending-invariant successor. The A1.4/A2 commit at
-`2bcb8f4a37d7a84fe9c92986270640bea2282610` is complete; its `b84eda5` candidate-
-preparation successor is ineligible after the CRLF/LF API-reference false failure. Owners,
-checks, exit and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
+committed workflow-fixture-normalizing successor. The A1.4/A2 commit at
+`2bcb8f4a37d7a84fe9c92986270640bea2282610` is complete; its `b84eda5` and `9c604c8`
+candidate-preparation successors are ineligible after distinct CRLF/LF fixture failures.
+Owners, checks, exit and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
 The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
 identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
 integration test matrix, each source-risk decision and the ordered clean-candidate checks.

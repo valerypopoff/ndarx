@@ -25,24 +25,19 @@ import {
 
 const readManifest = (path: string) =>
   JSON.parse(readFileSync(path, 'utf8')) as { engines?: { node?: string } };
+const readWorkflow = (name: string) => readFileSync(
+  join(process.cwd(), '.github', 'workflows', name),
+  'utf8',
+).replace(/\r\n?/g, '\n');
 
 describe('runtime support contract', () => {
   it('binds CI and retained release coverage to exact runtime tuples', () => {
     const packageJson = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     ) as { engines?: { node?: string } };
-    const releaseWorkflow = readFileSync(
-      join(process.cwd(), '.github', 'workflows', 'release.yml'),
-      'utf8',
-    );
-    const promotionWorkflow = readFileSync(
-      join(process.cwd(), '.github', 'workflows', 'publish-candidate.yml'),
-      'utf8',
-    );
-    const ciWorkflow = readFileSync(
-      join(process.cwd(), '.github', 'workflows', 'ci.yml'),
-      'utf8',
-    );
+    const releaseWorkflow = readWorkflow('release.yml');
+    const promotionWorkflow = readWorkflow('publish-candidate.yml');
+    const ciWorkflow = readWorkflow('ci.yml');
     expect(validateRuntimeSupportSources({
       packageJson,
       releaseWorkflow,

@@ -45,8 +45,10 @@ The dependency chain is W0 -> W1 -> W2 -> W3 -> W4 -> W5. Operator/tester prepar
 
 **Reason:** `b84eda5` committed the Node-CLI hashbang/Vite repair and peer/workflow diagnostic,
 but its clean A3 checkout stopped at a false stale API-reference result caused solely by raw
-CRLF/LF comparison. It is ineligible. The narrow line-ending-invariant checker repair must be
-validated from a new clean SHA; no b84 row may be spliced into that record.
+CRLF/LF comparison. `9c604c8` made that checker line-ending-invariant, then its full native
+suite found an LF-only release-workflow fixture mutation. Both are ineligible. The narrow
+workflow-fixture normalization repair must be validated from a new clean SHA; no earlier A3 row
+may be spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
 
@@ -61,7 +63,10 @@ Review the pending change set for one purpose per file and exclude generated bin
 
 The reviewed candidate-preparation packet is committed as
 `b84eda531886d18fc14699c510cebc42bb3c21c4`; it does not by itself make an alpha candidate.
-The next narrow repair needs the same review and a new full SHA before validation.
+Its API-reference line-ending successor is
+`9c604c88cfc4301cf6f9c4c2ec8d1651906489ce`; it too is ineligible after the workflow-
+fixture failure. The workflow-fixture-normalizing repair needs the same review and a new full
+SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout
 
@@ -255,4 +260,7 @@ Two to four weeks remains a best-case invited-alpha path. Four to eight weeks is
 | Public alpha | OPEN | Authorized promotion and seven-day observation |
 | Beta readiness | OPEN | Alpha releases, adoption, frozen contract, and 30-day evidence |
 
-**Next executable action:** review and commit the W0 source disposition. Then create a clean isolated checkout at that successor SHA and run the existing A3 matrix. In parallel, assign the release operator and two independent canary task/environment slots. Do not start a new kernel optimization before W2 identifies the current user-visible bottleneck.
+**Next executable action:** create a clean isolated checkout at the committed workflow-fixture-
+normalizing successor SHA and run the existing A3 matrix from the beginning. In parallel,
+assign the release operator and two independent canary task/environment slots. Do not start a
+new kernel optimization before W2 identifies the current user-visible bottleneck.

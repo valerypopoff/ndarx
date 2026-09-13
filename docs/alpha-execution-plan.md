@@ -14,8 +14,10 @@ and A2 source dispositions are DONE locally. The later planning documentation is
 administrative; it does not retroactively become part of either source revision. A3's
 isolated `b84eda5` run found a necessary documentation-check repair: raw CRLF checkout
 content compared unequal to LF generator output despite no semantic API-reference drift.
-`b84eda5` is ineligible. The line-ending-invariant successor must receive its own complete
-isolated validation index.
+Its `9c604c8` line-ending-invariant successor passed that gate, but its full native suite
+exposed an LF-only workflow-fixture mutation in `runtime-support.test.ts`. Both attempts are
+ineligible. The workflow-fixture-normalizing successor must receive its own complete isolated
+validation index.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -349,8 +351,9 @@ Mark source implementation DONE separately from measurements, independent use an
 - [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
   is committed at `b84eda5`.
 - [ ] E1: clean candidate validation complete. `b84eda5` is ineligible because the clean
-  documentation gate compared CRLF checkout text against LF generator output. The successor
-  makes that comparison line-ending-invariant and must restart the clean-SHA matrix.
+  documentation gate compared CRLF checkout text against LF generator output; its `9c604c8`
+  successor is ineligible because a runtime-support negative-control fixture assumed LF.
+  The workflow-fixture-normalizing successor must restart the clean-SHA matrix.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -362,6 +365,6 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** create a fresh isolated checkout at the committed line-ending-invariant
-successor SHA and restart E1 from tool/dependency preflight; never splice `b84eda5` rows onto
-its successor evidence. E2 preparation can proceed alongside it.
+**Next action:** create a fresh isolated checkout at the committed workflow-fixture-normalizing
+successor SHA and restart E1 from tool/dependency preflight; never splice `b84eda5` or
+`9c604c8` rows onto its successor evidence. E2 preparation can proceed alongside it.

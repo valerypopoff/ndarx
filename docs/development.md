@@ -6,9 +6,10 @@ The planned next delivery sequence is [one alpha candidate, two real users](alph
 The [forward execution packet](alpha-execution-plan.md) gives the candidate revision,
 ordered validation/evidence work, proposed competitor/workflow diagnostic files and
 acceptance boundaries. `b84eda5` repaired the test-imported Node-CLI transform defect but
-is itself an ineligible A3 attempt because its isolated documentation gate compared CRLF
-checkout text with LF output. A3 begins from the line-ending-invariant successor, whose
-clean isolated checks remain open.
+is ineligible because its isolated documentation gate compared CRLF checkout text with LF
+output. Its `9c604c8` successor repaired that checker but exposed an LF-only release-workflow
+fixture mutation in the full native suite. A3 begins from the workflow-fixture-normalizing
+successor, whose clean isolated checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -161,6 +162,9 @@ cargo audit
 The API-reference freshness check treats CRLF and LF as equivalent, so a normal
 Windows checkout cannot fail solely because Git converted the generated file's
 line endings. Its regression test still rejects semantic reference drift.
+Workflow-policy tests likewise normalize checkout line endings before applying
+literal negative-control mutations; mutation fixtures must exercise their intended
+workflow change on Windows as well as LF-only checkouts.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,

@@ -8,8 +8,9 @@ owned by the release workflow described in [`releasing.md`](releasing.md).
 Last updated: 2026-09-14. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
 verified. A3's isolated `b84eda5` run stopped at a false stale API-reference result caused
-solely by CRLF/LF comparison; it is ineligible and a line-ending-invariant successor must
-receive a new clean-SHA validation index.**
+solely by CRLF/LF comparison; its `9c604c8` successor fixed that check but the full native
+suite then exposed an LF-only workflow-fixture mutation in `runtime-support.test.ts`. Both
+attempts are ineligible; the fixture-normalizing successor needs a new clean-SHA index.**
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -17,16 +18,21 @@ Commit reconciliation: the A1.4/A2 packet is committed as
 hashbang transform and added the report-only peer/workflow diagnostic. Its isolated A3
 checkout passed the Rust, artifact, API, adapter, runtime, type and compatibility rows before
 `docs:api -- --check` compared a CRLF checkout file to LF generator output. Generating the
-same reference produced no semantic Git diff. This is a validation-tool defect, not an
-eligible candidate pass; the successor normalizes line endings while keeping content exact and
-adds a behavioral regression. No hosted candidate or current timed scorecard is implied.
+same reference produced no semantic Git diff. `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce`
+made that generator comparison line-ending-invariant and passed those same clean rows, but its
+full native suite found that `runtime-support.test.ts` tried to remove an LF-only tuple from a
+raw CRLF release workflow. The workflow validator itself passed; the test's negative control
+did not mutate its fixture. The successor normalizes workflow test inputs before literal
+mutation. Neither failed SHA is an eligible candidate, and no hosted candidate or current timed
+scorecard is implied.
 
 ## Current checkout and local blockers
 
 | Item | State | Evidence or next action |
 | --- | --- | --- |
 | A3 candidate predecessor | `2bcb8f4a37d7a84fe9c92986270640bea2282610` | Its isolated full native and forced-Wasm suites exposed the test-imported Node-CLI hashbang transform defect. It is ineligible; `b84eda5` is its committed repair. `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` remains the earlier A1/A1.3 source baseline. |
-| A3 failed clean candidate | `b84eda531886d18fc14699c510cebc42bb3c21c4` | The clean checkout reached the API/documentation row after passing Rust, build, API, adapter, runtime, type and compatibility checks. `docs:api -- --check` failed only because Git materialized `docs/api-reference.md` with CRLF while the generator compared raw LF. Preserve this failure; validate the line-ending-invariant successor from scratch rather than splicing b84 results. |
+| A3 first failed clean candidate | `b84eda531886d18fc14699c510cebc42bb3c21c4` | The clean checkout reached the API/documentation row after passing Rust, build, API, adapter, runtime, type and compatibility checks. `docs:api -- --check` failed only because Git materialized `docs/api-reference.md` with CRLF while the generator compared raw LF. Preserve this failure; do not splice b84 rows into a successor record. |
+| A3 second failed clean candidate | `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce` | The line-ending-invariant generator passed in a fresh CRLF checkout, as did the Rust/build/API/adapter/runtime/type/compatibility rows. The full native suite stopped when `runtime-support.test.ts` attempted an LF-only release-workflow fixture mutation. The runtime validator passed; normalize the fixture before mutation and restart A3 rather than treating the failed negative control as a workflow failure. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
