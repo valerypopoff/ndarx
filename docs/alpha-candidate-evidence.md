@@ -7,11 +7,11 @@ owned by the release workflow described in [`releasing.md`](releasing.md).
 
 Last updated: 2026-09-14. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
-verified. A3's `b84eda5` and `9c604c8` attempts exposed separate CRLF/LF fixture defects.
-Their `2050c9b` successor normalized the workflow fixture, but its clean full native suite
-then found that Vitest could not import a hashbang-bearing benchmark worker because the
-test transform was limited to `scripts/`. All three attempts are ineligible. The scoped
-repository-owned CLI transform repair needs a new clean-SHA index.**
+verified. A3's `b84eda5`, `9c604c8`, and `2050c9b` attempts exposed separate CRLF/LF
+and test-transform defects. Their `cca93f7` successor passed both full backend suites, but
+Vitest rewrote its snapshot with LF bytes in an `autocrlf` checkout; the resulting dirty
+worktree correctly caused the following SIMD Wasm build to withhold its identity. All four
+attempts are ineligible. The snapshot-LF checkout-policy repair needs a new clean-SHA index.**
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -28,9 +28,15 @@ fixture and passed all preceding source, build, API, adapter, runtime, type, com
 documentation rows. Its full native run reached 69 passing files and 3,916 passing assertions,
 then failed three importing suites because `benchmarks/wasm-schema.mjs` imports the direct
 Node CLI `wasm-report-worker.mjs`, whose hashbang lay outside the prior `scripts/*.mjs`
-test transform. The next scoped repair admits only repository-owned `.mjs` modules outside
-`node_modules`; it must receive a new complete A3 record. No failed SHA is an eligible
-candidate, and no hosted candidate or current timed scorecard is implied.
+test transform. `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd` made that scoped repair and
+passed the full native suite (72 files / 4,014 assertions) and forced-scalar-Wasm suite
+(71 files / 3,922 assertions; 92 native-only checks skipped). The Phase-A snapshot test then
+rewrote its semantically unchanged snapshot with LF bytes in the Windows `core.autocrlf`
+checkout, which made the worktree non-clean for the subsequent SIMD build. The build-identity
+guard correctly reported the SIMD binding identity as null instead of claiming the candidate
+SHA. The next repair pins the snapshot path to LF through `.gitattributes`; it must receive
+a new complete A3 record. No failed SHA is an eligible candidate, and no hosted candidate or
+current timed scorecard is implied.
 
 ## Current checkout and local blockers
 
@@ -40,6 +46,7 @@ candidate, and no hosted candidate or current timed scorecard is implied.
 | A3 first failed clean candidate | `b84eda531886d18fc14699c510cebc42bb3c21c4` | The clean checkout reached the API/documentation row after passing Rust, build, API, adapter, runtime, type and compatibility checks. `docs:api -- --check` failed only because Git materialized `docs/api-reference.md` with CRLF while the generator compared raw LF. Preserve this failure; do not splice b84 rows into a successor record. |
 | A3 second failed clean candidate | `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce` | The line-ending-invariant generator passed in a fresh CRLF checkout, as did the Rust/build/API/adapter/runtime/type/compatibility rows. The full native suite stopped when `runtime-support.test.ts` attempted an LF-only release-workflow fixture mutation. The runtime validator passed; normalize the fixture before mutation and restart A3 rather than treating the failed negative control as a workflow failure. |
 | A3 third failed clean candidate | `2050c9b8429db7c2fc5a212f648b16ac715c88e3` | The normalized workflow fixture passed, along with every preceding source/build/API/adapter/runtime/type/compatibility/documentation row. The full native run reached 69 passing files and 3,916 passing assertions, then three suites failed to parse the hashbang in `benchmarks/wasm-report-worker.mjs` through `wasm-schema.mjs`. The direct Node CLI remains correct; Vitest's scoped transform had covered only `scripts/*.mjs`. Preserve this parser failure, extend the transform only to repository-owned non-dependency `.mjs` modules, and restart A3 from a new SHA. |
+| A3 fourth failed clean candidate | `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd` | The repository-owned CLI transform passed; every preceding source/build/API/adapter/runtime/type/compatibility/documentation row passed, as did full native (72 files / 4,014 assertions) and forced-scalar-Wasm (71 files / 3,922 assertions; 92 native-only skips) suites. The native snapshot test rewrote its unchanged snapshot using LF in the `core.autocrlf` checkout, so the subsequent SIMD Wasm build correctly produced no identity and the flavor verifier rejected it. Pin the rewritten snapshot path to LF in `.gitattributes`, test the Git attribute contract, and restart A3 from a new SHA; do not treat an identity-less SIMD artifact as valid. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |

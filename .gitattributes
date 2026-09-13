@@ -1,0 +1,4 @@
+# Vitest rewrites snapshot files while checking them. Keep their worktree bytes
+# stable when a contributor uses core.autocrlf, so a clean candidate does not
+# become falsely dirty before a subsequent identity-bearing build.
+tests/spec/__snapshots__/*.snap text eol=lf

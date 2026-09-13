@@ -10,8 +10,9 @@ is ineligible because its isolated documentation gate compared CRLF checkout tex
 output. Its `9c604c8` successor repaired that checker but exposed an LF-only release-workflow
 fixture mutation in the full native suite. The `2050c9b` fixture-normalizing successor then
 found a benchmark-worker CLI hashbang outside the prior `scripts/`-only test transform. A3
-begins from the scoped repository-owned CLI-transform successor, whose clean isolated checks
-remain open.
+begins from the snapshot-LF checkout-policy successor: the scoped `cca93f7` CLI-transform
+successor passed both full backend suites but a snapshot rewrite made a Windows `autocrlf`
+checkout dirty before the SIMD Wasm identity build. Its clean isolated checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -167,6 +168,11 @@ line endings. Its regression test still rejects semantic reference drift.
 Workflow-policy tests likewise normalize checkout line endings before applying
 literal negative-control mutations; mutation fixtures must exercise their intended
 workflow change on Windows as well as LF-only checkouts.
+The Phase-A Vitest snapshot is explicitly checked out with LF through
+`.gitattributes`. Vitest may rewrite an unchanged snapshot during a full suite; without that
+policy, a Windows `core.autocrlf` checkout can become semantically unchanged but operationally
+dirty, and the provenance guard must correctly withhold a later build identity. Keep the policy
+and its Git-attribute regression test when adding any rewritten snapshot.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,

@@ -12,9 +12,11 @@ transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
 LF-only release-workflow fixture mutation in `runtime-support.test.ts`.
 `2050c9b` normalized that fixture but then exposed a benchmark-worker hashbang
-outside Vitest's prior `scripts/`-only transform. All three immutable SHAs are
-ineligible. The repository-owned, non-dependency CLI-transform successor must receive
-a new clean validation record; do not splice any earlier attempt's rows into it.**
+outside Vitest's prior `scripts/`-only transform. `cca93f7` widened that transform
+and passed both full backend suites, but a snapshot rewrite dirtied a Windows
+`core.autocrlf` checkout before the SIMD identity build. All four immutable SHAs are
+ineligible. The snapshot-LF checkout-policy successor must receive a new clean validation
+record; do not splice any earlier attempt's rows into it.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;

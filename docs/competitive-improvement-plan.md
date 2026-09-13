@@ -48,9 +48,10 @@ but its clean A3 checkout stopped at a false stale API-reference result caused s
 CRLF/LF comparison. `9c604c8` made that checker line-ending-invariant, then its full native
 suite found an LF-only release-workflow fixture mutation. `2050c9b` normalized that fixture,
 but its full native suite then imported a benchmark worker CLI whose hashbang was outside the
-prior `scripts/`-only transform. All three are ineligible. The narrowly scoped
-repository-owned, non-dependency CLI-transform repair must be validated from a new clean SHA;
-no earlier A3 row may be spliced into that record.
+prior `scripts/`-only transform. `cca93f7` widened that transform, passed both full backend
+suites, then exposed a snapshot checkout-line-ending mutation before the SIMD identity build.
+All four are ineligible. The narrowly scoped snapshot-LF checkout-policy repair must be
+validated from a new clean SHA; no earlier A3 row may be spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
 
@@ -69,8 +70,10 @@ Its API-reference line-ending successor is
 `9c604c88cfc4301cf6f9c4c2ec8d1651906489ce`; it too is ineligible after the workflow-
 fixture failure. Its fixture-normalizing successor is
 `2050c9b8429db7c2fc5a212f648b16ac715c88e3`; it is ineligible after the benchmark-worker
-parser failure. The repository-owned, non-dependency CLI-transform repair needs the same review
-and a new full SHA before validation.
+parser failure. Its repository-owned CLI-transform successor is
+`cca93f7f8dacf2f516d6b9c91478f4f61c119fbd`; it is ineligible after the snapshot rewrite
+made the later SIMD build identity null. The snapshot-LF checkout-policy repair needs the same
+review and a new full SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout
 
