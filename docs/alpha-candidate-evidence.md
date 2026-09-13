@@ -7,13 +7,24 @@ owned by the release workflow described in [`releasing.md`](releasing.md).
 
 Last updated: 2026-09-12. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
-verified.**
+verified. A3's isolated `2bcb8f4` run found a full-suite transform failure; its uncommitted
+successor repair must be committed and revalidated as a new candidate.**
+
+Commit reconciliation: the A1.4/A2 packet is committed as
+`2bcb8f4a37d7a84fe9c92986270640bea2282610`; its worktree was verified clean after commit.
+That is the selected starting revision for [the forward execution plan](alpha-execution-plan.md).
+A3's Rust checks and release artifacts ran clean in an isolated checkout, but its full
+native/forced-Wasm suite found a Vite hashbang transform failure in test-imported Node CLIs.
+`vitest.config.ts` now strips that hashbang only during the test transform, with a behavior
+regression test; both full suites pass in the successor working tree. This is a product
+validation failure, not an eligible candidate pass. No hosted candidate or current timed
+scorecard is implied.
 
 ## Current checkout and local blockers
 
 | Item | State | Evidence or next action |
 | --- | --- | --- |
-| Source baseline | `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` | Committed `main` baseline for the documented A1/A1.3 work. Recheck clean status and create a new immutable SHA when A3 freezes a candidate. |
+| A3 candidate predecessor | `2bcb8f4a37d7a84fe9c92986270640bea2282610` | Its isolated Rust/artifact checks passed, but full native and forced-Wasm suites exposed the CLI-hashbang transform defect. It is ineligible; commit the successor repair and validate that new immutable SHA from scratch. `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` remains the earlier A1/A1.3 source baseline. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
@@ -39,7 +50,7 @@ reopening triggers and later clean-candidate evidence.
 
 These rows inventory live provisional owners, not performance acceptance. They apply to
 the unchanged Rust owners at `940389e8b62430fd7891bb141b4e3b8f59fe3fa9`; the current
-uncommitted patch changes evaluator/tests/docs only. Do not copy one historical experiment's
+packet committed as `2bcb8f4` changes evaluator/tests/docs only. Do not copy one historical experiment's
 outcome onto a later combined candidate.
 
 | Included alpha owner | Refreshed boundary | Disposition and remaining uncertainty |

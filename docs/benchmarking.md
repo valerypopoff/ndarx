@@ -29,6 +29,7 @@ that must remain protected while those gaps are closed.
 | `crates/core/examples/preallocated_layout.rs` | Compare preallocated core Add across controlled logical-address residues | Virtual placement/lock-order diagnostics only; no allocator, RSS or hardware-cause proof |
 | `crates/core/examples/pool_transitions.rs` | Count System allocation traffic across ordered add-size transitions | Untimed process-wide requests, not pool hits, live bytes, RSS or protected evidence |
 | `benchmarks/diagnostic-slices.mjs` | Generates a valid custom manifest with deterministic neighboring sizes and a provenance/layout sidecar | Report-only; custom manifests are never canonical or release evidence |
+| `benchmarks/workflow-diagnostics.mjs` | Fresh-process Float64 peer and preprocess/projection diagnostics for stable ndarx, pinned `numpy-ts`, and a TypedArray reference | Report-only local evidence; it is never a protected baseline, retained-package scorecard, alpha observation, or a whole-library speed claim |
 | `benchmarks/layout-diagnostics.mjs` + `benchmarks/layout-cases.mjs` | Run matched contiguous, stepped, reversed and transposed Add/copy/matmul fixtures across actual native API layers | Local diagnostic only; unsupported stable cases and shared aliases are explicit, not extra coverage |
 | `benchmarks/creation-views.microbench.mjs` | Selects the original creation/view cases with lazy fixtures and bounded fixed-call batches | Native experimental diagnostic only; no competitor or protected-baseline claim |
 | `crates/core/examples/layout_matmul.rs` | Runs the matching layout catalog with core allocation and immediate destruction in each timing window | Core-only lifetime diagnosis; not interchangeable with JavaScript finalizer timing |
@@ -106,6 +107,53 @@ not block the A3 source-correctness decision, but it does not waive A4's complet
 archive-bound observations, alpha-memory limits, or independent-canary validation. Q1/Q2
 and the beta performance gates remain open until a controlled measurement packet establishes
 their separate evidence.
+
+## Peer and application-workflow diagnostic
+
+`benchmarks/workflow-diagnostics.mjs` is deliberately separate from the canonical NumPy
+report. It compares the supported Float64 facade with the exact benchmark-local `numpy-ts`
+1.7.0 package and a simple TypedArray implementation for matched operations and the documented
+eight-column preprocessing/projection recipe. `numpy-ts` is MIT licensed and has no declared
+runtime dependencies; it is pinned only in `benchmarks/package.json` and its lockfile, never in
+ndarx's shipped dependency graph. The existing benchmark tree retains advisories through the old
+`numjs` comparison dependency; do not run `npm audit fix` as part of a measurement session.
+
+Build and install outside the timing window, reserve the host, then use a fresh output path.
+The default `smoke` profile is intentionally small. `full` adds 1M/10M reductions, 512-square
+matrix multiplication, 10K/100K inline preprocessing, and the owned-worker recipe. Each inline
+workflow call converts JavaScript-owned samples and projection weights before doing numerical
+work; the TypedArray reference copies those samples into its owned workspace at the same boundary.
+Every worker call includes creation, typed-array cloning, task execution, response, and
+termination; it is not a persistent-worker comparison.
+The diagnostic and documented worker share a side-effect-free recipe contract for the eight-column
+fixture and projection weights, so importing the diagnostic cannot install a second worker-message
+handler or silently measure a drifted recipe.
+
+```powershell
+npm run build
+npm run bench:install
+npm run bench:workflow -- --output "benchmarks/reports/workflow-<fresh>.json"
+npm run bench:workflow -- --profile full --output "benchmarks/reports/workflow-full-<fresh>.json"
+```
+
+Each row records an independent Float64 oracle, input hash, original warm durations,
+fresh-process cold first-task observations, package-resolution provenance, backend diagnostics,
+host/runtime/thread declarations, and sampled RSS. Every warm and cold subprocess must resolve
+the identical package/backend provenance or the report fails rather than silently combining rows.
+Host load, power/thermal state, and concurrent work remain explicitly `not-observed`; record
+those conditions separately before treating a report as a reproducible speed investigation.
+At least three fresh Node processes run every peer/case; warmed rounds use a
+Williams schedule and keep four-GC/event-loop drains outside timing. Unsupported, incorrect,
+unavailable, crashed, early-exiting, nonresponsive, and unsuccessfully terminated workers fail the
+run rather than becoming slow or missing rows. An owned worker has a 60-second failure-only guard
+covering both its reply and termination; that guard is not a scored timing row. Cold process-wall
+time and warmed task time are distinct.
+RSS is sampled, not a true peak. Event-loop-delay and stage-attribution need a separately
+instrumented diagnostic and must not be inferred from these totals.
+
+Reports are permanently `reportOnly` and ineligible for retained, protected, release, or alpha
+observation evaluators. Run `npm run bench:workflow:test` for parser, oracle, worker-failure,
+and failed-output lifecycle coverage.
 
 The weekly workflow grants only read access to repository contents and pins
 every third-party action to a reviewed commit. Updating an action is therefore

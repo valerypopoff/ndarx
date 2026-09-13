@@ -272,6 +272,13 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
   });
   console.log('Packed ndarx Wasm package-root memory smoke passed.');
 
+  // The worker recipe has a relative side-effect-free contract module. Copy
+  // it before executing entry points so this is an installed-consumer check,
+  // not an accidental checkout-relative import.
+  await copyFile(
+    join(root, 'examples', 'preprocess-contract.mjs'),
+    join(consumerDirectory, 'preprocess-contract.mjs'),
+  );
   for (const example of ['preprocess.mjs', 'preprocess-worker.mjs', 'interop.mjs', 'matrix.mjs']) {
     const installedExample = join(consumerDirectory, example);
     await copyFile(join(root, 'examples', example), installedExample);

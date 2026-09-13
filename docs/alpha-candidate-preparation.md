@@ -1,8 +1,15 @@
 # Next local packet: scorecard repair, source dispositions, candidate validation
 
+Commit reconciliation (2026-09-12): A1.4/A2 is committed as
+`2bcb8f4a37d7a84fe9c92986270640bea2282610`. Its commit prerequisite is DONE; A3 remains
+OPEN. The [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted
+archives, real applications, current performance and the beta scope decision.
+
 Planned and implemented locally 2026-09-12. **Status: PARTIAL — A1.4 and A2's
-source dispositions are complete in the reviewed working tree; A3 requires an
-authorized commit and clean-SHA validation.**
+source dispositions are complete. A3 began in an isolated `2bcb8f4` checkout,
+where the full suite exposed a Vitest transform failure for test-imported Node
+CLI scripts. The focused repair and regression are now in the successor working
+tree; commit it, then restart clean-SHA validation from that successor.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;

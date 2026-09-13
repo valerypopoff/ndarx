@@ -54,10 +54,12 @@ npm install ndarx@next
 
 The checked-in `examples/preprocess.mjs`, `examples/preprocess-worker.mjs`,
 `examples/interop.mjs`, and `examples/matrix.mjs` import the package name
-directly. Copy them into the empty consumer and run all four with Node; the
-retained native and Wasm package smokes do exactly that. The matrix example
-shows the alpha layout boundary explicitly by copying a transposed view before
-converting it with `tolist`.
+directly. Copy them into the empty consumer and run all four with Node. Also
+copy the worker recipe's adjacent, non-executable
+`examples/preprocess-contract.mjs`; `preprocess-worker.mjs` imports it by a
+relative path. The retained native and Wasm package smokes do exactly that. The
+matrix example shows the alpha layout boundary explicitly by copying a
+transposed view before converting it with `tolist`.
 
 ## Build the native development runtime
 
@@ -110,7 +112,8 @@ These operations are inside the intended Tier-1 families, but pre-alpha still me
 ## Move the workflow to a Node.js worker
 
 Native ndarx calls are synchronous JavaScript calls. If preprocessing should not
-block the calling Node.js thread, run the checked-in worker recipe:
+block the calling Node.js thread, copy `preprocess-worker.mjs` and its adjacent
+`preprocess-contract.mjs` helper into the same directory, then run the worker recipe:
 
 ```bash
 node examples/preprocess-worker.mjs

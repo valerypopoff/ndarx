@@ -1,32 +1,20 @@
 import { parentPort, Worker, isMainThread } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {
+  createPreprocessDemoSamples,
+  PREPROCESS_COLUMN_COUNT as COLUMN_COUNT,
+  PREPROCESS_PROJECTION_WEIGHTS as PROJECTION_WEIGHTS,
+  PREPROCESS_PROJECTION_WIDTH as PROJECTION_WIDTH,
+  requirePreprocessRowCount,
+} from './preprocess-contract.mjs';
 
 const require = createRequire(import.meta.url);
-const COLUMN_COUNT = 8;
-const MAX_ROW_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / COLUMN_COUNT);
-const PROJECTION_WIDTH = 2;
-const PROJECTION_WEIGHTS = Object.freeze([
-  0.5, -1,
-  1.5, 0.25,
-  -0.75, 2,
-  0.125, -0.5,
-  1, 1.25,
-  -1.5, 0.75,
-  0.25, -0.125,
-  2, 0.5,
-]);
 
 const errorMessage = (error) => error instanceof Error ? error.message : String(error);
 
-const requireRowCount = (rowCount) => {
-  if (!Number.isSafeInteger(rowCount) || rowCount <= 0 || rowCount > MAX_ROW_COUNT) {
-    throw new Error('preprocess worker requires a positive safe-integer row count within the 8-column shape limit');
-  }
-};
-
 const requireInput = (samples, rowCount) => {
-  requireRowCount(rowCount);
+  requirePreprocessRowCount(rowCount);
   if (!(samples instanceof Float64Array)) {
     throw new Error('preprocess worker requires Float64Array sample data');
   }
@@ -41,24 +29,7 @@ const requireInput = (samples, rowCount) => {
 };
 
 /** Create deterministic, non-constant, non-collinear Float64 rows without allocating at module import. */
-export const createDemoSamples = (rowCount) => {
-  requireRowCount(rowCount);
-  const samples = new Float64Array(rowCount * COLUMN_COUNT);
-  for (let row = 0; row < rowCount; row += 1) {
-    for (let column = 0; column < COLUMN_COUNT; column += 1) {
-      // Keep a simple increasing baseline while varying each feature with a
-      // different short cycle. A column-scaled row signal would standardize to
-      // the same series in every column and make this projection meaningless.
-      const cycle = (((row + 1) * (column + 3) + (column * column)) % 11) - 5;
-      samples[(row * COLUMN_COUNT) + column] = (
-        ((row + 1) * (column + 1))
-        + cycle * (0.125 + ((column % 3) * 0.0625))
-        + (column * 0.25)
-      );
-    }
-  }
-  return samples;
-};
+export const createDemoSamples = createPreprocessDemoSamples;
 
 /**
  * Execute the documented stable-root workflow. This copies JavaScript-owned input

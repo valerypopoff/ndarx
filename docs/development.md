@@ -3,6 +3,11 @@
 This document is the canonical setup and verification guide for ndarx contributors. Product scope and compatibility claims live in [`PRODUCT.md`](../PRODUCT.md); this guide covers reproducible builds and checks.
 
 The planned next delivery sequence is [one alpha candidate, two real users](alpha-delivery-plan.md).
+The [forward execution packet](alpha-execution-plan.md) gives the candidate revision,
+ordered validation/evidence work, proposed competitor/workflow diagnostic files and
+acceptance boundaries. `2bcb8f4` is an ineligible predecessor after its isolated full suite
+exposed a test-imported Node-CLI transform defect; A3 begins from the committed successor
+repair, whose clean isolated checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -55,7 +60,7 @@ launches can contend on its atomic replacement on Windows. Parallel read-only ch
 fine when they do not consume artifacts another process is regenerating. Use isolated
 checkouts for concurrent full build/test jobs, and never overlap either with measurements.
 
-The root test stack pins Vitest and both coverage providers together at `3.2.6`, with Vite pinned at `6.4.3`, so the test runner and coverage plugins resolve reproducibly. Update those coupled packages deliberately and verify both supported Node majors.
+The root test stack pins Vitest and both coverage providers together at `3.2.6`, with Vite pinned at `6.4.3`, so the test runner and coverage plugins resolve reproducibly. `vitest.config.ts` strips a hashbang only while Vite transforms an imported `scripts/*.mjs` Node CLI: Vite otherwise hoists imports ahead of the hashbang and produces invalid test code. Keep the hashbang in the actual CLI source, keep the transform limited to that path, and preserve its behavior-level regression test. Update those coupled packages deliberately and verify both supported Node majors.
 
 Release Linux build and runtime images are pinned by digest in `.github/workflows/release.yml` and `.github/workflows/publish-candidate.yml`. Treat their refresh like a toolchain dependency update: inspect the candidate, review architecture/compiler/libc changes, update every matching digest in both rehearsal and promotion matrices, and rerun the full release contract validation.
 
@@ -513,6 +518,7 @@ comparison harness with:
 npm run bench:install:python
 npm run bench:comparisons:test
 npm run bench:diagnostic:test
+npm run bench:workflow:test
 npm run bench:comparisons:quick
 npm run bench:comparisons
 npm run bench:parallel

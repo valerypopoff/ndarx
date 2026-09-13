@@ -9,6 +9,9 @@ follow-through, not implied by this plan.
 
 The detailed implementation owners, dependencies, tests, stop conditions and acceptance
 criteria are in [`docs/alpha-delivery-plan.md`](docs/alpha-delivery-plan.md).
+The forward execution packet is [candidate delivery and competitive value](docs/alpha-execution-plan.md):
+clean candidate validation, two real applications, current retained scorecard, a bounded
+numpy-ts/workflow comparison, one measured bottleneck improvement and user-led beta scope.
 This section supersedes older delivery-priority/"next" wording. The Q1/Q2 queue below
 remains the bounded performance-decision track; its retry budgets, preservation rules and
 acceptance floors are unchanged. Universal NumPy parity and a new optimization win are
@@ -20,14 +23,15 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide and the committed source baseline exist; people and access remain open |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — requires an authorized candidate commit and clean-SHA validation; it does not depend on tester enrollment or an optional local speed verdict |
+| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — `2bcb8f4` is the committed but ineligible A1.4/A2 predecessor; commit its transform-repair successor, then validate that exact clean SHA; it does not depend on tester enrollment or an optional local speed verdict |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable local packet:** review and commit the A1.4/A2 implementation when
-authorized, then run A3's clean-SHA validation/freeze matrix. Owners, checks, exit and
-timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
+**Next executable local packet:** review and commit the transform-repair successor, then run
+A3's clean-SHA validation/freeze matrix for that exact SHA. The requested A1.4/A2 commit at
+`2bcb8f4a37d7a84fe9c92986270640bea2282610` is complete but ineligible. Owners, checks, exit
+and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
 The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
 identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
 integration test matrix, each source-risk decision and the ordered clean-candidate checks.
@@ -38,7 +42,7 @@ local source preparation. Commit/freeze and external execution still require the
 authority. A reproduced safety/correctness defect takes priority over timing or this sequence.
 
 **A1.3/A1.4 follow-up — product slice and scorecard tooling DONE locally at
-`940389e` plus the uncommitted evaluator/test/doc packet (2026-09-12).** The
+`940389e` plus the evaluator/test/doc packet committed as `2bcb8f4` (2026-09-12).** The
 stable Float64 facade now covers JavaScript scalar arithmetic on either side,
 C/F/strided arithmetic, and nonempty n-ary joining within the stated rank/axis
 limits. The core `stack` path inserts zero-copy singleton-axis views, then
@@ -79,8 +83,9 @@ Missing/invalid A4 evidence, safety/correctness failures and failed canary tasks
 September 9 host contention and September 10 Python checks are dated observations, not live
 September 12 state. Recheck conditions before timing; no retry budget resets with the date.
 
-**Remaining planning allowance:** 1–2 engineering days for A3 after an authorized commit,
-assuming no product blocker; A0 scheduling/access proceeds concurrently.
+**Remaining planning allowance:** 1–3 engineering days for A3 after committing the
+transform-repair successor, assuming no product blocker; A0 scheduling/access proceeds
+concurrently.
 Hosted repair/collection, tester availability and promotion dominate the remaining calendar
 time (roughly 1–3 further weeks if available promptly), followed by the seven-day public
 validation. Reforecast after A3 and A4 from actual blockers; these are estimates, not a

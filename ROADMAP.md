@@ -12,6 +12,11 @@ this file and `plan.md` agree. The staged work for closing measured native and W
 gaps without regressing current strengths lives in
 [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
+The [forward execution plan](docs/alpha-execution-plan.md) first freezes the committed
+successor that repairs the ineligible `2bcb8f4` predecessor, then connects A3, hosted
+archives and independent applications to current competitor measurements, a supported
+bottleneck improvement and an evidence-backed beta scope.
+
 ## Recommendation
 
 Do not label the next release beta. Ship a deliberately narrow `0.1.0-alpha.1`, use it to validate installation and semantics with real consumers, then earn `0.1.0-beta.1` through API stability, full target-dtype evidence, repeated releases, and a measured soak period.
@@ -191,8 +196,10 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next local packet:** commit the completed A1.4/A2 working-tree packet when authorized,
-then execute [A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation).
+**Next local packet:** review and commit the successor repair, then execute
+[A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation)
+from that exact SHA. `2bcb8f4` remains the completed A1.4/A2 predecessor, not an eligible
+candidate.
 A1's product contract/workflow and current-scorecard tooling are DONE locally, not a proven
 80% result. The existing no-speed-claim alpha scope permits source preparation while Q1/Q2
 and the current scorecard wait; all four A4 observations and independent canaries remain

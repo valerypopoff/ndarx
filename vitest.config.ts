@@ -3,6 +3,26 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url));
+
+// Vite hoists imports when it transforms a test-loaded ESM module. Its normal
+// transform leaves a Node CLI hashbang behind that prelude, which makes the
+// transformed module invalid JavaScript. Several release validators are both
+// direct `node` CLIs and testable modules, so remove the hashbang only from
+// those test-loaded script modules. The source file keeps its direct-execution
+// contract; this is a test-transform concern, not a package transform.
+const nodeCliShebangPlugin = {
+  name: 'ndarx:strip-node-cli-shebang',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!/[\\/]scripts[\\/][^\\/]+\.mjs(?:$|\?)/.test(id) || !code.startsWith('#!')) {
+      return null;
+    }
+    return {
+      code: code.replace(/^#![^\r\n]*(?:\r\n|\r|\n)?/, ''),
+      map: null,
+    };
+  },
+};
 // Archived source is evidence, never executable test or benchmark inventory.
 // Copy public defaults so CLI exclusions cannot mutate Vitest's global defaults.
 // Share this array: Vitest 3 appends CLI --exclude to test.exclude before using
@@ -21,6 +41,7 @@ export default defineConfig({
       },
     ],
   },
+  plugins: [nodeCliShebangPlugin],
   test: {
     exclude,
     benchmark: { exclude },

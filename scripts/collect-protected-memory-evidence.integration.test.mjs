@@ -104,7 +104,11 @@ test('nine sequential real retained children bind synthetic memory reports to in
         const release = await readFile(provenance.releaseProvenance.path);
         assert.equal(digest(release), provenance.releaseProvenance.sha256);
         await context.afterProducer(producer);
-        inspected.push({ bytes, packageRoot: producer.packageRoot, pid: producer.producer.result.execution.pid });
+        inspected.push({
+          bytes,
+          packageRoot: producer.packageRoot,
+          execution: producer.producer.result.execution,
+        });
       },
     });
     assert.equal(existsSync(receipt.packageRoot), false);
@@ -118,7 +122,15 @@ test('nine sequential real retained children bind synthetic memory reports to in
   assert.equal(paths.runs.length, 9);
   assert.equal(inspected.length, 9);
   assert.equal(new Set(inspected.map(({ packageRoot }) => packageRoot)).size, 9);
-  assert.equal(new Set(inspected.map(({ pid }) => pid)).size, 9);
+  // Windows may legally reuse a PID after a sequential child exits. The
+  // retained package roots prove distinct children; keep the receipt check
+  // about the actual child lifetime rather than an OS allocator detail.
+  for (const { execution } of inspected) {
+    assert.ok(Number.isSafeInteger(execution?.pid) && execution.pid > 0);
+    assert.equal(execution.status, 0);
+    assert.equal(execution.signal, null);
+    assert.ok(Date.parse(execution.completedAt) >= Date.parse(execution.startedAt));
+  }
   assert.equal(paths.commands.length, 18);
   for (let index = 0; index < 9; index += 1) {
     const installer = paths.commands[index * 2];

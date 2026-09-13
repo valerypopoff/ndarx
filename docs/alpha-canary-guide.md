@@ -31,10 +31,11 @@ independently check a result.
 Run this in a new empty project using the exact installed candidate:
 
 1. Verify CommonJS and ESM imports, and compile a small strict TypeScript file.
-2. Copy and run `preprocess.mjs`, `preprocess-worker.mjs`, `interop.mjs`, and
-   `matrix.mjs` from the candidate source bundle supplied by the operator. The
-   worker example sends a JavaScript-owned `Float64Array` to an owned worker;
-   it does not transfer native array handles.
+2. Copy `preprocess-contract.mjs` beside the worker, then copy and run
+   `preprocess.mjs`, `preprocess-worker.mjs`, `interop.mjs`, and `matrix.mjs`
+   from the candidate source bundle supplied by the operator. The worker
+   example sends a JavaScript-owned `Float64Array` to an owned worker; it does
+   not transfer native array handles.
 3. Complete an application-specific Node.js numerical task within the documented
    Float64 contract. Record input shape/layout, an independent expected-result
    source, repeat-workload behavior, and the latency/memory acceptable for that

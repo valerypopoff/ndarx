@@ -57,11 +57,14 @@ console.log(tolist(serializableTranspose));
 ```
 
 The worker recipe in [`preprocess-worker.mjs`](../examples/preprocess-worker.mjs)
-copies a JavaScript `Float64Array` into ndarx, rejects missing/non-finite input
-and constant columns at the recipe boundary, requires a positive row count whose
-fixed eight-column shape has a safe JavaScript length, standardizes the data,
-projects it, and copies small results back. It also terminates the worker it
-owns if input cloning, computation, cancellation, or worker startup fails.
+imports its adjacent, side-effect-free
+[`preprocess-contract.mjs`](../examples/preprocess-contract.mjs), so copy both
+files into the same consumer directory. It copies a JavaScript `Float64Array`
+into ndarx, rejects missing/non-finite input and constant columns at the recipe
+boundary, requires a positive row count whose fixed eight-column shape has a
+safe JavaScript length, standardizes the data, projects it, and copies small
+results back. It also terminates the worker it owns if input cloning,
+computation, cancellation, or worker startup fails.
 Native Rust work is synchronous on the calling JavaScript thread; use the
 recipe's owned worker when that blocking boundary matters. Rust parallelism does
 not create an asynchronous JavaScript API.

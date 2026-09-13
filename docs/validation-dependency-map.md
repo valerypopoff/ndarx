@@ -88,7 +88,7 @@ stable-root parity evidence.
     view for strided inputs; `crates/core/src/concat.rs` owns the resulting copy
     and promotion behavior. These tests complement rather than replace the
     NumPy fixture runner.
-- `examples/preprocess-worker.mjs` and
+- `examples/preprocess-contract.mjs`, `examples/preprocess-worker.mjs`, and
   `tests/spec/alpha-consumer-workflow.test.ts`
   - Own the installed-consumer-shaped preprocessing/projection recipe: a
     JavaScript-owned `Float64Array` is copied into an owned Node.js worker,
@@ -99,8 +99,9 @@ stable-root parity evidence.
     import or a public asynchronous ndarray API.
 - `scripts/smoke-packed-native.mjs`, `scripts/smoke-packed-wasm.mjs`, and
   `.github/workflows/ci.yml`
-  - Copy and run all four supported examples, including the worker recipe,
-    from an empty packaged consumer and from native/forced-Wasm checkout jobs.
+  - Copy the worker recipe's side-effect-free contract and run all four
+    supported examples from an empty packaged consumer and from
+    native/forced-Wasm checkout jobs.
     These local/package checks do not substitute for a retained hosted archive
     bundle or independent canary reports.
 
