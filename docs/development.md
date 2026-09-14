@@ -13,8 +13,9 @@ found a benchmark-worker CLI hashbang outside the prior `scripts/`-only test tra
 snapshot-LF successor `e9984d2` passed both full backend suites, all three identity-bearing
 Wasm builds, package smokes and diagnostic harnesses, but its exact NumPy 2.2.6 fixture
 generation marked two semantically unchanged LF JSON fixtures dirty in a Windows `autocrlf`
-checkout. A3 now begins from the fixture-LF checkout-policy successor; its clean isolated
-checks remain open.
+checkout. Its fixture-LF successor `a3be8bc` passed those local rows, but the full development
+audit exposed two high stale transitive findings. A3 now begins from the inspected audit-lockfile
+successor; its clean isolated checks remain open.
 It names code/test owners and acceptance criteria for bounded shape-contract and consumer-
 workflow work, source freeze, hosted archives and canaries. A1's bounded product behavior
 is implemented locally at `940389e`; the September 12 A1.4 repair restores independent
@@ -686,7 +687,9 @@ The evidence-backed Tier-1 manifest is validated separately. To deliberately rep
 
 ## Dependency updates
 
-Do not edit `Cargo.lock` or `package-lock.json` by hand. Make the smallest intentional manifest change, regenerate the relevant lockfile, then inspect its diff and rerun the audit and test commands above.
+Do not edit `Cargo.lock` or `package-lock.json` by hand. Make the smallest intentional manifest change, regenerate the relevant lockfile, then inspect its diff and rerun the audit and test commands above. `npm run package:check-platforms` also verifies that `package-lock.json` repeats the root's exact seven optional platform-package versions, not only the package manifests.
+
+For a reviewed npm advisory refresh that needs no manifest change, first inspect `npm audit fix --dry-run`; then use `npm audit fix --package-lock-only --ignore-scripts`. Confirm that only the expected semver-permitted lock entries changed, run `npm run package:check-platforms`, and rerun production and development audits. That remediation command can still exit nonzero solely because a lower-severity advisory remains; retain its output and verify the actual severity gate rather than masking it. Do not use `--force` to hide an unresolved major upgrade. The current lock refresh removes the high `browserslist` and `nanoid` findings; four moderate dev-only Vitest advisories require a separately reviewed Vitest 5 migration.
 
 For a targeted Rust transitive update prompted by an advisory, use a precise update where possible:
 

@@ -2,9 +2,9 @@
 
 **Reviewed 2026-09-14. Status: OPEN — A1 product behavior and scorecard tooling are
 DONE locally, A2 source disposition is complete, and
-`b84eda5`/`9c604c8`/`2050c9b`/`cca93f7`/`e9984d2` are ineligible A3 attempts after distinct
-CRLF/LF, test-transform, snapshot, and generated-fixture-checkout failures. No immutable
-candidate is delivered.**
+`b84eda5`/`9c604c8`/`2050c9b`/`cca93f7`/`e9984d2`/`a3be8bc` are ineligible A3 attempts after
+distinct CRLF/LF, test-transform, snapshot, generated-fixture-checkout, and dependency-audit
+failures. No immutable candidate is delivered.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -26,16 +26,17 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — local ledger/form/guide and the committed source baseline exist; people and access remain open |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, and `e9984d2` are committed but ineligible A3 attempts after distinct CRLF/LF, test-transform, snapshot, and generated-fixture-checkout failures; validate the fixture-LF checkout-policy successor from scratch; it does not depend on tester enrollment or an optional local speed verdict |
+| A3 | Reviewed source freeze and complete clean local validation after A1 product work and A2 source disposition | OPEN — `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, `e9984d2`, and `a3be8bc` are committed but ineligible A3 attempts after distinct CRLF/LF, test-transform, snapshot, generated-fixture-checkout, and dependency-audit failures; validate the audit-lockfile successor from scratch; it does not depend on tester enrollment or an optional local speed verdict |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
 **Next executable local packet:** run A3's clean-SHA validation/freeze matrix for the
-fixture-LF checkout-policy successor. The A1.4/A2 commit at
+audit-lockfile successor. The A1.4/A2 commit at
 `2bcb8f4a37d7a84fe9c92986270640bea2282610` is complete; its `b84eda5`, `9c604c8`,
-`2050c9b`, `cca93f7`, and `e9984d2` candidate-preparation successors are ineligible after
-distinct CRLF/LF, test-transform, snapshot, and generated-fixture-checkout failures.
+`2050c9b`, `cca93f7`, `e9984d2`, and `a3be8bc` candidate-preparation successors are
+ineligible after distinct CRLF/LF, test-transform, snapshot, generated-fixture-checkout, and
+dependency-audit failures.
 Owners, checks, exit and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
 The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
 identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
@@ -89,7 +90,7 @@ September 9 host contention and September 10 Python checks are dated observation
 September 12 state. Recheck conditions before timing; no retry budget resets with the date.
 
 **Remaining planning allowance:** 1–3 engineering days for A3 after committing the
-transform-repair successor, assuming no product blocker; A0 scheduling/access proceeds
+audit-lockfile successor, assuming no product blocker; A0 scheduling/access proceeds
 concurrently.
 Hosted repair/collection, tester availability and promotion dominate the remaining calendar
 time (roughly 1–3 further weeks if available promptly), followed by the seven-day public

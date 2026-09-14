@@ -90,6 +90,42 @@ export const PLATFORM_PACKAGES = Object.freeze([
 export const platformPackageName = (rootPackageName, target) =>
   `${rootPackageName}-${target}`;
 
+export const platformOptionalDependencies = (rootPackageName, version) =>
+  Object.fromEntries(
+    PLATFORM_PACKAGES.map(({ target }) => [
+      platformPackageName(rootPackageName, target),
+      version,
+    ]),
+  );
+
+const sortedStringEntries = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value);
+  if (entries.some(([, entryValue]) => typeof entryValue !== 'string')) return undefined;
+  return entries.sort(([left], [right]) => left.localeCompare(right));
+};
+
+// npm keeps a second root manifest in lockfileVersion 3. It must retain the
+// exact optional platform versions from package.json: stale metadata can make
+// clean installs resolve a different release contract than the packed root.
+export const assertLockfileRootPlatformOptionals = (packageLock, expectedOptionals) => {
+  const actualEntries = sortedStringEntries(packageLock?.packages?.['']?.optionalDependencies);
+  const expectedEntries = sortedStringEntries(expectedOptionals);
+  if (!actualEntries) {
+    throw new Error(
+      'package-lock.json packages[""].optionalDependencies must be a string-valued object',
+    );
+  }
+  if (!expectedEntries) {
+    throw new Error('Expected platform optionalDependencies must be a string-valued object');
+  }
+  if (JSON.stringify(actualEntries) !== JSON.stringify(expectedEntries)) {
+    throw new Error(
+      'package-lock.json root optionalDependencies must exactly match the platform package contract',
+    );
+  }
+};
+
 export const nativeBinaryName = (target) =>
   `${NATIVE_BINARY_NAME}.${target}.node`;
 

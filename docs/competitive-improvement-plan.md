@@ -52,8 +52,10 @@ prior `scripts/`-only transform. `cca93f7` widened that transform, passed both f
 suites, then exposed a snapshot checkout-line-ending mutation before the SIMD identity build.
 Its snapshot-LF successor `e9984d2` passed the full suites, all identity builds, package smokes
 and diagnostics, then exposed generated fixture JSON normalization under `core.autocrlf`.
-All five are ineligible. The narrowly scoped fixture-LF checkout-policy repair must be
-validated from a new clean SHA; no earlier A3 row may be spliced into that record.
+Its fixture-LF successor `a3be8bc` passed those local rows, but the full development audit
+reported two high stale permitted transitive findings. All six are ineligible. The narrowly
+scoped audit-lockfile repair must be validated from a new clean SHA; no earlier A3 row may be
+spliced into that record.
 
 ### 4.1 Review and commit one coherent source disposition
 
@@ -62,6 +64,7 @@ Review the pending change set for one purpose per file and exclude generated bin
 | Scope | Files to review | Required decision |
 | --- | --- | --- |
 | Checkout-normalization repair | `.gitattributes`, `tests/spec/vitest-snapshot-eol-policy.test.ts` | Rewritten snapshot and exact generated fixture JSON remain LF-stable under `core.autocrlf` |
+| Dependency-lock audit repair | `package-lock.json`, `scripts/package-contract.mjs`, `scripts/sync-platform-packages.mjs`, `tests/spec/package-contract.test.ts` | Root lockfile optional platform versions exactly match the manifest; only inspected non-breaking transitive advisory updates are accepted |
 | Candidate documentation | docs/alpha-candidate-evidence.md, docs/alpha-candidate-preparation.md, docs/alpha-delivery-plan.md, docs/alpha-execution-plan.md, docs/development.md, ROADMAP.md, plan.md | No document attaches mutable evidence to an old SHA or reinterprets normalized contents as clean state |
 
 The reviewed candidate-preparation packet is committed as
@@ -74,8 +77,10 @@ parser failure. Its repository-owned CLI-transform successor is
 `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd`; it is ineligible after the snapshot rewrite
 made the later SIMD build identity null. Its snapshot-LF successor
 `e9984d2e1236cf3f690d9ea6905adeab88069453` is ineligible after exact NumPy fixture output
-made the checkout operationally dirty. The fixture-LF checkout-policy repair needs the same
-review and a new full SHA before validation.
+made the checkout operationally dirty. Its fixture-LF successor
+`a3be8bca6c8f8f9ef51f8c7aee0d60afe19ae281` is ineligible because full development audit
+reported two high permitted-transitive findings. The audit-lockfile repair needs the same review
+and a new full SHA before validation.
 
 ### 4.2 Run the existing A3 matrix from a clean isolated checkout
 
@@ -269,7 +274,7 @@ Two to four weeks remains a best-case invited-alpha path. Four to eight weeks is
 | Public alpha | OPEN | Authorized promotion and seven-day observation |
 | Beta readiness | OPEN | Alpha releases, adoption, frozen contract, and 30-day evidence |
 
-**Next executable action:** create a clean isolated checkout at the committed workflow-fixture-
-normalizing successor SHA and run the existing A3 matrix from the beginning. In parallel,
-assign the release operator and two independent canary task/environment slots. Do not start a
-new kernel optimization before W2 identifies the current user-visible bottleneck.
+**Next executable action:** create a clean isolated checkout at the committed audit-lockfile
+successor SHA and run the existing A3 matrix from the beginning. In parallel, assign the release
+operator and two independent canary task/environment slots. Do not start a new kernel optimization
+before W2 identifies the current user-visible bottleneck.

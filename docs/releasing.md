@@ -64,7 +64,7 @@ npm run package:check-platforms
 node scripts/check-release-tag.mjs v<version>
 ```
 
-The check rejects any disagreement among root npm, Cargo, and platform-package versions. The release workflow also requires the git tag to be exactly `v<package version>`.
+The check rejects any disagreement among root npm, Cargo, platform-package versions, and the root lockfile's exact seven optional platform-package versions. The release workflow also requires the git tag to be exactly `v<package version>`.
 
 Tag validation also fails unless `CHANGELOG.md` has a dated `## [<version>] - YYYY-MM-DD` section with a `### Known limitations` subsection linking to [`alpha-limitations.md`](alpha-limitations.md). The limitations page must retain its dtype and runtime sections. `Unreleased` notes alone are never tag approval.
 

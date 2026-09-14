@@ -9,8 +9,10 @@ import {
   PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
   assertNoInstallLifecycleScripts,
+  assertLockfileRootPlatformOptionals,
   nativeBinaryName,
   platformPackageName,
+  platformOptionalDependencies,
 } from './package-contract.mjs';
 
 const ROOT = process.cwd();
@@ -21,6 +23,8 @@ const renderJson = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 const rootPackagePath = join(ROOT, 'package.json');
 const rootPackage = await readJson(rootPackagePath);
+const packageLockPath = join(ROOT, 'package-lock.json');
+const packageLock = await readJson(packageLockPath);
 
 if (typeof rootPackage.name !== 'string' || rootPackage.name.length === 0) {
   throw new Error('package.json must define a non-empty package name');
@@ -59,12 +63,7 @@ for (const relativePath of [
   }
 }
 
-const expectedOptionals = Object.fromEntries(
-  PLATFORM_PACKAGES.map(({ target }) => [
-    platformPackageName(rootPackage.name, target),
-    rootPackage.version,
-  ]),
-);
+const expectedOptionals = platformOptionalDependencies(rootPackage.name, rootPackage.version);
 
 const mismatches = [];
 const writes = [];
@@ -81,6 +80,13 @@ compareOrQueue(rootPackagePath, rootPackage, {
   ...rootPackage,
   optionalDependencies: expectedOptionals,
 });
+
+let lockfileOptionalMismatch;
+try {
+  assertLockfileRootPlatformOptionals(packageLock, expectedOptionals);
+} catch (error) {
+  lockfileOptionalMismatch = error instanceof Error ? error.message : String(error);
+}
 
 for (const { target, os, arch, libc } of PLATFORM_PACKAGES) {
   if (os === 'linux' && !libc) {
@@ -113,19 +119,32 @@ for (const { target, os, arch, libc } of PLATFORM_PACKAGES) {
   });
 }
 
-if (mismatches.length === 0) {
-  console.log('Platform package manifests match the root package contract.');
+if (mismatches.length === 0 && !lockfileOptionalMismatch) {
+  console.log('Platform package manifests and root lockfile optional dependencies match the root package contract.');
   process.exit(0);
 }
 
 if (CHECK_ONLY) {
-  console.error('Platform package manifests are out of sync:');
+  console.error('Platform package contract is out of sync:');
   for (const path of mismatches) console.error(`  - ${path}`);
-  console.error('Run `npm run package:sync-platforms` and commit the result.');
+  if (lockfileOptionalMismatch) {
+    console.error(`  - ${packageLockPath}: ${lockfileOptionalMismatch}`);
+  }
+  if (mismatches.length > 0) {
+    console.error('Run `npm run package:sync-platforms` to update generated platform manifests.');
+  }
+  if (lockfileOptionalMismatch) {
+    console.error('Run `npm install --package-lock-only --ignore-scripts` to regenerate the lockfile, then recheck.');
+  }
   process.exit(1);
 }
 
 await Promise.all(
   writes.map(({ path, expectedText }) => writeFile(path, expectedText, 'utf8')),
 );
+if (lockfileOptionalMismatch) {
+  console.error('Root lockfile optional dependencies remain out of sync after manifest generation.');
+  console.error('Run `npm install --package-lock-only --ignore-scripts`, then rerun `npm run package:check-platforms`.');
+  process.exit(1);
+}
 console.log(`Updated ${mismatches.length} package manifest(s).`);

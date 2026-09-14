@@ -16,9 +16,11 @@ outside Vitest's prior `scripts/`-only transform. `cca93f7` widened that transfo
 and its snapshot-LF successor `e9984d2` passed both full backend suites, all three
 identity-bearing Wasm builds, package smokes and diagnostics. Its exact NumPy 2.2.6
 fixture-freshness run then marked two semantically unchanged LF JSON fixtures dirty in a
-Windows `core.autocrlf` checkout. All five immutable SHAs are ineligible. The fixture-LF
-checkout-policy successor must receive a new clean validation record; do not splice any earlier
-attempt's rows into it.**
+Windows `core.autocrlf` checkout. `a3be8bc` pinned those paths and passed the local
+suite/build/package/harness/fixture rows, but its full development audit exposed two high stale
+transitive findings. All six immutable SHAs are ineligible. The inspected audit-lockfile
+successor must receive a new clean validation record; do not splice any earlier attempt's rows
+into it.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;
@@ -390,14 +392,14 @@ test launches against the same checkout; never overlap memory/timing with builds
 
 | Order | Work and existing entrypoints | Evidence / failure boundary |
 | --- | --- | --- |
-| 1 | `npm ci`, pinned Rust/Node/tool availability, lockfile and runtime policy review | Record actual versions/flags; no opportunistic toolchain/dependency upgrade |
+| 1 | `npm ci`, pinned Rust/Node/tool availability, `npm run package:check-platforms`, lockfile and runtime policy review | Record actual versions/flags; root lockfile optional platform versions must exactly match the manifest; no opportunistic toolchain/dependency upgrade |
 | 2 | Rust fmt, production/diagnostic Clippy, workspace checks; core default and `--no-default-features` tests; all five diagnostic examples including `sum_dispatch` and both allocation integration targets | Follow `ci.yml` plus the full no-default core run required by A3. Do not execute diagnostic benchmarks while testing their contracts |
 | 3 | Fresh native release build, scalar Wasm build, TypeScript build through npm owners | Clean native/Wasm/JS source identities agree on the candidate SHA; no stale checkout artifacts |
 | 4 | API/declarations/isolation, adapter/runtime/Tier-1 contracts, public/harness typechecks, generated reference, full native and forced-scalar-Wasm suites and process parity | Record skips and loaded backend/flavor. The forced-Wasm full suite runs while only freshly built scalar Wasm is present, matching the scalar CI path |
 | 5 | Build SIMD then relaxed-SIMD via existing flavor scripts; finalize through the normal TS/build-identity owner as needed | Build scalar first: the default Wasm build clears flavor outputs. Do not run it again after adding the other flavors and accidentally erase them |
 | 6 | `package:verify`, `test:package:native`, `test:package:wasm`; existing examples and CJS/ESM/TypeScript consumers | Verify current-platform native and all three required Wasm flavors. These are disposable local package smokes, not the hosted root-plus-seven archive bundle |
 | 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, compatibility drift | Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
-| 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; npm production/development and Rust advisories | Confirm generated fixtures leave the candidate unchanged; record audit database/time and reviewed findings. Never substitute 2.5.3 for the fixture oracle |
+| 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
 | 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
 | 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory local results present, no unexplained failure, exact final SHA/artifact inventory recorded |
 
