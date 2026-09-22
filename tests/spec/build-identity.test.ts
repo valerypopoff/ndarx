@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   assessArtifactClaimProvenance,
+  assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
   collectCompiledJavaScriptArtifacts,
   readCheckoutGitState,
@@ -61,6 +62,24 @@ const cleanRepository = async (): Promise<string> => {
 };
 
 describe('build identity generation', () => {
+  it('does not allow release packing from dirty source or a stale compiled revision', async () => {
+    const root = await cleanRepository();
+    const revision = runGit(root, ['rev-parse', 'HEAD']);
+    expect(assertCheckoutMatchesBuildIdentity(root, revision)).toBe(revision);
+    expect(() => assertCheckoutMatchesBuildIdentity(root, 'a'.repeat(40)))
+      .toThrow(/clean checkout matching the emitted build identity/);
+
+    await writeFile(join(root, 'tracked.txt'), 'edited after build\n');
+    expect(() => assertCheckoutMatchesBuildIdentity(root, revision))
+      .toThrow(/clean checkout matching the emitted build identity/);
+    runGit(root, ['add', 'tracked.txt']);
+    runGit(root, ['commit', '--quiet', '-m', 'change source after build']);
+    expect(() => assertCheckoutMatchesBuildIdentity(root, revision))
+      .toThrow(/clean checkout matching the emitted build identity/);
+    const nextRevision = runGit(root, ['rev-parse', 'HEAD']);
+    expect(assertCheckoutMatchesBuildIdentity(root, nextRevision)).toBe(nextRevision);
+  });
+
   it('attributes checkout reports to the checkout, not a stale build sidecar', () => {
     const checkoutRevision = 'a'.repeat(40);
     const artifactRevision = 'b'.repeat(40);

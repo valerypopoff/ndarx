@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   assertReviewedLicense,
+  checkoutCommitTimestamp,
   generateSupplyChainArtifacts,
   nonDevCargoDependencyIds,
   npmPurl,
@@ -21,6 +22,26 @@ afterEach(async () => {
 });
 
 describe('release supply-chain metadata', () => {
+  it('derives the SBOM timestamp from its physical checkout despite ambient Git overrides', () => {
+    const root = process.cwd();
+    const expected = checkoutCommitTimestamp(root);
+    const saved = Object.fromEntries(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']
+      .map((name) => [name, process.env[name]]));
+    try {
+      process.env.GIT_DIR = join(tmpdir(), 'not-the-ndarx-git-directory');
+      process.env.GIT_WORK_TREE = tmpdir();
+      process.env.GIT_INDEX_FILE = join(tmpdir(), 'not-the-ndarx-index');
+      expect(checkoutCommitTimestamp(root)).toBe(expected);
+      expect(() => checkoutCommitTimestamp(join(root, 'scripts')))
+        .toThrow(/identify the supply-chain checkout/);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   it('fails closed on a dependency license that has not been reviewed', () => {
     expect(() => assertReviewedLicense({
       ecosystem: 'test',

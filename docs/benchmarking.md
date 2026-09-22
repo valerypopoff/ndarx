@@ -685,13 +685,14 @@ npm run bench:install
 ```
 
 That command uses `--ignore-scripts` because the legacy `numjs` dependency tree
-contains old native install hooks. As reviewed on 2026-07-14, the isolated tree
+contains old native install hooks. Rechecked on 2026-09-23, the isolated tree
 still reports 8 known vulnerabilities (5 high and 3 critical), primarily in the
 unmaintained `numjs`/`sharp`/`cwise` chain. Treat its inputs as trusted local
 benchmark data only; do not use that tree in production code or CI that handles
 untrusted packages. Numeric comparisons go through `benchmarks/numjs-numeric.cjs`
 so the unused image/sharp entrypoint is never loaded. The root dependency graph
-audits cleanly and is the graph enforced by main CI.
+has no high-severity npm finding and is the graph enforced by main CI; that
+root audit does not cover this separate benchmark-only tree.
 
 ## Running benchmarks
 

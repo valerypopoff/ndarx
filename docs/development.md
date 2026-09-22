@@ -196,6 +196,12 @@ untracked baseline JSON outputs; changes to tracked baseline files still make
 the checkout dirty. The legacy `perf:report` command labels its full
 revision from that same checkout probe and records dirty state explicitly; its
 historical report is still diagnostic, not protected release evidence.
+The regression-gate launcher's separate tracked-baseline lookup also strips
+ambient Git repository/index overrides. Release SBOM timestamps resolve a
+revision from the physical checkout and query that exact commit under the same
+sanitized Git environment. `release:pack` checks the live checkout against the
+compiled identity before replacing retained archives; a stale but internally
+consistent `dist/` cannot bless later source or documentation edits.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,

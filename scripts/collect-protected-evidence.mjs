@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { assertPathBelow, gitIndexFlagsAreSafe, isFullGitSha } from './artifact-provenance.mjs';
+import { assertPathBelow, checkoutGitEnvironment, gitIndexFlagsAreSafe, isFullGitSha } from './artifact-provenance.mjs';
 import { verifyCandidateRecord } from './candidate-record.mjs';
 import { runRetainedBenchmark } from './benchmark-retained-package.mjs';
 import {
@@ -83,9 +83,7 @@ export function parseProtectedEvidenceArgs(argv) {
 
 /** Producer code and release-manifest expectations belong to this exact clean candidate checkout. */
 export async function verifyProtectedCollectorCheckout({ root, sourceRevision, outputDirectory }) {
-  const environment = { ...process.env };
-  for (const name of Object.keys(environment)) if (/^GIT_/i.test(name)) delete environment[name];
-  environment.GIT_OPTIONAL_LOCKS = '0';
+  const environment = checkoutGitEnvironment();
   const git = (args) => execFileSync('git', args, {
     cwd: root, env: environment, encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true,
   }).trim();

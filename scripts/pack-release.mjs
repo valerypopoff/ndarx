@@ -20,6 +20,7 @@ import {
 } from 'node:path';
 import process from 'node:process';
 import {
+  assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
 } from './artifact-provenance.mjs';
 import {
@@ -266,6 +267,7 @@ const packAndRecord = async ({ cwd, expectedName, target = null }) => {
 // candidate must contain the exact generated JavaScript closure that its
 // sidecar attributes to a clean source revision.
 const buildIdentity = assertCleanCompiledJavaScriptBuildIdentity(root);
+assertCheckoutMatchesBuildIdentity(root, buildIdentity.sourceRevision);
 
 await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(stagingDirectory, { recursive: true });
@@ -294,6 +296,9 @@ const rootArchive = await packAndRecord({
   cwd: root,
   expectedName: rootPackage.name,
 });
+// A source edit or commit during the eight pack operations must not seal a
+// manifest for archives assembled under different checkout states.
+assertCheckoutMatchesBuildIdentity(root, buildIdentity.sourceRevision);
 const manifest = {
   schemaVersion: 1,
   packageVersion: rootPackage.version,

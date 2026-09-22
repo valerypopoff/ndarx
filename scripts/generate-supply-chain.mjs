@@ -6,6 +6,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { checkoutGitEnvironment, readCheckoutGitState } from './artifact-provenance.mjs';
 
 const ALLOWED_LICENSE_EXPRESSIONS = new Set([
   '(MIT OR Apache-2.0) AND Unicode-3.0',
@@ -243,15 +244,18 @@ const spdxLicenseExpression = (license) => {
 const concludedLicenseExpression = (component) =>
   selectedLicenses(component.license, component).join(' AND ');
 
-const commitTimestamp = (root) => {
-  const result = spawnSync('git', ['show', '-s', '--format=%cI', 'HEAD'], {
+export const checkoutCommitTimestamp = (root) => {
+  const revision = readCheckoutGitState(root).gitRevision;
+  if (!revision) throw new Error('Could not identify the supply-chain checkout');
+  const result = spawnSync('git', ['show', '-s', '--format=%cI', revision], {
     cwd: root,
+    env: checkoutGitEnvironment(),
     encoding: 'utf8',
     stdio: 'pipe',
-    shell: process.platform === 'win32',
+    windowsHide: true,
+    timeout: 30_000,
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0 || !result.stdout.trim()) {
+  if (result.error || result.status !== 0 || !result.stdout?.trim()) {
     throw new Error('Could not derive deterministic SBOM creation time from HEAD');
   }
   return new Date(result.stdout.trim()).toISOString();
@@ -367,7 +371,7 @@ export const generateSupplyChainArtifacts = async ({
     documentNamespace:
       `https://github.com/valerypopoff/ndarx/sbom/${packageManifest.version}/${namespaceDigest}`,
     creationInfo: {
-      created: commitTimestamp(root),
+      created: checkoutCommitTimestamp(root),
       creators: ['Tool: ndarx/scripts/generate-supply-chain.mjs'],
     },
     packages,

@@ -14,6 +14,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { checkoutGitEnvironment } from './artifact-provenance.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const REGRESSION = resolve(ROOT, 'benchmarks', 'regression.mjs');
@@ -91,8 +92,10 @@ export function parseGateEnvironment(env = process.env) {
       const repositoryPath = relative(ROOT, original).replaceAll(sep, '/');
       const tracked = spawnSync('git', ['ls-files', '--error-unmatch', '--', repositoryPath], {
         cwd: ROOT,
+        env: checkoutGitEnvironment(),
         encoding: 'utf8',
         windowsHide: true,
+        timeout: 30_000,
       });
       if (tracked.status !== 0) {
         throw new Error(`NDARX_BENCH_BASELINES path must be tracked and reviewed: ${original}`);

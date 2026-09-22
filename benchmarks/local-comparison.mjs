@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requiredWilliamsRounds, validateComparisonManifest } from './comparison-schema.mjs';
+import { checkoutGitEnvironment } from '../scripts/artifact-provenance.mjs';
 import { runBoundedCommand } from '../scripts/run-bounded-command.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -128,7 +129,7 @@ export function selectLocalCases(manifest, options, changedPaths = []) {
 export function runLocalSelectionGit(args, { root = ROOT, environment = process.env } = {}) {
   // Source selection belongs to this benchmark checkout, not a shell-selected
   // Git directory, worktree or index (including Windows key-case variants).
-  const env = Object.fromEntries(Object.entries(environment).filter(([name]) => !/^GIT_/i.test(name)));
+  const env = checkoutGitEnvironment(environment);
   const child = spawnSync('git', args, { cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
   if (child.error || child.status !== 0) throw new Error(`git selection failed: ${child.error?.message || child.stderr || child.signal}`);
   return child.stdout;

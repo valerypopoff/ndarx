@@ -11,6 +11,18 @@ The local Q1/Q2 performance decisions below continue alongside that delivery wor
 unchanged retry budgets and acceptance floors. Alpha observations are not beta speed gates;
 an explicit alpha-only risk disposition cannot be reported as performance acceptance.
 
+September 23 execution update: the post-repair `afbda2d` source passed the full local
+A3 matrix; subsequent release-pack/Git-provenance source hardening reopens A3
+for the next committed candidate. Q1/Q2 timing remains OPEN. An eight-second host sample showed
+34.26–45.57% total CPU, so no timed packet was started or retry consumed. The
+explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 /
+scipy-openblas untimed preflight passed. The preserved September before/after
+pair still matches current `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`
+byte-for-byte; `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` changed since
+its capture. Its worker-guard isolation remains useful historical diagnostic
+material, but a current public-path decision requires a refreshed matched pair
+and the existing quiet-host packet. Do not call A3 health a speed acceptance.
+
 September 12 plan reconciliation: the user-selected alpha scope makes no speed claim.
 Q1/Q2 matched experiments and the post-Q2 23-case NumPy 2.2.6 inventory remain separate
 from the optional eight-case NumPy 2.5.3 scorecard and from A4's four mandatory alpha

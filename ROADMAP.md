@@ -1,8 +1,9 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-23 (A1.4/A2 source work and the complete `6dc2055` A3
-clean-source matrix passed locally, but post-freeze provenance repairs reopen A3
-for a new SHA. Hosted archives, independent canaries and publication remain unverified.)
+Last reviewed: 2026-09-23 (A1.4/A2 source work is complete. The `afbda2d` A3
+matrix passed locally, but later release-pack/Git-provenance source changes
+reopen A3 for a new committed SHA. Hosted archives, canaries and publication
+remain unverified.)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -100,7 +101,7 @@ is a severity-1 failure, not an experimental-surface allowance.
 | M3 | Direct and deterministic bounded randomized Tier-1 conformance, safety harnesses, and CI policy are implemented locally. | Hosted detectors/extended fuzz on the candidate and artifact review. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
-| M6 | Version synchronization and candidate machinery exist; `6dc2055` passed A3 historically, but subsequent source fixes require a new clean-SHA matrix. | Complete new-SHA A3, then retain hosted archives/observations on that exact source, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
+| M6 | Version synchronization and candidate machinery exist; `afbda2d` passed clean-SHA A3 historically, but later source hardening needs a new A3. | Repeat clean-SHA A3 on the hardening commit, then retain hosted archives/observations on that exact new source, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
 | M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -176,7 +177,7 @@ For beta, choose one real ecosystem interchange based on canary demand. Prefer g
 
 ```mermaid
 flowchart LR
-  L["A1 and A2 DONE locally"] --> RC["A3 re-freeze and validate hardened SHA"]
+  L["A1 and A2 DONE locally"] --> RC["A3 re-freeze after release-pack hardening"]
   A0["A0 operator/access and tester scheduling"] --> H
   RC --> H["R1 + R2 hosted proof and one retained bundle"]
   H --> M6["M6 Canaries on the same manifest bytes"]
@@ -196,10 +197,11 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next packet:** rerun A3 on the clean committed SHA containing the provenance
-repair. The [historical `6dc2055` and `c641dcf` evidence](docs/alpha-candidate-evidence.md)
-cannot authorize A4 for changed source. The intended operator then arranges hosted A4,
-retains the root plus seven native archives and four original archive-bound observations,
+**Next packet:** the [exact `afbda2d` A3 evidence](docs/alpha-candidate-evidence.md)
+qualifies only that older source. Validate the later release-pack and
+Git-provenance repairs on their new committed SHA through A3. The intended
+operator can then arrange authorized hosted A4 on that validated SHA,
+retain the root plus seven native archives and four original archive-bound observations,
 then hands that same unexpired bundle to two independent real-application canaries.
 A1's product/scorecard tooling is DONE locally, not a proven 80% result. The no-speed-claim alpha may leave Q1/Q2 and the current
 scorecard open; the A4 observations and A5 canaries remain mandatory.

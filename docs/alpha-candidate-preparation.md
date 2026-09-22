@@ -6,16 +6,19 @@ diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21
 A3 passed historically on frozen `c641dcffbebee4750a731890abe424bf6374b7f2`, but
 later review found that failed Git probes could look clean in diagnostics and ambient
 `GIT_*` overrides could redirect build identities to another repository. The hardened
-`6dc20553c09c66e5426789218c4761cb625ee300` successor now passes its own complete
-A3 matrix, indexed in [the evidence ledger](alpha-candidate-evidence.md). A subsequent
-checkout-report attribution, shared Git/index-flag checks and Cargo-watch repair reopen
-A3 for a new SHA. `e5c2af6` first exposed a
+`6dc20553c09c66e5426789218c4761cb625ee300` successor passed its own complete
+A3 matrix. The subsequent checkout-report attribution, shared Git/index-flag checks
+and Cargo-watch repair are included in `afbda2d9b4be863cc85403823f0e73d8f41a051e`,
+whose own complete A3 matrix is indexed in [the evidence ledger](alpha-candidate-evidence.md).
+Subsequent release-pack checkout matching and SBOM/regression-gate Git-probe
+repairs do not inherit that matrix and require their own clean-SHA A3 run.
+`e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-14; `6dc2055` A3 run validated 2026-09-23.
-**Status: A3 REOPENED for post-`6dc2055` source changes; external A4–A6 OPEN.** A1.4 and A2's
+Planned and implemented locally 2026-09-14; `afbda2d` A3 run validated 2026-09-23.
+**Status: A3 REOPENED for the post-`afbda2d` source hardening; external A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an

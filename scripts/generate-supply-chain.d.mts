@@ -8,6 +8,8 @@ export interface SupplyChainComponent {
 
 export function npmPurl(name: string, version: string): string;
 
+export function checkoutCommitTimestamp(root: string): string;
+
 export function assertReviewedLicense(component: SupplyChainComponent): void;
 
 export function nonDevCargoDependencyIds(cargoMetadata: {

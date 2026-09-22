@@ -49,12 +49,18 @@ export function gitIndexFlagsAreSafe(output) {
     entry[1] === ' ' && /^[A-Z]$/.test(entry[0]) && entry[0] !== 'S');
 }
 
-/** Read only this physical checkout; failed or redirected Git probes cannot prove cleanliness. */
-export function readCheckoutGitState(root, { statusPathspec = null } = {}) {
+/** Git probes must identify their cwd checkout, never an inherited Git override. */
+export function checkoutGitEnvironment(environment = process.env) {
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)),
+    Object.entries(environment).filter(([name]) => !/^GIT_/i.test(name)),
   );
   env.GIT_OPTIONAL_LOCKS = '0';
+  return env;
+}
+
+/** Read only this physical checkout; failed or redirected Git probes cannot prove cleanliness. */
+export function readCheckoutGitState(root, { statusPathspec = null } = {}) {
+  const env = checkoutGitEnvironment();
   const git = (args) => {
     const result = spawnSync('git', args, {
       cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 30_000,
@@ -101,6 +107,15 @@ export function reportSourceRevision(checkoutState, artifactRevision) {
     ? artifactRevision
     : checkoutState?.gitRevision;
   return isFullGitSha(revision) ? revision : null;
+}
+
+/** Packing must not combine a valid old dist closure with a changed checkout. */
+export function assertCheckoutMatchesBuildIdentity(root, sourceRevision) {
+  const checkout = readCheckoutGitState(root);
+  if (checkout.worktreeDirty || checkout.gitRevision !== sourceRevision) {
+    throw new Error('release pack requires a clean checkout matching the emitted build identity');
+  }
+  return checkout.gitRevision;
 }
 
 export const sha256File = (path) =>

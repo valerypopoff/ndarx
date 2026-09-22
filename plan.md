@@ -1,9 +1,9 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
 **Reviewed 2026-09-23. Status: OPEN — A1/A2 source work is DONE locally. The
-`6dc2055` A3 clean-source matrix passed, but subsequent benchmark-provenance and
-incremental-build fixes reopen A3 for the next committed SHA. Its 48-command
-same-SHA evidence remains historical, not proof for the changed source. Hosted
+`afbda2d` A3 clean-source matrix passed with 48 original same-SHA command logs,
+but the later release-pack and Git-provenance hardening in this changeset
+requires A3 on its own committed SHA. Hosted
 A4 archives/observations, two real-user trials and publication remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
@@ -26,19 +26,26 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the intended operator and the user plus a friend are proposed independent testers; actual OS/Node/application tasks and hosted access remain unverified |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED for the post-`6dc2055` provenance fixes. That SHA has 48 original zero-exit logs, clean final checkout, fresh audits and native/Wasm memory, but no later source change inherits them. Freeze a new SHA and repeat its complete matrix before A4. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED for the post-`afbda2d` release-pack checkout guard and SBOM/regression-gate Git hardening. `afbda2d9b4be863cc85403823f0e73d8f41a051e` retains its 48-log historical pass, but cannot validate this changeset. Repeat A3 on its new committed SHA before A4. |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** repeat the complete A3 matrix on the clean SHA that
-contains this provenance repair. The [A3 evidence ledger](docs/alpha-candidate-evidence.md)
-preserves `6dc2055` and `c641dcf` as separate historical runs. After A3, obtain operator
-authorization for the non-publishing A4 hosted rehearsal on that exact new SHA. A4 must retain the root plus seven native archives and four
-archive-bound observations; local package smokes do not substitute. Confirm two independent
+**Next executable packet:** repeat the [A3 matrix](docs/alpha-candidate-preparation.md)
+on this changeset's clean committed SHA. The [evidence ledger](docs/alpha-candidate-evidence.md)
+preserves `afbda2d`, `6dc2055` and `c641dcf` as distinct historical records.
+Only after the new A3 exit, obtain operator authorization and make that SHA
+available remotely for the non-publishing A4 hosted rehearsal. A4 must retain the root plus
+seven native archives and four archive-bound observations; local package smokes
+do not substitute. Confirm two independent
 real application tasks, OS/Node environments and the same-bundle canary handoff in parallel.
 Do not push, tag or publish without separate operator authorization; do not infer a current
-speed result from local health checks.
+speed result from local health checks. The 2026-09-23 Q1/Q2 host sample remained busy
+(34.26–45.57% total CPU), so no timing was started and the existing retry budget is unchanged.
+Explicit owner-context NumPy 2.2.6/BLAS and separate NumPy 2.5.3/BLAS untimed
+preflights pass. The preserved September Q1 pair still matches its numerical core,
+but the current facade/loader/N-API source has drifted; refresh matched packages
+before claiming current public-path performance.
 Owners, checks, exit and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
 The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
 identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
