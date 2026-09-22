@@ -1,9 +1,9 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-14 (local A1.4 scorecard repair and A2 source dispositions complete;
-the `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, `e9984d2`, and `a3be8bc` clean-candidate
-attempts are ineligible after distinct CRLF/LF, test-transform, snapshot, generated-fixture
-checkout, and dependency-audit failures; external release state remains unverified)
+Last reviewed: 2026-09-22 (A1.4 and A2 source work DONE locally; `77deec0` committed the
+audit-lockfile repair after six ineligible A3 attempts. The subsequent package-contract
+cleanup changes the candidate source; A3 has no complete candidate-specific validation
+index, and external release state remains unverified.)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -14,9 +14,8 @@ this file and `plan.md` agree. The staged work for closing measured native and W
 gaps without regressing current strengths lives in
 [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
-The [forward execution plan](docs/alpha-execution-plan.md) first validates the audit-lockfile
-successor to the ineligible `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, `e9984d2`, and
-`a3be8bc` clean-candidate attempts, then connects A3, hosted archives and independent
+The [forward execution plan](docs/alpha-execution-plan.md) first freezes the reviewed source
+after `77deec0` and validates that exact SHA, then connects A3, hosted archives and independent
 applications to current competitor measurements, a supported bottleneck improvement and an
 evidence-backed beta scope.
 
@@ -199,12 +198,11 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next local packet:** execute
+**Next local packet:** review and freeze the current package-contract cleanup, then execute
 [A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation)
-from the audit-lockfile successor. `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, `e9984d2`,
-and `a3be8bc` remain ineligible A3 attempts after distinct CRLF/LF, transform-fixture,
-snapshot, generated-fixture-checkout, and dependency-audit failures; do not splice their rows
-into the successor record.
+on the new full SHA. `77deec0` is the committed audit repair, not an eligible completed A3
+candidate; its detached checkout cannot validate newer source. Retain every original row,
+including the online audits and memory check, in one candidate-specific evidence index.
 A1's product contract/workflow and current-scorecard tooling are DONE locally, not a proven
 80% result. The existing no-speed-claim alpha scope permits source preparation while Q1/Q2
 and the current scorecard wait; all four A4 observations and independent canaries remain

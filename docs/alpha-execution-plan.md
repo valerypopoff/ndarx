@@ -24,7 +24,10 @@ successor `e9984d2` passed the full suites, identity builds, package smokes and 
 but generated fixture JSON became operationally dirty under `core.autocrlf`. Its fixture-LF
 successor `a3be8bc` passed those local rows, but the full development audit exposed two high
 stale permitted transitive findings. All six attempts are ineligible. The inspected audit-lockfile
-successor must receive its own complete isolated validation index.
+successor is committed as `77deec0`, but it has no complete A3 evidence index. The
+subsequent package-contract cleanup changes the candidate input and must be validated on
+its own frozen SHA in the next full A3 run. Local contract checks and focused tests pass;
+they do not substitute for the candidate-specific matrix.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -48,7 +51,7 @@ behavior blocks it. A current scorecard pass alone does not close release or ado
 
 | Work packet | Starts after | Owner | Planning allowance | Exit |
 | --- | --- | --- | --- | --- |
-| E1 / A3: clean candidate | Baseline commit, already complete | Implementer | 1–3 engineering days, excluding substantial repairs | Complete source-specific validation index |
+| E1 / A3: clean candidate | Review and freeze current cleanup at one new SHA | Implementer | 1–3 engineering days, excluding substantial repairs | Complete source-specific validation index |
 | E2 / A0: people and access preparation | Immediately | Maintainer / release operator | 0.5–1 operator day plus scheduling | Named operator/reviewer and two actual task/environment slots |
 | E3 / A4: hosted bundle | E1 plus applicable execution access | Release operator | 2–5 engineering days including first-run repairs | One valid root-plus-seven bundle and four observations |
 | E4 / A5: real integrations | E3; task definitions prepared in E2 | Two independent developers | 3–7 calendar days | Two approved reports on the same unexpired bundle |
@@ -365,20 +368,22 @@ Mark source implementation DONE separately from measurements, independent use an
   rewrite dirtied the `autocrlf` checkout before the SIMD build could establish identity. Its
   `e9984d2` successor is ineligible because generated cross-validation fixture JSON was not
   checked out LF-stable. Its fixture-LF successor `a3be8bc` is ineligible because the full
-  development audit reported two high stale transitive findings. The audit-lockfile successor
-  must restart the clean-SHA matrix.
+  development audit reported two high stale transitive findings. `77deec0` repaired the
+  lockfile, but has no complete A3 index; the package-contract cleanup needs a new SHA and
+  its own full matrix.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
 - [ ] P1: current scorecard collected and assessed; record PASS/FAIL/INCONCLUSIVE explicitly.
 - [ ] P2: Q1/Q2 decisions completed under existing budgets.
-- [ ] P3: exact `numpy-ts` peer and workflow diagnostic is implemented; one report-only smoke
-  lifecycle run passed locally. Full/quiet-host collection and its assessment remain open.
+- [x] P3 implementation: the exact `numpy-ts` peer, workflow diagnostic and tests exist;
+  one report-only smoke lifecycle run passed locally.
+- [ ] P3 result: full quiet-host collection and written workflow assessment remain open.
 - [ ] P4: one selected bottleneck experiment decided; an accepted gain is a separate result.
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** create a fresh isolated checkout at the audit-lockfile successor SHA and restart
-E1 from tool/dependency preflight; never splice `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`,
-`e9984d2`, or `a3be8bc` rows onto its successor evidence. E2 preparation can proceed alongside
-it.
+**Next action:** review/freeze the current package-contract cleanup, create a fresh isolated
+checkout of that new SHA, and run every E1/A3 row from tool/dependency preflight. If online
+audits cannot run locally, retain a passing approved audit result for that exact SHA before
+calling E1 complete. E2 preparation can proceed alongside it.

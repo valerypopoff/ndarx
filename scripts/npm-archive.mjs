@@ -10,6 +10,8 @@ import {
   assertNoInstallLifecycleScripts,
   nativeBinaryName,
   platformPackageName,
+  platformOptionalDependencies,
+  platformOptionalDependenciesMatch,
 } from './package-contract.mjs';
 
 const TAR_BLOCK_SIZE = 512;
@@ -398,16 +400,8 @@ export const assertRootArchiveContents = (
   if (packageManifest.scripts?.prepublishOnly !== DIRECT_PUBLISH_GUARD) {
     throw new Error('Archived root package is missing the direct-publish guard');
   }
-  const expectedOptionals = Object.fromEntries(
-    PLATFORM_PACKAGES.map(({ target }) => [
-      platformPackageName(rootPackage.name, target),
-      rootPackage.version,
-    ]),
-  );
-  if (
-    JSON.stringify(packageManifest.optionalDependencies) !==
-    JSON.stringify(expectedOptionals)
-  ) {
+  const expectedOptionals = platformOptionalDependencies(rootPackage.name, rootPackage.version);
+  if (!platformOptionalDependenciesMatch(packageManifest.optionalDependencies, expectedOptionals)) {
     throw new Error('Archived root optionalDependencies do not match the package contract');
   }
   if (!isDeepStrictEqual(packageManifest, rootPackage)) {

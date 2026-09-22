@@ -14,6 +14,7 @@ import {
   currentPlatformTarget,
   PLATFORM_PACKAGES,
   platformPackageName,
+  platformOptionalDependencies,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 
@@ -274,9 +275,7 @@ const createSyntheticPackageSet = async ({
       description: `Temporary ${label} root package for the ndarx release rehearsal`,
       license: 'MIT',
       files: ['REHEARSAL.txt'],
-      optionalDependencies: Object.fromEntries(
-        platformEntries.map(({ name }) => [name, version]),
-      ),
+      optionalDependencies: platformOptionalDependencies(rootPackageName, version),
     },
     `${label}:root:${version}`,
   );

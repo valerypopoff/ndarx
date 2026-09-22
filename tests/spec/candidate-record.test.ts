@@ -36,6 +36,7 @@ import {
   PLATFORM_PACKAGES,
   nativeBinaryName,
   platformPackageName,
+  platformOptionalDependencies,
 } from '../../scripts/package-contract.mjs';
 
 const temporaryDirectories: string[] = [];
@@ -141,10 +142,7 @@ const createReleaseFixture = async ({
   const rootManifest = JSON.parse(await readFile(resolve('package.json'), 'utf8')) as Record<string, unknown>;
   const packageVersion = version ?? String(rootManifest.version);
   rootManifest.version = packageVersion;
-  rootManifest.optionalDependencies = Object.fromEntries(PLATFORM_PACKAGES.map(({ target }) => [
-    platformPackageName('ndarx', target),
-    packageVersion,
-  ]));
+  rootManifest.optionalDependencies = platformOptionalDependencies('ndarx', packageVersion);
   await writeFile(join(root, 'package.json'), JSON.stringify(rootManifest));
 
   const rootBytes = rootArchive(rootManifest, identity);

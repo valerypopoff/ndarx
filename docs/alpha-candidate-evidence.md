@@ -5,14 +5,16 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-14. **Status: PARTIAL — product and scorecard tooling are locally
+Last updated: 2026-09-22. **Status: PARTIAL — product and scorecard tooling are locally
 validated, source dispositions are recorded, and no immutable candidate archive has been
 verified. A3's `b84eda5`, `9c604c8`, `2050c9b`, and `cca93f7` attempts exposed separate
 CRLF/LF and test-transform defects. The snapshot-LF successor `e9984d2` exposed generated
 fixture normalization under `autocrlf`; its fixture-LF successor `a3be8bc` passed the local
 suite/build/package/harness and fixture-freshness rows, but the full development audit still
 reported two high findings from stale permitted transitives. All six attempts are ineligible.
-The inspected audit-lockfile repair needs a new clean-SHA index.**
+The inspected audit-lockfile repair was committed as `77deec0`, but no complete A3 index
+exists for it. The subsequent package-contract cleanup changes the candidate input;
+validate its own frozen SHA before declaring an eligible candidate.**
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -50,8 +52,10 @@ package/harness/fixture rows in a new isolated checkout. Its full development
 inspected non-breaking `npm audit fix --package-lock-only --ignore-scripts` refresh updates
 only `package-lock.json`, synchronizes root optional platform selectors with the
 `0.1.0-alpha.1` manifest, and leaves four moderate dev-only Vitest advisories whose published
-fix is a separate Vitest 5 migration. The audit-lockfile successor must restart A3. No failed
-SHA is an eligible candidate, and no hosted candidate or current timed scorecard is implied.
+fix is a separate Vitest 5 migration. `77deec0` contains the repair but has no complete
+candidate-specific validation index. The subsequent package-contract cleanup changes source
+again, so the next A3 attempt must use a new SHA. No failed SHA is an eligible candidate,
+and no hosted candidate or current timed scorecard is implied.
 
 ## Current checkout and local blockers
 
@@ -63,7 +67,8 @@ SHA is an eligible candidate, and no hosted candidate or current timed scorecard
 | A3 third failed clean candidate | `2050c9b8429db7c2fc5a212f648b16ac715c88e3` | The normalized workflow fixture passed, along with every preceding source/build/API/adapter/runtime/type/compatibility/documentation row. The full native run reached 69 passing files and 3,916 passing assertions, then three suites failed to parse the hashbang in `benchmarks/wasm-report-worker.mjs` through `wasm-schema.mjs`. The direct Node CLI remains correct; Vitest's scoped transform had covered only `scripts/*.mjs`. Preserve this parser failure, extend the transform only to repository-owned non-dependency `.mjs` modules, and restart A3 from a new SHA. |
 | A3 fourth failed clean candidate | `cca93f7f8dacf2f516d6b9c91478f4f61c119fbd` | The repository-owned CLI transform passed; every preceding source/build/API/adapter/runtime/type/compatibility/documentation row passed, as did full native (72 files / 4,014 assertions) and forced-scalar-Wasm (71 files / 3,922 assertions; 92 native-only skips) suites. The native snapshot test rewrote its unchanged snapshot using LF in the `core.autocrlf` checkout, so the subsequent SIMD Wasm build correctly produced no identity and the flavor verifier rejected it. Pin the rewritten snapshot path to LF in `.gitattributes`, test the Git attribute contract, and restart A3 from a new SHA; do not treat an identity-less SIMD artifact as valid. |
 | A3 fifth failed clean candidate | `e9984d2e1236cf3f690d9ea6905adeab88069453` | The snapshot-LF policy held through full native (73 files / 4,015 assertions), forced-scalar-Wasm (72 files / 3,923 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes and diagnostic harnesses. `npm run fixtures:generate` used NumPy 2.2.6 and produced raw bytes whose Git blob hashes matched `HEAD`, but its LF output left the two generated cross-validation JSON files operationally dirty under `core.autocrlf`. That fails A3 clean-state proof. Pin those exact fixture paths to LF in `.gitattributes`, test the attributes, and restart A3 from a new SHA; do not reinterpret matching normalized contents as a clean candidate. |
-| A3 sixth failed clean candidate | `a3be8bca6c8f8f9ef51f8c7aee0d60afe19ae281` | The fixture-LF policy held through full native (73 files / 4,016 assertions), forced-scalar-Wasm (72 files / 3,924 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes, diagnostic harnesses, and exact NumPy 2.2.6 fixture freshness without a worktree diff. It is still ineligible because full development `npm audit --audit-level=high` reported two high findings through stale semver-permitted `browserslist` and `nanoid` transitives. Production audit was clean. The reviewed lockfile-only audit refresh removes those high findings, aligns the root optional platform versions to the manifest, and retains four moderate dev-only Vitest advisories that need a separately reviewed Vitest 5 migration. Commit that exact lockfile repair and restart A3; do not waive the audit row or splice a3be evidence into the successor. |
+| A3 sixth failed clean candidate | `a3be8bca6c8f8f9ef51f8c7aee0d60afe19ae281` | The fixture-LF policy held through full native (73 files / 4,016 assertions), forced-scalar-Wasm (72 files / 3,924 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes, diagnostic harnesses, and exact NumPy 2.2.6 fixture freshness without a worktree diff. It is still ineligible because full development `npm audit --audit-level=high` reported two high findings through stale semver-permitted `browserslist` and `nanoid` transitives. Production audit was clean. The reviewed lockfile-only audit refresh removes those high findings, aligns the root optional platform versions to the manifest, and retains four moderate dev-only Vitest advisories that need a separately reviewed Vitest 5 migration. That repair was committed as `77deec0`; do not waive the audit row or splice a3be evidence into a successor. |
+| A3 audit-repair baseline, not accepted | `77deec09b0ac0f29068de2513f6d7e604384b735` | The lockfile repair is committed and a clean detached `target/a3-77deec0` checkout exists. No complete command/log index, online npm audit verdict, or final A3 handoff is recorded for this SHA. The newer package-contract cleanup cannot be validated by its old checkout. Collect every A3 row on the resulting new SHA. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
@@ -135,7 +140,7 @@ between candidates.
 - [ ] Tester B is a different environment and, where possible, the complementary Node major and fallback path.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
 - [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
-- [ ] A candidate SHA has complete clean local validation and release notes/limitations.
+- [ ] A candidate SHA has complete source-specific validation, same-SHA audit evidence, and release notes/limitations.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 
 Only the checked items above can advance after direct evidence. Unknown access,

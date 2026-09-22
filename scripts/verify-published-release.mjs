@@ -20,6 +20,8 @@ import {
   PLATFORM_PACKAGES,
   currentPlatformTarget,
   platformPackageName,
+  platformOptionalDependencies,
+  platformOptionalDependenciesMatch,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 import {
@@ -246,23 +248,12 @@ const assertExactOptionalDependencies = ({
   rootPackageName,
   version,
 }) => {
-  const expected = Object.fromEntries(
-    PLATFORM_PACKAGES.map(({ target }) => [
-      platformPackageName(rootPackageName, target),
-      version,
-    ]),
-  );
+  const expected = platformOptionalDependencies(rootPackageName, version);
   const actual = metadata.optionalDependencies;
   if (!isRecord(actual)) {
     throw new Error(`${rootPackageName}@${version} is missing optionalDependencies`);
   }
-  const expectedEntries = Object.entries(expected).sort(([left], [right]) =>
-    left.localeCompare(right),
-  );
-  const actualEntries = Object.entries(actual).sort(([left], [right]) =>
-    left.localeCompare(right),
-  );
-  if (JSON.stringify(actualEntries) !== JSON.stringify(expectedEntries)) {
+  if (!platformOptionalDependenciesMatch(actual, expected)) {
     throw new Error(
       `${rootPackageName}@${version} registry optionalDependencies do not match all seven exact platform versions`,
     );

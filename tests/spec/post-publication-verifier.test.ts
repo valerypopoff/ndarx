@@ -8,6 +8,7 @@ import {
   PLATFORM_PACKAGES,
   currentPlatformTarget,
   platformPackageName,
+  platformOptionalDependencies,
 } from '../../scripts/package-contract.mjs';
 import {
   createRegistryClient,
@@ -72,9 +73,7 @@ const makeRegistryFixture = ({ provenance = true } = {}) => {
           version: VERSION,
           ...(packageName === ROOT_NAME
             ? {
-              optionalDependencies: Object.fromEntries(
-                platformEntries.map(({ name }) => [name, VERSION]),
-              ),
+              optionalDependencies: platformOptionalDependencies(ROOT_NAME, VERSION),
             }
             : {}),
           dist: {

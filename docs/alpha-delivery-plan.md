@@ -1,8 +1,8 @@
 # Alpha delivery: one candidate, two real users
 
-Planned 2026-09-09; reconciled and locally advanced 2026-09-12. **Status: OPEN — A1
-product work and scorecard tooling plus A2 source disposition are DONE locally. Candidate
-delivery has not started.**
+Planned 2026-09-09; reconciled 2026-09-22. **Status: OPEN — A1 product work and scorecard
+tooling plus A2 source disposition are DONE locally. A3 validation has started but no
+revision has completed its candidate-specific matrix.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
 The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
@@ -17,8 +17,9 @@ identity build. Its snapshot-LF successor `e9984d2` then passed both backend sui
 identity-bearing Wasm builds, package smokes and diagnostics, but generated fixture JSON
 became operationally dirty under `core.autocrlf`. Its fixture-LF successor `a3be8bc` passed
 the local suite/build/package/harness/fixture rows, but failed the full development audit on
-two high stale permitted transitives. Use the inspected audit-lockfile successor as A3's new
-starting revision; independent clean validation and all A4–A6 gates remain OPEN.
+two high stale permitted transitives. `77deec0` committed the inspected audit-lockfile
+repair. The subsequent package-contract cleanup changes the candidate source; validate
+its own frozen revision in the next A3 run. Independent clean validation and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -114,10 +115,10 @@ operate releases, but the two independent-user requirement must remain real.
 
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
-| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide and a committed source baseline exist; people and access are unassigned |
+| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide are DONE; people, task slots and access are unassigned |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete clean local validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; `b84eda5` failed the CRLF/LF API-reference check, `9c604c8` then failed an LF-only workflow fixture, `2050c9b` exposed a benchmark-worker hashbang outside the `scripts/`-only transform, `cca93f7` exposed an `autocrlf` snapshot rewrite before the SIMD identity build, `e9984d2` exposed generated fixture JSON normalization, and `a3be8bc` exposed two high stale dependency-audit findings; validate the audit-lockfile successor from scratch |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; six predecessor attempts are ineligible as indexed in the evidence ledger. `77deec0` committed the audit repair, but the current nine-file cleanup requires a new freeze; rerun the full matrix, including online audits, memory and retained command logs, on that exact SHA. |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -130,8 +131,8 @@ invited alpha, the documented disposition is that no current speed claim will be
 the controlled scorecard exists. This does not waive correctness, memory, archive, or canary
 requirements, and it does not complete Q1/Q2 or any beta performance gate.
 
-Estimate remaining work, not the completed A1 implementation: the next local packet plus
-A3 is approximately 1.5–3 engineering days if no new product blocker appears. A4/A5/operator
+Estimate remaining work, not the completed A1 implementation: source review plus A3 is
+approximately 1–3 engineering days if audit access is available and no product blocker appears. A4/A5/operator
 availability may add roughly 1–3 calendar weeks; public validation then needs seven clean
 days. Reforecast after source freeze and after the first hosted run. Missing access/testers
 can dominate that estimate. Do not start another feature wave merely to fill that wait.
@@ -571,10 +572,10 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable local packet:** execute A3's clean-SHA validation/freeze matrix for the
-audit-lockfile successor. `b84eda5`, `9c604c8`, `2050c9b`, `cca93f7`, `e9984d2`, and
-`a3be8bc` remain ineligible A3 attempts; do not splice their successful rows into the successor
-record. Arrange A0 people/access in parallel; do not wait for tester names to complete independent local work. A4
+**Next executable local packet:** review and freeze the current cleanup after `77deec0`,
+then execute A3's clean-SHA validation matrix on that new commit and record all original
+results. The six earlier failed attempts and `77deec0` cannot supply missing rows for it.
+Arrange A0 people/access in parallel; do not wait for tester names to complete independent local work. A4
 needs release authority; A5 needs both testers and A4's healthy bundle. Reserve any measurement
 window separately and retain Q1's existing retry budget. This plan audit changes documentation,
 not product code, benchmark results, candidate identity or external state.

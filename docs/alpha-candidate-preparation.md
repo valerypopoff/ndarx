@@ -1,10 +1,13 @@
-# Next local packet: scorecard repair, source dispositions, candidate validation
+# A1.4/A2 completion record and A3 candidate-validation matrix
 
 Commit reconciliation (2026-09-14): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
 diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21c4`.
-A3 remains OPEN. The [forward execution plan](alpha-execution-plan.md) connects this matrix
-to hosted archives, real applications, current performance and the beta scope decision.
+A3 remains OPEN. `77deec0` committed the later audit-lockfile repair; the subsequent
+package-contract cleanup changes the source input and requires its own frozen revision
+and complete matrix before this packet can produce an eligible candidate. The
+[forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
+real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14. **Status: PARTIAL — A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
@@ -19,8 +22,9 @@ fixture-freshness run then marked two semantically unchanged LF JSON fixtures di
 Windows `core.autocrlf` checkout. `a3be8bc` pinned those paths and passed the local
 suite/build/package/harness/fixture rows, but its full development audit exposed two high stale
 transitive findings. All six immutable SHAs are ineligible. The inspected audit-lockfile
-successor must receive a new clean validation record; do not splice any earlier attempt's rows
-into it.**
+successor is `77deec0`. It has no complete candidate-specific evidence index; current source
+changes require a new SHA and a full fresh validation record. Do not splice any earlier
+attempt's rows into it.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;
@@ -401,7 +405,7 @@ test launches against the same checkout; never overlap memory/timing with builds
 | 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, compatibility drift | Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
 | 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
 | 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
-| 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory local results present, no unexplained failure, exact final SHA/artifact inventory recorded |
+| 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory results, including same-SHA audit evidence, present; no unexplained failure; exact final SHA/artifact inventory recorded |
 
 Use process-scoped `NDARX_FORCE_WASM=1` only for intended fallback checks and restore the
 previous environment afterwards. Do not globally disable native loading. The existing packed
@@ -414,6 +418,13 @@ flavor files; that is not evidence that this packet's three-flavor build/validat
 The pinned fixture environment and audit tooling are setup dependencies, not performance
 measurements. Install/select them deliberately if needed. If unavailable, state which check
 did not run and keep its gate OPEN. Historical pass counts are not replacements.
+
+The existing `.github/workflows/dependency-audit.yml` defines the production and full npm
+high-severity audits plus RustSec. If local online audit access is unavailable, an approved
+run of that workflow may supply row 8 only when its checked-out full SHA is the frozen A3
+source and the original run/results and advisory dispositions are retained in the A3 index.
+A source-only workflow inspection, an audit of a different revision, or the old `a3be8bc`
+findings do not close the row. Continue other independent rows while audit access is arranged.
 
 ### 5.3 Local memory, failures and source changes
 
@@ -440,9 +451,10 @@ local package/memory outcomes, unresolved nonblocking limitations and reviewer d
 Use ordinary human-readable references; do not fabricate `candidate-record.json` or an
 archive digest before A4 creates them.
 
-**A3 DONE locally:** all required local checks pass on the isolated immutable source,
-the three disposition rows link that candidate's health evidence, and no unexplained local
-blocker remains. Local inability to produce other platforms is not a reason to fake them
+**A3 source validation DONE:** all required checkout checks pass on the isolated immutable
+source, the same-SHA audit evidence passes, the three disposition rows link that candidate's
+health evidence, and no unexplained blocker remains. Local inability to produce other
+platforms is not a reason to fake them
 or call the hosted gates DONE: those are explicitly handed to A4.
 
 The release operator receives: exact candidate SHA, intended version, scope/limitations,

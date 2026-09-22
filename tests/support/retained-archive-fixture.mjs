@@ -14,6 +14,7 @@ import {
   currentPlatformTarget,
   nativeBinaryName,
   platformPackageName,
+  platformOptionalDependencies,
 } from '../../scripts/package-contract.mjs';
 
 const TAR_BLOCK_SIZE = 512;
@@ -91,10 +92,10 @@ export async function writeRetainedArchiveFixture({
   const rootManifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   rootManifest.dependencies = {};
   delete rootManifest.devDependencies;
-  rootManifest.optionalDependencies = Object.fromEntries(PLATFORM_PACKAGES.map(({ target: platform }) => [
-    platformPackageName(rootManifest.name, platform),
+  rootManifest.optionalDependencies = platformOptionalDependencies(
+    rootManifest.name,
     rootManifest.version,
-  ]));
+  );
   const packageIdentity = { name: rootManifest.name, version: rootManifest.version };
   const loader = `// SYNTHETIC test fixture: no native module is executed.
 exports.loaderArtifactProvenance = {

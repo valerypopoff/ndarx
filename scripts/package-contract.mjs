@@ -105,6 +105,18 @@ const sortedStringEntries = (value) => {
   return entries.sort(([left], [right]) => left.localeCompare(right));
 };
 
+const sameStringEntries = (left, right) =>
+  left !== undefined && right !== undefined && JSON.stringify(left) === JSON.stringify(right);
+
+// Package manifests are JSON objects, so their declaration order is not part of
+// the contract. Compare the complete string-valued maps structurally wherever
+// a root package declares the platform optional dependencies.
+export const platformOptionalDependenciesMatch = (actualOptionals, expectedOptionals) =>
+  sameStringEntries(
+    sortedStringEntries(actualOptionals),
+    sortedStringEntries(expectedOptionals),
+  );
+
 // npm keeps a second root manifest in lockfileVersion 3. It must retain the
 // exact optional platform versions from package.json: stale metadata can make
 // clean installs resolve a different release contract than the packed root.
@@ -119,7 +131,7 @@ export const assertLockfileRootPlatformOptionals = (packageLock, expectedOptiona
   if (!expectedEntries) {
     throw new Error('Expected platform optionalDependencies must be a string-valued object');
   }
-  if (JSON.stringify(actualEntries) !== JSON.stringify(expectedEntries)) {
+  if (!sameStringEntries(actualEntries, expectedEntries)) {
     throw new Error(
       'package-lock.json root optionalDependencies must exactly match the platform package contract',
     );
