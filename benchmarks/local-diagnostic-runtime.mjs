@@ -6,11 +6,10 @@ import { closeSync, fstatSync, fsyncSync, ftruncateSync, linkSync, mkdirSync, op
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { spawnSync } from 'node:child_process';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 import { assertDirectoryChain, readBoundedFile } from '../scripts/bounded-evidence-file.mjs';
 import { evidencePathState, sameEvidenceIdentity } from '../scripts/evidence-file-identity.mjs';
-import { resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
+import { readCheckoutGitState, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,17 +21,6 @@ const present = (path) => {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 };
 const same = (left, right, message) => check(isDeepStrictEqual(left, right), message);
-
-export const localDiagnosticGitEnvironment = (environment = process.env) =>
-  Object.fromEntries(Object.entries(environment).filter(([name]) => !/^GIT_/i.test(name)));
-
-function git(args) {
-  // Checkout identity belongs to this probe owner, not an inherited GIT_DIR or
-  // GIT_WORK_TREE from the invoking shell (including Windows key variants).
-  const env = localDiagnosticGitEnvironment();
-  const result = spawnSync('git', args, { cwd: ROOT, env, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  return result.status === 0 ? result.stdout.trim() : null;
-}
 
 /** Conservative installed source inventory, not a claim that every file was executed. */
 export async function snapshotLocalDiagnosticSource(packageSource, nativePaths, runtime, runnerPaths = []) {
@@ -84,11 +72,11 @@ export async function snapshotLocalDiagnosticSource(packageSource, nativePaths, 
   for (const path of [...new Set([fileURLToPath(import.meta.url), ...runnerPaths])].sort()) {
     runnerArtifacts.push(await descriptor(ROOT, resolve(path), 4 * MIB));
   }
-  const status = git(['status', '--porcelain']);
+  const checkout = readCheckoutGitState(ROOT);
   return { packageRoot: root, packageIdentity: { name: packageSource.packageMetadata.name, version: packageSource.packageMetadata.version },
     inventoryKind: 'all-installed-dist-javascript-not-execution-coverage', javascriptArtifacts, packageArtifacts,
     nativeArtifact: await descriptor(root, nativePaths[0], 512 * MIB), runtime,
-    benchmarkCheckout: { root: ROOT, revision: git(['rev-parse', 'HEAD']), dirty: status === null ? null : status !== '' },
+    benchmarkCheckout: { root: ROOT, revision: checkout.gitRevision, dirty: checkout.worktreeDirty },
     runnerArtifacts, runnerInventoryKind: 'explicit-probe-owner-files-not-a-complete-module-closure' };
 }
 

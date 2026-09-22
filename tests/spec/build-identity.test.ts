@@ -17,6 +17,7 @@ import {
   collectCompiledJavaScriptArtifacts,
   readCheckoutGitState,
   readJavaScriptBuildIdentity,
+  reportSourceRevision,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../../scripts/artifact-provenance.mjs';
@@ -60,6 +61,19 @@ const cleanRepository = async (): Promise<string> => {
 };
 
 describe('build identity generation', () => {
+  it('attributes checkout reports to the checkout, not a stale build sidecar', () => {
+    const checkoutRevision = 'a'.repeat(40);
+    const artifactRevision = 'b'.repeat(40);
+    expect(reportSourceRevision(
+      { gitRevision: checkoutRevision, worktreeDirty: false }, artifactRevision,
+    )).toBe(checkoutRevision);
+    expect(reportSourceRevision(
+      { gitRevision: null, worktreeDirty: true }, artifactRevision,
+    )).toBeNull();
+    expect(reportSourceRevision(null, artifactRevision)).toBe(artifactRevision);
+    expect(reportSourceRevision(null, 'not-a-revision')).toBeNull();
+  });
+
   it('only returns a full revision for a clean Git worktree', async () => {
     const root = await cleanRepository();
     const revision = runGit(root, ['rev-parse', 'HEAD']);
@@ -69,6 +83,61 @@ describe('build identity generation', () => {
     expect(cleanGitBuildIdentity(root)).toBeNull();
     await rm(join(root, 'untracked.txt'));
     expect(cleanGitBuildIdentity(root)).toBe(revision);
+  });
+
+  it('allows a scoped status exclusion without hiding other dirty source', async () => {
+    const root = await cleanRepository();
+    await mkdir(join(root, 'benchmarks', 'baselines'), { recursive: true });
+    await writeFile(join(root, 'benchmarks', 'baselines', 'README.md'), 'tracked\n');
+    runGit(root, ['add', 'benchmarks/baselines/README.md']);
+    runGit(root, ['commit', '--quiet', '-m', 'track baseline documentation']);
+    const currentRevision = runGit(root, ['rev-parse', 'HEAD']);
+    await writeFile(join(root, 'benchmarks', 'baselines', 'report.json'), '{}\n');
+    const statusPathspec = ['.', ':(exclude,glob)benchmarks/baselines/*.json'];
+    expect(readCheckoutGitState(root)).toEqual({ gitRevision: currentRevision, worktreeDirty: true });
+    expect(readCheckoutGitState(root, { statusPathspec }))
+      .toEqual({ gitRevision: currentRevision, worktreeDirty: false });
+    await writeFile(join(root, 'benchmarks', 'baselines', 'README.md'), 'edited\n');
+    expect(readCheckoutGitState(root, { statusPathspec }))
+      .toEqual({ gitRevision: currentRevision, worktreeDirty: true });
+    await writeFile(join(root, 'benchmarks', 'baselines', 'README.md'), 'tracked\n');
+    await writeFile(join(root, 'benchmarks', 'baselines', 'tracked.json'), '{}\n');
+    runGit(root, ['add', 'benchmarks/baselines/tracked.json']);
+    runGit(root, ['commit', '--quiet', '-m', 'track baseline JSON']);
+    const trackedRevision = runGit(root, ['rev-parse', 'HEAD']);
+    await writeFile(join(root, 'benchmarks', 'baselines', 'tracked.json'), '{"edited":true}\n');
+    expect(readCheckoutGitState(root, { statusPathspec }))
+      .toEqual({ gitRevision: trackedRevision, worktreeDirty: true });
+    await writeFile(join(root, 'benchmarks', 'baselines', 'tracked.json'), '{}\n');
+    await writeFile(join(root, 'untracked-source.txt'), 'dirty\n');
+    expect(readCheckoutGitState(root, { statusPathspec }))
+      .toEqual({ gitRevision: trackedRevision, worktreeDirty: true });
+    await rm(join(root, 'untracked-source.txt'));
+    await writeFile(join(root, 'benchmarks', 'baselines', 'tracked.json'), '{"staged":true}\n');
+    runGit(root, ['add', 'benchmarks/baselines/tracked.json']);
+    expect(readCheckoutGitState(root, { statusPathspec }))
+      .toEqual({ gitRevision: trackedRevision, worktreeDirty: true });
+    expect(readCheckoutGitState(root, { statusPathspec: [] }))
+      .toEqual({ gitRevision: null, worktreeDirty: true });
+  });
+
+  it('rejects index flags that conceal tracked changes from Git status', async () => {
+    const root = await cleanRepository();
+    const revision = runGit(root, ['rev-parse', 'HEAD']);
+    for (const [set, clear] of [
+      ['--assume-unchanged', '--no-assume-unchanged'],
+      ['--skip-worktree', '--no-skip-worktree'],
+    ]) {
+      runGit(root, ['update-index', set, 'tracked.txt']);
+      expect(readCheckoutGitState(root))
+        .toEqual({ gitRevision: revision, worktreeDirty: true });
+      await writeFile(join(root, 'tracked.txt'), 'hidden edit\n');
+      expect(runGit(root, ['status', '--porcelain=v1'])).toBe('');
+      expect(cleanGitBuildIdentity(root)).toBeNull();
+      runGit(root, ['update-index', clear, 'tracked.txt']);
+      await writeFile(join(root, 'tracked.txt'), 'tracked\n');
+      expect(cleanGitBuildIdentity(root)).toBe(revision);
+    }
   });
 
   it('ignores redirected Git environment and rejects a nested source root', async () => {

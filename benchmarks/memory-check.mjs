@@ -43,6 +43,7 @@ import {
   isFullGitSha,
   readCheckoutGitState,
   readRetainedReleaseProvenance,
+  reportSourceRevision,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
@@ -136,9 +137,9 @@ const nativeArtifact = np.tier === 'native'
   ? await captureMemoryNativeArtifact(packageRoot, loadedNativeArtifacts)
   : null;
 const checkoutState = packageRootArgument ? null : readCheckoutGitState(checkoutRoot);
-const sourceRevision = isFullGitSha(javascriptIdentity.sidecar?.sourceRevision)
-  ? javascriptIdentity.sidecar.sourceRevision
-  : checkoutState?.gitRevision ?? null;
+const sourceRevision = reportSourceRevision(
+  checkoutState, javascriptIdentity.sidecar?.sourceRevision,
+);
 const worktreeDirty = checkoutState?.worktreeDirty ?? false;
 const provenanceAssessment = assessArtifactClaimProvenance({
   packageMode,

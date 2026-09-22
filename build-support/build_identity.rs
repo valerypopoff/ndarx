@@ -12,6 +12,7 @@ const FULL_GIT_SHA_LENGTH: usize = 40;
 // within one of those source locations.
 const PROVENANCE_INPUTS: &[&str] = &[
     ".cargo",
+    ".claude",
     ".github",
     "benchmarks",
     "build-support",
@@ -25,6 +26,7 @@ const PROVENANCE_INPUTS: &[&str] = &[
     "spikes",
     "src",
     "tests",
+    ".gitattributes",
     ".gitignore",
     "AGENTS.md",
     "build.rs",
@@ -115,6 +117,18 @@ fn is_full_git_sha(value: &str) -> bool {
     value.len() == FULL_GIT_SHA_LENGTH && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+fn git_index_flags_are_safe(output: &str) -> bool {
+    // Git status does not report tracked edits marked assume-unchanged or
+    // skip-worktree. Do not grant a clean build identity to such an index.
+    output.split('\0').filter(|entry| !entry.is_empty()).all(|entry| {
+        let bytes = entry.as_bytes();
+        bytes.len() > 1
+            && bytes[1] == b' '
+            && bytes[0].is_ascii_uppercase()
+            && bytes[0] != b'S'
+    })
+}
+
 pub fn clean_git_identity(workspace_root: &Path) -> Option<String> {
     let top_level = git_output(workspace_root, &["rev-parse", "--show-toplevel"])?;
     if workspace_root.canonicalize().ok()? != Path::new(&top_level).canonicalize().ok()? {
@@ -122,6 +136,9 @@ pub fn clean_git_identity(workspace_root: &Path) -> Option<String> {
     }
     let revision = git_output(workspace_root, &["rev-parse", "--verify", "HEAD"])?;
     if !is_full_git_sha(&revision) {
+        return None;
+    }
+    if !git_index_flags_are_safe(&git_output(workspace_root, &["ls-files", "-v", "-z"])?) {
         return None;
     }
     let status = git_output(
@@ -147,4 +164,25 @@ pub fn emit_clean_build_identity(workspace_root: &Path) {
     watch_provenance_inputs(workspace_root);
     let identity = clean_git_identity(workspace_root).unwrap_or_default();
     println!("cargo:rustc-env=NDARX_BUILD_IDENTITY={identity}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watches_every_tracked_top_level_entry() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if !root.join(".git").exists() {
+            return; // Source exports have no checkout identity to watch.
+        }
+        let tracked = git_output(&root, &["ls-files", "-z"]).expect("list tracked files");
+        for path in tracked.split('\0').filter(|path| !path.is_empty()) {
+            let top_level = path.split('/').next().unwrap_or_default();
+            assert!(
+                PROVENANCE_INPUTS.contains(&top_level),
+                "tracked top-level entry is not watched: {top_level}"
+            );
+        }
+    }
 }

@@ -25,9 +25,9 @@ import {
 import {
   assessArtifactClaimProvenance,
   assertPathBelow,
-  isFullGitSha,
   readCheckoutGitState,
   readRetainedReleaseProvenance,
+  reportSourceRevision,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
 } from '../scripts/artifact-provenance.mjs';
@@ -1305,9 +1305,7 @@ if (numpyReport) {
 
 const checkoutState = options.packageRoot ? null : readCheckoutGitState(ROOT);
 const sidecarRevision = javascriptIdentity.sidecar?.sourceRevision ?? null;
-const gitRevision = isFullGitSha(sidecarRevision)
-  ? sidecarRevision
-  : checkoutState?.gitRevision ?? null;
+const gitRevision = reportSourceRevision(checkoutState, sidecarRevision);
 // Retained package builds encode clean-source eligibility in the generated
 // identity. The benchmark checkout may legitimately have unrelated edits.
 const worktreeDirty = checkoutState?.worktreeDirty ?? false;

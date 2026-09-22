@@ -23,8 +23,8 @@ import {
   writeFileSync,
 } from 'fs';
 import { performance } from 'perf_hooks';
-import { spawnSync } from 'child_process';
 import { randomUUID } from 'crypto';
+import { isFullGitSha, readCheckoutGitState } from '../scripts/artifact-provenance.mjs';
 import {
   BENCHMARK_BASELINE_SCHEMA,
   BENCHMARK_THREAD_ENV_KEYS,
@@ -43,27 +43,13 @@ const DIST_LOADER = join(__dirname, '..', 'dist', 'loader.js');
 const DEFAULT_BASELINE_PATH = join(__dirname, 'baseline.json');
 const SUITE = 'ndarx-regression-v2';
 const REPOSITORY_ROOT = join(__dirname, '..');
-const FULL_SHA = /^[a-f0-9]{40}$/;
-
-function gitOutput(args) {
-  const result = spawnSync('git', args, {
-    cwd: REPOSITORY_ROOT,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  return result.status === 0 ? String(result.stdout || '').trim() : null;
-}
-
 function sourceProvenance({ ignoreBaselineEvidence = false } = {}) {
-  const sourceRevision = gitOutput(['rev-parse', 'HEAD']);
-  const statusArgs = ['status', '--porcelain', '--untracked-files=all'];
-  if (ignoreBaselineEvidence) {
-    statusArgs.push('--', '.', ':(exclude)benchmarks/baselines/**');
-  }
-  const status = gitOutput(statusArgs);
-  const worktreeDirty = status === null ? true : status.length > 0;
+  const { gitRevision, worktreeDirty } = readCheckoutGitState(REPOSITORY_ROOT,
+    ignoreBaselineEvidence
+      ? { statusPathspec: ['.', ':(exclude,glob)benchmarks/baselines/*.json'] }
+      : undefined);
   return {
-    sourceRevision: FULL_SHA.test(sourceRevision || '') ? sourceRevision : null,
+    sourceRevision: gitRevision,
     worktreeDirty,
   };
 }
@@ -397,23 +383,23 @@ const runtime = typeof showRuntime === 'function' ? showRuntime() : null;
 const loaderProvenance = await import(pathToFileURL(DIST_LOADER).href);
 const javascriptBuildIdentity = loaderProvenance.loaderArtifactProvenance?.javascriptBuildIdentity ?? null;
 const bindingMatchesJavaScript = loaderProvenance.loaderArtifactProvenance?.bindingMatchesJavaScript === true;
-// Baseline files are evidence outputs, not source inputs. Exclude only that
-// directory while creating a baseline so repeated --save observations do not
-// invalidate one another; gate mode always uses the full worktree status.
+// Only direct JSON baseline outputs are excluded during --save. Tracked
+// documentation or other source changes in that directory still mark it dirty;
+// gate mode always uses the full worktree status.
 const provenance = sourceProvenance({ ignoreBaselineEvidence: options.saveMode });
 const nativeBuildIdentity = runtime?.package?.buildIdentity ?? null;
 const environment = {
   ...await captureBenchmarkEnvironment({ tier, suite: SUITE, policy: POLICY }),
   ...provenance,
-  nativeBuildIdentity: FULL_SHA.test(nativeBuildIdentity || '') ? nativeBuildIdentity : null,
-  javascriptBuildIdentity: FULL_SHA.test(javascriptBuildIdentity || '') ? javascriptBuildIdentity : null,
+  nativeBuildIdentity: isFullGitSha(nativeBuildIdentity) ? nativeBuildIdentity : null,
+  javascriptBuildIdentity: isFullGitSha(javascriptBuildIdentity) ? javascriptBuildIdentity : null,
   bindingMatchesJavaScript,
   sourceArtifactMatch: tier === 'native'
     && !provenance.worktreeDirty
-    && FULL_SHA.test(provenance.sourceRevision || '')
-    && FULL_SHA.test(nativeBuildIdentity || '')
+    && isFullGitSha(provenance.sourceRevision)
+    && isFullGitSha(nativeBuildIdentity)
     && provenance.sourceRevision === nativeBuildIdentity
-    && FULL_SHA.test(javascriptBuildIdentity || '')
+    && isFullGitSha(javascriptBuildIdentity)
     && provenance.sourceRevision === javascriptBuildIdentity
     && bindingMatchesJavaScript,
 };

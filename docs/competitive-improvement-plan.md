@@ -264,8 +264,8 @@ Two to four weeks remains a best-case invited-alpha path. Four to eight weeks is
 
 | Item | Current state | Evidence needed to mark done |
 | --- | --- | --- |
-| Local native/Wasm, public-type, API, claim checks | DONE on mutable working tree | W0 clean-SHA evidence |
-| Transform repair and peer/workflow harness | Focused coverage exists | Review/commit and W0 validation |
+| Local native/Wasm, public-type, API, claim checks | DONE historically on clean `6dc2055` A3 checkout; changed source needs a new run | New-SHA A3, then hosted A4 exact-archive evidence |
+| Transform repair and peer/workflow harness | DONE locally and included in historical `6dc2055` A3 | New-SHA A3 and full quiet-host peer/workflow result remain separate |
 | Current NumPy 2.5.3 scorecard | OPEN | Three retained quiet-host reports and evaluator disposition |
 | Peer/workflow comparison | Smoke lifecycle done locally; assessment open | Complete reproducible report |
 | Hosted release bundle | OPEN | One digest-bound all-target rehearsal |
@@ -274,7 +274,7 @@ Two to four weeks remains a best-case invited-alpha path. Four to eight weeks is
 | Public alpha | OPEN | Authorized promotion and seven-day observation |
 | Beta readiness | OPEN | Alpha releases, adoption, frozen contract, and 30-day evidence |
 
-**Next executable action:** create a clean isolated checkout at the committed audit-lockfile
-successor SHA and run the existing A3 matrix from the beginning. In parallel, assign the release
+**Next executable action:** rerun A3 on this repair's clean committed SHA before
+the non-publishing hosted A4 rehearsal. In parallel, confirm the release
 operator and two independent canary task/environment slots. Do not start a new kernel optimization
 before W2 identifies the current user-visible bottleneck.

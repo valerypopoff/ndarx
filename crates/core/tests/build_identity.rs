@@ -96,6 +96,33 @@ fn clean_identity_tracks_dirty_detached_and_ref_states_without_stale_reuse() {
 }
 
 #[test]
+fn clean_identity_rejects_index_flags_that_hide_tracked_edits() {
+    let root = clean_repository();
+    let revision = git(&root, &["rev-parse", "HEAD"]);
+    for (set, clear) in [
+        ("--assume-unchanged", "--no-assume-unchanged"),
+        ("--skip-worktree", "--no-skip-worktree"),
+    ] {
+        git(&root, &["update-index", set, "tracked.txt"]);
+        assert_eq!(
+            build_identity::clean_git_identity(&root),
+            None,
+            "hidden-index flags cannot prove a clean source even before an edit"
+        );
+        fs::write(root.join("tracked.txt"), "hidden edit\n").expect("write hidden edit");
+        assert_eq!(git(&root, &["status", "--porcelain=v1"]), "");
+        assert_eq!(build_identity::clean_git_identity(&root), None);
+        git(&root, &["update-index", clear, "tracked.txt"]);
+        fs::write(root.join("tracked.txt"), "initial\n").expect("restore tracked input");
+        assert_eq!(
+            build_identity::clean_git_identity(&root).as_deref(),
+            Some(revision.as_str())
+        );
+    }
+    fs::remove_dir_all(&root).expect("remove temporary repository");
+}
+
+#[test]
 fn clean_identity_handles_linked_worktrees_and_source_exports() {
     let root = clean_repository();
     let linked = temporary_directory("build-identity-worktree");

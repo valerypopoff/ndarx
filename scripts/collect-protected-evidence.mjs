@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { assertPathBelow, isFullGitSha } from './artifact-provenance.mjs';
+import { assertPathBelow, gitIndexFlagsAreSafe, isFullGitSha } from './artifact-provenance.mjs';
 import { verifyCandidateRecord } from './candidate-record.mjs';
 import { runRetainedBenchmark } from './benchmark-retained-package.mjs';
 import {
@@ -91,8 +91,7 @@ export async function verifyProtectedCollectorCheckout({ root, sourceRevision, o
   }).trim();
   same(keyFor(git(['rev-parse', '--show-toplevel'])), keyFor(root), 'collector checkout root');
   same(git(['rev-parse', 'HEAD']), sourceRevision, 'collector checkout source revision');
-  const entries = git(['ls-files', '-v', '-z']).split('\0').filter(Boolean);
-  check(entries.every((entry) => entry[0] === entry[0].toUpperCase() && entry[0] !== 'S'),
+  check(gitIndexFlagsAreSafe(git(['ls-files', '-v', '-z'])),
     'collector checkout cannot use skip-worktree or assume-unchanged index flags');
   check(git(['status', '--porcelain=v1', '--untracked-files=normal']) === '', 'collector checkout must be clean');
   // Evidence must not self-dirty the checkout, or hide source edits through a status exclusion.

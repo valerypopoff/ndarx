@@ -3,8 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renam
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createLocalDiagnosticOutput, snapshotLocalDiagnosticSource, openLocalDiagnosticRuntime,
-  localDiagnosticGitEnvironment } from './local-diagnostic-runtime.mjs';
+import { createLocalDiagnosticOutput, snapshotLocalDiagnosticSource, openLocalDiagnosticRuntime } from './local-diagnostic-runtime.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
 
 function setup(t) {
@@ -166,10 +165,6 @@ test('loading brackets original disk bytes and rejects already-cached or coheren
 });
 
 test('source checkout identity ignores inherited Git directory/worktree overrides', async (t) => {
-  const environment = { PATH: 'kept', GITHUB_ACTIONS: 'kept', GIT_DIR: 'ignored',
-    Git_Work_Tree: 'ignored', GIT_CONFIG_COUNT: 'ignored' };
-  assert.deepEqual(localDiagnosticGitEnvironment(environment), { PATH: 'kept', GITHUB_ACTIONS: 'kept' });
-  assert.equal(environment.GIT_DIR, 'ignored');
   const { root } = setup(t);
   mkdirSync(join(root, 'dist'));
   writeFileSync(join(root, 'package.json'), '{"name":"ndarx","version":"fixture"}');

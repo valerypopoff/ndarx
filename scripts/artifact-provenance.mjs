@@ -19,11 +19,6 @@ export const JAVASCRIPT_BUILD_IDENTITY_SIDECAR =
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const FULL_GIT_SHA_PATTERN = /^[a-f0-9]{40}$/;
 
-const canonicalPathKey = (path) => {
-  const value = resolve(path);
-  return process.platform === 'win32' ? value.toLowerCase() : value;
-};
-
 const isRegularFile = (path) => {
   try {
     return lstatSync(path).isFile();
@@ -48,8 +43,14 @@ const normalizedPath = (path) => {
 export const isFullGitSha = (value) =>
   typeof value === 'string' && FULL_GIT_SHA_PATTERN.test(value);
 
+/** Git status omits edits hidden by these index flags. */
+export function gitIndexFlagsAreSafe(output) {
+  return typeof output === 'string' && output.split('\0').filter(Boolean).every((entry) =>
+    entry[1] === ' ' && /^[A-Z]$/.test(entry[0]) && entry[0] !== 'S');
+}
+
 /** Read only this physical checkout; failed or redirected Git probes cannot prove cleanliness. */
-export function readCheckoutGitState(root) {
+export function readCheckoutGitState(root, { statusPathspec = null } = {}) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)),
   );
@@ -64,15 +65,42 @@ export function readCheckoutGitState(root) {
   const topLevel = git(['rev-parse', '--show-toplevel']);
   if (!topLevel) return unavailable;
   try {
-    if (canonicalPathKey(realpathSync.native(root))
-      !== canonicalPathKey(realpathSync.native(topLevel))) return unavailable;
+    if (normalizedPath(realpathSync.native(root))
+      !== normalizedPath(realpathSync.native(topLevel))) return unavailable;
   } catch {
     return unavailable;
   }
   const revision = git(['rev-parse', '--verify', 'HEAD']);
-  const status = git(['status', '--porcelain=v1', '--untracked-files=all']);
+  const index = git(['ls-files', '-v', '-z']);
+  const statusArgs = ['status', '--porcelain=v1', '--untracked-files=all'];
+  if (statusPathspec !== null) {
+    if (!Array.isArray(statusPathspec) || statusPathspec.length === 0
+      || statusPathspec.some((pathspec) => typeof pathspec !== 'string' || !pathspec)) {
+      return unavailable;
+    }
+    statusArgs.push('--', ...statusPathspec);
+  }
+  const status = git(statusArgs);
+  // A scoped status may ignore generated, untracked reports, but must never
+  // hide edits or staging of a tracked path matching that exclusion.
+  const trackedChanges = statusPathspec === null ? [] : [
+    git(['diff', '--name-only', '--']),
+    git(['diff', '--cached', '--name-only', '--']),
+  ];
   const gitRevision = isFullGitSha(revision) ? revision.toLowerCase() : null;
-  return { gitRevision, worktreeDirty: gitRevision === null || status !== '' };
+  return {
+    gitRevision,
+    worktreeDirty: gitRevision === null || status !== '' || !gitIndexFlagsAreSafe(index)
+      || trackedChanges.some((change) => change !== ''),
+  };
+}
+
+/** A checkout report names its checkout, never a stale artifact's source. */
+export function reportSourceRevision(checkoutState, artifactRevision) {
+  const revision = checkoutState === null
+    ? artifactRevision
+    : checkoutState?.gitRevision;
+  return isFullGitSha(revision) ? revision : null;
 }
 
 export const sha256File = (path) =>
@@ -316,7 +344,7 @@ export function readRetainedReleaseProvenance(packageRoot, provenancePath, {
       || record.schemaVersion !== RETAINED_RELEASE_PROVENANCE_SCHEMA) {
     throw new Error(`release provenance schemaVersion must equal ${RETAINED_RELEASE_PROVENANCE_SCHEMA}`);
   }
-  if (canonicalPathKey(record.packageRoot || '') !== canonicalPathKey(source.root)) {
+  if (normalizedPath(record.packageRoot || '') !== normalizedPath(source.root)) {
     throw new Error('release provenance packageRoot does not match --package-root');
   }
   if (record.packageIdentity?.name !== expectedPackage.name

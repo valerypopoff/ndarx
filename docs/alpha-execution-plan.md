@@ -28,8 +28,11 @@ successor is committed as `77deec0`, but it has no complete A3 evidence index. T
 subsequent package-contract candidate `e5c2af6` found a new `rustls` RustSec advisory.
 The narrow lockfile repair `c641dcffbebee4750a731890abe424bf6374b7f2` passed the
 complete then-required clean-checkout A3 matrix, indexed in the evidence ledger. Later
-review reproduced a Git-provenance contract defect; its post-freeze fix reopens A3 for a
-new SHA. `c641dcf` is historical validation, not a hosted archive or current scorecard result.
+review reproduced a Git-provenance contract defect; the hardened `6dc2055` successor
+passed its own clean A3 matrix. Subsequent checkout-report attribution, shared
+Git/index-flag checks and Cargo-watch repairs require a new A3 source SHA. Both
+`c641dcf` and `6dc2055` are historical validation, not hosted archives or
+current scorecard results.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -367,10 +370,10 @@ Mark source implementation DONE separately from measurements, independent use an
 
 - [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
   is committed at `b84eda5`.
-- [ ] E1: clean candidate source validation reopened for a hardened SHA. `c641dcf` has
-  48 same-SHA historical command logs, online audits, three-flavor package smokes and
-  native/Wasm memory health, but post-freeze provenance defects prevent promotion of that
-  source. Freeze the fix and rerun all A3 rows; hosted archives remain E3.
+- [ ] E1: clean candidate source validation reopened for post-`6dc2055` provenance
+  changes. That source passed 48 same-SHA original logs, fresh online audits,
+  three-flavor package smokes and native/Wasm memory health, but a new committed
+  source must pass its own complete matrix. Hosted archives remain E3.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -383,8 +386,8 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** rerun complete A3 on the committed hardened source SHA, then obtain
-operator review and perform A4 hosted rehearsal on that SHA with
+**Next action:** rerun A3 on the clean committed SHA containing the provenance
+repair. Then obtain operator review and authorization for A4 hosted rehearsal with
 validated archive/observation retention. E2 preparation of the user-plus-friend
 canary pair proceeds alongside it, but actual OS/Node/application tasks and access remain
 unconfirmed. Keep current scorecard and Q1/Q2 timing in a separate quiet-host window.

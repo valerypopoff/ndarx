@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { readCheckoutGitState } from './artifact-provenance.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -37,22 +37,18 @@ function getPackageVersion() {
   } catch { return 'unknown'; }
 }
 
-function getGitHash() {
-  try {
-    return execSync('git rev-parse --short HEAD', { cwd: ROOT, encoding: 'utf-8' }).trim();
-  } catch { return 'unknown'; }
-}
-
 function getTier() {
   return process.env.NDARX_FORCE_WASM === '1' ? 'wasm' : 'native';
 }
 
+const checkout = readCheckoutGitState(ROOT);
 const metadata = {
   date: new Date().toISOString(),
   platform: `${process.platform}-${process.arch}`,
   nodeVersion: process.version,
   ndarxVersion: getPackageVersion(),
-  gitHash: getGitHash(),
+  gitHash: checkout.gitRevision ?? 'unknown',
+  checkoutDirty: checkout.worktreeDirty,
   tier: getTier(),
 };
 
@@ -94,6 +90,7 @@ function generateEntry() {
 | **Node.js** | ${metadata.nodeVersion} |
 | **ndarx version** | ${metadata.ndarxVersion} |
 | **Git hash** | ${metadata.gitHash} |
+| **Checkout dirty** | ${metadata.checkoutDirty} |
 | **Tier** | ${metadata.tier} |
 
 `;

@@ -1377,7 +1377,10 @@ Git's physical top level to equal the benchmark source root, and treats a failed
 revision/status query as dirty. A successful empty porcelain result with a full
 revision is the only checkout-clean result for memory, comparison, native/Wasm
 slowdown, and Vitest inventory reports.
-Retained-package reports use their separate archive/identity provenance instead.
+Checkout reports name the Git-observed revision, never a stale compiled sidecar's
+revision; an unavailable Git revision remains `null` even if that sidecar has a SHA.
+Retained-package reports use the artifact sidecar and their separate archive/identity
+provenance instead.
 The comparison report also records path, SHA-256, size, and modification time for the loaded
 native artifact and every module in the loaded `dist/` JavaScript closure, plus
 a deterministic closure digest. Canonical output replacement is atomic: a
@@ -1484,6 +1487,13 @@ do not approve these legacy snapshots as a shortcut.
    ```bash
    node benchmarks/regression.mjs --save --samples 3 --baseline benchmarks/baselines/candidate.native.json
    ```
+
+   The save path excludes untracked `benchmarks/baselines/*.json` output from
+   its checkout-status probe so its own report does not taint attribution.
+   Other changes, including edits or staging of tracked baseline JSON and
+   documentation, remain dirty. Both save and comparison reject redirected
+   Git state and index flags that can conceal tracked edits; a source revision
+   alone is not proof of clean-source measurements.
 
 5. Inspect the complete JSON: provenance, environment, policy, workload
    families, noise, and surprising results. Repeat on the same host to establish

@@ -7,11 +7,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
-import { spawnSync } from 'node:child_process';
 import { BENCHMARK_THREAD_ENV_KEYS, captureBenchmarkEnvironment } from './environment.mjs';
 import { buildWilliamsSchedule, summarizeComparisonRounds } from './comparison-schema.mjs';
 import { beginComparisonOutputAttempt, commitComparisonOutput, failComparisonOutputAttempt } from './comparison-output.mjs';
-import { assertPathBelow, assertRealPathBelow, collectCompiledJavaScriptArtifacts, javascriptClosureMetadata, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
+import { assertPathBelow, assertRealPathBelow, collectCompiledJavaScriptArtifacts, javascriptClosureMetadata, readCheckoutGitState, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MIB = 1024 ** 2;
@@ -276,11 +275,6 @@ export async function measureSize(layers, size, options, checkMemory, {
     correctnessPassed: true, samples, summaries };
 }
 
-function git(args) {
-  const result = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  return result.status === 0 ? result.stdout.trim() : null;
-}
-
 export function resolveAddLayerPackage(packageRoot = ROOT) {
   const source = resolveNdarxPackageRoot(packageRoot, { requireWasm: false });
   const loaderEntry = assertPathBelow(source.root, join(source.distRoot, 'loader.js'), 'native loader entry');
@@ -296,14 +290,14 @@ export function captureAddLayerSource(packageSource, nativePaths, runtime) {
   if (!lstatSync(path).isFile()) throw new Error('loaded native artifact must be a regular file');
   const artifact = (path) => ({ path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex'), sizeBytes: statSync(path).size });
   const nativeArtifact = artifact(path);
-  const status = git(['status', '--porcelain']);
+  const checkout = readCheckoutGitState(ROOT);
   return {
     packageRoot: packageSource.root, packageMetadata: packageSource.packageMetadata,
     // These executed/configuration inputs lie outside the compiled dist closure.
     packageLoaderArtifact: artifact(join(packageSource.root, 'index.js')),
     packageManifestArtifact: artifact(packageSource.packageJsonPath),
     // This identifies the runner checkout, never the selected package's code.
-    benchmarkCheckout: { root: ROOT, revision: git(['rev-parse', 'HEAD']), dirty: status === null ? null : status !== '' },
+    benchmarkCheckout: { root: ROOT, revision: checkout.gitRevision, dirty: checkout.worktreeDirty },
     nativeArtifact, runnerSha256: createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex'),
     runtime, javascriptClosure: javascriptClosureMetadata(packageSource.distRoot,
       collectCompiledJavaScriptArtifacts(packageSource.distRoot, { entries: ['index.js', 'experimental.js', 'loader.js'] })),

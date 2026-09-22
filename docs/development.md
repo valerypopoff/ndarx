@@ -127,7 +127,9 @@ npm run adapter:check
 
 The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. Each flavor exports the internal `__ndarxBuildIdentity` diagnostic and the builder rejects a mixed full-SHA/null or mismatched-SHA flavor set. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
 
-`dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes. The native and Wasm identity build scripts explicitly watch source-controlled worktree paths plus focused Git `HEAD`/index/ref state instead of recursively watching the repository root: that preserves dirty-worktree and checkout detection while excluding `target/`, generated distributions, and dependency directories that would make every build invalidate itself on its own output.
+`dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes. The native and Wasm identity build scripts explicitly watch source-controlled worktree paths, including `.claude` and `.gitattributes`, plus focused Git `HEAD`/index/ref state instead of recursively watching the repository root: that preserves dirty-worktree and checkout detection while excluding `target/`, generated distributions, and dependency directories that would make every build invalidate itself on its own output.
+The core build-identity test checks that every tracked top-level entry is covered by
+the watch list, so a newly tracked root file or directory cannot silently omit it.
 Both the Rust and JavaScript identity generators ignore inherited `GIT_*` overrides and
 require Git's physical top-level directory to equal the source root. An exported tree,
 nested subdirectory, failed Git probe, or dirty checkout emits no source identity; do not
@@ -184,6 +186,16 @@ may rewrite unchanged files during a full suite or freshness check; without this
 Windows `core.autocrlf` checkout can become semantically unchanged but operationally dirty, and
 the provenance guard must correctly withhold a later build identity. Keep the policy and its
 Git-attribute regression test when adding a rewritten snapshot or fixture output.
+Native/Rust and JavaScript build identity require the physical repository root, a full
+HEAD revision, a clean tracked/untracked status, and a Git index without
+`assume-unchanged` or `skip-worktree` entries. Git status alone does not reveal
+edits hidden by those index flags. Checkout-facing benchmark diagnostics and the
+regression gate use the same fail-closed JavaScript probe, which strips inherited
+`GIT_*` overrides. A scoped `--save` regression capture may ignore only
+untracked baseline JSON outputs; changes to tracked baseline files still make
+the checkout dirty. The legacy `perf:report` command labels its full
+revision from that same checkout probe and records dirty state explicitly; its
+historical report is still diagnostic, not protected release evidence.
 
 The documentation-link check excludes generated/dependency directories and the exact
 repository-relative `benchmarks/reports/local/` historical snapshot tree. Ordinary docs,

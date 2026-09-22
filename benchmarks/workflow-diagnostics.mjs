@@ -23,7 +23,8 @@ import {
 } from './comparison-lifecycle.mjs';
 import { buildWilliamsSchedule, summarizeComparisonRounds } from './comparison-schema.mjs';
 import { captureBenchmarkThreadEnvironment } from './environment.mjs';
-import { createLocalDiagnosticOutput, localDiagnosticGitEnvironment } from './local-diagnostic-runtime.mjs';
+import { createLocalDiagnosticOutput } from './local-diagnostic-runtime.mjs';
+import { readCheckoutGitState } from '../scripts/artifact-provenance.mjs';
 import {
   WORKFLOW_DIAGNOSTIC_ROOT,
   createWorkflowAdapters,
@@ -61,21 +62,10 @@ function assert(condition, message) {
 }
 
 function runnerIdentity() {
-  const git = spawnSync('git', ['rev-parse', 'HEAD'], {
-    cwd: WORKFLOW_DIAGNOSTIC_ROOT,
-    env: localDiagnosticGitEnvironment(),
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  const status = spawnSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], {
-    cwd: WORKFLOW_DIAGNOSTIC_ROOT,
-    env: localDiagnosticGitEnvironment(),
-    encoding: 'utf8',
-    windowsHide: true,
-  });
+  const checkout = readCheckoutGitState(WORKFLOW_DIAGNOSTIC_ROOT);
   return {
-    checkoutRevision: git.status === 0 ? String(git.stdout).trim() : null,
-    checkoutDirty: status.status === 0 ? String(status.stdout) !== '' : null,
+    checkoutRevision: checkout.gitRevision,
+    checkoutDirty: checkout.worktreeDirty,
     files: RUNNER_FILES.map((path) => ({
       path: relative(WORKFLOW_DIAGNOSTIC_ROOT, path).replaceAll('\\', '/'),
       sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),

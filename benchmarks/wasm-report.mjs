@@ -27,6 +27,7 @@ import {
   isFullGitSha,
   readCheckoutGitState,
   readRetainedReleaseProvenance,
+  reportSourceRevision,
   resolveNdarxPackageRoot,
 } from '../scripts/artifact-provenance.mjs';
 
@@ -428,9 +429,9 @@ async function main() {
     const rows = summarizeWasmSamples(samples);
     const checkoutState = options.packageRoot ? null : readCheckoutGitState(ROOT);
     const source = {
-      gitRevision: isFullGitSha(samples[0].native.artifactProvenance.javascriptBuildIdentity)
-        ? samples[0].native.artifactProvenance.javascriptBuildIdentity
-        : checkoutState?.gitRevision ?? null,
+      gitRevision: reportSourceRevision(
+        checkoutState, samples[0].native.artifactProvenance.javascriptBuildIdentity,
+      ),
       worktreeDirty: checkoutState?.worktreeDirty ?? false,
     };
     const runtime = {

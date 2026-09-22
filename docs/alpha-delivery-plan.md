@@ -1,9 +1,8 @@
 # Alpha delivery: one candidate, two real users
 
-Planned 2026-09-09; reconciled 2026-09-23. **Status: OPEN — A1 product work, scorecard
-tooling and A2 source disposition are DONE locally. `c641dcf` passed its historical A3
-matrix, but A3 is REOPENED for post-freeze Git-provenance hardening and a new frozen SHA;
-A4–A6 remain OPEN.**
+Planned 2026-09-09; reconciled 2026-09-23. **Status: OPEN — A1/A2 source work and
+the complete `6dc2055` A3 clean-source matrix passed locally, but subsequent
+provenance fixes reopen A3 for a new SHA. Operator review and A4–A6 remain OPEN.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
 The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
@@ -23,7 +22,8 @@ repair. Its package-contract successor `e5c2af6` passed product rows but found a
 RustSec `rustls` advisory. The narrow lockfile repair `c641dcf` passed a complete fresh A3
 matrix with captured original output. Later review found a Git-status fail-open diagnostic
 and ambient-Git build-identity redirection; their fixes postdate `c641dcf`, so that SHA
-must not advance to A4. Hosted archives and all A4–A6 gates remain OPEN.
+must not advance to A4. The hardened `6dc2055` successor has its own complete clean A3
+record, now historical for the changed source. Hosted archives and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -122,7 +122,7 @@ operate releases, but the two independent-user requirement must remain real.
 | A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user volunteered as operator and user plus friend as proposed independent testers; actual OS/Node/app tasks and hosted access remain unverified |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | REOPENED: `c641dcf` has a complete historical 48-log matrix, but the hardened source must be committed and validated from a new clean SHA before A4. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | REOPENED for post-`6dc2055` provenance changes; that SHA's 48-log matrix remains historical. Commit the repair and repeat the matrix on a new clean SHA before A4. |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -577,8 +577,8 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable packet:** rerun A3 in a clean checkout at the committed hardened
-source SHA. Only after that handoff may the operator run hosted A4, retaining
+**Next executable packet:** rerun A3 on the clean committed SHA containing this
+provenance repair. Only then arrange operator review and authorized hosted A4, retaining
 the root plus seven native archives, four observations and original workflow/run/attempt identities. Confirm
 two independent real application tasks and OS/Node environments before A5; do not count
 two runs by the same person. A4 needs release authority and repository access, and A5

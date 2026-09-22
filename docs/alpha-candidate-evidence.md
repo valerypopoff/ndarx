@@ -5,18 +5,19 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-23. **Status: PARTIAL — `c641dcf` passed its historical A3
-clean-source run, but A3 is REOPENED after post-freeze Git-provenance defects. Do not use
-that SHA for A4. No hosted root-plus-seven archive bundle, archive-bound observations or
-two independent application reports have been verified.**
+Last updated: 2026-09-23. **Status: PARTIAL — `6dc2055` passed its complete
+clean-checkout A3 matrix, but subsequent provenance fixes reopen A3 for a new
+committed SHA. Operator review and A4 hosted execution remain OPEN. No hosted
+root-plus-seven archive bundle, archive-bound observations or two independent
+application reports have been verified.**
 The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
 passed its product/build/package/fixture rows but revealed a new RustSec advisory for locked
 `rustls` 0.23.36; its transcript logs also did not capture native-tool output. `c641dcf`
 updates the lockfile, passes the same-SHA strict RustSec check and has complete captured
 command output. Later review found that failed Git status could be reported as clean in
 checkout diagnostics and inherited `GIT_*` overrides could redirect build identity to a
-different clean repository. Those fixes postdate `c641dcf`; do not merge their tests with
-the historical A3 run.
+different clean repository. Those fixes postdate `c641dcf`; the independent
+`6dc2055` A3 run below validates them without merging the historical logs.
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -73,18 +74,65 @@ is implied.
 | A3 sixth failed clean candidate | `a3be8bca6c8f8f9ef51f8c7aee0d60afe19ae281` | The fixture-LF policy held through full native (73 files / 4,016 assertions), forced-scalar-Wasm (72 files / 3,924 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes, diagnostic harnesses, and exact NumPy 2.2.6 fixture freshness without a worktree diff. It is still ineligible because full development `npm audit --audit-level=high` reported two high findings through stale semver-permitted `browserslist` and `nanoid` transitives. Production audit was clean. The reviewed lockfile-only audit refresh removes those high findings, aligns the root optional platform versions to the manifest, and retains four moderate dev-only Vitest advisories that need a separately reviewed Vitest 5 migration. That repair was committed as `77deec0`; do not waive the audit row or splice a3be evidence into a successor. |
 | A3 audit-repair baseline, not accepted | `77deec09b0ac0f29068de2513f6d7e604384b735` | The lockfile repair is committed and a clean detached `target/a3-77deec0` checkout exists. No complete command/log index, online npm audit verdict, or final A3 handoff is recorded for this SHA. The newer package-contract cleanup cannot be validated by its old checkout. Collect every A3 row on the resulting new SHA. |
 | A3 seventh failed clean candidate | `e5c2af6676e18d44c5b5de67319f429345e594b8` | The committed seven-platform package-contract cleanup passed the Rust, native and forced-Wasm suites, all three Wasm builds, package consumers, harnesses and NumPy 2.2.6 fixture freshness in a clean detached checkout. Online production npm audit found zero vulnerabilities; the full audit found only four moderate dev-only Vitest advisories. The refreshed RustSec database found `RUSTSEC-2026-0285` in locked `rustls` 0.23.36, reached through optional MKL build tooling. This blocks A3. Preserve the failed audit and the attempt; its PowerShell transcript files did not retain native command output, so its passing rows cannot be promoted to a complete log index. |
-| A3 historical validation, now superseded | `c641dcffbebee4750a731890abe424bf6374b7f2` | The narrow `rustls` 0.23.45 / `rustls-webpki` 0.103.15 lock refresh passed every then-required A3 row in clean detached `target/a3-c641dcf`. The exact 48-command index, artifact hashes, audits and memory reports remain below. Reproduced post-freeze provenance defects block promotion of this SHA; freeze and validate the hardened successor from scratch. |
+| A3 historical validation, now superseded | `c641dcffbebee4750a731890abe424bf6374b7f2` | The narrow `rustls` 0.23.45 / `rustls-webpki` 0.103.15 lock refresh passed every then-required A3 row in clean detached `target/a3-c641dcf`. The exact 48-command index, artifact hashes, audits and memory reports remain below. Reproduced post-freeze provenance defects block promotion of this SHA; the hardened successor has its own independent record. |
+| A3 historical validation, now superseded for changed source | `6dc20553c09c66e5426789218c4761cb625ee300` | Clean detached `target/a3-6dc2055` completed all 48 ordered A3 commands with current audits, native/Wasm memory, three Wasm flavors and exact-source build identities. The local evidence index and artifact hashes are below. Later checkout-report, Git/index-flag and Cargo-watch fixes do not inherit this proof; a new committed SHA needs a complete A3 rerun. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
-| A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `c641dcf` A3 validation is indexed below. |
+| A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
-| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim and now link the clean `c641dcf` A3 memory and package results. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
+| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; the unchanged Rust owners now have clean `6dc2055` A3 core, package and memory results. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | The 2026-09-09 pinned Python 3.12 preflight passed with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas. Timing did not begin because a ten-second host sample recorded 52.29–72.42% total CPU usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. The remaining retry is reserved for a named quiet window. |
 | Current-alpha scorecard Python preflight | DONE locally 2026-09-23; timing OPEN | A separate ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact `comparison-cases-current.json` / fixed-one-thread `--preflight` passed against `c641dcf`; original output is `target/current-scorecard-preflight-c641dcf-escalated.txt`. An initial sandboxed invocation could not execute the interpreter; the approved retry passed with no source change. The eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | Do not dispatch `c641dcf`; first complete a new A3 matrix on the hardened SHA, then obtain operator approval and repository access and retain exact hosted run/archive identity. |
+| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | First freeze and pass A3 on the post-`6dc2055` source. Then obtain operator approval and repository access, dispatch the non-publishing rehearsal on that exact new SHA, and retain its original hosted run/attempt and archive identity. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
 | Independent canary reports | OPEN | User and friend volunteered as the proposed pair, but their actual OS/Node environments, real application tasks and reports are unconfirmed. |
+
+### Historical A3 clean-source validation record — `6dc2055`, 2026-09-23
+
+The detached `target/a3-6dc2055` checkout remained clean at full SHA
+`6dc20553c09c66e5426789218c4761cb625ee300` under the checkout owner's Git
+identity. The ignored `target/a3-6dc2055-logs/10-command-index.csv` names 48 unique
+original command logs with timestamps, exact SHA, zero exit code, byte count and SHA-256;
+`10-evidence-audit.json` rechecks every log hash and name against the ordered matrix.
+`10-artifact-inventory.txt` hashes both lockfiles, the Windows native addon, the
+JavaScript identity files and all scalar/SIMD/relaxed-SIMD Wasm glue/binary pairs.
+The local handoff archive `target/a3-6dc2055-evidence.zip` is 103,361 bytes,
+SHA-256 `CD47ED5D5E037C44A34ACE7DF2C13E314696F21EE258FD204C00C2ED77CFFEA3`.
+These paths are ignored local evidence, not durable hosted candidate records; copy the
+original logs to operator-approved storage before external handoff. A sandboxed Git
+probe could not read the gold-fixture directory and falsely displayed deletions, while
+owner-context Git saw all 46 fixture directories and a clean checkout. Build identities
+were checked only under that owning context and match the exact full SHA.
+
+| Matrix rows | Exact local outcome |
+| --- | --- |
+| 1–2: prerequisites/Rust | Node 22.22.3, npm 10.9.8, Rust/Cargo 1.95.0 and wasm-pack 0.13.1; exact-lock install, platform contract, formatting, workspace/diagnostic Clippy, all-target/feature checks, 766 default and 763 no-default core unit tests, examples and allocation integrations pass. Dedicated Cargo output stayed outside the candidate checkout. |
+| 3–5: builds/product | Release native, scalar/SIMD/relaxed-SIMD Wasm and TypeScript builds pass. Stable/experimental JavaScript closure identities and both runtime tiers name the full SHA. API, adapter, runtime, compatibility, declarations, documentation and process parity pass. Native Vitest passes 74 files/4,021 tests; forced scalar Wasm passes 73 files/3,929 tests with 92 expected native-only skips. |
+| 6–7: package/harness | Package verification, empty-consumer native and all-flavor Wasm installations, CJS/ESM/examples/strict TypeScript, comparison/workflow/reference/link harnesses and the diagnostic sweep pass; the latter has 546 passes and two expected skips. Local package smokes do not supply seven hosted native targets. |
+| 8: fixtures/security | NumPy 2.2.6 regenerates 742 direct and 336 randomized fixtures without a source diff. Production npm audit finds zero vulnerabilities; full high-severity audit exits 0 with four moderate development-only Vitest-chain advisories requiring separately reviewed major migration. Fresh RustSec audit exits 0, ignoring only the two already-dispositioned unmaintained IDs (`RUSTSEC-2024-0436`, `RUSTSEC-2026-0173`); no vulnerability is waived. |
+| 9–10: memory/final identity | Fresh native and forced-Wasm processes pass allocation rejection and 256/96 MiB growth limits. Native baseline/peak/post-GC RSS: 97,099,776 / 117,669,888 / 107,155,456 bytes; Wasm: 97,337,344 / 127,975,424 / 119,017,472 bytes. Reports name the clean full SHA; companion runtime processes report native and relaxed-SIMD Wasm. Checkout-mode claim eligibility remains false as expected; A4 retained-package memory is separate. Final 48-log and 11-artifact audit passes. |
+
+The unchanged A2 reduction, pool and borrowed-output owners remain included for alpha
+without a speed claim. Q1/Q2 timing, the current NumPy 2.5.3 scorecard, operator review,
+hosted detector/runtime/archive evidence, real canaries and publication remain OPEN.
+The later benchmark-report revision repair, shared checkout/index-flag checks and Cargo
+provenance-watch additions are not part of this SHA. They require a fresh source freeze
+and full A3 matrix before A4.
+
+Post-freeze review on the mutable main checkout: the checkout-versus-sidecar regression,
+retained-provenance suite, both backend-focused suites, core build-identity tests,
+documented Rust Clippy/type checks and docs checks pass after the repair. The 73
+non-gold native Vitest files pass together (3,948 tests), and all 74 gold tests pass
+standalone. The npm-wrapped combined 74-file invocation repeatedly fails only on
+`EPERM` opening gold `.npy` fixtures in this primary checkout, including an
+owner-context retry. A direct one-worker invocation of the same native Vitest
+suite passed all 74 files and 4,024 tests on this mutable checkout, separating
+the nested-launch fixture-read failure from a product assertion. Additional
+review then hardened Git index-flag detection and shared the physical-checkout
+probe across regression and local diagnostic reports. None of these mutable
+checkout passes counts as a new A3 matrix; validate the next frozen SHA in a
+fresh detached checkout.
 
 ### Historical A3 clean-source validation record — `c641dcf`, 2026-09-23
 
@@ -121,8 +169,8 @@ review, not release approval. No root-plus-seven hosted archive hashes, workflow
 manifest digest, current 2.5.3 scorecard, independent application result, registry state
 or publication approval has been recorded. The post-freeze CI no-default suite step,
 benchmark Git-status guard and Rust/JavaScript build-identity repairs are not part of
-`c641dcf`. Repeat the complete A3 matrix on their committed successor and only then consider A4
-on the new exact SHA. A later commit cannot inherit this old A3 record merely because
+`c641dcf`. Its committed successor `6dc2055` has its own complete A3 record above,
+but later source fixes now also require a new A3 run. A later commit cannot inherit an old A3 record merely because
 package bytes appear unchanged.
 
 Do not erase, overwrite, or relabel historical local reports. A source change may
@@ -152,7 +200,7 @@ three-install retained-runner integration (44 tests), public/harness typechecks,
 claims/links, the reduction guard, 40 pool tests in each feature configuration, and the
 borrowed-output unit/allocation/placement checks in each configuration. It did not run a full
 candidate build matrix, real timings, memory collection, hosted jobs or consumer canaries;
-the separate `c641dcf` A3 record above now supplies the local build and memory rows, while
+the separate `6dc2055` A3 record above supplies historical local build and memory rows, while
 real timings, hosted jobs and consumer canaries remain OPEN.
 
 ## Candidate record template
@@ -186,7 +234,9 @@ between candidates.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
 - [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
 - [x] The `c641dcf` source SHA has a complete historical local validation and same-SHA audit index, now superseded by a reproduced provenance defect; it is not a releasable A3 exit.
-- [ ] The hardened successor SHA has a complete new A3 matrix and operator-reviewed limitations.
+- [x] The hardened `6dc2055` source has a complete historical A3 matrix and clean-source evidence index.
+- [ ] The post-`6dc2055` provenance repair is committed and passes its own complete A3 matrix.
+- [ ] The operator has reviewed the new candidate's exact limitations and authorized hosted A4 execution.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 
 Only the checked items above can advance after direct evidence. Unknown access,
