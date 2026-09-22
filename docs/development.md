@@ -700,8 +700,14 @@ cargo test --locked -p ndarx-core
 ```
 
 The reviewed lock currently has two informational `unmaintained` warnings and
-no RustSec vulnerability or unsoundness warning: `paste` (`RUSTSEC-2024-0436`)
-is a compile-time transitive dependency in the nalgebra/faer graph, and
+no RustSec vulnerability or unsoundness warning after the `rustls` transitive
+was pinned to 0.23.45 (and `rustls-webpki` to 0.103.15). The previous
+`rustls` 0.23.36 lock entry triggered `RUSTSEC-2026-0285` on 2026-09-23; it
+was reachable through the optional MKL build/download dependency graph even
+though the default `cargo tree` did not select it. Do not waive a newly
+reported vulnerability because the default feature graph omits it.
+`paste` (`RUSTSEC-2024-0436`) is a compile-time transitive dependency in the
+nalgebra/faer graph, and
 `proc-macro-error2` (`RUSTSEC-2026-0173`) is in the optional MKL build-tool
 graph. The recovery update moved `anyhow` and both locked `rand` lines to the
 patch releases that fix their 2026 soundness advisories. CI ignores only those
