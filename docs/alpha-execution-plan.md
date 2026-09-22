@@ -25,9 +25,11 @@ but generated fixture JSON became operationally dirty under `core.autocrlf`. Its
 successor `a3be8bc` passed those local rows, but the full development audit exposed two high
 stale permitted transitive findings. All six attempts are ineligible. The inspected audit-lockfile
 successor is committed as `77deec0`, but it has no complete A3 evidence index. The
-subsequent package-contract cleanup changes the candidate input and must be validated on
-its own frozen SHA in the next full A3 run. Local contract checks and focused tests pass;
-they do not substitute for the candidate-specific matrix.
+subsequent package-contract candidate `e5c2af6` found a new `rustls` RustSec advisory.
+The narrow lockfile repair `c641dcffbebee4750a731890abe424bf6374b7f2` passed the
+complete then-required clean-checkout A3 matrix, indexed in the evidence ledger. Later
+review reproduced a Git-provenance contract defect; its post-freeze fix reopens A3 for a
+new SHA. `c641dcf` is historical validation, not a hosted archive or current scorecard result.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
 The first useful promise is preprocessing, reductions, joins and matrix projection with
@@ -206,6 +208,11 @@ commands in [current-alpha scorecard](benchmarking.md#current-alpha-scorecard): 
 `bench:retained --suite comparison` invocations with `comparison-cases-current.json`, fixed
 one thread, 12 rounds, 150 ms target and three warmups; then `bench:alpha:floor`.
 
+The separate Python 3.12.10 / NumPy 2.5.3 / threadpoolctl 3.6.0 profile and exact
+`c641dcf` read-only preflight passed locally on 2026-09-23. This clears setup only; the
+retained-report collection and verdict remain OPEN until A4's validated bundle and a quiet
+host are available.
+
 Reserve a quiet host, inspect its current load and record the existing thread/power/runtime
 conditions. Do not stop unrelated processes implicitly. No builds, installs, tests, other
 benchmark workers or concurrent measurements may overlap the timed workload. Respect the
@@ -360,17 +367,10 @@ Mark source implementation DONE separately from measurements, independent use an
 
 - [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
   is committed at `b84eda5`.
-- [ ] E1: clean candidate validation complete. `b84eda5` is ineligible because the clean
-  documentation gate compared CRLF checkout text against LF generator output; its `9c604c8`
-  successor is ineligible because a runtime-support negative-control fixture assumed LF; and
-  its `2050c9b` successor is ineligible because a benchmark worker CLI was outside the
-  `scripts/`-only test transform. Its `cca93f7` successor is ineligible because a snapshot
-  rewrite dirtied the `autocrlf` checkout before the SIMD build could establish identity. Its
-  `e9984d2` successor is ineligible because generated cross-validation fixture JSON was not
-  checked out LF-stable. Its fixture-LF successor `a3be8bc` is ineligible because the full
-  development audit reported two high stale transitive findings. `77deec0` repaired the
-  lockfile, but has no complete A3 index; the package-contract cleanup needs a new SHA and
-  its own full matrix.
+- [ ] E1: clean candidate source validation reopened for a hardened SHA. `c641dcf` has
+  48 same-SHA historical command logs, online audits, three-flavor package smokes and
+  native/Wasm memory health, but post-freeze provenance defects prevent promotion of that
+  source. Freeze the fix and rerun all A3 rows; hosted archives remain E3.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -383,7 +383,8 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** review/freeze the current package-contract cleanup, create a fresh isolated
-checkout of that new SHA, and run every E1/A3 row from tool/dependency preflight. If online
-audits cannot run locally, retain a passing approved audit result for that exact SHA before
-calling E1 complete. E2 preparation can proceed alongside it.
+**Next action:** rerun complete A3 on the committed hardened source SHA, then obtain
+operator review and perform A4 hosted rehearsal on that SHA with
+validated archive/observation retention. E2 preparation of the user-plus-friend
+canary pair proceeds alongside it, but actual OS/Node/application tasks and access remain
+unconfirmed. Keep current scorecard and Q1/Q2 timing in a separate quiet-host window.

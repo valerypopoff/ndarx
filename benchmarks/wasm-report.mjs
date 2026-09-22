@@ -2,7 +2,6 @@
 /** Counterbalanced, repeated native-versus-Wasm diagnostic report. */
 
 import { existsSync, lstatSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -26,6 +25,7 @@ import {
 import {
   assessArtifactClaimProvenance,
   isFullGitSha,
+  readCheckoutGitState,
   readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
 } from '../scripts/artifact-provenance.mjs';
@@ -168,11 +168,6 @@ function madPercent(values) {
   const middle = median(values);
   if (!Number.isFinite(middle) || middle === 0) return 0;
   return median(values.map((value) => Math.abs(value - middle))) / Math.abs(middle) * 100;
-}
-
-function commandOutput(command, args) {
-  const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
-  return result.status === 0 ? String(result.stdout || '').trim() : 'unavailable';
 }
 
 function applyThreadPolicy(threads) {
@@ -431,19 +426,12 @@ async function main() {
     }
     await isolation?.assertUnchanged();
     const rows = summarizeWasmSamples(samples);
-    const checkoutRevision = options.packageRoot
-      ? null
-      : commandOutput('git', ['rev-parse', 'HEAD']);
+    const checkoutState = options.packageRoot ? null : readCheckoutGitState(ROOT);
     const source = {
       gitRevision: isFullGitSha(samples[0].native.artifactProvenance.javascriptBuildIdentity)
         ? samples[0].native.artifactProvenance.javascriptBuildIdentity
-        : (isFullGitSha(checkoutRevision)
-          ? checkoutRevision
-          : null),
-      worktreeDirty: options.packageRoot ? false : (() => {
-        const status = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
-        return status !== 'unavailable' && status !== '';
-      })(),
+        : checkoutState?.gitRevision ?? null,
+      worktreeDirty: checkoutState?.worktreeDirty ?? false,
     };
     const runtime = {
       native: samples[0].native.runtime,

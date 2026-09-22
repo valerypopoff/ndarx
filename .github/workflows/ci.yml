@@ -61,6 +61,9 @@ jobs:
       - name: Run Rust tests
         run: cargo test --locked -p ndarx-core
 
+      - name: Run scalar core tests without default features
+        run: cargo test --locked -p ndarx-core --no-default-features
+
       - name: Test core diagnostic contracts
         run: |
           cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch

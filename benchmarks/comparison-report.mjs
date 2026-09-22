@@ -26,6 +26,7 @@ import {
   assessArtifactClaimProvenance,
   assertPathBelow,
   isFullGitSha,
+  readCheckoutGitState,
   readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
@@ -568,11 +569,6 @@ function packageVersion(name, fallback = 'unavailable') {
   } catch {
     return fallback;
   }
-}
-
-function commandOutput(command, args) {
-  const run = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
-  return run.status === 0 ? String(run.stdout || '').trim() : 'unavailable';
 }
 
 function makeArange(n) {
@@ -1307,16 +1303,14 @@ if (numpyReport) {
   mergeNumpyCases(nodeCases, numpyReport);
 }
 
-const checkoutRevision = commandOutput('git', ['rev-parse', 'HEAD']);
-const checkoutStatus = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
-const checkoutWorktreeDirty = checkoutStatus !== '' && checkoutStatus !== 'unavailable';
+const checkoutState = options.packageRoot ? null : readCheckoutGitState(ROOT);
 const sidecarRevision = javascriptIdentity.sidecar?.sourceRevision ?? null;
 const gitRevision = isFullGitSha(sidecarRevision)
   ? sidecarRevision
-  : (!options.packageRoot && isFullGitSha(checkoutRevision) ? checkoutRevision : null);
+  : checkoutState?.gitRevision ?? null;
 // Retained package builds encode clean-source eligibility in the generated
 // identity. The benchmark checkout may legitimately have unrelated edits.
-const worktreeDirty = options.packageRoot ? false : checkoutWorktreeDirty;
+const worktreeDirty = checkoutState?.worktreeDirty ?? false;
 const ndarxLinalgBackends = experimental.linalgBackendConfig();
 const buildIdentity = loaderArtifactProvenance?.bindingBuildIdentity
   ?? runtimeIdentity?.package?.buildIdentity

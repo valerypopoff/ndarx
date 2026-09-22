@@ -128,6 +128,12 @@ npm run adapter:check
 The scalar Wasm build first removes every generated scalar/SIMD flavor and package-control file, builds into a temporary directory, verifies the expected files, and then installs only the completed scalar artifacts. It recreates the intentionally empty `wasm-dist/.npmignore` so wasm-pack's generated `.gitignore` cannot hide the selected `wasm-dist/` files from the root npm package. SIMD and relaxed-SIMD commands replace only their own flavor through the same temporary-directory boundary. Each flavor exports the internal `__ndarxBuildIdentity` diagnostic and the builder rejects a mixed full-SHA/null or mismatched-SHA flavor set. The Wasm package manifest enables Binaryen validation for every instruction family that these three Rust targets may emit; those validator flags do not add SIMD instructions to the scalar module. This prevents a failed or scalar-only build from packaging stale optional flavors, makes clean-checkout packing independent of ignored local files, and prevents optional flavor builds from failing only at the optimizer step.
 
 `dist/`, `wasm-dist/`, generated napi loader files, and native `.node` binaries are build artifacts and remain ignored. Do not commit them. `Cargo.lock` is the deliberate exception: review and commit lockfile changes whenever dependency resolution changes. The native and Wasm identity build scripts explicitly watch source-controlled worktree paths plus focused Git `HEAD`/index/ref state instead of recursively watching the repository root: that preserves dirty-worktree and checkout detection while excluding `target/`, generated distributions, and dependency directories that would make every build invalidate itself on its own output.
+Both the Rust and JavaScript identity generators ignore inherited `GIT_*` overrides and
+require Git's physical top-level directory to equal the source root. An exported tree,
+nested subdirectory, failed Git probe, or dirty checkout emits no source identity; do not
+substitute a nearby clean repository's SHA. Git's repository-ownership checks still apply:
+if Git refuses the checkout, resolve ownership or trusted-directory configuration through
+normal operator setup rather than forcing an identity into build output.
 
 The native build scripts regenerate `index.js` from the same seven-platform contract that owns optional dependency names and `npm/*/package.json` manifests. Linux release containers compile the `cdylib` with pinned Cargo directly, so their cross-toolchain images' bundled Node versions are not used. Consumer and registry release evidence runs on Node 22 and 24; artifact assembly and the protected publisher use Node 24. Do not run `napi prepublish`: in the pinned CLI it publishes platform packages as a side effect. Release assembly and publication are separate, explicit commands documented in [`releasing.md`](releasing.md).
 
@@ -140,6 +146,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace -- -D warnings
 cargo clippy --locked -p ndarx-core --examples --test preallocated_allocations --test preallocated_add_placements -- -D warnings
 cargo test --locked -p ndarx-core
+cargo test --locked -p ndarx-core --no-default-features
 cargo test --locked -p ndarx-core --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
 cargo test --locked -p ndarx-core --no-default-features --example add_lifetime --example pool_transitions --example preallocated_layout --example layout_matmul --example sum_dispatch
 cargo test --locked -p ndarx-core --no-default-features --test preallocated_allocations --test preallocated_add_placements

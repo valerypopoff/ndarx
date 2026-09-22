@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   lstatSync,
@@ -46,6 +47,33 @@ const normalizedPath = (path) => {
 
 export const isFullGitSha = (value) =>
   typeof value === 'string' && FULL_GIT_SHA_PATTERN.test(value);
+
+/** Read only this physical checkout; failed or redirected Git probes cannot prove cleanliness. */
+export function readCheckoutGitState(root) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)),
+  );
+  env.GIT_OPTIONAL_LOCKS = '0';
+  const git = (args) => {
+    const result = spawnSync('git', args, {
+      cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 30_000,
+    });
+    return result.status === 0 ? String(result.stdout || '').trim() : null;
+  };
+  const unavailable = { gitRevision: null, worktreeDirty: true };
+  const topLevel = git(['rev-parse', '--show-toplevel']);
+  if (!topLevel) return unavailable;
+  try {
+    if (canonicalPathKey(realpathSync.native(root))
+      !== canonicalPathKey(realpathSync.native(topLevel))) return unavailable;
+  } catch {
+    return unavailable;
+  }
+  const revision = git(['rev-parse', '--verify', 'HEAD']);
+  const status = git(['status', '--porcelain=v1', '--untracked-files=all']);
+  const gitRevision = isFullGitSha(revision) ? revision.toLowerCase() : null;
+  return { gitRevision, worktreeDirty: gitRevision === null || status !== '' };
+}
 
 export const sha256File = (path) =>
   createHash('sha256').update(readFileSync(path)).digest('hex');

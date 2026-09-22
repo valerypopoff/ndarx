@@ -1,15 +1,19 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-Commit reconciliation (2026-09-14): A1.4/A2 is committed as
+Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
 diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21c4`.
-A3 remains OPEN. `77deec0` committed the later audit-lockfile repair; the subsequent
-package-contract cleanup changes the source input and requires its own frozen revision
-and complete matrix before this packet can produce an eligible candidate. The
+A3 passed historically on frozen `c641dcffbebee4750a731890abe424bf6374b7f2`, with its
+complete matrix indexed in [the evidence ledger](alpha-candidate-evidence.md), but is now
+REOPENED. Later review found that failed Git probes could look clean in diagnostics and
+ambient `GIT_*` overrides could redirect build identities to another repository. The
+post-freeze fixes need a new frozen SHA and complete A3 rerun. `e5c2af6` first exposed a
+RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-14. **Status: PARTIAL — A1.4 and A2's
+Planned and implemented locally 2026-09-14; `c641dcf` A3 run validated 2026-09-23.
+**Status: A3 REOPENED for hardened source; external A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -22,9 +26,9 @@ fixture-freshness run then marked two semantically unchanged LF JSON fixtures di
 Windows `core.autocrlf` checkout. `a3be8bc` pinned those paths and passed the local
 suite/build/package/harness/fixture rows, but its full development audit exposed two high stale
 transitive findings. All six immutable SHAs are ineligible. The inspected audit-lockfile
-successor is `77deec0`. It has no complete candidate-specific evidence index; current source
-changes require a new SHA and a full fresh validation record. Do not splice any earlier
-attempt's rows into it.**
+successor `77deec0` has no complete candidate-specific evidence index. The later
+`e5c2af6` attempt is also ineligible as recorded above. None of their rows are spliced into
+the historical `c641dcf` record, and that record cannot validate the hardened source.**
 
 This is the implementation-level expansion of A1.4, A2's source review and A3 in
 [the alpha delivery plan](alpha-delivery-plan.md). That document owns milestone status;
@@ -397,7 +401,7 @@ test launches against the same checkout; never overlap memory/timing with builds
 | Order | Work and existing entrypoints | Evidence / failure boundary |
 | --- | --- | --- |
 | 1 | `npm ci`, pinned Rust/Node/tool availability, `npm run package:check-platforms`, lockfile and runtime policy review | Record actual versions/flags; root lockfile optional platform versions must exactly match the manifest; no opportunistic toolchain/dependency upgrade |
-| 2 | Rust fmt, production/diagnostic Clippy, workspace checks; core default and `--no-default-features` tests; all five diagnostic examples including `sum_dispatch` and both allocation integration targets | Follow `ci.yml` plus the full no-default core run required by A3. Do not execute diagnostic benchmarks while testing their contracts |
+| 2 | Rust fmt, production/diagnostic Clippy, workspace checks; core default and `--no-default-features` tests; all five diagnostic examples including `sum_dispatch` and both allocation integration targets | Follow `ci.yml`, including the full no-default core suite. Do not execute diagnostic benchmarks while testing their contracts |
 | 3 | Fresh native release build, scalar Wasm build, TypeScript build through npm owners | Clean native/Wasm/JS source identities agree on the candidate SHA; no stale checkout artifacts |
 | 4 | API/declarations/isolation, adapter/runtime/Tier-1 contracts, public/harness typechecks, generated reference, full native and forced-scalar-Wasm suites and process parity | Record skips and loaded backend/flavor. The forced-Wasm full suite runs while only freshly built scalar Wasm is present, matching the scalar CI path |
 | 5 | Build SIMD then relaxed-SIMD via existing flavor scripts; finalize through the normal TS/build-identity owner as needed | Build scalar first: the default Wasm build clears flavor outputs. Do not run it again after adding the other flavors and accidentally erase them |
@@ -429,8 +433,10 @@ findings do not close the row. Continue other independent rows while audit acces
 ### 5.3 Local memory, failures and source changes
 
 - Keep native/Wasm report files distinct and fresh. Record baseline, sampled peak, post-GC
-  RSS, growth limits, allocation-limit rejection and actual loaded tier/flavor. Do not
-  reinterpret growth limits as a protected absolute-RSS budget.
+  RSS, growth limits, allocation-limit rejection and actual loaded tier/flavor. A companion
+  fresh-process `showRuntime()` diagnostic may identify the selected flavor, but do not
+  present it as a field recorded by the memory-report process. Do not reinterpret growth
+  limits as a protected absolute-RSS budget.
 - A failed health report remains evidence. Investigate relevant contention or a product
   cause; a justified rerun gets a new path and a named changed condition. Do not retry
   until green, relax limits or consume/reset Q1's unrelated timing retry allowance.
@@ -451,7 +457,7 @@ local package/memory outcomes, unresolved nonblocking limitations and reviewer d
 Use ordinary human-readable references; do not fabricate `candidate-record.json` or an
 archive digest before A4 creates them.
 
-**A3 source validation DONE:** all required checkout checks pass on the isolated immutable
+**A3 source-validation exit criterion:** all required checkout checks pass on the isolated immutable
 source, the same-SHA audit evidence passes, the three disposition rows link that candidate's
 health evidence, and no unexplained blocker remains. Local inability to produce other
 platforms is not a reason to fake them

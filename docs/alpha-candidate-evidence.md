@@ -5,16 +5,18 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-22. **Status: PARTIAL — product and scorecard tooling are locally
-validated, source dispositions are recorded, and no immutable candidate archive has been
-verified. A3's `b84eda5`, `9c604c8`, `2050c9b`, and `cca93f7` attempts exposed separate
-CRLF/LF and test-transform defects. The snapshot-LF successor `e9984d2` exposed generated
-fixture normalization under `autocrlf`; its fixture-LF successor `a3be8bc` passed the local
-suite/build/package/harness and fixture-freshness rows, but the full development audit still
-reported two high findings from stale permitted transitives. All six attempts are ineligible.
-The inspected audit-lockfile repair was committed as `77deec0`, but no complete A3 index
-exists for it. The subsequent package-contract cleanup changes the candidate input;
-validate its own frozen SHA before declaring an eligible candidate.**
+Last updated: 2026-09-23. **Status: PARTIAL — `c641dcf` passed its historical A3
+clean-source run, but A3 is REOPENED after post-freeze Git-provenance defects. Do not use
+that SHA for A4. No hosted root-plus-seven archive bundle, archive-bound observations or
+two independent application reports have been verified.**
+The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
+passed its product/build/package/fixture rows but revealed a new RustSec advisory for locked
+`rustls` 0.23.36; its transcript logs also did not capture native-tool output. `c641dcf`
+updates the lockfile, passes the same-SHA strict RustSec check and has complete captured
+command output. Later review found that failed Git status could be reported as clean in
+checkout diagnostics and inherited `GIT_*` overrides could redirect build identity to a
+different clean repository. Those fixes postdate `c641dcf`; do not merge their tests with
+the historical A3 run.
 
 Commit reconciliation: the A1.4/A2 packet is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and its candidate-preparation successor is
@@ -53,11 +55,12 @@ inspected non-breaking `npm audit fix --package-lock-only --ignore-scripts` refr
 only `package-lock.json`, synchronizes root optional platform selectors with the
 `0.1.0-alpha.1` manifest, and leaves four moderate dev-only Vitest advisories whose published
 fix is a separate Vitest 5 migration. `77deec0` contains the repair but has no complete
-candidate-specific validation index. The subsequent package-contract cleanup changes source
-again, so the next A3 attempt must use a new SHA. No failed SHA is an eligible candidate,
-and no hosted candidate or current timed scorecard is implied.
+candidate-specific validation index. The package-contract successor `e5c2af6` then found
+the new RustSec `rustls` advisory; `c641dcf` fixed it and completed its own clean A3 matrix.
+No failed SHA is an eligible candidate, and no hosted candidate or current timed scorecard
+is implied.
 
-## Current checkout and local blockers
+## Candidate lineage and remaining gates
 
 | Item | State | Evidence or next action |
 | --- | --- | --- |
@@ -69,17 +72,58 @@ and no hosted candidate or current timed scorecard is implied.
 | A3 fifth failed clean candidate | `e9984d2e1236cf3f690d9ea6905adeab88069453` | The snapshot-LF policy held through full native (73 files / 4,015 assertions), forced-scalar-Wasm (72 files / 3,923 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes and diagnostic harnesses. `npm run fixtures:generate` used NumPy 2.2.6 and produced raw bytes whose Git blob hashes matched `HEAD`, but its LF output left the two generated cross-validation JSON files operationally dirty under `core.autocrlf`. That fails A3 clean-state proof. Pin those exact fixture paths to LF in `.gitattributes`, test the attributes, and restart A3 from a new SHA; do not reinterpret matching normalized contents as a clean candidate. |
 | A3 sixth failed clean candidate | `a3be8bca6c8f8f9ef51f8c7aee0d60afe19ae281` | The fixture-LF policy held through full native (73 files / 4,016 assertions), forced-scalar-Wasm (72 files / 3,924 assertions; 92 native-only skips), scalar/SIMD/relaxed-SIMD identity builds, package smokes, diagnostic harnesses, and exact NumPy 2.2.6 fixture freshness without a worktree diff. It is still ineligible because full development `npm audit --audit-level=high` reported two high findings through stale semver-permitted `browserslist` and `nanoid` transitives. Production audit was clean. The reviewed lockfile-only audit refresh removes those high findings, aligns the root optional platform versions to the manifest, and retains four moderate dev-only Vitest advisories that need a separately reviewed Vitest 5 migration. That repair was committed as `77deec0`; do not waive the audit row or splice a3be evidence into a successor. |
 | A3 audit-repair baseline, not accepted | `77deec09b0ac0f29068de2513f6d7e604384b735` | The lockfile repair is committed and a clean detached `target/a3-77deec0` checkout exists. No complete command/log index, online npm audit verdict, or final A3 handoff is recorded for this SHA. The newer package-contract cleanup cannot be validated by its old checkout. Collect every A3 row on the resulting new SHA. |
+| A3 seventh failed clean candidate | `e5c2af6676e18d44c5b5de67319f429345e594b8` | The committed seven-platform package-contract cleanup passed the Rust, native and forced-Wasm suites, all three Wasm builds, package consumers, harnesses and NumPy 2.2.6 fixture freshness in a clean detached checkout. Online production npm audit found zero vulnerabilities; the full audit found only four moderate dev-only Vitest advisories. The refreshed RustSec database found `RUSTSEC-2026-0285` in locked `rustls` 0.23.36, reached through optional MKL build tooling. This blocks A3. Preserve the failed audit and the attempt; its PowerShell transcript files did not retain native command output, so its passing rows cannot be promoted to a complete log index. |
+| A3 historical validation, now superseded | `c641dcffbebee4750a731890abe424bf6374b7f2` | The narrow `rustls` 0.23.45 / `rustls-webpki` 0.103.15 lock refresh passed every then-required A3 row in clean detached `target/a3-c641dcf`. The exact 48-command index, artifact hashes, audits and memory reports remain below. Reproduced post-freeze provenance defects block promotion of this SHA; freeze and validate the hardened successor from scratch. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
-| A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The required isolated candidate SHA/log bundle is still A3 evidence. |
+| A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `c641dcf` A3 validation is indexed below. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
-| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim. A3 clean memory/archive source validation, A4 observations and A5 user-task acceptance remain mandatory. |
+| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim and now link the clean `c641dcf` A3 memory and package results. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | The 2026-09-09 pinned Python 3.12 preflight passed with NumPy 2.2.6, threadpoolctl 3.6.0 and scipy-openblas. Timing did not begin because a ten-second host sample recorded 52.29–72.42% total CPU usage, including two unrelated `node` workers at 16.59 and 10.14 CPU-seconds. The remaining retry is reserved for a named quiet window. |
-| Current-alpha scorecard preflight | Last check BLOCKED (September 10); not rechecked September 12 | Its separate manifest requires NumPy 2.5.3. The read-only preflight found 2.2.6 in the usable Python 3.12 profile, 2.2.6 in `python`, and 2.4.3 without the required pool metadata in `python3`; no interpreter passed. Select a separate profile from `benchmarks/requirements-comparison-current.txt` with `--python-bin` and preflight it before timing. A1.4 also must pass. Neither optional speed-evidence blocker prevents no-speed-claim alpha source preparation. |
+| Current-alpha scorecard Python preflight | DONE locally 2026-09-23; timing OPEN | A separate ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact `comparison-cases-current.json` / fixed-one-thread `--preflight` passed against `c641dcf`; original output is `target/current-scorecard-preflight-c641dcf-escalated.txt`. An initial sandboxed invocation could not execute the interpreter; the approved retry passed with no source change. The eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | Requires a reviewed frozen SHA and authorized hosted execution. |
+| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | Do not dispatch `c641dcf`; first complete a new A3 matrix on the hardened SHA, then obtain operator approval and repository access and retain exact hosted run/archive identity. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
-| Independent canary reports | OPEN | No tester slot, report, or approval has been fabricated. |
+| Independent canary reports | OPEN | User and friend volunteered as the proposed pair, but their actual OS/Node environments, real application tasks and reports are unconfirmed. |
+
+### Historical A3 clean-source validation record — `c641dcf`, 2026-09-23
+
+The detached `target/a3-c641dcf` checkout is clean at full SHA
+`c641dcffbebee4750a731890abe424bf6374b7f2`. Its ignored local evidence directory is
+`target/a3-c641dcf-logs/`: `10-command-index.csv` lists 45 original command logs and
+three supplemental same-SHA checks, with start/end timestamps, SHA-256 and exit codes;
+all 48 bind that full source SHA and exit 0. The supplemental checks closed a missing
+full no-default core-suite log and recorded native/forced-Wasm runtime flavor separately
+from the memory-report processes.
+`10-artifact-inventory.txt` lists the exact native, JavaScript-identity, scalar/SIMD/
+relaxed-SIMD glue and binary hashes plus lockfile hashes. The two original JSON memory
+reports are `09-memory-native.json` and `09-memory-wasm.json`. Keep this directory intact
+and copy it to operator-approved durable storage before a hosted handoff. The private local
+handoff archive `target/a3-c641dcf-evidence.zip` is 97,436 bytes with SHA-256
+`016637f364613218cc0c3009f66ebb12ccc8b9e8147e12fca722605416517d9b`.
+Both the directory and archive are ignored by Git and are not hosted candidate records.
+The earlier `e5c2af6` attempt's metadata-only
+PowerShell transcripts are not substituted for these captured logs.
+
+| Matrix rows | Exact log group and outcome |
+| --- | --- |
+| 1–2: prerequisites/Rust | `01-*`, `02-*`: Node 22.22.3, npm 10.9.8, rustc/Cargo 1.95.0, wasm-pack 0.13.1, Python 3.14.3, NumPy 2.2.6; exact-lock `npm ci`, platform contract, fmt, production/diagnostic Clippy, workspace/all-target, core default/no-default/faer checks, five examples in both modes and allocation integrations all pass. The default core unit suite reports 766 passes; the supplemental full no-default suite reports 763. A dedicated `target/a3-c641dcf-cargo` output kept this checkout isolated. |
+| 3–5: builds/product | `03-*`, `04-*`, `05-*`: fresh release native, scalar Wasm, TypeScript, SIMD and relaxed-SIMD builds pass; API/adapter/runtime/declaration/compatibility/reference/claim/link checks pass. Native Vitest: 74 files/4,020 tests passed. Forced scalar-Wasm: 73 files passed, one skipped; 3,928 tests passed, 92 expected native-only skips. Process parity: 204 direct and 336 randomized NumPy fixtures, eight ownership and five error cases. |
+| 6–7: package/harness | `06-*`, `07-*`: 202-file package layout, native and three-flavor Wasm empty-consumer CJS/ESM/examples/TypeScript smokes pass; the Wasm smoke explicitly exercises relaxed-SIMD, SIMD and scalar. Comparison, workflow, link/reference and diagnostic harnesses pass; the diagnostic sweep records 546 passes and two expected skips. |
+| 8: freshness/security | `08-*`: regenerating 742 direct and 336 randomized fixtures with NumPy 2.2.6 leaves the checkout clean. Production npm audit finds zero vulnerabilities; full `--audit-level=high` exits 0 with four moderate advisories in the dev-only Vitest mocker/coverage chain. `cargo audit --deny warnings` exits 0 after ignoring only the two previously reviewed unmaintained IDs, `RUSTSEC-2024-0436` and `RUSTSEC-2026-0173`; the newly found `rustls` vulnerability is fixed, not ignored. Do not use `npm audit fix --force`; review Vitest 5 migration separately before broad external contributions. |
+| 9–10: memory/identity | `09-*`, `10-*`: fresh checkout-native and forced-Wasm processes both pass allocation-limit rejection (`NDARX_E_VALUE`) and peak/steady growth limits (256/96 MiB). Native baseline/peak/post-GC RSS: 97,382,400 / 117,850,112 / 107,364,352 bytes; Wasm: 97,345,536 / 128,352,256 / 119,500,800 bytes. Both memory reports bind the clean full SHA; companion fresh-process `showRuntime()` diagnostics record native and relaxed-SIMD Wasm respectively, but the memory reports themselves do not record a Wasm flavor. Final Git state is clean; the 2,922,496-byte local Windows native binding and all three Wasm glue/binary pairs are hashed in the inventory. Checkout-mode `claimEligibility.eligible=false` is expected and does not stand in for A4 retained-package memory. |
+
+The A2 reduction guard, quantized pool and borrowed-output metadata dispositions remain
+**include for alpha without a speed claim**. Their unchanged owners passed the candidate's
+core/default/no-default and memory gates; Q1/Q2 controlled latency decisions and the 100K
+placement warning remain OPEN. This historical source-validation handoff is preserved for
+review, not release approval. No root-plus-seven hosted archive hashes, workflow run,
+manifest digest, current 2.5.3 scorecard, independent application result, registry state
+or publication approval has been recorded. The post-freeze CI no-default suite step,
+benchmark Git-status guard and Rust/JavaScript build-identity repairs are not part of
+`c641dcf`. Repeat the complete A3 matrix on their committed successor and only then consider A4
+on the new exact SHA. A later commit cannot inherit this old A3 record merely because
+package bytes appear unchanged.
 
 Do not erase, overwrite, or relabel historical local reports. A source change may
 invalidate a release candidate, but the preserved Q1 matched packages remain
@@ -103,12 +147,13 @@ outcome onto a later combined candidate.
 | Quantized retention policy, `crates/core/src/pool.rs::{normalized_alloc_capacity,BufferPool::take,try_push_into_pool}` | Both feature configurations pass 40 pool tests: 16 KiB quantization, 32 MiB surplus accounting, zeroing, checked allocation, arena merge, TLS teardown and borrowed-cache fallback. | **INCLUDE FOR ALPHA; Q2 speed decision OPEN.** The policy is not a process-RSS ceiling and its latency/RSS trade-off remains unresolved. Preserve TLS/cache safety fixes; reopen on a health failure, lifetime/reentrancy fault, sustained real-task growth or Q2's controlled decision. |
 | Borrowed preallocated-output metadata, `crates/core/src/ufunc.rs::binary_ufunc_into` | Default and no-default checks pass 3 borrowed-metadata tests plus 2 allocation and 6 placement/alias tests per mode, covering scalar/empty, layouts, error order, shared reads and guarded storage. | **INCLUDE FOR ALPHA; placement speed decision OPEN.** The no-allocation result is limited to its documented warmed Float64 case, and the 100K placement warning remains open. Reopen on alias/output corruption, a bounds/error-order failure or controlled regression. |
 
-This packet rechecked the scorecard harness (64 tests, one platform-specific skip), its
+The historical A1.4/A2 packet rechecked the scorecard harness (64 tests, one platform-specific skip), its
 three-install retained-runner integration (44 tests), public/harness typechecks, documentation
 claims/links, the reduction guard, 40 pool tests in each feature configuration, and the
 borrowed-output unit/allocation/placement checks in each configuration. It did not run a full
 candidate build matrix, real timings, memory collection, hosted jobs or consumer canaries;
-those gates remain A3–A5 evidence.
+the separate `c641dcf` A3 record above now supplies the local build and memory rows, while
+real timings, hosted jobs and consumer canaries remain OPEN.
 
 ## Candidate record template
 
@@ -140,7 +185,8 @@ between candidates.
 - [ ] Tester B is a different environment and, where possible, the complementary Node major and fallback path.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
 - [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
-- [ ] A candidate SHA has complete source-specific validation, same-SHA audit evidence, and release notes/limitations.
+- [x] The `c641dcf` source SHA has a complete historical local validation and same-SHA audit index, now superseded by a reproduced provenance defect; it is not a releasable A3 exit.
+- [ ] The hardened successor SHA has a complete new A3 matrix and operator-reviewed limitations.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 
 Only the checked items above can advance after direct evidence. Unknown access,
@@ -151,7 +197,7 @@ Separate optional performance readiness (not additional A3 gates):
 
 - [ ] Q1/Q2 has a named quiet window and a fresh host/Python preflight; the September 9 check is historical, and the existing retry budget is unchanged.
 - [x] A1.4's independent retained-install regression and negative identity tests pass; the resulting diagnostic verdict is schema 2 and has no timed scorecard result.
-- [ ] The separate NumPy 2.5.3/threadpoolctl 3.6.0 profile passes through explicit `--python-bin` before the eight-case scorecard is timed.
+- [x] The separate NumPy 2.5.3/threadpoolctl 3.6.0 profile passes through explicit `--python-bin`; no eight-case timing or verdict has been collected.
 - [ ] Three independent clean retained-package reports produce a stable scorecard with per-case pass/below-floor/inconclusive outcomes. A4's four canonical observations cannot be replaced by it.
 
 ## Evidence handling rules

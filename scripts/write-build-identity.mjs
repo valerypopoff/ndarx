@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,29 +7,16 @@ import { fileURLToPath } from 'node:url';
 import {
   BUILD_IDENTITY_SCHEMA,
   JAVASCRIPT_BUILD_IDENTITY_SIDECAR,
-  isFullGitSha,
+  readCheckoutGitState,
   collectCompiledJavaScriptArtifacts,
   javascriptClosureMetadata,
 } from './artifact-provenance.mjs';
 
 const SCRIPT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-function gitOutput(root, args) {
-  const result = spawnSync('git', args, {
-    cwd: root,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  return result.status === 0 ? String(result.stdout || '').trim() : null;
-}
-
 export function cleanGitBuildIdentity(root = SCRIPT_ROOT) {
-  if (gitOutput(root, ['rev-parse', '--is-inside-work-tree']) !== 'true') return null;
-  const revision = gitOutput(root, ['rev-parse', '--verify', 'HEAD']);
-  if (!isFullGitSha(revision)) return null;
-  const status = gitOutput(root, ['status', '--porcelain=v1', '--untracked-files=all']);
-  if (status === null || status !== '') return null;
-  return revision.toLowerCase();
+  const { gitRevision, worktreeDirty } = readCheckoutGitState(root);
+  return worktreeDirty ? null : gitRevision;
 }
 
 async function writeAtomically(path, content) {

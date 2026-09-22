@@ -23,6 +23,7 @@ import {
   BENCHMARK_THREAD_ENV_KEYS,
   captureBenchmarkEnvironment,
 } from './environment.mjs';
+import { readCheckoutGitState } from '../scripts/artifact-provenance.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -114,26 +115,11 @@ export function parseArgs(args) {
   return options;
 }
 
-function run(command, args, options = {}) {
-  return spawnSync(command, args, {
-    cwd: ROOT,
-    encoding: 'utf8',
-    windowsHide: true,
-    ...options,
-  });
-}
-
-function commandOutput(command, args) {
-  const result = run(command, args);
-  return result.status === 0 ? String(result.stdout || '').trim() : 'unavailable';
-}
-
 function gitSource() {
-  const revision = commandOutput('git', ['rev-parse', 'HEAD']);
-  const status = commandOutput('git', ['status', '--porcelain=v1']);
+  const { gitRevision, worktreeDirty } = readCheckoutGitState(ROOT);
   return {
-    gitRevision: revision || 'unavailable',
-    worktreeDirty: status !== 'unavailable' && status.length > 0,
+    gitRevision: gitRevision ?? 'unavailable',
+    worktreeDirty,
   };
 }
 

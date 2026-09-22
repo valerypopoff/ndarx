@@ -15,6 +15,7 @@ import {
   assessArtifactClaimProvenance,
   assertCleanCompiledJavaScriptBuildIdentity,
   collectCompiledJavaScriptArtifacts,
+  readCheckoutGitState,
   readJavaScriptBuildIdentity,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
@@ -68,6 +69,37 @@ describe('build identity generation', () => {
     expect(cleanGitBuildIdentity(root)).toBeNull();
     await rm(join(root, 'untracked.txt'));
     expect(cleanGitBuildIdentity(root)).toBe(revision);
+  });
+
+  it('ignores redirected Git environment and rejects a nested source root', async () => {
+    const root = await cleanRepository();
+    const revision = runGit(root, ['rev-parse', 'HEAD']);
+    const decoy = await cleanRepository();
+    await writeFile(join(decoy, 'decoy.txt'), 'different revision\n');
+    runGit(decoy, ['add', 'decoy.txt']);
+    runGit(decoy, ['commit', '--quiet', '-m', 'decoy']);
+    expect(runGit(decoy, ['rev-parse', 'HEAD'])).not.toBe(revision);
+
+    const nested = join(root, 'dist', 'nested-source');
+    await mkdir(nested, { recursive: true });
+    expect(readCheckoutGitState(nested)).toEqual({ gitRevision: null, worktreeDirty: true });
+    expect(cleanGitBuildIdentity(nested)).toBeNull();
+
+    const originalGitDir = process.env.GIT_DIR;
+    const originalGitWorkTree = process.env.GIT_WORK_TREE;
+    try {
+      process.env.GIT_DIR = join(decoy, '.git');
+      process.env.GIT_WORK_TREE = decoy;
+      expect(readCheckoutGitState(root)).toEqual({ gitRevision: revision, worktreeDirty: false });
+      expect(cleanGitBuildIdentity(root)).toBe(revision);
+      await writeFile(join(root, 'untracked.txt'), 'dirty source\n');
+      expect(cleanGitBuildIdentity(root)).toBeNull();
+    } finally {
+      if (originalGitDir === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = originalGitDir;
+      if (originalGitWorkTree === undefined) delete process.env.GIT_WORK_TREE;
+      else process.env.GIT_WORK_TREE = originalGitWorkTree;
+    }
   });
 
   it('writes an explicit no-identity value outside Git instead of guessing', async () => {

@@ -12,7 +12,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -42,6 +41,7 @@ import {
   assertPathBelow,
   assertRealPathBelow,
   isFullGitSha,
+  readCheckoutGitState,
   readRetainedReleaseProvenance,
   resolveNdarxPackageRoot,
   verifyJavaScriptBuildIdentity,
@@ -135,22 +135,11 @@ const runtimeIdentity = runtime.package.buildIdentity;
 const nativeArtifact = np.tier === 'native'
   ? await captureMemoryNativeArtifact(packageRoot, loadedNativeArtifacts)
   : null;
-const commandOutput = (command, commandArgs) => {
-  const result = spawnSync(command, commandArgs, {
-    cwd: checkoutRoot,
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  return result.status === 0 ? String(result.stdout || '').trim() : null;
-};
-const checkoutRevision = commandOutput('git', ['rev-parse', 'HEAD']);
+const checkoutState = packageRootArgument ? null : readCheckoutGitState(checkoutRoot);
 const sourceRevision = isFullGitSha(javascriptIdentity.sidecar?.sourceRevision)
   ? javascriptIdentity.sidecar.sourceRevision
-  : (!packageRootArgument && isFullGitSha(checkoutRevision) ? checkoutRevision : null);
-const worktreeDirty = packageRootArgument ? false : (() => {
-  const status = commandOutput('git', ['status', '--porcelain=v1', '--untracked-files=all']);
-  return status !== null && status !== '';
-})();
+  : checkoutState?.gitRevision ?? null;
+const worktreeDirty = checkoutState?.worktreeDirty ?? false;
 const provenanceAssessment = assessArtifactClaimProvenance({
   packageMode,
   sourceRevision,

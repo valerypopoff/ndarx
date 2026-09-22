@@ -1,8 +1,9 @@
 # Alpha delivery: one candidate, two real users
 
-Planned 2026-09-09; reconciled 2026-09-22. **Status: OPEN — A1 product work and scorecard
-tooling plus A2 source disposition are DONE locally. A3 validation has started but no
-revision has completed its candidate-specific matrix.**
+Planned 2026-09-09; reconciled 2026-09-23. **Status: OPEN — A1 product work, scorecard
+tooling and A2 source disposition are DONE locally. `c641dcf` passed its historical A3
+matrix, but A3 is REOPENED for post-freeze Git-provenance hardening and a new frozen SHA;
+A4–A6 remain OPEN.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
 The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
@@ -18,8 +19,11 @@ identity-bearing Wasm builds, package smokes and diagnostics, but generated fixt
 became operationally dirty under `core.autocrlf`. Its fixture-LF successor `a3be8bc` passed
 the local suite/build/package/harness/fixture rows, but failed the full development audit on
 two high stale permitted transitives. `77deec0` committed the inspected audit-lockfile
-repair. The subsequent package-contract cleanup changes the candidate source; validate
-its own frozen revision in the next A3 run. Independent clean validation and all A4–A6 gates remain OPEN.
+repair. Its package-contract successor `e5c2af6` passed product rows but found a new
+RustSec `rustls` advisory. The narrow lockfile repair `c641dcf` passed a complete fresh A3
+matrix with captured original output. Later review found a Git-status fail-open diagnostic
+and ambient-Git build-identity redirection; their fixes postdate `c641dcf`, so that SHA
+must not advance to A4. Hosted archives and all A4–A6 gates remain OPEN.
 
 ## Outcome and authority
 
@@ -56,11 +60,11 @@ substitute for independent user evidence. Public-alpha success additionally requ
 
 ## Starting facts, not new completion claims
 
-The latest local source baseline is committed as
+At the September 9 starting point, the local source baseline was
 `940389e8b62430fd7891bb141b4e3b8f59fe3fa9` on `main`. It contains the reduction,
-pool-safety, localized-benchmark, protected-coordinator, A1, and A1.3 source work. It is
-not an immutable candidate: A3 must recheck a clean candidate SHA and retain its own full
-validation logs. The alpha version and R2.1 candidate/observation/promotion machinery are
+pool-safety, localized-benchmark, protected-coordinator, A1, and A1.3 source work. It was
+not an immutable candidate; the later `c641dcf` A3 record supplies that clean-SHA validation.
+The alpha version and R2.1 candidate/observation/promotion machinery are
 already implemented. Reuse them rather than creating another release framework.
 
 The September 9 A1 source packet and September 10 A1.3 follow-up regenerated 742 direct
@@ -68,7 +72,7 @@ and 336 randomized NumPy fixtures. The staged source content passed the complete
 suite (71 files / 4,010 tests), forced-Wasm suite (70 files / 3,918 tests with 92 expected
 native-only skips), 766 core Rust tests, public types/contracts/docs, package verification,
 and empty-consumer native/Wasm package smokes before it was committed as `940389e`. Those
-are local source validations, not A3's clean isolated-candidate validation or a frozen
+were local source validations, not A3's later clean isolated-candidate validation or a frozen
 archive SHA. Q0 runner health and the local B2 coordinator/lease are DONE locally. Q1/Q2
 performance evidence, hosted candidate evidence, canaries, authority, and publication remain
 OPEN. The September 5 full NumPy report is historical; no current-build competitiveness
@@ -78,7 +82,7 @@ verification.
 The September 10 A1.3 follow-up is included in that committed source baseline. It adds
 documented Float64 scalar/strided arithmetic and n-ary joins, regenerates the direct NumPy
 corpus to 742 cases, and adds a separate current-NumPy scorecard manifest plus a
-three-observation evaluator. These source changes still need A3's clean candidate validation;
+three-observation evaluator. These source changes subsequently passed A3's clean candidate validation in `c641dcf`;
 no current performance result has been collected and the historical 2.2.6 fixture oracle
 remains unchanged. The September 12 audit reopened the scorecard's cross-install identity
 composition, not the Float64 product contract; see A1.4. Its tests used a common provenance
@@ -115,10 +119,10 @@ operate releases, but the two independent-user requirement must remain real.
 
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
-| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — local ledger/form/guide are DONE; people, task slots and access are unassigned |
+| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user volunteered as operator and user plus friend as proposed independent testers; actual OS/Node/app tasks and hosted access remain unverified |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN; six predecessor attempts are ineligible as indexed in the evidence ledger. `77deec0` committed the audit repair, but the current nine-file cleanup requires a new freeze; rerun the full matrix, including online audits, memory and retained command logs, on that exact SHA. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | REOPENED: `c641dcf` has a complete historical 48-log matrix, but the hardened source must be committed and validated from a new clean SHA before A4. |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
@@ -131,11 +135,11 @@ invited alpha, the documented disposition is that no current speed claim will be
 the controlled scorecard exists. This does not waive correctness, memory, archive, or canary
 requirements, and it does not complete Q1/Q2 or any beta performance gate.
 
-Estimate remaining work, not the completed A1 implementation: source review plus A3 is
-approximately 1–3 engineering days if audit access is available and no product blocker appears. A4/A5/operator
-availability may add roughly 1–3 calendar weeks; public validation then needs seven clean
-days. Reforecast after source freeze and after the first hosted run. Missing access/testers
-can dominate that estimate. Do not start another feature wave merely to fill that wait.
+Estimate remaining work, not the completed A1–A3 implementation: A4/A5/operator
+availability may add roughly 1–3 calendar weeks if access and testers are ready; public
+validation then needs seven clean days. Reforecast after the first hosted run. Missing
+access/testers can dominate that estimate. Do not start another feature wave merely to fill
+that wait.
 
 ## A0 — readiness and evidence ledger
 
@@ -365,9 +369,10 @@ candidate validation. If a product owner changes, add its focused native/Wasm te
 
 **Exit:** independent same-archive installs compose; changed immutable bytes/conditions fail;
 original per-install evidence remains available; all tests/docs agree. Mark A1 tooling DONE
-locally, not the 80% scorecard result. The next local action is A3, after the source disposition
-below. If this optional tooling repair exceeds its timebox, record the specific blocker and
-proceed with no-speed-claim A3 preparation; do not turn it into a new alpha prerequisite.
+locally, not the 80% scorecard result. At this packet's original planning stage, the next
+local action was A3 after the source disposition below; `c641dcf` later passed its
+historical A3 run, which has now been superseded by the provenance repair.
+The optional tooling repair did not become a new alpha speed prerequisite.
 
 ## A2 — finish current performance decisions without making alpha equal beta
 
@@ -572,10 +577,11 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable local packet:** review and freeze the current cleanup after `77deec0`,
-then execute A3's clean-SHA validation matrix on that new commit and record all original
-results. The six earlier failed attempts and `77deec0` cannot supply missing rows for it.
-Arrange A0 people/access in parallel; do not wait for tester names to complete independent local work. A4
-needs release authority; A5 needs both testers and A4's healthy bundle. Reserve any measurement
-window separately and retain Q1's existing retry budget. This plan audit changes documentation,
-not product code, benchmark results, candidate identity or external state.
+**Next executable packet:** rerun A3 in a clean checkout at the committed hardened
+source SHA. Only after that handoff may the operator run hosted A4, retaining
+the root plus seven native archives, four observations and original workflow/run/attempt identities. Confirm
+two independent real application tasks and OS/Node environments before A5; do not count
+two runs by the same person. A4 needs release authority and repository access, and A5
+needs the same unexpired A4 bundle. Reserve measurements separately and retain Q1's
+existing retry budget. The `c641dcf` logs remain historical evidence, not approval to
+dispatch that SHA after a reproduced provenance defect.

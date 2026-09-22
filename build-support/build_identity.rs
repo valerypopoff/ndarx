@@ -53,11 +53,17 @@ const PROVENANCE_INPUTS: &[&str] = &[
 ];
 
 fn git_output(workspace_root: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(workspace_root)
-        .output()
-        .ok()?;
+    let mut command = Command::new("git");
+    command.args(args).current_dir(workspace_root);
+    // Build identity belongs to this source tree, not a Git directory or worktree
+    // selected by the invoking shell. Windows environment names are case-insensitive.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command.env("GIT_OPTIONAL_LOCKS", "0");
+    let output = command.output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -110,9 +116,8 @@ fn is_full_git_sha(value: &str) -> bool {
 }
 
 pub fn clean_git_identity(workspace_root: &Path) -> Option<String> {
-    if git_output(workspace_root, &["rev-parse", "--is-inside-work-tree"]).as_deref()
-        != Some("true")
-    {
+    let top_level = git_output(workspace_root, &["rev-parse", "--show-toplevel"])?;
+    if workspace_root.canonicalize().ok()? != Path::new(&top_level).canonicalize().ok()? {
         return None;
     }
     let revision = git_output(workspace_root, &["rev-parse", "--verify", "HEAD"])?;

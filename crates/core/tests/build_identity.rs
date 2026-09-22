@@ -136,3 +136,56 @@ fn clean_identity_handles_linked_worktrees_and_source_exports() {
     fs::remove_dir_all(&root).expect("remove temporary repository");
     fs::remove_dir_all(&export).expect("remove source export directory");
 }
+
+#[test]
+fn clean_identity_rejects_redirected_git_and_nested_roots() {
+    let root = clean_repository();
+    let decoy = clean_repository();
+    fs::write(decoy.join("different.txt"), "decoy\n").expect("write decoy input");
+    git(&decoy, &["add", "different.txt"]);
+    git(&decoy, &["commit", "--quiet", "-m", "decoy"]);
+
+    let nested = root.join("nested");
+    fs::create_dir(&nested).expect("create nested source");
+    fs::write(nested.join("tracked.txt"), "nested\n").expect("write nested input");
+    git(&root, &["add", "nested/tracked.txt"]);
+    git(&root, &["commit", "--quiet", "-m", "nested"]);
+    let revision = git(&root, &["rev-parse", "HEAD"]);
+    assert_ne!(revision, git(&decoy, &["rev-parse", "HEAD"]));
+    assert_eq!(build_identity::clean_git_identity(&nested), None);
+
+    let probe = |expected: &str| {
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--exact", "redirected_git_identity_probe"])
+            .env("NDARX_BUILD_IDENTITY_ROOT", &root)
+            .env("NDARX_BUILD_IDENTITY_EXPECTED", expected)
+            .env("GIT_DIR", decoy.join(".git"))
+            .env("GIT_WORK_TREE", &decoy)
+            .output()
+            .expect("run redirected Git probe");
+        assert!(
+            output.status.success(),
+            "redirected Git probe failed: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    };
+    probe(&revision);
+    fs::write(root.join("untracked.txt"), "dirty\n").expect("write dirty input");
+    probe("");
+
+    fs::remove_dir_all(&root).expect("remove source repository");
+    fs::remove_dir_all(&decoy).expect("remove decoy repository");
+}
+
+#[test]
+fn redirected_git_identity_probe() {
+    let Ok(root) = std::env::var("NDARX_BUILD_IDENTITY_ROOT") else {
+        return;
+    };
+    let expected = std::env::var("NDARX_BUILD_IDENTITY_EXPECTED").expect("expected identity");
+    let observed = build_identity::clean_git_identity(Path::new(&root));
+    assert_eq!(
+        observed.as_deref(),
+        (!expected.is_empty()).then_some(expected.as_str())
+    );
+}

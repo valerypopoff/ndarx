@@ -1372,7 +1372,13 @@ Rerun both sides with v2; never attribute a harness-policy change to a kernel wi
 The report records that lifecycle identifier, exact iteration
 cap, thread settings, Node/CPU/runtime provenance, NumPy configuration, source
 revision, manifest path/SHA-256 and exact case selection, and dirty-worktree
-state. It also records path, SHA-256, size, and modification time for the loaded
+state. Their shared checkout probe ignores inherited `GIT_*` redirection, requires
+Git's physical top level to equal the benchmark source root, and treats a failed
+revision/status query as dirty. A successful empty porcelain result with a full
+revision is the only checkout-clean result for memory, comparison, native/Wasm
+slowdown, and Vitest inventory reports.
+Retained-package reports use their separate archive/identity provenance instead.
+The comparison report also records path, SHA-256, size, and modification time for the loaded
 native artifact and every module in the loaded `dist/` JavaScript closure, plus
 a deterministic closure digest. Canonical output replacement is atomic: a
 previous `current-comparison` report is archived before a new attempt. A

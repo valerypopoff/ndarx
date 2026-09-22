@@ -1,9 +1,8 @@
 # ndarx Alpha-to-Beta Roadmap
 
-Last reviewed: 2026-09-22 (A1.4 and A2 source work DONE locally; `77deec0` committed the
-audit-lockfile repair after six ineligible A3 attempts. The subsequent package-contract
-cleanup changes the candidate source; A3 has no complete candidate-specific validation
-index, and external release state remains unverified.)
+Last reviewed: 2026-09-23 (A1.4/A2 source work DONE locally; the `c641dcf` A3 run
+passed historically but A3 is REOPENED after post-freeze provenance defects were
+fixed. Hosted archives, independent canaries and publication remain unverified.)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
@@ -14,10 +13,9 @@ this file and `plan.md` agree. The staged work for closing measured native and W
 gaps without regressing current strengths lives in
 [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
-The [forward execution plan](docs/alpha-execution-plan.md) first freezes the reviewed source
-after `77deec0` and validates that exact SHA, then connects A3, hosted archives and independent
-applications to current competitor measurements, a supported bottleneck improvement and an
-evidence-backed beta scope.
+The [forward execution plan](docs/alpha-execution-plan.md) connects a newly validated
+hardened source SHA to hosted archives and independent applications, then to current competitor
+measurements, a supported bottleneck improvement and evidence-backed beta scope.
 
 ## Recommendation
 
@@ -102,7 +100,7 @@ is a severity-1 failure, not an experimental-surface allowance.
 | M3 | Direct and deterministic bounded randomized Tier-1 conformance, safety harnesses, and CI policy are implemented locally. | Hosted detectors/extended fuzz on the candidate and artifact review. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
-| M6 | Version synchronization and complete candidate-source contract are DONE locally; release operation OPEN. | Freeze source, retain exact archives/observations, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
+| M6 | Version synchronization and candidate machinery exist; A3 is REOPENED after `c641dcf`'s historical pass exposed post-freeze Git-provenance gaps. | Freeze and rerun A3 on the hardened SHA, then retain hosted archives/observations, two canaries, publication, trusted-publisher setup, public verification, and seven-day validation. |
 | M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -178,7 +176,7 @@ For beta, choose one real ecosystem interchange based on canary demand. Prefer g
 
 ```mermaid
 flowchart LR
-  L["A1 and A2 DONE locally"] --> RC["A3 clean validation and candidate freeze"]
+  L["A1 and A2 DONE locally"] --> RC["A3 re-freeze and validate hardened SHA"]
   A0["A0 operator/access and tester scheduling"] --> H
   RC --> H["R1 + R2 hosted proof and one retained bundle"]
   H --> M6["M6 Canaries on the same manifest bytes"]
@@ -198,15 +196,13 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next local packet:** review and freeze the current package-contract cleanup, then execute
-[A3's clean-SHA validation matrix](docs/alpha-candidate-preparation.md#5-a3-clean-candidate-validation)
-on the new full SHA. `77deec0` is the committed audit repair, not an eligible completed A3
-candidate; its detached checkout cannot validate newer source. Retain every original row,
-including the online audits and memory check, in one candidate-specific evidence index.
-A1's product contract/workflow and current-scorecard tooling are DONE locally, not a proven
-80% result. The existing no-speed-claim alpha scope permits source preparation while Q1/Q2
-and the current scorecard wait; all four A4 observations and independent canaries remain
-mandatory. Arrange operator/testers concurrently; A0 is not a prerequisite to local work.
+**Next packet:** rerun the complete A3 matrix on the committed provenance/CI-hardened
+source SHA. The [historical `c641dcf` evidence](docs/alpha-candidate-evidence.md)
+cannot authorize A4. Once the new source passes, the intended operator arranges hosted A4,
+retains the root plus seven native archives and four original archive-bound observations,
+then hands that same unexpired bundle to two independent real-application canaries.
+A1's product/scorecard tooling is DONE locally, not a proven 80% result. The no-speed-claim alpha may leave Q1/Q2 and the current
+scorecard open; the A4 observations and A5 canaries remain mandatory.
 
 M0-M5 remain the evidence categories below, but they are not a license to collect final release
 proof from a mutable pre-candidate checkout. A hosted readiness run before the version change is

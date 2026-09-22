@@ -1,10 +1,10 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
-**Reviewed 2026-09-22. Status: OPEN — A1 product behavior and scorecard tooling are
-DONE locally, and A2 source disposition is complete. `77deec0` committed the reviewed
-audit-lockfile repair after six ineligible A3 attempts. The subsequent package-contract
-cleanup changes the candidate input, and no source revision has a complete A3 evidence
-index or a hosted candidate bundle.**
+**Reviewed 2026-09-23. Status: OPEN — A1 product behavior, scorecard tooling and
+A2 source disposition are DONE locally. The `c641dcf` A3 run passed historically,
+but A3 is REOPENED for the post-freeze Git-provenance hardening: `c641dcf` must not
+advance to A4. A new frozen SHA needs the complete clean-source matrix; hosted
+archives, two real-user trials and publication remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -23,26 +23,23 @@ because its supporting source code exists.
 
 | Packet | Required outcome | Status |
 | --- | --- | --- |
-| A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — ledger/form/guide are DONE locally; named people, access and task slots remain OPEN |
+| A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the intended operator and the user plus a friend are proposed independent testers; actual OS/Node/application tasks and hosted access remain unverified |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | OPEN — `77deec0` is the committed lockfile repair, not a completed candidate. Review/freeze the current package-contract cleanup at a new SHA, then complete every A3 matrix row, including fresh production/development npm audits, RustSec review, memory and a durable command/log index. Earlier attempts and the clean `target/a3-77deec0` checkout cannot supply missing rows for that new SHA. Tester enrollment and an optional speed verdict are not prerequisites. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED — `c641dcf` passed its 48-log same-SHA matrix historically, but post-freeze Git-status and build-identity defects require a new committed SHA and complete fresh matrix. Preserve the old evidence; do not dispatch A4 on it. |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable local packet:** finish review of the nine changed package-contract,
-release-verifier, fixture, test and developer-documentation files; freeze the reviewed source
-as one new commit; then run the entire A3 matrix in a fresh isolated checkout of that exact
-SHA. Record command, exit status, toolchain, archive/build identity and log location per row.
-The current detached `target/a3-77deec0` checkout is clean, but its source predates these
-changes and no complete A3 log index is recorded for it. Run the online audit rows in an
-approved environment; `.github/workflows/dependency-audit.yml` already defines the same
-production/development npm high-severity gates and RustSec audit, but a run counts only when
-it names the selected SHA and its original result is retained. If audit access is unavailable,
-leave A3 OPEN and name that single missing prerequisite. A0 people/access preparation
-continues in parallel. The six earlier ineligible attempts remain documented in the
-[evidence ledger](docs/alpha-candidate-evidence.md).
+**Next executable packet:** rerun the complete A3 clean-checkout matrix on the
+committed provenance/CI-hardened source SHA.
+The [A3 evidence ledger](docs/alpha-candidate-evidence.md) preserves `c641dcf` only as a
+historical comparison. Then the user as release operator can arrange A4 hosted rehearsal
+on the newly validated SHA. A4 must retain the root plus seven native archives and four
+archive-bound observations; local package smokes do not substitute. Confirm two independent
+real application tasks, OS/Node environments and the same-bundle canary handoff in parallel.
+Do not push, tag or publish without separate operator authorization; do not infer a current
+speed result from local health checks.
 Owners, checks, exit and timebox are in [`docs/alpha-candidate-preparation.md`](docs/alpha-candidate-preparation.md).
 The [detailed execution packet](docs/alpha-candidate-preparation.md) specifies portable
 identity versus per-install receipts, the existing verdict's schema-2 output, the mutation/
@@ -84,7 +81,7 @@ now closes the synthetic-fixture gap; no timing result is implied.
 | Track | Required evidence and purpose | Alpha dependency |
 | --- | --- | --- |
 | Q1/Q2 and post-Q2 historical scorecard | Matched source experiments with unchanged retries/preservation rules; the full 23-case comparison uses NumPy 2.2.6 | Exact included-source risk disposition before A3; measured optimization acceptance may remain OPEN |
-| Current-alpha scorecard | Eight stable-root cases, NumPy 2.5.3, three independent clean retained-package reports, >=80% per-run/aggregate throughput and documented stability limits | Optional speed evidence; A1.4, a passing separate Python preflight and the exact A4 retained bundle are prerequisites to a candidate claim |
+| Current-alpha scorecard | Eight stable-root cases, NumPy 2.5.3, three independent clean retained-package reports, >=80% per-run/aggregate throughput and documented stability limits | Optional speed evidence; A1.4 and the separate Python 3.12/NumPy 2.5.3 preflight passed on 2026-09-23. The exact A4 retained bundle, quiet-host runs and verdict remain OPEN. |
 | A4 candidate observations | The existing four archive-bound reports: canonical fixed/inherited comparisons, selected native/Wasm comparison, and alpha memory | Mandatory valid reports/values/provenance and passing alpha memory; no added 80% speed floor |
 | Beta protected performance | Reviewed host, immutable baselines, all required scopes/flavors and accepted memory/regression budgets under R5 | Mandatory beta acceptance; supporting local collectors being DONE does not pass it |
 
@@ -95,42 +92,45 @@ Missing/invalid A4 evidence, safety/correctness failures and failed canary tasks
 September 9 host contention and September 10 Python checks are dated observations, not live
 September 12 state. Recheck conditions before timing; no retry budget resets with the date.
 
-**Remaining planning allowance:** 1–3 engineering days for source review and A3 after a new
-freeze, assuming audit access and no product blocker; A0 scheduling/access proceeds
-concurrently.
+**Remaining planning allowance:** A3 must be repeated because the source changed after
+`c641dcf`. Complete the focused review, freeze and full same-SHA matrix once; A4 hosted
+repair/collection and A0 scheduling/access then dominate. Do not reuse old A3 rows.
 Hosted repair/collection, tester availability and promotion dominate the remaining calendar
 time (roughly 1–3 further weeks if available promptly), followed by the seven-day public
-validation. Reforecast after A3 and A4 from actual blockers; these are estimates, not a
+validation. Reforecast after A4 from actual blockers; these are estimates, not a
 deadline, beta promise, or prediction of adoption.
 
-### Current completion reconciliation — 2026-09-22
+### Current completion reconciliation — 2026-09-23
 
 This review checked the current `main` working tree and owning source/workflow contracts.
 The A2 Rust owners in `reduce.rs`, `pool.rs` and `ufunc.rs` have no committed change since
-`940389e`. The package, public API, adapter, runtime, Tier-1, documentation-claim and link
-checks pass; the scorecard evaluator's seven tests, workflow diagnostic's eight tests and
-43 focused product/candidate/verifier tests pass. These are local source checks, not the
-candidate-specific A3 matrix or external release evidence. The previous full one-worker
-Vitest run passed 4,020 tests, but its interactive output is not a durable A3 log index.
-The 548-test diagnostic sweep had 541 passes, two skips and five Windows process-tree
-cleanup failures because sandboxed `taskkill` returned access denied; all eight owning
-cleanup tests then passed outside that sandbox restriction. This explains the local sweep
-without converting it into a clean A3 run or dropping the failed output.
+`940389e`. The `c641dcf` isolated checkout passed the complete A3 matrix: 4,020 native
+tests, 3,928 forced-scalar-Wasm tests (92 expected native-only skips), 546 diagnostic
+harness tests (two expected skips), core/default/no-default checks, all three Wasm flavors,
+package smokes, fixture freshness, online audits and two healthy checkout-memory runs.
+The supplemental full no-default core suite passed 763 unit tests. All 48 command logs
+bind to that SHA and exit 0; the [evidence ledger](docs/alpha-candidate-evidence.md)
+records their location and limits. Subsequent review found that failed Git status could
+look clean in diagnostic reports and inherited `GIT_*` overrides could redirect build
+identity to another repository. The fixes are not present in `c641dcf`;
+that SHA's passing run remains historical, not the active A3 exit. These logs do not prove
+hosted archives, real installations or a current speed result. Earlier sandboxed `taskkill`
+failures and failed A3 attempts remain separate historical diagnostics.
 
 | Scope | Current status | Remaining proof or decision |
 | --- | --- | --- |
 | A1 product and A1.4 scorecard implementation | DONE locally | No NumPy 2.5.3 three-install timing verdict exists; keep performance result OPEN. |
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
-| Seven-platform optional-dependency contract cleanup | IN PROGRESS in nine uncommitted files | Review/freeze it; current package/contract and focused verifier tests pass. |
+| Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `c641dcf`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | OPEN | New clean SHA, every ordered row including same-SHA online audits and local memory, final clean state, original logs and reviewer handoff. |
-| A0 people/access, A4–A6, protected beta gate | OPEN | Named operator/testers, hosted archive/observations, same-bundle user tasks, publication/soak and accepted protected evidence have no recorded completion. |
+| A3 candidate validation | REOPENED; `c641dcf` historical run preserved | Freeze the hardened source at a new SHA and rerun every A3 row, including fresh audits and memory; operator review and external gates follow. |
+| A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User volunteered as operator and user plus friend as canary pair; access, exact environments/tasks, hosted archive/observations, same-bundle reports, publication/soak and protected evidence remain unverified. |
 
-The dependency-audit workflow is scheduled or manually dispatched; its presence does not
-prove that a run passed for this source. `77deec0` and the six prior clean-checkout attempts
-remain useful diagnostic history, never a composite candidate. Once A3 passes, A4 is the
-next release gate. Q1/Q2 and optional competitor timing may proceed on their own quiet-host
-track without changing A3's no-speed-claim alpha policy.
+The online local audits passed on `c641dcf`; the dependency-audit workflow's presence does
+not prove that a hosted run passed. `e5c2af6` and the six prior clean-checkout attempts
+remain useful diagnostic history, never a composite candidate. A3 is the next release gate.
+Q1/Q2 and optional competitor timing may proceed on their own quiet-host track without
+changing A3's no-speed-claim alpha policy.
 
 ### Historical completion reconciliation — 2026-09-12
 
@@ -149,7 +149,7 @@ The September 6 ledger below is historical evidence, not the current command que
 | R3.1/R3.3/R3.4 remaining architecture | PARTIAL, demand-driven | Extracted domain slices remain DONE; remaining experimental owners/casts are not an alpha gate or a mandate for wholesale cleanup |
 | Q0 and R5.1-B local coordinator/collector slices | DONE locally as recorded | Owning source/tests remain; this audit does not repeat their earlier full diagnostic evidence or close performance/workflow authority |
 | A2 no-speed-claim policy and exact-source disposition | DONE locally | Inclusion is not performance acceptance; do not reopen the user-selected policy merely because timing is unavailable |
-| A3–A6, Q1/Q2 decisions, current scorecard result and protected beta acceptance | OPEN | No clean isolated candidate, hosted bundle, independent canaries, publication, soak or new accepted performance evidence verified |
+| A3–A6, Q1/Q2 decisions, current scorecard result and protected beta acceptance | OPEN at the 2026-09-12 audit (historical) | No clean isolated candidate existed then. The later `c641dcf` A3 run and its subsequent reopening are recorded in the current table above; A4–A6 and measured decisions remain OPEN. |
 
 The benchmark/schema suite passes 59 tests with one expected skip. One concurrently started
 test launcher hit a build-identity file rename error; serial native/Wasm reruns passed.
