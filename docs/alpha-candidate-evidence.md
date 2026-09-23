@@ -5,12 +5,12 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-23. **Status: PARTIAL — `afbda2d` passed its complete
-clean-checkout A3 matrix, but subsequent release-pack checkout matching and
-SBOM/regression-gate Git-probe repairs reopen A3 for this changeset's committed SHA.
-Operator review and A4 hosted execution remain OPEN. No hosted root-plus-seven archive
-bundle, archive-bound observations or two independent
-application reports have been verified.**
+Last updated: 2026-09-23. **Status: PARTIAL — committed source
+`b68396b74c15922e4ad2fc7c0ab16637a42c5851` passed its complete
+clean-checkout A3 matrix, but later release-integrity hardening
+reopens A3 for the changed source. Operator review and A4 remain OPEN.
+No hosted root-plus-seven archive bundle, archive-bound observations, two
+independent application reports or public release has been verified.**
 The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
 passed its product/build/package/fixture rows but revealed a new RustSec advisory for locked
 `rustls` 0.23.36; its transcript logs also did not capture native-tool output. `c641dcf`
@@ -80,20 +80,48 @@ is implied.
 | A3 historical validation, now superseded | `c641dcffbebee4750a731890abe424bf6374b7f2` | The narrow `rustls` 0.23.45 / `rustls-webpki` 0.103.15 lock refresh passed every then-required A3 row in clean detached `target/a3-c641dcf`. The exact 48-command index, artifact hashes, audits and memory reports remain below. Reproduced post-freeze provenance defects block promotion of this SHA; the hardened successor has its own independent record. |
 | A3 historical validation, now superseded for changed source | `6dc20553c09c66e5426789218c4761cb625ee300` | Clean detached `target/a3-6dc2055` completed all 48 ordered A3 commands with current audits, native/Wasm memory, three Wasm flavors and exact-source build identities. The local evidence index and artifact hashes are below. Later checkout-report, Git/index-flag and Cargo-watch fixes do not inherit this proof; a new committed SHA needs a complete A3 rerun. |
 | A3 historical validation, now superseded for changed source | `afbda2d9b4be863cc85403823f0e73d8f41a051e` | Clean detached `target/a3-afbda2d` passed all 48 ordered same-SHA commands, fresh online audits, native/Wasm memory, three Wasm flavors, package consumers and final artifact/log verification. Later release-pack and Git-probe source changes cannot inherit this proof; it is not a hosted archive, current speed result or release approval. |
-| Post-`afbda2d` source hardening | Current changeset; A3 pending | `release:pack` now checks the live clean checkout against its compiled sidecar before replacing staging and before sealing the manifest; SBOM timestamp and tracked-baseline Git probes ignore ambient repository/index overrides. Focused regressions pass, but this changeset has no clean-SHA A3 matrix yet. |
+| Post-`afbda2d` source hardening | A3 DONE locally at `b68396b74c15922e4ad2fc7c0ab16637a42c5851` | `release:pack` checks the live clean checkout against its compiled sidecar before replacing staging and before sealing the manifest; SBOM timestamp and tracked-baseline Git probes ignore ambient repository/index overrides. The clean detached checkout passed the independent 48-command A3 matrix below. This is source proof, not hosted archive or publication approval. |
+| Post-`b68396b` release-integrity hardening | A3 OPEN for the changed source | The release pack now checks archived compiled-JavaScript and sidecar digest/size against its pre-pack snapshot, then rechecks the live closure and checkout. Retained-archive validation compares every platform's archived license/notices/SBOM to the root even with valid manifest hashes; installed native and Wasm-flavor smokes compare binding identity to the retained root sidecar. Focused owner-context archive, record and identity tests pass; no clean-SHA A3 matrix or hosted archive exists for these changes. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
-| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; the unchanged Rust owners have historical clean `afbda2d` A3 core, package and memory results. The post-`afbda2d` source still needs a new A3; A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
+| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; `b68396b` A3 core, package and memory health passed for that source. The release-integrity successor needs its own A3; A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | On 2026-09-23 a fresh eight-second sample showed 34.26–45.57% total CPU, so Q1 timing did not start. The default selector found no usable BLAS pool under sandbox, but explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 / scipy-openblas passed the untimed preflight. The September matched pair still matches `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`, but `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` have drifted; that pair isolates its historical guard but cannot certify the current public path without refreshed matched packages. Reserve the unchanged retry for a named quiet window. |
 | Current-alpha scorecard Python preflight | DONE locally 2026-09-23; timing OPEN | A separate ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact `comparison-cases-current.json` / fixed-one-thread `--preflight` passed again under owner context on 2026-09-23; the earlier `c641dcf` output remains in `target/current-scorecard-preflight-c641dcf-escalated.txt`. The eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | First repeat A3 on this changeset's committed SHA. Then obtain operator approval and repository access, make that validated SHA available remotely, dispatch the non-publishing rehearsal, and retain its original hosted run/attempt and archive identity. At the 2026-09-23 check, remote `main` remained `c77b570` (62 commits behind `afbda2d`); no push or dispatch was performed, and this shell had no GitHub CLI or GitHub token. |
+| Hosted rehearsal, detector evidence, archives | UNKNOWN / not run | First commit and validate the release-integrity successor through A3. Then obtain operator approval and repository access, make that exact SHA available remotely, dispatch the non-publishing rehearsal, and retain its original hosted run/attempt and archive identity. On 2026-09-23, read-only `ls-remote` still found remote `main` at `c77b570`; no push or dispatch was performed, and this shell had no GitHub CLI or GitHub token. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
 | Independent canary reports | OPEN | User and friend volunteered as the proposed pair, but their actual OS/Node environments, real application tasks and reports are unconfirmed. |
 
-### Most recent complete A3 record — `afbda2d`, 2026-09-23
+### Most recent complete A3 record — `b68396b`, 2026-09-23
+
+The detached `target/a3-b68396b` checkout remained clean at full SHA
+`b68396b74c15922e4ad2fc7c0ab16637a42c5851` under its Git owner.
+`target/a3-b68396b-logs/10-command-index.csv` hashes 48 unique original,
+successful same-SHA command logs. `10-evidence-audit.json` independently
+rechecks every log hash, 11 key artifact hashes, exact JavaScript identity,
+native/Wasm memory health and final clean state. The ignored local handoff
+archive `target/a3-b68396b-evidence.zip` is 110,271 bytes, SHA-256
+`76FCCE9AC7E2D2ADB499296845C227C600702444CF22DA9B69A7CB2FF3F6E1BD`.
+Copy original evidence to operator-approved durable storage before handoff; this
+zip is not a hosted candidate record or a retained release archive.
+
+| Matrix rows | Exact local outcome |
+| --- | --- |
+| 1–2: prerequisites/Rust | Node 22.22.3, Rust/Cargo 1.95.0 and wasm-pack 0.13.1; locked `npm ci`, platform contract, formatting, Clippy, workspace/feature checks, core default/no-default suites, five diagnostic examples and allocation integrations pass. The sandboxed first `npm ci` stalled before creating `node_modules`; an owner-context locked install succeeded. A sandboxed build-identity test was rejected by Git's dubious-ownership guard; the owner-context core suite passed. Both failed/aborted original logs remain outside the passing index. |
+| 3–5: builds/product | Fresh native, scalar/SIMD/relaxed-SIMD Wasm and TypeScript builds pass with exact full-SHA JavaScript identity. API, adapter, runtime, compatibility, declarations, generated reference, docs and backend parity pass. Native Vitest passes 74 files/4,026 tests; forced scalar Wasm passes 73 files/3,934 tests with 92 native-only skips. |
+| 6–7: package/harness | Package verification, empty-consumer native/all-flavor Wasm smokes and separate comparison, workflow, reference, link and diagnostic harnesses pass. These local smokes do not create the hosted root-plus-seven bundle. |
+| 8: fixtures/security | NumPy 2.2.6 fixture regeneration leaves source clean. Fresh online production npm audit finds zero vulnerabilities; the full high-severity audit exits 0 with four moderate dev-only Vitest-chain findings, dispositioned separately from the breaking Vitest 5 upgrade. Fresh strict RustSec audit exits 0 with only the two existing informational unmaintained IDs ignored; no vulnerability is waived. |
+| 9–10: memory/identity | Fresh native and forced-Wasm memory health pass at unchanged limits. Native baseline/peak/post-GC RSS: 93,696,000 / 114,028,544 / 103,473,152 bytes; Wasm: 93,835,264 / 124,698,624 / 116,154,368 bytes. Both reports bind the clean full SHA, but correctly remain ineligible as retained-package performance evidence. The final log/artifact audit passes. |
+
+This `b68396b` record does not validate the later release-integrity
+changes. The current NumPy 2.5.3 eight-case timed scorecard, Q1/Q2 timing, hosted
+detectors/runtime/archive evidence, four retained observations, independent
+canaries, publication and seven-day validation remain OPEN. Do not infer any
+speed or release approval from local A3 health.
+
+### Historical A3 record — `afbda2d`, 2026-09-23
 
 The detached `target/a3-afbda2d` checkout remained clean at full SHA
 `afbda2d9b4be863cc85403823f0e73d8f41a051e` under the checkout owner's Git
@@ -278,7 +306,8 @@ between candidates.
 - [x] The `c641dcf` source SHA has a complete historical local validation and same-SHA audit index, now superseded by a reproduced provenance defect; it is not a releasable A3 exit.
 - [x] The hardened `6dc2055` source has a complete historical A3 matrix and clean-source evidence index.
 - [x] The post-`6dc2055` provenance repair is committed as `afbda2d` and passes its own complete A3 matrix; exact logs and artifacts are indexed above.
-- [ ] The later release-pack/Git-probe hardening is committed and passes its own complete clean-SHA A3 matrix.
+- [x] The release-pack/Git-probe hardening committed as `b68396b` passed its own complete clean-SHA A3 matrix; that record applies only to that historical source.
+- [ ] The later release-integrity hardening passes a new complete clean-SHA A3 matrix.
 - [ ] The operator has reviewed the new candidate's exact limitations and authorized hosted A4 execution.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 

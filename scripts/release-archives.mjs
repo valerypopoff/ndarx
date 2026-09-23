@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
+import { isDeepStrictEqual } from 'node:util';
 import { readBoundedFile } from './bounded-evidence-file.mjs';
 import {
+  PLATFORM_LEGAL_FILES,
   PLATFORM_PACKAGES,
   nativeBinaryName,
   platformPackageName,
@@ -76,7 +78,9 @@ const validateArchiveEntry = async ({
       includeBuildIdentity: target === null,
       includeWasmArtifacts: target === null,
       includeRuntimeArtifacts: target === null,
-      ...(target ? { digestFiles: [nativeBinaryName(target)] } : {}),
+      digestFiles: target
+        ? [nativeBinaryName(target), 'LICENSE', ...PLATFORM_LEGAL_FILES]
+        : ['LICENSE'],
     });
     if (target) {
       assertPlatformArchiveContents(
@@ -171,6 +175,12 @@ export const loadReleaseArchives = async (
 
   const platformTarballs = new Map();
   const platformNativeArtifacts = new Map();
+  const rootLegalArtifacts = new Map([
+    ['LICENSE', rootArchive.contents.fileDigests.get('LICENSE')],
+    ...PLATFORM_LEGAL_FILES.map((file) => [
+      file, rootArchive.contents.runtimeArtifacts.get(`dist/release-metadata/${file}`),
+    ]),
+  ]);
   for (const { target } of PLATFORM_PACKAGES) {
     const entry = entriesByTarget.get(target);
     if (!entry) throw new Error(`Missing platform archive for ${target}`);
@@ -190,6 +200,11 @@ export const loadReleaseArchives = async (
       expectedPackageManifest,
       target,
     });
+    for (const [file, rootArtifact] of rootLegalArtifacts) {
+      if (!isDeepStrictEqual(archive.contents.fileDigests.get(file), rootArtifact)) {
+        throw new Error(`${target} archived ${file} differs from the retained root legal metadata`);
+      }
+    }
     platformTarballs.set(target, archive.path);
     platformNativeArtifacts.set(target, archive.contents.fileDigests.get(nativeBinaryName(target)));
   }

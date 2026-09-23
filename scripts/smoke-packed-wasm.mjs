@@ -98,6 +98,7 @@ const forcedFallbackEnvironment = {
   NDARX_FORCE_WASM: '1',
 };
 let temporaryRoot;
+let expectedBuildIdentity = null;
 
 try {
   await access(typescriptCli);
@@ -112,6 +113,10 @@ try {
   let tarballName;
   if (releaseDirectory) {
     const archives = await loadReleaseArchives(releaseDirectory, { root });
+    expectedBuildIdentity = archives.rootBuildIdentity?.sourceRevision;
+    if (typeof expectedBuildIdentity !== 'string' || !/^[a-f0-9]{40}$/.test(expectedBuildIdentity)) {
+      throw new Error('Retained root archive must name a full source build identity');
+    }
     tarball = archives.rootTarball;
     tarballName = archives.manifest.root.file;
   } else {
@@ -173,7 +178,7 @@ console.log('Packed ndarx raw-loader missing-platform error smoke passed.');
   const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
   await writeFile(
     cjsSmokePath,
-    `${alphaWorkflowSmokeSource({ expectedTier: 'wasm' })}
+    `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedBuildIdentity })}
 const mode = process.env.NDARX_FORCE_WASM === '1' ? 'forced' : 'natural';
 console.log(\`Packed ndarx Wasm CommonJS smoke passed (\${mode} fallback).\`);
 `,
@@ -223,7 +228,7 @@ console.log(\`Packed ndarx Wasm CommonJS smoke passed (\${mode} fallback).\`);
       const flavorSmoke = join(consumerDirectory, `smoke-${flavor}.cjs`);
       await writeFile(
         flavorSmoke,
-        `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedWasmFlavor: flavor })}
+        `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedWasmFlavor: flavor, expectedBuildIdentity })}
 console.log(${JSON.stringify('Packed ndarx compact workflow passed through the selected Wasm flavor.')} + ' ' + np.wasmTierFlavor);
 `,
         'utf8',

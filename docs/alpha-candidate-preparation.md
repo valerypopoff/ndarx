@@ -11,14 +11,16 @@ A3 matrix. The subsequent checkout-report attribution, shared Git/index-flag che
 and Cargo-watch repair are included in `afbda2d9b4be863cc85403823f0e73d8f41a051e`,
 whose own complete A3 matrix is indexed in [the evidence ledger](alpha-candidate-evidence.md).
 Subsequent release-pack checkout matching and SBOM/regression-gate Git-probe
-repairs do not inherit that matrix and require their own clean-SHA A3 run.
+repairs do not inherit that matrix. Their committed `b68396b` successor has
+its own complete clean-SHA A3 run in the evidence ledger. The later
+release-integrity hardening likewise needs a new clean-SHA run.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-14; `afbda2d` A3 run validated 2026-09-23.
-**Status: A3 REOPENED for the post-`afbda2d` source hardening; external A4–A6 OPEN.** A1.4 and A2's
+Planned and implemented locally 2026-09-14; `b68396b` A3 run validated 2026-09-23.
+**Status: A3 REOPENED for later release-integrity hardening; external A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -76,8 +78,8 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] Each original report and per-install provenance receipt remains traceable.
 - [x] Floor, instability and invalid-input CLI outcomes are covered and documented.
 - [x] All three live provisional-source decisions are recorded, with safety fixes separate.
-- [ ] Reviewed candidate changes are committed with authorization and the exact SHA recorded.
-- [ ] Clean isolated source, local package and memory validation passes with complete logs.
+- [ ] Reviewed current changes are committed with authorization and the exact new SHA recorded. Historical `b68396b74c15922e4ad2fc7c0ab16637a42c5851` does not contain these changes.
+- [ ] Clean isolated source, local package and memory validation passes with complete logs on that new SHA. The 48 original command logs, 11 key artifact hashes and both memory tiers in `target/a3-b68396b-logs/` qualify only the predecessor.
 - [ ] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -370,8 +372,10 @@ They are alpha inclusion decisions, **not** performance acceptance.
 | `crates/core/src/pool.rs::{normalized_alloc_capacity,BufferPool::take,try_push_into_pool}` | Both feature configurations pass all 40 pool tests, including 16 KiB quantization, 32 MiB surplus accounting, checked requests, zeroing, arena merge, TLS teardown and borrowed cache fallbacks. | **INCLUDE FOR ALPHA; Q2 policy performance OPEN.** The policy is not a process-RSS ceiling, and its latency/RSS trade-off is unresolved. Preserve the independent TLS/cache safety fixes. Reopen on failed health evidence, crash/reentrancy/lifetime fault, sustained real-task growth, or Q2's controlled decision. |
 | `crates/core/src/ufunc.rs::binary_ufunc_into` equal-shape borrowed metadata path | Default and no-default builds pass all three borrowed-metadata tests plus 2 allocation and 6 placement/alias integration tests per configuration. The checks cover scalar/empty, layouts, error order, shared reads, sentinel guards and the narrow no-heap Float64 case. | **INCLUDE FOR ALPHA; placement performance OPEN.** The allocation result is not a universal fast-path claim; the 100K ordering/placement warning remains open. Reopen on alias/output corruption, a bounds/error-order failure, or a controlled regression. |
 
-The source review does not close the A3 clean-memory checks, A4 retained archive observations,
-A5 independent use, Q1/Q2 timing decisions or beta protected acceptance.
+The source review alone did not close A3 clean-memory checks; the separate
+`b68396b` A3 record did so only for that source. The newer release-integrity
+changes need their own A3. A4 retained archive observations, A5 independent use,
+Q1/Q2 timing decisions and beta protected acceptance remain OPEN.
 
 ## 5. A3 clean candidate validation
 

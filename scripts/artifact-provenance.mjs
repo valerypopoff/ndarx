@@ -118,6 +118,19 @@ export function assertCheckoutMatchesBuildIdentity(root, sourceRevision) {
   return checkout.gitRevision;
 }
 
+/** Ensure npm packed the already-validated compiled closure, not a later rebuild. */
+export function assertArchivedJavaScriptBuildSnapshot(runtimeArtifacts, artifacts, sidecarArtifact) {
+  for (const [path, sha256, sizeBytes] of [
+    ...artifacts.map((artifact) => [`dist/${artifact.relativePath}`, artifact.sha256, artifact.sizeBytes]),
+    [JAVASCRIPT_BUILD_IDENTITY_SIDECAR, sidecarArtifact.sha256, sidecarArtifact.sizeBytes],
+  ]) {
+    const archived = runtimeArtifacts.get(path);
+    if (archived?.sha256 !== sha256 || archived?.sizeBytes !== sizeBytes) {
+      throw new Error(`release archive JavaScript build snapshot does not match ${path}`);
+    }
+  }
+}
+
 export const sha256File = (path) =>
   createHash('sha256').update(readFileSync(path)).digest('hex');
 

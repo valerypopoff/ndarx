@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   assessArtifactClaimProvenance,
+  assertArchivedJavaScriptBuildSnapshot,
   assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
   collectCompiledJavaScriptArtifacts,
@@ -62,6 +63,29 @@ const cleanRepository = async (): Promise<string> => {
 };
 
 describe('build identity generation', () => {
+  it('rejects a root archive whose JavaScript differs from the pre-pack snapshot', () => {
+    const artifacts = [{ relativePath: 'index.js', sha256: 'a'.repeat(64), sizeBytes: 12 }];
+    const sidecar = { sha256: 'b'.repeat(64), sizeBytes: 34 };
+    const archived = new Map([
+      ['dist/index.js', { sha256: artifacts[0].sha256, sizeBytes: 12 }],
+      ['dist/release-metadata/build-identity.json', sidecar],
+    ]);
+    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar)).not.toThrow();
+    archived.set('dist/index.js', { sha256: 'c'.repeat(64), sizeBytes: 12 });
+    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
+      .toThrow(/JavaScript build snapshot does not match dist\/index.js/);
+    archived.delete('dist/index.js');
+    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
+      .toThrow(/JavaScript build snapshot does not match dist\/index.js/);
+    archived.set('dist/index.js', { sha256: artifacts[0].sha256, sizeBytes: 12 });
+    archived.set('dist/release-metadata/build-identity.json', { ...sidecar, sizeBytes: 35 });
+    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
+      .toThrow(/JavaScript build snapshot does not match dist\/release-metadata\/build-identity.json/);
+    archived.set('dist/release-metadata/build-identity.json', { ...sidecar, sha256: 'd'.repeat(64) });
+    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
+      .toThrow(/JavaScript build snapshot does not match dist\/release-metadata\/build-identity.json/);
+  });
+
   it('does not allow release packing from dirty source or a stale compiled revision', async () => {
     const root = await cleanRepository();
     const revision = runGit(root, ['rev-parse', 'HEAD']);

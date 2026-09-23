@@ -20,9 +20,13 @@ import {
 } from 'node:path';
 import process from 'node:process';
 import {
+  assertArchivedJavaScriptBuildSnapshot,
   assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
+  collectCompiledJavaScriptArtifacts,
 } from './artifact-provenance.mjs';
+import { inspectNpmArchive } from './npm-archive.mjs';
+import { loadReleaseArchives } from './release-archives.mjs';
 import {
   PLATFORM_PACKAGES,
   PLATFORM_LEGAL_FILES,
@@ -268,6 +272,12 @@ const packAndRecord = async ({ cwd, expectedName, target = null }) => {
 // sidecar attributes to a clean source revision.
 const buildIdentity = assertCleanCompiledJavaScriptBuildIdentity(root);
 assertCheckoutMatchesBuildIdentity(root, buildIdentity.sourceRevision);
+const compiledJavaScript = collectCompiledJavaScriptArtifacts(join(root, 'dist'));
+const sidecarBytes = await readFile(buildIdentity.path);
+const sidecarArtifact = {
+  sha256: createHash('sha256').update(sidecarBytes).digest('hex'),
+  sizeBytes: sidecarBytes.length,
+};
 
 await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(stagingDirectory, { recursive: true });
@@ -296,8 +306,15 @@ const rootArchive = await packAndRecord({
   cwd: root,
   expectedName: rootPackage.name,
 });
+const archivedRoot = await inspectNpmArchive(join(stagingDirectory, rootArchive.file), {
+  includeRuntimeArtifacts: true,
+});
+assertArchivedJavaScriptBuildSnapshot(
+  archivedRoot.runtimeArtifacts, compiledJavaScript, sidecarArtifact,
+);
 // A source edit or commit during the eight pack operations must not seal a
-// manifest for archives assembled under different checkout states.
+// manifest for archives assembled under different checkout states or output.
+assertCleanCompiledJavaScriptBuildIdentity(root);
 assertCheckoutMatchesBuildIdentity(root, buildIdentity.sourceRevision);
 const manifest = {
   schemaVersion: 1,
@@ -310,6 +327,7 @@ await writeFile(
   `${JSON.stringify(manifest, null, 2)}\n`,
   'utf8',
 );
+await loadReleaseArchives(stagingDirectory, { root });
 
 console.log(
   `Packed and inspected ${platforms.length + 1} retained release archives in ${stagingRelative} for ${buildIdentity.sourceRevision}.`,

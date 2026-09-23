@@ -32,8 +32,10 @@ review reproduced a Git-provenance contract defect; the hardened `6dc2055` succe
 passed its own clean A3 matrix. Subsequent checkout-report attribution, shared
 Git/index-flag checks and Cargo-watch repairs are now included in `afbda2d`,
 which passed its own 48-command clean A3 matrix. Later release-pack checkout
-matching and SBOM/regression-gate Git-probe repairs require their own A3.
-`c641dcf`, `6dc2055` and `afbda2d` remain exact-source historical
+matching and SBOM/regression-gate Git-probe repairs are committed in `b68396b`,
+which passed its own complete 48-command clean A3 matrix. The later
+release-integrity hardening postdates `b68396b` and needs its own A3.
+`c641dcf`, `6dc2055`, `afbda2d` and `b68396b` remain exact-source historical
 validation; none of these local runs is a hosted archive or current scorecard result.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
@@ -372,10 +374,10 @@ Mark source implementation DONE separately from measurements, independent use an
 
 - [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
   is committed at `b84eda5`.
-- [ ] E1: `afbda2d` passed all 48 same-SHA original commands, fresh online audits,
+- [ ] E1: `b68396b` passed all 48 same-SHA original commands, fresh online audits,
   three-flavor package smokes, native/Wasm memory and final artifact/log checks.
-  Later release-pack/Git-provenance source changes reopen the current candidate
-  gate; repeat A3 on this changeset's committed SHA. Hosted archives remain E3.
+  The new release-integrity source changes need their own committed A3 matrix;
+  the `b68396b` and earlier records remain historical. Hosted archives remain E3.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -388,9 +390,10 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** repeat the clean A3 matrix on this changeset's committed SHA,
-then obtain operator review and authorization for A4
-hosted rehearsal with validated archive/observation retention.
+**Next action:** repeat the clean A3 matrix on the release-integrity successor's
+exact SHA. After that, obtain operator review and
+authorization to make the validated commit available remotely and start the
+non-publishing A4 hosted rehearsal with archive/observation retention.
 E2 preparation of the user-plus-friend
 canary pair proceeds alongside it, but actual OS/Node/application tasks and access remain
 unconfirmed. Keep current scorecard and Q1/Q2 timing in a separate quiet-host window.

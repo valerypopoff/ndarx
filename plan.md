@@ -1,10 +1,10 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
-**Reviewed 2026-09-23. Status: OPEN — A1/A2 source work is DONE locally. The
-`afbda2d` A3 clean-source matrix passed with 48 original same-SHA command logs,
-but the later release-pack and Git-provenance hardening in this changeset
-requires A3 on its own committed SHA. Hosted
-A4 archives/observations, two real-user trials and publication remain OPEN.**
+**Reviewed 2026-09-23. Status: OPEN — A1/A2 source work is DONE locally.
+Committed `b68396b` passed its own 48-log clean-source A3 matrix, but
+later release-integrity hardening is a new source change;
+A3 is OPEN for the changed source. Hosted A4 archives/observations,
+two real-user trials, publication and seven-day validation remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -26,21 +26,21 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the intended operator and the user plus a friend are proposed independent testers; actual OS/Node/application tasks and hosted access remain unverified |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED for the post-`afbda2d` release-pack checkout guard and SBOM/regression-gate Git hardening. `afbda2d9b4be863cc85403823f0e73d8f41a051e` retains its 48-log historical pass, but cannot validate this changeset. Repeat A3 on its new committed SHA before A4. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED for later release-integrity hardening. `b68396b74c15922e4ad2fc7c0ab16637a42c5851` passed its own 48-log matrix but cannot validate these source changes. |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
 **Next executable packet:** repeat the [A3 matrix](docs/alpha-candidate-preparation.md)
-on this changeset's clean committed SHA. The [evidence ledger](docs/alpha-candidate-evidence.md)
-preserves `afbda2d`, `6dc2055` and `c641dcf` as distinct historical records.
-Only after the new A3 exit, obtain operator authorization and make that SHA
-available remotely for the non-publishing A4 hosted rehearsal. A4 must retain the root plus
-seven native archives and four archive-bound observations; local package smokes
-do not substitute. Confirm two independent
-real application tasks, OS/Node environments and the same-bundle canary handoff in parallel.
-Do not push, tag or publish without separate operator authorization; do not infer a current
-speed result from local health checks. The 2026-09-23 Q1/Q2 host sample remained busy
+on the release-integrity successor's exact clean SHA before requesting
+operator authorization for non-publishing A4.
+The [evidence ledger](docs/alpha-candidate-evidence.md) retains `b68396b`'s
+48-log historical record separately from earlier attempts. A4 must retain the
+root plus seven native archives and four archive-bound observations; local package
+smokes do not substitute. Confirm two independent real application tasks and
+OS/Node environments in parallel, then hand them the exact healthy A4 bundle.
+No push, tag or publication has occurred in this local execution; do not infer a
+current speed result from source health. The 2026-09-23 Q1/Q2 host sample remained busy
 (34.26–45.57% total CPU), so no timing was started and the existing retry budget is unchanged.
 Explicit owner-context NumPy 2.2.6/BLAS and separate NumPy 2.5.3/BLAS untimed
 preflights pass. The preserved September Q1 pair still matches its numerical core,
@@ -98,9 +98,9 @@ Missing/invalid A4 evidence, safety/correctness failures and failed canary tasks
 September 9 host contention and September 10 Python checks are dated observations, not live
 September 12 state. Recheck conditions before timing; no retry budget resets with the date.
 
-**Remaining planning allowance:** A3 passed on `6dc2055`, then reopened for the
-post-freeze provenance repair. Review/freeze and rerun the complete matrix once on the
-new SHA; do not reuse old A3 rows. A4 hosted repair/collection and A0 scheduling/access follow.
+**Remaining planning allowance:** A3 passed on `b68396b` only. The later
+release-integrity changes need their own clean-source matrix; do not
+reuse old rows. A4 hosted repair/collection and A0 scheduling/access follow.
 Tester availability and promotion also dominate the remaining calendar
 time (roughly 1–3 further weeks if available promptly), followed by the seven-day public
 validation. Reforecast after A4 from actual blockers; these are estimates, not a
@@ -108,38 +108,30 @@ deadline, beta promise, or prediction of adoption.
 
 ### Current completion reconciliation — 2026-09-23
 
-The A2 Rust owners in `reduce.rs`, `pool.rs` and `ufunc.rs` remain unchanged. A fresh
-detached `6dc2055` checkout passed all 48 A3 commands: native Vitest 4,021 tests,
-forced-scalar-Wasm 3,929 passes plus 92 expected skips, diagnostic harness 546 passes
-plus two expected skips, core default/no-default 766/763 unit passes, all three Wasm
-flavors, package smokes, fixture freshness, current online audits and native/Wasm memory
-health. Every indexed log binds the full SHA and hashes to its original file; the final
-checkout and generated identities are clean. See the [evidence ledger](docs/alpha-candidate-evidence.md)
-for the ignored local log/archive paths and limits. This does not prove hosted archives,
-real installations or a current speed result. Earlier failed attempts and the superseded
-`c641dcf` record remain separate historical diagnostics. The post-`6dc2055` repair
-prevents a new candidate from inheriting that SHA's A3 result: checkout reports now
-attribute source revision to the Git checkout instead of a stale build sidecar; the
-regression and local diagnostic probes reject redirected Git state and hidden-index
-flags; tracked baseline edits remain visible; and Cargo watches the previously omitted
-`.claude`/`.gitattributes` paths. The complete new-SHA A3 matrix has not run.
-The npm-wrapped full Vitest invocation hit fixture-read `EPERM` in the gold suite,
-but a direct one-worker run passed all 74 native files and 4,024 tests on mutable
-main. That establishes a product-suite pass, not clean-source A3 evidence.
+The A2 Rust owners in `reduce.rs`, `pool.rs` and `ufunc.rs` remain unchanged.
+The clean detached `b68396b` checkout passed all 48 A3 commands for that SHA: native
+Vitest 74 files/4,026 tests, forced-scalar-Wasm 73 files/3,934 tests plus 92
+expected native-only skips, core default/no-default suites, all three Wasm
+flavors, package smokes, fixture freshness, current online audits and native/Wasm
+memory health. The indexed original logs, key artifact hashes, exact JavaScript
+identity and final clean state pass a separate audit. See the
+[evidence ledger](docs/alpha-candidate-evidence.md) for ignored local paths,
+limits and the retained environment-only failed attempts. This is not hosted
+archive, real-user, current speed or publication evidence.
 
 | Scope | Current status | Remaining proof or decision |
 | --- | --- | --- |
 | A1 product and A1.4 scorecard implementation | DONE locally | No NumPy 2.5.3 three-install timing verdict exists; keep performance result OPEN. |
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
-| Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `6dc2055`'s passing A3 matrix. |
+| Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `b68396b`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | REOPENED for new source; `6dc2055` and `c641dcf` runs preserved separately | Repeat every A3 row on this repair's clean committed SHA before operator review and A4. |
+| A3 candidate validation | REOPENED for later release-integrity hardening; `b68396b` preserved separately | Repeat every A3 row on the changed source's exact clean SHA before operator review and hosted A4. |
 | A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User volunteered as operator and user plus friend as canary pair; access, exact environments/tasks, hosted archive/observations, same-bundle reports, publication/soak and protected evidence remain unverified. |
 
-The online local audits passed on `6dc2055`; the dependency-audit workflow's presence does
-not prove that a hosted run passed. `c641dcf`, `e5c2af6` and the six prior attempts
-remain useful diagnostic history, never a composite candidate. A3 is the next release gate
-for the changed source; A4 follows only its new same-SHA pass.
+The online local audits passed on `b68396b`; the dependency-audit workflow's presence does
+not prove that a hosted run passed. `afbda2d`, `6dc2055`, `c641dcf`, `e5c2af6`
+and the earlier failed attempts remain historical, never a composite candidate.
+A4 follows only a same-SHA A3 pass for the source actually dispatched.
 Q1/Q2 and optional competitor timing may proceed on their own quiet-host track without
 changing A3's no-speed-claim alpha policy.
 

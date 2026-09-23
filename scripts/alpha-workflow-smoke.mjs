@@ -1,8 +1,9 @@
-export const alphaWorkflowSmokeSource = ({ expectedTier, expectedWasmFlavor = null }) => `'use strict';
+export const alphaWorkflowSmokeSource = ({ expectedTier, expectedWasmFlavor = null, expectedBuildIdentity = null }) => `'use strict';
 const assert = require('node:assert/strict');
 const np = require('ndarx');
 
 assert.equal(np.tier, ${JSON.stringify(expectedTier)});
+${expectedBuildIdentity === null ? '' : `assert.equal(np.showRuntime().package.buildIdentity, ${JSON.stringify(expectedBuildIdentity)});`}
 if (np.tier === 'wasm') {
   assert.ok(['relaxed-simd', 'simd', 'scalar'].includes(np.wasmTierFlavor));
   ${expectedWasmFlavor === null

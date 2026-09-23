@@ -40,6 +40,11 @@ const temporaryDirectories: string[] = [];
 const TAR_BLOCK_SIZE = 512;
 const BUILD_IDENTITY_PATH = 'dist/release-metadata/build-identity.json';
 const ROOT_BUILD_IDENTITY = { schemaVersion: 1, fixture: 'retained-root-build-identity' };
+const ROOT_LEGAL_CONTENTS: Record<string, string> = {
+  LICENSE: 'MIT',
+  'dist/release-metadata/THIRD_PARTY_NOTICES.md': '# Third-party notices',
+  'dist/release-metadata/sbom.spdx.json': '{}',
+};
 const ROOT_REQUIRED_FILES = [
   'LICENSE',
   'README.md',
@@ -137,7 +142,8 @@ const rootArchiveBytes = (
   },
   ...ROOT_REQUIRED_FILES.map((path) => ({
     path: `package/${path}`,
-    data: fileOverrides[path] ?? (path === BUILD_IDENTITY_PATH ? JSON.stringify(ROOT_BUILD_IDENTITY) : ''),
+    data: fileOverrides[path] ?? ROOT_LEGAL_CONTENTS[path]
+      ?? (path === BUILD_IDENTITY_PATH ? JSON.stringify(ROOT_BUILD_IDENTITY) : ''),
   })),
   ...Object.entries(fileOverrides).filter(([path]) => !(ROOT_REQUIRED_FILES as readonly string[]).includes(path))
     .map(([path, data]) => ({ path: `package/${path}`, data })),
@@ -170,6 +176,7 @@ const platformArchiveBytes = (
   packageManifest: Record<string, unknown>,
   descriptor: PlatformDescriptor,
   overrides: Record<string, unknown> = {},
+  fileOverrides: Record<string, string | Buffer> = {},
 ): Buffer => {
   const { target } = descriptor;
   const binary = nativeBinaryName(target);
@@ -180,11 +187,11 @@ const platformArchiveBytes = (
   );
   return npmArchive([
     { path: 'package/package.json', data: JSON.stringify(platformManifest) },
-    { path: 'package/LICENSE', data: 'MIT' },
+    { path: 'package/LICENSE', data: fileOverrides.LICENSE ?? 'MIT' },
     { path: `package/${binary}`, data: 'native-binary-probe' },
     ...PLATFORM_LEGAL_FILES.map((file) => ({
       path: `package/${file}`,
-      data: file.endsWith('.json') ? '{}' : '# Third-party notices',
+      data: fileOverrides[file] ?? (file.endsWith('.json') ? '{}' : '# Third-party notices'),
     })),
   ]);
 };
@@ -253,6 +260,17 @@ const createValidRelease = async () => {
 };
 
 describe('retained release archive validation', () => {
+  it('rejects platform legal bytes that drift from the retained root despite valid archive hashes', async () => {
+    for (const file of ['LICENSE', ...PLATFORM_LEGAL_FILES]) {
+      const release = await createValidRelease();
+      const descriptor = PLATFORM_PACKAGES[0];
+      const bytes = platformArchiveBytes(release.packageManifest, descriptor, {}, { [file]: 'tampered' });
+      await replaceRetainedArchive(release, release.manifest.platforms[0], bytes);
+      await expect(loadReleaseArchives('release-packages', { root: release.root }))
+        .rejects.toThrow(`${descriptor.target} archived ${file} differs from the retained root legal metadata`);
+    }
+  });
+
   it('accepts one exact root plus seven-platform archive set', async () => {
     const release = await createValidRelease();
     const loaded = await loadReleaseArchives('release-packages', { root: release.root });

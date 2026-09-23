@@ -94,6 +94,7 @@ const runNpm = (args, options = {}) =>
 
 const nativeEnvironment = { ...process.env, NDARX_FORCE_WASM: '' };
 let temporaryRoot;
+let expectedBuildIdentity = null;
 
 try {
   await access(typescriptCli);
@@ -116,6 +117,10 @@ try {
   let rootTarball;
   if (releaseDirectory) {
     const archives = await loadReleaseArchives(releaseDirectory, { root });
+    expectedBuildIdentity = archives.rootBuildIdentity?.sourceRevision;
+    if (typeof expectedBuildIdentity !== 'string' || !/^[a-f0-9]{40}$/.test(expectedBuildIdentity)) {
+      throw new Error('Retained root archive must name a full source build identity');
+    }
     platformTarball = archives.platformTarballs.get(target);
     if (!platformTarball) {
       throw new Error(`Release archives do not contain ${target}`);
@@ -170,7 +175,7 @@ try {
   const cjsSmokePath = join(consumerDirectory, 'smoke.cjs');
   await writeFile(
     cjsSmokePath,
-    `${alphaWorkflowSmokeSource({ expectedTier: 'native' })}
+    `${alphaWorkflowSmokeSource({ expectedTier: 'native', expectedBuildIdentity })}
 console.log('Packed ndarx native CommonJS smoke passed.');
 `,
     'utf8',
