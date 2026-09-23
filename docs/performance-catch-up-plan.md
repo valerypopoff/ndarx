@@ -14,7 +14,8 @@ an explicit alpha-only risk disposition cannot be reported as performance accept
 September 23 execution update: the post-repair `afbda2d` source passed a historical local
 A3 matrix; subsequent release-pack/Git-provenance source hardening is committed and the
 `b68396b` successor passed its own complete local A3 matrix. The later
-release-integrity hardening needs its own A3 before hosted A4.
+release-integrity hardening passed a separate complete local A3 at `c247570`.
+The later package/publication snapshot repair reopens A3; hosted A4 remains OPEN.
 Q1/Q2 timing remains OPEN. An eight-second host sample showed
 34.26–45.57% total CPU, so no timed packet was started or retry consumed. The
 explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 /

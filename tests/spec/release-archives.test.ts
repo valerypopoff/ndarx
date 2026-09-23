@@ -35,6 +35,7 @@ import {
 import { MAX_WASM_JAVASCRIPT_ARTIFACT_BYTES, MAX_WASM_BINARY_ARTIFACT_BYTES } from '../../benchmarks/wasm-flavor-package.mjs';
 import * as boundedEvidence from '../../scripts/bounded-evidence-file.mjs';
 import { loadReleaseArchives } from '../../scripts/release-archives.mjs';
+import { assertPublicationArchive, stagePublicationArchives } from '../../scripts/publish-archive-snapshot.mjs';
 
 const temporaryDirectories: string[] = [];
 const TAR_BLOCK_SIZE = 512;
@@ -260,6 +261,34 @@ const createValidRelease = async () => {
 };
 
 describe('retained release archive validation', () => {
+  it('publishes only private snapshots that still match retained archive digests', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-publish-snapshot-')));
+    temporaryDirectories.push(root);
+    const retained = join(root, 'retained');
+    const privateDirectory = join(root, 'private');
+    await mkdir(retained);
+    await mkdir(privateDirectory);
+    const entries = [
+      { name: 'ndarx-platform', file: 'platform.tgz', bytes: Buffer.from('platform archive') },
+      { name: 'ndarx', file: 'root.tgz', bytes: Buffer.from('root archive') },
+    ];
+    for (const entry of entries) await writeFile(join(retained, entry.file), entry.bytes);
+    const references = entries.map(({ name, file, bytes }) => ({
+      name, tarball: join(retained, file), sha256: createHash('sha256').update(bytes).digest('hex'),
+    }));
+    const staged = await stagePublicationArchives(references, retained, privateDirectory);
+    expect(staged.map(({ tarball }) => tarball)).toEqual(entries.map(({ file }) => join(privateDirectory, file)));
+    expect(staged[0].integrity).toBe(`sha512-${createHash('sha512').update(entries[0].bytes).digest('base64')}`);
+    await writeFile(references[0].tarball, 'changed original');
+    expect(await assertPublicationArchive(staged[0], privateDirectory)).toEqual(entries[0].bytes);
+    await writeFile(staged[1].tarball, 'changed private copy');
+    await expect(assertPublicationArchive(staged[1], privateDirectory))
+      .rejects.toThrow(/Publication archive changed after validation: ndarx/);
+    await mkdir(join(root, 'another-private'));
+    await expect(stagePublicationArchives(references, retained, join(root, 'another-private')))
+      .rejects.toThrow(/Publication archive changed after validation: ndarx-platform/);
+  });
+
   it('rejects platform legal bytes that drift from the retained root despite valid archive hashes', async () => {
     for (const file of ['LICENSE', ...PLATFORM_LEGAL_FILES]) {
       const release = await createValidRelease();
@@ -393,6 +422,18 @@ describe('retained release archive validation', () => {
     expect([...loaded.rootRuntimeArtifacts.keys()].sort()).toEqual([...new Set(expectedPaths)].sort());
     expect(loaded.rootRuntimeArtifacts).toEqual(inspected.runtimeArtifacts);
     expect(inspectNpmArchiveBytes(bytes)).not.toHaveProperty('runtimeArtifacts');
+    const selectedLegal = inspectNpmArchiveBytes(bytes, {
+      includeRuntimeArtifacts: true, digestFiles: ['README.md', 'LICENSE'],
+    });
+    expect(selectedLegal.runtimeArtifacts!.get('index.js')).toEqual(loaded.rootRuntimeArtifacts.get('index.js'));
+    expect(selectedLegal.fileDigests!.get('README.md')).toEqual({
+      sha256: createHash('sha256').update(payloads['README.md']).digest('hex'),
+      sizeBytes: Buffer.byteLength(payloads['README.md']),
+    });
+    expect(selectedLegal.fileDigests!.get('LICENSE')).toEqual({
+      sha256: createHash('sha256').update(ROOT_LEGAL_CONTENTS.LICENSE).digest('hex'),
+      sizeBytes: Buffer.byteLength(ROOT_LEGAL_CONTENTS.LICENSE),
+    });
     for (const [path, content] of Object.entries(payloads)) {
       if (path === 'README.md') continue;
       expect(loaded.rootRuntimeArtifacts.get(path)).toEqual({

@@ -1,8 +1,8 @@
 # ndarx Alpha-to-Beta Roadmap
 
 Last reviewed: 2026-09-23 (A1.4/A2 source work is DONE locally. Committed
-`b68396b` passed its own A3 matrix; later release-integrity hardening
-reopens A3 for the changed source. Hosted archives, canaries and
+`c247570` passed its own clean-source A3 matrix; the subsequent package/publication snapshot
+source repair reopens A3. Hosted archives, canaries and
 publication remain unverified.)
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
@@ -101,7 +101,7 @@ is a severity-1 failure, not an experimental-surface allowance.
 | M3 | Direct and deterministic bounded randomized Tier-1 conformance, safety harnesses, and CI policy are implemented locally. | Hosted detectors/extended fuzz on the candidate and artifact review. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
-| M6 | Version synchronization and candidate machinery exist; `b68396b` passed its own clean-SHA A3 locally, but later release-integrity hardening reopens the current gate. | Complete A3 on the hardening commit, retain hosted archives/observations on that exact source, complete two canaries, then obtain separate publication approval, trusted-publisher setup, public verification and seven-day validation. |
+| M6 | Version synchronization and candidate machinery exist; `c247570` passed a historical clean-SHA A3. The later package/publication snapshot repair has focused checks but no new A3. | Freeze and run A3 on the successor, then obtain authorization and run hosted A4 on that exact source, retain its archives/observations, complete two canaries, and obtain separate publication approval, trusted-publisher setup, public verification and seven-day validation. |
 | M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -177,7 +177,7 @@ For beta, choose one real ecosystem interchange based on canary demand. Prefer g
 
 ```mermaid
 flowchart LR
-  L["A1 and A2 DONE locally"] --> RC["A3 re-freeze after release-integrity hardening"]
+  L["A1/A2 and historical c247570 A3 DONE locally"] --> RC["New-source A3, then operator-approved A4 rehearsal"]
   A0["A0 operator/access and tester scheduling"] --> H
   RC --> H["R1 + R2 hosted proof and one retained bundle"]
   H --> M6["M6 Canaries on the same manifest bytes"]
@@ -197,10 +197,10 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next packet:** the [exact `b68396b` A3 evidence](docs/alpha-candidate-evidence.md)
-qualifies only that older source. Rerun A3 on the release-integrity successor's
-exact clean SHA. The intended operator can arrange authorized
-hosted A4 on that validated SHA, retain the root plus seven native
+**Next packet:** the [exact `c247570` A3 evidence](docs/alpha-candidate-evidence.md)
+qualifies that historical source locally, not the later package/publication snapshot repair or
+a hosted archive. Review/freeze the repair and rerun A3 on its new SHA. The
+intended operator can then arrange authorized hosted A4, retain the root plus seven native
 archives and four original archive-bound observations, then hand that same
 unexpired bundle to two independent real-application canaries.
 A1's product/scorecard tooling is DONE locally, not a proven 80% result. The no-speed-claim alpha may leave Q1/Q2 and the current

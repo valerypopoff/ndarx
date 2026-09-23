@@ -20,10 +20,10 @@ import {
 } from 'node:path';
 import process from 'node:process';
 import {
-  assertArchivedJavaScriptBuildSnapshot,
+  assertArchivedFileSnapshot,
   assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
-  collectCompiledJavaScriptArtifacts,
+  snapshotRegularFiles,
 } from './artifact-provenance.mjs';
 import { inspectNpmArchive } from './npm-archive.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
@@ -102,7 +102,7 @@ const resolveNpmCli = () => {
 
 const npmCli = resolveNpmCli();
 
-const pack = (cwd) => {
+const pack = (cwd, { dryRun = false } = {}) => {
   const result = spawnSync(
     process.execPath,
     [
@@ -110,8 +110,7 @@ const pack = (cwd) => {
       'pack',
       '--json',
       '--ignore-scripts',
-      '--pack-destination',
-      stagingDirectory,
+      ...(dryRun ? ['--dry-run'] : ['--pack-destination', stagingDirectory]),
     ],
     {
       cwd,
@@ -145,8 +144,10 @@ const packedFiles = (report) => {
   if (!Array.isArray(report.files)) {
     throw new Error('npm pack report is missing its archived file inventory');
   }
-  const files = report.files.map(({ path }) => path?.replaceAll('\\', '/'));
-  if (files.some((path) => typeof path !== 'string')) {
+  const files = report.files.map((file) => typeof file?.path === 'string'
+    ? file.path.replaceAll('\\', '/') : null);
+  if (files.some((path) => typeof path !== 'string' || path.includes('\0')
+      || path.split('/').some((segment) => !segment || segment === '.' || segment === '..'))) {
     throw new Error('npm pack report contains an invalid archived file path');
   }
   if (new Set(files).size !== files.length) {
@@ -272,15 +273,7 @@ const packAndRecord = async ({ cwd, expectedName, target = null }) => {
 // sidecar attributes to a clean source revision.
 const buildIdentity = assertCleanCompiledJavaScriptBuildIdentity(root);
 assertCheckoutMatchesBuildIdentity(root, buildIdentity.sourceRevision);
-const compiledJavaScript = collectCompiledJavaScriptArtifacts(join(root, 'dist'));
-const sidecarBytes = await readFile(buildIdentity.path);
-const sidecarArtifact = {
-  sha256: createHash('sha256').update(sidecarBytes).digest('hex'),
-  sizeBytes: sidecarBytes.length,
-};
 
-await rm(stagingDirectory, { recursive: true, force: true });
-await mkdir(stagingDirectory, { recursive: true });
 const supplyChain = await generateSupplyChainArtifacts({ root });
 for (const { target } of PLATFORM_PACKAGES) {
   for (const file of PLATFORM_LEGAL_FILES) {
@@ -291,15 +284,28 @@ for (const { target } of PLATFORM_PACKAGES) {
   }
 }
 
+const rootDryRun = pack(root, { dryRun: true });
+validateRootFiles(rootDryRun);
+const rootSnapshot = snapshotRegularFiles(root, packedFiles(rootDryRun));
+const platformSnapshots = new Map(PLATFORM_PACKAGES.map(({ target }) => {
+  const files = new Set(['LICENSE', 'package.json', nativeBinaryName(target), ...PLATFORM_LEGAL_FILES]);
+  return [target, snapshotRegularFiles(join(root, 'npm', target), files)];
+}));
+
+await rm(stagingDirectory, { recursive: true, force: true });
+await mkdir(stagingDirectory, { recursive: true });
 const platforms = [];
 for (const { target } of PLATFORM_PACKAGES) {
-  platforms.push(
-    await packAndRecord({
-      cwd: join(root, 'npm', target),
-      expectedName: platformPackageName(rootPackage.name, target),
-      target,
-    }),
-  );
+  const entry = await packAndRecord({
+    cwd: join(root, 'npm', target),
+    expectedName: platformPackageName(rootPackage.name, target),
+    target,
+  });
+  const archived = await inspectNpmArchive(join(stagingDirectory, entry.file), {
+    digestFiles: [...platformSnapshots.get(target).keys()],
+  });
+  assertArchivedFileSnapshot(archived.fileDigests, platformSnapshots.get(target));
+  platforms.push(entry);
 }
 
 const rootArchive = await packAndRecord({
@@ -308,9 +314,11 @@ const rootArchive = await packAndRecord({
 });
 const archivedRoot = await inspectNpmArchive(join(stagingDirectory, rootArchive.file), {
   includeRuntimeArtifacts: true,
+  digestFiles: ['README.md', 'LICENSE'],
 });
-assertArchivedJavaScriptBuildSnapshot(
-  archivedRoot.runtimeArtifacts, compiledJavaScript, sidecarArtifact,
+assertArchivedFileSnapshot(
+  new Map([...archivedRoot.runtimeArtifacts, ...archivedRoot.fileDigests]),
+  rootSnapshot,
 );
 // A source edit or commit during the eight pack operations must not seal a
 // manifest for archives assembled under different checkout states or output.

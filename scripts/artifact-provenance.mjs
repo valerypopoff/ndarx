@@ -118,17 +118,36 @@ export function assertCheckoutMatchesBuildIdentity(root, sourceRevision) {
   return checkout.gitRevision;
 }
 
-/** Ensure npm packed the already-validated compiled closure, not a later rebuild. */
-export function assertArchivedJavaScriptBuildSnapshot(runtimeArtifacts, artifacts, sidecarArtifact) {
-  for (const [path, sha256, sizeBytes] of [
-    ...artifacts.map((artifact) => [`dist/${artifact.relativePath}`, artifact.sha256, artifact.sizeBytes]),
-    [JAVASCRIPT_BUILD_IDENTITY_SIDECAR, sidecarArtifact.sha256, sidecarArtifact.sizeBytes],
-  ]) {
-    const archived = runtimeArtifacts.get(path);
+/** Ensure npm packed exactly the staged file bytes, not a pack-time edit. */
+export function assertArchivedFileSnapshot(archivedArtifacts, expectedArtifacts) {
+  for (const [path, { sha256, sizeBytes }] of expectedArtifacts) {
+    const archived = archivedArtifacts.get(path);
     if (archived?.sha256 !== sha256 || archived?.sizeBytes !== sizeBytes) {
-      throw new Error(`release archive JavaScript build snapshot does not match ${path}`);
+      throw new Error(`release archive snapshot does not match ${path}`);
     }
   }
+  for (const path of archivedArtifacts.keys()) {
+    if (!expectedArtifacts.has(path)) {
+      throw new Error(`release archive contains an unsnapshotted file ${path}`);
+    }
+  }
+}
+
+export function snapshotRegularFiles(root, paths) {
+  const snapshot = new Map();
+  for (const path of paths) {
+    const source = assertPathBelow(root, join(root, path), 'release snapshot file');
+    if (!isRegularFile(source)) {
+      throw new Error(`Release snapshot requires a regular file: ${source}`);
+    }
+    assertRealPathBelow(root, source, 'release snapshot file');
+    const bytes = readFileSync(source);
+    snapshot.set(path, {
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sizeBytes: bytes.length,
+    });
+  }
+  return snapshot;
 }
 
 export const sha256File = (path) =>

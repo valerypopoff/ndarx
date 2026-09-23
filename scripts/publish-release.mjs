@@ -4,10 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { PLATFORM_PACKAGES } from './package-contract.mjs';
+import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
+import { assertPublicationArchive, stagePublicationArchives } from './publish-archive-snapshot.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
 import {
   assertBootstrapRegistryState,
@@ -61,8 +62,8 @@ if (!releaseDirectory) {
   );
 }
 
-// This re-reads the retained manifest and re-hashes every archive before any
-// registry request. Publication below receives only these validated paths.
+// Re-read the retained manifest and re-hash every archive before registry access.
+// Later publication uses private copies, not these mutable retained paths.
 const archives = await loadReleaseArchives(releaseDirectory, { root });
 const retainedManifestPath = join(archives.stagingDirectory, 'manifest.json');
 const retainedManifestSha256 = createHash('sha256')
@@ -117,8 +118,9 @@ const npmCli = resolveNpmCli();
 let npmEnvironment = process.env;
 let npmWorkingDirectory = root;
 let npmIsolationDirectory;
+let publishArchiveDirectory;
 if (authorityMode === 'oidc') {
-  npmIsolationDirectory = await mkdtemp(join(tmpdir(), 'ndarx-publish-npm-'));
+  npmIsolationDirectory = await mkdtemp(join(getPhysicalTemporaryDirectory(), 'ndarx-publish-npm-'));
   const userConfigPath = join(npmIsolationDirectory, 'oidc-user.npmrc');
   const globalConfigPath = join(npmIsolationDirectory, 'oidc-global.npmrc');
   const cacheDirectory = join(npmIsolationDirectory, 'cache');
@@ -138,6 +140,9 @@ if (authorityMode === 'oidc') {
 // Top-level failures still run this synchronous exit cleanup. The successful
 // path also removes the directory asynchronously before reporting completion.
 process.once('exit', () => {
+  if (publishArchiveDirectory) {
+    rmSync(publishArchiveDirectory, { recursive: true, force: true });
+  }
   if (npmIsolationDirectory) {
     rmSync(npmIsolationDirectory, { recursive: true, force: true });
   }
@@ -177,20 +182,17 @@ if (
 ) {
   throw new Error(`Publication requires npm 11.15.0 or newer, got ${npmVersion}`);
 }
-const packages = [
-  ...PLATFORM_PACKAGES.map(({ target }) => ({
-    name: archives.manifest.platforms.find((entry) => entry.target === target)
-      .name,
-    tarball: archives.platformTarballs.get(target),
-  })),
-  { name: rootPackage.name, tarball: archives.rootTarball },
+const retainedPackages = [
+  ...PLATFORM_PACKAGES.map(({ target }) => {
+    const entry = archives.manifest.platforms.find((platform) => platform.target === target);
+    return { name: entry.name, tarball: archives.platformTarballs.get(target), sha256: entry.sha256 };
+  }),
+  { name: rootPackage.name, tarball: archives.rootTarball, sha256: archives.manifest.root.sha256 },
 ];
-
-for (const entry of packages) {
-  entry.integrity = `sha512-${createHash('sha512')
-    .update(await readFile(entry.tarball))
-    .digest('base64')}`;
-}
+publishArchiveDirectory = await mkdtemp(join(getPhysicalTemporaryDirectory(), 'ndarx-publish-archives-'));
+const packages = await stagePublicationArchives(
+  retainedPackages, archives.stagingDirectory, publishArchiveDirectory,
+);
 
 const npmOutput = (result) => `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
 const isNpmNotFound = (result) => /E404|404 Not Found/i.test(npmOutput(result));
@@ -284,7 +286,9 @@ if (authorityMode === 'bootstrap') {
   });
 }
 
-for (const { name, tarball } of unpublishedPackages) {
+for (const entry of unpublishedPackages) {
+  await assertPublicationArchive(entry, publishArchiveDirectory);
+  const { name, tarball } = entry;
   const publishArguments = [
     'publish',
     tarball,
@@ -320,6 +324,8 @@ if (npmIsolationDirectory) {
   await rm(npmIsolationDirectory, { recursive: true, force: true });
   npmIsolationDirectory = undefined;
 }
+await rm(publishArchiveDirectory, { recursive: true, force: true });
+publishArchiveDirectory = undefined;
 
 console.log(
   `Release complete for ${PLATFORM_PACKAGES.length} platform archives and ${rootPackage.name}@${rootPackage.version} with npm tag ${npmTag}; published ${unpublishedPackages.length}, reused ${packages.length - unpublishedPackages.length} exact registry archives.`,

@@ -1,9 +1,8 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
 **Reviewed 2026-09-23. Status: OPEN — A1/A2 source work is DONE locally.
-Committed `b68396b` passed its own 48-log clean-source A3 matrix, but
-later release-integrity hardening is a new source change;
-A3 is OPEN for the changed source. Hosted A4 archives/observations,
+Committed `c247570` passed its own 48-log clean-source A3 matrix, but the
+subsequent package/publication snapshot repair reopens A3 for the changed source. Hosted A4 archives/observations,
 two real-user trials, publication and seven-day validation remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
@@ -26,16 +25,15 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the intended operator and the user plus a friend are proposed independent testers; actual OS/Node/application tasks and hosted access remain unverified |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | REOPENED for later release-integrity hardening. `b68396b74c15922e4ad2fc7c0ab16637a42c5851` passed its own 48-log matrix but cannot validate these source changes. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | OPEN for the package/publication snapshot repair in this source. `c2475708b2276b88823b8c3927b7e233d12c6a64` has a complete historical 48-command index but cannot validate later source changes. |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | OPEN |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** repeat the [A3 matrix](docs/alpha-candidate-preparation.md)
-on the release-integrity successor's exact clean SHA before requesting
-operator authorization for non-publishing A4.
-The [evidence ledger](docs/alpha-candidate-evidence.md) retains `b68396b`'s
-48-log historical record separately from earlier attempts. A4 must retain the
+**Next executable packet:** repeat A3 on the package/publication snapshot repair's
+exact clean SHA before operator-authorized non-publishing A4.
+The [evidence ledger](docs/alpha-candidate-evidence.md) retains `c247570`'s
+48-log historical A3 record separately from `b68396b`. A4 must retain the
 root plus seven native archives and four archive-bound observations; local package
 smokes do not substitute. Confirm two independent real application tasks and
 OS/Node environments in parallel, then hand them the exact healthy A4 bundle.
@@ -98,9 +96,9 @@ Missing/invalid A4 evidence, safety/correctness failures and failed canary tasks
 September 9 host contention and September 10 Python checks are dated observations, not live
 September 12 state. Recheck conditions before timing; no retry budget resets with the date.
 
-**Remaining planning allowance:** A3 passed on `b68396b` only. The later
-release-integrity changes need their own clean-source matrix; do not
-reuse old rows. A4 hosted repair/collection and A0 scheduling/access follow.
+**Remaining planning allowance:** A3 passed locally on `c247570`, but the later
+source repair cannot inherit those rows. Repeat the full matrix on a new clean SHA;
+A4 hosted repair/collection and A0 scheduling/access follow.
 Tester availability and promotion also dominate the remaining calendar
 time (roughly 1–3 further weeks if available promptly), followed by the seven-day public
 validation. Reforecast after A4 from actual blockers; these are estimates, not a
@@ -109,8 +107,8 @@ deadline, beta promise, or prediction of adoption.
 ### Current completion reconciliation — 2026-09-23
 
 The A2 Rust owners in `reduce.rs`, `pool.rs` and `ufunc.rs` remain unchanged.
-The clean detached `b68396b` checkout passed all 48 A3 commands for that SHA: native
-Vitest 74 files/4,026 tests, forced-scalar-Wasm 73 files/3,934 tests plus 92
+The clean detached `c247570` checkout passed all 48 A3 commands for that SHA: native
+Vitest 75 files/4,029 tests, forced-scalar-Wasm 74 files/3,937 tests plus 92
 expected native-only skips, core default/no-default suites, all three Wasm
 flavors, package smokes, fixture freshness, current online audits and native/Wasm
 memory health. The indexed original logs, key artifact hashes, exact JavaScript
@@ -123,12 +121,12 @@ archive, real-user, current speed or publication evidence.
 | --- | --- | --- |
 | A1 product and A1.4 scorecard implementation | DONE locally | No NumPy 2.5.3 three-install timing verdict exists; keep performance result OPEN. |
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
-| Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `b68396b`'s passing A3 matrix. |
+| Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `c247570`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | REOPENED for later release-integrity hardening; `b68396b` preserved separately | Repeat every A3 row on the changed source's exact clean SHA before operator review and hosted A4. |
+| A3 candidate validation | OPEN for the package/publication snapshot repair; `c247570` and older records remain historical | Review/freeze the repair and repeat A3 on the new SHA before operator review/access and hosted A4. |
 | A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User volunteered as operator and user plus friend as canary pair; access, exact environments/tasks, hosted archive/observations, same-bundle reports, publication/soak and protected evidence remain unverified. |
 
-The online local audits passed on `b68396b`; the dependency-audit workflow's presence does
+The online local audits passed on `c247570`; the dependency-audit workflow's presence does
 not prove that a hosted run passed. `afbda2d`, `6dc2055`, `c641dcf`, `e5c2af6`
 and the earlier failed attempts remain historical, never a composite candidate.
 A4 follows only a same-SHA A3 pass for the source actually dispatched.

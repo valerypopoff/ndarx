@@ -13,14 +13,15 @@ whose own complete A3 matrix is indexed in [the evidence ledger](alpha-candidate
 Subsequent release-pack checkout matching and SBOM/regression-gate Git-probe
 repairs do not inherit that matrix. Their committed `b68396b` successor has
 its own complete clean-SHA A3 run in the evidence ledger. The later
-release-integrity hardening likewise needs a new clean-SHA run.
+release-integrity hardening passed a separate clean-SHA run at `c247570`,
+also indexed there. The later package/publication snapshot repair has not passed A3.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-14; `b68396b` A3 run validated 2026-09-23.
-**Status: A3 REOPENED for later release-integrity hardening; external A4–A6 OPEN.** A1.4 and A2's
+Planned and implemented locally 2026-09-14; `c247570` A3 run validated 2026-09-23.
+**Status: A3 OPEN for the later package/publication snapshot source repair; `c247570` is historical. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -78,9 +79,10 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] Each original report and per-install provenance receipt remains traceable.
 - [x] Floor, instability and invalid-input CLI outcomes are covered and documented.
 - [x] All three live provisional-source decisions are recorded, with safety fixes separate.
-- [ ] Reviewed current changes are committed with authorization and the exact new SHA recorded. Historical `b68396b74c15922e4ad2fc7c0ab16637a42c5851` does not contain these changes.
-- [ ] Clean isolated source, local package and memory validation passes with complete logs on that new SHA. The 48 original command logs, 11 key artifact hashes and both memory tiers in `target/a3-b68396b-logs/` qualify only the predecessor.
-- [ ] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
+- [x] Reviewed release-integrity changes are committed at `c2475708b2276b88823b8c3927b7e233d12c6a64`; historical `b68396b` evidence remains separate.
+- [x] Clean isolated source, local package and memory validation pass on historical `c247570` with 48 original command logs, 11 key artifact hashes and both memory tiers in `target/a3-c247570-logs/`.
+- [ ] The later package/publication snapshot repair is frozen at a new clean SHA and repeats the full A3 matrix.
+- [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
 checking the first four boxes.
@@ -374,7 +376,8 @@ They are alpha inclusion decisions, **not** performance acceptance.
 
 The source review alone did not close A3 clean-memory checks; the separate
 `b68396b` A3 record did so only for that source. The newer release-integrity
-changes need their own A3. A4 retained archive observations, A5 independent use,
+changes passed their own historical `c247570` A3 including clean-memory checks. The later
+package/publication snapshot repair needs its own A3. A4 retained archive observations, A5 independent use,
 Q1/Q2 timing decisions and beta protected acceptance remain OPEN.
 
 ## 5. A3 clean candidate validation

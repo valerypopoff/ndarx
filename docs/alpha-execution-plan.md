@@ -34,8 +34,9 @@ Git/index-flag checks and Cargo-watch repairs are now included in `afbda2d`,
 which passed its own 48-command clean A3 matrix. Later release-pack checkout
 matching and SBOM/regression-gate Git-probe repairs are committed in `b68396b`,
 which passed its own complete 48-command clean A3 matrix. The later
-release-integrity hardening postdates `b68396b` and needs its own A3.
-`c641dcf`, `6dc2055`, `afbda2d` and `b68396b` remain exact-source historical
+release-integrity hardening passed its separate clean A3 matrix at `c247570`.
+The later package/publication snapshot repair needs a new clean-source A3.
+`c641dcf`, `6dc2055`, `afbda2d`, `b68396b` and `c247570` remain exact-source historical
 validation; none of these local runs is a hosted archive or current scorecard result.
 
 Deliver an installable, independently exercised Float64 numerical library for Node.js.
@@ -60,7 +61,7 @@ behavior blocks it. A current scorecard pass alone does not close release or ado
 
 | Work packet | Starts after | Owner | Planning allowance | Exit |
 | --- | --- | --- | --- | --- |
-| E1 / A3: clean candidate | Review and freeze current cleanup at one new SHA | Implementer | 1–3 engineering days, excluding substantial repairs | Complete source-specific validation index |
+| E1 / A3: clean candidate | Package/publication snapshot repair reviewed and frozen at a new SHA | Implementer | OPEN; `c247570` validated historically | New source-specific 48-command index in the evidence ledger |
 | E2 / A0: people and access preparation | Immediately | Maintainer / release operator | 0.5–1 operator day plus scheduling | Named operator/reviewer and two actual task/environment slots |
 | E3 / A4: hosted bundle | E1 plus applicable execution access | Release operator | 2–5 engineering days including first-run repairs | One valid root-plus-seven bundle and four observations |
 | E4 / A5: real integrations | E3; task definitions prepared in E2 | Two independent developers | 3–7 calendar days | Two approved reports on the same unexpired bundle |
@@ -374,10 +375,10 @@ Mark source implementation DONE separately from measurements, independent use an
 
 - [x] A1/A1.4/A2 source work committed at `2bcb8f4`; the focused transform/workflow packet
   is committed at `b84eda5`.
-- [ ] E1: `b68396b` passed all 48 same-SHA original commands, fresh online audits,
+- [ ] E1: `c247570` passed all 48 same-SHA original commands, fresh online audits,
   three-flavor package smokes, native/Wasm memory and final artifact/log checks.
-  The new release-integrity source changes need their own committed A3 matrix;
-  the `b68396b` and earlier records remain historical. Hosted archives remain E3.
+  The later package/publication snapshot repair needs its own new clean-SHA A3; `c247570`,
+  `b68396b` and earlier records remain historical. Hosted archives remain E3.
 - [ ] E2: actual operator/access/tester readiness complete.
 - [ ] E3: hosted archive bundle and observations complete.
 - [ ] E4: two same-candidate applications accepted.
@@ -390,9 +391,8 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] E5: authorized public alpha and seven-day validation complete.
 - [ ] B1: evidence-backed beta scope and forecast approved.
 
-**Next action:** repeat the clean A3 matrix on the release-integrity successor's
-exact SHA. After that, obtain operator review and
-authorization to make the validated commit available remotely and start the
+**Next action:** freeze and validate the package/publication snapshot repair on its exact new
+SHA, then obtain operator review and authorization to make it available remotely and start the
 non-publishing A4 hosted rehearsal with archive/observation retention.
 E2 preparation of the user-plus-friend
 canary pair proceeds alongside it, but actual OS/Node/application tasks and access remain

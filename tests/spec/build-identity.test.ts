@@ -10,10 +10,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { inspectNpmArchive } from '../../scripts/npm-archive.mjs';
 
 import {
   assessArtifactClaimProvenance,
-  assertArchivedJavaScriptBuildSnapshot,
+  assertArchivedFileSnapshot,
   assertCheckoutMatchesBuildIdentity,
   assertCleanCompiledJavaScriptBuildIdentity,
   collectCompiledJavaScriptArtifacts,
@@ -21,6 +22,7 @@ import {
   readJavaScriptBuildIdentity,
   reportSourceRevision,
   resolveNdarxPackageRoot,
+  snapshotRegularFiles,
   verifyJavaScriptBuildIdentity,
 } from '../../scripts/artifact-provenance.mjs';
 import {
@@ -63,27 +65,92 @@ const cleanRepository = async (): Promise<string> => {
 };
 
 describe('build identity generation', () => {
-  it('rejects a root archive whose JavaScript differs from the pre-pack snapshot', () => {
-    const artifacts = [{ relativePath: 'index.js', sha256: 'a'.repeat(64), sizeBytes: 12 }];
-    const sidecar = { sha256: 'b'.repeat(64), sizeBytes: 34 };
-    const archived = new Map([
-      ['dist/index.js', { sha256: artifacts[0].sha256, sizeBytes: 12 }],
-      ['dist/release-metadata/build-identity.json', sidecar],
-    ]);
-    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar)).not.toThrow();
-    archived.set('dist/index.js', { sha256: 'c'.repeat(64), sizeBytes: 12 });
-    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
-      .toThrow(/JavaScript build snapshot does not match dist\/index.js/);
-    archived.delete('dist/index.js');
-    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
-      .toThrow(/JavaScript build snapshot does not match dist\/index.js/);
-    archived.set('dist/index.js', { sha256: artifacts[0].sha256, sizeBytes: 12 });
-    archived.set('dist/release-metadata/build-identity.json', { ...sidecar, sizeBytes: 35 });
-    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
-      .toThrow(/JavaScript build snapshot does not match dist\/release-metadata\/build-identity.json/);
-    archived.set('dist/release-metadata/build-identity.json', { ...sidecar, sha256: 'd'.repeat(64) });
-    expect(() => assertArchivedJavaScriptBuildSnapshot(archived, artifacts, sidecar))
-      .toThrow(/JavaScript build snapshot does not match dist\/release-metadata\/build-identity.json/);
+  it('rejects changed, missing, or added archived files across root and platform payloads', () => {
+    const artifacts = [
+      { path: 'dist/index.js', sha256: 'a'.repeat(64), sizeBytes: 12 },
+      { path: 'dist/release-metadata/build-identity.json', sha256: 'b'.repeat(64), sizeBytes: 34 },
+      { path: 'index.js', sha256: 'c'.repeat(64), sizeBytes: 56 },
+      { path: 'README.md', sha256: 'd'.repeat(64), sizeBytes: 78 },
+      { path: 'LICENSE', sha256: 'e'.repeat(64), sizeBytes: 90 },
+      { path: 'wasm-dist/ndarx_wasm_bg.wasm', sha256: '1'.repeat(64), sizeBytes: 123 },
+      { path: 'dist/index.d.ts', sha256: '2'.repeat(64), sizeBytes: 45 },
+      { path: 'dist/release-metadata/sbom.spdx.json', sha256: '3'.repeat(64), sizeBytes: 67 },
+      { path: 'ndarx.win32-x64-msvc.node', sha256: '4'.repeat(64), sizeBytes: 89 },
+    ];
+    const expected = new Map(artifacts.map(({ path, sha256, sizeBytes }) => [path, { sha256, sizeBytes }]));
+    const archived = new Map(expected);
+    expect(() => assertArchivedFileSnapshot(archived, expected)).not.toThrow();
+    for (const { path, sha256, sizeBytes } of artifacts) {
+      archived.set(path, { sha256: 'f'.repeat(64), sizeBytes });
+      expect(() => assertArchivedFileSnapshot(archived, expected))
+        .toThrow(`release archive snapshot does not match ${path}`);
+      archived.set(path, { sha256, sizeBytes: sizeBytes + 1 });
+      expect(() => assertArchivedFileSnapshot(archived, expected))
+        .toThrow(`release archive snapshot does not match ${path}`);
+      archived.delete(path);
+      expect(() => assertArchivedFileSnapshot(archived, expected))
+        .toThrow(`release archive snapshot does not match ${path}`);
+      archived.set(path, { sha256, sizeBytes });
+    }
+    archived.set('dist/late.js', { sha256: '9'.repeat(64), sizeBytes: 1 });
+    expect(() => assertArchivedFileSnapshot(archived, expected))
+      .toThrow('release archive contains an unsnapshotted file dist/late.js');
+  });
+
+  it('snapshots regular files before packing and rejects missing or escaping sources', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-release-snapshot-'));
+    temporaryDirectories.push(root);
+    await mkdir(join(root, 'wasm-dist'));
+    await writeFile(join(root, 'wasm-dist', 'ndarx_wasm_bg.wasm'), 'original bytes');
+    const snapshot = snapshotRegularFiles(root, ['wasm-dist/ndarx_wasm_bg.wasm']);
+    expect(snapshot.get('wasm-dist/ndarx_wasm_bg.wasm')?.sizeBytes).toBe(14);
+    await writeFile(join(root, 'wasm-dist', 'ndarx_wasm_bg.wasm'), 'changed bytes');
+    const changed = snapshotRegularFiles(root, ['wasm-dist/ndarx_wasm_bg.wasm']);
+    expect(() => assertArchivedFileSnapshot(changed, snapshot))
+      .toThrow(/snapshot does not match wasm-dist\/ndarx_wasm_bg.wasm/);
+    expect(() => snapshotRegularFiles(root, ['missing.wasm'])).toThrow(/requires a regular file/);
+    expect(() => snapshotRegularFiles(root, ['../outside.wasm'])).toThrow(/must remain below/);
+  });
+
+  it('matches the complete npm dry-run inventory to packed bytes, including Wasm', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ndarx-pack-snapshot-'));
+    temporaryDirectories.push(root);
+    await mkdir(join(root, 'dist'));
+    await mkdir(join(root, 'wasm-dist'));
+    await mkdir(join(root, 'packed'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'ndarx-snapshot-fixture', version: '0.0.0',
+      files: ['index.js', 'dist', 'wasm-dist'],
+    }));
+    await writeFile(join(root, 'index.js'), 'module.exports = 1;\n');
+    await writeFile(join(root, 'README.md'), '# fixture\n');
+    await writeFile(join(root, 'LICENSE'), 'MIT fixture\n');
+    await writeFile(join(root, 'dist', 'index.d.ts'), 'export declare const value: number;\n');
+    await writeFile(join(root, 'wasm-dist', 'ndarx_wasm_bg.wasm'), 'original Wasm bytes');
+    const npmPack = (...args: string[]) => {
+      const result = spawnSync('npm', ['pack', '--json', '--ignore-scripts', ...args], {
+        cwd: root, encoding: 'utf8', shell: process.platform === 'win32',
+        env: { ...process.env, npm_config_cache: join(root, 'npm-cache') },
+      });
+      if (result.status !== 0) throw new Error(`npm pack failed: ${result.stderr || result.stdout}`);
+      return JSON.parse(result.stdout)[0];
+    };
+    const dryRun = npmPack('--dry-run');
+    const snapshot = snapshotRegularFiles(root, dryRun.files.map(({ path }: { path: string }) => path));
+    const packed = npmPack('--pack-destination', join(root, 'packed'));
+    const archive = await inspectNpmArchive(join(root, 'packed', packed.filename), {
+      includeRuntimeArtifacts: true, digestFiles: ['LICENSE', 'README.md'],
+    });
+    const archived = new Map([...archive.runtimeArtifacts!, ...archive.fileDigests!]);
+    expect(() => assertArchivedFileSnapshot(archived, snapshot)).not.toThrow();
+    await writeFile(join(root, 'wasm-dist', 'ndarx_wasm_bg.wasm'), 'changed Wasm bytes');
+    const changed = npmPack('--pack-destination', join(root, 'packed'));
+    const changedArchive = await inspectNpmArchive(join(root, 'packed', changed.filename), {
+      includeRuntimeArtifacts: true, digestFiles: ['LICENSE', 'README.md'],
+    });
+    expect(() => assertArchivedFileSnapshot(
+      new Map([...changedArchive.runtimeArtifacts!, ...changedArchive.fileDigests!]), snapshot,
+    )).toThrow(/snapshot does not match wasm-dist\/ndarx_wasm_bg.wasm/);
   });
 
   it('does not allow release packing from dirty source or a stale compiled revision', async () => {
