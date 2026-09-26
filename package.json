@@ -168,7 +168,7 @@
     "ndarx-win32-x64-msvc": "0.1.0-alpha.1"
   },
   "dependencies": {
-    "@types/node": "^22.19.0",
+    "@types/node": "^26.6.2",
     "fft.js": "^4.0.4"
   },
   "devDependencies": {
