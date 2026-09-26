@@ -95,6 +95,16 @@ The supply-chain generator validates these lock entries but inventories the
 optional platform packages once from the root release manifest, not again as
 metadata-only npm dependencies with no license field.
 
+Hosted candidate rehearsals also exercise empty-array view indexing and the
+public API contract on Node 22 and 24. A valid index into a nonempty axis of a
+zero-element array must retain an in-buffer anchor for the empty result;
+`index_axis`, general basic indexing, and the last-axis fast path share this
+invariant. Node 24's synthetic CommonJS `module.exports` namespace marker is
+checked for identity with the CommonJS object, then excluded from ndarx's
+supported export snapshot. If the CI compatibility-matrix freshness job fails
+after adding tests, run `npm run compat:matrix` and commit both generated files;
+inventory-only generation preserves historical benchmark tables.
+
 ## Building
 
 For a native debug build equivalent to the JS test jobs:

@@ -1,6 +1,6 @@
 # Broad NumPy API Inventory & Performance Matrix
 
-> **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-07-14.
+> **Auto-generated** by `scripts/generate-compat-matrix.mjs` on 2026-09-26.
 > Do not edit manually — re-run the script to update.
 > Recommended status/docs command: `node scripts/generate-compat-matrix.mjs --inventory-only --quiet`
 >
@@ -18,7 +18,7 @@
 | 🚫 Intentionally omitted / out of scope | 20 | 4.3% |
 | **Total tracked** | **467** | |
 
-**Repository test inventory:** 1731 static test definitions across 56 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
+**Repository test inventory:** 1954 static test definitions across 75 test files (runtime count is higher due to parameterized tests). This global count is not per-API compatibility evidence.
 
 **NumPy reference baseline:** evidence-backed Tier-1 records use the checked-in NumPy 2.2.6 fixtures. Entries in this broad inventory may have no NumPy fixture evidence.
 

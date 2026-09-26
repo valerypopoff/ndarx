@@ -5,12 +5,13 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-26. **Status: REPAIR IN PROGRESS — committed source
-`8ab8eaa5ea92ef9fd324725430c2f44ed4733f75` passed its complete
-clean-checkout A3 matrix and was pushed to `origin/main`, but its authorized
-non-publishing A4 rehearsal, run `36233525958` attempt 1, failed hosted
-prerequisites. Its A3 pass remains historical and cannot validate the
-in-progress lockfile/CI repair; a new exact SHA needs its own A3/A4.
+Last updated: 2026-09-26. **Status: `ddac1b4` A3 PASSED / A4 FAILED — corrective source
+`ddac1b4e8b3573c61916f562e5e257145159b129` passed its own complete
+clean-checkout A3 matrix and was non-force pushed to `origin/main`. Its
+authorized non-publishing A4 rehearsal is run `36235951260` attempt 1. It
+has reproduced product/CI failures, so no archive validation can be accepted.
+The prior `8ab8eaa` A3 pass is
+historical because its A4 run `36233525958` attempt 1 failed prerequisites.
 No hosted root-plus-seven archive bundle, archive-bound observations, two
 independent application reports or public release has been verified.**
 The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
@@ -85,17 +86,37 @@ is implied.
 | Post-`afbda2d` source hardening | A3 DONE locally at `b68396b74c15922e4ad2fc7c0ab16637a42c5851` | `release:pack` checks the live clean checkout against its compiled sidecar before replacing staging and before sealing the manifest; SBOM timestamp and tracked-baseline Git probes ignore ambient repository/index overrides. The clean detached checkout passed the independent 48-command A3 matrix below. This is source proof, not hosted archive or publication approval. |
 | Post-`b68396b` release-integrity hardening | A3 DONE locally at `c2475708b2276b88823b8c3927b7e233d12c6a64` | The release pack checks the archived compiled-JavaScript closure and sidecar against its pre-pack snapshot; retained validation compares platform legal bytes to the root; installed retained native/Wasm smokes check binding identity. The isolated checkout passed its own 48-command A3 matrix below. No hosted archive exists for this source. |
 | Post-`c247570` source including package/publication repair and retained-workflow diagnostics | A3 DONE locally at `8ab8eaa5ea92ef9fd324725430c2f44ed4733f75` | The clean managed checkout passed its own 48-command A3 matrix, including full native/forced-Wasm suites, all three Wasm flavors, packed consumers, fixture freshness, current audits and native/Wasm memory. The new runner rejects internal-worker passthrough and metadata overrides. Its original logs and identities are indexed below. This is source health, not hosted archive or current speed acceptance. |
+| Hosted-prerequisite repair after failed `8ab8eaa` A4 | A3 DONE locally at `ddac1b4e8b3573c61916f562e5e257145159b129`; A4 FAILED | The fresh clean checkout passed 51/51 logged commands and a 12-artifact identity audit, including npm 11 clean install, locked fuzz fetch, locked cargo-audit install, full native/forced-Wasm suites, package smokes, audits and memory. A4 run `36235951260` attempt 1 found a real empty-view indexing defect, a Node 24 synthetic export mismatch and stale generated compatibility counts. This local health is not archive or speed acceptance. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
 | A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; `c247570` A3 core, package and memory health passed for that source. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | On 2026-09-23 a fresh eight-second sample showed 34.26–45.57% total CPU, so Q1 timing did not start. The default selector found no usable BLAS pool under sandbox, but explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 / scipy-openblas passed the untimed preflight. The September matched pair still matches `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`, but `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` have drifted; that pair isolates its historical guard but cannot certify the current public path without refreshed matched packages. Reserve the unchanged retry for a named quiet window. |
-| Current-alpha scorecard Python preflight | DONE locally 2026-09-23; timing OPEN | A separate ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact `comparison-cases-current.json` / fixed-one-thread `--preflight` passed again under owner context on 2026-09-23; the earlier `c641dcf` output remains in `target/current-scorecard-preflight-c641dcf-escalated.txt`. The eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
+| Current-alpha scorecard Python preflight | DONE locally again at `ddac1b4`; timing OPEN | The ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact current-case fixed-one-thread `--preflight` passed from the clean candidate checkout on 2026-09-26. Eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | FAILED for `8ab8eaa`; repair OPEN | Authorized run `36233525958` attempt 1 exposed npm 11's strict missing-platform lock entries, stale `fuzz/Cargo.lock`, unpinned cargo-audit installation dependencies, and two macOS Node 22 test expectations. No A4 archive or observation acceptance is possible from this run. Repair and repeat A3/A4 at a new SHA. |
+| Hosted rehearsal, detector evidence, archives | FAILED for `ddac1b4`; a new source and A3/A4 are required | Authorized run `36235951260` attempt 1 found independent fuzz, Node 24 and compatibility-matrix failures. Prior run `36233525958` failed npm 11, fuzz-lock, audit-install and macOS test prerequisites. No archive or observation is reusable. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
 | Independent canary reports | OPEN / unavailable | The user withdrew the proposed live tester pair. Maintainer-run isolated application checks can reduce risk but cannot satisfy the two-independent-developer A5 gate. Do not mark A5 complete or publish on that basis. |
+
+### Second hosted A4 failure — `ddac1b4`, 2026-09-26
+
+The [replacement non-publishing run](https://github.com/valerypopoff/ndarx/actions/runs/36235951260)
+reached the broader hosted matrix after local A3 passed. The bounded-array
+fuzzer found a valid index into a nonempty axis of a zero-element array whose
+empty result was rejected because its calculated anchor exceeded the empty
+backing buffer. The regression applies to `index_axis`, general basic indexing
+and the specialized last-axis path. Node 24 added a synthetic
+`module.exports` key to imported CommonJS namespaces, which the supported API
+checker incorrectly counted as an ndarx export; this stopped Node 24 and the
+full Wasm facade job. The compatibility-matrix freshness job also found that
+committed test counts (1,731) lagged the failed run's source inventory (1,953),
+although its historical benchmark tables were unaffected. The original failed
+job logs are retained locally under ignored `target/a4-ddac1b4-failed-jobs/`.
+The additional empty-view regression raises the repaired inventory to 1,954.
+These independent failures invalidate A4 for this SHA. A fix in the working
+tree does not inherit the `ddac1b4` A3 proof: freeze the repair, repeat A3 on
+its exact SHA, and run a new A4 before accepting archives or speed reports.
 
 ### First hosted A4 failure — `8ab8eaa`, 2026-09-26
 
@@ -124,7 +145,33 @@ its pre-existing gold `.npy` files because their local ACL grants only a prior
 sandbox identity; this is an environment failure, not a product verdict. Use a
 fresh owner-readable isolated checkout for the new A3 matrix.
 
-### Most recent complete A3 record — `8ab8eaa`, 2026-09-26
+### Most recent complete A3 record — `ddac1b4`, 2026-09-26
+
+The fresh managed checkout at `C:\Users\valer\.codex\worktrees\a3-hosted-repair\ndarx`
+remained clean at full SHA `ddac1b4e8b3573c61916f562e5e257145159b129`.
+`target/a3-ddac1b4-logs/command-index.csv` binds 51 original successful
+commands to timestamps, exits, byte counts and SHA-256. The independent
+`10-evidence-audit.json` checked every log, 12 artifact hashes, exact compiled
+JavaScript identity, both memory reports and final clean source. The ignored
+local handoff archive `target/a3-ddac1b4-evidence.zip` is 111,249 bytes,
+SHA-256 `D6F306F84CC9BA67874621ABDDD82C771BE5C10ECF2BC81E59DA6B6D0DC4D25C`.
+It is local source-validation evidence, not the hosted release bundle.
+
+| Matrix rows | Exact local outcome |
+| --- | --- |
+| 1–2: prerequisites/Rust | Fresh npm 10 and npm 11 clean installs, seven-platform lock contract, locked fuzz fetch, Rust/Cargo 1.95.0 formatting/Clippy/feature/core default/no-default/example/allocation checks passed. |
+| 3–5: build/product | Fresh native, scalar/SIMD/relaxed-SIMD Wasm and TypeScript identities matched the full SHA. API, adapter, runtime, compatibility, declarations, docs, complete native and forced-scalar-Wasm suites and backend parity passed. |
+| 6–7: package/harness | Native and all-flavor Wasm empty-consumer smokes, package layout, comparison/workflow/diagnostic harnesses and docs checks passed. These are not A4 retained release archives. |
+| 8: fixture/security | NumPy 2.2.6 fixture regeneration left source clean. Production npm audit reported zero findings; full high-severity audit passed with four moderate development-only Vitest-chain findings. Locked cargo-audit 0.22.2 install and strict RustSec audit passed with only the two reviewed unmaintained IDs ignored. |
+| 9–10: memory/identity | Native and forced-Wasm alpha health passed unchanged 256/96 MiB growth limits. Native RSS baseline/peak/after-GC: 91,828,224 / 112,467,968 / 101,986,304 bytes; Wasm: 91,803,648 / 122,507,264 / 113,754,112 bytes. Both reports named the full clean SHA; they are not retained-package speed evidence. |
+
+The exact-source untimed NumPy 2.5.3/threadpoolctl 3.6.0/scipy-openblas
+scorecard preflight also passed. A4 run
+[36235951260](https://github.com/valerypopoff/ndarx/actions/runs/36235951260)
+was queued at the last check. No current timed speed result or accepted hosted
+bundle follows from this A3 record.
+
+### Historical complete A3 record — `8ab8eaa`, 2026-09-26
 
 The detached managed checkout at `C:\Users\valer\.codex\worktrees\a3-speed-evidence\ndarx`
 remained clean at full SHA `8ab8eaa5ea92ef9fd324725430c2f44ed4733f75`.
@@ -396,7 +443,9 @@ between candidates.
 - [x] The release-pack/Git-probe hardening committed as `b68396b` passed its own complete clean-SHA A3 matrix; that record applies only to that historical source.
 - [x] The release-integrity hardening at `c247570` passes its own complete clean-SHA A3 matrix; its original logs and artifacts are indexed above.
 - [x] The later package/publication snapshot repair and retained-workflow diagnostic changes are committed at `8ab8eaa` and pass their own complete clean-SHA A3 matrix.
-- [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; hosted run `36233525958`, attempt 1, was dispatched. Its result is not yet accepted.
+- [x] The hosted-prerequisite repair is committed at `ddac1b4`, passed its own 51-command clean-SHA A3 matrix, and its authorized non-publishing A4 run `36235951260` attempt 1 was dispatched. Hosted failures make that A3 historical for release purposes.
+- [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; both `36233525958` and `36235951260` were dispatched and found independent blockers. Neither result is accepted.
+- [ ] The next repaired exact source is frozen and passes its own complete clean-SHA A3 matrix before another A4 dispatch.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 
 Only the checked items above can advance after direct evidence. Unknown access,

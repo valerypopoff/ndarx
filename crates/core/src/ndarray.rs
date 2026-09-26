@@ -2184,17 +2184,24 @@ impl NdArray {
                 size: self.shape[axis],
             })?;
 
-        let new_offset = checked_byte_offset(
-            &[self.strides[axis]],
-            self.offset,
-            &[norm_idx],
-            "index_axis",
-        )?;
-
         let mut new_shape = self.shape.clone();
         let mut new_strides = self.strides.clone();
         new_shape.remove(axis);
         new_strides.remove(axis);
+
+        // An empty result has no addressable element. Keep the parent's valid
+        // anchor instead of advancing along an axis whose stride may cross an
+        // empty backing buffer (for example, indexing [3, 0] on axis 0).
+        let new_offset = if new_shape.contains(&0) {
+            self.offset
+        } else {
+            checked_byte_offset(
+                &[self.strides[axis]],
+                self.offset,
+                &[norm_idx],
+                "index_axis",
+            )?
+        };
 
         let itemsize = self.dtype.itemsize();
         let (c_contig, f_contig) = compute_contiguity(&new_shape, &new_strides, itemsize);
@@ -2290,6 +2297,9 @@ impl NdArray {
             }
         }
 
+        if new_shape.contains(&0) {
+            offset = self.offset as isize;
+        }
         if offset < 0 {
             return Err(NdarxError::InternalError(format!(
                 "negative byte offset {offset} in get_item"
@@ -2331,10 +2341,13 @@ impl NdArray {
             size: dim,
         })?;
 
-        let off = checked_byte_offset(&[self.strides[axis]], self.offset, &[norm], "get_item")?;
-
         let new_shape = self.shape[..axis].to_vec();
         let new_strides = self.strides[..axis].to_vec();
+        let off = if new_shape.contains(&0) {
+            self.offset
+        } else {
+            checked_byte_offset(&[self.strides[axis]], self.offset, &[norm], "get_item")?
+        };
         let (c_contig, f_contig) =
             compute_contiguity(&new_shape, &new_strides, self.dtype.itemsize());
 
@@ -5295,6 +5308,34 @@ mod tests {
         let r = a.index_axis(0, 0).unwrap();
         assert!(r.is_view());
         assert!(a.shares_storage(&r));
+    }
+
+    #[test]
+    fn test_indexing_empty_axis_retains_valid_anchor() {
+        let a = NdArray::from_f64_vec(&[], &[3, 0], DType::Float64).unwrap();
+        let direct = a.index_axis(0, 2).unwrap();
+        let basic = a.get_item(&[IndexSpec::Index(2)]).unwrap();
+        let fast = a.get_item_str("...,0");
+        assert!(fast.is_err()); // The last axis itself is empty.
+        for view in [direct, basic] {
+            assert_eq!(view.shape(), &[0]);
+            assert_eq!(view.offset(), a.offset());
+            assert!(view.to_f64_vec().unwrap().is_empty());
+        }
+
+        let b = NdArray::from_f64_vec(&[], &[0, 3], DType::Float64).unwrap();
+        let fast = b.get_item_str("...,2").unwrap();
+        assert_eq!(fast.shape(), &[0]);
+        assert_eq!(fast.offset(), b.offset());
+        assert!(fast.to_f64_vec().unwrap().is_empty());
+        assert!(b.index_axis(1, 3).is_err());
+
+        let owner = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let row = owner.index_axis(0, 1).unwrap();
+        let empty = row.slice_axis(0, Some(0), Some(0), 1).unwrap();
+        assert_eq!(empty.offset(), 16);
+        let with_axis = empty.broadcast_to(&[3, 0]).unwrap();
+        assert_eq!(with_axis.index_axis(0, 2).unwrap().offset(), 16);
     }
 
     #[test]

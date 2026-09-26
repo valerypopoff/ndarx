@@ -115,6 +115,24 @@ describe('getItem (string-based multi-dim indexing)', () => {
 // ---------------------------------------------------------------------------
 
 describe('getItem — ellipsis', () => {
+  it('keeps empty indexed views valid across general and last-axis paths', () => {
+    const rows = zeros([3, 0]);
+    for (const view of [
+      rows.indexAxis(0, 2),
+      rows.getItem('2, :'),
+      rows.getItemSpecs([{ type: 'index', value: 2 }]),
+    ]) {
+      expect(view.shape).toEqual([0]);
+      expect(items(view)).toEqual([]);
+    }
+
+    const columns = zeros([0, 3]);
+    const fast = columns.getItem('...,2');
+    expect(fast.shape).toEqual([0]);
+    expect(items(fast)).toEqual([]);
+    expect(() => columns.getItem('...,3')).toThrow();
+  });
+
   it('should expand ellipsis in 2D', () => {
     const a = array([1, 2, 3, 4, 5, 6], [2, 3]);
     const r = a.getItem('..., 0');

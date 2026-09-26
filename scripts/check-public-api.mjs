@@ -191,7 +191,13 @@ for (const member of contract.forbiddenStableRuntimeMembers) {
 }
 
 const esm = await import(`${pathToFileURL(DIST_INDEX).href}?api-check=${Date.now()}`);
-const esmNames = Object.keys(esm).filter((name) => name !== 'default' && name !== '__esModule');
+// Node 24 adds this synthetic CommonJS namespace marker. It is not an ndarx
+// export, but require it to alias the checked CommonJS object before ignoring it.
+if (Object.hasOwn(esm, 'module.exports') && esm['module.exports'] !== cjs) {
+  fail(['ESM module.exports interop marker does not match CommonJS exports']);
+}
+const esmNames = Object.keys(esm).filter((name) =>
+  name !== 'default' && name !== '__esModule' && name !== 'module.exports');
 compareSnapshot(esmNames, expectedRuntime, 'ESM exports');
 
 const experimental = require(DIST_EXPERIMENTAL);
