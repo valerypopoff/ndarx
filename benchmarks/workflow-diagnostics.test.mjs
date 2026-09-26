@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { createDemoSamples } from '../examples/preprocess-worker.mjs';
+import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
+import { createWorkflowAdapters, portablePeerProvenance } from './workflow-adapters.mjs';
 import {
   createPreprocessSamples,
   createWorkflowFixture,
@@ -31,6 +34,77 @@ test('workflow diagnostic keeps the peer set counterbalanced and requires a fres
   ]);
   assert.deepEqual(parsed.caseIds, ['add-100k']);
   assert.deepEqual(parsed.implementations, ['ndarx-stable', 'numpy-ts', 'typedarray']);
+  assert.throws(() => parseWorkflowDiagnosticArgs([
+    '--output', 'report.json', '--package-root', 'installed',
+  ]), /must be supplied together/);
+  assert.throws(() => parseWorkflowDiagnosticArgs([
+    '--output', 'report.json', '--release-provenance', 'receipt.json',
+  ]), /must be supplied together/);
+});
+
+test('retained workflow propagates and binds the installed package receipt across child processes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ndarx-retained-workflow-'));
+  const packageRoot = join(root, 'node_modules', 'ndarx');
+  const receiptPath = join(packageRoot, 'benchmark-release-provenance.json');
+  const digest = 'a'.repeat(64);
+  try {
+    mkdirSync(join(packageRoot, 'dist'), { recursive: true });
+    writeFileSync(join(packageRoot, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.0.1' }));
+    writeFileSync(join(packageRoot, 'index.js'), 'module.exports = {};\n');
+    writeFileSync(join(packageRoot, 'dist', 'index.js'), 'module.exports = {};\n');
+    writeFileSync(join(packageRoot, 'dist', 'experimental.js'), 'module.exports = {};\n');
+    writeFileSync(receiptPath, JSON.stringify({ schemaVersion: 1, packageRoot,
+      packageIdentity: { name: 'ndarx', version: '0.0.1' }, manifestSha256: digest,
+      archives: [{ name: 'ndarx', file: 'ndarx.tgz', sha256: digest },
+        { name: 'ndarx-win32-x64-msvc', file: 'platform.tgz', sha256: digest }],
+    }));
+    const receiptSha = createHash('sha256').update(readFileSync(receiptPath)).digest('hex');
+    const options = parseWorkflowDiagnosticArgs(['--output', join(root, 'report.json'),
+      '--package-root', packageRoot, '--release-provenance', receiptPath,
+      '--implementation', 'ndarx-stable', '--case', 'add-100k']);
+    const finalAdapter = { provenance: { id: 'ndarx-stable',
+      package: { name: 'ndarx', version: '0.0.1' }, root: packageRoot,
+      resolvedEntry: join(packageRoot, 'dist', 'index.js'), runtime: { tier: 'native' } } };
+    const peer = portablePeerProvenance(finalAdapter);
+    const requests = [];
+    let report;
+    const invokeWorker = (request) => {
+      requests.push(request);
+      assert.equal(request.packageRoot, packageRoot);
+      assert.equal(request.releaseProvenance, receiptPath);
+      assert.equal(request.expectedReleaseSha256, receiptSha);
+      if (request.mode === 'cold') return { pid: 2, processIndex: request.processIndex,
+        implementation: 'ndarx-stable', status: 'pass', taskElapsedMs: 1,
+        peer, releaseProvenanceSha256: receiptSha };
+      return { pid: 1, processIndex: request.processIndex, peers: { 'ndarx-stable': peer },
+        releaseProvenanceSha256: receiptSha, unsupported: [], finalMemory: {},
+        records: [{ implementation: 'ndarx-stable', status: 'pass', calibratedIterations: 1,
+          rounds: Array.from({ length: request.rounds }, (_, index) => ({
+            round: index + 1, millisecondsPerCall: 1, elapsedMs: 1, iterations: 1,
+          })) }],
+      };
+    };
+    await runWorkflowDiagnostic(options, {
+      createOutput: () => ({ publish: (value) => { report = value; }, fail: (error) => { throw error; } }),
+      inspectFinalAdapters: async () => [finalAdapter],
+      invokeWorker,
+    });
+    assert.equal(requests.length, 6);
+    assert.equal(report.candidateArchiveReference.manifestSha256, digest);
+    assert.equal(report.candidateArchiveReference.releaseProvenanceSha256, receiptSha);
+    assert.equal(report.reportOnly, true);
+    assert.equal(report.claimEligibility.eligible, false);
+    assert.ok(!report.claimEligibility.reasons.includes('not-retained-package-evidence'));
+    await assert.rejects(collectWorkflowDiagnostic(options, { invokeWorker: (request) => ({
+      ...invokeWorker(request), releaseProvenanceSha256: 'c'.repeat(64),
+    }) }), /changed release provenance/);
+    writeFileSync(receiptPath, '{}');
+    await assert.rejects(collectWorkflowDiagnostic(options, { invokeWorker: () => {
+      throw new Error('must not spawn after invalid receipt');
+    } }), /release provenance schemaVersion/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('workflow diagnostic fixtures fail closed for unsupported dtype, wrong values, and mutation', () => {
@@ -47,6 +121,48 @@ test('workflow diagnostic fixtures fail closed for unsupported dtype, wrong valu
 
 test('workflow diagnostic shares the documented worker recipe fixture exactly', () => {
   assert.deepEqual(createPreprocessSamples(17), createDemoSamples(17));
+});
+
+test('retained adapter resolves only installed stable entry and colocated native bytes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ndarx-workflow-installed-'));
+  const binaryName = nativeBinaryName(currentPlatformTarget());
+  try {
+    mkdirSync(join(root, 'dist'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '9.9.9',
+      main: 'dist/index.js', exports: { '.': './dist/index.js' } }));
+    writeFileSync(join(root, 'index.js'), 'module.exports = {};\n');
+    writeFileSync(join(root, binaryName), 'fixture native bytes');
+    writeFileSync(join(root, 'dist', 'index.js'), `
+const path = require.resolve('../${binaryName}');
+require.cache[path] = { filename: path, loaded: true, exports: {} };
+module.exports = { tier: 'native', version: 'installed-only' };
+`);
+    writeFileSync(join(root, 'dist', 'experimental.js'), 'module.exports = {};\n');
+    const [adapter] = await createWorkflowAdapters({ include: ['ndarx-stable'], packageRoot: root });
+    assert.equal(adapter.provenance.package.version, '9.9.9');
+    assert.equal(adapter.provenance.runtime.version, 'installed-only');
+    assert.equal(adapter.provenance.resolvedEntry, join(root, 'dist', 'index.js'));
+    assert.match(adapter.provenance.runtime.nativeArtifact.installedSourceSha256, /^[a-f0-9]{64}$/);
+    assert.notEqual(adapter.provenance.root, process.cwd());
+    const receiptPath = join(root, 'benchmark-release-provenance.json');
+    const digest = 'b'.repeat(64);
+    writeFileSync(receiptPath, JSON.stringify({ schemaVersion: 1, packageRoot: root,
+      packageIdentity: { name: 'ndarx', version: '9.9.9' }, manifestSha256: digest,
+      archives: [{ name: 'ndarx', file: 'ndarx.tgz', sha256: digest },
+        { name: 'ndarx-test-platform', file: 'platform.tgz', sha256: digest }],
+    }));
+    const receiptSha = createHash('sha256').update(readFileSync(receiptPath)).digest('hex');
+    const workerCase = selectWorkflowCases({ caseIds: ['preprocess-worker-1k'], profile: 'full' })[0];
+    await assert.rejects(runOwnedWorkflowWorker('ndarx-stable', workerCase,
+      createPreprocessSamples(1_000), { retained: { packageRoot: root,
+        releaseProvenance: receiptPath, expectedReleaseSha256: receiptSha },
+      expectedPeer: { ...adapter.provenance, runtime: { tier: 'wasm' } },
+    }), /owned workflow worker changed package or backend provenance/);
+    await assert.rejects(createWorkflowAdapters({ include: ['ndarx-stable'],
+      packageRoot: join(root, 'missing') }), /package root does not exist/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('worker process failures remain errors rather than becoming missing timing rows', () => {

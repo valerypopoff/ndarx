@@ -386,6 +386,10 @@ Mark source implementation DONE separately from measurements, independent use an
 - [ ] P2: Q1/Q2 decisions completed under existing budgets.
 - [x] P3 implementation: the exact `numpy-ts` peer, workflow diagnostic and tests exist;
   one report-only smoke lifecycle run passed locally.
+- [x] P3 retained provenance source: the peer diagnostic has an explicit installed-root
+  mode and retained-runner suite, with focused fixture tests. See [the speed-answer packet](speed-claim-plan.md).
+- [ ] P3 exact-archive full-profile smoke: run the retained mode on the new candidate's
+  actual A4 archive bundle before claiming a candidate-specific peer comparison.
 - [ ] P3 result: full quiet-host collection and written workflow assessment remain open.
 - [ ] P4: one selected bottleneck experiment decided; an accepted gain is a separate result.
 - [ ] E5: authorized public alpha and seven-day validation complete.

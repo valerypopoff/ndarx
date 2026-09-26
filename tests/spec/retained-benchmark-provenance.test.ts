@@ -289,8 +289,9 @@ exports.tier = 'native';
       comparison: ['--case', 'add/float64/allocate/1K'],
       wasm: ['--samples', '2'],
       memory: ['--json', join(root, 'memory.json')],
+      workflow: ['--profile', 'full', '--output', join(root, 'workflow.json')],
     };
-    for (const suite of ['comparison', 'wasm', 'memory'] as const) {
+    for (const suite of ['comparison', 'wasm', 'memory', 'workflow'] as const) {
       await runRetainedBenchmark({ releaseDirectory: 'release-packages', suite, passthrough: suiteArguments[suite] }, {
         root,
         loadArchives: async () => archives,
@@ -309,17 +310,18 @@ exports.tier = 'native';
     const provenance = JSON.parse(await readFile(provenancePath, 'utf8')) as { packageRoot: string; manifestSha256: string };
     expect(provenance.packageRoot).toBe(packageRoot);
     expect(provenance.manifestSha256).toBe(DIGEST);
-    expect(removals).toEqual([root, root, root]);
+    expect(removals).toEqual([root, root, root, root]);
     expect(events).toEqual([
       'comparison completed', 'comparison removed',
       'wasm completed', 'wasm removed',
       'memory completed', 'memory removed',
+      'workflow completed', 'workflow removed',
     ]);
     expect(await Promise.all([
       readFile(join(stagingDirectory, 'ndarx.tgz'), 'utf8'),
       readFile(join(stagingDirectory, 'ndarx-win32-x64-msvc.tgz'), 'utf8'),
     ])).toEqual(archiveBytesBefore);
-    expect(invocations).toHaveLength(3);
+    expect(invocations).toHaveLength(4);
     for (const invocation of invocations) {
       expect(invocation.args).toContain('--package-root');
       expect(invocation.args[invocation.args.indexOf('--package-root') + 1]).toBe(packageRoot);
@@ -330,6 +332,8 @@ exports.tier = 'native';
     expect(invocations[0].args.slice(-2)).toEqual(suiteArguments.comparison);
     expect(invocations[1].args.slice(-2)).toEqual(suiteArguments.wasm);
     expect(invocations[2].args.slice(-2)).toEqual(suiteArguments.memory);
+    expect(invocations[3].args.slice(-4)).toEqual(suiteArguments.workflow);
+    expect(invocations[3].args.some((arg) => arg.endsWith('workflow-diagnostics.mjs'))).toBe(true);
   });
 
   it('composes scorecard reports from three distinct retained installations of one archive set', async () => {

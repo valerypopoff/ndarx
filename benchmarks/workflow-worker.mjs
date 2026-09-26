@@ -1,14 +1,28 @@
 /** One owned Worker-thread execution of a selected workflow adapter. */
 import { parentPort } from 'node:worker_threads';
+import { isDeepStrictEqual } from 'node:util';
 
-import { createWorkflowAdapters } from './workflow-adapters.mjs';
+import { readRetainedReleaseProvenance } from '../scripts/artifact-provenance.mjs';
+import { createWorkflowAdapters, portablePeerProvenance } from './workflow-adapters.mjs';
 import { createWorkflowFixture } from './workflow-cases.mjs';
 
 if (!parentPort) throw new Error('workflow worker must run in a Node.js Worker thread');
 
 parentPort.once('message', async (message) => {
   try {
-    const [adapter] = await createWorkflowAdapters({ include: [message?.implementationId] });
+    const retained = message?.retained;
+    if (retained) {
+      const release = readRetainedReleaseProvenance(retained.packageRoot, retained.releaseProvenance);
+      if (release.sha256 !== retained.expectedReleaseSha256) {
+        throw new Error('owned workflow worker changed release provenance');
+      }
+    }
+    const [adapter] = await createWorkflowAdapters({
+      include: [message?.implementationId], packageRoot: retained?.packageRoot,
+    });
+    if (message?.expectedPeer && !isDeepStrictEqual(portablePeerProvenance(adapter), message.expectedPeer)) {
+      throw new Error('owned workflow worker changed package or backend provenance');
+    }
     const fixture = createWorkflowFixture(message?.benchmarkCase);
     // Preserve the parent-owned input contract: structured-clone the supplied
     // samples into the worker rather than reconstructing an unrelated fixture.

@@ -32,7 +32,7 @@ function usage() {
 
 Options:
   --release-directory <path>  Retained archive directory (default: release-packages)
-  --suite <comparison|wasm|memory>  Evidence runner (default: comparison)
+  --suite <comparison|wasm|memory|workflow>  Runner (workflow is report-only)
   --help                      Show this message
 
 The archive set is validated before npm runs. The selected root and native
@@ -70,8 +70,8 @@ export function parseRetainedBenchmarkArgs(args) {
       index += 1;
     } else if (arg === '--suite') {
       const value = args[index + 1];
-      if (!['comparison', 'wasm', 'memory'].includes(value)) {
-        throw new Error('--suite must be comparison, wasm, or memory');
+      if (!['comparison', 'wasm', 'memory', 'workflow'].includes(value)) {
+        throw new Error('--suite must be comparison, wasm, memory, or workflow');
       }
       options.suite = value;
       index += 1;
@@ -99,8 +99,8 @@ const resolveNpmCli = () => {
 
 function validateRetainedBenchmarkOptions(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)
-      || !['comparison', 'wasm', 'memory'].includes(options.suite)) {
-    throw new Error('retained benchmark suite must be comparison, wasm, or memory');
+      || !['comparison', 'wasm', 'memory', 'workflow'].includes(options.suite)) {
+    throw new Error('retained benchmark suite must be comparison, wasm, memory, or workflow');
   }
   if (typeof options.releaseDirectory !== 'string' || !options.releaseDirectory.trim()
       || options.releaseDirectory.includes('\0')) {
@@ -312,6 +312,7 @@ export async function runRetainedBenchmark(options, {
       comparison: { file: 'comparison-report.mjs', timeout: 20 * 60 * 1000, exposeGc: true },
       wasm: { file: 'wasm-report.mjs', timeout: 10 * 60 * 1000, exposeGc: false },
       memory: { file: 'memory-check.mjs', timeout: 5 * 60 * 1000, exposeGc: true },
+      workflow: { file: 'workflow-diagnostics.mjs', timeout: 90 * 60 * 1000, exposeGc: true },
     }[suite];
     const entrypoint = join(benchmarkRoot, 'benchmarks', profile.file);
     const args = [...(profile.exposeGc ? ['--expose-gc'] : []), entrypoint, ...common, ...passthrough];

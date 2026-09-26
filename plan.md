@@ -14,6 +14,12 @@ criteria are in [`docs/alpha-delivery-plan.md`](docs/alpha-delivery-plan.md).
 The forward execution packet is [candidate delivery and competitive value](docs/alpha-execution-plan.md):
 clean candidate validation, two real applications, current retained scorecard, a bounded
 numpy-ts/workflow comparison, one measured bottleneck improvement and user-led beta scope.
+The [current speed-answer packet](docs/speed-claim-plan.md) specifies the missing
+retained peer provenance, ordered measurement, per-case claim thresholds and
+source-change revalidation. S0's contract table and S1's retained-workflow
+runner are DONE locally as source/fixture work; S1's exact-archive full-profile
+smoke and S2–S6 evidence remain OPEN. The current dirty source cannot inherit
+the historical A3 pass.
 This section supersedes older delivery-priority/"next" wording. The Q1/Q2 queue below
 remains the bounded performance-decision track; its retry budgets, preservation rules and
 acceptance floors are unchanged. Universal NumPy parity and a new optimization win are

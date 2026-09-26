@@ -4,6 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assertRealPathBelow, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
+import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
+import { snapshotLocalDiagnosticSource } from './local-diagnostic-runtime.mjs';
 
 import {
   WORKFLOW_COLUMN_COUNT,
@@ -15,7 +18,6 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const WORKFLOW_DIAGNOSTIC_ROOT = resolve(HERE, '..');
 export const WORKFLOW_DIAGNOSTIC_BENCHMARK_ROOT = HERE;
-const rootRequire = createRequire(join(WORKFLOW_DIAGNOSTIC_ROOT, 'package.json'));
 const benchmarkRequire = createRequire(join(WORKFLOW_DIAGNOSTIC_BENCHMARK_ROOT, 'package.json'));
 
 function assert(condition, message) {
@@ -184,13 +186,13 @@ function typedAdapter() {
   });
 }
 
-function ndarxAdapter(library) {
-  const rootManifest = join(WORKFLOW_DIAGNOSTIC_ROOT, 'package.json');
-  const rootEntry = join(WORKFLOW_DIAGNOSTIC_ROOT, 'index.js');
+function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null) {
+  const rootManifest = join(packageRoot, 'package.json');
   const runtime = {
     tier: library.tier ?? 'unavailable',
     wasmTierFlavor: library.wasmTierFlavor ?? null,
     version: library.version ?? null,
+    nativeArtifact,
   };
   const operationRunner = (fixture) => {
     const { operation, size } = fixture.case;
@@ -242,8 +244,8 @@ function ndarxAdapter(library) {
     id: 'ndarx-stable',
     label: 'ndarx stable facade',
     provenance: packageProvenance({
-      id: 'ndarx-stable', packageRoot: WORKFLOW_DIAGNOSTIC_ROOT, manifest: rootManifest,
-      resolvedEntry: rootEntry, runtime,
+      id: 'ndarx-stable', packageRoot, manifest: rootManifest,
+      resolvedEntry, runtime,
     }),
     supports: (benchmarkCase) => benchmarkCase.dtype === 'float64' ? null : 'only Float64 cases are matched',
     createRunner(fixture) {
@@ -308,11 +310,38 @@ function numpyTsAdapter(library, provenance) {
   });
 }
 
-export async function createWorkflowAdapters({ include = ['ndarx-stable', 'numpy-ts', 'typedarray'] } = {}) {
+export async function createWorkflowAdapters({ include = ['ndarx-stable', 'numpy-ts', 'typedarray'], packageRoot = null } = {}) {
   assert(Array.isArray(include) && include.length > 0, 'workflow diagnostic requires at least one implementation');
   assert(new Set(include).size === include.length, 'workflow diagnostic implementation selection has duplicates');
   const all = new Map();
-  if (include.includes('ndarx-stable')) all.set('ndarx-stable', ndarxAdapter(rootRequire('ndarx')));
+  if (include.includes('ndarx-stable')) {
+    const packageSource = packageRoot === null ? null
+      : resolveNdarxPackageRoot(packageRoot, { requireWasm: false });
+    const root = packageSource?.root ?? WORKFLOW_DIAGNOSTIC_ROOT;
+    const require = createRequire(join(root, 'package.json'));
+    const entry = assertRealPathBelow(root, require.resolve('ndarx'), 'workflow ndarx entry');
+    const library = require(entry);
+    let nativeArtifact = null;
+    if (packageRoot !== null) {
+      assert(library.tier === 'native', 'retained workflow diagnostic requires the native backend');
+      const binary = assertRealPathBelow(root, join(root, nativeBinaryName(currentPlatformTarget())),
+        'workflow native artifact');
+      const loadedNative = Object.keys(require.cache).filter((path) => path.endsWith('.node'));
+      assert(loadedNative.length === 1 && resolve(loadedNative[0]) === resolve(binary),
+        'retained workflow diagnostic loaded a different native artifact');
+      const source = await snapshotLocalDiagnosticSource(
+        packageSource, [binary], { tier: library.tier },
+        [fileURLToPath(import.meta.url)],
+      );
+      nativeArtifact = { path: binary, sha256: source.nativeArtifact.sha256,
+        installedSourceSha256: createHash('sha256').update(JSON.stringify({
+          javascriptArtifacts: source.javascriptArtifacts,
+          packageArtifacts: source.packageArtifacts,
+          nativeArtifact: source.nativeArtifact,
+        })).digest('hex') };
+    }
+    all.set('ndarx-stable', ndarxAdapter(library, root, entry, nativeArtifact));
+  }
   if (include.includes('numpy-ts')) {
     const numpyEntry = benchmarkRequire.resolve('numpy-ts');
     const numpyPackage = findPackageRoot(numpyEntry, 'numpy-ts');
