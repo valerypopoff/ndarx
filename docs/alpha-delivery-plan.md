@@ -1,8 +1,9 @@
 # Alpha delivery: one candidate, two real users
 
-Planned 2026-09-09; reconciled 2026-09-23. **Status: OPEN — A1/A2 source work
-is DONE locally. Committed `c247570` passed its own A3 matrix, but a later
-package/publication snapshot source repair reopens A3. Operator review and A4–A6 remain OPEN.**
+Planned 2026-09-09; reconciled 2026-09-26. **Status: OPEN — A1/A2 source work
+is DONE locally. Committed `8ab8eaa` passed its own A3 matrix, but its first
+hosted A4 run failed prerequisite lockfile, audit-install and macOS test checks.
+The corrective source reopens A3; A4–A6 remain OPEN.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
 The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
@@ -28,8 +29,14 @@ passed its own clean A3 matrix, but the subsequent pack/SBOM/baseline Git guard
 changes are not in that SHA. Their `b68396b` successor passed its own clean
 48-command A3 matrix; the original log index and artifact audit are recorded in
 the evidence ledger. Later release-integrity hardening is not in `b68396b`;
-its `c247570` successor passed a new A3. A later package/publication snapshot repair needs a
-new A3; hosted archives and all A4–A6 gates remain OPEN.
+its `c247570` successor passed a new A3. The later package/publication and
+retained-workflow successor `8ab8eaa` passed a fresh 48-command A3, but its
+authorized non-publishing A4 run `36233525958` attempt 1 found four independent
+hosted prerequisite problems. The exact failure record is in the
+[evidence ledger](alpha-candidate-evidence.md). Its repair needs another A3;
+no A4 archive/observation bundle has been accepted. The user withdrew the
+proposed independent tester pair, so maintainer-run application checks will
+not be counted as A5 reports.
 
 ## Outcome and authority
 
@@ -125,11 +132,11 @@ operate releases, but the two independent-user requirement must remain real.
 
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
-| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user volunteered as operator and user plus friend as proposed independent testers; actual OS/Node/app tasks and hosted access remain unverified |
+| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Independent application reports remain unavailable. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN for the later package/publication snapshot repair; `c247570` has a historical 48-command log/artifact index. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | OPEN |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN for the hosted-failure repair; `8ab8eaa` has a historical 48-command log/artifact index. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | FAILED for `8ab8eaa`; repeat after new A3 |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
@@ -583,11 +590,12 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable packet:** freeze and rerun A3 on the package/publication snapshot repair's
-exact new SHA, then arrange operator review and authorized hosted A4, retaining the root plus seven native archives, four
-observations and original workflow/run/attempt identities. Confirm
-two independent real application tasks and OS/Node environments before A5; do not count
-two runs by the same person. A4 needs release authority and repository access, and A5
+**Next executable packet:** freeze and rerun A3 on the hosted-failure repair's
+exact new SHA, then repeat the authorized non-publishing A4, retaining the root
+plus seven native archives, four observations and original workflow/run/attempt
+identities. If independent testers become available, confirm their two real
+application tasks and OS/Node environments before A5; do not count two runs by
+the same person or maintainer-run exercises. A4 needs release authority and repository access, and A5
 needs the same unexpired A4 bundle. Reserve measurements separately and retain Q1's
 existing retry budget. The `b68396b`/`afbda2d`/`c641dcf` logs remain historical
 evidence, not approval to dispatch those superseded SHAs with newer code.

@@ -148,6 +148,10 @@ describe('release supply-chain metadata', () => {
     expect(wide.licenseConcluded).toBe('Zlib');
     expect(sbom.packages.find((entry) => entry.name === '@types/node')
       ?.externalRefs[0].referenceLocator).toBe('pkg:npm/%40types/node@22.20.1');
+    expect(sbom.packages.filter((entry) => entry.name === 'ndarx-darwin-arm64'))
+      .toHaveLength(1);
+    expect(sbom.packages.find((entry) => entry.name === 'ndarx-darwin-arm64')?.licenseDeclared)
+      .toBe('MIT');
 
     for (const component of ['fft.js', 'bytemuck', 'nalgebra']) {
       const entry = sbom.packages.find((candidate) => candidate.name === component);

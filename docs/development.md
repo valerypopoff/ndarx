@@ -84,6 +84,17 @@ cargo --version
 
 Both Rust version commands should report `1.95.0`. If rustup has not installed the pinned toolchain yet, running either command from the repository root installs the minimal toolchain and its `clippy` and `rustfmt` components.
 
+The root lockfile retains metadata for all seven not-yet-published optional
+native packages, even though a source-checkout `npm ci` may omit their actual
+install. npm 11 rejects the lockfile as out of sync when those entries are
+absent. `npm run package:check-platforms` checks both the root declarations and
+each platform entry; verify a clean install with npm 11 when changing package
+metadata. Keep `fuzz/Cargo.lock` synchronized with the core crate before the
+locked nightly fuzz jobs (`cargo fetch --locked --manifest-path fuzz/Cargo.toml`).
+The supply-chain generator validates these lock entries but inventories the
+optional platform packages once from the root release manifest, not again as
+metadata-only npm dependencies with no license field.
+
 ## Building
 
 For a native debug build equivalent to the JS test jobs:
@@ -743,6 +754,12 @@ two reviewed IDs; new security advisories fail the ordinary check, while the
 weekly scheduled RustSec run opens a triage issue for each new advisory,
 including informational warnings. Re-check both IDs when upgrading those
 upstream dependency families. A strict local review is:
+
+The CI and scheduled RustSec jobs preinstall cargo-audit 0.22.2 with its own
+lockfile. Without `cargo install --locked`, a newly resolved transitive can
+require a newer rustc than the repository's pinned 1.95.0 before the audit
+even starts. The action then reuses that installed command and retains its
+check/issue reporting behavior.
 
 ```bash
 cargo audit --deny warnings \

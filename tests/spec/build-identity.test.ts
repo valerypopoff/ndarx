@@ -3,6 +3,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -113,7 +114,7 @@ describe('build identity generation', () => {
   });
 
   it('matches the complete npm dry-run inventory to packed bytes, including Wasm', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'ndarx-pack-snapshot-'));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-pack-snapshot-')));
     temporaryDirectories.push(root);
     await mkdir(join(root, 'dist'));
     await mkdir(join(root, 'wasm-dist'));

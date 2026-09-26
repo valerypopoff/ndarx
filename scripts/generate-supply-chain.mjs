@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { checkoutGitEnvironment, readCheckoutGitState } from './artifact-provenance.mjs';
+import { assertLockfileRootPlatformOptionals, platformOptionalDependencies } from './package-contract.mjs';
 
 const ALLOWED_LICENSE_EXPRESSIONS = new Set([
   '(MIT OR Apache-2.0) AND Unicode-3.0',
@@ -270,6 +271,10 @@ export const generateSupplyChainArtifacts = async ({
   );
   const packageLockText = await readFile(join(root, 'package-lock.json'), 'utf8');
   const packageLock = JSON.parse(packageLockText);
+  const platformOptionals = platformOptionalDependencies(packageManifest.name, packageManifest.version);
+  assertLockfileRootPlatformOptionals(packageLock, platformOptionals);
+  const platformLockPaths = new Set(Object.keys(platformOptionals)
+    .map((name) => `node_modules/${name}`));
   const cargoMetadata = runJson(
     'cargo',
     ['metadata', '--locked', '--format-version', '1'],
@@ -278,7 +283,9 @@ export const generateSupplyChainArtifacts = async ({
   );
 
   const npmComponents = Object.entries(packageLock.packages)
-    .filter(([path, entry]) => path && !entry.dev)
+    // Platform placeholders make npm 11's checkout install reproducible, but
+    // the packaged optionals are represented once from the root manifest below.
+    .filter(([path, entry]) => path && !entry.dev && !platformLockPaths.has(path))
     .map(([path, entry]) => ({
       ecosystem: 'npm',
       name: path.split('node_modules/').at(-1),

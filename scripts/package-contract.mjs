@@ -136,6 +136,17 @@ export const assertLockfileRootPlatformOptionals = (packageLock, expectedOptiona
       'package-lock.json root optionalDependencies must exactly match the platform package contract',
     );
   }
+  for (const { target, os, arch, libc } of PLATFORM_PACKAGES) {
+    const name = platformPackageName(packageLock.packages[''].name, target);
+    const entry = packageLock.packages[`node_modules/${name}`];
+    if (!entry || entry.version !== expectedOptionals[name]
+        || entry.optional !== true
+        || JSON.stringify(entry.os) !== JSON.stringify([os])
+        || JSON.stringify(entry.cpu) !== JSON.stringify([arch])
+        || JSON.stringify(entry.libc) !== JSON.stringify(libc ? [libc] : undefined)) {
+      throw new Error(`package-lock.json must contain matching optional platform entry ${name}`);
+    }
+  }
 };
 
 export const nativeBinaryName = (target) =>

@@ -14,14 +14,17 @@ Subsequent release-pack checkout matching and SBOM/regression-gate Git-probe
 repairs do not inherit that matrix. Their committed `b68396b` successor has
 its own complete clean-SHA A3 run in the evidence ledger. The later
 release-integrity hardening passed a separate clean-SHA run at `c247570`,
-also indexed there. The later package/publication snapshot repair has not passed A3.
+also indexed there. The later package/publication snapshot repair and retained-workflow
+diagnostic changes passed their own clean-SHA A3 run at `8ab8eaa` on 2026-09-26.
+Its first hosted A4 attempt exposed lockfile, audit-install and macOS test
+portability failures; the repair changes candidate inputs and reopens A3.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
-Planned and implemented locally 2026-09-14; `c247570` A3 run validated 2026-09-23.
-**Status: A3 OPEN for the later package/publication snapshot source repair; `c247570` is historical. External A4–A6 OPEN.** A1.4 and A2's
+Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
+**Status: A3 REOPENED for the hosted-failure repair; `8ab8eaa` and `c247570` are historical. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -81,7 +84,8 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] All three live provisional-source decisions are recorded, with safety fixes separate.
 - [x] Reviewed release-integrity changes are committed at `c2475708b2276b88823b8c3927b7e233d12c6a64`; historical `b68396b` evidence remains separate.
 - [x] Clean isolated source, local package and memory validation pass on historical `c247570` with 48 original command logs, 11 key artifact hashes and both memory tiers in `target/a3-c247570-logs/`.
-- [ ] The later package/publication snapshot repair is frozen at a new clean SHA and repeats the full A3 matrix.
+- [x] The later package/publication snapshot repair and retained-workflow diagnostics passed the full clean-SHA A3 matrix at historical `8ab8eaa`.
+- [ ] Freeze and repeat that full matrix after the first hosted A4 run's lockfile, audit-install and macOS test repair.
 - [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -412,14 +416,14 @@ test launches against the same checkout; never overlap memory/timing with builds
 
 | Order | Work and existing entrypoints | Evidence / failure boundary |
 | --- | --- | --- |
-| 1 | `npm ci`, pinned Rust/Node/tool availability, `npm run package:check-platforms`, lockfile and runtime policy review | Record actual versions/flags; root lockfile optional platform versions must exactly match the manifest; no opportunistic toolchain/dependency upgrade |
+| 1 | `npm ci`, an npm 11 clean-install check matching hosted Node 24, pinned Rust/Node/tool availability, `npm run package:check-platforms`, `cargo fetch --locked --manifest-path fuzz/Cargo.toml`, lockfile and runtime policy review | Record actual versions/flags; all seven root-lock platform entries, not only root declarations, must match the manifests; isolated fuzz lock must resolve without rewriting; no opportunistic toolchain/dependency upgrade |
 | 2 | Rust fmt, production/diagnostic Clippy, workspace checks; core default and `--no-default-features` tests; all five diagnostic examples including `sum_dispatch` and both allocation integration targets | Follow `ci.yml`, including the full no-default core suite. Do not execute diagnostic benchmarks while testing their contracts |
 | 3 | Fresh native release build, scalar Wasm build, TypeScript build through npm owners | Clean native/Wasm/JS source identities agree on the candidate SHA; no stale checkout artifacts |
 | 4 | API/declarations/isolation, adapter/runtime/Tier-1 contracts, public/harness typechecks, generated reference, full native and forced-scalar-Wasm suites and process parity | Record skips and loaded backend/flavor. The forced-Wasm full suite runs while only freshly built scalar Wasm is present, matching the scalar CI path |
 | 5 | Build SIMD then relaxed-SIMD via existing flavor scripts; finalize through the normal TS/build-identity owner as needed | Build scalar first: the default Wasm build clears flavor outputs. Do not run it again after adding the other flavors and accidentally erase them |
 | 6 | `package:verify`, `test:package:native`, `test:package:wasm`; existing examples and CJS/ESM/TypeScript consumers | Verify current-platform native and all three required Wasm flavors. These are disposable local package smokes, not the hosted root-plus-seven archive bundle |
 | 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, compatibility drift | Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
-| 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
+| 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Install cargo-audit 0.22.2 with `--locked` under Rust 1.95, then record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
 | 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
 | 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory results, including same-SHA audit evidence, present; no unexplained failure; exact final SHA/artifact inventory recorded |
 

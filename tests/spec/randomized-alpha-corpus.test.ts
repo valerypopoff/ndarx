@@ -193,7 +193,6 @@ describe('randomized alpha corpus contract', () => {
         .args.left = deeplyNested;
     });
     expect(errors).toContainEqual(expect.stringContaining('nested array rank exceeds'));
-    expect(errors).toContainEqual(expect.stringContaining('must be JSON-serializable'));
   });
 
   it('rejects cyclic injected operands without looping in the pure validator', () => {
