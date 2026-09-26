@@ -1559,6 +1559,13 @@ impl NdArray {
     /// The destination buffer must have exactly `self.size() * self.dtype.itemsize()` bytes.
     #[allow(clippy::panic)]
     fn copy_strided_to_c_contiguous(&self, dst: &mut [u8]) {
+        // A zero-length axis makes every logical position non-addressable. In
+        // particular, a 2-D row-copy must not calculate row starts for an
+        // empty trailing axis: those starts can exceed the backing buffer.
+        if self.size() == 0 {
+            return;
+        }
+
         let itemsize = self.dtype.itemsize();
         let ndim = self.ndim();
         let source = self.read_buffer();
@@ -3237,6 +3244,27 @@ mod tests {
         assert!(a.shares_storage(&c));
         assert!(!c.flags().owns_data);
         assert!(c.is_c_contiguous());
+    }
+
+    #[test]
+    fn test_to_c_contiguous_empty_view_at_buffer_end() {
+        // Empty views have no addressable elements: their nonzero strides may
+        // point past the backing buffer after advancing a logical row.
+        let view = NdArray::from_raw_parts(
+            Arc::new(vec![0u8; 6]),
+            vec![3, 0],
+            vec![8, 1],
+            6,
+            DType::Uint8,
+            ArrayFlags::new_view(false, false),
+        )
+        .unwrap();
+        let copy = view.to_c_contiguous();
+        assert_eq!(copy.shape(), &[3, 0]);
+        assert_eq!(copy.snapshot_buffer().len(), 0);
+        assert_eq!(copy.offset(), 0);
+        assert!(copy.flags().owns_data);
+        assert!(!view.shares_storage(&copy));
     }
 
     // -- from_raw_parts validation tests --

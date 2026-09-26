@@ -115,6 +115,11 @@ the dedicated Wasm facade job builds Wasm and runs the full adapter contract.
 The bounded-array fuzzer treats a repeated slice that exceeds the cross-backend
 byte-stride limit as a required `ValueError`, even for an empty view. A valid
 axis and nonzero step alone do not override this portability guard.
+An empty view may have a valid end-of-buffer anchor while its row stride would
+lead beyond that buffer if a nonexistent element were addressed. The core
+strided-to-C copy must return without reading row starts when `size() == 0`;
+the regression constructs a `[3, 0]` view anchored at the buffer end and
+requires `to_c_contiguous()` to produce an owned empty result without a panic.
 The native `test:ci` command runs the exhaustive million-element layout
 fixture in a separate one-worker Vitest process from the other tests. This
 preserves full coverage while avoiding a Windows Node 24 worker-channel close
