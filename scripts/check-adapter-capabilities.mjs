@@ -16,10 +16,15 @@ const BACKENDS = Object.freeze(['native', 'wasm']);
 const SECTIONS = Object.freeze(['topLevelExports', 'ndArrayPrototype']);
 const MANIFEST_PATH = join(REPOSITORY_ROOT, 'docs', 'adapter-capabilities.json');
 
+export function canonicalCapabilityKey(key) {
+  if (typeof key !== 'symbol') return String(key);
+  return key === Symbol.dispose
+    ? 'symbol:dispose'
+    : 'symbol:' + String(key.description || '');
+}
+
 const RAW_SNAPSHOT_SOURCE = String.raw`
-const canonicalKey = (key) => typeof key === 'symbol'
-  ? (key === Symbol.dispose ? 'symbol:dispose' : 'symbol:' + String(key.description || ''))
-  : String(key);
+const canonicalKey = ${canonicalCapabilityKey.toString()};
 const describeKey = (target, key) => {
   const descriptor = Object.getOwnPropertyDescriptor(target, key);
   const kind = descriptor && ('get' in descriptor || 'set' in descriptor)

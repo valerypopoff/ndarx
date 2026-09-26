@@ -3286,6 +3286,27 @@ mod tests {
     }
 
     #[test]
+    fn test_repeated_empty_slices_stop_at_portable_stride_limit() {
+        let mut view = NdArray::zeros(&[0], DType::Float64);
+        for _ in 0..32 {
+            match view.slice_axis(0, None, None, 3) {
+                Ok(next) => view = next,
+                Err(NdarxError::ValueError(message)) => {
+                    assert!(
+                        message.contains("cross-backend range")
+                            || message.contains("stride overflow")
+                    );
+                    assert_eq!(view.shape(), &[0]);
+                    assert!(view.to_f64_vec().unwrap().is_empty());
+                    return;
+                }
+                Err(error) => panic!("unexpected slice error: {error:?}"),
+            }
+        }
+        panic!("repeated empty slices never reached the portable stride limit");
+    }
+
+    #[test]
     fn test_from_raw_parts_rejects_sparse_views_beyond_the_array_limit() {
         let sparse_stride = (MAX_CROSS_BACKEND_STRIDE_BYTES / 8 * 8) as isize;
         let result = NdArray::from_raw_parts(

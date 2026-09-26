@@ -20,14 +20,16 @@ Its first hosted A4 attempt exposed lockfile, audit-install and macOS test
 portability failures. The corrective `ddac1b4` source passed a new complete
 clean-SHA A3; its replacement A4 found further product and CI failures. The
 `09e696e` successor passed another full clean-SHA A3, but its hosted A4 found
-an adjacent slice defect and portability/resource failures.
+an adjacent slice defect and portability/resource failures. The repaired
+`8139a61` source passed a separate 51-command clean-SHA A3 audit; its hosted
+A4 found two test-harness faults and did not produce an eligible bundle.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `ddac1b4` and `09e696e` A3 passes are historical after A4 failures; a new exact-source A3 is required. External A4–A6 OPEN.** A1.4 and A2's
+**Status: `8139a61` A3 passed locally but A4 failed; all three passes are historical for release. A new repair needs its own A3. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -90,6 +92,7 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] The later package/publication snapshot repair and retained-workflow diagnostics passed the full clean-SHA A3 matrix at historical `8ab8eaa`.
 - [x] The hosted-failure repair passed a new full clean-SHA A3 matrix at `ddac1b4`, including npm 11 and fuzz-lock preflights.
 - [x] The empty-index repair passed a separate full 51-command clean-SHA A3 at `09e696e`; its hosted run found additional blockers, so this is historical health only.
+- [x] The empty-slice and hosted-check repair passed a separate full 51-command clean-SHA A3 at `8139a61`; its hosted run found two harness faults, so no archive or timed result is accepted.
 - [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

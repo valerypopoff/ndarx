@@ -8,8 +8,10 @@ checks for historical `8ab8eaa`. Replacement non-publishing A4 run
 compatibility-inventory failures. Its `09e696e` successor passed a new 51-command
 clean-source A3, but hosted run `36237563777` found a second empty-view slice
 case, Node 24 symbol-description drift and Windows test-runner instability.
-The next repair needs its own A3/A4; A4 archives/observations, two
-independent real-user trials, publication and seven-day validation remain OPEN.**
+The next repair was committed as `8139a61` and passed its own clean 51-command A3
+matrix and 12-artifact audit. Its replacement A4 run `36239892847` failed;
+archives/observations, two independent real-user trials, publication and
+seven-day validation remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
 publish/no-publish decision. Authorized public promotion and seven-day validation are the
@@ -24,8 +26,8 @@ The [current speed-answer packet](docs/speed-claim-plan.md) specifies the missin
 retained peer provenance, ordered measurement, per-case claim thresholds and
 source-change revalidation. S0's contract table and S1's retained-workflow
 runner are DONE locally as source/fixture work; S1's exact-archive full-profile
-smoke and S2–S6 evidence remain OPEN. The current dirty source cannot inherit
-the historical A3 pass.
+smoke and S2–S6 evidence remain OPEN. The committed `8139a61` source has its
+own historical A3 pass; the new code/fuzz repair cannot inherit that pass.
 This section supersedes older delivery-priority/"next" wording. The Q1/Q2 queue below
 remains the bounded performance-decision track; its retry budgets, preservation rules and
 acceptance floors are unchanged. Universal NumPy parity and a new optimization win are
@@ -37,14 +39,14 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Maintainer-run application exercises cannot meet A5's independent-user gate. |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | HISTORICAL passes at `ddac1b4` and exact clean `09e696e8d8814a91c59733392227fb4aa4cc34f0` (51 commands, 12 artifacts each); new repaired source requires its own full A3. |
-| A4 | One hosted, validated archive bundle with all four required alpha observations | BLOCKED: authorized non-publishing runs `36235951260` (`ddac1b4`) and `36237563777` (`09e696e`) found independent hosted failures. No bundle is accepted; repair, repeat A3 on a new SHA, then dispatch a new A4. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | Historical local pass for exact clean `8139a61d9b256596c43661d8aba07c4ad0f93c34`: 51/51 commands, 12 artifacts. The new working-tree repair needs its own A3 after commitment. |
+| A4 | One hosted, validated archive bundle with all four required alpha observations | BLOCKED: run `36239892847` (`8139a61`) found a native-only JS test loading absent Wasm and a fuzz oracle that ignored the portable stride limit. Earlier runs `36235951260` and `36237563777` also failed. No bundle is accepted. |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** finish the `09e696e` hosted failure audit, repair
-its reproduced defects, freeze a new exact source and repeat the complete A3
-matrix before a replacement non-publishing A4 rehearsal. Retain its original
+**Next executable packet:** repair the two observed `8139a61` A4 test-harness
+defects, commit and run a new clean-SHA A3, then obtain separate approval to
+push and dispatch another non-publishing A4 rehearsal. Retain its original
 archive and observations only if that whole run passes.
 The [evidence ledger](docs/alpha-candidate-evidence.md) retains the new A3
 record separately from `c247570` and `b68396b`. A4 must retain the
@@ -139,7 +141,7 @@ archive, real-user, current speed or publication evidence.
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
 | Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `c247570`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | Historical passes at `ddac1b4` and `09e696e`; new repaired candidate OPEN | Hosted A4 and real canaries are separate gates; do not transfer local A3 health into archive or speed acceptance. |
+| A3 candidate validation | Historical pass at `8139a61`; repair source in working tree needs its own A3 | Hosted A4 and real canaries are separate gates; do not transfer local A3 health into archive or speed acceptance. |
 | A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User is the operator; the tester pair was withdrawn. Hosted repair, archive/observations, independent same-bundle reports, publication/soak and protected evidence remain unverified. |
 
 The online local audits passed on `c247570`; the dependency-audit workflow's presence does

@@ -5,11 +5,12 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-26. **Status: `09e696e` A3 PASSED / A4 FAILED — corrective source
-`09e696e8d8814a91c59733392227fb4aa4cc34f0` passed its own complete
-clean-checkout A3 matrix and was non-force pushed to `origin/main`. Its
-authorized non-publishing A4 rehearsal is run `36237563777` attempt 1. It
-has reproduced further product/CI failures, so no archive validation can be accepted.
+Last updated: 2026-09-26. **Status: `8139a61` A3 PASSED / A4 FAILED — corrective source
+`8139a61d9b256596c43661d8aba07c4ad0f93c34` passed its own complete
+clean-checkout A3 matrix, was non-force pushed to `origin/main`, and ran the
+authorized non-publishing A4 rehearsal `36239892847` attempt 1. Its quality
+and fuzz jobs failed, so no archive validation can be accepted. A new local
+test-harness repair cannot inherit this A3.
 The prior `8ab8eaa` A3 pass is
 historical because its A4 run `36233525958` attempt 1 failed prerequisites.
 No hosted root-plus-seven archive bundle, archive-bound observations, two
@@ -88,17 +89,61 @@ is implied.
 | Post-`c247570` source including package/publication repair and retained-workflow diagnostics | A3 DONE locally at `8ab8eaa5ea92ef9fd324725430c2f44ed4733f75` | The clean managed checkout passed its own 48-command A3 matrix, including full native/forced-Wasm suites, all three Wasm flavors, packed consumers, fixture freshness, current audits and native/Wasm memory. The new runner rejects internal-worker passthrough and metadata overrides. Its original logs and identities are indexed below. This is source health, not hosted archive or current speed acceptance. |
 | Hosted-prerequisite repair after failed `8ab8eaa` A4 | A3 DONE locally at `ddac1b4e8b3573c61916f562e5e257145159b129`; A4 FAILED | The fresh clean checkout passed 51/51 logged commands and a 12-artifact identity audit, including npm 11 clean install, locked fuzz fetch, locked cargo-audit install, full native/forced-Wasm suites, package smokes, audits and memory. A4 run `36235951260` attempt 1 found a real empty-view indexing defect, a Node 24 synthetic export mismatch and stale generated compatibility counts. This local health is not archive or speed acceptance. |
 | Empty-index repair after failed `ddac1b4` A4 | A3 DONE locally at `09e696e8d8814a91c59733392227fb4aa4cc34f0`; A4 FAILED | The reused clean managed checkout passed 51/51 newly logged commands and a 12-artifact identity audit, including full native/forced-Wasm suites, all Wasm flavors, package smokes, current audits and memory. Its A4 run `36237563777` attempt 1 found an adjacent empty-view slice defect, Node 24 Wasm capability naming drift, and Windows Vitest worker/timeout failures. No retained archive or speed report from this SHA is accepted. |
+| Empty-slice/hosted-check repair after failed `09e696e` A4 | A3 DONE locally at `8139a61d9b256596c43661d8aba07c4ad0f93c34`; A4 FAILED | The clean managed checkout passed 51/51 new commands and a 12-artifact identity audit. The exact NumPy 2.5.3 preflight and eight supplementary local packed-archive application/runtime tasks passed. Run `36239892847` found a native-only JS test requiring an unbuilt Wasm artifact and a fuzz oracle that incorrectly guaranteed slices beyond the cross-backend stride limit. No retained seven-platform bundle or current speed verdict exists. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
 | A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; `c247570` A3 core, package and memory health passed for that source. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | On 2026-09-23 a fresh eight-second sample showed 34.26–45.57% total CPU, so Q1 timing did not start. The default selector found no usable BLAS pool under sandbox, but explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 / scipy-openblas passed the untimed preflight. The September matched pair still matches `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`, but `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` have drifted; that pair isolates its historical guard but cannot certify the current public path without refreshed matched packages. Reserve the unchanged retry for a named quiet window. |
-| Current-alpha scorecard Python preflight | DONE locally again at `09e696e`; timing OPEN | The ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact current-case fixed-one-thread `--preflight` passed from the clean candidate checkout on 2026-09-26. Eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
+| Current-alpha scorecard Python preflight | DONE locally again at `8139a61`; timing OPEN | The ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact current-case fixed-one-thread `--preflight` passed from the clean candidate checkout on 2026-09-26. Eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | FAILED for `09e696e`; a new source and A3/A4 are required | Authorized run `36237563777` attempt 1 found an additional empty-view slice fuzz failure, Node 24 Wasm adapter naming drift and Windows test-runner failures. Earlier `ddac1b4` and `8ab8eaa` runs also failed. No archive or observation is reusable. |
+| Hosted rehearsal, detector evidence, archives | FAILED for `8139a61` | The third replacement run `36239892847` attempt 1 found two test-harness faults. Earlier authorized runs also failed. No archive or observation is reusable; the local repair requires a new A3/A4. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
 | Independent canary reports | OPEN / unavailable | The user withdrew the proposed live tester pair. Maintainer-run isolated application checks can reduce risk but cannot satisfy the two-independent-developer A5 gate. Do not mark A5 complete or publish on that basis. |
+
+### Current clean A3 — `8139a61`, 2026-09-26
+
+The isolated managed checkout at
+`C:\Users\valer\.codex\worktrees\a3-hosted-repair\ndarx` passed 51/51 recorded
+commands with a final clean status, source-matched compiled JavaScript identity,
+12 hashed artifacts, fresh dependency audits, native and forced-scalar-Wasm
+full suites, three Wasm flavor builds, package consumers, fixture freshness,
+and native/Wasm memory health. The audit and original command logs are in
+ignored `target/a3-8139a61-logs/`; their 111,455-byte evidence archive is
+`target/a3-8139a61-evidence.zip`, SHA-256
+`FDAC8C0EC80999D347DE958B693658DD8C20296DED2DD4781C66AD9112A9226D`.
+Native baseline/peak/after-GC RSS was 87,240,704 / 107,708,416 /
+97,214,464 bytes; Wasm was 87,789,568 / 118,779,904 / 109,621,248
+bytes. Both memory-health checks passed. The untimed fixed-one-thread Python
+3.12.10 / NumPy 2.5.3 / threadpoolctl 3.6.0 / scipy-openblas preflight passed.
+
+The maintainer also ran two independent-oracle application tasks from locally
+packed native and Wasm installs on Windows x64, each on Node 22.22.3 and
+24.15.0: 4,096x8 standardization/projection and 128x128 dense matmul. All
+eight task/runtime combinations passed numerical and backend-tier assertions;
+raw output is ignored `target/self-canary-8139a61/results.json`. These were
+solo synthetic exercises, **not** two independent users, hosted retained
+archives, quiet-host comparative timings, A4 observations, or A5 acceptance.
+
+### Fourth hosted A4 failure — `8139a61`, 2026-09-26
+
+The [non-publishing rehearsal](https://github.com/valerypopoff/ndarx/actions/runs/36239892847)
+passed metadata, lint, dependency audit, compatibility freshness, NumPy fixture
+reproducibility, Rust feature/tests, Miri, Linux sanitizers and the full Node
+Wasm facade. All six native-only JS platform/Node rows failed one new test:
+`adapter-capabilities.test.ts` attempted to snapshot a Wasm artifact that
+those rows do not build. The dedicated Wasm job builds it and passed the
+actual adapter contract. The bounded-array fuzzer generated repeated slices
+of an empty view until the resulting byte stride exceeded the enforced
+cross-backend range; `slice_axis` correctly rejected that request, but the
+fuzz oracle incorrectly expected every valid-axis/nonzero-step slice to
+succeed. These two harness faults make A4 ineligible, even though no new
+product mismatch is established by these failures. Original failed logs are
+ignored `target/a4-8139a61-failed-jobs/`. The working-tree repair shares the
+symbol canonicalizer between the pure unit test and raw snapshot subprocess,
+and makes the fuzzer assert the expected portable-stride rejection. It needs
+a fresh commit and complete A3 before another hosted attempt.
 
 ### Third hosted A4 failure — `09e696e`, 2026-09-26
 

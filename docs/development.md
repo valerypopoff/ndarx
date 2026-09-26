@@ -109,6 +109,12 @@ The raw adapter capability snapshot identifies the well-known `Symbol.dispose`
 by symbol identity, not its runtime-dependent description (`nodejs.dispose` on
 Node 22 and `Symbol.dispose` on Node 24); other symbols still use their
 descriptions and require explicit classification.
+The symbol-name regression exercises the same canonicalization function used
+by the raw snapshot subprocess without loading Wasm in native-only JS jobs;
+the dedicated Wasm facade job builds Wasm and runs the full adapter contract.
+The bounded-array fuzzer treats a repeated slice that exceeds the cross-backend
+byte-stride limit as a required `ValueError`, even for an empty view. A valid
+axis and nonzero step alone do not override this portability guard.
 The native `test:ci` command runs the exhaustive million-element layout
 fixture in a separate one-worker Vitest process from the other tests. This
 preserves full coverage while avoiding a Windows Node 24 worker-channel close

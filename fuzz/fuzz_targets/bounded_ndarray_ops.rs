@@ -2,6 +2,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use ndarx_core::indexing::{IndexSpec, Slice};
+use ndarx_core::shape::MAX_CROSS_BACKEND_STRIDE_BYTES;
 use ndarx_core::{DType, NdArray, NdarxError};
 
 const MAX_RANK: usize = 3;
@@ -119,9 +120,24 @@ fuzz_target!(|data: &[u8]| {
                 let axis = usize::from(cursor.byte()) % current.ndim();
                 const STEPS: [isize; 6] = [-3, -2, -1, 1, 2, 3];
                 let step = STEPS[usize::from(cursor.byte()) % STEPS.len()];
-                current = current
-                    .slice_axis(axis, cursor.bound(), cursor.bound(), step)
-                    .expect("valid axis and nonzero step must slice");
+                let start = cursor.bound();
+                let stop = cursor.bound();
+                let next_stride = current.strides_bytes()[axis].checked_mul(step);
+                let exceeds_portable_stride = next_stride
+                    .is_none_or(|stride| stride.unsigned_abs() > MAX_CROSS_BACKEND_STRIDE_BYTES);
+                match current.slice_axis(axis, start, stop, step) {
+                    Ok(next) if !exceeds_portable_stride => current = next,
+                    Err(NdarxError::ValueError(message)) if exceeds_portable_stride => {
+                        assert!(
+                            message.contains("cross-backend range")
+                                || message.contains("stride overflow"),
+                            "unexpected rejection for nonportable slice: {message}"
+                        );
+                    }
+                    result => panic!(
+                        "slice outcome disagreed with portable-stride bound: {result:?}"
+                    ),
+                }
             }
             3 => {
                 let size = current.size() as isize;
