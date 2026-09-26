@@ -255,14 +255,14 @@ jobs:
       - run: npm ci
 
       - name: Download native artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: bindings-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: native-artifacts
           merge-multiple: true
 
       - name: Download Wasm artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: wasm-binding-${{ github.run_id }}-${{ github.run_attempt }}
           path: wasm-dist
@@ -329,17 +329,17 @@ jobs:
 
       - run: npm ci
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: bindings-${{ matrix.settings.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: wasm-binding-${{ github.run_id }}-${{ github.run_attempt }}
           path: wasm-dist
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-packages
@@ -432,7 +432,7 @@ jobs:
         with:
           platforms: arm64
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-packages
@@ -478,12 +478,12 @@ jobs:
 
       - run: npm ci
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-packages
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: wasm-binding-${{ github.run_id }}-${{ github.run_attempt }}
           path: wasm-dist
@@ -522,7 +522,7 @@ jobs:
 
       - run: npm ci
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-packages
@@ -556,7 +556,7 @@ jobs:
         run: npm run bench:install:python
 
       - name: Download the exact retained release archives from this run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-packages
@@ -609,13 +609,13 @@ jobs:
       - run: npm ci --ignore-scripts
 
       - name: Download the exact retained release archives from this run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: release-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidate-evidence/release-packages
 
       - name: Download the exact retained observations from this run
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: candidate-observations-${{ github.run_id }}-${{ github.run_attempt }}
           path: candidate-evidence/observations
