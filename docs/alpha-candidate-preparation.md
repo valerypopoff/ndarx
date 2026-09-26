@@ -18,14 +18,16 @@ also indexed there. The later package/publication snapshot repair and retained-w
 diagnostic changes passed their own clean-SHA A3 run at `8ab8eaa` on 2026-09-26.
 Its first hosted A4 attempt exposed lockfile, audit-install and macOS test
 portability failures. The corrective `ddac1b4` source passed a new complete
-clean-SHA A3; its replacement A4 run found further product and CI failures.
+clean-SHA A3; its replacement A4 found further product and CI failures. The
+`09e696e` successor passed another full clean-SHA A3, but its hosted A4 found
+an adjacent slice defect and portability/resource failures.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `ddac1b4` A3 is historical after A4 failure; a new exact-source A3 is required. External A4–A6 OPEN.** A1.4 and A2's
+**Status: `ddac1b4` and `09e696e` A3 passes are historical after A4 failures; a new exact-source A3 is required. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -87,6 +89,7 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] Clean isolated source, local package and memory validation pass on historical `c247570` with 48 original command logs, 11 key artifact hashes and both memory tiers in `target/a3-c247570-logs/`.
 - [x] The later package/publication snapshot repair and retained-workflow diagnostics passed the full clean-SHA A3 matrix at historical `8ab8eaa`.
 - [x] The hosted-failure repair passed a new full clean-SHA A3 matrix at `ddac1b4`, including npm 11 and fuzz-lock preflights.
+- [x] The empty-index repair passed a separate full 51-command clean-SHA A3 at `09e696e`; its hosted run found additional blockers, so this is historical health only.
 - [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

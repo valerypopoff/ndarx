@@ -18,7 +18,7 @@ const MANIFEST_PATH = join(REPOSITORY_ROOT, 'docs', 'adapter-capabilities.json')
 
 const RAW_SNAPSHOT_SOURCE = String.raw`
 const canonicalKey = (key) => typeof key === 'symbol'
-  ? 'symbol:' + String(key.description || '')
+  ? (key === Symbol.dispose ? 'symbol:dispose' : 'symbol:' + String(key.description || ''))
   : String(key);
 const describeKey = (target, key) => {
   const descriptor = Object.getOwnPropertyDescriptor(target, key);

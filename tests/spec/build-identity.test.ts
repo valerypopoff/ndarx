@@ -280,7 +280,7 @@ describe('build identity generation', () => {
       if (originalGitWorkTree === undefined) delete process.env.GIT_WORK_TREE;
       else process.env.GIT_WORK_TREE = originalGitWorkTree;
     }
-  });
+  }, 20_000); // Git process startup can be slow on a saturated hosted Windows runner.
 
   it('writes an explicit no-identity value outside Git instead of guessing', async () => {
     const root = await mkdtemp(join(tmpdir(), 'ndarx-build-identity-no-git-'));

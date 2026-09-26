@@ -5,8 +5,10 @@ Corrective `ddac1b4` passed its own 51-log clean-source A3 matrix after hosted
 A4 run `36233525958` failed prerequisite lockfile, audit-tool and macOS test
 checks for historical `8ab8eaa`. Replacement non-publishing A4 run
 `36235951260` exposed empty-view indexing, Node 24 export-check and stale
-compatibility-inventory failures. The repair is uncommitted and needs a new
-clean-source A3 and replacement A4; A4 archives/observations, two
+compatibility-inventory failures. Its `09e696e` successor passed a new 51-command
+clean-source A3, but hosted run `36237563777` found a second empty-view slice
+case, Node 24 symbol-description drift and Windows test-runner instability.
+The next repair needs its own A3/A4; A4 archives/observations, two
 independent real-user trials, publication and seven-day validation remain OPEN.**
 Produce one immutable, installable alpha candidate that two independent developers
 successfully use in real Node.js numerical workflows, then record an evidence-backed
@@ -35,12 +37,12 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Maintainer-run application exercises cannot meet A5's independent-user gate. |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | HISTORICAL pass at exact clean SHA `ddac1b4e8b3573c61916f562e5e257145159b129` (51 commands, 12 artifacts); new repaired source requires its own full A3. |
-| A4 | One hosted, validated archive bundle with all four required alpha observations | BLOCKED for `ddac1b4`: authorized non-publishing run `36235951260` attempt 1 has independent hosted failures. No hosted bundle is accepted; repair, repeat A3 on a new SHA, then dispatch a new A4. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | HISTORICAL passes at `ddac1b4` and exact clean `09e696e8d8814a91c59733392227fb4aa4cc34f0` (51 commands, 12 artifacts each); new repaired source requires its own full A3. |
+| A4 | One hosted, validated archive bundle with all four required alpha observations | BLOCKED: authorized non-publishing runs `36235951260` (`ddac1b4`) and `36237563777` (`09e696e`) found independent hosted failures. No bundle is accepted; repair, repeat A3 on a new SHA, then dispatch a new A4. |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** finish the `ddac1b4` hosted failure audit, repair
+**Next executable packet:** finish the `09e696e` hosted failure audit, repair
 its reproduced defects, freeze a new exact source and repeat the complete A3
 matrix before a replacement non-publishing A4 rehearsal. Retain its original
 archive and observations only if that whole run passes.
@@ -137,7 +139,7 @@ archive, real-user, current speed or publication evidence.
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
 | Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `c247570`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | Historical pass at `ddac1b4`; new repaired candidate OPEN | Hosted A4 and real canaries are separate gates; do not transfer local A3 health into archive or speed acceptance. |
+| A3 candidate validation | Historical passes at `ddac1b4` and `09e696e`; new repaired candidate OPEN | Hosted A4 and real canaries are separate gates; do not transfer local A3 health into archive or speed acceptance. |
 | A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User is the operator; the tester pair was withdrawn. Hosted repair, archive/observations, independent same-bundle reports, publication/soak and protected evidence remain unverified. |
 
 The online local audits passed on `c247570`; the dependency-audit workflow's presence does

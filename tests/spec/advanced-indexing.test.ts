@@ -131,6 +131,10 @@ describe('getItem — ellipsis', () => {
     expect(fast.shape).toEqual([0]);
     expect(items(fast)).toEqual([]);
     expect(() => columns.getItem('...,3')).toThrow();
+
+    const sliced = columns.T.sliceAxis(0, 2, 3);
+    expect(sliced.shape).toEqual([1, 0]);
+    expect(items(sliced)).toEqual([]);
   });
 
   it('should expand ellipsis in 2D', () => {

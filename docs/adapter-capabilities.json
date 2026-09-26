@@ -223,7 +223,7 @@
       "setSliceScalar",
       "sliceAxis",
       "swapAxes",
-      "symbol:nodejs.dispose",
+      "symbol:dispose",
       "toString",
       "tolistFlat",
       "transposeAxes",

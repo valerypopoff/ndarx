@@ -32,13 +32,20 @@ const identity = spawnSync(process.execPath, [identityWriter, '--source'], {
 if (identity.error) throw identity.error;
 if (identity.status !== 0) process.exit(identity.status ?? 1);
 
-const result = spawnSync(process.execPath, [vitestCli, 'run', ...workerBounds, ...passthrough], {
-  stdio: 'inherit',
-  env,
-});
+// The exhaustive native layout scan can run for over a minute on hosted
+// Windows. Isolate it from the rest of the full suite so a long-lived worker
+// cannot lose its IPC channel after accumulating earlier test allocations.
+// Filtered and forced-Wasm requests keep their exact caller selection.
+const selections = !forceWasm && passthrough.length === 0
+  ? [['--exclude', 'tests/spec/layout-diagnostic-fixtures.test.ts'],
+    ['tests/spec/layout-diagnostic-fixtures.test.ts']]
+  : [passthrough];
 
-if (result.error) {
-  throw result.error;
+for (const selection of selections) {
+  const result = spawnSync(process.execPath, [vitestCli, 'run', ...workerBounds, ...selection], {
+    stdio: 'inherit',
+    env,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
-
-process.exit(result.status ?? 1);

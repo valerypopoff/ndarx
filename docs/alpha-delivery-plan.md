@@ -4,7 +4,9 @@ Planned 2026-09-09; reconciled 2026-09-26. **Status: OPEN — A1/A2 source work
 is DONE locally. The corrective `ddac1b4` source passed its own clean A3
 matrix after `8ab8eaa`'s first hosted A4 failed prerequisites. Replacement
 A4 run `36235951260` exposed an empty-view indexing defect, Node 24 API-check
-drift and stale compatibility inventory. A new exact-source A3 is required;
+drift and stale compatibility inventory. Its `09e696e` successor passed A3,
+but hosted run `36237563777` found an adjacent slice defect and portability/
+test-runner failures. A new exact-source A3 is required;
 A4–A6 remain OPEN.**
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
@@ -139,8 +141,8 @@ operate releases, but the two independent-user requirement must remain real.
 | A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Independent application reports remain unavailable. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | HISTORICAL pass at `ddac1b4` with 51 logged commands and 12 artifact hashes; new repaired source must repeat A3. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | FAILED at `ddac1b4`, run `36235951260` attempt 1; prior `8ab8eaa` run also failed. New A3/A4 required. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | HISTORICAL passes at `ddac1b4` and `09e696e`, each with 51 logged commands and 12 artifact hashes; new repaired source must repeat A3. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | FAILED at `ddac1b4` (`36235951260`) and `09e696e` (`36237563777`); prior `8ab8eaa` run also failed. New A3/A4 required. |
 | A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 

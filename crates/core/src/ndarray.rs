@@ -2125,10 +2125,16 @@ impl NdArray {
         // Compute new offset, shape, strides
         let mut new_shape = self.shape.clone();
         let mut new_strides = self.strides.clone();
+        new_shape[axis] = length;
+        new_strides[axis] = self.strides[axis]
+            .checked_mul(resolved_step)
+            .ok_or_else(|| NdarxError::ValueError("slice_axis: stride overflow".to_string()))?;
         let mut new_offset = isize::try_from(self.offset).map_err(|_| {
             NdarxError::InternalError("slice_axis: base offset exceeds isize::MAX".to_string())
         })?;
-        if length > 0 {
+        // Even a nonempty slice along this axis may be empty overall because
+        // another axis is zero-sized. Such a view must keep a valid anchor.
+        if !new_shape.contains(&0) {
             let delta = resolved_start
                 .checked_mul(self.strides[axis])
                 .ok_or_else(|| {
@@ -2140,11 +2146,6 @@ impl NdArray {
                 NdarxError::ValueError("slice_axis: byte-offset addition overflow".to_string())
             })?;
         }
-
-        new_shape[axis] = length;
-        new_strides[axis] = self.strides[axis]
-            .checked_mul(resolved_step)
-            .ok_or_else(|| NdarxError::ValueError("slice_axis: stride overflow".to_string()))?;
 
         if new_offset < 0 {
             return Err(NdarxError::InternalError(format!(
@@ -5220,6 +5221,17 @@ mod tests {
         let s = a.slice_axis(0, None, None, -1).unwrap();
         assert_eq!(s.shape(), &[0]);
         assert_eq!(s.offset(), 0);
+    }
+
+    #[test]
+    fn test_slice_nonempty_axis_of_empty_transpose_retains_valid_anchor() {
+        let a = NdArray::zeros(&[0, 3], DType::Float64).transpose();
+        assert_eq!(a.shape(), &[3, 0]);
+        assert_eq!(a.strides_bytes()[0], 8);
+        let s = a.slice_axis(0, Some(2), Some(3), 1).unwrap();
+        assert_eq!(s.shape(), &[1, 0]);
+        assert_eq!(s.offset(), 0);
+        assert!(s.to_f64_vec().unwrap().is_empty());
     }
 
     #[test]

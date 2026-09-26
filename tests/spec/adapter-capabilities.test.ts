@@ -20,6 +20,7 @@ type Snapshot = {
   };
 };
 type CheckerModule = {
+  captureAdapterSnapshot(root: string, backend: 'native' | 'wasm'): Snapshot;
   validateAdapterCapabilitiesData(
     manifest: unknown,
     snapshots: unknown,
@@ -70,6 +71,13 @@ const syntheticSnapshots = (manifest: CapabilityManifest): {
 };
 
 describe('raw adapter capability manifest', () => {
+  it('names the well-known dispose symbol independently of Node version', () => {
+    const manifest = loadManifest();
+    expect(manifest.ndArrayPrototype['optional-accelerator']).toContain('symbol:dispose');
+    const snapshot = checker.captureAdapterSnapshot(ROOT, 'wasm');
+    expect(snapshot.ndArrayPrototype.map((entry) => entry.name)).toContain('symbol:dispose');
+  });
+
   it('accepts a complete native/Wasm classification with asymmetric optional surfaces', () => {
     const manifest = loadManifest();
     const result = checker.validateAdapterCapabilitiesData(

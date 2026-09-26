@@ -98,12 +98,25 @@ metadata-only npm dependencies with no license field.
 Hosted candidate rehearsals also exercise empty-array view indexing and the
 public API contract on Node 22 and 24. A valid index into a nonempty axis of a
 zero-element array must retain an in-buffer anchor for the empty result;
-`index_axis`, general basic indexing, and the last-axis fast path share this
-invariant. Node 24's synthetic CommonJS `module.exports` namespace marker is
+`slice_axis`, `index_axis`, general basic indexing, and the last-axis fast path
+share this invariant, including nonempty slices of transposed empty parents.
+Node 24's synthetic CommonJS `module.exports` namespace marker is
 checked for identity with the CommonJS object, then excluded from ndarx's
 supported export snapshot. If the CI compatibility-matrix freshness job fails
 after adding tests, run `npm run compat:matrix` and commit both generated files;
 inventory-only generation preserves historical benchmark tables.
+The raw adapter capability snapshot identifies the well-known `Symbol.dispose`
+by symbol identity, not its runtime-dependent description (`nodejs.dispose` on
+Node 22 and `Symbol.dispose` on Node 24); other symbols still use their
+descriptions and require explicit classification.
+The native `test:ci` command runs the exhaustive million-element layout
+fixture in a separate one-worker Vitest process from the other tests. This
+preserves full coverage while avoiding a Windows Node 24 worker-channel close
+observed after the long fixture in a crowded hosted process. A direct
+`scripts/run-vitest.mjs <test>` call still runs only the requested selection.
+The Git-environment isolation test has its own 20-second timeout because it
+starts two temporary repositories and many Git subprocesses; other tests keep
+Vitest's default timeout. A timeout elsewhere is not silently waived.
 
 ## Building
 
