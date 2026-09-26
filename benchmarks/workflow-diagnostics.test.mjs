@@ -42,6 +42,22 @@ test('workflow diagnostic keeps the peer set counterbalanced and requires a fres
   ]), /must be supplied together/);
 });
 
+test('workflow diagnostic rejects ambiguous source and internal-worker arguments', () => {
+  const request = Buffer.from(JSON.stringify({ mode: 'cold' })).toString('base64url');
+  assert.equal(parseWorkflowDiagnosticArgs(['--worker', request]).workerRequest.mode, 'cold');
+  for (const args of [
+    ['--worker', request, '--output', 'report.json'],
+    ['--output', 'report.json', '--worker', request],
+    ['--worker', Buffer.from('null').toString('base64url')],
+    ['--output', 'report.json', '--package-root', 'first', '--package-root', 'second',
+      '--release-provenance', 'receipt.json'],
+    ['--output', 'first.json', '--output', 'second.json'],
+    ['--output', 'report.json', '--release-provenance', 'first', '--release-provenance', 'second',
+      '--package-root', 'installed'],
+    ['--output', 'report.json', '--worker', 'bad\0request'],
+  ]) assert.throws(() => parseWorkflowDiagnosticArgs(args));
+});
+
 test('retained workflow propagates and binds the installed package receipt across child processes', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ndarx-retained-workflow-'));
   const packageRoot = join(root, 'node_modules', 'ndarx');
@@ -361,4 +377,13 @@ test('report is permanently labelled as local diagnostic evidence', () => {
   assert.ok(report.claimEligibility.reasons.includes('not-alpha-observation'));
   assert.equal(report.environment.threadEnvironment.RAYON_NUM_THREADS, process.env.RAYON_NUM_THREADS ?? 'unset');
   assert.equal(report.environment.hostControl.load, 'not-observed');
+  assert.ok(report.runner.files.some((file) => file.path === 'examples/preprocess-contract.mjs'
+    && /^[a-f\d]{64}$/.test(file.sha256)));
+  const attemptedOverride = createWorkflowDiagnosticReport({
+    processes: 3, warmups: 1, targetMs: 75,
+  }, [], { reportOnly: false, claimEligibility: { eligible: true }, status: 'accepted', cases: ['forged'] });
+  assert.equal(attemptedOverride.reportOnly, true);
+  assert.equal(attemptedOverride.claimEligibility.eligible, false);
+  assert.equal(attemptedOverride.status, 'complete');
+  assert.deepEqual(attemptedOverride.cases, []);
 });

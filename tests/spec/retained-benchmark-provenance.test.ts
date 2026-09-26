@@ -526,6 +526,15 @@ exports.tier = 'native';
     }
   });
 
+  it('rejects the workflow internal worker mode before archive validation', async () => {
+    for (const passthrough of [['--worker', 'e30'], ['--worker=e30']]) {
+      expect(() => parseRetainedBenchmarkArgs(['--suite', 'workflow', '--', ...passthrough])).toThrow(/owned by/);
+      await expect(runRetainedBenchmark({
+        releaseDirectory: 'release-packages', suite: 'workflow', passthrough,
+      }, { loadArchives: async () => { throw new Error('unexpected archive read'); } })).rejects.toThrow(/owned by/);
+    }
+  });
+
   it('returns producer receipts only after consumer cleanup and forwards bounded capture to both phases', async () => {
     const fixture = await createRunnerFixture();
     const events: string[] = [];

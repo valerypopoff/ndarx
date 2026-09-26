@@ -54,6 +54,7 @@ const RUNNER_FILES = Object.freeze([
   THIS_FILE,
   fileURLToPath(new URL('./workflow-adapters.mjs', import.meta.url)),
   fileURLToPath(new URL('./workflow-cases.mjs', import.meta.url)),
+  fileURLToPath(new URL('../examples/preprocess-contract.mjs', import.meta.url)),
   fileURLToPath(WORKFLOW_WORKER_URL),
   fileURLToPath(new URL('./local-diagnostic-runtime.mjs', import.meta.url)),
   fileURLToPath(new URL('../scripts/artifact-provenance.mjs', import.meta.url)),
@@ -125,9 +126,17 @@ function takeValue(args, index, flag) {
 }
 
 export function parseWorkflowDiagnosticArgs(args) {
+  if (!Array.isArray(args) || args.some((argument) => typeof argument !== 'string' || argument.includes('\0'))) {
+    throw new Error('workflow diagnostic arguments must be strings without NUL bytes');
+  }
   const options = { ...DEFAULT_OPTIONS, caseIds: [], implementations: [], help: false, workerRequest: null };
+  const singletonOptions = new Set();
   for (let index = 0; index < args.length; index += 1) {
     const argument = args[index];
+    if (!['--case', '--implementation'].includes(argument)) {
+      if (singletonOptions.has(argument)) throw new Error(`duplicate workflow diagnostic option ${argument}`);
+      singletonOptions.add(argument);
+    }
     if (argument === '--help' || argument === '-h') options.help = true;
     else if (argument === '--output') {
       options.output = takeValue(args, index, argument);
@@ -170,6 +179,13 @@ export function parseWorkflowDiagnosticArgs(args) {
     } else {
       throw new Error(`unknown workflow diagnostic option ${argument}`);
     }
+  }
+  if (singletonOptions.has('--worker')) {
+    assert(args.length === 2 && args[0] === '--worker',
+      '--worker is an internal mode and must be used alone');
+    assert(options.workerRequest && typeof options.workerRequest === 'object' && !Array.isArray(options.workerRequest),
+      '--worker requires a JSON object request');
+    return options;
   }
   if (options.implementations.length === 0) options.implementations = [...DEFAULT_IMPLEMENTATIONS];
   assert(new Set(options.implementations).size === options.implementations.length,
@@ -621,8 +637,9 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
     },
     environment: diagnosticEnvironment(),
     runner: runnerIdentity(),
+    selectedProfile: metadata.selectedProfile ?? null,
+    selectedImplementations: metadata.selectedImplementations ?? null,
     candidateArchiveReference: metadata.candidateArchiveReference ?? null,
-    ...metadata,
     cases: caseReports,
   };
 }

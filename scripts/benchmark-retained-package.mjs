@@ -116,7 +116,8 @@ function validateRetainedBenchmarkOptions(options) {
     if (typeof argument !== 'string' || argument.includes('\0')) {
       throw new Error('retained benchmark passthrough arguments must be strings without NUL bytes');
     }
-    if (/^--(?:package-root|release-provenance)(?:=|$)/.test(argument)) {
+    if (/^--(?:package-root|release-provenance)(?:=|$)/.test(argument)
+        || (options.suite === 'workflow' && /^--worker(?:=|$)/.test(argument))) {
       throw new Error(`${argument} is owned by the retained-package runner and cannot be passed after --`);
     }
   }

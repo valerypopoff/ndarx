@@ -130,7 +130,8 @@ Every worker call includes creation, typed-array cloning, task execution, respon
 termination; it is not a persistent-worker comparison.
 The diagnostic and documented worker share a side-effect-free recipe contract for the eight-column
 fixture and projection weights, so importing the diagnostic cannot install a second worker-message
-handler or silently measure a drifted recipe.
+handler or silently measure a drifted recipe. The explicit runner-file digest list includes
+that recipe contract; it is a provenance aid, not a complete imported-module closure.
 
 ```powershell
 npm run build
@@ -147,7 +148,10 @@ npm run bench:retained -- --release-directory release-packages --suite workflow 
 ```
 
 The retained runner owns `--package-root` and `--release-provenance`; passthrough cannot
-override them. Its disposable consumer installs the root and selected platform archives,
+override them. For the workflow suite, it also rejects the diagnostic's internal
+`--worker` mode. The direct workflow CLI accepts that mode only as a standalone
+child-process request, and rejects duplicate singleton source/output options.
+Its disposable consumer installs the root and selected platform archives,
 and the workflow runner passes the installed root/receipt into every fresh process and
 owned worker. Each ndarx adapter requires native tier, a colocated loaded native binary,
 and an entry below the installed package root. Untimed fresh-process provenance includes
@@ -177,7 +181,8 @@ RSS is sampled, not a true peak. Event-loop-delay and stage-attribution need a s
 instrumented diagnostic and must not be inferred from these totals.
 
 Reports are permanently `reportOnly` and ineligible for protected, release, or alpha
-observation evaluators, including when run on a retained package. Run `npm run bench:workflow:test` for parser, oracle, worker-failure,
+observation evaluators, including when run on a retained package; optional report
+metadata cannot override those fields. Run `npm run bench:workflow:test` for parser, oracle, worker-failure,
 and failed-output lifecycle coverage.
 
 The weekly workflow grants only read access to repository contents and pins
