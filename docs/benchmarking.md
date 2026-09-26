@@ -46,6 +46,24 @@ has been invented from this Windows checkout.
 
 ## Current-alpha scorecard
 
+The Python runner accepts both the historical schema-1/NumPy 2.2.6 manifest
+and the separate schema-2/NumPy 2.5.3 stable-root scorecard. The latter's
+policy and operation/allocation contracts are validated by the Python side as
+well as the JavaScript side, including safe-integer shape dimensions. The Python
+runner also rejects non-object manifests/cases, non-finite timing arguments,
+and allocation budgets outside 1 to 2^53-1 bytes before measurement. Use the
+explicit `--manifest` and pinned `--python-bin` shown below. A checkout-only
+timing run is useful for local diagnosis, but its `claimEligibility` remains
+false. Do not feed it to the retained-package floor evaluator or describe it
+as an accepted NumPy percentage.
+
+For cost-conscious local development, finish source correctness, native and
+forced-Wasm builds/tests, fixed-workload memory checks, and repeatable
+checkout-only comparisons before paying for another hosted release rehearsal.
+Clean-SHA A3 and hosted A4 are still required once a candidate is frozen; local
+diagnostics do not substitute for its multi-platform archive and observation
+evidence. Keep builds, tests and installers outside timed windows.
+
 **A1.4 integration repair complete locally 2026-09-12:** the evaluator now compares a
 portable source/artifact/archive-set identity and keeps each per-install provenance-file
 digest as an observation receipt. The retained runner embeds a fresh temporary package path
@@ -112,6 +130,17 @@ and the beta performance gates remain open until a controlled measurement packet
 their separate evidence.
 
 ## Peer and application-workflow diagnostic
+
+The supported `toTypedArray` path now requests an owned `Float64Array` directly
+from the backend. The native path copies decoded values once into a JS-owned,
+transferable ArrayBuffer; Wasm copies them out of its growable memory. An
+external Rust-owned ArrayBuffer was rejected because Node cannot transfer it
+with `structuredClone` or a Worker transfer list. The older
+`NdArray.toF64Array()` still returns its existing regular-array contract.
+Because output conversion is inside the peer operation timing boundary, compare
+these results with a matching output-ownership contract. More calibrated calls
+per batch can raise sampled RSS even when post-GC retained memory remains
+bounded; do not interpret cross-version RSS samples as a fixed-call leak test.
 
 `benchmarks/workflow-diagnostics.mjs` is deliberately separate from the canonical NumPy
 report. It compares the supported Float64 facade with the exact benchmark-local `numpy-ts`

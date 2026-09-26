@@ -30,15 +30,17 @@ in extended fuzz. The `01a3a61` empty-copy repair passed a new 51-command
 clean-SHA A3 and 12-artifact audit. Its A4 run `36256516775` passed all three
 extended fuzz targets and archive assembly, but failed downstream packed tests,
 Linux archive identity, observations and Node 24 registry rehearsal. Those
-archives are diagnostic only. The current corrective source needs a new SHA
-and full A3/A4.
+archives are diagnostic only. The `f48e534` downstream-gate repair later
+passed a separate 51/51-command clean A3 and 12-artifact audit, recorded under
+`target/a3-f48e534-logs/`. No A4 was run for that SHA. Newer
+typed-output work needs a new source freeze and full A3/A4 if retained.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `01a3a61` A3 passed locally but its A4 failed downstream; the current corrective source has no candidate-specific A3. External A4–A6 OPEN.** A1.4 and A2's
+**Status: `f48e534` A3 passed locally; A4 was not run for it. Newer source has no candidate-specific A3. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -445,6 +447,10 @@ test launches against the same checkout; never overlap memory/timing with builds
 | 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Install cargo-audit 0.22.2 with `--locked` under Rust 1.95, then record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
 | 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
 | 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory results, including same-SHA audit evidence, present; no unexplained failure; exact final SHA/artifact inventory recorded |
+
+The build-identity inventory test performs three real `npm pack` subprocesses;
+its 15-second case-local timeout tolerates contention in a broad suite without
+relaxing the rest of Vitest or treating a timed-out package check as passing.
 
 Use process-scoped `NDARX_FORCE_WASM=1` only for intended fallback checks and restore the
 previous environment afterwards. Do not globally disable native loading. The existing packed

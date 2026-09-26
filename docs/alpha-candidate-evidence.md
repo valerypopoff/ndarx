@@ -5,7 +5,7 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-26. **Status: `01a3a61` A3 PASSED / A4 FAILED — corrective source
+Last updated: 2026-09-26. **Status: `f48e534` A3 PASSED locally / A4 NOT RUN — current source
 needs its own clean-SHA validation.** The exact
 `01a3a61d78702dd95cccab3bf76a11907f172d8b` source passed a separate
 51-command A3 and 12-artifact audit, then non-publishing A4 run
@@ -29,6 +29,12 @@ The prior `8ab8eaa` A3 pass is
 historical because its A4 run `36233525958` attempt 1 failed prerequisites.
 No hosted root-plus-seven archive bundle, archive-bound observations, two
 independent application reports or public release has been verified.**
+The `f48e534ab9ecd40335a6c13e043e135fa6d1b226` downstream-gate repair
+subsequently passed a separate clean 51/51-command A3 and 12-artifact audit;
+the local original-output index is `target/a3-f48e534-logs/10-evidence-audit.json`.
+It has not had an A4 run. The current typed-output and benchmark changes are
+newer and cannot inherit that A3. Paid hosted rehearsals are paused
+while Windows native/forced-Wasm and report-only speed/memory work proceeds.
 The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
 passed its product/build/package/fixture rows but revealed a new RustSec advisory for locked
 `rustls` 0.23.36; its transcript logs also did not capture native-tool output. `c641dcf`

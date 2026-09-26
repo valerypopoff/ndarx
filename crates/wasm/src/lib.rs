@@ -634,6 +634,13 @@ impl NdArray {
         Ok(data.iter().map(|&v| JsValue::from(v)).collect())
     }
 
+    /// Return an owned JS copy rather than a view into growable Wasm memory.
+    #[wasm_bindgen(js_name = "toF64TypedArray")]
+    pub fn to_f64_typed_array(&self) -> Result<js_sys::Float64Array, JsError> {
+        let data = self.inner.to_f64_vec().map_err(to_js_err)?;
+        Ok(js_sys::Float64Array::from(data.as_slice()))
+    }
+
     // -- Reduction methods --
 
     #[wasm_bindgen(js_name = "sumAll")]

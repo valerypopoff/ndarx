@@ -5,7 +5,7 @@ The script is one-shot and non-interactive. Human-readable output is the
 default; ``--json`` emits a machine-readable report consumed by
 ``benchmarks/comparison-report.mjs``.
 
-Every measurement is keyed by an explicit case in comparison-cases.json so
+Every measurement is keyed by an explicit case in the selected manifest so
 operation, shape, dtype, input fixture, allocation contract, and thread policy
 cannot be accidentally mixed after measurement.
 """
@@ -32,7 +32,10 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parent
 DEFAULT_MANIFEST = HERE / "comparison-cases.json"
 MANIFEST_SCHEMA_VERSION = 1
+CURRENT_ALPHA_MANIFEST_SCHEMA_VERSION = 2
+CURRENT_ALPHA_POLICY = "alpha-current-numpy-v1"
 REPORT_SCHEMA_VERSION = 3
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 def parse_args() -> argparse.Namespace:
@@ -51,8 +54,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--json", action="store_true", dest="json_output")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.target_ms <= 0:
-        parser.error("--target-ms must be positive")
+    if not math.isfinite(args.target_ms) or args.target_ms <= 0:
+        parser.error("--target-ms must be positive and finite")
     if args.rounds <= 0:
         parser.error("--rounds must be positive")
     if args.warmup < 0:
@@ -64,8 +67,11 @@ def parse_args() -> argparse.Namespace:
             parser.error("--threads must be inherited or a positive integer")
         if threads <= 0:
             parser.error("--threads must be inherited or a positive integer")
-    if args.allocation_budget_mib <= 0:
-        parser.error("--allocation-budget-mib must be positive")
+    if not math.isfinite(args.allocation_budget_mib) or args.allocation_budget_mib <= 0:
+        parser.error("--allocation-budget-mib must be positive and finite")
+    allocation_budget_bytes = args.allocation_budget_mib * 1024 * 1024
+    if not 1 <= allocation_budget_bytes <= MAX_SAFE_INTEGER:
+        parser.error("--allocation-budget-mib must encode 1 to 2^53-1 bytes")
     return args
 
 
@@ -185,12 +191,28 @@ OPERATION_CONTRACTS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Schema 2 deliberately covers only the supported stable-root scorecard.
+# Keep the legacy schema-1 experimental comparison contract separate.
+CURRENT_ALPHA_ALLOCATIONS: dict[str, tuple[str, list[str]]] = {
+    "add": ("allocate", ["Float64Array"]),
+    "sum": ("scalar-result", ["Float64Array"]),
+    "matmul": ("allocate", []),
+    "concatenate": ("allocate", ["Float64Array"]),
+}
+
 
 def validate_manifest(manifest: dict[str, Any]) -> None:
-    if set(manifest) != {"schemaVersion", "numpyVersion", "fixture", "cases"}:
+    current_alpha = manifest["schemaVersion"] == CURRENT_ALPHA_MANIFEST_SCHEMA_VERSION
+    expected_fields = {"schemaVersion", "numpyVersion", "fixture", "cases"}
+    if current_alpha:
+        expected_fields.add("policy")
+    if set(manifest) != expected_fields:
         raise ValueError("comparison manifest contains missing or unknown top-level fields")
-    if manifest.get("numpyVersion") != "2.2.6":
-        raise ValueError("comparison manifest numpyVersion must be exactly 2.2.6")
+    expected_numpy = "2.5.3" if current_alpha else "2.2.6"
+    if manifest.get("numpyVersion") != expected_numpy:
+        raise ValueError(f"comparison manifest numpyVersion must be exactly {expected_numpy}")
+    if current_alpha and manifest.get("policy") != CURRENT_ALPHA_POLICY:
+        raise ValueError(f"comparison manifest policy must be exactly {CURRENT_ALPHA_POLICY}")
     fixture = manifest.get("fixture")
     if fixture != {
         "arange": "float64 values 0..n-1",
@@ -202,6 +224,8 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
     seen: set[str] = set()
     for index, benchmark_case in enumerate(manifest["cases"]):
         at = f"cases[{index}]"
+        if not isinstance(benchmark_case, dict):
+            raise ValueError(f"{at} must be an object")
         if set(benchmark_case) != {
             "id",
             "operation",
@@ -222,10 +246,16 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         seen.add(case_id)
         operation = benchmark_case.get("operation")
         contract = OPERATION_CONTRACTS.get(operation)
-        if contract is None:
+        if contract is None or (current_alpha and operation not in CURRENT_ALPHA_ALLOCATIONS):
             raise ValueError(f"{at}.operation is unsupported")
         allocation = benchmark_case.get("allocation")
         allocation_contract = contract["allocations"].get(allocation)
+        if current_alpha:
+            alpha_allocation, alpha_baselines = CURRENT_ALPHA_ALLOCATIONS[operation]
+            allocation_contract = (
+                (["stable"], alpha_baselines)
+                if allocation == alpha_allocation else None
+            )
         if allocation_contract is None:
             raise ValueError(f"{at}.allocation is invalid for {operation}")
         expected_prefix = f"{operation}/{benchmark_case.get('dtype')}/{allocation}/"
@@ -235,7 +265,13 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         if (
             not isinstance(shape, list)
             or len(shape) != contract["rank"]
-            or any(not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in shape)
+            or any(
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value <= 0
+                or value > MAX_SAFE_INTEGER
+                for value in shape
+            )
         ):
             raise ValueError(f"{at}.shape is invalid for {operation}")
         if contract.get("square") and shape[0] != shape[1]:
@@ -258,10 +294,15 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
 def load_manifest(path: Path) -> tuple[dict[str, Any], str]:
     manifest_bytes = path.read_bytes()
     manifest = json.loads(manifest_bytes.decode("utf-8"))
-    if manifest.get("schemaVersion") != MANIFEST_SCHEMA_VERSION:
+    if not isinstance(manifest, dict):
+        raise ValueError("comparison manifest must be an object")
+    schema_version = manifest.get("schemaVersion")
+    if type(schema_version) is not int or schema_version not in (
+        MANIFEST_SCHEMA_VERSION, CURRENT_ALPHA_MANIFEST_SCHEMA_VERSION
+    ):
         raise ValueError(
-            f"comparison manifest schema must be {MANIFEST_SCHEMA_VERSION}; "
-            f"received {manifest.get('schemaVersion')!r}"
+            "comparison manifest schema must be 1 or 2; "
+            f"received {schema_version!r}"
         )
     cases = manifest.get("cases")
     if not isinstance(cases, list) or not cases:

@@ -1,9 +1,24 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
+**Local-first execution override (2026-09-26):** The maintainer has paused
+repeated paid GitHub Actions rehearsals. Finish Windows x64/Node 22 native and
+forced-Wasm correctness, bounded memory, pinned-NumPy/peer diagnostics and one
+measured supported-path improvement locally before freezing a new candidate.
+The typed-output change remains a report-only experiment;
+neither it nor its checkout benchmarks completes S3/S5 or A3/A4. Once stable,
+do one clean exact-SHA A3 and decide separately whether to spend minutes on
+one non-publishing A4. The alpha release and independent A5 gates are unchanged.
+See [the cost-gated speed packet](docs/speed-claim-plan.md#local-first-cost-gate-2026-09-26).
+The first 14-case local A/B/B/A full peer/workflow diagnostic was for a
+non-transferable external-buffer prototype and is rejected as current evidence.
+The repaired JS-owned buffer passed a fresh five-case A/B/B/A smoke and one
+complete 14-case correctness/workflow profile. Quiet-host NumPy remains
+deferred after idle CPU rose to 33–51%; none is accepted archive evidence.
+
 **Reviewed 2026-09-26. Status: OPEN — A1/A2 source work is DONE locally.
-The newest exact source, `01a3a61d78702dd95cccab3bf76a11907f172d8b`,
+The last A3-proven exact source, `f48e534ab9ecd40335a6c13e043e135fa6d1b226`,
 passed a separate 51/51-command clean-checkout A3 matrix and 12-artifact
-identity audit. Its authorized non-publishing A4 run
+identity audit; no A4 was run for it. The previous `01a3a61` source's authorized non-publishing A4 run
 [`36256516775`](https://github.com/valerypopoff/ndarx/actions/runs/36256516775)
 passed quality, Miri, sanitizer, all three extended fuzz targets, seven native
 builds, Wasm build and archive assembly, but failed downstream. Packed test
@@ -11,7 +26,8 @@ jobs assumed an absent generated root `index.d.ts`; Linux Docker-built
 bindings lacked an attested source identity; observations omitted the isolated
 JavaScript comparison install; and the Node 24 temporary-registry probe lost
 its response on a closed socket. Its archives are diagnostic only. The
-corrective source needs a new clean-SHA A3 and A4; no speed result exists.
+newer source changes need a new clean-SHA A3 and eventual A4;
+no accepted speed result exists.
 
 Historical sequence:
 Corrective `ddac1b4` passed its own 51-log clean-source A3 matrix after hosted
@@ -57,13 +73,14 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Maintainer-run application exercises cannot meet A5's independent-user gate. |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | Historical local pass for exact clean `01a3a61d78702dd95cccab3bf76a11907f172d8b`: 51/51 commands and 12 artifacts. The new hosted-failure repair needs its own A3. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | Last complete local pass for exact clean `f48e534ab9ecd40335a6c13e043e135fa6d1b226`: 51/51 commands and 12 artifacts. The newer output change needs its own A3 if retained. |
 | A4 | One hosted, validated archive bundle with all four required alpha observations | FAILED for `01a3a61`: run `36256516775` passed archive assembly but failed downstream tests, Linux binding identity, observations and Node 24 registry rehearsal. The archive artifact is diagnostic only; no bundle is accepted. |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** validate the four downstream repairs, commit a new exact SHA, repeat the full
-clean-source A3 matrix, then obtain separate approval for another non-force
+**Next executable packet after the local-first optimization window:** validate the downstream
+repairs and the selected supported-path change, commit a new exact SHA, repeat the full
+clean-source A3 matrix, then obtain separate approval for any non-force
 push and non-publishing A4 rehearsal. Retain its original
 archive and observations only if that whole run passes.
 The [evidence ledger](docs/alpha-candidate-evidence.md) retains the new A3

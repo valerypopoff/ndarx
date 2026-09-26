@@ -1093,6 +1093,20 @@ Owning seams:
 
 ## Workstream 2 - Allocating add and stable-boundary overhead
 
+**Local-first boundary finding (2026-09-26, report-only):** A separate
+supported workflow benchmark times `toTypedArray` after the operation.
+`toF64Array` previously boxed a Rust decoded vector as JS numbers and the
+facade copied it again into a typed array. A newer native/Wasm owned
+typed-array path removes that boxing step. A Rust-external-buffer prototype
+was rejected because it could not be transferred to a Worker. Its 14-case
+A/B/B/A profile remains historical only. The corrected JS-owned transferable
+buffer had a fresh five-case A/B/B/A smoke with 4.56–4.57× Add 100K and
+4.04–4.38× concatenate warm-task gains; 100K sum was noisy and effectively
+unchanged. This does **not** improve the allocating Add kernel scorecard by
+itself: that scorecard excludes output conversion, and its quiet-host
+old/new NumPy decision is still open. See the exact rows and memory caveat in
+[`speed-claim-plan.md`](speed-claim-plan.md#local-first-cost-gate-2026-09-26).
+
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 
 Owning seams:

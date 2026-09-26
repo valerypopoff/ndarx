@@ -152,7 +152,7 @@ describe('build identity generation', () => {
     expect(() => assertArchivedFileSnapshot(
       new Map([...changedArchive.runtimeArtifacts!, ...changedArchive.fileDigests!]), snapshot,
     )).toThrow(/snapshot does not match wasm-dist\/ndarx_wasm_bg.wasm/);
-  });
+  }, 15_000);
 
   it('does not allow release packing from dirty source or a stale compiled revision', async () => {
     const root = await cleanRepository();

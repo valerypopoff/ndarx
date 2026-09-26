@@ -221,6 +221,7 @@ const STABLE_BACKEND_METHODS = [
   'sumAxis',
   'take',
   'toF64Array',
+  'toF64TypedArray',
   'varAll',
   'varAxis',
 ] as const;

@@ -1343,8 +1343,8 @@ export function toTypedArray(
     const internal = toInternal(array);
     const dtype = readStableArrayMetadata(internal).dtype;
     if (dtype === 'int32') requireCContiguous('toTypedArray', internal);
-    const values = invokeInternalMethod<number[] | Float64Array>(internal, 'toF64Array');
-    return dtype === 'int32' ? new Int32Array(values) : new Float64Array(values);
+    const values = invokeInternalMethod<Float64Array>(internal, 'toF64TypedArray');
+    return dtype === 'int32' ? new Int32Array(values) : values;
   });
 }
 

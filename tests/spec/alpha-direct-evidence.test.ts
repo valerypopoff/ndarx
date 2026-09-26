@@ -67,6 +67,25 @@ describe('Stable alpha direct evidence', () => {
     floats[0] = 99;
     expect(Array.from(reversed.toF64Array())).toEqual([3, 2, 1]);
 
+    const second = ndarx.toTypedArray(reversed);
+    expect(Array.from(second)).toEqual([3, 2, 1]);
+    second[1] = 88;
+    expect(Array.from(floats)).toEqual([99, 2, 1]);
+    expect(Array.from(reversed.toF64Array())).toEqual([3, 2, 1]);
+
+    const special = ndarx.toTypedArray(ndarx.array([Number.NaN, -0, Number.POSITIVE_INFINITY]));
+    expect(Number.isNaN(special[0])).toBe(true);
+    expect(Object.is(special[1], -0)).toBe(true);
+    expect(special[2]).toBe(Number.POSITIVE_INFINITY);
+    expect(ndarx.toTypedArray(ndarx.array([]))).toEqual(new Float64Array());
+
+    const transferable = ndarx.toTypedArray(reversed);
+    const transferred = structuredClone(transferable, { transfer: [transferable.buffer] });
+    expect(transferable.byteLength).toBe(0);
+    expect(Array.from(transferred)).toEqual([3, 2, 1]);
+    transferred[0] = 77;
+    expect(Array.from(reversed.toF64Array())).toEqual([3, 2, 1]);
+
     const integers = ndarx.fromInt32Array(new Int32Array([4, 5]), [2]);
     const ints = ndarx.toTypedArray(integers);
     expect(ints).toBeInstanceOf(Int32Array);

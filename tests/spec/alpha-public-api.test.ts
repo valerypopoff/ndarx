@@ -50,7 +50,7 @@ describe('supported alpha package root', () => {
       expect((array as unknown as Record<string, unknown>)[member], member).toBeUndefined();
     }
 
-    for (const member of ['setItemScalar', 'sliceAxis', 'sumAll', 'toF64View']) {
+    for (const member of ['setItemScalar', 'sliceAxis', 'sumAll', 'toF64View', 'toF64TypedArray']) {
       expect(member in array, member).toBe(false);
       expect((array as unknown as Record<string, unknown>)[member], member).toBeUndefined();
     }

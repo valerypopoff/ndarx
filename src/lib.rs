@@ -3,6 +3,7 @@
 #![warn(clippy::panic)]
 
 use napi::bindgen_prelude::*;
+use napi::NapiRaw;
 use napi_derive::napi;
 
 use ndarx_core::blas;
@@ -686,6 +687,33 @@ impl NdArray {
         self.inner
             .to_f64_vec()
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Return an independent, transferable JS-owned Float64Array without boxing
+    /// every element as a JS number or exposing native array storage.
+    #[napi(js_name = "toF64TypedArray")]
+    pub fn to_f64_typed_array(&self, env: Env) -> Result<Float64Array> {
+        let values = self
+            .inner
+            .to_f64_vec()
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let byte_len = checked_nbytes(
+            &[values.len()],
+            std::mem::size_of::<f64>(),
+            "toF64TypedArray output",
+        )
+        .map_err(|e| Error::from_reason(e.to_string()))?;
+        let mut buffer = env.create_arraybuffer(byte_len)?;
+        buffer
+            .as_mut()
+            .copy_from_slice(bytemuck::cast_slice(&values));
+        let typed = buffer
+            .value
+            .into_typedarray(TypedArrayType::Float64, values.len(), 0)?;
+        // The array was constructed above with the Float64 element type and
+        // remains rooted in this N-API handle scope. Rewrap its JS-owned
+        // buffer in the bindgen type so generated declarations stay precise.
+        unsafe { Float64Array::from_napi_value(env.raw(), typed.raw()) }
     }
 
     /// Native Rust storage is not exposed as a persistent JavaScript view.
