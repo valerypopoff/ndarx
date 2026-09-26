@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PLATFORM_PACKAGES } from '../../scripts/package-contract.mjs';
 import {
+  assertAnonymousMutationRejected,
   assertDistTags,
   CLEANUP_TIMEOUT_MS,
   COMMAND_TIMEOUT_MS,
@@ -19,6 +20,50 @@ import {
 const repositoryRoot = resolve(import.meta.dirname, '..', '..');
 
 describe('temporary registry auth isolation', () => {
+  it('retries one closed socket but still requires an explicit auth rejection', async () => {
+    const requests: Array<{ url: string; options: RequestInit }> = [];
+    const request = async (url: string, options: RequestInit) => {
+      requests.push({ url, options });
+      if (requests.length === 1) {
+        throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } });
+      }
+      return { status: 403 };
+    };
+    await expect(assertAnonymousMutationRejected({
+      registry: 'http://127.0.0.1:4873',
+      packageName: 'ndarx',
+      version: '0.1.0-alpha.1',
+      request,
+    })).resolves.toBeUndefined();
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.options.headers).toMatchObject({ connection: 'close' });
+
+    await expect(assertAnonymousMutationRejected({
+      registry: 'http://127.0.0.1:4873',
+      packageName: 'ndarx',
+      version: '0.1.0-alpha.1',
+      request: async () => ({ status: 200, text: async () => 'accepted' }),
+    })).rejects.toThrow(/expected 401\/403/);
+    await expect(assertAnonymousMutationRejected({
+      registry: 'http://127.0.0.1:4873',
+      packageName: 'ndarx',
+      version: '0.1.0-alpha.1',
+      request: async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); },
+    })).rejects.toThrow(/fetch failed/);
+
+    let repeatedFailures = 0;
+    await expect(assertAnonymousMutationRejected({
+      registry: 'http://127.0.0.1:4873',
+      packageName: 'ndarx',
+      version: '0.1.0-alpha.1',
+      request: async () => {
+        repeatedFailures++;
+        throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } });
+      },
+    })).rejects.toThrow(/fetch failed/);
+    expect(repeatedFailures).toBe(2);
+  });
+
   it('removes inherited npm credentials and configuration', () => {
     const isolated = createIsolatedNpmEnvironment({
       environment: {

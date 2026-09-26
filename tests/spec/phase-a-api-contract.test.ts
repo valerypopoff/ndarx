@@ -39,7 +39,9 @@ const needsTscBuild = (): boolean => {
     statSync(DIST_EXPERIMENTAL).mtimeMs,
   );
   for (const inputPath of BUILD_INPUTS) {
-    if (statSync(inputPath).mtimeMs > distMtimeMs) {
+    // napi-rs generates the ignored root declaration only in native build
+    // jobs; packed Wasm and cross-platform test jobs have no such file.
+    if (existsSync(inputPath) && statSync(inputPath).mtimeMs > distMtimeMs) {
       return true;
     }
   }

@@ -141,15 +141,29 @@ const createRegistryUser = async (registry) => {
   return result.token;
 };
 
-const assertAnonymousMutationRejected = async ({ registry, packageName, version }) => {
-  const response = await fetchWithTimeout(
-    `${registry}/-/package/${encodeURIComponent(packageName)}/dist-tags/${ANONYMOUS_PROBE_TAG}`,
-    {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(version),
-    },
-  );
+export const assertAnonymousMutationRejected = async ({
+  registry, packageName, version, request = fetchWithTimeout,
+}) => {
+  const url = `${registry}/-/package/${encodeURIComponent(packageName)}/dist-tags/${ANONYMOUS_PROBE_TAG}`;
+  const options = {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', connection: 'close' },
+    body: JSON.stringify(version),
+  };
+  let response;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      response = await request(url, options);
+      break;
+    } catch (error) {
+      // Node 24 can observe a closed keep-alive socket after npm's preceding
+      // local-registry requests. Retry that transport failure once; never
+      // interpret a lost response as proof that mutation was rejected.
+      if (attempt !== 0 || !['UND_ERR_SOCKET', 'ECONNRESET'].includes(error?.cause?.code)) {
+        throw error;
+      }
+    }
+  }
   if (response.status !== 401 && response.status !== 403) {
     const body = (await response.text()).slice(0, 300);
     throw new Error(

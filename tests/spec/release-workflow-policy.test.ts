@@ -73,12 +73,21 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(observations).toContain('node-version: 24.18.0');
     expect(observations).toContain("python-version: '3.12.10'");
     expect(observations).toContain('npm ci --ignore-scripts');
+    expect(observations).toContain('npm run bench:install');
     expect(observations).toContain('npm run bench:install:python');
     expect(observations).toContain('npm run release:observe');
     expect(observations).not.toContain('\n    env:\n');
     expect(observations).toContain('name: candidate-observations-${{ github.run_id }}-${{ github.run_attempt }}');
     expect(observations).toContain('if: always()');
     expect(observations).toContain('retention-days: 30');
+  });
+
+  it('checks the exact clean checkout inside both root-owned Linux build containers', () => {
+    const nativeBuild = job(rehearsal, 'build-native', 'build-wasm');
+    expect(nativeBuild.match(/git config --global --add safe\.directory \/build/g)).toHaveLength(2);
+    expect(nativeBuild.match(/test "\$\(git rev-parse --verify HEAD\)" = "\$\{\{ github\.sha \}\}"/g)).toHaveLength(2);
+    expect(nativeBuild.match(/test -z "\$\(git status --porcelain=v1 --untracked-files=all\)"/g)).toHaveLength(2);
+    expect(nativeBuild.match(/set -eu/g)).toHaveLength(2);
   });
 
   it('requires an exact earlier candidate and has no source-build or artifact fallback in promotion', () => {

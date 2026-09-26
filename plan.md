@@ -1,6 +1,19 @@
 # Active delivery milestone — one candidate, two real users (2026-09-09)
 
 **Reviewed 2026-09-26. Status: OPEN — A1/A2 source work is DONE locally.
+The newest exact source, `01a3a61d78702dd95cccab3bf76a11907f172d8b`,
+passed a separate 51/51-command clean-checkout A3 matrix and 12-artifact
+identity audit. Its authorized non-publishing A4 run
+[`36256516775`](https://github.com/valerypopoff/ndarx/actions/runs/36256516775)
+passed quality, Miri, sanitizer, all three extended fuzz targets, seven native
+builds, Wasm build and archive assembly, but failed downstream. Packed test
+jobs assumed an absent generated root `index.d.ts`; Linux Docker-built
+bindings lacked an attested source identity; observations omitted the isolated
+JavaScript comparison install; and the Node 24 temporary-registry probe lost
+its response on a closed socket. Its archives are diagnostic only. The
+corrective source needs a new clean-SHA A3 and A4; no speed result exists.
+
+Historical sequence:
 Corrective `ddac1b4` passed its own 51-log clean-source A3 matrix after hosted
 A4 run `36233525958` failed prerequisite lockfile, audit-tool and macOS test
 checks for historical `8ab8eaa`. Replacement non-publishing A4 run
@@ -31,8 +44,8 @@ The [current speed-answer packet](docs/speed-claim-plan.md) specifies the missin
 retained peer provenance, ordered measurement, per-case claim thresholds and
 source-change revalidation. S0's contract table and S1's retained-workflow
 runner are DONE locally as source/fixture work; S1's exact-archive full-profile
-smoke and S2–S6 evidence remain OPEN. The committed `ecc1fc5` source has its
-own historical A3 pass; the empty-copy repair cannot inherit that pass.
+smoke and S2–S6 evidence remain OPEN. The committed `01a3a61` source has its
+own historical A3 pass; the current downstream repair cannot inherit that pass.
 This section supersedes older delivery-priority/"next" wording. The Q1/Q2 queue below
 remains the bounded performance-decision track; its retry budgets, preservation rules and
 acceptance floors are unchanged. Universal NumPy parity and a new optimization win are
@@ -44,13 +57,12 @@ because its supporting source code exists.
 | A0 | Readiness/evidence ledger, operator and independent tester dependencies | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Maintainer-run application exercises cannot meet A5's independent-user gate. |
 | A1 | Coherent bounded contract/workflow, Float64 ergonomics, and usable current-scorecard tooling | DONE locally — schema-2 portable identity preserves distinct retained-install receipts; no current scorecard timing result exists |
 | A2 | Explicit reduction/pool candidate dispositions; preserve safety fixes and disclose unaccepted performance | DONE locally — three included-source dispositions are explicit; Q1/Q2 speed acceptance remains OPEN and separate |
-| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | Historical local pass for exact clean `ecc1fc51e967ac4037406a97d5cfb1c658a45808`: separate retry 51/51 commands, 12 artifacts; first same-SHA IPC-failed attempt retained. The new repair needs its own A3. |
-| A4 | One hosted, validated archive bundle with all four required alpha observations | FAILED for `ecc1fc5`: run `36242039532` found a real empty-view C-copy panic in extended fuzz. Earlier runs also failed. No bundle is accepted. |
+| A3 | Reviewed source freeze and complete source-specific validation after A1 product work and A2 source disposition | Historical local pass for exact clean `01a3a61d78702dd95cccab3bf76a11907f172d8b`: 51/51 commands and 12 artifacts. The new hosted-failure repair needs its own A3. |
+| A4 | One hosted, validated archive bundle with all four required alpha observations | FAILED for `01a3a61`: run `36256516775` passed archive assembly but failed downstream tests, Linux binding identity, observations and Node 24 registry rehearsal. The archive artifact is diagnostic only; no bundle is accepted. |
 | A5 | Two independent application integrations on that same unexpired bundle; reviewed release decision | OPEN |
 | A6 | Separately authorized promotion, public-install verification and seven clean days | OPEN — follow-through |
 
-**Next executable packet:** finish the deterministic empty-copy repair and
-the other `ecc1fc5` fuzz-job triage, commit a new exact SHA, repeat the full
+**Next executable packet:** validate the four downstream repairs, commit a new exact SHA, repeat the full
 clean-source A3 matrix, then obtain separate approval for another non-force
 push and non-publishing A4 rehearsal. Retain its original
 archive and observations only if that whole run passes.
@@ -60,7 +72,7 @@ root plus seven native archives and four archive-bound observations; local packa
 smokes do not substitute. Confirm two independent real application tasks and
 OS/Node environments only if independent testers later become available. For
 now, self-run application checks are supplementary and A5 remains OPEN.
-The historical exact candidate was non-force pushed; no tag or npm publication occurred.
+The historical exact `01a3a61` candidate was non-force pushed; no tag or npm publication occurred.
 Do not infer a current speed result from source health. A 2026-09-26 local host
 sample was busy (28.29–42.81% total CPU), so no timing was started and the existing
 Q1/Q2 retry budget is unchanged.
@@ -147,7 +159,7 @@ archive, real-user, current speed or publication evidence.
 | A2 exact-source safety/inclusion disposition | DONE locally for unchanged Rust owners | Q1 reduction and Q2 pool speed decisions remain OPEN; any future owner change needs a new review. |
 | Seven-platform optional-dependency contract cleanup | DONE locally in `e5c2af6` | The structural map owner and verifier tests are committed and included in `c247570`'s passing A3 matrix. |
 | P3 numpy-ts/workflow diagnostic implementation | DONE locally for runner, pinned peer and tests | Quiet-host matched collection and a written complete-workflow assessment remain OPEN. |
-| A3 candidate validation | DONE historically at `ecc1fc5`, with a preserved first failed attempt and a complete passing retry; OPEN for the empty-copy repair | Hosted A4 and real canaries are separate gates; do not transfer old A3 health into a new source candidate. |
+| A3 candidate validation | DONE historically at `01a3a61` (51/51 and 12 artifacts); OPEN for the current downstream repair | Hosted A4 and real canaries are separate gates; do not transfer old A3 health into a new source candidate. |
 | A0 people/access, A4–A6, protected beta gate | OPEN / PARTIAL | User is the operator; the tester pair was withdrawn. Hosted repair, archive/observations, independent same-bundle reports, publication/soak and protected evidence remain unverified. |
 
 The online local audits passed on `c247570`; the dependency-audit workflow's presence does

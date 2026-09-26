@@ -26,14 +26,19 @@ A4 found two test-harness faults and did not produce an eligible bundle. The
 `ecc1fc5` repair passed a completely separate 51-command clean-SHA A3 retry;
 the first same-SHA worker-IPC failure is preserved, not merged into that pass.
 Its non-publishing A4 run `36242039532` found a real empty-view C-copy panic
-in extended fuzz. The mutable source repair needs a new SHA and full A3/A4.
+in extended fuzz. The `01a3a61` empty-copy repair passed a new 51-command
+clean-SHA A3 and 12-artifact audit. Its A4 run `36256516775` passed all three
+extended fuzz targets and archive assembly, but failed downstream packed tests,
+Linux archive identity, observations and Node 24 registry rehearsal. Those
+archives are diagnostic only. The current corrective source needs a new SHA
+and full A3/A4.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `ecc1fc5` A3 passed locally but its A4 failed; the empty-copy repair has no candidate-specific A3. External A4–A6 OPEN.** A1.4 and A2's
+**Status: `01a3a61` A3 passed locally but its A4 failed downstream; the current corrective source has no candidate-specific A3. External A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -98,7 +103,8 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] The empty-index repair passed a separate full 51-command clean-SHA A3 at `09e696e`; its hosted run found additional blockers, so this is historical health only.
 - [x] The empty-slice and hosted-check repair passed a separate full 51-command clean-SHA A3 at `8139a61`; its hosted run found two harness faults, so no archive or timed result is accepted.
 - [x] The harness repair at `ecc1fc5` passed a new complete 51-command A3 retry; its first failed same-SHA worker attempt remains separately retained.
-- [ ] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer is committed and passes its own clean-SHA A3 before another A4 dispatch.
+- [x] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer was committed at `01a3a61` and passed its own 51-command clean-SHA A3 before A4 run `36256516775`; that run failed downstream, so this is historical health only.
+- [ ] The current downstream-repair source is committed and passes its own clean-SHA A3 before another A4 dispatch.
 - [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

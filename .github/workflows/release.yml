@@ -152,6 +152,13 @@ jobs:
             -v ${{ github.workspace }}:/build
             -w /build
           run: |
+            set -eu
+            # The container runs as root against the runner-owned checkout.
+            # Trust only this mounted checkout so build.rs can read its exact
+            # clean Git identity instead of embedding a null identity.
+            git config --global --add safe.directory /build
+            test "$(git rev-parse --verify HEAD)" = "${{ github.sha }}"
+            test -z "$(git status --porcelain=v1 --untracked-files=all)"
             rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
             rustup default ${{ env.RUST_VERSION }}
             rustc --version
@@ -179,6 +186,10 @@ jobs:
             -v ${{ github.workspace }}:/build
             -w /build
           run: |
+            set -eu
+            git config --global --add safe.directory /build
+            test "$(git rev-parse --verify HEAD)" = "${{ github.sha }}"
+            test -z "$(git status --porcelain=v1 --untracked-files=all)"
             rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
             rustup default ${{ env.RUST_VERSION }}
             rustc --version
@@ -551,6 +562,9 @@ jobs:
 
       - name: Install locked benchmark dependencies without package lifecycle scripts
         run: npm ci --ignore-scripts
+
+      - name: Install locked JavaScript comparison dependencies
+        run: npm run bench:install
 
       - name: Install pinned NumPy comparison dependencies
         run: npm run bench:install:python
