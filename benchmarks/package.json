@@ -11,7 +11,7 @@
     "@tensorflow/tfjs": "4.22.0",
     "mathjs": "15.2.0",
     "ml-matrix": "6.12.0",
-    "ndarray": "1.0.19",
+    "ndarray": "1.1.1",
     "ndarray-gemm": "1.0.0",
     "ndarray-ops": "1.2.2",
     "numjs": "0.16.1",
