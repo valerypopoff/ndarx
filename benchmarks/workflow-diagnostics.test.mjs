@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { createDemoSamples } from '../examples/preprocess-worker.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
-import { createWorkflowAdapters, portablePeerProvenance } from './workflow-adapters.mjs';
+import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance } from './workflow-adapters.mjs';
 import {
   createPreprocessSamples,
   createWorkflowFixture,
@@ -143,6 +143,12 @@ module.exports = { tier: 'native', version: 'installed-only' };
     assert.equal(adapter.provenance.runtime.version, 'installed-only');
     assert.equal(adapter.provenance.resolvedEntry, join(root, 'dist', 'index.js'));
     assert.match(adapter.provenance.runtime.nativeArtifact.installedSourceSha256, /^[a-f0-9]{64}$/);
+    const [timedAdapter] = await createWorkflowAdapters({ include: ['ndarx-stable'],
+      packageRoot: root, verifyInstalledSource: false });
+    assert.deepEqual(portablePeerProvenance(timedAdapter),
+      peerWithoutInstalledSourceHashes(portablePeerProvenance(adapter)));
+    assert.deepEqual(timedAdapter.provenance.runtime.nativeArtifact,
+      { path: join(root, binaryName) });
     assert.notEqual(adapter.provenance.root, process.cwd());
     const receiptPath = join(root, 'benchmark-release-provenance.json');
     const digest = 'b'.repeat(64);
@@ -158,6 +164,11 @@ module.exports = { tier: 'native', version: 'installed-only' };
         releaseProvenance: receiptPath, expectedReleaseSha256: receiptSha },
       expectedPeer: { ...adapter.provenance, runtime: { tier: 'wasm' } },
     }), /owned workflow worker changed package or backend provenance/);
+    await assert.rejects(runOwnedWorkflowWorker('ndarx-stable', workerCase,
+      createPreprocessSamples(1_000), { retained: { packageRoot: root,
+        releaseProvenance: receiptPath, expectedReleaseSha256: receiptSha },
+      expectedPeer: portablePeerProvenance(adapter),
+    }), /library\.fromFloat64Array is not a function/);
     await assert.rejects(createWorkflowAdapters({ include: ['ndarx-stable'],
       packageRoot: join(root, 'missing') }), /package root does not exist/);
   } finally {

@@ -310,7 +310,9 @@ function numpyTsAdapter(library, provenance) {
   });
 }
 
-export async function createWorkflowAdapters({ include = ['ndarx-stable', 'numpy-ts', 'typedarray'], packageRoot = null } = {}) {
+export async function createWorkflowAdapters({
+  include = ['ndarx-stable', 'numpy-ts', 'typedarray'], packageRoot = null, verifyInstalledSource = true,
+} = {}) {
   assert(Array.isArray(include) && include.length > 0, 'workflow diagnostic requires at least one implementation');
   assert(new Set(include).size === include.length, 'workflow diagnostic implementation selection has duplicates');
   const all = new Map();
@@ -329,16 +331,22 @@ export async function createWorkflowAdapters({ include = ['ndarx-stable', 'numpy
       const loadedNative = Object.keys(require.cache).filter((path) => path.endsWith('.node'));
       assert(loadedNative.length === 1 && resolve(loadedNative[0]) === resolve(binary),
         'retained workflow diagnostic loaded a different native artifact');
-      const source = await snapshotLocalDiagnosticSource(
-        packageSource, [binary], { tier: library.tier },
-        [fileURLToPath(import.meta.url)],
-      );
-      nativeArtifact = { path: binary, sha256: source.nativeArtifact.sha256,
-        installedSourceSha256: createHash('sha256').update(JSON.stringify({
+      // Owned workflow tasks include Worker startup in their timed boundary.
+      // They verify the installed selector/path but leave full-byte hashing to
+      // the untimed warm/cold parent and final process check.
+      nativeArtifact = { path: binary };
+      if (verifyInstalledSource) {
+        const source = await snapshotLocalDiagnosticSource(
+          packageSource, [binary], { tier: library.tier },
+          [fileURLToPath(import.meta.url)],
+        );
+        nativeArtifact.sha256 = source.nativeArtifact.sha256;
+        nativeArtifact.installedSourceSha256 = createHash('sha256').update(JSON.stringify({
           javascriptArtifacts: source.javascriptArtifacts,
           packageArtifacts: source.packageArtifacts,
           nativeArtifact: source.nativeArtifact,
-        })).digest('hex') };
+        })).digest('hex');
+      }
     }
     all.set('ndarx-stable', ndarxAdapter(library, root, entry, nativeArtifact));
   }
@@ -369,4 +377,11 @@ export function portablePeerProvenance(adapter) {
     root: relative(WORKFLOW_DIAGNOSTIC_ROOT, provenance.root).split(sep).join('/'),
     resolvedEntry: relative(WORKFLOW_DIAGNOSTIC_ROOT, provenance.resolvedEntry).split(sep).join('/'),
   };
+}
+
+/** Selector identity for a timed cold/owned worker; full bytes are checked outside timing. */
+export function peerWithoutInstalledSourceHashes(peer) {
+  if (peer?.id !== 'ndarx-stable' || !peer.runtime?.nativeArtifact) return peer;
+  return { ...peer, runtime: { ...peer.runtime,
+    nativeArtifact: { path: peer.runtime.nativeArtifact.path } } };
 }

@@ -28,6 +28,7 @@ import { readCheckoutGitState, readRetainedReleaseProvenance } from '../scripts/
 import {
   WORKFLOW_DIAGNOSTIC_ROOT,
   createWorkflowAdapters,
+  peerWithoutInstalledSourceHashes,
   portablePeerProvenance,
 } from './workflow-adapters.mjs';
 import { createWorkflowFixture, selectWorkflowCases, verifyWorkflowOutput } from './workflow-cases.mjs';
@@ -428,7 +429,8 @@ async function runColdWorker(request) {
   assert(typeof globalThis.gc === 'function', 'workflow diagnostic worker requires node --expose-gc');
   const retained = retainedContext(request);
   const benchmarkCase = selectWorkflowCases({ caseIds: [request.caseId], profile: 'full' })[0];
-  const [adapter] = await createWorkflowAdapters({ include: [request.implementation], packageRoot: retained?.packageRoot });
+  const [adapter] = await createWorkflowAdapters({ include: [request.implementation],
+    packageRoot: retained?.packageRoot, verifyInstalledSource: !retained });
   const unsupported = unsupportedResult(adapter, benchmarkCase);
   if (unsupported) {
     return {
@@ -579,7 +581,9 @@ function validatePeerProvenance(warmProcesses, cold, implementations, expectedRe
     for (const processResult of cold.get(implementation) ?? []) {
       assert((processResult.releaseProvenanceSha256 ?? null) === expectedReleaseSha256,
         `workflow diagnostic cold process ${processResult.processIndex} changed release provenance`);
-      assert(isDeepStrictEqual(processResult.peer, expected[implementation]),
+      const expectedPeer = expectedReleaseSha256
+        ? peerWithoutInstalledSourceHashes(expected[implementation]) : expected[implementation];
+      assert(isDeepStrictEqual(processResult.peer, expectedPeer),
         `workflow diagnostic cold process ${processResult.processIndex} resolved ${implementation} with different package or backend provenance`);
     }
   }

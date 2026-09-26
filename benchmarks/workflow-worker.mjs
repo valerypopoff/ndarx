@@ -3,7 +3,7 @@ import { parentPort } from 'node:worker_threads';
 import { isDeepStrictEqual } from 'node:util';
 
 import { readRetainedReleaseProvenance } from '../scripts/artifact-provenance.mjs';
-import { createWorkflowAdapters, portablePeerProvenance } from './workflow-adapters.mjs';
+import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance } from './workflow-adapters.mjs';
 import { createWorkflowFixture } from './workflow-cases.mjs';
 
 if (!parentPort) throw new Error('workflow worker must run in a Node.js Worker thread');
@@ -19,8 +19,12 @@ parentPort.once('message', async (message) => {
     }
     const [adapter] = await createWorkflowAdapters({
       include: [message?.implementationId], packageRoot: retained?.packageRoot,
+      verifyInstalledSource: !retained,
     });
-    if (message?.expectedPeer && !isDeepStrictEqual(portablePeerProvenance(adapter), message.expectedPeer)) {
+    const observedPeer = portablePeerProvenance(adapter);
+    const expectedPeer = retained
+      ? peerWithoutInstalledSourceHashes(message?.expectedPeer) : message?.expectedPeer;
+    if (expectedPeer && !isDeepStrictEqual(observedPeer, expectedPeer)) {
       throw new Error('owned workflow worker changed package or backend provenance');
     }
     const fixture = createWorkflowFixture(message?.benchmarkCase);
