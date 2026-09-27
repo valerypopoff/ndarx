@@ -1106,6 +1106,31 @@ unchanged. This does **not** improve the allocating Add kernel scorecard by
 itself: that scorecard excludes output conversion, and its quiet-host
 old/new NumPy decision is still open. See the exact rows and memory caveat in
 [`speed-claim-plan.md`](speed-claim-plan.md#local-first-cost-gate-2026-09-26).
+The 2026-09-27 externally idle-checked `62b794f` checkout diagnostic measures
+allocating Add 100K at 14.4–15.7% of NumPy 2.5.3 across three independent
+fixed-one-thread runs, while Add 1M is 171.9–173.7%. A full three-process
+peer/workflow profile passed all 14 oracles and still found output-heavy
+100K Add at only 14% of a handwritten TypedArray reference. The prior
+4.56–4.57× owned-output gain is worth retaining provisionally, but this
+100K boundary needs a separate layer diagnosis; neither the checkout
+scorecard nor the peer profile closes retained S3 or proves a kernel change.
+See [the new table and provenance](speed-claim-plan.md#quiet-host-checkout-diagnostic-2026-09-27-not-s3-acceptance).
+The next bounded execution packet is [100K Add diagnosis and one-owner
+improvement](speed-claim-plan.md#next-local-packet-isolate-and-improve-100k-add).
+It uses the existing scorecard, layer probe and workflow runner, branches on
+the measured owning cost, and routes any pool-policy result through Q2.
+Its first read-only execution found direct byte-storage output in the core
+contiguous path and demonstrated core buffer reuse in an untimed 100K→1M→100K
+sequence. The host showed 22–37% total CPU utilization before timing, so the
+layer timings are inconclusive and no pool/kernel change was selected. See
+the packet's 2026-09-27 stop record; Q3/S5 remains OPEN.
+Two identical current-source runtime copies and current native/Wasm/core
+correctness checks are prepared for the next controlled window. These are not
+isolated consumer installs or retained archives. Historical
+Q1/Q2 matched packages are source-stale: the old Q2 pool file lacks the
+current TLS safety fix, and the old Q1 pair predates current public boundary
+changes. Their old timing cannot be spliced into a current decision. See the
+[offline preparation receipt](speed-claim-plan.md#2026-09-27-offline-preparation-while-timing-is-paused).
 
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 

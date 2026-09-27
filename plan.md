@@ -1,19 +1,46 @@
-# Active delivery milestone — one candidate, two real users (2026-09-09)
+# Active delivery milestone — local candidate first; independent users open
 
 **Local-first execution override (2026-09-26):** The maintainer has paused
 repeated paid GitHub Actions rehearsals. Finish Windows x64/Node 22 native and
 forced-Wasm correctness, bounded memory, pinned-NumPy/peer diagnostics and one
 measured supported-path improvement locally before freezing a new candidate.
 The typed-output change remains a report-only experiment;
-neither it nor its checkout benchmarks completes S3/S5 or A3/A4. Once stable,
-do one clean exact-SHA A3 and decide separately whether to spend minutes on
+neither it nor its checkout benchmarks completes S3/S5 or A3/A4. A
+2026-09-27 externally idle-checked, clean-source-`62b794f` three-run checkout scorecard
+found 100K allocating Add at 14.4–15.7% of NumPy, 256² matmul at
+70.3–70.7%, and the other six cases at 84.9–199.9%; one full 14-case
+three-process peer/workflow diagnostic passed every oracle. This supports
+provisionally keeping the transferable output path but identifies 100K Add
+and output-heavy tasks as the next measured bottlenecks; all reports remain
+local-only and ignored, not retained-archive or public-claim evidence. See
+[the exact table and limitations](docs/speed-claim-plan.md#quiet-host-checkout-diagnostic-2026-09-27-not-s3-acceptance).
+Once stable, do one clean exact-SHA A3 and decide separately whether to spend minutes on
 one non-publishing A4. The alpha release and independent A5 gates are unchanged.
 See [the cost-gated speed packet](docs/speed-claim-plan.md#local-first-cost-gate-2026-09-26).
+The next bounded local packet is now [100K Add diagnosis and one-owner
+improvement](docs/speed-claim-plan.md#next-local-packet-isolate-and-improve-100k-add):
+freeze exact controls, localize operation versus output-copy and pool costs,
+make at most one justified change, run counterbalanced package A/B/B/A with
+preservation and memory checks, and give a keep/revise/reject decision. Its
+read-only diagnosis may start before Q1/Q2 finish; a pool-owner edit must be
+folded into Q2 after Q1, and neither decision gate is silently completed.
+No new hosted run is authorized by this local plan.
+
+**2026-09-27 execution status:** read-only source and untimed allocation
+checks completed; the layer runner passed correctness but its timing is
+inconclusive with 22–37% total CPU utilization before timing. The maintainer
+chose to keep Docker/WSL running. No Add source change or Q1/Q2 decision was made; continue the
+packet's quiet-host control and layer attribution before selecting an edit.
+The two identical `62b794f` local runtime copies passed smoke checks but are
+not isolated installs or a changed B candidate. Historical Q1/Q2 package
+timings are source-stale. See [the offline preparation receipt](docs/speed-claim-plan.md#2026-09-27-offline-preparation-while-timing-is-paused)
+for identities, test counts, dry-run selections and the TLS safety caveat.
 The first 14-case local A/B/B/A full peer/workflow diagnostic was for a
 non-transferable external-buffer prototype and is rejected as current evidence.
-The repaired JS-owned buffer passed a fresh five-case A/B/B/A smoke and one
-complete 14-case correctness/workflow profile. Quiet-host NumPy remains
-deferred after idle CPU rose to 33–51%; none is accepted archive evidence.
+The repaired JS-owned buffer passed a fresh five-case A/B/B/A smoke and two
+complete 14-case correctness/workflow profiles, including the new quiet-host
+run. Quiet-host **checkout** NumPy timing is now collected, but none is
+accepted archive evidence.
 
 **Reviewed 2026-09-26. Status: OPEN — A1/A2 source work is DONE locally.
 The last A3-proven exact source, `f48e534ab9ecd40335a6c13e043e135fa6d1b226`,
@@ -248,6 +275,14 @@ Q0 is **DONE locally**; Q1 is **PARTIAL** and Q2–Q5 remain **OPEN**. Continue 
 current-package evidence/decision work, not Q0's completed tooling or tests. One product-performance
 hypothesis is active at a time; independent correctness review and release preparation may
 proceed in parallel, but never builds/tests/installers alongside benchmark measurements.
+**2026-09-27 sequencing clarification:** the new quiet-host 100K Add deficit
+allows the read-only Q3 layer diagnosis linked above to run next, ahead of a
+source edit. This does not reorder Q1→Q2 decisions or spend their retries. If
+the measured owner is the pool, finish Q1 and run its Q2 policy/RSS packet
+before touching that owner; if it is disjoint facade/adapter/ufunc work, one
+bounded local Q3 candidate may proceed, but no A3 freeze or S5 completion
+precedes Q1/Q2 disposition and the preserved full scorecard. Suspend Q3 if
+the first controls show host drift or a contract mismatch.
 
 | Order | Outcome, not just tooling | Primary files and acceptance boundary |
 | --- | --- | --- |

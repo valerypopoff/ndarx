@@ -137,6 +137,9 @@ transferable ArrayBuffer; Wasm copies them out of its growable memory. An
 external Rust-owned ArrayBuffer was rejected because Node cannot transfer it
 with `structuredClone` or a Worker transfer list. The older
 `NdArray.toF64Array()` still returns its existing regular-array contract.
+For supported Int32 input, the facade creates a separate transferable
+`Int32Array` from the owned Float64 backend result; detaching or mutating
+either returned typed array does not alter the source NdArray.
 Because output conversion is inside the peer operation timing boundary, compare
 these results with a matching output-ownership contract. More calibrated calls
 per batch can raise sampled RSS even when post-GC retained memory remains

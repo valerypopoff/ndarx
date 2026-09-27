@@ -92,6 +92,11 @@ describe('Stable alpha direct evidence', () => {
     expect(Array.from(ints)).toEqual([4, 5]);
     ints[0] = 99;
     expect(integers.item([0])).toBe(4);
+    const transferredInts = structuredClone(ints, { transfer: [ints.buffer] });
+    expect(ints.byteLength).toBe(0);
+    expect(Array.from(transferredInts)).toEqual([99, 5]);
+    transferredInts[1] = 77;
+    expect(integers.item([1])).toBe(5);
   });
 
   it('toBuffer copies strided float64 values in C traversal order', () => {

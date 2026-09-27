@@ -1,6 +1,6 @@
 # Current speed-answer packet
 
-**Updated 2026-09-26; S0 DONE, S1 source complete but artifact smoke OPEN,
+**Updated 2026-09-27; S0 DONE, S1 source complete but artifact smoke OPEN,
 S2 `f48e534` clean-SHA A3 complete but no A4 for it, S3–S6 OPEN.
 The current local-first output-copy experiment is report-only and reopens A3
 for any eventual candidate. No new hosted run is scheduled during this
@@ -74,6 +74,246 @@ unrun. All checkout peer reports are `reportOnly` and not retained archives.
 Do not promote S3/S5 to DONE until source freeze, retained-package/absolute-
 memory checks and quiet-host NumPy preservation evidence exist.
 
+### Quiet-host checkout diagnostic (2026-09-27; not S3 acceptance)
+
+The maintainer authorized a temporary WSL/Docker shutdown. `docker desktop
+stop` stopped three running Rivet development containers; `wsl --shutdown`
+then stopped Ubuntu and docker-desktop. Total CPU utilization while the host
+was otherwise idle sampled 24–35% before shutdown, 0–11% in 12 samples
+afterward, and 0–2% in eight post-run samples. No builds, tests, installers,
+other benchmarks or GitHub Actions ran concurrently with timing. Docker/WSL
+were left stopped. These external pre/post samples do not establish continuous
+host-load or power/thermal control; the workflow report itself records those
+controls as `not-observed`.
+
+On a clean source checkout at `62b794f7c53937b199de5a56840ff8bfc3e38a51`,
+three independent 12-round eight-case comparison processes passed the pinned
+Python preflight and correctness checks. Host: Windows x64, Intel Core Ultra 5
+245KF, Node 22.22.3, native binding; Python 3.12.10, NumPy 2.5.3,
+scipy-openblas 0.3.34.106.0. Both sides used fixed-one-thread policy, and
+NumPy's observed OpenBLAS pool had one thread. Percentages below are ndarx
+throughput as a percentage of NumPy throughput: median of the three report
+ratios, with their min–max range. These are **checkout-only diagnostics**, not
+retained-release evidence or public performance claims.
+
+| Allocating/scalar-result case | Local percentage of NumPy | Interpretation |
+| --- | ---: | --- |
+| Add 100K | 15.4% (14.4–15.7%) | Clear small bulk-Add deficit |
+| Add 1M | 172.0% (171.9–173.7%) | Large-size advantage under this lifecycle |
+| sum 100K | 181.3% (178.4–185.4%) | Advantage |
+| sum 1M | 143.6% (141.1–144.7%) | Advantage |
+| sum 10M | 199.7% (196.7–199.9%) | Advantage |
+| concatenate 2×100K | 114.5% (110.7–117.7%) | Modest advantage |
+| matmul 256² | 70.4% (70.3–70.7%) | Below the intended 80% local target |
+| matmul 512² | 85.3% (84.9–85.5%) | Above 80%, below parity |
+
+Original reports: `benchmarks/reports/current-numpy-62b794f-local-{1,2,3}.json`
+(ignored local files). All record `claimEligibility.eligible: false` because
+they are checkout runs with a custom current-alpha manifest and no established
+complete source/artifact match, not validated retained archives. The scorecard
+excludes output conversion; it cannot by
+itself prove a `toTypedArray` speed gain or rule out its lifecycle costs.
+
+One sequential, full 14-case peer/workflow diagnostic on the same quiet host
+passed all correctness oracles with three fresh processes per peer/case. Its
+original report is `benchmarks/reports/workflow-full-62b794f-local-quiet.json`
+(ignored local file, `reportOnly: true`). For warm complete tasks, ndarx was
+104% of `numpy-ts` on Add 100K, 122% on concatenate 2×100K, 189% on
+matmul 256², and 312% on inline 100K-row preprocessing. Against the plain
+TypedArray reference, it was 14%, 10%, and 55% respectively on Add 100K,
+concatenate 2×100K, and inline 100K-row preprocessing; the reference is a
+handwritten operation/workflow, not a drop-in ndarray library. The inline
+1K/10K workflow rows had 20.5%/11.9% ndarx MAD and are not stable speed
+decisions. Worker timings include worker creation, clone and termination;
+they must not be substituted for inline operation ratios.
+
+**Local disposition:** retain the transferable JS-owned typed-output path
+provisionally. Its preceding two-pair A/B/B/A smoke showed a repeatable
+4.56–4.57× complete Add 100K output-task gain and 4.04–4.38× concatenate
+gain over `f48e534`, and native/forced-Wasm copy, ownership and detachment
+checks passed. The newly clean source's complete peer profile passes all
+oracles; the operation-only NumPy result still exposes a separate 100K Add
+deficit. This is not S5 acceptance: there is no matched old/new NumPy
+operation-only pair or exact-archive/absolute-memory acceptance packet.
+Investigate the 100K allocating Add boundary and complete output-copy cost
+before selecting a one-owner optimization; preserve the strong large Add,
+reduction and concatenate rows. S3 remains OPEN until the exact archive set,
+three retained reports and evaluator exist, and S5 remains OPEN.
+
+## Next local packet: isolate and improve 100K Add
+
+**Status: PARTIAL read-only diagnosis; timing decision OPEN.** This is a bounded local Q3/S5 experiment,
+not permission to mark S3/S5 DONE or to run paid A4. The measured target is
+stable Float64 allocating Add on 100K contiguous elements: 14.4–15.7% of
+NumPy 2.5.3 throughput (three fixed-one-thread checkout processes). The
+separate complete-output workflow is 14% of a handwritten TypedArray loop;
+that task includes `toTypedArray` and cannot be subtracted from the operation
+scorecard. Add 1M (171.9–173.7% of NumPy), all three sum sizes, concatenate
+2×100K, and current matmul are explicit preservation rows. The existing
+transferable typed-output implementation stays in place unless matched
+evidence identifies a better *JS-owned, independently copied* replacement.
+
+1. **Freeze the local control before another source edit.** Preserve the three
+   original NumPy reports and full workflow report above, manifest bytes,
+   `62b794f` source and native/JS/Wasm artifact identities, compiler/Node,
+   observed one-thread OpenBLAS pool, and pre/post idle CPU. Save any new
+   output under a fresh ignored path; do not overwrite or splice old runs.
+   Build isolated, complete baseline and candidate package roots before timing
+   so the benchmark checkout is never rebuilt between A/B measurements. An
+   A/A comparison of identical package bytes in separate fresh processes must
+   establish the noise floor. If provenance, correctness, host quiet, or the
+   A/A control fails, stop the timing decision and retain the failed attempt.
+2. **Locate the 100K crossover without changing production code.** Use the
+   current scorecard's allocating Add 100K and 1M plus a report-only
+   `benchmarks/diagnostic-slices.mjs` neighborhood around 100K/131072 and
+   250K; keep fixtures, output lifetime, byte cap and thread policy matched.
+   Run `bench:add:layers` at 1K/100K/1M for stable, experimental and raw
+   allocating Add under both `latest` and fixed `batch` retention, then its
+   separate preallocated group. Use complete 12-round balanced schedules,
+   both 100K→1M→100K and reverse size order, and the documented batch-40/41/42
+   controls only if a transition/pool effect appears. Record per-layer ns/call,
+   raw rounds, MAD, allocation cap/count, sampled absolute RSS and setup/GC
+   policy. Do not compare a preallocated/raw result directly with NumPy's
+   allocating public result or interpret sampled RSS as peak memory.
+3. **Choose one owner from a falsifiable decision tree.** A stable-only gap
+   points to `js/stable-api.ts` metadata/validation; a shared stable and
+   experimental gap above raw points to the JS adapter/N-API boundary in
+   `js/loader.ts` and `src/lib.rs`; a raw allocating gap that disappears with
+   preallocation points to result allocation/finalization in
+   `crates/core/src/ndarray.rs` or `pool.rs`; a gap remaining in the core
+   operation points to the contiguous path in `crates/core/src/ufunc.rs`.
+   Only then use the existing `add_lifetime`, `pool_transitions`, or
+   `preallocated_layout` Rust probes needed to discriminate the two surviving
+   hypotheses. If operation-only Add is healthy but the complete task is
+   slow, profile `toTypedArray`/copy separately; keep transfer/detachment
+   semantics. Record one predicted effect and one result that would falsify
+   it before editing. If the owner is `pool.rs`, fold the change into Q2's
+   already-open matched policy/RSS decision rather than launching a second
+   pool experiment. Do not bypass Q1's prerequisite for Q2.
+4. **Make at most one production-path change per candidate.** Reuse the
+   existing kernel/adapter API and preserve output ownership, aliases,
+   strided/broadcast behavior, dtype promotion and error contracts. Do not
+   promote experimental `out=`, add an unproven size special-case, transfer
+   a Rust allocation to JS ownership, or combine a pool-policy change with a
+   loop/facade rewrite. Add focused tests at the owning layer plus public
+   native and forced-Wasm Add/output-copy, special-value, independent-live-
+   output and worker-transfer checks. Update the owning developer docs with
+   the actual decision. A failed semantic or memory check rejects the patch
+   before timing.
+5. **Measure against the frozen baseline, not the previous wall clock.** On
+   the same newly checked quiet host run counterbalanced A/B/B/A local package
+   comparisons (at least two pairs) for 100K Add, its neighboring sizes and
+   1M Add, followed by the full eight-case NumPy and 14-case workflow
+   preservation selections in fresh processes. Use the existing comparison
+   producer/comparator and fixed-one-thread pinned NumPy; record observed
+   thread pools, native/JS identity, correctness and raw rounds. Compare only
+   matching allocation/conversion/retention contracts. A candidate is kept
+   locally only if the 100K improvement clears the A/A drift and process
+   spread, no preservation row loses more than 10%, every correctness oracle
+   passes, and absolute memory stays within the existing native/Wasm gates.
+   Reaching at least 80% of NumPy at 100K is the milestone target, then 100%;
+   a real but smaller gain is **partial**, not a completed Q3/S5 claim. If
+   the host becomes noisy or the result is inconclusive after one named
+   condition retry, stop and report UNKNOWN rather than tuning to noise.
+6. **Close and hand off.** State keep/revise/reject with the exact measured
+   cost and remaining gap. Close Q1 and Q2 on their own evidence before final
+   candidate freeze; the Add packet cannot silently mark either DONE. If a
+   source change is kept, rerun focused and full native/forced-Wasm tests,
+   package smokes, exact workflow and memory checks, synchronize this page,
+   `docs/performance-catch-up-plan.md` and `plan.md`, then make one reviewed
+   local commit. Only that clean SHA can enter a fresh full A3. Ask separately
+   before any paid non-publishing A4; no public speed percentage follows from
+   local package reports alone.
+
+**Packet exit:** a reproducible layer/cost diagnosis and a keep/revise/reject
+decision with raw report paths, or a specific invalid/inconclusive blocker.
+Do not expand the experiment into a general NumPy implementation or another
+benchmark framework if the first hypothesis fails.
+
+### 2026-09-27 execution and stop record
+
+The proposed quiet-window timing gate could not be met: total CPU utilization
+sampled 22–37% before timing. The maintainer explicitly chose to keep Docker Desktop
+and WSL running and to mark timing inconclusive. No Docker/WSL process was
+stopped, no hosted Action ran, and no production source was changed.
+
+Read-only inspection confirms the equal-shape Float64 path in
+`crates/core/src/ufunc.rs` writes directly into pooled byte storage; this
+path does not copy a typed result into a second byte buffer. The existing
+`bench:add:layers` three-size/12-round diagnostic passed all layer correctness
+checks and wrote
+`benchmarks/reports/local/add-layer-62b794f-busy-20260927.json`.
+At 100K its *busy-host* warm medians were 148 µs stable, 130 µs experimental,
+131 µs raw allocating/latest, versus 14.2–14.4 µs experimental/raw
+preallocated. These values are **inconclusive timings**, not an accepted
+facade, pool or kernel attribution; contracts also differ in output lifetime.
+
+The untimed `pool_transitions` core probe, fixed at 16 retained outputs per
+stage in 100K→1M→100K order, passed correctness. Its first 100K stage made
+64 process-wide System allocation requests totaling 12,846,208 bytes;
+the later 100K stage made 48 requests totaling only 1,152 bytes after prior
+outputs were dropped. This shows core byte-buffer reuse in that sequence,
+not prompt N-API finalization, a physical-memory bound, or a latency win.
+The read-only record leaves output lifetime/allocation as a hypothesis, but
+does **not** identify a safe one-owner production edit. In particular, do
+not change `pool.rs` before Q1/Q2's matched policy and absolute-RSS gate.
+Resume at packet steps 1–3 when a naturally quiet host is available; then
+choose a candidate or report UNKNOWN. Steps 4–6 remain OPEN.
+
+### 2026-09-27 offline preparation while timing is paused
+
+The `62b794f` native, JS and Wasm runtime files were copied into two
+ignored local package roots, `target/local-package-62b794f-baseline/` and
+`target/local-package-62b794f-aa/`. Each contains 205 files; every copied
+file's SHA-256 matched its source at preparation, and the two per-file
+inventories matched each other. This is an A/A byte check, not a retained
+package provenance attestation.
+The native binding digest is
+`abbed0a6625d51c08493a54d7ebb77392a9f4151c19a937037688b6402fe6e49`.
+The compiled JS closure/sidecar check passed for both roots, with full
+`62b794f7c53937b199de5a56840ff8bfc3e38a51` build identity. Separate
+processes loaded each root natively and passed an Add/sum/owned-output smoke;
+the baseline also passed forced-Wasm Add/owned-output smoke.
+Both native roots additionally passed fixed-one-worker public `sum(ones)` and
+`sum(arange)` at 0/1/99,999/100,000/100,001/1,000,000, two independently
+live 100K Add outputs, input immutability and copied-output
+`structuredClone` transfer/detachment. These are untimed contract checks.
+These copies are local A/A controls, **not** retained npm archives, immutable
+external artifacts, or the as-yet-undefined changed candidate. They contain
+runtime files but no isolated dependency installation; Node can resolve
+dependencies from the parent checkout. Thus the smokes establish local runtime
+behavior, not a standalone consumer install. Rehash them immediately before
+any eventual timing. Do not relabel the second identical copy as B.
+
+Current-source Q1/Q2 applicability was audited against the preserved September
+packages. The Q1 before/after pair differs only by the one-worker reduction
+guard in `crates/core/src/reduce.rs`; the current reduction source matches its
+historical *after* file. But current `js/stable-api.ts`, `js/loader.ts`,
+`src/lib.rs`, `crates/core/src/ndarray.rs`, manifest and lockfile differ, so
+that pair cannot certify current public throughput. The Q2 package's old
+`pool.rs` lacks the later TLS teardown/reentrant-cache safety fix; its
+facade/native boundary and reduction source also differ. Do not adopt that
+old pool file as a rollback or mix its timed reports with a current package.
+Q1 remains PARTIAL and Q2 OPEN; a current matched B package cannot be prepared
+until its one-owner candidate is explicitly selected.
+
+Untimed checks on the current source passed: default-feature core pool 40 and
+reduction 115 tests; no-default-feature pool 40 and reduction 113 tests; seven
+focused public/ufunc/reduction spec files, 286 tests on native and 286 on
+forced-Wasm; 52 existing Add-layer/local-runner/comparator tests; package
+layout (204 packed files); and both local package-root JS closure checks.
+The pinned Python 3.12.10 / NumPy 2.5.3 preflight passed. `bench:local`
+dry-runs selected Q1's three sum cases (27.0 scheduled seconds/report) and
+Q2's nine Add-plus-canary cases (48.6 seconds/report) without loading a
+benchmark runtime or writing reports. The legacy canonical Q1 NumPy and
+post-Q2 inventory manifest still requests NumPy 2.2.6, for which this current
+local Python environment does not qualify; Q2's initial `--skip-python`
+screen does not need it. Do not silently substitute the current 2.5.3
+scorecard.
+The first `package:verify` attempt failed because this sandbox could not write
+the default user npm cache; rerunning with `npm_config_cache` under `target/`
+passed. No new speed observation or Q1/Q2 performance decision was made.
+
 ## Questions and claim boundaries
 
 1. For each of the eight stable-root cases in
@@ -132,7 +372,7 @@ calibration details.
 | S0 — register scope | Freeze the eight NumPy cases and all 14 existing full-profile workflow cases in `benchmarks/comparison-cases-current.json` and `benchmarks/workflow-cases.mjs`; record expected dtype, shape, allocation, conversion, output lifetime, thread policy and numerical oracle. Use `docs/benchmarking.md` for the existing lifecycle. | Combined reviewed case/claim table above. **DONE locally**; not a timed result. |
 | S1 — make the peer run artifact-bound | Add a report-only `workflow` mode to `scripts/benchmark-retained-package.mjs`, reusing its validated archive installer. Pass the installed root explicitly through `benchmarks/workflow-diagnostics.mjs` into every fresh child and owned worker; `benchmarks/workflow-adapters.mjs` must resolve `ndarx-stable` only below that root and reject fallback to checkout `dist/`. Bind report provenance to the same root-plus-seven manifest, installed entry bytes, selected backend and per-run receipt; retain `reportOnly`/`claimEligibility: false`. Cover CLI injection, path escape, missing install, backend drift, worker propagation and cleanup in the existing runner/workflow tests. No second installer or new canonical benchmark schema. | Source and focused fixture tests **DONE locally**. Full-profile exact-archive smoke **OPEN** until A4 archives exist. Any source edit here creates a new candidate SHA and reopens A3. |
 | S2 — freeze and assemble | Commit S1 plus its developer docs; run [A3's full ordered matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix) on that exact clean SHA. With the user's separate operator authorization, run hosted non-publishing A4 and retain its root plus seven native archives, four required observations, run/attempt identity and manifest digest. Verify the archive set before any timing. | **PARTIAL:** `ddac1b4`, `09e696e`, `8139a61`, `ecc1fc5` and `01a3a61` passed clean A3 but their authorized A4 runs failed. `f48e534` passed a new 51/51-command clean A3 and 12-artifact audit; no A4 has run for it. The newer output change requires its own A3/A4 if kept. No exact hosted archive/observation is accepted; no tag or publication was authorized. |
-| S3 — answer before optimizing | On a reserved quiet host, repeat the current NumPy 2.5.3 preflight and run three independent `bench:retained --suite comparison` reports plus `bench:alpha:floor` exactly as in [the current scorecard](benchmarking.md#current-alpha-scorecard). In a *separate* quiet window, run the S1 retained workflow full profile in at least three fresh processes per peer/case. Record idle/load, power/thermal and concurrent-work checks, CPU/OS/Node, compiler, BLAS identity and observed NumPy pool counts, ndarx/peer backend, raw rounds, setup/conversion, warm and cold task, RSS and failure receipts. Do not run builds, installs, tests or another benchmark during timed regions. | Per-case PASS/BELOW-FLOOR/INCONCLUSIVE/INVALID NumPy table; separate descriptive JS-peer and workflow table with provenance, correctness and process variation. **OPEN:** only a current five-case checkout A/B/B/A smoke and single full-profile correctness run exist; the older full A/B/B/A used a rejected buffer implementation. Quiet-host retained NumPy and exact-archive peer packets are still missing. A busy host or invalid provenance is not a slowdown. |
+| S3 — answer before optimizing | On a reserved quiet host, repeat the current NumPy 2.5.3 preflight and run three independent `bench:retained --suite comparison` reports plus `bench:alpha:floor` exactly as in [the current scorecard](benchmarking.md#current-alpha-scorecard). In a *separate* quiet window, run the S1 retained workflow full profile in at least three fresh processes per peer/case. Record idle/load, power/thermal and concurrent-work checks, CPU/OS/Node, compiler, BLAS identity and observed NumPy pool counts, ndarx/peer backend, raw rounds, setup/conversion, warm and cold task, RSS and failure receipts. Do not run builds, installs, tests or another benchmark during timed regions. | Per-case PASS/BELOW-FLOOR/INCONCLUSIVE/INVALID NumPy table; separate descriptive JS-peer and workflow table with provenance, correctness and process variation. **OPEN:** the 2026-09-27 externally idle-checked three-run NumPy scorecard and full three-process peer/workflow profile are checkout diagnostics only; their result table is above. Quiet-host *retained* NumPy and exact-archive peer packets, plus the retained floor evaluation, are still missing. A busy host or invalid provenance is not a slowdown. |
 | S4 — settle existing source decisions | Use the current-source applicability check and bounded Q1 reduction A/A + matched guard packet, then Q2 pool-policy latency/absolute-RSS packet in `../plan.md`; the old September matched pair cannot certify changed `js/stable-api.ts`, `js/loader.ts` or `src/lib.rs`. Do not reset the recorded retry budget. Keep safety fixes on both sides and choose keep/revise/reject/blocked with exact target and preservation cases. Run this in its own quiet window; it may finish before S2, but an accepted shipped-source edit then requires a fresh A3/A4 before S3 can describe that new source. | Explicit Q1 and Q2 decisions, not just new runner outputs. **OPEN**. Their historical 2.2.6 23-case comparison stays separate from S3's current 2.5.3 scorecard. S3's initial current-source answer does not mark Q1/Q2 or the post-Q2 scorecard DONE. |
 | S5 — one measured product improvement | Select the largest repeat-stable, user-relevant supported deficit from S3/S4. Before editing, state its owning cost (facade, conversion, allocation/finalization, reduction, GEMM or copy), baseline, falsifiable hypothesis and preservation rows. Inspect `js/stable-api.ts`, `src/lib.rs`, `crates/core/src/{ufunc,reduce,pool,linalg,blas}.rs` only as indicated by layer probes; change one owner at a time. Run focused semantic/alias/lifetime tests, native and forced-Wasm checks, exact workflow, retained memory and matched before/after timings. | Keep a change only with repeat-stable target improvement, no >10% preservation loss, passing correctness and acceptable *absolute* memory. Rebuild/re-freeze/repeat A3/A4 and S3 for any changed shipped source before a release-candidate claim. **OPEN**; optimization is not required to report an honest S3 result. |
 | S6 — publish the answer | Add a dated evidence table to `docs/performance-catch-up-plan.md` and the candidate evidence ledger: source/archive hashes, report paths, raw and accepted ratios, numerical/copy contract, host/thread/backend, variability, limitations, Q1/Q2 dispositions and next bottleneck. Update `../plan.md` and `../ROADMAP.md` statuses. For a public speed claim or beta performance gate, complete the separately reviewed controlled-host baseline, required native/Wasm and memory scopes, authenticated workflow and independent repetition under R5.1-B4. | A narrow, reproducible per-case answer or explicit UNKNOWN; no averaged "faster than NumPy" slogan from report-only/local evidence. **OPEN**. |
