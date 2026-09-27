@@ -38,6 +38,7 @@ import {
   JAVASCRIPT_CLOSURE_DIGEST_ALGORITHM,
   buildWilliamsSchedule,
   buildPairwiseComparisons,
+  comparisonCaseSet,
   expectedOutputLength,
   expectedOutputShape,
   javascriptClosureDigest,
@@ -268,7 +269,7 @@ function loadManifest(path) {
   const manifestKind = canonicalPathKey(resolvedPath) === canonicalPathKey(DEFAULT_MANIFEST)
     ? 'canonical'
     : 'custom';
-  const caseSet = selected.size === 0 ? 'full' : 'subset';
+  const caseSet = comparisonCaseSet(selectedManifest.cases.length, manifest.cases.length);
   const reservedPolicy = options.output
     ? RESERVED_OUTPUTS.get(canonicalPathKey(options.output))
     : null;

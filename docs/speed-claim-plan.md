@@ -294,10 +294,56 @@ that pair cannot certify current public throughput. The Q2 package's old
 `pool.rs` lacks the later TLS teardown/reentrant-cache safety fix; its
 facade/native boundary and reduction source also differ. Do not adopt that
 old pool file as a rollback or mix its timed reports with a current package.
-Q1 remains PARTIAL and Q2 OPEN; a changed Q3 Add B package cannot be prepared
+At that source-applicability audit Q1 was PARTIAL and Q2 OPEN; a changed Q3 Add B package cannot be prepared
 until its one-owner candidate is explicitly selected.
 Q1's separate worker-guard pair was subsequently prepared from current
 source; see [its offline receipt and unresolved timing gate](../plan.md#q1--remaining-decision-and-packet-protocol).
+The first current-source quiet-window packet stopped during the reversed sum
+pair: the before package's experimental 10M row had 5.41% within-run MAD
+against the predeclared 5% limit. One before/after and one after/before pair showed
+large provisional guard gains and passed correctness, but the missing third
+pair, neighbors, preservation and memory prohibit a keep/speed decision.
+The second before report's 10M NumPy and JS controls also declined, suggesting
+time/order sensitivity without proving its cause. Current-source core, full
+native JS and full forced-Wasm JS checks passed after using owner-context
+access for the packaging/provenance checks. Comparison-harness tests passed
+63/64 (one skip) and diagnostic-harness tests passed 550/552 (two skips) with
+owner/cache access; no benchmark runner defect was found. Q1 remains OPEN; do not quote
+these local diagnostic ratios as a current NumPy or release claim.
+The first time-separated retry preflight then saw 0–16.75% CPU over 30
+one-second samples (mean 4.34%). No new timing started or retry was consumed;
+the two original pairs were instead recorded as separate comparator
+diagnostics, with the second still unstable. Further local timing needs an
+observed sustained change in host conditions, not Docker restoration or a
+short selectively quiet sample.
+With maintainer approval, a host-uncontrolled current-source sum packet was
+collected anyway. Its three-pair local comparator finds stable ndarx guard
+gains at all three sum sizes, but NumPy's 10M control is unstable and no
+cross-library speed claim follows. The first neighbor report then failed
+collection because explicitly selecting all custom-manifest cases was
+incorrectly recorded as `subset`. The failed marker is retained; the
+selection-classification bug is fixed and covered by a focused test plus a
+quick package-root smoke. Q1 remains OPEN until a complete valid packet and
+the required preservation/memory decision exist.
+A fresh full-policy sum stage after that repair again found stable current
+guard gains with all controls unchanged, but its first neighbor baseline had
+10.10% within-run MAD for stable 100,001-element sum. The packet stopped at
+that gate. A separate candidate-side diagnostic showed 0.37% MAD and about
+2x that noisy baseline median at the threshold, with the 99,999-element row
+roughly unchanged. This is mechanism evidence, not an accepted pair. The
+predeclared baseline-MAD rule is too blunt for a candidate whose purpose is
+to remove that instability; any alternative stability-repair rule must be
+frozen **before fresh measurements** and keep the existing correctness,
+control, preservation and memory requirements. See the prospective Q1
+policy work in `../plan.md`; no v1–v3 report is grandfathered into acceptance.
+The prospective rule is now implemented and tested, but the first fresh
+before/after sum pair also stopped: its 1M candidate stable row had 7.87%
+within-run MAD. The single-pair comparator is inconclusive. No later stages
+were run; the immutable v4 originals are listed in `../plan.md`. That pair
+also predates the final frozen rule timestamp and cannot be reused for a
+stability-repair acceptance decision. Q1 measured acceptance is now BLOCKED
+under the bounded-retry rule, with the guard retained provisionally and no
+accepted speedup; Q2 remains OPEN.
 
 Untimed checks on the current source passed: default-feature core pool 40 and
 reduction 115 tests; no-default-feature pool 40 and reduction 113 tests; seven
@@ -308,10 +354,11 @@ The pinned Python 3.12.10 / NumPy 2.5.3 preflight passed. `bench:local`
 dry-runs selected Q1's three sum cases (27.0 scheduled seconds/report) and
 Q2's nine Add-plus-canary cases (48.6 seconds/report) without loading a
 benchmark runtime or writing reports. The legacy canonical Q1 NumPy and
-post-Q2 inventory manifest still requests NumPy 2.2.6, for which this current
-local Python environment does not qualify; Q2's initial `--skip-python`
-screen does not need it. Do not silently substitute the current 2.5.3
-scorecard.
+post-Q2 inventory manifest requests NumPy 2.2.6. It was unavailable to the
+earlier default Python selection, but a separately pinned Python 3.12.10
+environment now passes that preflight with NumPy 2.2.6, threadpoolctl 3.6.0
+and one-thread scipy-openblas. Q2's initial `--skip-python` screen does not
+need it. Do not silently substitute the separate 2.5.3 scorecard.
 The first `package:verify` attempt failed because this sandbox could not write
 the default user npm cache; rerunning with `npm_config_cache` under `target/`
 passed. No new speed observation or Q1/Q2 performance decision was made.

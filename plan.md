@@ -278,8 +278,9 @@ The latest comparative interpretation is in
 
 ## Immediate execution queue
 
-Q0 is **DONE locally**; Q1 is **PARTIAL** and Q2–Q5 remain **OPEN**. Continue Q1's
-current-package evidence/decision work, not Q0's completed tooling or tests. One product-performance
+Q0 is **DONE locally**; Q1 is **BLOCKED for measured acceptance** after the
+bounded v4 retry, and Q2–Q5 remain **OPEN**. Do not rerun Q1 or Q0's completed
+tooling without the explicit reopening evidence below. One product-performance
 hypothesis is active at a time; independent correctness review and release preparation may
 proceed in parallel, but never builds/tests/installers alongside benchmark measurements.
 **2026-09-27 sequencing clarification:** the new quiet-host 100K Add deficit
@@ -294,12 +295,68 @@ the first controls show host drift or a contract mismatch.
 | Order | Outcome, not just tooling | Primary files and acceptance boundary |
 | --- | --- | --- |
 | Q0 — DONE locally | Make localized benchmark execution safe and genuinely bounded | `vitest.config.ts`, `benchmarks/run-vitest-benches.mjs`, their Node/discovery tests, and the lazy reduction inventory. Real archive-safe discovery, lossless failure/retry evidence and native/Wasm one-case smokes pass. This is runner/reliability work, not a numerical speedup. |
-| Q1 — now, P0 | Establish reliable current-build reductions and decide the worker-aware candidate | `benchmarks/local-comparison.mjs`, `comparison-report.mjs`, `comparison-lifecycle.mjs`, `compare-local-reports.mjs`; `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, `crates/core/src/reduce.rs`. Follow the bounded packet below. Require a tested, source-backed decision and stable current-build target/preservation evidence. Dispose of the historical anomaly explicitly; neither an unexplained noisy rerun nor archival alone completes Q1. |
-| Q2 — next, P0 | Decide the current pool trade-off before another Add loop experiment | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. Recheck the stable 14.51% reverse-b42/131072 loss, batches 40/41/42, preallocated 100K and both size orders against matched builds differing only in pool policy. Keep, simplify or revise from latency and absolute RSS together; a revert also needs evidence. |
+| Q1 — BLOCKED for measured acceptance | Establish reliable current-build reductions and decide the worker-aware candidate | The current-source guard stays provisionally included with no accepted gain. The v4 candidate 1M row failed stability, so no further timing retry is authorized without new discriminating evidence and an explicit reopening decision. `benchmarks/local-comparison.mjs`, `comparison-report.mjs`, `comparison-lifecycle.mjs`, `compare-local-reports.mjs`; `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, `crates/core/src/reduce.rs` own any future reopening. |
+| Q2 — P0, measured decision blocked by placement-sensitive 100K controls | Decide the current pool trade-off before another Add loop experiment | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. Keep the 32 MiB product policy while the matched preservation gate is inconclusive. Recheck batches 40/41/42, preallocated 100K and both size orders only with a measurement design that accounts for unfavorable placement as well as absolute RSS. |
 | Q3 — P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | Same Add/pool/facade owners and current diagnostics. Confirm allocation, finalizer lifetime, copies or kernel time actually dominate; change one owner. Target >=80% of NumPy, then 100%, and >=100% of matched JS. Preserve 1M Add, preallocated Add, reductions, joins and memory. Fresh evidence may reorder Q3/Q4, with a written reason. |
 | Q4 — P1 | Improve native matmul with the smallest justified dispatch/backend change | `crates/core/src/{blas,tuning,linalg}.rs`, `benchmarks/linalg.bench.ts`, `layout-diagnostics.mjs`, `crates/core/examples/layout_matmul.rs`. Establish current supported-path performance first: September's experimental 512 result was already approximately 80% of NumPy, not proof that the current stable facade passes. Start with existing backend/task granularity and copies at 64/128/256/512/1024 plus neighboring and rectangular/batched shapes. Target fixed-thread 256/512 >=80%, then 100%, and a repeatable gain over the current baseline; inherited threading must be stable. No multi-library migration without core evidence; a new backend also owns packaging/license/ABI validation. |
 | Q5 — P2 | Improve experimental sort or Wasm only after supported native blockers, unless a real user workload changes priority | `crates/core/src/sort.rs`, `crates/wasm/src/lib.rs`, `scripts/build-wasm.mjs`, `benchmarks/{sorting.bench.ts,wasm-report.mjs,wasm-report-worker.mjs}`. Sort 100K/1M first target 80%, then 100% of NumPy with exact special-value semantics. Measure scalar/SIMD/relaxed-SIMD separately; prefer shared-core wins and preserve fallback correctness/memory. Do not silently promote experimental APIs. |
 | Preservation, every retained candidate | Keep demonstrated strengths and characterize the uncertain ones | Large concatenate and allocating/preallocated cumsum are preservation targets, not automatic rewrite targets. Sum remains a protected investigation target, not a currently proven win. Use explicit extended case selections alongside the existing four fast canaries; do not silently make every `--canaries` invocation a full-suite run. |
+
+**2026-09-27 Q2 cap-boundary diagnostic — OPEN, no product edit.** An isolated
+copy of the current Q1 after-package changed only `pool.rs`'s
+`MAX_SURPLUS_BYTES` from 32 to 34 MiB (plus the rebuilt native binary); all
+other copied package files remained byte-identical. Current-source core pool
+tests passed in default and no-default builds. Untimed `pool_transitions`
+showed recurring ~0.8/1.0 MiB payload requests at retained batch 41 and
+~1.6/2.0 MiB at batch 42 for the 32 MiB policy, in both size orders; the 34
+MiB variant reused those warm buffers. Three counterbalanced, fixed-count
+reverse-b42 Add pairs favored 34 MiB by median paired throughput of 13.1%
+stable, 18.1% experimental and 17.4% raw, with each measured layer below 3%
+within-run MAD. The alpha memory contract passed three times per side:
+after-GC RSS was 93.76–93.78 MiB at 32 MiB versus 95.53–95.73 MiB at 34
+MiB; sampled peaks were 103.54–103.82 MiB across both sides. This is a
+measured latency/idle-memory trade-off, not an accepted speedup. The initial
+nine-case preservation screen and its reversed-order repeat completed, but
+the packet stopped before a third pair:
+the 100K allocating-Add `Float64Array` control had 13.1–22.5% within-run
+MAD, and the ndarx 100K preallocated difference reversed from +33.9% to
+−33.6%. Do not select a favorable screen or ship the cap increase. Keep
+Q2 OPEN. A subsequent three-process, two-case same-package A/A (the *same*
+32 MiB native binary each time) reproduced the problem: stable allocating
+100K Add ranged 6,992–8,562 ops/s; experimental preallocated 100K ranged
+36,337–48,237 ops/s; its `Float64Array` control ranged 26,482–32,362
+ops/s. Thus the screen swings cannot be attributed to the cap difference.
+**Placement/host follow-up DONE diagnostically, not Q2 acceptance:** the
+unchanged current-core `preallocated_layout` release executable (`0c0d6f44…`)
+ran eight retained, complete six-round 100K reports: two fresh processes for
+each baseline/offsets set, with and without a 100K preparation history.
+All 48 case observations passed full correctness; maximum within-case MAD
+was 2.53%. Seven observations had an output/input *virtual* pointer distance
+of an integer MiB plus 8, 16 or 24 bytes, and took 103–114 µs per core Add;
+the other 41 took 13–20 µs. Preparation sometimes changed that distance
+and moved the *same requested residue case* between fast and slow timings.
+Eight-second total-CPU samples before and after collection had medians of
+1.1% and 1.9%, respectively, on the High performance plan; they are not a
+continuous host-load or frequency trace. This is a strong placement
+association in a core-only diagnostic, not proof of a physical-cache mechanism
+or a direct mapping to the Node Add fixture. The Node same-package A/A also
+varied in its JavaScript baseline, so do not attribute every Node swing to
+core placement. No product or comparison-runner defect was established.
+
+Do not spend more full-policy Q2 runs hoping for a favorable placement.
+Before reopening acceptance, devise a bounded, auditable matched measurement
+that identifies or controls the *actual Node* buffer geometry across both
+packages without excluding slow placements or changing the public operation.
+If that is disproportionate, explicitly keep 32 MiB and move to independent
+correctness/product work while recording Q2 speed as unresolved. Once a valid
+control exists, run the specified three-process screen, extended preservation,
+both size orders and absolute memory before a keep/revise decision. The cap
+diagnostic JSON is under
+`benchmarks/reports/local/2026-09-27-q2-cap34-v1/` (ignored, local);
+the eight complete core placement reports are under
+`benchmarks/reports/local/2026-09-27-q2-placement-v1/` (ignored, local);
+neither package is a retained release archive. Q1's blocked acceptance is
+unchanged.
 
 ### Q0 — finish fast, reliable local feedback before more timing
 
@@ -567,7 +624,7 @@ DONE; only its separately scoped authenticated workflow remains eligible release
 Do not start another numerical candidate or repeat the same noisy measurements. This
 dependency pauses timing, not a reproduced independent correctness fix.
 
-**2026-09-27 current-source Q1 offline preparation (DONE; timing OPEN):** the
+**2026-09-27 current-source Q1 offline preparation (DONE; timing INCONCLUSIVE):** the
 September 7 pair is source-stale after later public/native boundary changes.
 Fresh local diagnostic exports from clean source commit `45539e4` are under
 `benchmarks/reports/local/2026-09-27-q1-current-matched-v1/`. The preparer
@@ -589,9 +646,164 @@ threadpoolctl 3.6.0 / scipy-openblas preflight passed; the canonical and
 sum-neighbor manifest parent hashes match, and full-policy dry-runs selected
 three sum cases (27.0 scheduled seconds/report) and nine preservation cases
 (41.4 seconds/report). The checkout's original compiled `dist/` inventory
-was restored with 187/187 byte-identical files. No Q1 timing, memory
-packet, candidate acceptance or retry was spent. Use this fresh pair, not
-the September 7 packages, for the next separately authorized quiet window.
+was restored with 187/187 byte-identical files. No memory packet or candidate
+acceptance followed. Use this fresh pair, not the September 7 packages, for
+the next separately authorized quiet window.
+
+**2026-09-27 quiet-window Q1 attempt (stopped at stage 1):** with maintainer
+authorization, Docker Desktop and WSL were temporarily stopped; a 12-sample
+pre-run idle check ranged 0–2.6% CPU. Fresh owner-context full-policy reports
+in `benchmarks/reports/local/2026-09-27-q1-current-decision-v1/` cover the
+first before/after sum pair and the reversed after/before pair. All recorded
+correctness checks passed. Pair 1's ndarx within-run MADs were below 5%, and
+the after guard showed 27–75% higher median throughput across stable and
+experimental sum sizes. Those provisional gains are **not acceptance**: the
+second baseline's experimental 10M sum row had 5.41% within-run MAD, over
+the predeclared 5% limit. Following the early-stop rule, no third pair,
+neighbor/preservation timing, memory packet or repeated-comparator verdict was
+collected. Q1 remains OPEN; do not substitute the partial packet for three
+passing pairs or a current NumPy speed claim. Retain all four raw reports and
+inspect host/order and 10M variability before deciding whether a fresh,
+separately authorized retry is justified. The source and package bytes are
+unchanged. Host restoration needs attention: Ubuntu accepted a launch command,
+but Docker Desktop did not restart. Its 4.74.0 backend log reports an
+inaccessible stale `AppData/Local/Docker/run/dockerInference` socket; targeted
+Windows removal also returned error 1920. The three previously healthy Rivet
+containers could not be verified afterward. This external service issue does
+not gate ndarx source validation or a later independently controlled local
+timing window; do not assume those workloads were restored. No Docker reset
+or volume operation was attempted.
+
+**Follow-up without a new timing retry:** the second before report's 10M
+median fell 5.0% (stable) and 7.3% (experimental) from the first before
+report; its NumPy 10M median fell 3.3% and its JS controls also declined.
+This is consistent with shared time/order disturbance, but there was no
+continuous host telemetry during the four reports, so it does not establish
+a cause or waive the 5% stop rule. A later 30-second idle sample still peaked
+at 8.69% CPU (mean 1.65%); do not spend the bounded retry merely because one
+shorter sample or one pair looks clean. Deterministic current-source checks
+passed: the full `ndarx-core` test suite, the native `test:ci` suite (3,946
+tests plus 92 native layout fixtures), and the full forced-Wasm suite (3,946
+tests; the native-only layout fixtures are skipped). The initial sandboxed
+forced-Wasm run had three npm-cache/Git-access failures; the same full suite
+passed with repository-owner access and `npm_config_cache` under `target/`.
+The comparison harness passed 63/64 tests (one skip); the broader diagnostic
+harness passed 550/552 (two skips) with the same owner/cache conditions after
+seven sandbox-only Git/cache failures. Report selection, identity and policy
+tests therefore found no runner defect that explains the unstable 10M row.
+These checks support correctness, not Q1 performance acceptance. Keep the
+existing worker-aware guard provisionally; Q1 speed, neighbors, preservation
+and memory remain OPEN. The next timing attempt needs a named, observed host
+condition change and the full unchanged stage protocol, not replacement rows
+for this stopped packet.
+
+**Subsequent retry preflight (no timing or retry spent):** after a time-separated
+host check, 30 one-second CPU samples ranged 0–16.75% (mean 4.34%), worse
+than both the previous 0–2.6% pre-run window and the later 0–8.69% follow-up.
+A 20-second process-CPU sample found no persistent dominant workload and
+cannot exclude short-lived bursts. No unrelated applications or services
+were stopped. The existing comparator was run on the two original pairs,
+producing fresh `sum-pair-r{1,2}-diagnostic-verdict.json` files alongside the
+four raw reports: pair 1 reports six ndarx improvements and unchanged
+controls; pair 2 marks experimental 10M unstable at 5.41% before MAD.
+These are single-pair diagnostics, not a repeated verdict. The changed-host
+precondition for the sole bounded retry was not met, so no new Q1 timing,
+neighbor, preservation or memory process was launched. Continue only after
+an observed, sustained host-condition change; Docker restoration is not an
+ndarx prerequisite.
+
+**Host-uncontrolled Q1 run with maintainer approval (stopped at neighbor
+collection):** `benchmarks/reports/local/2026-09-27-q1-current-decision-v2/`
+retains six full-policy sum reports and their three-pair repeated verdict.
+Every ndarx sum row passed correctness and the 5% within/across-run stability
+policy; the stable after guard improved median throughput by 73.5% at 100K,
+25.4% at 1M and 32.6% at 10M, with all three original pairs agreeing and
+matched JS controls unchanged. Independently measured NumPy 10M was unstable
+(5.20% within-run MAD in the first before report; 8.70% across-run range on
+the after side), so no current NumPy percentage or controlled-host claim is
+accepted. The first neighbor collection failed after timing, leaving its
+`before-neighbors-r1.json.in-progress.json` failure marker: explicit `--case`
+selection of every case in the three-case custom manifest was mislabeled
+`subset`, contradicting the report schema. The packet stopped on that
+collection failure; the failed path was not overwritten. The producer now
+derives `caseSet` from selected versus manifest case counts, with a focused
+regression test and a separate quick custom-manifest smoke confirming `full`.
+This changes selection metadata, not the measured operation or package bytes.
+Q1 still lacks a complete valid neighbor/preservation/memory packet.
+
+**Fresh v3 after the metadata repair (stopped at neighbor stability):** all six
+sum reports and `sum-repeated-verdict.json` under
+`benchmarks/reports/local/2026-09-27-q1-current-decision-v3/` satisfy the
+predeclared sum-stage gates. Stable sum throughput improved 72.0% at 100K,
+29.0% at 1M and 28.2% at 10M; experimental rows also improved, each original
+pair agrees, every ndarx row is stable, and all matched JS/NumPy controls are
+unchanged. The first full-policy neighbor baseline then reported 10.10%
+within-run MAD for stable 100,001-element sum (experimental 4.58%), while
+both JS controls at that size stayed below 1% MAD. The valid report records
+`caseSet: full`. Following the original rule, v3 stopped before its matching
+neighbor candidate, preservation and memory reports; it is **not** a completed
+Q1 decision. A separately named, report-only candidate-side neighbor
+diagnostic in `2026-09-27-q1-threshold-variability-diagnostic-v1/` found the
+100,001-element stable candidate at 0.37% MAD and about 100% higher median
+throughput than that noisy baseline, while the 99,999-element ndarx rows were
+roughly unchanged. Its single-pair comparator still marks the stable
+100,001-element row unstable because of the baseline. This supports the
+one-worker dispatch hypothesis but cannot substitute for a complete packet.
+
+**Q1 prospective evidence-policy repair (DONE locally; subsequent timing inconclusive; do not grandfather v1–v4):** the current
+baseline-MAD early stop protects against noise, but it also prevents a
+candidate that *removes baseline instability* from ever clearing the same
+gate. A separately opt-in, prospective stability-repair decision rule is now
+implemented in `benchmarks/compare-local-reports.mjs` and its tests. It
+retains every raw baseline observation, flags baseline instability, and requires
+three fresh counterbalanced pairs, candidate within/across-run MAD <=5%,
+candidate-median range <=10%, unchanged stable controls, every paired target improvement >10%, and a
+conservative lower bound (smallest candidate observation median at least 110%
+of the largest baseline observation median) for any baseline-unstable target.
+The normal comparator remains unchanged. Name affected case IDs explicitly with
+`--stability-repair-case`; a named case without an unstable ndarx baseline
+fails closed. Every input must postdate the frozen 2026-09-27T08:09:54Z rule;
+v1–v4 cannot be reclassified. Original pair verdicts and baseline warnings
+are still retained.
+Unchanged/preservation rows use the original no-regression and stability
+rules; the full neighbor, preservation, correctness and absolute-memory gates
+remain mandatory. Reject if fresh reports cannot distinguish a repaired
+dispatch from host/order effects. Neither v1–v3 nor the single candidate-side
+diagnostic is acceptance. This is a local keep/discard path, not a NumPy or
+public performance claim. The new rule's offline tests passed; Q1 timing,
+preservation and memory remain OPEN.
+
+**First post-policy Q1 attempt (v4; stopped at stage 1):** the two original
+full-policy sum reports and their immutable single-pair comparator result are
+under `benchmarks/reports/local/2026-09-27-q1-current-decision-v4/`. The
+current-source before/after pair used the pinned Python 3.12.10 / NumPy 2.2.6
+preflight and the verified matched packages. All reported controls were
+unchanged. Stable ndarx medians rose 75.33% at 100K and 30.27% at 10M;
+the 1M median rose 31.62%, but its candidate stable row had 7.87% within-run
+MAD and the comparator exited inconclusive. This is **candidate** instability,
+so the prospective baseline-repair rule cannot waive it. No reversed/third
+sum pair, neighbor, preservation or memory report was collected. Do not
+retry merely to replace this row or infer Q1 acceptance from the two stable
+sizes. v4 predates the final frozen rule timestamp and cannot be reclassified;
+Q1 speed disposition remains OPEN. Under the existing bounded-retry rule, this
+worker-guard speed experiment is now **BLOCKED — no further retry is authorized
+by this plan** without genuinely new discriminating evidence and a reviewed
+decision to reopen it. Keep the already-included guard as an unaccepted local
+source choice, not a proved speedup; Q2 may inspect the current source without
+assuming Q1 performance acceptance. The local policy and diagnostic suites
+pass; sandboxed Git/cache-only failures were separately reproduced as a
+passing owner-context diagnostic suite (553 passed, two skipped).
+
+**Local package smoke after the Q1 stop:** `package:verify` passed with an
+in-repository npm cache (204 packed files). Empty-consumer native CJS, ESM,
+TypeScript and documented workflow smokes passed; forced-Wasm CJS/ESM, all
+three flavors, memory health and the same examples passed. The default
+sandbox attempt could not write the user npm cache or read the Git checkout
+identity; owner-context reruns passed. These are self-run, current compiled
+package diagnostics, not a clean-SHA A3 matrix, seven-platform A4 archive
+bundle or independent A5 application reports. The Wasm memory report itself
+marks release claim eligibility false because source/artifact provenance is
+not established for this mutable local package.
 
 Use `node benchmarks/comparison-report.mjs --preflight --threads 1` for untimed
 Python/NumPy/BLAS dependency checks, adding the recorded `--python-bin`/`--python-arg`
@@ -1528,7 +1740,7 @@ untouched tests; that separate cleanup is not claimed DONE or hidden by lint all
 
 ### Release completion order and parallel product work
 
-The [active delivery milestone](#active-delivery-milestone--one-candidate-two-real-users-2026-09-09)
+The [active delivery milestone](#active-delivery-milestone--local-candidate-first-independent-users-open)
 sets the A0–A5 readiness, bounded product-work and candidate sequence. The
 [local performance queue](#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07)
 still owns Q1/Q2 dispositions and subsequent measured optimization. The sequence below

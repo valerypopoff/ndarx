@@ -208,6 +208,15 @@ export function requiredWilliamsRounds(implementationCounts) {
   return required;
 }
 
+export function comparisonCaseSet(selectedCount, manifestCount) {
+  if (!Number.isSafeInteger(manifestCount) || manifestCount < 1
+      || !Number.isSafeInteger(selectedCount) || selectedCount < 1
+      || selectedCount > manifestCount) {
+    throw new Error('selected and manifest case counts must be valid positive counts');
+  }
+  return selectedCount === manifestCount ? 'full' : 'subset';
+}
+
 export function expectedOutputLength(benchmarkCase) {
   const n = benchmarkCase?.shape?.at(-1);
   switch (benchmarkCase?.operation) {

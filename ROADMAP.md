@@ -5,6 +5,14 @@ Last reviewed: 2026-09-23 (A1.4/A2 source work is DONE locally. Committed
 source repair reopens A3. Hosted archives, canaries and
 publication remain unverified.)
 
+2026-09-27 local-first update: the prospective Q1 stability-repair comparator
+and documentation are implemented, but a fresh current-source sum pair stopped
+on 7.87% candidate within-run MAD at 1M. Under the bounded retry rule Q1
+measured acceptance is blocked, not a speed win. Self-run packed native and
+forced-Wasm consumer smokes pass on Windows/Node 22; they do not replace a
+new exact-SHA A3, hosted A4 or independent A5 reports. No paid rehearsal or
+publication was started. See the active status in `plan.md`.
+
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
 [remaining-work map in `plan.md`](plan.md#remaining-work-implementation-map) is the detailed

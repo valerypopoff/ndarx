@@ -1141,6 +1141,41 @@ Q1's worker-guard matched packages have since been rebuilt from current
 source and passed offline identity, scalar-sum and pinned-Python preflight;
 their [timed decision remains open](../plan.md#q1--remaining-decision-and-packet-protocol).
 
+The 2026-09-27 Q2 cap-only diagnostic used the current Q1 after-package and
+an isolated native rebuild differing in source only by the 32→34 MiB surplus
+limit. Untimed counters reproduced the batch-41/42 reallocation boundary and
+removed it at 34 MiB. Three fixed-count reverse-b42 pairs showed a median
+13.1% stable Add throughput gain, while three alpha memory runs per side put
+after-GC RSS about 1.8–2.0 MiB higher and sampled peak RSS nearly unchanged.
+Both sides passed the alpha memory contract. This is not a production decision:
+the first two nine-case preservation screens (opposite package orders) had a
+13.1–22.5% MAD on the 100K allocating-Add JavaScript control and an opposing
+~34% swing on ndarx preallocated 100K Add. A separate three-process,
+two-case same-package A/A confirmed run-context variation without a pool
+change: stable allocating 100K Add ranged 6,992–8,562 ops/s and experimental
+preallocated 100K ranged 36,337–48,237 ops/s. Its `Float64Array`
+preallocated control ranged 26,482–32,362 ops/s. A follow-up with the same
+current-core release executable retained eight complete 100K layout reports
+across baseline/offsets sets and with/without 100K preparation history. All
+48 case observations passed correctness and had at most 2.53% within-case MAD.
+The seven observations whose output/input *virtual* distance was an integer
+MiB plus 8/16/24 bytes took 103–114 µs per Add; the other 41 took 13–20 µs.
+Changing untimed preparation sometimes moved the same requested-residue case
+between those groups. Before/after eight-second CPU samples were quiet, but
+no continuous frequency/load evidence was captured. This is a core placement
+association, not a proved hardware cause or measured Node-pointer identity;
+the JavaScript A/A control also varied. Q2 remains OPEN and its measured
+acceptance is blocked. Do not chase green reruns or remove unfavorable
+placements. A future Q2 comparison needs a bounded, auditable control for
+actual Node buffer geometry on both matched packages, then the predeclared
+preservation and memory packet. If that control is disproportionate, keep the
+32 MiB policy and proceed with independent product work while leaving the
+speed trade-off unresolved. No cap change was made to shipped source, no current
+NumPy percentage follows, and Q1's blocked measured acceptance is unchanged.
+See the [Q2 stop record](../plan.md#immediate-execution-queue) and ignored
+local JSON in `benchmarks/reports/local/2026-09-27-q2-cap34-v1/` and
+`benchmarks/reports/local/2026-09-27-q2-placement-v1/`.
+
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 
 Owning seams:

@@ -37,6 +37,91 @@ function reportSets(beforeHz = [100, 100, 100], afterHz = [120, 120, 120]) {
   return [make(beforeHz, 0), make(afterHz, 1)];
 }
 
+function repairSets() {
+  const sets = reportSets();
+  for (const [side, reports] of sets.entries()) for (const [index, report] of reports.entries()) {
+    report.generatedAt = new Date(Date.UTC(2026, 8, 27, 9, index * 2 + side)).toISOString();
+  }
+  // Completion order for three alternating pairs is B,A / A,B / B,A.
+  [sets[0][1].generatedAt, sets[1][1].generatedAt] = [sets[1][1].generatedAt, sets[0][1].generatedAt];
+  for (const report of sets[0]) setRounds(report, [90, 100, 110, 90, 100, 110, 90, 100, 110, 90, 100, 110]);
+  for (const report of sets[1]) setRounds(report, Array(12).fill(150));
+  return sets;
+}
+
+test('prospective stability repair requires explicit case, counterbalanced pairs and unchanged controls', () => {
+  const sets = repairSets();
+  const caseId = sets[0][0].cases[0].id;
+  assert.equal(compareLocalReportSets(...sets).rows[0].status, 'unstable', 'default policy is not relaxed');
+  const verdict = compareLocalReportSets(...sets, { stabilityRepairCaseIds: [caseId] });
+  assert.equal(verdict.rows[0].status, 'stability-repair-pass');
+  assert.equal(verdict.rows[0].stabilityRepair.conservativeRatio, 1.5);
+  assert.ok(verdict.rows[0].warnings.includes('within-observation-mad-above-5-percent'), 'raw baseline warning is retained');
+  assert.equal(verdict.stabilityRepairPolicy.verdict, 'local-diagnostic-pass');
+  assert.equal(verdict.pairs.length, 3);
+  assert.equal(verdict.claimEligibility.eligible, false);
+  assert.throws(() => compareLocalReportSets(...sets, { stabilityRepairCaseIds: ['missing'] }), /no unstable ndarx baseline/);
+  const old = repairSets();
+  for (const reports of old) for (const report of reports) report.generatedAt = report.generatedAt.replace('2026-09-27', '2026-09-07');
+  assert.throws(() => compareLocalReportSets(...old, { stabilityRepairCaseIds: [caseId] }), /postdate frozen policy/);
+  assert.throws(() => compareLocalReportSets(...sets, { stabilityRepairCaseIds: [caseId, caseId] }), /distinct non-empty/);
+  const wrongOrder = repairSets();
+  [wrongOrder[0][1].generatedAt, wrongOrder[1][1].generatedAt] = [wrongOrder[1][1].generatedAt, wrongOrder[0][1].generatedAt];
+  assert.throws(() => compareLocalReportSets(...wrongOrder, { stabilityRepairCaseIds: [caseId] }), /counterbalanced/);
+  const drifting = repairSets();
+  for (const report of drifting[1]) {
+    const measurement = report.cases[0].measurements[2];
+    measurement.statistics.roundHz = Array(12).fill(120);
+    Object.assign(measurement.statistics, summarizeComparisonRounds(measurement.statistics.roundHz));
+    report.comparisons = buildPairwiseComparisons(report.cases);
+  }
+  assert.equal(compareLocalReportSets(...drifting, { stabilityRepairCaseIds: [caseId] }).stabilityRepairPolicy.verdict,
+    'inconclusive-or-regressed');
+});
+
+test('stability repair rejects insufficient pair gain, weak lower bound and candidate variation', () => {
+  const caseId = repairSets()[0][0].cases[0].id;
+  const weakPair = repairSets();
+  setRounds(weakPair[1][1], Array(12).fill(105));
+  let row = compareLocalReportSets(...weakPair, { stabilityRepairCaseIds: [caseId] }).rows[0];
+  assert.equal(row.status, 'unstable');
+  assert.ok(row.stabilityRepair.reasons.includes('paired-improvement-not-above-10-percent'));
+  const weakBound = repairSets();
+  setRounds(weakBound[0][1], Array(12).fill(130));
+  for (const [index, report] of weakBound[1].entries()) setRounds(report, Array(12).fill(index === 1 ? 145 : 115));
+  row = compareLocalReportSets(...weakBound, { stabilityRepairCaseIds: [caseId] }).rows[0];
+  assert.equal(row.status, 'unstable');
+  assert.ok(row.stabilityRepair.reasons.includes('conservative-bound-below-110-percent'));
+  const noisyCandidate = repairSets();
+  setRounds(noisyCandidate[1][1], Array(12).fill(220));
+  row = compareLocalReportSets(...noisyCandidate, { stabilityRepairCaseIds: [caseId] }).rows[0];
+  assert.equal(row.status, 'unstable');
+  assert.ok(row.stabilityRepair.reasons.includes('candidate-is-unstable'));
+});
+
+test('stability-repair CLI is opt-in and retains an immutable diagnostic verdict', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ndarx-local-stability-repair-'));
+  try {
+    const sets = repairSets();
+    const caseId = sets[0][0].cases[0].id;
+    const paths = sets.map((reports, side) => reports.map((report, index) => {
+      const path = join(directory, `${side}-${index}.json`);
+      writeFileSync(path, JSON.stringify(report));
+      return path;
+    }));
+    const runner = fileURLToPath(new URL('./compare-local-reports.mjs', import.meta.url));
+    const args = paths.flatMap((group, side) => group.flatMap((path) => [side === 0 ? '--before' : '--after', path]));
+    const invoke = (extra = []) => spawnSync(process.execPath, [runner, ...args, ...extra], { encoding: 'utf8', windowsHide: true });
+    assert.equal(invoke().status, 2, 'default policy remains inconclusive');
+    const output = join(directory, 'verdict.json');
+    const accepted = invoke(['--stability-repair-case', caseId, '--output', output]);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(JSON.parse(readFileSync(output)).stabilityRepairPolicy.verdict, 'local-diagnostic-pass');
+    assert.equal(invoke(['--stability-repair-case', caseId, '--output', output]).status, 2, 'verdict cannot be overwritten');
+    assert.equal(invoke(['--stability-repair-case', 'missing']).status, 2);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test('local comparison permits changed build identity and rejects forged medians and MAD', () => {
   const before = fixture();
   const after = fixture('c'.repeat(40));

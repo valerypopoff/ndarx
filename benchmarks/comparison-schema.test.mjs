@@ -18,17 +18,27 @@ import {
   buildWilliamsSchedule,
   buildOperationAlignedWinLossSummary,
   buildPairwiseComparisons,
+  comparisonCaseSet,
   javascriptClosureDigest,
   requiredWilliamsRounds,
   validateComparisonManifest,
   validateComparisonEvidenceReport,
 } from './comparison-schema.mjs';
+
 import {
   beginComparisonOutputAttempt,
   commitComparisonOutput,
   failComparisonOutputAttempt,
   writeFreshComparisonOutput,
 } from './comparison-output.mjs';
+
+test('explicit selection of every manifest case is a full case set', () => {
+  assert.equal(comparisonCaseSet(3, 3), 'full');
+  assert.equal(comparisonCaseSet(2, 3), 'subset');
+  for (const [selected, manifest] of [[0, 3], [4, 3], [1, 0], [1.5, 3]]) {
+    assert.throws(() => comparisonCaseSet(selected, manifest), /valid positive counts/);
+  }
+});
 
 test('comparison JavaScript artifacts require canonical relative file names', () => {
   const source = comparisonReport({ packageIdentity: { name: 'ndarx', version: '0.1.0-alpha.1' },

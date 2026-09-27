@@ -854,6 +854,22 @@ ranges even when exit 0 reports no warning. The original single-pair CLI and
 `compareLocalReports()` API remain unchanged; `compareLocalReportSets()` provides
 the repeated evaluator without launching processes or rerunning measurements.
 
+For a *prospectively named* dispatch stability repair, repeated mode also accepts
+`--stability-repair-case <exact-case-id>` (repeat for each affected case). This
+is diagnostic only and does not relax the default comparator or reclassify older
+reports: every input must postdate the frozen `2026-09-27T08:09:54Z` policy.
+Supply exactly three fresh pairs completed in before/after,
+after/before, before/after order. Only a named ndarx row whose baseline exceeds
+5% within/across-run MAD can receive `stability-repair-pass`: candidate MAD must
+be at most 5% within/across runs, candidate-median range at most 10%, every
+paired throughput gain strictly above 10%, and the smallest candidate median
+at least 110% of the largest baseline median. All controls must be stable and
+unchanged; unnamed ndarx rows retain the normal policy. Raw baseline warnings,
+all original pair verdicts and a separate `stabilityRepairPolicy` result stay in
+the output. Exit 0 from this mode is only a local diagnostic stage result:
+correctness, all neighbor and preservation cases, absolute memory, independent
+host/process control and retained-package evidence remain separate gates.
+
 Wasm diagnostics also support `--list-cases`, repeatable `--case`, a bounded
 `--target-ms` override and `--wasm-flavor scalar|simd|relaxed-simd`:
 
@@ -1096,6 +1112,19 @@ is diagnostic-only and printed only after every size passes. Virtual address res
 relative lock order and timings do not establish physical page placement, CPU affinity,
 allocator traffic, RSS, a default-constructor problem, or the cause of a prior addon
 regression. A new example executable is not the same artifact as a preserved Node addon.
+
+The 2026-09-27 current-core 100K diagnostic illustrates why a low within-run
+MAD alone is insufficient: in eight complete six-round reports (baseline and
+offsets sets, with and without 100K preparation), seven case observations
+with output/input *virtual* distance of an integer MiB plus 8/16/24 bytes
+took 103–114 µs per Add, while the other 41 took 13–20 µs. Changing
+preparation moved the same requested-residue case between timing groups by
+changing relative distance. All passed correctness and had <=2.53% within-case
+MAD. The complete reports are in the ignored local
+`benchmarks/reports/local/2026-09-27-q2-placement-v1/` directory. This is
+core-only placement association, not proof of a physical-cache mechanism,
+Node addon buffer placement, or a pool-policy speedup. Do not filter slow
+placements from a candidate comparison.
 
 Build release artifacts before measuring:
 

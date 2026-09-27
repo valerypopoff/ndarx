@@ -8,6 +8,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { summarizeComparisonRounds, validateComparisonEvidenceReport } from './comparison-schema.mjs';
 import { writeFreshComparisonOutput } from './comparison-output.mjs';
 
+// Prospective local diagnostic policy. Earlier Q1 v1-v4 reports were collected
+// before this rule was frozen and must not be retrospectively reclassified.
+const STABILITY_REPAIR_POLICY_FROZEN_AT = '2026-09-27T08:09:54.000Z';
+
 function measuredStatistics(measurement) {
   const { medianHz, madPercent } = summarizeComparisonRounds(measurement.statistics.roundHz);
   return { hz: medianHz, madPercent };
@@ -118,7 +122,7 @@ function observationStatistics(reports, row) {
 }
 
 /** Repeated local observations, not proof of independent processes or protected acceptance. */
-export function compareLocalReportSets(before, after) {
+export function compareLocalReportSets(before, after, { stabilityRepairCaseIds = [] } = {}) {
   if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length
       || before.length < 3 || before.length > 32) {
     throw new Error('repeated comparison requires equal groups of 3..32 observations');
@@ -145,6 +149,17 @@ export function compareLocalReportSets(before, after) {
     }
   }
   observationOrder.sort((left, right) => left.generatedAt.localeCompare(right.generatedAt));
+  const repairCases = new Set(stabilityRepairCaseIds);
+  if (repairCases.size !== stabilityRepairCaseIds.length || stabilityRepairCaseIds.some((id) => typeof id !== 'string' || !id)) {
+    throw new Error('stability repair requires distinct non-empty case IDs');
+  }
+  if (repairCases.size && (before.length !== 3
+      || observationOrder.map((entry) => entry.side).join(',') !== 'before,after,after,before,before,after')) {
+    throw new Error('stability repair requires exactly three counterbalanced before/after, after/before, before/after pairs');
+  }
+  if (repairCases.size && observationOrder.some((entry) => entry.generatedAt <= STABILITY_REPAIR_POLICY_FROZEN_AT)) {
+    throw new Error(`stability repair requires every report to postdate frozen policy ${STABILITY_REPAIR_POLICY_FROZEN_AT}`);
+  }
   const pairRows = pairs.map((pair) => new Map(pair.rows.map((row) => [`${row.caseId}\0${row.implementation}`, row])));
   const rows = pairs[0].rows.map((row) => {
     const left = observationStatistics(before, row);
@@ -167,7 +182,7 @@ export function compareLocalReportSets(before, after) {
         && Math.max(left.rangePercent, right.rangePercent) > Math.abs(throughputChangePercent)) {
       warnings.push('observation-range-exceeds-throughput-change');
     }
-    return {
+    const result = {
       caseId: row.caseId, implementation: row.implementation,
       beforeHz: left.medianHz, afterHz: right.medianHz,
       beforeMadPercent: Math.max(left.acrossRunMadPercent, ...left.withinRunMadPercent),
@@ -176,7 +191,37 @@ export function compareLocalReportSets(before, after) {
       warnings, before: left, after: right,
       pairedStatuses: observationRows.map((entry) => entry.status),
     };
+    if (repairCases.has(row.caseId) && row.implementation.startsWith('ndarx/')) {
+      const baselineUnstable = left.acrossRunMadPercent > 5 || left.withinRunMadPercent.some((value) => value > 5);
+      // Three medians can have zero MAD despite one grossly different process.
+      const candidateStable = right.acrossRunMadPercent <= 5 && right.rangePercent <= 10
+        && right.withinRunMadPercent.every((value) => value <= 5);
+      const eachPairImproves = observationRows.every((entry) => entry.throughputChangePercent > 10);
+      const conservativeBoundPasses = right.minimumMedianHz >= left.maximumMedianHz * 1.1;
+      const reasons = [
+        !baselineUnstable && 'baseline-is-not-unstable',
+        !candidateStable && 'candidate-is-unstable',
+        !eachPairImproves && 'paired-improvement-not-above-10-percent',
+        !conservativeBoundPasses && 'conservative-bound-below-110-percent',
+      ].filter(Boolean);
+      result.stabilityRepair = {
+        baselineUnstable, candidateStable, eachPairImproves, conservativeBoundPasses,
+        conservativeRatio: right.minimumMedianHz / left.maximumMedianHz,
+        reasons,
+      };
+      if (baselineUnstable) result.status = reasons.length ? 'unstable' : 'stability-repair-pass';
+    }
+    return result;
   });
+  if (repairCases.size) {
+    for (const id of repairCases) {
+      if (!rows.some((row) => row.caseId === id && row.implementation.startsWith('ndarx/') && row.stabilityRepair?.baselineUnstable)) {
+        throw new Error(`stability repair case has no unstable ndarx baseline: ${id}`);
+      }
+    }
+  }
+  const controlsPass = rows.filter((row) => !row.implementation.startsWith('ndarx/'))
+    .every((row) => row.status === 'unchanged');
   return {
     schemaVersion: 1, suite: 'ndarx-local-repeated-before-after', generatedAt: new Date().toISOString(),
     claimEligibility: { eligible: false, reasons: ['local-diagnostic', 'independent-process-execution-not-established'] },
@@ -187,6 +232,13 @@ export function compareLocalReportSets(before, after) {
       observationOrder: 'unique chronological completion timestamps do not prove independent or non-overlapping processes',
       disagreement: 'paired stable verdict disagreement or ranges exceeding a claimed change remain inconclusive' },
     before: localBuild(before[0]), after: localBuild(after[0]), observationOrder, pairs, rows,
+    ...(repairCases.size ? { stabilityRepairPolicy: {
+      frozenAt: STABILITY_REPAIR_POLICY_FROZEN_AT, caseIds: [...repairCases], controlsPass,
+      verdict: controlsPass && rows.filter((row) => row.implementation.startsWith('ndarx/'))
+        .every((row) => ['unchanged', 'improvement', 'stability-repair-pass'].includes(row.status))
+        ? 'local-diagnostic-pass' : 'inconclusive-or-regressed',
+      limitations: ['local-diagnostic', 'completion-order-does-not-prove-nonoverlap', 'full-preservation-correctness-and-memory-gates-remain-separate'],
+    } } : {}),
   };
 }
 
@@ -225,20 +277,21 @@ export function readReport(path, remainingInputBytes = MAX_INPUT_BYTES) {
 
 export function main(args = process.argv.slice(2)) {
   if (args.includes('--help')) {
-    console.log('Usage: npm run bench:local:compare -- --before <report.json> --after <report.json> [--output <new-verdict.json>]\nRepeat --before and --after for equal groups of 3..32 distinct observations, in chronological order per group.\nExit 0: no ndarx warning; 1: stable ndarx regression over 10%; 2: incomparable/invalid or inconclusive ndarx evidence (MAD, range or paired-verdict disagreement). Diagnostic only.');
+    console.log('Usage: npm run bench:local:compare -- --before <report.json> --after <report.json> [--output <new-verdict.json>] [--stability-repair-case <case-id>]\nRepeat --before and --after for equal groups of 3..32 distinct observations, in chronological order per group. Stability repair requires exactly three counterbalanced pairs, an explicitly named unstable ndarx baseline and unchanged stable controls; it never completes preservation or memory gates.\nExit 0: no ndarx warning (and passing controls in stability-repair mode); 1: stable ndarx regression over 10%; 2: incomparable/invalid or inconclusive evidence. Diagnostic only.');
     return 0;
   }
-  const options = { before: [], after: [] };
+  const options = { before: [], after: [], stabilityRepairCase: [] };
   for (let i = 0; i < args.length; i += 2) {
-    if (!['--before', '--after', '--output'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error('expected --before, --after or --output followed by a path');
-    const key = args[i].slice(2);
+    if (!['--before', '--after', '--output', '--stability-repair-case'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--')) throw new Error('expected --before, --after, --output or --stability-repair-case followed by a value');
+    const key = args[i] === '--stability-repair-case' ? 'stabilityRepairCase' : args[i].slice(2);
     if (key === 'output') {
       if (options.output) throw new Error(`duplicate ${args[i]}`);
       options.output = resolve(args[i + 1]);
-    } else options[key].push(resolve(args[i + 1]));
+    } else options[key].push(key === 'stabilityRepairCase' ? args[i + 1] : resolve(args[i + 1]));
   }
   if (!options.before.length || !options.after.length) throw new Error('--before and --after are required');
   const single = options.before.length === 1 && options.after.length === 1;
+  if (single && options.stabilityRepairCase.length) throw new Error('stability repair requires three repeated pairs');
   if (!single && (options.before.length !== options.after.length || options.before.length < 3 || options.before.length > 32)) {
     throw new Error('repeated comparison requires equal groups of 3..32 observations');
   }
@@ -254,7 +307,8 @@ export function main(args = process.argv.slice(2)) {
     throw new Error('before and after must be distinct observations');
   }
   const verdict = single ? compareLocalReports(before[0].report, after[0].report)
-    : compareLocalReportSets(before.map((entry) => entry.report), after.map((entry) => entry.report));
+    : compareLocalReportSets(before.map((entry) => entry.report), after.map((entry) => entry.report),
+      { stabilityRepairCaseIds: options.stabilityRepairCase });
   const inputs = Object.fromEntries([['before', before], ['after', after]].map(([side, entries]) =>
     [side, entries.map((entry, index) => ({ path: options[side][index], sha256: entry.sha256 }))]));
   verdict.inputs = single ? { before: inputs.before[0], after: inputs.after[0] } : inputs;
@@ -266,7 +320,9 @@ export function main(args = process.argv.slice(2)) {
     [single ? 'after MAD %' : 'after max MAD %']: row.afterMadPercent.toFixed(2), status: row.status,
     ...(!single ? { warnings: row.warnings.join(', ') } : {}) })));
   const ndarx = verdict.rows.filter((row) => row.implementation.startsWith('ndarx/'));
-  return ndarx.some((row) => row.status === 'unstable') ? 2 : ndarx.some((row) => row.status === 'regression') ? 1 : 0;
+  if (ndarx.some((row) => row.status === 'unstable') || verdict.stabilityRepairPolicy?.controlsPass === false) return 2;
+  if (ndarx.some((row) => row.status === 'regression')) return 1;
+  return verdict.stabilityRepairPolicy?.verdict === 'inconclusive-or-regressed' ? 2 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
