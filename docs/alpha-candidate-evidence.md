@@ -5,7 +5,7 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-26. **Status: `f48e534` A3 PASSED locally / A4 NOT RUN — current source
+Last updated: 2026-09-27. **Status: `f48e534` A3 PASSED locally / A4 NOT RUN — current source
 needs its own clean-SHA validation.** The exact
 `01a3a61d78702dd95cccab3bf76a11907f172d8b` source passed a separate
 51-command A3 and 12-artifact audit, then non-publishing A4 run
@@ -35,6 +35,14 @@ the local original-output index is `target/a3-f48e534-logs/10-evidence-audit.jso
 It has not had an A4 run. The current typed-output and benchmark changes are
 newer and cannot inherit that A3. Paid hosted rehearsals are paused
 while Windows native/forced-Wasm and report-only speed/memory work proceeds.
+The later clean `e026eaef802bfd99e1f07f1dda9257ed858c5d57` local A3
+attempt passed both npm clean installs, locked prerequisites, the Rust matrix,
+and native/scalar-Wasm/TypeScript builds, then stopped at `adapter:check`:
+`toF64TypedArray` was observed on the raw native prototype but absent from
+the reviewed capability manifest. This is an incomplete A3, not a passing
+candidate or a Wasm behavior failure. The supported owned-copy path requires
+that member on both adapters; classify it as `required`, verify native/Wasm
+tests, and restart the complete A3 matrix on the repaired clean SHA.
 The six earlier failed clean-checkout attempts and `e5c2af6` remain ineligible. The latter
 passed its product/build/package/fixture rows but revealed a new RustSec advisory for locked
 `rustls` 0.23.36; its transcript logs also did not capture native-tool output. `c641dcf`

@@ -58,6 +58,13 @@ policy and Q1/Q2 dispositions unchanged; move to independent correctness and
 product work until a new host-stability control or disjoint cost reproducer
 justifies another speed packet. See the
 [current-HEAD retry](docs/speed-claim-plan.md#2026-09-27-current-head-retry--timing-unknown-no-candidate).
+The subsequent clean `e026eae` local A3 stopped at `adapter:check` after
+prerequisites, Rust checks and native/scalar-Wasm/TypeScript builds passed:
+`toF64TypedArray` was missing from the raw capability manifest. The method
+backs supported owned-copy conversion on both adapters. Classify it as
+required and restart A3 on a new clean SHA; do not splice the partial attempt
+into a passing record. The [A3 ledger](docs/alpha-candidate-evidence.md)
+retains this failure.
 
 **Reviewed 2026-09-26. Status: OPEN — A1/A2 source work is DONE locally.
 The last A3-proven exact source, `f48e534ab9ecd40335a6c13e043e135fa6d1b226`,

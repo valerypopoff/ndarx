@@ -128,7 +128,9 @@ entry, a missing required capability, a required descriptor-kind mismatch, or a 
 raw-storage result. This keeps
 native-only `*Into`, in-place, paired-index, arena, kernel, and raw-view paths explicit without
 requiring raw export counts to match. In particular, `bufferPtr` and `toF64View` remain outside
-the supported facade; they are not evidence of a safe live storage view. Run
+the supported facade; they are not evidence of a safe live storage view. Both adapters must
+provide `toF64TypedArray` for the supported `toTypedArray` owned-copy path; classify it as
+`required`, not as a raw storage-view diagnostic. Run
 `npm run adapter:check` after both artifacts have been built.
 
 ### Creating and operating on an array

@@ -71,6 +71,18 @@ const syntheticSnapshots = (manifest: CapabilityManifest): {
 };
 
 describe('raw adapter capability manifest', () => {
+  it('requires the owned Float64 typed-array conversion on both adapters', () => {
+    const manifest = loadManifest();
+    expect(manifest.ndArrayPrototype.required).toContain('toF64TypedArray');
+
+    const snapshots = syntheticSnapshots(manifest);
+    snapshots.wasm.ndArrayPrototype = snapshots.wasm.ndArrayPrototype
+      .filter((entry) => entry.name !== 'toF64TypedArray');
+    const result = checker.validateAdapterCapabilitiesData(manifest, snapshots);
+    expect(result.errors.some((error) => error.includes('toF64TypedArray')
+      && error.includes('wasm'))).toBe(true);
+  });
+
   it('names the well-known dispose symbol independently of Node version', () => {
     const manifest = loadManifest();
     expect(manifest.ndArrayPrototype['optional-accelerator']).toContain('symbol:dispose');
