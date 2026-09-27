@@ -49,6 +49,16 @@ complete 14-case correctness/workflow profiles, including the new quiet-host
 run. Quiet-host **checkout** NumPy timing is now collected, but none is
 accepted archive evidence.
 
+The later clean-`2357363` current-manifest Add retry failed its A/A timing
+gate: the same-source NumPy 100K control ranged 29,015–45,892 ops/s across
+three processes. Forward/reverse layer checks passed correctness and again
+implicated allocating output lifetime, but found no independent one-owner
+edit. No B package, A/B/B/A, or Q3/S5 acceptance resulted. Keep shipped pool
+policy and Q1/Q2 dispositions unchanged; move to independent correctness and
+product work until a new host-stability control or disjoint cost reproducer
+justifies another speed packet. See the
+[current-HEAD retry](docs/speed-claim-plan.md#2026-09-27-current-head-retry--timing-unknown-no-candidate).
+
 **Reviewed 2026-09-26. Status: OPEN — A1/A2 source work is DONE locally.
 The last A3-proven exact source, `f48e534ab9ecd40335a6c13e043e135fa6d1b226`,
 passed a separate 51/51-command clean-checkout A3 matrix and 12-artifact

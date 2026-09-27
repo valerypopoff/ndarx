@@ -230,6 +230,34 @@ decision with raw report paths, or a specific invalid/inconclusive blocker.
 Do not expand the experiment into a general NumPy implementation or another
 benchmark framework if the first hypothesis fails.
 
+### 2026-09-27 current-HEAD retry — timing UNKNOWN, no candidate
+
+The clean `2357363` checkout built locally and passed the NumPy 2.5.3 / one-thread
+preflight. Three fresh 12-round, two-case scorecard processes gave stable
+100K Add 7,938–8,612 ops/s and NumPy 29,015–45,892 ops/s. The identical-source
+NumPy control moved by about 58% across processes, so the resulting 18–29%
+ratios are *not* an accepted current speed percentage. Add 1M stayed at
+807–851 ndarx ops/s, but it cannot validate the noisy 100K comparison.
+External total-CPU samples ranged about 9–23%; no Docker/WSL service was
+stopped. The direct current-manifest producer was used because the historical
+`bench:local` wrapper correctly requires NumPy 2.2.6, not the installed
+scorecard's 2.5.3. These checkout reports explicitly lack retained-package
+provenance and cover only two of eight cases.
+
+Forward and reverse 12-round `bench:add:layers` runs passed their correctness
+checks. At 100K, stable/experimental/raw allocating paths tracked each other
+(roughly 47–78 µs/call), while separately preallocated raw Add was about
+14–29 µs/call. The repeated 100K stage itself shifted from about 52 to
+78 µs stable, and the contracts differ in output lifetime; these observations
+do not isolate a safe JS facade, N-API, kernel or pool-policy edit. The existing
+single-buffer core path and previously rejected cap34 policy remain unchanged.
+The A/A gate failed, so the planned B package, A/B/B/A, preservation timing
+and 80% milestone are **not** reached. Keep Q3/S5 OPEN; do not spend another
+timing retry without a new host-stability control or a disjoint owning-cost
+reproducer. Continue independent correctness and product work meanwhile.
+Raw ignored reports are under
+`benchmarks/reports/local/2026-09-27-q3-add-2357363/`.
+
 **2026-09-27 current-core owner disposition (diagnosis DONE; product gain
 OPEN):** after committing the Q1/Q2 diagnostic packet at `14b46fc`, source
 inspection confirmed that supported stable Add validates cached metadata,

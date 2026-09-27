@@ -1214,6 +1214,14 @@ remains OPEN. Keep the 32 MiB policy while Q2 is unresolved; only a new
 disjoint owning-cost reproducer or a valid Q2 decision warrants a product
 candidate. The complete ignored local reports are under
 `benchmarks/reports/local/2026-09-27-q3-core-allocation-v1/`.
+The later clean-`2357363` current-manifest retry likewise stopped at the A/A
+gate: three identical-source 100K NumPy controls varied from 29,015 to
+45,892 ops/s, and forward/reverse Add-layer timings did not reveal a disjoint
+one-owner product fix. Its correctness checks passed, but it did not prepare
+a changed package or run A/B/B/A preservation. See the
+[current-HEAD retry record](speed-claim-plan.md#2026-09-27-current-head-retry--timing-unknown-no-candidate)
+and its ignored local reports. Keep Q3/S5 OPEN; do not count this as a speed
+improvement or a new release percentage.
 
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 
