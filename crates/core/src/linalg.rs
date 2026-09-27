@@ -149,6 +149,12 @@ fn solve_backend_vec(a: &NdArray, b: &NdArray, m: usize, n: usize) -> NdarxResul
     let a_data = to_row_major_f64_vec_2d(a)?;
     let a_mat = faer::mat::from_row_major_slice(&a_data, m, n);
     let decomp = a_mat.partial_piv_lu();
+    let upper = decomp.compute_u();
+    if (0..n).any(|i| upper[(i, i)] == 0.0) {
+        return Err(NdarxError::ValueError(
+            "singular matrix in solve".to_string(),
+        ));
+    }
     let b_data = to_row_major_f64_vec_1d(b)?;
     let rhs = faer::mat::from_row_major_slice(&b_data, m, 1);
     let x = decomp.solve(&rhs);
@@ -185,6 +191,12 @@ fn solve_backend_mat(a: &NdArray, b: &NdArray, m: usize, n: usize) -> NdarxResul
     let a_data = to_row_major_f64_vec_2d(a)?;
     let a_mat = faer::mat::from_row_major_slice(&a_data, m, n);
     let decomp = a_mat.partial_piv_lu();
+    let upper = decomp.compute_u();
+    if (0..n).any(|i| upper[(i, i)] == 0.0) {
+        return Err(NdarxError::ValueError(
+            "singular matrix in solve".to_string(),
+        ));
+    }
 
     let k = b.shape()[1];
     let b_data = to_row_major_f64_vec_2d(b)?;
@@ -847,6 +859,19 @@ mod tests {
         assert_eq!(x.shape(), &[2]);
         assert!((x.item(&[0]).unwrap() - 1.6).abs() < 1e-10);
         assert!((x.item(&[1]).unwrap() - 1.8).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_solve_rejects_singular_matrix_for_both_rhs_ranks() {
+        let a = NdArray::from_f64_vec(&[1.0, 2.0, 2.0, 4.0], &[2, 2], DType::Float64).unwrap();
+        let vector = NdArray::from_f64_vec(&[3.0, 6.0], &[2], DType::Float64).unwrap();
+        let matrix = NdArray::from_f64_vec(&[3.0, 6.0], &[2, 1], DType::Float64).unwrap();
+        for rhs in [&vector, &matrix] {
+            assert!(
+                matches!(solve(&a, rhs), Err(NdarxError::ValueError(message))
+                if message == "singular matrix in solve")
+            );
+        }
     }
 
     #[test]

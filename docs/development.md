@@ -551,15 +551,27 @@ processed elements, so a requested target duration is not guaranteed to be
 reached. This executable cannot establish package or protected acceptance.
 
 Matrix multiplication reports the backend it actually calls: `openblas` when
-that feature is built, otherwise `faer` when `faer-backend` is built, and
-`matrixmultiply` for the portable default. OpenBLAS and faer own their internal
-threading; only the portable path may use an outer Rayon row split. The `mkl`
-feature currently enables the ndarray-linalg MKL path for decomposition work,
-but it does **not** provide the matmul kernel, so an MKL-only build truthfully
-reports `matrixmultiply`. OpenBLAS and MKL require provisioned native
-toolchains and are not part of the standard CI or release-package contract yet;
-do not present them as supported release backends until dedicated builds,
-runtime tests, and retained-package evidence exist.
+that feature is built, otherwise `faer` when `faer-matmul` is built, and
+`matrixmultiply` without either feature. The native addon enables only
+`faer-matmul` by default; its decomposition backend remains `nalgebra`.
+The optional `faer-backend` feature includes `faer-matmul` and additionally
+selects faer for supported decompositions. Standalone `ndarx-core` and Wasm
+retain their portable defaults. `--no-default-features --features parallel`
+on the root package selects the former portable native matmul path for
+comparison. OpenBLAS and faer own their internal threading; only the portable
+path may use an outer Rayon row split. The `mkl` feature currently enables the
+ndarray-linalg MKL path for decomposition work, but it does **not** provide the
+matmul kernel: with the native default it still reports `faer`, or
+`matrixmultiply` when `faer-matmul` is also disabled. OpenBLAS and MKL require
+provisioned native toolchains and are not part of the standard CI or
+release-package contract yet. Do not present them as supported release
+backends until dedicated builds, runtime tests, and retained-package evidence
+exist.
+
+The native faer dependency graph includes `same-file@1.0.6`, whose upstream
+`Unlicense/MIT` declaration is recorded as `Unlicense OR MIT` in the SBOM;
+ndarx selects its bundled MIT license text for the notice inventory. Keep
+the supply-chain test green when changing the native default or feature graph.
 
 To run a specific JavaScript test file:
 

@@ -20,10 +20,11 @@ half = { version = "2", features = ["num-traits"] }
 bytemuck = { version = "1", features = ["derive"] }
 
 [features]
-default = ["parallel"]
+default = ["parallel", "faer-matmul"]
 parallel = ["ndarx-core/parallel"]
 openblas = ["ndarx-core/openblas"]
 mkl = ["ndarx-core/mkl"]
+faer-matmul = ["ndarx-core/faer-matmul"]
 faer-backend = ["ndarx-core/faer-backend"]
 benchmark-diagnostics = ["ndarx-core/benchmark-diagnostics"]
 

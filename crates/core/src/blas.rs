@@ -35,7 +35,7 @@ use std::sync::Arc;
 #[cfg(all(
     feature = "parallel",
     not(feature = "openblas"),
-    not(feature = "faer-backend")
+    not(feature = "faer-matmul")
 ))]
 use crate::tuning::{PARALLEL_DGEMM_MIN_FLOPS, PARALLEL_DGEMM_MIN_ROWS_PER_THREAD};
 
@@ -46,13 +46,13 @@ pub fn configured_matmul_backend() -> &'static str {
 }
 
 /// Compile-time selected matmul backend descriptor.
-#[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
+#[cfg(all(not(feature = "openblas"), feature = "faer-matmul"))]
 pub fn configured_matmul_backend() -> &'static str {
     "faer"
 }
 
 /// Compile-time selected matmul backend descriptor.
-#[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
+#[cfg(all(not(feature = "openblas"), not(feature = "faer-matmul")))]
 pub fn configured_matmul_backend() -> &'static str {
     "matrixmultiply"
 }
@@ -79,7 +79,7 @@ fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k
     }
 }
 
-#[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
+#[cfg(all(not(feature = "openblas"), feature = "faer-matmul"))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     let a = faer::mat::from_row_major_slice(a_data, m, k);
     let b = faer::mat::from_row_major_slice(b_data, k, n);
@@ -87,7 +87,7 @@ fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k
     faer::linalg::matmul::matmul(c.as_mut(), a, b, None, 1.0, faer::get_global_parallelism());
 }
 
-#[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
+#[cfg(all(not(feature = "openblas"), not(feature = "faer-matmul")))]
 fn dgemm_backend(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: usize, n: usize) {
     unsafe {
         matrixmultiply::dgemm(
@@ -122,7 +122,7 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
     #[cfg(all(
         feature = "parallel",
         not(feature = "openblas"),
-        not(feature = "faer-backend")
+        not(feature = "faer-matmul")
     ))]
     {
         let work = m.saturating_mul(k).saturating_mul(n);
@@ -772,7 +772,7 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     #[cfg(all(
         feature = "parallel",
         not(feature = "openblas"),
-        not(feature = "faer-backend")
+        not(feature = "faer-matmul")
     ))]
     if batch_size > 1 && mat_c_size > 0 {
         use rayon::prelude::*;
@@ -798,7 +798,7 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     #[cfg(all(
         feature = "parallel",
         not(feature = "openblas"),
-        not(feature = "faer-backend")
+        not(feature = "faer-matmul")
     ))]
     if batch_size <= 1 || mat_c_size == 0 {
         for batch_idx in 0..batch_size {
@@ -819,7 +819,7 @@ fn matmul_nd(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     #[cfg(any(
         not(feature = "parallel"),
         feature = "openblas",
-        feature = "faer-backend"
+        feature = "faer-matmul"
     ))]
     for batch_idx in 0..batch_size {
         let a_off = a_offsets[batch_idx] * mat_a_size;
@@ -921,13 +921,13 @@ mod tests {
         assert_eq!(configured_matmul_backend(), "openblas");
     }
 
-    #[cfg(all(not(feature = "openblas"), feature = "faer-backend"))]
+    #[cfg(all(not(feature = "openblas"), feature = "faer-matmul"))]
     #[test]
     fn test_configured_matmul_backend_faer() {
         assert_eq!(configured_matmul_backend(), "faer");
     }
 
-    #[cfg(all(not(feature = "openblas"), not(feature = "faer-backend")))]
+    #[cfg(all(not(feature = "openblas"), not(feature = "faer-matmul")))]
     #[test]
     fn test_configured_matmul_backend_matrixmultiply() {
         assert_eq!(configured_matmul_backend(), "matrixmultiply");

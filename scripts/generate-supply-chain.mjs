@@ -22,6 +22,7 @@ const ALLOWED_LICENSE_EXPRESSIONS = new Set([
   'MIT OR Apache-2.0 OR LGPL-2.1-or-later',
   'MIT/Apache-2.0',
   'Unlicense OR MIT',
+  'Unlicense/MIT',
   'Zlib',
   'Zlib OR Apache-2.0 OR MIT',
 ]);
@@ -39,6 +40,7 @@ const SELECTED_LICENSES = new Map([
   ['MIT OR Apache-2.0 OR LGPL-2.1-or-later', ['MIT']],
   ['MIT/Apache-2.0', ['MIT']],
   ['Unlicense OR MIT', ['MIT']],
+  ['Unlicense/MIT', ['MIT']],
   ['Zlib', ['Zlib']],
   ['Zlib OR Apache-2.0 OR MIT', ['MIT']],
 ]);
@@ -239,6 +241,7 @@ const componentId = (component) => {
 const spdxLicenseExpression = (license) => {
   if (license === 'Apache-2.0 / MIT') return 'Apache-2.0 OR MIT';
   if (license === 'MIT/Apache-2.0') return 'MIT OR Apache-2.0';
+  if (license === 'Unlicense/MIT') return 'Unlicense OR MIT';
   return license;
 };
 

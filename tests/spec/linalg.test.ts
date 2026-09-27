@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { array, zeros, dot, matmul, NdArray } from '../../js/experimental.js';
+import { array, zeros, dot, matmul, linalg, NdArray } from '../../js/experimental.js';
 
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
@@ -13,6 +13,14 @@ function items(a: InstanceType<typeof NdArray>): number[] {
 function approxEqual(a: number, b: number, tol = 1e-10): boolean {
   return Math.abs(a - b) < tol;
 }
+
+describe('solve', () => {
+  it('rejects a singular matrix for vector and matrix right-hand sides', () => {
+    const a = array([1, 2, 2, 4], [2, 2]);
+    expect(() => linalg.solve(a, array([3, 6], [2]))).toThrow(/singular matrix in solve/);
+    expect(() => linalg.solve(a, array([3, 6], [2, 1]))).toThrow(/singular matrix in solve/);
+  });
+});
 
 describe('dot', () => {
   describe('1D × 1D (inner product)', () => {

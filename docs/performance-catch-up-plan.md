@@ -1045,6 +1045,31 @@ Priority: P1. Estimated size: large. July diagnostics showed a 256x256 deficit
 and mixed 512x512 floor results; inherited-thread behavior varied substantially.
 Fresh controlled measurements must establish the current deficit and priority.
 
+**2026-09-27 local decision:** clean-source, three-process fixed-one-thread
+matched comparisons on Windows selected the already-integrated pure-Rust faer
+GEMM for the native addon default. The measured candidate used `faer-backend`;
+this source revision uses the narrower `faer-matmul` feature to preserve
+nalgebra decomposition semantics. A single full exact-default diagnostic
+subsequently reached 83.3% at 256² and 101.0% at 512², with sub-1% stable
+MAD; its dirty-checkout provenance excludes it from retained acceptance.
+The earlier full-faer candidate's stable 256² reached 83.4–84.1% of local
+NumPy 2.2.6/OpenBLAS versus 69.3–70.5% with `matrixmultiply`; 512²
+reached 100.7–101.5% versus 84.5–85.5%. The full-faer candidate binary was
+446,976 bytes larger than portable; the narrower default is 300,544 bytes
+larger locally (MIT-licensed faer 0.19.4). Standalone core and Wasm remain
+portable. The local small/rectangular/batched screen, core faer tests, native
+API/gold tests, quick Add/sum/concatenate/sort canaries and alpha memory check
+found no product regression. After selecting faer as the native default, the
+full native JavaScript suite passed (3,947 plus 92 isolated layout tests), as
+did forced-Wasm API contract tests. The changed Cargo dependency graph also
+required a reviewed `same-file` MIT notice/SBOM mapping; its supply-chain
+integration test now passes. An additional singular-solve regression test
+guards both the default nalgebra path and optional faer decomposition path.
+A single full inherited-thread pair improved substantially but cannot settle
+host/thread stability. The full cross-platform package, retained NumPy 2.5.3
+comparison, and protected preservation gates
+remain open; this is a local implementation decision, not a public speed claim.
+
 Owning seams:
 
 - `crates/core/src/blas.rs` for GEMM dispatch and data flow;

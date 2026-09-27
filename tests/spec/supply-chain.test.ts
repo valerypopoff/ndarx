@@ -146,6 +146,9 @@ describe('release supply-chain metadata', () => {
     const wide = sbom.packages.find((entry) => entry.name === 'wide')!;
     expect(wide.licenseDeclared).toBe('Zlib OR Apache-2.0 OR MIT');
     expect(wide.licenseConcluded).toBe('Zlib');
+    const sameFile = sbom.packages.find((entry) => entry.name === 'same-file')!;
+    expect(sameFile.licenseDeclared).toBe('Unlicense OR MIT');
+    expect(sameFile.licenseConcluded).toBe('MIT');
     expect(sbom.packages.find((entry) => entry.name === '@types/node')
       ?.externalRefs[0].referenceLocator).toBe('pkg:npm/%40types/node@22.20.1');
     expect(sbom.packages.filter((entry) => entry.name === 'ndarx-darwin-arm64'))
@@ -165,5 +168,6 @@ describe('release supply-chain metadata', () => {
     expect(firstNotices).toContain('Apache License');
     expect(firstNotices).toContain('UNICODE LICENSE V3');
     expect(firstNotices).toContain(`cargo:wide@${wide.versionInfo}:LICENSE-ZLIB`);
+    expect(firstNotices).toContain(`cargo:same-file@${sameFile.versionInfo}:LICENSE-MIT`);
   }, 30_000);
 });

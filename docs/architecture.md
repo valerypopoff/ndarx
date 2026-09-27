@@ -98,6 +98,14 @@ negative cases live under `tests/types/`.
 4. `NDARX_FORCE_WASM=1` skips native loading and is used for forced-Wasm tests.
 5. The public `tier` and `wasmTierFlavor` diagnostics report the selected binding.
 
+The native addon selects faer's GEMM backend by default for matmul via the
+`faer-matmul` feature, without changing the default nalgebra decomposition
+path. Its `linalgBackendConfig` diagnostic reports both actual backends.
+OpenBLAS remains an explicit feature override, while the broader
+`faer-backend` feature stays opt-in. Standalone `ndarx-core` and the Wasm
+adapter keep the portable `matrixmultiply` default. Faer owns its own
+parallelism, so the outer Rayon row split is limited to the portable backend.
+
 The owning release target list is `scripts/package-contract.mjs`. Loader generation, optional dependencies, platform manifests, artifact assembly, and publication must derive from that contract rather than growing separate target lists.
 
 ### Raw adapter capability boundary

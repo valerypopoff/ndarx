@@ -772,6 +772,30 @@ npm run bench:local -- --case add/float64/allocate/100K --mode full --package-ro
 npm run bench:local:compare -- --before benchmarks/reports/local/matmul-before.json --after benchmarks/reports/local/matmul-after.json
 ```
 
+**Local matmul backend decision, September 27:** at clean source `5f015d0`,
+three separate 12-round fixed-one-thread Windows/Node 22 comparisons used the
+same NumPy 2.2.6 OpenBLAS interpreter and identical JavaScript package bytes.
+The native addon built with optional `faer-backend` gave stable 256² throughput
+of 83.4–84.1% of NumPy versus 69.3–70.5% for portable `matrixmultiply`; at
+512² it gave 100.7–101.5% versus 84.5–85.5%. Within-run MAD was below 1% on
+these ndarx rows. The full-faer native binary was 446,976 bytes larger; both
+local alpha memory checks passed. A small contiguous 63/64/65 and
+rectangular/batched screen found no clear regression, but some microsecond
+rows had high MAD.
+The product default now uses its narrower `faer-matmul` feature: the GEMM
+implementation is the same, but decompositions remain on nalgebra. Its local
+native binary is 300,544 bytes above the portable baseline. One full
+12-round fixed-thread diagnostic of the exact narrowed default measured
+83.3% of NumPy at 256² and 101.0% at 512² (stable API, 0.66% and 0.48% MAD).
+That run was from a dirty checkout and is not retained-package acceptance.
+One full inherited-thread pair favored faer strongly, yet is insufficient for
+an across-process stability claim. Reports and package copies are local to this
+host under `benchmarks/reports/local/2026-09-27-q4-matmul-v1/` (ignored, not
+committed). The earlier matched reports and the later dirty-checkout run are
+local diagnostics, not retained archives; NumPy 2.2.6 is not the retained
+2.5.3 scorecard. Other-platform packaging, full preservation, and protected
+performance acceptance remain open.
+
 `bench:local` never builds implicitly. Build numerical and JS changes before
 measuring. It supports exact case IDs, operation families, allocation contracts,
 and conservative changed-file selection. Values within one selector are combined;
