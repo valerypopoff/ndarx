@@ -546,6 +546,7 @@ resolved. A new ten-second host sample instead showed 52.29–72.42% total CPU u
 unrelated `node` workers consumed 16.59 and 10.14 CPU-seconds. Their command lines were not
 available to this session, so neither was terminated. This is current evidence of contention,
 not a quiet-host certification: Q1 timing did not start and its remaining retry is unspent.
+This paragraph is the historical September 9 condition, not today's host or package status.
 Obtain a named quiet benchmark window, resample, then run the prepared packet below.
 Q0's discovery, output lifecycle and native/Wasm health checks are DONE. Revalidate the
 prepared package snapshots and record the named condition change, then run one bounded three-process-per-build
@@ -565,6 +566,32 @@ follow the bounded independent-work rule above. The B2 coordinator/lease source 
 DONE; only its separately scoped authenticated workflow remains eligible release work.
 Do not start another numerical candidate or repeat the same noisy measurements. This
 dependency pauses timing, not a reproduced independent correctness fix.
+
+**2026-09-27 current-source Q1 offline preparation (DONE; timing OPEN):** the
+September 7 pair is source-stale after later public/native boundary changes.
+Fresh local diagnostic exports from clean source commit `45539e4` are under
+`benchmarks/reports/local/2026-09-27-q1-current-matched-v1/`. The preparer
+records 288 source/payload files and changes only the `reduce.rs` one-worker
+guard expression in `before-package`; both sides retain current TLS pool
+safety. Separate offline Rust 1.95.0 release builds used identical
+`target-cpu=native` flags and targets. Native SHA-256 values are `7c630b2e...`
+before and `8a33cfc3...` after; both load the same 43-file compiled JS
+closure `4ded6810...`. Diagnostic exports truthfully report null clean-build
+identity, not release provenance. The copied preparer's first metadata probe
+used the obsolete `ndarxBuildIdentity` export name and failed *after both
+successful builds*; its logs/failure remain. The corrected verifier's
+`receipt-metadata-recovery-v1.json` checks exact source/payload inventories,
+the sole guard difference, compiler records, loaded addon bytes and JS
+closure without rebuilding. Each native package then passed 12 public
+`sum(ones)`/`sum(arange)` checks at 0/1/99,999/100,000/100,001/1,000,000
+on one worker. Owner-context Python 3.12.10 / NumPy 2.2.6 /
+threadpoolctl 3.6.0 / scipy-openblas preflight passed; the canonical and
+sum-neighbor manifest parent hashes match, and full-policy dry-runs selected
+three sum cases (27.0 scheduled seconds/report) and nine preservation cases
+(41.4 seconds/report). The checkout's original compiled `dist/` inventory
+was restored with 187/187 byte-identical files. No Q1 timing, memory
+packet, candidate acceptance or retry was spent. Use this fresh pair, not
+the September 7 packages, for the next separately authorized quiet window.
 
 Use `node benchmarks/comparison-report.mjs --preflight --threads 1` for untimed
 Python/NumPy/BLAS dependency checks, adding the recorded `--python-bin`/`--python-arg`

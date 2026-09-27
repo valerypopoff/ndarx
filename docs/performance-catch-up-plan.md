@@ -1137,6 +1137,9 @@ a fixed-eight-output control without the large post-1M 100K slowdown, and a
 40→41→42 retained-count cost at 100K/131072. This narrows the hypothesis to
 output lifetime/allocation or pool capacity; it does not justify a pool edit
 before Q1/Q2's current-source matched latency and absolute-memory decision.
+Q1's worker-guard matched packages have since been rebuilt from current
+source and passed offline identity, scalar-sum and pinned-Python preflight;
+their [timed decision remains open](../plan.md#q1--remaining-decision-and-packet-protocol).
 
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 

@@ -294,8 +294,10 @@ that pair cannot certify current public throughput. The Q2 package's old
 `pool.rs` lacks the later TLS teardown/reentrant-cache safety fix; its
 facade/native boundary and reduction source also differ. Do not adopt that
 old pool file as a rollback or mix its timed reports with a current package.
-Q1 remains PARTIAL and Q2 OPEN; a current matched B package cannot be prepared
+Q1 remains PARTIAL and Q2 OPEN; a changed Q3 Add B package cannot be prepared
 until its one-owner candidate is explicitly selected.
+Q1's separate worker-guard pair was subsequently prepared from current
+source; see [its offline receipt and unresolved timing gate](../plan.md#q1--remaining-decision-and-packet-protocol).
 
 Untimed checks on the current source passed: default-feature core pool 40 and
 reduction 115 tests; no-default-feature pool 40 and reduction 113 tests; seven
