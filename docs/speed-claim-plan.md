@@ -314,6 +314,15 @@ The first `package:verify` attempt failed because this sandbox could not write
 the default user npm cache; rerunning with `npm_config_cache` under `target/`
 passed. No new speed observation or Q1/Q2 performance decision was made.
 
+After the documentation/test cleanup was committed as `28980f6`, the maintainer
+reported that the PC was unused. Two further 12-sample idle checks still
+showed 19.2–25.1% and 18.6–26.8% total CPU utilization; WSL and a Windows
+COM host were the largest sampled consumers. Docker/WSL were not stopped.
+The two 205-file local A/A roots were rehashed against each other and their
+source files with zero mismatches. No timed A/A, layer attribution or candidate
+edit was attempted under this load. Resume only when the host-control gate
+passes without interrupting the workloads the maintainer chose to keep.
+
 ## Questions and claim boundaries
 
 1. For each of the eight stable-root cases in

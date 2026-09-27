@@ -35,6 +35,8 @@ The two identical `62b794f` local runtime copies passed smoke checks but are
 not isolated installs or a changed B candidate. Historical Q1/Q2 package
 timings are source-stale. See [the offline preparation receipt](docs/speed-claim-plan.md#2026-09-27-offline-preparation-while-timing-is-paused)
 for identities, test counts, dry-run selections and the TLS safety caveat.
+After commit `28980f6`, a fresh 24-sample idle check still ranged 18.6–26.8%
+CPU; the A/A copies rehashed cleanly. No timing or source change followed.
 The first 14-case local A/B/B/A full peer/workflow diagnostic was for a
 non-transferable external-buffer prototype and is rejected as current evidence.
 The repaired JS-owned buffer passed a fresh five-case A/B/B/A smoke and two
