@@ -31,6 +31,7 @@ parallel = ["rayon"]
 openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system", "cblas-sys", "openblas-src"]
 mkl = ["ndarray-linalg", "ndarray-linalg/intel-mkl-static"]
 faer-backend = ["faer"]
+benchmark-diagnostics = []
 
 [dev-dependencies]
 proptest = "1"

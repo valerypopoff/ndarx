@@ -439,6 +439,16 @@ pub struct NdArray {
     flags: ArrayFlags,
 }
 
+/// Relative virtual-address geometry for a diagnostic-only Node benchmark.
+/// Absolute addresses never cross the native boundary.
+#[cfg(feature = "benchmark-diagnostics")]
+pub struct BenchmarkDataPlacement {
+    pub residue_4k: [usize; 3],
+    pub residue_2m: [usize; 3],
+    /// Distances in left-right, left-output, right-output order.
+    pub distance_bytes: [usize; 3],
+}
+
 impl NdArray {
     // -- Constructors ---------------------------------------------------------
 
@@ -1131,6 +1141,48 @@ impl NdArray {
     /// Stable identity for lock ordering and diagnostics.
     pub fn storage_id(&self) -> usize {
         Arc::as_ptr(&self.buffer) as usize
+    }
+
+    /// Snapshot the data addresses touched by three live arrays while holding
+    /// their distinct backing locks in storage-id order. The diagnostic is
+    /// unavailable in ordinary product builds and rejects empty arrays.
+    #[cfg(feature = "benchmark-diagnostics")]
+    pub fn benchmark_data_placement(
+        left: &Self,
+        right: &Self,
+        output: &Self,
+    ) -> Option<BenchmarkDataPlacement> {
+        let arrays = [left, right, output];
+        if arrays.iter().any(|array| array.shape.contains(&0)) {
+            return None;
+        }
+        let mut storages = arrays.iter().map(|array| &array.buffer).collect::<Vec<_>>();
+        storages.sort_unstable_by_key(|storage| Arc::as_ptr(storage) as usize);
+        storages.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        let guards = storages
+            .iter()
+            .map(|storage| storage.read())
+            .collect::<Vec<_>>();
+        let mut addresses = [0; 3];
+        for (index, array) in arrays.iter().enumerate() {
+            let storage_index = storages
+                .iter()
+                .position(|storage| Arc::ptr_eq(storage, &array.buffer))?;
+            let bytes = &guards[storage_index];
+            if array.offset >= bytes.len() {
+                return None;
+            }
+            addresses[index] = (bytes.as_ptr() as usize).checked_add(array.offset)?;
+        }
+        Some(BenchmarkDataPlacement {
+            residue_4k: addresses.map(|address| address % 4096),
+            residue_2m: addresses.map(|address| address % (2 * 1024 * 1024)),
+            distance_bytes: [
+                addresses[0].abs_diff(addresses[1]),
+                addresses[0].abs_diff(addresses[2]),
+                addresses[1].abs_diff(addresses[2]),
+            ],
+        })
     }
 
     /// Inclusive byte bounds touched by this view within the backing buffer.
@@ -3067,6 +3119,25 @@ mod tests {
         let v = a.view();
         assert!(a.shares_storage(&v));
         assert!(v.is_view());
+    }
+
+    #[cfg(feature = "benchmark-diagnostics")]
+    #[test]
+    fn test_benchmark_data_placement_rejects_empty_and_respects_view_offset() {
+        let source = NdArray::zeros(&[4], DType::Float64);
+        let other = NdArray::zeros(&[4], DType::Float64);
+        let same = NdArray::benchmark_data_placement(&source, &source, &other).unwrap();
+        assert_eq!(same.distance_bytes[0], 0);
+        assert_eq!(same.residue_4k[0], same.residue_4k[1]);
+        assert_eq!(same.distance_bytes[1], same.distance_bytes[2]);
+
+        let view = source.slice_axis(0, Some(1), Some(4), 1).unwrap();
+        let shifted = NdArray::benchmark_data_placement(&source, &view, &other).unwrap();
+        assert_eq!(shifted.distance_bytes[0], 8);
+        assert_eq!(shifted.residue_4k[1], (shifted.residue_4k[0] + 8) % 4096);
+
+        let empty = NdArray::zeros(&[0], DType::Float64);
+        assert!(NdArray::benchmark_data_placement(&empty, &source, &other).is_none());
     }
 
     #[test]

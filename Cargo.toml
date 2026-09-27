@@ -25,6 +25,7 @@ parallel = ["ndarx-core/parallel"]
 openblas = ["ndarx-core/openblas"]
 mkl = ["ndarx-core/mkl"]
 faer-backend = ["ndarx-core/faer-backend"]
+benchmark-diagnostics = ["ndarx-core/benchmark-diagnostics"]
 
 [build-dependencies]
 napi-build = "2"

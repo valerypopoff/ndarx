@@ -279,7 +279,8 @@ The latest comparative interpretation is in
 ## Immediate execution queue
 
 Q0 is **DONE locally**; Q1 is **BLOCKED for measured acceptance** after the
-bounded v4 retry, and Q2–Q5 remain **OPEN**. Do not rerun Q1 or Q0's completed
+bounded v4 retry. Q2's cap34 decision is **DONE locally: keep32**, while its
+broader Add-speed target and Q3–Q5 remain **OPEN**. Do not rerun Q1 or Q0's completed
 tooling without the explicit reopening evidence below. One product-performance
 hypothesis is active at a time; independent correctness review and release preparation may
 proceed in parallel, but never builds/tests/installers alongside benchmark measurements.
@@ -296,13 +297,13 @@ the first controls show host drift or a contract mismatch.
 | --- | --- | --- |
 | Q0 — DONE locally | Make localized benchmark execution safe and genuinely bounded | `vitest.config.ts`, `benchmarks/run-vitest-benches.mjs`, their Node/discovery tests, and the lazy reduction inventory. Real archive-safe discovery, lossless failure/retry evidence and native/Wasm one-case smokes pass. This is runner/reliability work, not a numerical speedup. |
 | Q1 — BLOCKED for measured acceptance | Establish reliable current-build reductions and decide the worker-aware candidate | The current-source guard stays provisionally included with no accepted gain. The v4 candidate 1M row failed stability, so no further timing retry is authorized without new discriminating evidence and an explicit reopening decision. `benchmarks/local-comparison.mjs`, `comparison-report.mjs`, `comparison-lifecycle.mjs`, `compare-local-reports.mjs`; `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, `crates/core/src/reduce.rs` own any future reopening. |
-| Q2 — P0, measured decision blocked by placement-sensitive 100K controls | Decide the current pool trade-off before another Add loop experiment | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. Keep the 32 MiB product policy while the matched preservation gate is inconclusive. Recheck batches 40/41/42, preallocated 100K and both size orders only with a measurement design that accounts for unfavorable placement as well as absolute RSS. |
-| Q3 — read-only owner diagnosis DONE; candidate OPEN, P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | The current contiguous path writes into one pooled output; stable/experimental/raw results do not justify a facade-only rewrite. Current-core counters put the 100K retained-output boundary at batch 49/50. No disjoint one-owner product fix is established; keep the pool edit under Q2. If new evidence identifies a separate adapter/copy cost, change only that owner, then preserve 1M Add, preallocated Add, reductions, joins and memory. The 80% then 100% NumPy and matched-JS targets remain OPEN. |
+| Q2 — cap34 rejected locally; broader Add speed OPEN, P0 | Keep the shipped 32 MiB pool policy; seek a new owner-specific Add hypothesis | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. The matched diagnostic-feature 40/41/42 screen exposed repeatable batch-41 losses, so do not spend the extended size-order/memory packet on cap34. The virtual-placement capture is available for the next bounded hypothesis; acceptance still needs default-build preservation and absolute RSS. |
+| Q3 — read-only owner diagnosis DONE; candidate OPEN, P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | The current contiguous path writes into one pooled output; stable/experimental/raw results do not justify a facade-only rewrite. Current-core counters put the 100K retained-output boundary at batch 49/50. No disjoint one-owner product fix is established; any new pool edit needs a new bounded preservation packet rather than reusing rejected cap34 evidence. If new evidence identifies a separate adapter/copy cost, change only that owner, then preserve 1M Add, preallocated Add, reductions, joins and memory. The 80% then 100% NumPy and matched-JS targets remain OPEN. |
 | Q4 — P1 | Improve native matmul with the smallest justified dispatch/backend change | `crates/core/src/{blas,tuning,linalg}.rs`, `benchmarks/linalg.bench.ts`, `layout-diagnostics.mjs`, `crates/core/examples/layout_matmul.rs`. Establish current supported-path performance first: September's experimental 512 result was already approximately 80% of NumPy, not proof that the current stable facade passes. Start with existing backend/task granularity and copies at 64/128/256/512/1024 plus neighboring and rectangular/batched shapes. Target fixed-thread 256/512 >=80%, then 100%, and a repeatable gain over the current baseline; inherited threading must be stable. No multi-library migration without core evidence; a new backend also owns packaging/license/ABI validation. |
 | Q5 — P2 | Improve experimental sort or Wasm only after supported native blockers, unless a real user workload changes priority | `crates/core/src/sort.rs`, `crates/wasm/src/lib.rs`, `scripts/build-wasm.mjs`, `benchmarks/{sorting.bench.ts,wasm-report.mjs,wasm-report-worker.mjs}`. Sort 100K/1M first target 80%, then 100% of NumPy with exact special-value semantics. Measure scalar/SIMD/relaxed-SIMD separately; prefer shared-core wins and preserve fallback correctness/memory. Do not silently promote experimental APIs. |
 | Preservation, every retained candidate | Keep demonstrated strengths and characterize the uncertain ones | Large concatenate and allocating/preallocated cumsum are preservation targets, not automatic rewrite targets. Sum remains a protected investigation target, not a currently proven win. Use explicit extended case selections alongside the existing four fast canaries; do not silently make every `--canaries` invocation a full-suite run. |
 
-**2026-09-27 Q2 cap-boundary diagnostic — OPEN, no product edit.** An isolated
+**2026-09-27 Q2 cap-boundary diagnostic — cap34 rejected, no product edit.** An isolated
 copy of the current Q1 after-package changed only `pool.rs`'s
 `MAX_SURPLUS_BYTES` from 32 to 34 MiB (plus the rebuilt native binary); all
 other copied package files remained byte-identical. Current-source core pool
@@ -347,6 +348,37 @@ Do not spend more full-policy Q2 runs hoping for a favorable placement.
 Before reopening acceptance, devise a bounded, auditable matched measurement
 that identifies or controls the *actual Node* buffer geometry across both
 packages without excluding slow placements or changing the public operation.
+**Node geometry instrumentation DONE locally; cap decision was pending at this checkpoint.** The
+feature-gated native `__ndarxBenchmarkDataPlacement` probe snapshots the
+three live arrays' relative data-address geometry, including view offsets,
+without exposing absolute pointers or changing the default addon. The
+`add-layers.mjs --placement` opt-in observes every retained result after its
+timed batch and records source/binary identity. A local 100K, batch-42,
+six-round diagnostic-build smoke recorded all 18 samples × 42 output
+placements and passed correctness; this is a harness smoke, not matched
+32/34-MiB acceptance or a current speed claim. Build separate *matched*
+feature-enabled 32/34-MiB packages, run the predetermined batches and both
+size orders, retain all favorable and unfavorable virtual layouts, then
+apply the original preservation and RSS gates. Do not promote a
+feature-enabled timing to protected release evidence.
+**Follow-up DONE locally — cap34 rejected at the bounded first gate:** two
+matched Windows diagnostic packages with identical JavaScript and different
+native SHA-256s were compared in three fresh-process pairs at each retained
+batch 40/41/42, reversing package order in the middle pair. All 18 reports,
+324 timed samples and every per-output placement were complete and correct.
+Within-run MAD for these layers was at most 3.42%. Relative to cap32, cap34
+at batch 41 made stable Add 5.6–7.4% slower in all three pairs, experimental
+Add up to 16.4% slower, and raw Add 3.7–13.1% slower; batch 42 sometimes
+improved, while batch 40 mixed signs. The instrumented binary can affect
+codegen, host frequency is not continuously traced, and no same-layout
+stratification establishes a causal mechanism. Nevertheless this candidate
+does not satisfy the no-unexplained-large-loss preservation gate, so retain
+the shipped 32-MiB policy and stop its extended size-order/memory acceptance
+run. The 18 ignored reports and both local packages are under
+`benchmarks/reports/local/2026-09-27-q2-node-placement-v1/`. Q2's *cap
+decision* is keep32; Q2's broader Add speed opportunity remains OPEN. A new
+optimization hypothesis needs a new bounded packet, not a favorable subset
+of this one.
 If that is disproportionate, explicitly keep 32 MiB and move to independent
 correctness/product work while recording Q2 speed as unresolved. Once a valid
 control exists, run the specified three-process screen, extended preservation,
@@ -378,9 +410,10 @@ no-default core features. These are core requests and explicit release
 windows, **not** observations of Node finalizer timing, RSS or end-to-end
 speed; the Node `Float64Array` control and placement instability remain
 unexplained. Thus no independent facade/N-API/kernel edit or public speed
-claim is justified. Keep 32 MiB and Q2's trade-off open; reopen a Q3 product
-candidate only on a new disjoint owning-cost reproducer, or after a valid Q2
-pool decision. Continue independent correctness/product work meanwhile.
+claim is justified. Keep 32 MiB; the later cap34 screen rejected that specific
+revision. Reopen a Q3 product candidate only on a new disjoint owning-cost
+reproducer or a newly bounded pool hypothesis. Continue independent
+correctness/product work meanwhile.
 
 ### Q0 — finish fast, reliable local feedback before more timing
 
@@ -3937,7 +3970,8 @@ local preflight and composition passes cannot mark these items DONE.
    real native metadata smoke pass. Developer documentation and validation ownership
    record the boundary; smoke timings are not performance evidence.
 
-   **Q2 evidence packet (OPEN; after Q1's current-build reduction triage):**
+   **Q2 evidence packet (conditional template for a future candidate; cap34
+   stopped at its preliminary screen):**
    establish and record quiet-host conditions, then
    repeat `bench:local -- --operation add --canaries --mode full --skip-python
    --threads 1 --package-root <preserved-package>` for both matched native packages,

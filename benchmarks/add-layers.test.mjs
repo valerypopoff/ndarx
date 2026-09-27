@@ -45,6 +45,16 @@ test('CLI is bounded, explicit and help does not import the native runtime or re
   assert.match(run.stdout, /Payload limits exclude/);
   assert.match(run.stdout, /--sequence/);
   assert.match(run.stdout, /--batch/);
+  assert.match(run.stdout, /--placement/);
+});
+
+test('placement collection is an explicit diagnostic-only option', () => {
+  assert.equal(Object.hasOwn(parseAddLayerArgs([]), 'placement'), false);
+  const options = parseAddLayerArgs(['--placement', '--size', '17']);
+  assert.equal(options.placement, true);
+  assert.match(createAddLayerPolicy(options).placement, /post-timing/);
+  assert.deepEqual(createAddLayerPolicy(options).placementDistanceOrder, ['a-b', 'a-output', 'b-output']);
+  assert.throws(() => parseAddLayerArgs(['--placement', '--placement']), /duplicate/);
 });
 
 test('explicit size sequences preserve ordered repetitions and normal measurement policy', () => {
@@ -579,4 +589,43 @@ test('timed batch runs exactly its calibrated count under each retention contrac
     assert.equal(operations, 4);
   }
   assert.throws(() => measureAddBatch(() => ({}), 1, 'latest', () => 1), /positive finite/);
+});
+
+test('placement observer sees all retained outputs after the timing interval', () => {
+  const events = [];
+  let tick = 0;
+  const sample = measureAddBatch(() => {
+    const output = { id: events.length };
+    events.push('add');
+    return output;
+  }, 3, 'batch', () => { events.push('clock'); return tick++ * 2; }, (outputs) => {
+    events.push('observe');
+    assert.equal(outputs.length, 3);
+    assert.ok(outputs.every(Boolean));
+    return outputs.map((output) => output.id);
+  });
+  assert.deepEqual(events, ['clock', 'add', 'add', 'add', 'clock', 'observe']);
+  assert.deepEqual(sample.placement, [1, 2, 3]);
+  assert.equal(sample.elapsedMs, 2);
+  assert.throws(() => measureAddBatch(() => ({}), 1, 'batch', () => tick++, () => {
+    throw new Error('probe failure');
+  }), /probe failure/);
+});
+
+test('placement collection covers every timed output in every Add layer', async () => {
+  const options = parseAddLayerArgs([...fixedBatchArgs, '--batch', '2', '--size', '17', '--placement']);
+  const [stable, experimental, raw] = fixture();
+  let probes = 0;
+  const result = await measureSize(createAddLayers(stable, experimental, raw, 17, 'allocate'),
+    17, options, () => ({ rss: 1 }), {
+      settle: async () => {},
+      placementProbe: (a, b, output) => {
+        assert.equal(output.data.length, 17);
+        assert.equal(a.data.length, b.data.length);
+        return { diagnostic: probes++ };
+      },
+    });
+  assert.equal(result.samples.length, 18);
+  assert.equal(probes, 36);
+  assert.ok(result.samples.every((sample) => sample.placement.length === 2));
 });

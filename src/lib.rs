@@ -47,6 +47,35 @@ pub fn ndarx_build_identity() -> Option<String> {
     clean_build_identity()
 }
 
+/// Local-only placement probe. The release build does not compile this export.
+#[cfg(feature = "benchmark-diagnostics")]
+#[napi(object)]
+pub struct BenchmarkDataPlacement {
+    pub residue_4k: Vec<u32>,
+    pub residue_2m: Vec<u32>,
+    /// Decimal strings preserve exact 64-bit distances in JavaScript.
+    pub distance_bytes: Vec<String>,
+}
+
+#[cfg(feature = "benchmark-diagnostics")]
+#[napi(js_name = "__ndarxBenchmarkDataPlacement")]
+pub fn benchmark_data_placement(
+    left: &NdArray,
+    right: &NdArray,
+    output: &NdArray,
+) -> Option<BenchmarkDataPlacement> {
+    let placement =
+        CoreNdArray::benchmark_data_placement(&left.inner, &right.inner, &output.inner)?;
+    Some(BenchmarkDataPlacement {
+        residue_4k: placement.residue_4k.map(|value| value as u32).to_vec(),
+        residue_2m: placement.residue_2m.map(|value| value as u32).to_vec(),
+        distance_bytes: placement
+            .distance_bytes
+            .map(|value| value.to_string())
+            .to_vec(),
+    })
+}
+
 fn try_vec_with_capacity<T>(count: usize, context: &str) -> Result<Vec<T>> {
     let nbytes = checked_nbytes(&[count], std::mem::size_of::<T>(), context)
         .map_err(|e| Error::from_reason(e.to_string()))?;

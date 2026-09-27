@@ -31,6 +31,8 @@ const HELP = `Usage: node --expose-gc benchmarks/add-layers.mjs [options]
   --allocation <mode> both, allocate or preallocate (default: both)
                      Preallocate excludes --retention and allocating-add calls
   --package-root <path> Load an already-built native ndarx package (default: checkout)
+  --placement      Record relative data-buffer geometry after each timed sample;
+                   requires a native build with benchmark-diagnostics enabled
   --output <path>    Fresh atomic JSON (default: unique benchmarks/reports/local file)
   --help             No runtime loads or writes
 Native backend only; build numerical/JS changes first. Raw adapters and preallocated
@@ -48,6 +50,12 @@ export function parseAddLayerArgs(args) {
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i];
     if (flag === '--help') { options.help = true; continue; }
+    if (flag === '--placement') {
+      if (seen.has(flag)) throw new Error('duplicate --placement');
+      seen.add(flag);
+      options.placement = true;
+      continue;
+    }
     const key = { '--size': 'sizes', '--sequence': 'sizeSequence', '--rounds': 'rounds', '--target-ms': 'targetMs', '--budget-mib': 'budgetMiB', '--batch': 'batch', '--gc-mode': 'gcMode', '--retention': 'retentions', '--allocation': 'allocation', '--package-root': 'packageRoot', '--output': 'output' }[flag];
     const value = args[++i];
     if (!key || !value || value.startsWith('--')) throw new Error(`unknown or missing value: ${flag}`);
@@ -191,7 +199,7 @@ export function validateAddLayers(layers, size, allocation = 'both') {
   }
 }
 
-export function measureAddBatch(fn, iterations, retention, now = performance.now.bind(performance)) {
+export function measureAddBatch(fn, iterations, retention, now = performance.now.bind(performance), observe) {
   const outputs = retention === 'batch' ? new Array(iterations) : null;
   const started = now();
   if (outputs) {
@@ -200,11 +208,17 @@ export function measureAddBatch(fn, iterations, retention, now = performance.now
   }
   else for (let index = 0; index < iterations; index += 1) sink = fn();
   const elapsedMs = now() - started;
-  // Clearing references is outside timing; native finalizers settle separately.
-  if (outputs) outputs.fill(null);
-  sink = null;
+  // Inspect retained outputs only after the timed interval and before clearing
+  // references. The default path has no observer and retains its old behavior.
+  let placement;
+  try { if (observe) placement = observe(outputs ?? [sink]); }
+  finally {
+    if (outputs) outputs.fill(null);
+    sink = null;
+  }
   if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) throw new Error('no positive finite timing interval');
-  return { iterations, elapsedMs, hz: iterations * 1000 / elapsedMs };
+  return { iterations, elapsedMs, hz: iterations * 1000 / elapsedMs,
+    ...(observe ? { placement } : {}) };
 }
 
 async function calibrate(fn, cap, options, checkMemory) {
@@ -230,6 +244,7 @@ export function buildAddLayerSchedule(groups, rounds) {
 
 export async function measureSize(layers, size, options, checkMemory, {
   settle = settleFinalizers, calibrateBatch = calibrate, measureBatch = measureAddBatch,
+  placementProbe,
 } = {}) {
   const allocation = options.allocation ?? 'both';
   checkMemory();
@@ -253,7 +268,11 @@ export async function measureSize(layers, size, options, checkMemory, {
     for (const { group, contractPosition, layers: orderedLayers } of schedule[round]) {
       for (const [position, layer] of orderedLayers.entries()) {
         await settle(options.gcMode);
-        const sample = measureBatch(group.allocation === 'allocate' ? layer.add : layer.into, group.iterations, group.retention);
+        const observe = placementProbe
+          ? (outputs) => outputs.map((output) => placementProbe(layer.a, layer.b, output))
+          : undefined;
+        const sample = measureBatch(group.allocation === 'allocate' ? layer.add : layer.into,
+          group.iterations, group.retention, undefined, observe);
         checkMemory();
         samples.push({ round, contractPosition, position, layer: layer.name, allocation: group.allocation, retention: group.retention, ...sample });
       }
@@ -320,7 +339,12 @@ export function createAddLayerPolicy(options) {
     calibration: fixedBatch ? 'none; explicit retained count across every stage and layer; correctness preflight still warms the process'
       : 'raw layer sets identical counts within each contract; setup, GC and finalizer settlement excluded',
     ...(fixedBatch ? { fixedAllocatingIterations: options.batch } : {}),
-    ...(options.sizeSequence ? { sizeSequence: options.sizeSequence } : {}) };
+    ...(options.sizeSequence ? { sizeSequence: options.sizeSequence } : {}),
+    ...(options.placement ? {
+      placement: 'post-timing-all-retained-outputs-v1;virtual-only;diagnostic-native-build',
+      placementResidueOrder: ['a', 'b', 'output'],
+      placementDistanceOrder: ['a-b', 'a-output', 'b-output'],
+    } : {}) };
 }
 
 export async function main(args = process.argv.slice(2)) {
@@ -345,12 +369,26 @@ export async function main(args = process.argv.slice(2)) {
     ]) if (typeof raw[name] !== 'function') throw new Error(`missing native capability ${name}`);
     if (options.allocation !== 'allocate' && typeof experimental.addInto !== 'function') throw new Error('missing experimental capability addInto');
     const require = createRequire(join(packageSource.root, 'package.json'));
+    let placementProbe;
+    if (options.placement) {
+      const binding = require(join(packageSource.root, 'index.js'));
+      if (typeof binding.__ndarxBenchmarkDataPlacement !== 'function') {
+        throw new Error('--placement requires a native benchmark-diagnostics build');
+      }
+      const { unwrapSupportedArray } = await import(pathToFileURL(join(packageSource.distRoot, 'supported-facade-internal.js')).href);
+      placementProbe = (left, right, output) => {
+        const result = binding.__ndarxBenchmarkDataPlacement(
+          unwrapSupportedArray(left), unwrapSupportedArray(right), unwrapSupportedArray(output));
+        if (!result) throw new Error('placement probe rejected a nonempty Add fixture');
+        return result;
+      };
+    }
     const paths = Object.keys(require.cache).filter((path) => path.endsWith('.node'));
     const policy = createAddLayerPolicy(options);
     const environment = await captureBenchmarkEnvironment({ tier: 'native', suite: 'ndarx-native-add-layers', policy });
     const source = captureAddLayerSource(packageSource, paths, stable.showRuntime());
     const sizes = await runSizeStages(options, {
-      measure: (size) => measureSize(createAddLayers(stable, experimental, raw, size, options.allocation), size, options, checkMemory),
+      measure: (size) => measureSize(createAddLayers(stable, experimental, raw, size, options.allocation), size, options, checkMemory, { placementProbe }),
     });
     const report = { schemaVersion: 2, suite: 'ndarx-native-add-layers', generatedAt: new Date().toISOString(),
       claimEligibility: { eligible: false, reasons: ['layer-lifetime-diagnostic', 'not-protected-evidence'] },

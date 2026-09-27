@@ -1163,6 +1163,12 @@ timed rounds remain, so this is still post-transition timing. Its distinct
 automatic mode keeps its prior metadata. Parser/call-count/schedule/GC/RSS tests in
 `benchmarks/add-layers.test.mjs` own this opt-in seam. Sequence parsing is bounded
 at the first overflow token, rather than allocating an arbitrary comma-separated list.
+The optional `benchmark-diagnostics` Cargo feature compiles a native-only
+`__ndarxBenchmarkDataPlacement` probe for the local `--placement` Add report.
+It is absent from default product builds and from the supported facade. Build
+and exercise this variant separately; do not ship its archive or interpret
+feature-enabled timings as release performance. The probe reports relative
+virtual data-address geometry after timing, not the `bufferPtr` storage ID.
 Exact timed call counts do not expand the two-output-per-layer correctness preflight
 into full-burst JS/N-API validation; Rust's full-burst checks are a separate contract.
 `bench:local --package-root <directory>` measures an already-built package without

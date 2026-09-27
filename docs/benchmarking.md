@@ -1011,6 +1011,31 @@ uses a distinct `native-add-layers-fixed-batch-v1` measurement contract, records
 `fixedAllocatingIterations` and `targetMs: null`, and describes calibration as absent.
 Compare only matching count/contract policies; old automatic reports retain their
 existing shape and `native-add-layers-v2` contract.
+
+For Q2 placement diagnosis only, build a separate local native package with the
+Cargo feature `benchmark-diagnostics`, then pass `--placement` to
+`benchmarks/add-layers.mjs` with that package's `--package-root`. Ordinary
+builds do not export the probe and the command fails closed if it is absent.
+The report records each stable/experimental retained output's data-pointer
+residue modulo 4 KiB and 2 MiB and unsigned pairwise byte distances to the
+two inputs. It records no absolute addresses. The native probe locks distinct
+backing stores in a consistent order and includes a view's byte offset;
+the report policy states the `a,b,output` residue order and the `a-b`,
+`a-output`, `b-output` distance order. The distances are exact decimal strings.
+Empty arrays are rejected. `bufferPtr` is a *storage identity*, not a data
+address, and must not be used as a placement measurement. The probe runs
+after the timed interval while outputs are still live, before references are
+cleared. All three layers are sampled: experimental and raw share inputs but
+their allocated outputs can occupy different addresses. Do not treat a
+feature-enabled binary as a release
+artifact or these timings as protected speed evidence. Compare only matched
+feature-enabled packages and report unfavorable as well as favorable layouts;
+geometry is virtual-address association, not proof of cache mechanism.
+The September 27 local cap32/cap34 placement screen retained all 18 reports
+under `benchmarks/reports/local/2026-09-27-q2-node-placement-v1/`. Cap34
+improved some batch-42 pairs but worsened batch-41 stable Add in every pair
+and experimental/raw Add by over 10% in at least one; it was not promoted.
+These are feature-enabled, local diagnostics, not a current NumPy scorecard.
 Allocating correctness checks inspect two independently live results per layer before
 and after measurement. Timed bursts retain the requested count, but do not materialize
 and validate every timed result; do not claim full-burst JS/N-API validation from this.
