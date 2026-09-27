@@ -164,6 +164,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cblas-sys"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7211d558677a4f41a6c0815295cff14d798209b631d8390586efc2f6b98b0f16"
+
+[[package]]
 name = "cc"
 version = "1.2.56"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1382,7 +1388,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb12d4e967ec485a5f71c6311fe28158e9d6f4bc4a447b474184d0f91a8fa32"
 dependencies = [
  "approx 0.4.0",
- "cblas-sys",
+ "cblas-sys 0.1.4",
  "libc",
  "matrixmultiply",
  "num-complex",
@@ -1412,7 +1418,7 @@ name = "ndarx-core"
 version = "0.1.0-alpha.1"
 dependencies = [
  "bytemuck",
- "cblas-sys",
+ "cblas-sys 0.3.0",
  "faer",
  "half",
  "libm",
@@ -2815,7 +2821,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
