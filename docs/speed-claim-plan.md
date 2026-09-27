@@ -320,8 +320,62 @@ showed 19.2–25.1% and 18.6–26.8% total CPU utilization; WSL and a Windows
 COM host were the largest sampled consumers. Docker/WSL were not stopped.
 The two 205-file local A/A roots were rehashed against each other and their
 source files with zero mismatches. No timed A/A, layer attribution or candidate
-edit was attempted under this load. Resume only when the host-control gate
-passes without interrupting the workloads the maintainer chose to keep.
+edit was attempted under this load. A later, separately authorized temporary
+shutdown enabled the controlled diagnostic below.
+
+### 2026-09-27 owner-context quiet-window Add diagnosis
+
+With new authorization, Docker Desktop (including three running Rivet development
+containers) and WSL were temporarily stopped. Pre-run idle CPU sampled 0–3.4%
+over 12 seconds; post-run idle CPU sampled 0–7.5% over eight seconds. Power and
+thermal state were not continuously observed. No build, test or other benchmark
+ran during these timed processes. The two 205-file `62b794f` runtime copies
+still matched each other and their source files before timing.
+
+The first four layer reports, `add-layer-aa-20260927-{a1,b1,b2,a2}.json`,
+passed correctness but are **invalid for provenance-based decisions**: sandbox
+Git ownership rejected the runner's deliberately sanitized Git probe, leaving
+`benchmarkCheckout.revision: null` and `dirty: true`. They are retained as
+failed attempts, not silently replaced. The owner-context reruns
+`add-layer-aa-20260927-owner-{a1,b1,b2,a2}.json` record clean benchmark checkout
+`14825f1` and loaded native runtime identity `62b794f`, with matching native
+hash `abbed0a66...`. They compare identical A/A bytes in A/B/B/A process order,
+using 12-round 100K→1M→100K and reverse size sequences, fixed one Rayon worker,
+both allocating retention modes and a separate preallocated group. All stages
+passed correctness and the sampled RSS guard. These remain local layer
+diagnostics, not an operation-aligned NumPy or retained-package speed claim.
+
+In the forward pair, raw allocating/latest 100K took 45.7–46.1 µs in the first
+stage and 73.4–75.6 µs after the 1M stage. Stable and experimental allocating
+results moved in the same direction; the stable/raw first-stage difference was
+roughly 3–4 µs. In the reverse pair, the middle 100K raw stage was 42.7–45.7 µs.
+Preallocated raw 100K varied from 14.5 to 21.7 µs across these processes and
+does not share the allocating output-lifetime contract. A/A spread itself
+reached about 7% for the reverse middle 100K raw row, so smaller changes would
+not be credible wins under this setup.
+
+Two fixed-eight-output reports, `add-layer-fixed8-20260927-{forward,reverse}.json`,
+passed correctness and did not reproduce the large forward post-1M 100K raw
+slowdown (34.8–36.0 µs in the forward 100K stages). Some stable/experimental
+100K rows exceeded 9% within-run MAD, so these are attribution controls only.
+Six more owner-context controls, `add-layer-b{40,41,42}-20260927-{forward,reverse}.json`,
+held the count fixed within each report around the documented pool boundary.
+At 131072, raw allocating/batch medians rose from 56.3→61.7→67.8 µs in forward
+order and 56.2→60.6→65.9 µs in reverse order as count rose 40→41→42; 100K raw
+after 131072 also rose 41.4→45.5→49.5 µs forward and 40.8→44.3→49.4 µs reverse.
+These one-process-per-order controls support an allocation/lifetime or pool
+capacity hypothesis, not a policy acceptance decision. A retained-output
+count change is not a kernel-speed comparison.
+
+**Disposition:** no production edit selected. Stable and raw allocating paths
+move together; the measured gap is not isolated to `js/stable-api.ts`. The
+current pool boundary is a plausible owner, but changing `pool.rs` before the
+current-source Q1 reduction decision and Q2 matched latency/absolute-RSS
+packet would repeat the historical 100K-win/1M-loss trade-off. Q1 remains
+PARTIAL, Q2 and Q3/S5 remain OPEN. Preserve every original report and resume
+with Q1's current-source preparation rather than tuning to these diagnostics.
+After timing, Docker Desktop and Ubuntu were restarted; the three previously
+running Rivet containers returned to healthy status.
 
 ## Questions and claim boundaries
 

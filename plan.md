@@ -36,7 +36,12 @@ not isolated installs or a changed B candidate. Historical Q1/Q2 package
 timings are source-stale. See [the offline preparation receipt](docs/speed-claim-plan.md#2026-09-27-offline-preparation-while-timing-is-paused)
 for identities, test counts, dry-run selections and the TLS safety caveat.
 After commit `28980f6`, a fresh 24-sample idle check still ranged 18.6–26.8%
-CPU; the A/A copies rehashed cleanly. No timing or source change followed.
+CPU; the A/A copies rehashed cleanly. That attempt ended without timing.
+With separate authorization, a later Docker/WSL-off window passed external
+idle checks and produced owner-context A/A and fixed-count Add controls. They
+point toward output lifetime/pool capacity, not an isolated facade cost; no
+production edit or Q1/Q2 performance disposition follows. See the
+[quiet-window diagnosis](docs/speed-claim-plan.md#2026-09-27-owner-context-quiet-window-add-diagnosis).
 The first 14-case local A/B/B/A full peer/workflow diagnostic was for a
 non-transferable external-buffer prototype and is rejected as current evidence.
 The repaired JS-owned buffer passed a fresh five-case A/B/B/A smoke and two

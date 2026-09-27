@@ -1131,6 +1131,12 @@ Q1/Q2 matched packages are source-stale: the old Q2 pool file lacks the
 current TLS safety fix, and the old Q1 pair predates current public boundary
 changes. Their old timing cannot be spliced into a current decision. See the
 [offline preparation receipt](speed-claim-plan.md#2026-09-27-offline-preparation-while-timing-is-paused).
+The later [owner-context quiet-window Add controls](speed-claim-plan.md#2026-09-27-owner-context-quiet-window-add-diagnosis)
+passed correctness and show the stable/raw allocating costs moving together,
+a fixed-eight-output control without the large post-1M 100K slowdown, and a
+40→41→42 retained-count cost at 100K/131072. This narrows the hypothesis to
+output lifetime/allocation or pool capacity; it does not justify a pool edit
+before Q1/Q2's current-source matched latency and absolute-memory decision.
 
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 
