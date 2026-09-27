@@ -1176,6 +1176,20 @@ See the [Q2 stop record](../plan.md#immediate-execution-queue) and ignored
 local JSON in `benchmarks/reports/local/2026-09-27-q2-cap34-v1/` and
 `benchmarks/reports/local/2026-09-27-q2-placement-v1/`.
 
+The subsequent current-core Q3 read-only owner check did not find an
+independent supported Add rewrite to ship. Stable Add reaches the captured
+native binary kernel, and the equal-shape contiguous core path fills one
+pooled output without a second full-result copy. In seven untimed 100K
+retained-output runs, warmed batches through 49 requested only small
+metadata; batch 50 requested one new 802,816-byte output buffer per stage
+and batch 64 fifteen. All stage values and ownership checks passed. These
+process-wide core counters neither measure Node finalizer timing nor resolve
+the unstable placement/JavaScript controls, so Q3's product-speed milestone
+remains OPEN. Keep the 32 MiB policy while Q2 is unresolved; only a new
+disjoint owning-cost reproducer or a valid Q2 decision warrants a product
+candidate. The complete ignored local reports are under
+`benchmarks/reports/local/2026-09-27-q3-core-allocation-v1/`.
+
 Priority: P1 for the 100K bulk case; P2 for 1K. Estimated size: medium.
 
 Owning seams:

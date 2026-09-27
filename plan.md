@@ -297,7 +297,7 @@ the first controls show host drift or a contract mismatch.
 | Q0 — DONE locally | Make localized benchmark execution safe and genuinely bounded | `vitest.config.ts`, `benchmarks/run-vitest-benches.mjs`, their Node/discovery tests, and the lazy reduction inventory. Real archive-safe discovery, lossless failure/retry evidence and native/Wasm one-case smokes pass. This is runner/reliability work, not a numerical speedup. |
 | Q1 — BLOCKED for measured acceptance | Establish reliable current-build reductions and decide the worker-aware candidate | The current-source guard stays provisionally included with no accepted gain. The v4 candidate 1M row failed stability, so no further timing retry is authorized without new discriminating evidence and an explicit reopening decision. `benchmarks/local-comparison.mjs`, `comparison-report.mjs`, `comparison-lifecycle.mjs`, `compare-local-reports.mjs`; `js/stable-api.ts`, `js/api.ts`, `js/loader.ts`, `src/lib.rs`, `crates/core/src/reduce.rs` own any future reopening. |
 | Q2 — P0, measured decision blocked by placement-sensitive 100K controls | Decide the current pool trade-off before another Add loop experiment | `crates/core/src/pool.rs`, `ndarray.rs`, `ufunc.rs`; `benchmarks/add-layers.mjs`, `crates/core/examples/{pool_transitions,add_lifetime,preallocated_layout}.rs`, `benchmarks/memory-check.mjs`. Keep the 32 MiB product policy while the matched preservation gate is inconclusive. Recheck batches 40/41/42, preallocated 100K and both size orders only with a measurement design that accounts for unfavorable placement as well as absolute RSS. |
-| Q3 — P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | Same Add/pool/facade owners and current diagnostics. Confirm allocation, finalizer lifetime, copies or kernel time actually dominate; change one owner. Target >=80% of NumPy, then 100%, and >=100% of matched JS. Preserve 1M Add, preallocated Add, reductions, joins and memory. Fresh evidence may reorder Q3/Q4, with a written reason. |
+| Q3 — read-only owner diagnosis DONE; candidate OPEN, P1 | Fix the largest measured supported bulk bottleneck, normally allocating Add 100K | The current contiguous path writes into one pooled output; stable/experimental/raw results do not justify a facade-only rewrite. Current-core counters put the 100K retained-output boundary at batch 49/50. No disjoint one-owner product fix is established; keep the pool edit under Q2. If new evidence identifies a separate adapter/copy cost, change only that owner, then preserve 1M Add, preallocated Add, reductions, joins and memory. The 80% then 100% NumPy and matched-JS targets remain OPEN. |
 | Q4 — P1 | Improve native matmul with the smallest justified dispatch/backend change | `crates/core/src/{blas,tuning,linalg}.rs`, `benchmarks/linalg.bench.ts`, `layout-diagnostics.mjs`, `crates/core/examples/layout_matmul.rs`. Establish current supported-path performance first: September's experimental 512 result was already approximately 80% of NumPy, not proof that the current stable facade passes. Start with existing backend/task granularity and copies at 64/128/256/512/1024 plus neighboring and rectangular/batched shapes. Target fixed-thread 256/512 >=80%, then 100%, and a repeatable gain over the current baseline; inherited threading must be stable. No multi-library migration without core evidence; a new backend also owns packaging/license/ABI validation. |
 | Q5 — P2 | Improve experimental sort or Wasm only after supported native blockers, unless a real user workload changes priority | `crates/core/src/sort.rs`, `crates/wasm/src/lib.rs`, `scripts/build-wasm.mjs`, `benchmarks/{sorting.bench.ts,wasm-report.mjs,wasm-report-worker.mjs}`. Sort 100K/1M first target 80%, then 100% of NumPy with exact special-value semantics. Measure scalar/SIMD/relaxed-SIMD separately; prefer shared-core wins and preserve fallback correctness/memory. Do not silently promote experimental APIs. |
 | Preservation, every retained candidate | Keep demonstrated strengths and characterize the uncertain ones | Large concatenate and allocating/preallocated cumsum are preservation targets, not automatic rewrite targets. Sum remains a protected investigation target, not a currently proven win. Use explicit extended case selections alongside the existing four fast canaries; do not silently make every `--canaries` invocation a full-suite run. |
@@ -357,6 +357,30 @@ the eight complete core placement reports are under
 `benchmarks/reports/local/2026-09-27-q2-placement-v1/` (ignored, local);
 neither package is a retained release archive. Q1's blocked acceptance is
 unchanged.
+
+**2026-09-27 Q3 deterministic 100K Add attribution — read-only diagnosis
+DONE, optimization OPEN.** At `14b46fc`, stable `add` validates cached
+metadata and invokes the captured native binary kernel; the raw N-API entry
+calls `binary_ufunc`, whose same-shape Float64 contiguous path writes directly
+into its one pooled output buffer. There is no second full-result copy on
+this path. The unchanged `pool_transitions` release executable
+(`efca26ba…`) counted process-wide System requests in seven fresh, untimed
+100K→100K, two-cycle runs with exact retained batches 1/8/40/41/49/50/64.
+All 28 stages passed output/input/ownership correctness with one Rayon
+worker. In each of the three warmed stages, batches through 49 requested
+only 72 bytes per output (small metadata); batch 50 additionally requested
+one 802,816-byte buffer and batch 64 requested fifteen such buffers. This
+matches eight protected 100K buffers plus the shared 32 MiB surplus limit:
+41 additional 802,816-byte buffers fit, 42 do not. Complete diagnostic JSON
+is under `benchmarks/reports/local/2026-09-27-q3-core-allocation-v1/`
+(ignored, local). The example's five tests pass with default and
+no-default core features. These are core requests and explicit release
+windows, **not** observations of Node finalizer timing, RSS or end-to-end
+speed; the Node `Float64Array` control and placement instability remain
+unexplained. Thus no independent facade/N-API/kernel edit or public speed
+claim is justified. Keep 32 MiB and Q2's trade-off open; reopen a Q3 product
+candidate only on a new disjoint owning-cost reproducer, or after a valid Q2
+pool decision. Continue independent correctness/product work meanwhile.
 
 ### Q0 — finish fast, reliable local feedback before more timing
 

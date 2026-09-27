@@ -230,6 +230,27 @@ decision with raw report paths, or a specific invalid/inconclusive blocker.
 Do not expand the experiment into a general NumPy implementation or another
 benchmark framework if the first hypothesis fails.
 
+**2026-09-27 current-core owner disposition (diagnosis DONE; product gain
+OPEN):** after committing the Q1/Q2 diagnostic packet at `14b46fc`, source
+inspection confirmed that supported stable Add validates cached metadata,
+calls the captured N-API binary kernel, and the equal-shape contiguous core
+path writes directly into one pooled result buffer, without another full
+result copy. Seven fresh untimed `pool_transitions` reports then held exact
+100K output batches of 1, 8, 40, 41, 49, 50 and 64 across repeated 100K
+stages. Every stage passed correctness. After the first stage, all three
+subsequent stages requested only 72 bytes per output through batch 49;
+batch 50 repeatedly requested one additional 802,816-byte buffer and batch
+64 fifteen. This is the current pool retention boundary, not a measurement
+of N-API finalizer lag or Node throughput. Five example tests pass with and
+without default core features. Complete reports are in the ignored local
+`benchmarks/reports/local/2026-09-27-q3-core-allocation-v1/` directory.
+The same-binary Node A/A and core placement evidence in `../plan.md` still
+make a performance decision inconclusive. No safe disjoint facade, adapter,
+conversion or kernel fix was isolated; do not invent one to bypass Q2's
+latency/RSS gate. The 32 MiB production cap and public API remain unchanged.
+Q3/S5 performance acceptance remains OPEN, and neither current NumPy nor
+workflow percentages may be inferred from these counter reports.
+
 ### 2026-09-27 execution and stop record
 
 The proposed quiet-window timing gate could not be met: total CPU utilization
