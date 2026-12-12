@@ -16,7 +16,170 @@ Keep the [pre-repair evidence](#code-and-plan-review-2026-12-12) as the
 regression baseline. The [Float32 application controls](#float32-application-workloads-2026-12-12)
 also passed locally. The [view and dependency repair](#views-and-dependency-repair-2026-12-13)
 adds local coverage for materialization, toolchain migration and safety triggers.
-Integrated qualification, hosted runs and repeated large Wasm memory remain open.
+[Integrated Windows qualification](#windows-qualification-1117f57) passed for
+the local preview. Hosted runs and repeated large Wasm memory remain open.
+
+## Working-tree review after 1117f57
+
+The frozen ZIP and the historical results below still describe `1117f57`.
+The subsequent fixes to typed input validation, batch deadlines and
+cancellation, CSV parsing and installation checks require a new clean
+qualification before replacing that handoff. The review used local engineering
+builds with a null revision. No speed decision changed. Replaying the two
+saved reports through the stricter comparator reproduced all 22 rows,
+including four unstable measurements.
+
+One Node 24 Float64 CSV control exceeded the 128 MiB growth limit. RSS after
+yield fell to 285.0 MiB on iteration 3 and ended at 528.4 MiB. The peak was
+773.3 MiB. Removing the split-line array alone still failed. The parser now
+counts LF bytes in one input buffer and decodes individual rows. The matrix,
+numerical operations, oracle, event-loop yields and sampling points stayed
+the same. Across three fresh processes per dtype on each of Node 22 and 24,
+all twelve million-row runs passed ten iterations with all 80 outputs checked
+each time. The highest CSV peak was 648.4 MiB. Every final RSS was below
+the corresponding third sample. Sampling and garbage collection still vary
+between processes.
+
+Local evidence is under `target/reassess-p41/`. Keep
+`final-controls24/csv-float64.json` as the pre-fix failure. The new reports
+are in `parser-controls22/`, `parser-controls24/` and `parser-*.json`.
+The matching `review.json` summarizes all four fresh installs. Each ran 30
+CSV and 44 batch tests without skips. All 18 ordinary native controls passed
+across Node 22 and 24. The highest sampled peak was 805.4 MiB and the largest
+warm growth was 90.8 MiB. The separately distributed example files are
+essential to reproducing this change. An archive digest alone cannot
+identify the parser.
+
+## Windows qualification 1117f57
+
+**P4.1 LOCAL HANDOFF READY, 2026-12-13.** P1.3 passes on this candidate.
+Local Windows x64 only. The speed decision is INCONCLUSIVE. External use,
+other platform qualification, large repeated Wasm workloads and production
+release remain open. No upload, tag or publication.
+
+### Source and artifacts
+
+The detached build used `1117f5711d7dfe6d5fff4d05e5a2e3a8505311f6`
+on `codex/p41-windows`, tree `a1804ba5308a41aa74e4c022b714c8e50eab0c9e`.
+All 665 source paths matched review after line-ending normalization. The
+worktree stayed clean through fixture regeneration, builds, tests and timing.
+Fresh outputs used Rust 1.95.0, wasm-pack 0.13.1, Windows build 26300 and an
+Intel Core Ultra 5 245KF. The isolated checkout had no inherited host tuning.
+Native fingerprints had empty rustflags. Default target features included
+SSE3 and cmpxchg16b. Confirm the target CPU floor before external distribution.
+
+Evidence is in `target/p41-windows/freeze/`. See `logs/command-index.csv`,
+`logs/locks.csv`, `acceptance.json`, `verified-after-timing.json` and
+`logs/10-replay.log`. The retained pair and 14 files are under
+`p41-qualification/consumers/pack/archives` beside the detached checkout.
+The local ZIP contains those exact files and `local-preview.json`. Install
+from an extracted copy following `examples/README.md`. Additional npm
+dependencies need a populated cache or registry access.
+
+| File | SHA-256 |
+| --- | --- |
+| `ndarx-0.1.0-alpha.1.tgz` | `86bc76884dfd6916d8683ef25dba6c2df676a87fbfe095859505ae519de06056` |
+| `ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz` | `8edc7c4be33fc136a7500dcf86a374d05299ee12c8795b70991f0e19f741edef` |
+| `ndarx-win32-x64-1117f57.zip` | `af5c1fb8c6ffdd97b7a0c451e31fc99af334321e59125e9a27e1f87dd63ff036` |
+
+### Validation
+
+- npm 10.9.8 and 11.12.1 clean installs, seven platform entries, isolated
+  fuzz lock, Rust format, Clippy, features, allocation and diagnostic checks
+  passed. Core passed 827 tests with defaults and 824 without. NumPy 2.2.6
+  regenerated the fixtures without source changes.
+- Node 22.22.3 and 24.15.0 **each** passed 5,553 native tests and 5,449
+  scalar Wasm tests with 104 native-only skips before building SIMD.
+  Parity covered 791 direct and 336 randomized cases, eight ownership
+  observations and five errors. Node 24 emitted DEP0190 for shell-based
+  child process invocation. API, adapter, runtime, types, compatibility and
+  documentation checks passed.
+- One pair installed on both majors in independent native and root-only
+  projects. All four ran 26 CSV and 39 batch tests without skips, plus
+  CJS/ESM, numerical, view and strict declaration checks. Five checkout
+  tests requiring installation ran here. Natural fallback selected relaxed
+  SIMD. Paired forced fallback and isolated scalar, SIMD and relaxed SIMD
+  passed. Separate projects exercised upgrade from the saved engineering
+  pair, rollback and removal. Runtime, binding, JS closure, tarball and
+  example identities were rechecked after qualification.
+- Root production and full npm audits found zero vulnerabilities.
+  cargo-audit 0.22.2 passed with the existing two exceptions. The isolated
+  legacy benchmark graph still reported five high and three critical
+  findings under numjs and its dependencies. Install scripts remained
+  disabled. See [benchmark isolation](benchmarking.md). Three Windows
+  symlink/FIFO cases skipped across comparison and diagnostic harnesses.
+
+### Ordinary native memory
+
+All 18 installed controls and the two checkout soaks passed. No explicit GC,
+worker replacement, delays or raised limits. The separate `memory:alpha`
+checks passed on both tiers and majors. They do not qualify P3b.
+
+| Control | Node 22 peak / growth MiB | Node 24 peak / growth MiB |
+| --- | ---: | ---: |
+| csv-float64 | 700.1 / -0.6 | 773.2 / -0.7 |
+| csv-float32 | 486.6 / -0.5 | 559.5 / -0.9 |
+| batch-float64 | 745.3 / 26.8 | 805.3 / -33.7 |
+| batch-float32 | 437.4 / 17.2 | 515.5 / -12.6 |
+| installed-soak | 436.9 / 4.0 | 435.8 / 3.8 |
+| export-float32-c | 200.1 / -25.3 | 210.2 / -1.1 |
+| export-float32-reverse | 203.2 / 43.0 | 210.4 / -2.7 |
+| export-c | 213.0 / 0.1 | 225.6 / 91.0 |
+| export-reverse | 214.8 / -0.2 | 232.4 / 90.3 |
+| checkout-soak | 427.9 / 4.1 | 435.5 / 4.1 |
+
+The [earlier failure](#portable-engineering-rehearsal-and-export-failure)
+is retained. Three fresh Node 24 Float64 contiguous processes on the same
+installed binary measured 91.0, 85.3 and 90.9 MiB growth from batches 20
+to 100. Each verified all 55 million values. The largest growth leaves
+37 MiB below the 128 MiB limit. The observed RSS fluctuated. These bounded
+results do not establish the cause of the earlier failure or a lifetime
+guarantee for other workloads.
+
+### Application costs
+
+One ordinary schedule per configuration, in seconds. Batch import and
+transpose copies are included in compute. Worker and controller stages can
+overlap. Raw reports include individual job, iteration and transfer details.
+
+| Node | Dtype | CSV 10 runs | Batch 100 jobs | Batch compute | Transpose copies | Export | Verification |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 22 | float64 | 3.57 | 10.42 | 3.63 | 0.00 | 0.39 | 0.41 |
+| 22 | float32 | 3.56 | 10.13 | 3.17 | 1.11 | 0.19 | 0.49 |
+| 24 | float64 | 2.67 | 11.17 | 3.58 | 0.00 | 0.39 | 0.49 |
+| 24 | float32 | 2.85 | 10.26 | 3.00 | 1.05 | 0.18 | 0.87 |
+
+Float32 halved batch output from 1,413,255,680 to 706,627,840 bytes.
+Maximum CSV error consumed 13.83% of the Float32 budget and less than
+0.001% of the Float64 budget. Keep verification separate from computation.
+
+### Bounded operation timing
+
+**INCONCLUSIVE.** Node 22, one thread, same adapted installed binary twice,
+Python 3.14.3, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. Each
+report includes 12 rounds at a 150 ms target after three warmups. CPU load
+snapshots were 71% and 80%. Below are diagnostic medians in operations per
+second, the larger within-run MAD percentage and the two medians' range as
+a percentage of their midpoint. No speed ratio is accepted.
+
+| Float64 case | ndarx runs 1 / 2 | MAD % | Range % | NumPy runs 1 / 2 | MAD % | Range % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| add 100K | 7625.3 / 6636.1 | 6.56 | 13.87 | 43694.6 / 45353.4 | 3.65 | 3.73 |
+| add 1M | 759.9 / 665.3 | 2.99 | 13.27 | 461.8 / 451.2 | 3.05 | 2.33 |
+| sum 100K | 67228.0 / 55656.3 | 4.49 | 18.83 | 48786.0 / 48023.3 | 2.74 | 1.58 |
+| sum 1M | 4845.3 / 4582.5 | 3.03 | 5.58 | 3619.4 / 3553.2 | 9.09 | 1.85 |
+| sum 10M | 146.1 / 123.0 | 4.18 | 17.20 | 118.1 / 139.5 | 6.68 | 16.59 |
+| concatenate 2x100K | 2807.3 / 2705.3 | 1.75 | 3.70 | 2265.9 / 2343.2 | 2.34 | 3.35 |
+| matmul 256 | 1491.5 / 1497.8 | 2.20 | 0.42 | 1646.8 / 1785.2 | 2.81 | 8.07 |
+| matmul 512 | 216.6 / 212.2 | 2.07 | 2.04 | 186.5 / 199.9 | 3.77 | 6.94 |
+
+The frozen offline comparator expected the historical NumPy pin and exited
+2 before interpretation. A separate development-checkout fix selects the
+pin from the known manifest hash. The same two unmodified reports then
+validated, with exit 2 for instability. Both outcomes are retained. No
+timing retry or workflow timing followed. The 5% MAD and 10% range criteria
+failed even for identical bytes. Apparent differences between those runs
+cannot establish a product regression. No protected or hosted claim follows.
 
 ## P4.1 preparation 2026-12-13
 

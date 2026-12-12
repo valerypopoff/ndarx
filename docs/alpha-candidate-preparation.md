@@ -463,7 +463,7 @@ Wasm smoke isolates flavors in its owned temporary consumer; do not remove live 
 artifacts by hand to manufacture a passing flavor result.
 Verify the scalar, SIMD and relaxed-SIMD glue/binary pairs exist before the package smoke
 and that each expected flavor is reported as exercised. The ordinary source smoke can skip absent optional
-flavors. Retained release mode and strict root-only `prepare-local.mjs`
+flavors. Retained release mode and every strict `prepare-local.mjs` installation
 require all three. Keep both the natural fallback and isolated probe results.
 
 The pinned fixture environment and audit tooling are setup dependencies, not performance

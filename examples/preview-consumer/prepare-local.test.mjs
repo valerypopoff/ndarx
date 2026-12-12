@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { probePackedWasmFlavors } from '../../scripts/alpha-workflow-smoke.mjs';
-import { parseLocalConsumerArgs, prepareLocalConsumer, snapshotLoadedRuntime } from './prepare-local.mjs';
+import { sha256File } from '../../scripts/artifact-provenance.mjs';
+import { consumerSources, copyConsumerExamples, runConsumerSuites } from '../../scripts/packed-consumer.mjs';
+import { parseLocalConsumerArgs, prepareLocalConsumer, snapshotConsumerFiles, snapshotLoadedRuntime } from './prepare-local.mjs';
 
 test('local preparation chooses exactly one archive source and defaults offline', () => {
   const parsed = parseLocalConsumerArgs(['--pack', '--destination', 'fresh']);
@@ -43,6 +45,28 @@ function fixture(t) {
   writeFileSync(entry, 'entry');
   return { consumer, root, entry, wasm };
 }
+
+test('consumer files match the checkout snapshot and existing files are preserved', t => {
+  const { consumer } = fixture(t);
+  const checkout = join(import.meta.dirname, '../..');
+  copyConsumerExamples(checkout, consumer);
+  const sourceFiles = Object.fromEntries(Object.values(consumerSources).map(path =>
+    [path, { sha256: sha256File(join(checkout, path)) }]));
+  const files = snapshotConsumerFiles(consumer, sourceFiles);
+  assert.equal(files.length, 14);
+  writeFileSync(join(consumer, 'batch-preprocessing/client.mjs'), 'different');
+  assert.throws(() => snapshotConsumerFiles(consumer, sourceFiles), /differs from checkout/);
+  assert.throws(() => copyConsumerExamples(checkout, consumer), /EEXIST/);
+});
+
+test('installed example suites reject partial coverage', t => {
+  const { consumer } = fixture(t);
+  writeFileSync(join(consumer, 'analyze.test.mjs'),
+    "import {test} from 'node:test'; test('runs', () => {}); test.skip('missing', () => {});");
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT; // Run a standalone TAP child under node --test.
+  assert.throws(() => runConsumerSuites(consumer, env, () => {}), /without skips/);
+});
 
 test('runtime inventory requires the installed entry and the exact selected binary', t => {
   const { consumer, root, entry, wasm } = fixture(t);

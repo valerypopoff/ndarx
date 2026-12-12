@@ -225,6 +225,26 @@ test('checked bounds and input validation precede cloning', () => {
   assert.throws(() => inspectRequest(shared), /ordinary/);
 });
 
+test('payload bounds follow actual typed storage even with shadowed metadata', () => {
+  for (const dtype of ['float32', 'float64']) {
+    const request = generateRequest(4, 1, 1, 'full', dtype);
+    const Type = request.values.constructor;
+    const bytes = request.values.byteLength;
+    const oversized = new Type(5);
+    Object.defineProperty(oversized, 'byteLength', { value: bytes });
+    const shared = new Type(new SharedArrayBuffer(bytes));
+    Object.defineProperty(shared, 'buffer', { value: new ArrayBuffer(bytes) });
+    const invalid = new Type([1, 2, 3, NaN]);
+    Object.defineProperty(invalid, 'length', { value: 3 });
+    for (const values of [oversized, shared, invalid]) {
+      assert.throws(() => inspectRequest({ ...request, values }), /attached|finite/);
+    }
+    const subview = new Type(6).subarray(1, 5);
+    Object.defineProperty(subview, 'buffer', { get() { throw new Error('shadow'); } });
+    assert.equal(inspectRequest({ ...request, values: subview }).payloadBytes, bytes + Type.BYTES_PER_ELEMENT);
+  }
+});
+
 test('FIFO, one pending reservation, and accepted-submission snapshot ownership', async (t) => {
   let worker;
   const client = new BatchClient({ workerFactory: g => (worker = new FakeWorker(g, () => {})) }); t.after(() => client.close());
@@ -305,13 +325,48 @@ test('queued abort and queued timeout remove only that request', async (t) => {
   worker.reply(worker.messages[0]); await active;
 });
 
+test('late replies cannot win a deadline or dispatch expired queued work before the timer runs', async t => {
+  let now = 0, worker;
+  t.mock.method(performance, 'now', () => now);
+  const client = new BatchClient({ workerFactory: g => (worker = new FakeWorker(g, () => {})) });
+  t.after(() => client.close());
+  const request = generateRequest(4, 1, 1);
+  const active = client.submit(request);
+  const pending = assert.rejects(client.submit(request, { timeoutMs: 1000 }), { name: 'TimeoutError' });
+  now = 1000;
+  worker.reply(worker.messages[0]);
+  await Promise.all([active, pending]);
+  assert.equal(worker.messages.length, 1);
+  assert.equal(client.status.pendingBytes, 0);
+  const late = assert.rejects(client.submit(request, { timeoutMs: 1000 }), { name: 'TimeoutError' });
+  now = 2001;
+  worker.reply(worker.messages[1]);
+  await late;
+  await idle(client);
+  assert.equal(worker.terminated, true);
+});
+
+test('closing inside the worker factory waits for that worker and stays closed', async () => {
+  const worker = new FakeWorker(1);
+  let closing;
+  const client = new BatchClient({ workerFactory() { closing = client.close(); return worker; } });
+  await assert.rejects(client.submit(generateRequest(4, 1, 1)), /closed/);
+  await closing;
+  assert.equal(worker.terminated, true);
+  assert.equal(client.status.state, 'closed');
+  assert.equal(client.close(), closing);
+  await assert.rejects(client.submit(generateRequest(4, 1, 1)), /closed/);
+});
+
 for (const reason of ['abort', 'timeout']) test(`active ${reason} fails the generation and never replays pending work`, async (t) => {
   let worker;
   const client = new BatchClient({ workerFactory: g => (worker = new FakeWorker(g, () => {})) }); t.after(() => client.close());
   const controller = new AbortController();
+  controller.signal.addEventListener('abort', event => event.stopImmediatePropagation());
   const active = client.submit(generateRequest(4, 2, 1), { signal: controller.signal, timeoutMs: reason === 'timeout' ? 10 : 1000 });
   const pending = client.submit(generateRequest(4, 2, 1));
-  const rejected = Promise.all([assert.rejects(active), assert.rejects(pending)]);
+  const expected = { name: reason === 'abort' ? 'AbortError' : 'TimeoutError' };
+  const rejected = Promise.all([assert.rejects(active, expected), assert.rejects(pending, expected)]);
   if (reason === 'abort') controller.abort();
   await rejected; await idle(client);
   assert.equal(worker.terminated, true); assert.equal(client.status.pendingBytes, 0);
@@ -326,11 +381,12 @@ test('pre-abort, timeout bounds, repeated close and request after close', async 
   await assert.rejects(client.submit(generateRequest(4, 1, 1)), /closed/);
 });
 
-for (const fault of ['startup', 'post', 'exit', 'error', 'id', 'generation', 'shape', 'mode', 'nan', 'missing-summary', 'wrong-type', 'dtype', 'bytes', 'backend', 'stages', 'duplicate']) {
+for (const fault of ['startup', 'falsy-error', 'extra-vector', 'post', 'exit', 'error', 'id', 'generation', 'shape', 'mode', 'nan', 'missing-summary', 'wrong-type', 'dtype', 'bytes', 'backend', 'stages', 'duplicate']) {
   test(`fault cleanup/recovery: ${fault}`, async (t) => {
     let oldWorker;
     const client = new BatchClient({ workerFactory: g => {
       if (g > 1) return new FakeWorker(g);
+      if (fault === 'falsy-error') throw null;
       if (fault === 'startup') throw new Error('startup');
       const worker = oldWorker = new FakeWorker(g, (message, self) => {
         if (fault === 'post') throw new Error('postMessage');
@@ -344,6 +400,7 @@ for (const fault of ['startup', 'post', 'exit', 'error', 'id', 'generation', 'sh
           if (fault === 'mode') response.result.mode = 'bad';
           if (fault === 'wrong-type') response.result.values = new Float32Array(4);
           if (fault === 'dtype') response.result.dtype = 'float32';
+          if (fault === 'extra-vector') response.result.mean = new Float64Array(1);
           if (fault === 'bytes') response.result.transferBytes--;
           if (fault === 'stages') response.result.stages.importMs = NaN;
           if (fault === 'backend') response.result.backend.wasmFlavor = 'bogus';

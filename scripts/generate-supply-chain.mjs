@@ -172,7 +172,7 @@ const runJson = (command, args, label, cwd) => {
     cwd,
     encoding: 'utf8',
     stdio: 'pipe',
-    shell: process.platform === 'win32',
+    windowsHide: true,
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {

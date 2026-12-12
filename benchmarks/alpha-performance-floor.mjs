@@ -7,26 +7,15 @@
  * floor in three fresh observations; it cannot establish host control,
  * independent review, or release acceptance.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import {
-  summarizeComparisonRounds,
-  validateComparisonEvidenceReport,
-} from './comparison-schema.mjs';
-import {
-  writeFreshComparisonOutput,
-} from './comparison-output.mjs';
-import { readReport } from './compare-local-reports.mjs';
+import { summarizeComparisonRounds } from './comparison-schema.mjs';
+import { writeFreshComparisonOutput } from './comparison-output.mjs';
+import { CURRENT_CASE_IDS, CURRENT_MANIFEST_SHA256, readReport, validateLocalReport } from './compare-local-reports.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-const CURRENT_MANIFEST_PATH = resolve(HERE, 'comparison-cases-current.json');
-const CURRENT_MANIFEST_SHA256 = createHash('sha256').update(readFileSync(CURRENT_MANIFEST_PATH)).digest('hex');
-const CURRENT_CASE_IDS = Object.freeze(JSON.parse(readFileSync(CURRENT_MANIFEST_PATH, 'utf8')).cases.map((entry) => entry.id));
 const MAXIMUM_MAD_PERCENT = 5;
 const MAXIMUM_RANGE_PERCENT = 10;
 const MINIMUM_NUMPY_RATIO = 0.8;
@@ -268,10 +257,7 @@ function measurement(report, caseId, key) {
 
 function assertReportContract(report, index) {
   const prefix = `report ${index + 1}`;
-  const schemaErrors = validateComparisonEvidenceReport(report, {
-    requireCurrentLifecycle: true,
-    expectedNumpyVersion: '2.5.3',
-  });
+  const schemaErrors = validateLocalReport(report, { requireCurrentLifecycle: true });
   if (schemaErrors.length > 0) throw new Error(`${prefix} is invalid: ${schemaErrors.join('; ')}`);
   requireComparableCondition(report, index);
   if (report.source.worktreeDirty || report.source.packageMode !== 'retained-package'

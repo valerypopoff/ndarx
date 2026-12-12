@@ -1,7 +1,9 @@
+import { addAbortListener } from 'node:events';
 import { Worker } from 'node:worker_threads';
-import { DEFAULT_TIMEOUT_MS, MAX_BYTES, cloneRequest, inspectRequest, validateResponse } from './contract.mjs';
+import { DEFAULT_TIMEOUT_MS, cloneRequest, inspectRequest, validateResponse } from './contract.mjs';
 
 const abortError = () => Object.assign(new Error('batch aborted'), { name: 'AbortError' });
+const timeoutError = () => Object.assign(new Error('batch timeout (including queue time)'), { name: 'TimeoutError' });
 
 // A reusable application controller, not part of the ndarx API. One active and
 // one pending job; a failed generation is never replayed automatically.
@@ -63,73 +65,64 @@ export class BatchClient {
       if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) throw new RangeError('timeoutMs must be 1..300000');
       const inspected = inspectRequest(request);
       this.#assertOpen();
-      if (signal?.aborted) throw abortError();
-      if (inspected.payloadBytes > MAX_BYTES) throw new RangeError('pending payload exceeds 64 MiB');
+      if (signal && Reflect.get(AbortSignal.prototype, 'aborted', signal)) throw abortError();
       const job = { id: ++this.#nextId, request: cloneRequest(inspected), payloadBytes: inspected.payloadBytes,
-        resolve, reject, signal, submitted, settled: false };
-      const remaining = timeoutMs - (performance.now() - submitted);
-      if (remaining <= 0) throw Object.assign(new Error('batch timeout during input preparation'), { name: 'TimeoutError' });
+        resolve, reject, submitted, expires: submitted + timeoutMs };
       const cancel = (error) => {
-        if (job.settled) return;
         if (this.#active === job) this.#fail(error);
         else if (this.#pending === job) this.#settle(job, error);
       };
-      job.abort = () => cancel(abortError());
-      this.#assertOpen();
-      if (signal?.aborted) throw abortError();
-      signal?.addEventListener('abort', job.abort, { once: true });
+      // A different listener on a shared signal may stop ordinary propagation.
+      if (signal) job.listener = addAbortListener(signal, () => cancel(abortError()));
       try {
-        this.#assertOpen();
         if (signal?.aborted) throw abortError();
+        this.#assertOpen();
+        const remaining = job.expires - performance.now();
+        if (remaining <= 0) throw timeoutError();
+        job.timer = setTimeout(() => cancel(timeoutError()), Math.ceil(remaining));
       } catch (error) {
-        signal?.removeEventListener('abort', job.abort);
+        job.listener?.[Symbol.dispose]();
         throw error;
       }
-      job.timer = setTimeout(() => cancel(Object.assign(new Error('batch timeout (including queue time)'), { name: 'TimeoutError' })), remaining);
       if (this.#active) this.#pending = job;
       else { this.#active = job; this.#dispatch(); }
-      if (signal?.aborted) job.abort();
     });
   }
 
   #settle(job, error, result) {
-    if (!job || job.settled) return;
-    job.settled = true;
+    if (!job) return;
     clearTimeout(job.timer);
-    job.signal?.removeEventListener('abort', job.abort);
+    job.listener?.[Symbol.dispose]();
     if (this.#active === job) this.#active = undefined;
     if (this.#pending === job) this.#pending = undefined;
-    job.request = undefined;
-    job.signal = undefined;
-    job.abort = undefined;
-    job.payloadBytes = 0;
-    const { resolve, reject } = job;
-    job.resolve = job.reject = undefined;
-    if (error) reject(error); else resolve(result);
+    if (result) job.resolve(result);
+    else job.reject(error);
   }
 
   #dispatch() {
-    if (!this.#active || this.#state === 'terminating' || this.#state === 'closed') return;
+    const job = this.#active;
     try {
       if (!this.#worker) {
         const generation = ++this.#generation;
         this.#state = 'starting';
         const worker = this.#factory(generation);
         this.#worker = worker;
-        worker.on('online', () => { if (this.#worker === worker && this.#state === 'starting') this.#state = 'running'; });
-        worker.on('message', (message) => {
-          if (generation !== this.#generation || this.#worker !== worker) return;
-          this.#receive(message);
-        });
-        worker.on('error', (error) => { if (this.#worker === worker) this.#fail(error); });
-        worker.on('exit', (code) => {
-          if (this.#worker === worker) this.#fail(new Error(`batch worker exited unexpectedly (${code})`));
+        const current = () => this.#worker === worker && this.#generation === generation
+          && this.#state !== 'closed' && this.#state !== 'terminating';
+        worker.on('online', () => { if (current() && this.#state === 'starting') this.#state = 'running'; });
+        worker.on('message', message => { if (current()) this.#receive(message); });
+        worker.on('error', error => { if (current()) this.#fail(error); });
+        worker.on('exit', code => {
+          if (current()) this.#fail(new Error(`batch worker exited unexpectedly (${code})`));
         });
       }
-      const job = this.#active;
+      if (this.#active !== job) return; // The factory closed or cancelled synchronously.
+      if (performance.now() >= job.expires) throw timeoutError();
       this.#worker.postMessage({ id: job.id, generation: this.#generation, request: job.request },
         [job.request.values.buffer, job.request.weights.buffer]);
-    } catch (error) { this.#fail(error); }
+    } catch (error) {
+      if (this.#active === job) this.#fail(error);
+    }
   }
 
   #receive(message) {
@@ -137,28 +130,41 @@ export class BatchClient {
       const job = this.#active;
       if (!job || !message || message.id !== job.id || message.generation !== this.#generation
           || ('error' in message) === ('result' in message)) throw new Error('worker protocol: unexpected response');
+      // Timers may still be waiting behind a reply on a busy event loop.
+      if (performance.now() >= job.expires) throw timeoutError();
       if ('error' in message) {
         if (message.error?.code !== 'INVALID_JOB' || typeof message.error.message !== 'string'
             || message.error.message.length > 1024) throw new Error('worker protocol: invalid failure');
         this.#settle(job, new Error(message.error.message));
       } else {
         const result = validateResponse(message.result, job.request, this.#expectedTier);
-        result.stages.endToEndMs = performance.now() - job.submitted;
+        const finished = performance.now();
+        if (finished >= job.expires) throw timeoutError();
+        result.stages.endToEndMs = finished - job.submitted;
         this.#settle(job, undefined, result);
       }
       this.#state = 'running';
-      if (this.#pending) { this.#active = this.#pending; this.#pending = undefined; this.#dispatch(); }
+      const next = this.#pending;
+      if (!next) return;
+      if (performance.now() >= next.expires) return this.#settle(next, timeoutError());
+      this.#active = next;
+      this.#pending = undefined;
+      this.#dispatch();
     } catch (error) { this.#fail(error); }
   }
 
   #fail(error, closing = false) {
-    const worker = this.#worker;
-    this.#worker = undefined;
     this.#state = closing ? 'closed' : 'terminating';
     this.#settle(this.#active, error);
     this.#settle(this.#pending, error);
     const started = performance.now();
-    this.#termination = Promise.resolve().then(() => worker?.terminate()).catch((failure) => {
+    // Look up the worker after the synchronous factory has returned, even
+    // when it triggered close() or cancellation before returning its handle.
+    this.#termination = Promise.resolve().then(() => {
+      const worker = this.#worker;
+      this.#worker = undefined;
+      return worker?.terminate();
+    }).catch((failure) => {
       // Failure to confirm termination is not permission to run two generations.
       this.#terminationError = String(failure?.message ?? failure);
       this.#state = 'closed';

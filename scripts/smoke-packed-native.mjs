@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import {
   access,
   copyFile,
@@ -12,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import process from 'node:process';
 import {
   PLATFORM_LEGAL_FILES,
@@ -22,7 +20,8 @@ import {
 } from './package-contract.mjs';
 import { generateSupplyChainArtifacts } from './generate-supply-chain.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
-import { batchConsumerFiles, csvConsumerFiles, alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
+import { copyConsumerExamples, resolveNpmCli, run, runConsumerSuites } from './packed-consumer.mjs';
+import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
 
 const root = process.cwd();
 const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
@@ -43,54 +42,7 @@ const rootPackage = JSON.parse(
 );
 const platformPackage = platformPackageName(rootPackage.name, target);
 
-const resolveNpmCli = () => {
-  const executableDirectory = dirname(process.execPath);
-  const candidates = [
-    process.env.npm_execpath,
-    join(executableDirectory, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    resolve(
-      executableDirectory,
-      '..',
-      'lib',
-      'node_modules',
-      'npm',
-      'bin',
-      'npm-cli.js',
-    ),
-  ];
-  const npmCli = candidates.find(
-    (candidate) => candidate && existsSync(candidate),
-  );
-  if (!npmCli) {
-    throw new Error(
-      'Could not locate npm-cli.js. Run this smoke through npm run test:package:native.',
-    );
-  }
-  return npmCli;
-};
-
 const npmCli = resolveNpmCli();
-
-const run = (command, args, options = {}) => {
-  const result = spawnSync(command, args, {
-    cwd: options.cwd ?? root,
-    env: options.env ?? process.env,
-    encoding: 'utf8',
-    stdio: options.capture ? 'pipe' : 'inherit',
-    timeout: options.timeout ?? 300_000,
-    windowsHide: true,
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    if (options.capture) {
-      process.stdout.write(result.stdout ?? '');
-      process.stderr.write(result.stderr ?? '');
-    }
-    throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
-  }
-  return result.stdout;
-};
-
 const runNpm = (args, options = {}) =>
   run(process.execPath, [npmCli, ...args], options);
 
@@ -222,22 +174,8 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     });
   }
   console.log('All retained-package native examples passed.');
-  const csvDirectory = join(consumerDirectory, 'preview-consumer');
-  await mkdir(csvDirectory);
-  for (const name of csvConsumerFiles) {
-    await copyFile(join(root, 'examples', 'preview-consumer', name), join(csvDirectory, name));
-  }
-  run(process.execPath, ['--test', join(csvDirectory, 'analyze.test.mjs')], {
-    cwd: consumerDirectory, env: nativeEnvironment,
-  });
-  const batchDirectory = join(consumerDirectory, 'batch-preprocessing');
-  await mkdir(batchDirectory);
-  for (const name of batchConsumerFiles) {
-    await copyFile(join(root, 'examples', 'batch-preprocessing', name), join(batchDirectory, name));
-  }
-  run(process.execPath, ['--test', join(batchDirectory, 'client.test.mjs')], {
-    cwd: consumerDirectory, env: nativeEnvironment,
-  });
+  copyConsumerExamples(root, consumerDirectory);
+  runConsumerSuites(consumerDirectory, nativeEnvironment);
 
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
   await writeFile(

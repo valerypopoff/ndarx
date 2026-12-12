@@ -4,7 +4,7 @@ Reconciled 2026-12-13. This is the **only current execution queue**.
 [PRODUCT](PRODUCT.md) defines the release contract. The
 [implementation guides](docs/implementation/README.md) give commands and test
 cases, the [competitive plan](docs/competitive-improvement-plan.md) explains
-scope, and the [preview record](docs/developer-preview.md#views-and-dependency-repair-2026-12-13)
+scope, and the [preview record](docs/developer-preview.md#windows-qualification-1117f57)
 holds measurements. [Plan history](plan-history.md) and dated “next” steps
 elsewhere do not schedule work.
 
@@ -20,9 +20,9 @@ have separate [release criteria](PRODUCT.md#alpha-exit-criteria).
 
 **ndarx is still pre-alpha.** The supported API, Rust kernels, native
 and Wasm adapters, both dual-precision examples and local install tooling exist.
-There is no qualified current release. The P4.1 inputs include production,
-test and example files absent from `5d1616b`. Verify their inclusion in the
-candidate index before selecting the immutable revision.
+There is no qualified current release. The [Windows preview](docs/developer-preview.md#windows-qualification-1117f57)
+is locally qualified at `1117f57`. Use the retained files for that revision.
+Later working-tree changes are outside its identity.
 
 ## What changes the order
 
@@ -46,24 +46,28 @@ are now controls for the next change.
 **P5.3 and the local P4.2 backend limits are implemented.** The
 [application record](docs/developer-preview.md#float32-application-workloads-2026-12-12)
 covers the independent million-row proof, both installed modes and ordinary
-native runs. Keep Float64 as default and Float32 explicit. Requalify at freeze.
+native runs. Keep Float64 as default and Float32 explicit. Requalify any successor.
 
 **P2.5 and P4.0 are implemented locally.** The
 [December 13 record](docs/developer-preview.md#views-and-dependency-repair-2026-12-13)
 covers explicit materialization in both dtypes, dependencies, benchmark
-discovery and workflow policy. Repeat the controls on the frozen source.
+discovery and workflow policy. These controls passed at the Windows freeze.
 
 | When | Work and owner | Evidence that unlocks the next step |
 | --- | --- | --- |
-| 1. Review | [P4.1 source and packaging](docs/implementation/04-preview-and-release.md#p41-assemble-the-local-windows-preview) | Reconcile tracked and untracked changes, CPU flags and build inputs. Review and obtain authorization for a clean source revision. |
-| 1. Prepare | [Performance](docs/implementation/06-performance.md) | Prepare inputs and environment. Keep comparisons separate from installed workload costs. |
-| 2. Qualify together | [P4.1 Windows handoff](docs/implementation/04-preview-and-release.md#p41-assemble-the-local-windows-preview) | All above changes integrated, selected route enforced. One reviewed clean source, one retained archive pair plus matched consumers, full required checks below. Close affected acceptance together only on success. |
+| 1. Complete | [P4.1 source and packaging](docs/implementation/04-preview-and-release.md#p41-assemble-the-local-windows-preview) | The verified candidate includes the reviewed source, locks and example closure. |
+| 2. Local handoff ready | [Qualification record](docs/developer-preview.md#windows-qualification-1117f57) | All required local product gates passed. Timing was inconclusive. Keep the speed claim open. |
 | 3. Learn from users | [P4.2 delivery](docs/implementation/04-preview-and-release.md#obtain-external-feedback-from-retained-archives) | After authorization, give testers those exact files, install/recovery steps and known limits. Record their environment, data shape, result, costs and blockers. Fix observed failures against a successor. |
 
-Next, select an authorized clean revision and run the integrated P4.1 matrix.
-The [preparation checks](docs/developer-preview.md#p41-preparation-2026-12-13)
-exercise engineering artifacts only.
-**Focused success permits implementation. Final acceptance stays open.**
+**Successor gate.** The [post-freeze review](docs/developer-preview.md#working-tree-review-after-1117f57)
+found typed input, batch cancellation, CSV memory and build validation defects.
+Qualify the repaired source before selecting a new handoff. Include three
+fresh million-row CSV processes per dtype and Node major with the original
+iteration 3 to 10 growth limit. Keep the existing ZIP and adverse evidence.
+Confirm CPU compatibility and obtain authorization before P4.2 external
+feedback. Retain both tarballs and their 14 matching files together.
+Revisit speed only under a separate controlled measurement plan. No public
+release or hosted work is implied.
 
 ## One qualification pass
 
@@ -104,12 +108,12 @@ Never combine runs from different candidates into a pass.
 
 | Area | Current disposition |
 | --- | --- |
-| P0/P1, P2.0–2.2, P5.0–5.1 | Local control, direct native export, composition and Float32 interchange implemented. [P1.3 reopened](docs/developer-preview.md#portable-engineering-rehearsal-and-export-failure) for Node 24 export growth. Preserve the [native evidence](docs/developer-preview.md#native-owner-lifetime-diagnosis), explicit CSV transpose copy and owning axis copy. Axis borrowing remains deferred. |
-| P2.3–2.4, P3a, P5.2 | Focused [repair and installed checks](docs/developer-preview.md#numerical-repair-2026-12-12) passed locally. Integrated acceptance remains open. Preserve [earlier composition](docs/developer-preview.md#p2p3-float64-composition-and-batch-workers) and [H controls](docs/developer-preview.md#p52-float32-numerical-pipeline). |
-| P5.3 | [Both modes](docs/implementation/05-float32-and-interchange.md#p53-prove-useful-complete-workflows) passed focused checks. Repeat the installed and memory controls at P4.1. |
+| P0/P1, P2.0–2.2, P5.0–5.1 | Local control, direct native export, composition and Float32 interchange implemented. [P1.3 passed on the frozen candidate](docs/developer-preview.md#windows-qualification-1117f57), including three Node 24 contiguous runs. Preserve the [native evidence](docs/developer-preview.md#native-owner-lifetime-diagnosis), explicit CSV transpose copy and owning axis copy. Axis borrowing remains deferred. |
+| P2.3–2.4, P3a, P5.2 | Focused [repair and installed checks](docs/developer-preview.md#numerical-repair-2026-12-12) passed locally. Integrated Windows checks passed. Preserve [earlier composition](docs/developer-preview.md#p2p3-float64-composition-and-batch-workers) and [H controls](docs/developer-preview.md#p52-float32-numerical-pipeline). |
+| P5.3 | [Both modes](docs/implementation/05-float32-and-interchange.md#p53-prove-useful-complete-workflows) passed focused checks. P4.1 installed and memory controls passed. |
 | P2.5 | Float32 and Float64 view materialization implemented and tested locally. P5.4 NPY remains deferred until a real file boundary requires it. |
-| P4.0–4.2 | Local audits passed and safety filters now cover bindings. Hosted verification remains open. Installed helper and local worker limits implemented. Frozen handoff, distribution and external feedback open. |
-| Performance M0–M3 | Preparation partial, local runner implemented, earlier timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
+| P4.0–4.2 | Local audits passed and safety filters now cover bindings. Hosted verification remains open. Installed helper and local worker limits implemented. Local handoff ready. Distribution and external feedback remain open. |
+| Performance M0–M3 | Current same-artifact timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
 | P3b.1–2 | Design completed, repair on hold. The last repeated large Wasm workload exceeded the 1 GiB stop. Reopen only with a testable ownership hypothesis. |
 | P6.1–2 | Wider release deferred. Hosted success, independent use, publication and post-release validation remain open. |
 

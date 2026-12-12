@@ -153,10 +153,10 @@ manifests. A stale binary passing source-aliased JS tests is not completion.
 
 ## P1.3 Add a separate large-export lifetime case
 
-**REOPENED at P4.1.** The October checks passed locally. A [Node 24
-export growth failure](../developer-preview.md#portable-engineering-rehearsal-and-export-failure)
-requires fresh qualification with the revised receiver. Preserve the
-original schedule, tolerances and failing evidence.
+**Passed locally at `1117f57`.** The [Node 24 rehearsal failure](../developer-preview.md#portable-engineering-rehearsal-and-export-failure)
+is retained. All eight clean-source export cases and two extra Node 24
+contiguous controls passed at [qualification](../developer-preview.md#windows-qualification-1117f57).
+Keep the original lifecycle and budgets on successors.
 
 Owners: existing `tests/support/native-memory-{child,soak}.mjs`,
 `tests/spec/native-memory.test.ts`, and the installed consumer helper from P0.

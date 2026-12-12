@@ -2,15 +2,6 @@ import { existsSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// These files travel with the archives, outside the npm package.
-export const csvConsumerFiles = Object.freeze([
-  'analyze.mjs', 'analyze.test.mjs', 'generate-csv.mjs', 'memory-trace.mjs',
-  'run-worker.mjs', 'typecheck.mts', 'README.md',
-]);
-export const batchConsumerFiles = Object.freeze([
-  'contract.mjs', 'compute.mjs', 'worker.mjs', 'client.mjs', 'client.test.mjs', 'soak.mjs', 'README.md',
-]);
-
 // Only operate on a disposable installation. Keep the natural fallback check
 // separate. Higher-priority glue must be absent when loading a lower flavor.
 export async function probePackedWasmFlavors(packageRoot, probe, { requireAll = false } = {}) {

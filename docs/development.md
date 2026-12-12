@@ -162,7 +162,19 @@ compares represented values, translates columns before reduction and checks
 finite positive scales. Keep the CSV and batch references independent of
 ndarx. The batch controller reserves admission synchronously while it reads
 options, validates the request, clones it and publishes a job. A nested
-submission rejects before inspecting its payload.
+submission rejects before inspecting its payload. Charge the intrinsic view
+length and check its real backing buffer before copying. Use Node's
+`addAbortListener` so another listener cannot suppress cancellation. Check
+the monotonic deadline when dispatching, accepting replies and promoting
+queued work. Timers alone can lose a race on a busy event loop. A queued
+expiry releases only that slot. Active expiry ends the generation.
+
+The three public typed imports share `typedArrayFactory` in `js/loader.ts`.
+Validate the genuine view, attachment and element count, then give the
+adapter a fixed view over the exact byte range. This keeps shadowed instance
+properties out of wasm-bindgen. Snapshot shared input before entering Rust.
+Callers still need to synchronize concurrent writers. A detached view is
+`NDARX_E_TYPE` even at length zero. Shape mismatches are `NDARX_E_VALUE`.
 
 The inner grouping was checked against the pinned
 [NumPy 2.2.6 reduction source](https://github.com/numpy/numpy/blob/v2.2.6/numpy/_core/src/umath/loops_utils.h.src).
@@ -170,7 +182,10 @@ The inner grouping was checked against the pinned
 ### Application precision and backend checks
 
 - The CSV CLI forwards `--dtype float32` to `analyzeCsv`. `readTelemetry`
-  rounds before checking variation and uses a separate `maxInputRounding`
+  counts LF bytes before allocating the matrix and decodes one row at a time.
+  Avoid full-file string splitting because it leaves a large temporary JS heap
+  during native allocation. The parser rounds before checking variation and
+  uses a separate `maxInputRounding`
   metric. The compensated binary64 reference operates on represented
   observations. The Float32 pipeline uses a Float32Array shift, owned
   import, `samples.T.copy()` for mean and std on axis 1, and broadcasts
@@ -266,16 +281,18 @@ closures and installed binding, then repeats the source and runtime inventory
 checks. The receipt covers Git-visible inputs (including `build-support`,
 examples and docs), actual loaded modules and the selected Wasm binary.
 Inspect ignored files, ancestor and user Cargo configuration and compiler
-environment separately. On root-only strict installs the helper also runs
-all three Wasm probes against a disposable copy. Other installs still support
-engineering builds with a null `verifiedRevision`.
+environment separately. Every strict install, including a paired pack, probes
+all three Wasm flavors in a disposable copy against the requested revision.
+Engineering builds can still use a null `verifiedRevision`.
 
 Keep destinations outside the source tree, with no parent ndarx installation.
 The pack writes `archives/local-preview.json` with relative SHA-256 entries
 for the two tarballs and 14 `consumerFiles` under `archives/examples`.
 Keep that directory as a unit. [Verify the files](getting-started.md#local-windows-engineering-preview)
 using a trusted manifest. On a strict normal paired install the two suites
-also run with forced Wasm. Skipped installed tests fail preparation. Never include the helper,
+also run with forced Wasm. Edit `scripts/packed-consumer.mjs` to change the
+shared example inventory. Local preparation and both package smokes reject
+empty or skipped suites. Never include the helper,
 node_modules, benchmark copy or ordinary-soak harness in that delivery.
 Use [application controls](testing.md#application-precision-controls) on a
 separate normal installation. Compare archive and consumer hashes across
@@ -299,13 +316,18 @@ For offline Wasm builds with an already installed matching `wasm-bindgen` on
 PATH, append `-- --no-install` to each `build:wasm` script. This forwards
 `wasm-pack --mode no-install`, which also skips downloadable wasm-opt; record
 that difference and do not treat its artifacts as an identical optimized build.
-The builder now preserves existing flavors on tool/compile failure and removes
-stale scalar/SIMD flavor output only after complete replacement files are staged.
-`node --test scripts/build-wasm.test.mjs` covers failure preservation and CLI
-rejections. Build scalar before SIMD/relaxed-SIMD, then rebuild TypeScript.
+The builder loads each staged glue/binary pair and checks its revision against
+the flavors that will remain installed before replacing files. Compilation,
+missing output, load and revision failures preserve the previous set. File
+replacement itself is sequential. Do not run concurrent builds or consumers
+during a rebuild. `node --test scripts/build-wasm.test.mjs` covers tool failure,
+mixed revisions and CLI rejection. Build scalar before SIMD/relaxed-SIMD,
+then rebuild TypeScript.
 
-Packed native/Wasm smokes bound each subprocess to five minutes and hide helper
-windows. Offline local checks can set `npm_config_offline=true` and
+Packed native/Wasm smokes use the selected Node executable to run npm's CLI
+directly. Package verification and the archive fixture use the same resolver
+so Windows paths containing spaces remain single arguments. The smoke scripts
+bound each subprocess to five minutes and hide helper windows. Offline local checks can set `npm_config_offline=true` and
 `npm_config_cache=<repo>/target/npm-cache`; defaults retain ordinary npm behavior.
 
 The `benchmark-diagnostics` feature additionally compiles the private raw-binding

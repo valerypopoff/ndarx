@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readInstalledRuntime, snapshotConsumerFiles, snapshotLoadedRuntime } from '../../examples/preview-consumer/prepare-local.mjs';
 import { sha256File, snapshotRegularFiles } from '../../scripts/artifact-provenance.mjs';
 
 const [, , installation, csvPath, outputPath, option, ...extra] = process.argv;
@@ -21,7 +22,8 @@ assert.equal(receipt.node.version, process.version);
 assert.equal(receipt.node.executable, process.execPath);
 assert.equal(receipt.layout, 'normal-npm-install');
 assert.equal(typeof globalThis.gc, 'undefined', 'ordinary controls require unmodified GC');
-assert.ok(receipt.runtimeFiles, 'prepare a fresh installation with runtime hashes');
+assert.equal(new Set(receipt.archives.map(item => item.path)).size, 2, 'require the root and native archives');
+assert.equal(receipt.archives.length, 2);
 assert.equal(receipt.runtime.backend.tier, 'native');
 assert.equal(receipt.packageRoot, join(cwd, 'node_modules', 'ndarx'));
 assert.equal(sha256File(input), '2113857c329ae4cd5cbad2781284f02d344ecf7c7d11af4b4bf121985adf638e');
@@ -38,14 +40,17 @@ const verify = () => {
   }
   assert.deepEqual(Object.fromEntries(snapshotRegularFiles(cwd, Object.keys(receipt.runtimeFiles))), receipt.runtimeFiles);
   for (const file of [...receipt.archives, receipt.native]) assert.equal(sha256File(file.path), file.sha256);
-  for (const file of receipt.consumerFiles) assert.equal(sha256File(join(cwd, file.name)), file.sha256);
+  assert.deepEqual(snapshotConsumerFiles(cwd, receipt.sourceFiles), receipt.consumerFiles);
 };
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+  !/^(NODE_OPTIONS|NODE_PATH|NDARX_FORCE_WASM)$/i.test(key)));
 verify();
+// Probe the actual resolution once before measurement. A subset of the hash
+// list or a newly colocated binding must not silently qualify the install.
+const { runtime, loaded } = readInstalledRuntime(cwd, env);
+assert.deepEqual(runtime, receipt.runtime);
+assert.deepEqual(snapshotLoadedRuntime(cwd, loaded, runtime, receipt.native), receipt.runtimeFiles);
 mkdirSync(output);
-const env = { ...process.env };
-delete env.NODE_OPTIONS;
-delete env.NODE_PATH;
-delete env.NDARX_FORCE_WASM;
 const runs = [];
 // H's original child resolves dist relative to its own file. Use a fresh
 // normal install for these controls and never overwrite a package file.
@@ -80,7 +85,9 @@ function run(label, args) {
 }
 
 function record(label, report, peak, growth) {
-  assert.ok(peak > 0 && peak < 1024 ** 3 && Number.isFinite(growth) && growth < 128 * 1024 ** 2);
+  assert.ok(peak > 0 && peak < 1024 ** 3, `${label}: sampled RSS ${peak} bytes must be below 1 GiB`);
+  assert.ok(Number.isFinite(growth) && growth < 128 * 1024 ** 2,
+    `${label}: warm RSS growth ${growth} bytes must be below 128 MiB, see ${label}.json`);
   const result = { label, elapsedMs: report.elapsedMs, peakMiB: peak / 2 ** 20, growthMiB: growth / 2 ** 20,
     inputBytes: report.inputBytes, transferBytes: report.transferBytes, maxFraction: report.maximumBudgetFraction };
   if (report.jobs) result.verifyMs = report.jobs.reduce((sum, job) => sum + job.verifyMs, 0);

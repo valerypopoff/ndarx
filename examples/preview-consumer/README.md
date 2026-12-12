@@ -98,7 +98,9 @@ cap. Do not raise the limit to turn the failing acceptance run green.
 directly and blocks its calling thread during parsing and numerical work.
 The input format is intentionally restricted: exact header, sequential sample
 IDs, eight unquoted finite numeric channels, 2–1,000,000 rows, at most 256 MiB,
-and nonconstant columns. This is not a general-purpose CSV importer.
+and nonconstant columns. The parser reads one bounded file buffer, counts
+line breaks before allocating the matrix and decodes one row at a time.
+This is not a general-purpose CSV importer.
 
 Every iteration checks all 80 outputs (8 means, 8 scales, 64 matrix cells) against
 an independent plain-JavaScript calculation. Float64 requires absolute error
@@ -145,7 +147,7 @@ preserve partial phase records on stderr. Tracing can change GC timing: never
 use it, or `--expose-gc`, for the ordinary acceptance or a speed comparison.
 The default workload and report have no trace field or registry instrumentation.
 
-The 26 tests cover parser and reference behavior, bounded worker shutdown,
+The 30 tests cover parser and reference behavior, bounded worker shutdown,
 failure reports, tracing and default-versus-trace equality. Five require an
 installed consumer. They include a 100,000-row constant CSV, a single
 constant channel among varying channels and adjacent large Float64 values.

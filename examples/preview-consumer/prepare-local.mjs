@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Repository-side local handoff helper. This is not a release publisher.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +12,8 @@ import {
 import { WASM_FLAVOR_NAMES } from '../../scripts/wasm-build-identity.mjs';
 import { currentPlatformTarget, nativeBinaryName, PLATFORM_LEGAL_FILES } from '../../scripts/package-contract.mjs';
 import { generateSupplyChainArtifacts } from '../../scripts/generate-supply-chain.mjs';
-import { batchConsumerFiles, csvConsumerFiles, alphaWorkflowSmokeSource, probePackedWasmFlavors } from '../../scripts/alpha-workflow-smoke.mjs';
+import { consumerSources, copyConsumerExamples, resolveNpmCli, run as execute, runConsumerSuites } from '../../scripts/packed-consumer.mjs';
+import { alphaWorkflowSmokeSource, probePackedWasmFlavors } from '../../scripts/alpha-workflow-smoke.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -57,23 +57,37 @@ export function snapshotLoadedRuntime(consumer, loaded, runtime, native) {
   return Object.fromEntries(snapshotRegularFiles(consumer, paths));
 }
 
+export function readInstalledRuntime(consumer, env) {
+  return JSON.parse(execute(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    import * as np from 'ndarx';
+    const require = createRequire(import.meta.url);
+    const runtime = np.showRuntime();
+    assert.deepEqual(require('ndarx').showRuntime(), runtime);
+    assert.equal(np.wasmTierFlavor, runtime.backend.wasmFlavor);
+    console.log(JSON.stringify({ runtime, loaded: Object.keys(require.cache) }));
+  `], { cwd: consumer, env, capture: true }));
+}
+
+export function snapshotConsumerFiles(consumer, sourceFiles) {
+  return Object.entries(consumerSources).map(([name, source]) => {
+    const sha256 = sha256File(join(consumer, name));
+    assert.equal(sha256, sourceFiles[source].sha256, 'consumer copy differs from checkout: ' + source);
+    return { name, sha256 };
+  });
+}
+
 export async function prepareLocalConsumer(options) {
   const destination = resolve(options.destination);
   assert.equal(existsSync(destination), false, 'destination already exists; preserve it and choose a new path');
-  const npmCli = [process.env.npm_execpath, join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')]
-    .find(path => path && existsSync(path));
-  assert.ok(npmCli, 'select a Node installation with npm-cli.js or set npm_execpath');
-  const environment = { ...checkoutGitEnvironment(), npm_config_cache: join(ROOT, 'target/npm-cache') };
-  delete environment.NODE_OPTIONS;
-  delete environment.NODE_PATH;
-  delete environment.NDARX_FORCE_WASM;
-  const run = (executable, args, cwd = ROOT, env = environment) => {
-    const result = spawnSync(executable, args, { cwd, env, encoding: 'utf8',
-      windowsHide: true, timeout: 300_000, maxBuffer: 16 * 1024 ** 2 });
-    assert.equal(result.error, undefined, result.error?.message);
-    assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
-    return result.stdout;
-  };
+  const npmCli = resolveNpmCli();
+  const environment = checkoutGitEnvironment();
+  for (const name of Object.keys(environment)) {
+    if (/^(NODE_OPTIONS|NODE_PATH|NDARX_FORCE_WASM|npm_config_cache)$/i.test(name)) delete environment[name];
+  }
+  environment.npm_config_cache = join(ROOT, 'target/npm-cache');
+  const run = (command, args, cwd = ROOT, env = environment) => execute(command, args, { cwd, env, capture: true });
   const npm = (args, cwd) => run(process.execPath, [npmCli, ...args], cwd);
   const target = currentPlatformTarget();
   const binary = nativeBinaryName(target);
@@ -110,21 +124,13 @@ export async function prepareLocalConsumer(options) {
   const archives = [rootArchive, nativeArchive].filter(Boolean).map(path => ({ path, sha256: sha256File(path) }));
   const consumer = join(destination, 'consumer');
   mkdirSync(consumer);
-  const consumerFiles = [];
-  for (const name of csvConsumerFiles) {
-    copyFileSync(join(ROOT, 'examples/preview-consumer', name), join(consumer, name));
-    consumerFiles.push({ name, sha256: sha256File(join(consumer, name)) });
-  }
-  mkdirSync(join(consumer, 'batch-preprocessing'));
-  for (const name of batchConsumerFiles) {
-    const relative = `batch-preprocessing/${name}`;
-    copyFileSync(join(ROOT, 'examples', relative), join(consumer, relative));
-    consumerFiles.push({ name: relative, sha256: sha256File(join(consumer, relative)) });
-  }
+  copyConsumerExamples(ROOT, consumer);
+  const consumerFiles = snapshotConsumerFiles(consumer, sourceFiles);
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ private: true, type: 'module' }), { flag: 'wx' });
   npm(['install', ...options.online ? [] : ['--offline'], '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund', ...archives.map(item => item.path)], consumer);
   const packageRoot = join(consumer, 'node_modules/ndarx');
   const metadata = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+  assert.equal(metadata.name, 'ndarx', 'unexpected root package');
   let native;
   if (nativeArchive) {
     const path = join(consumer, 'node_modules', `${metadata.name}-${target}`, binary);
@@ -136,16 +142,7 @@ export async function prepareLocalConsumer(options) {
       native.benchmarkPath = colocated;
     }
   }
-  const { runtime, loaded } = JSON.parse(run(process.execPath, ['--input-type=module', '-e', `
-    import assert from 'node:assert/strict';
-    import { createRequire } from 'node:module';
-    import * as np from 'ndarx';
-    const require = createRequire(import.meta.url);
-    const runtime = np.showRuntime();
-    assert.deepEqual(require('ndarx').showRuntime(), runtime);
-    assert.equal(np.wasmTierFlavor, runtime.backend.wasmFlavor);
-    console.log(JSON.stringify({ runtime, loaded: Object.keys(require.cache) }));
-  `], consumer));
+  const { runtime, loaded } = readInstalledRuntime(consumer, environment);
   assert.equal(runtime.backend.tier, nativeArchive ? 'native' : 'wasm');
   assert.equal(runtime.platform.target, target);
   if (expected !== undefined) {
@@ -157,25 +154,19 @@ export async function prepareLocalConsumer(options) {
   writeFileSync(join(destination, 'workflow-smoke.log'), run(process.execPath,
     ['-e', alphaWorkflowSmokeSource({ expectedTier: nativeArchive ? 'native' : 'wasm', expectedWasmFlavor: runtime.backend.wasmFlavor, expectedBuildIdentity: expected ?? null })], consumer), { flag: 'wx' });
   const forced = { ...environment, NDARX_FORCE_WASM: '1' };
-  const suite = (log, test, env = environment) => {
-    const output = run(process.execPath, ['--test', '--test-reporter=tap', test], consumer, env);
-    writeFileSync(join(destination, log), output, { flag: 'wx' });
-    assert.match(output, /^# pass [1-9]\d*$/m);
-    assert.match(output, /^# skipped 0$/m, 'installed tests must run without skips');
-  };
-  suite('example-tests.log', 'analyze.test.mjs');
-  suite('batch-tests.log', 'batch-preprocessing/client.test.mjs');
+  const suites = (env, prefix = '') => runConsumerSuites(consumer, env, (log, output) =>
+    writeFileSync(join(destination, prefix + log), output, { flag: 'wx' }));
+  suites(environment);
   const wasmFiles = expected === undefined ? null : Object.fromEntries(snapshotRegularFiles(packageRoot,
     WASM_FLAVOR_NAMES.flatMap(stem => ['.js', '_bg.wasm'].map(suffix => 'wasm-dist/' + stem + suffix))));
   if (expected !== undefined && nativeArchive && !options['benchmark-layout']) {
     const source = alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedBuildIdentity: expected });
     const output = run(process.execPath, ['-e', source + '\nconsole.log(np.wasmTierFlavor);'], consumer, forced);
     writeFileSync(join(destination, 'forced-wasm.log'), output, { flag: 'wx' });
-    suite('forced-example-tests.log', 'analyze.test.mjs', forced);
-    suite('forced-batch-tests.log', 'batch-preprocessing/client.test.mjs', forced);
+    suites(forced, 'forced-');
   }
   let flavorChecks = [];
-  if (expected !== undefined && !nativeArchive) {
+  if (expected !== undefined) {
     const probe = join(destination, 'flavor-probe');
     cpSync(join(consumer, 'node_modules'), join(probe, 'node_modules'), { recursive: true });
     const probeRoot = join(probe, 'node_modules/ndarx');
@@ -197,8 +188,7 @@ export async function prepareLocalConsumer(options) {
   assert.deepEqual(snapshotSource(), sourceFiles,
     'production source changed while preparing the local consumer');
   for (const item of archives) assert.equal(sha256File(item.path), item.sha256, 'archive changed during install');
-  for (const item of consumerFiles) assert.equal(sha256File(join(consumer, item.name)), item.sha256,
-    'consumer source changed during validation');
+  assert.deepEqual(snapshotConsumerFiles(consumer, sourceFiles), consumerFiles);
   if (options.pack) {
     const folder = join(destination, 'archives');
     const files = Object.fromEntries(archives.map(item => [basename(item.path), item.sha256]));

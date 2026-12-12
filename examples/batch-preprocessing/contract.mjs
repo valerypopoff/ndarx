@@ -19,15 +19,21 @@ export function matrixBytes(rows, columns, label, dtype = 'float64') {
   return bytes;
 }
 
+// A caller can shadow .buffer, .byteLength and .length even on a real
+// TypedArray. Check the storage the typed-array copy constructor will read.
+const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
 function inspectValues(values, bytes, label, dtype, owned = false) {
   const matches = dtype === 'float32' ? types.isFloat32Array : types.isFloat64Array;
-  if (!matches(values) || !types.isArrayBuffer(values.buffer) || values.byteLength !== bytes ||
-      (owned && (values.byteOffset !== 0 || values.buffer.byteLength !== bytes))) {
+  const buffer = matches(values) && Reflect.get(typedArray, 'buffer', values);
+  if (!types.isArrayBuffer(buffer) || Reflect.get(typedArray, 'byteLength', values) !== bytes ||
+      (owned && Reflect.get(ArrayBuffer.prototype, 'byteLength', buffer) !== bytes)) {
     throw new TypeError(`${label}: expected attached ordinary ${arrayType(dtype).name} of exact length`);
   }
-  for (let i = 0; i < values.length; i++) {
+  const length = Reflect.get(typedArray, 'length', values);
+  for (let i = 0; i < length; i++) {
     if (!Number.isFinite(values[i])) throw new TypeError(`${label}: values must be finite`);
   }
+  return buffer;
 }
 
 function sizes(rows, features, outputs, mode, dtype) {
@@ -77,9 +83,10 @@ export function validateResponse(result, request, expectedTier) {
   const full = request.mode === 'full';
   const keys = full ? ['values'] : ['mean', 'std', 'min', 'max'];
   const bytes = matrixBytes(full ? request.rows : 1, request.outputs, 'result', request.dtype);
-  for (const key of keys) inspectValues(result[key], bytes, key, request.dtype, true);
-  if (new Set(keys.map(key => result[key].buffer)).size !== keys.length ||
-      result.transferBytes !== bytes * keys.length || (!full && 'values' in result)) {
+  const buffers = keys.map(key => inspectValues(result[key], bytes, key, request.dtype, true));
+  const unexpected = full ? ['mean', 'std', 'min', 'max'] : ['values'];
+  if (new Set(buffers).size !== keys.length || result.transferBytes !== bytes * keys.length ||
+      unexpected.some(key => key in result)) {
     throw new Error('worker protocol: invalid output transfer');
   }
   return result;

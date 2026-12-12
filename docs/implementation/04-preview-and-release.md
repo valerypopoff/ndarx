@@ -12,8 +12,7 @@ has the Float32 interop smoke and eight ordinary export controls in its own
 receipt. H is the latest retained local numerical artifact, with installed
 checks and 14 ordinary controls
 in the [P5.2 receipt](../developer-preview.md#p52-float32-numerical-pipeline).
-Limitations/results are documented separately. P4.1 remains PARTIAL
-until the complete immutable source-freeze inventory closes. P4.2's decision
+Limitations/results are documented separately. P4.1 passed for the local Windows pair. P4.2's decision
 table is written in the competitive plan. The local retained route enforces
 [worker limits](../runtime-support.md#node-targeted-wasm) for both modes.
 A public channel, version, authority, expiry and policy remain open.
@@ -90,12 +89,9 @@ production-only audit cannot close the failing full dependency gate.
 
 ## P4.1 Assemble the local Windows preview
 
-**PARTIAL.** [Preparation checks](../developer-preview.md#p41-preparation-2026-12-13)
-cover engineering builds. Select an authorized clean revision for qualification. The
-[focused numerical checks](07-numerical-correctness.md#focused-implementation-gate),
-batch admission fix, P2.5, P5.3, P4.0 and the selected early P4.2 changes
-have local evidence. This pass supplies their shared final results. Do not require
-a separate all-platform rehearsal or public channel to build a local preview.
+**LOCAL HANDOFF READY at `1117f57`.** See the [integrated results](../developer-preview.md#windows-qualification-1117f57).
+Keep these steps for a successor. Only the verified archive pair and its
+matched consumer closure carry this local qualification. Speed is unknown.
 
 1. Review pending tracked and untracked inputs, including new Rust modules,
    examples and tests. Finalize shipped README, runtime, limitations, examples

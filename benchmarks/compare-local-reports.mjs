@@ -1,16 +1,59 @@
 #!/usr/bin/env node
 /** Offline before/after diagnostics; never confers protected-baseline eligibility. */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { summarizeComparisonRounds, validateComparisonEvidenceReport } from './comparison-schema.mjs';
+import { summarizeComparisonRounds, validateComparisonEvidenceReport, validateComparisonManifest } from './comparison-schema.mjs';
 import { writeFreshComparisonOutput } from './comparison-output.mjs';
 
 // Prospective local diagnostic policy. Earlier Q1 v1-v4 reports were collected
 // before this rule was frozen and must not be retrospectively reclassified.
 const STABILITY_REPAIR_POLICY_FROZEN_AT = '2026-09-27T08:09:54.000Z';
+
+// Select the pin by the repository's known manifest bytes. Never open a
+// report-supplied path or accept a version just because the report names it.
+// Git checkouts can differ in line endings. The two reports still need the
+// same exact digest in condition(), including for repeated comparisons.
+const currentText = readFileSync(new URL('./comparison-cases-current.json', import.meta.url), 'utf8');
+const currentManifest = JSON.parse(currentText);
+const manifestErrors = validateComparisonManifest(currentManifest);
+if (manifestErrors.length) throw new Error(`Invalid current comparison manifest: ${manifestErrors.join('; ')}`);
+const lf = currentText.replaceAll('\r\n', '\n');
+const digest = text => createHash('sha256').update(text).digest('hex');
+const currentHashes = new Set([digest(lf), digest(lf.replaceAll('\n', '\r\n'))]);
+// The floor still requires the exact checkout bytes and the complete case set.
+export const CURRENT_MANIFEST_SHA256 = digest(currentText);
+export const CURRENT_CASE_IDS = Object.freeze(currentManifest.cases.map(entry => entry.id));
+
+export function validateLocalReport(report, { requireCurrentLifecycle = false } = {}) {
+  const current = currentHashes.has(report?.selection?.manifestSha256);
+  const errors = validateComparisonEvidenceReport(report, {
+    requireCurrentLifecycle,
+    expectedNumpyVersion: current ? currentManifest.numpyVersion : undefined,
+  });
+  if (errors.length || !current) return errors;
+
+  // A matching digest alone says nothing about the rows copied into a report.
+  // The producer selects subsets in manifest order.
+  const { selection, cases } = report;
+  const ids = new Set(selection.selectedCaseIds);
+  const selected = currentManifest.cases.filter(entry => ids.has(entry.id));
+  if (selection.manifestKind !== 'custom' || selection.manifestCaseCount !== currentManifest.cases.length
+      || selected.length !== cases.length) return ['invalid current manifest selection'];
+  for (const [index, contract] of selected.entries()) {
+    for (const [key, value] of Object.entries(contract)) {
+      if (!isDeepStrictEqual(cases[index][key], value)) errors.push(`current manifest ${contract.id}: ${key} differs`);
+    }
+    for (const measurement of cases[index].measurements) {
+      if (measurement.library === 'NumPy' && measurement.libraryVersion !== currentManifest.numpyVersion) {
+        errors.push(`${contract.id}: measured NumPy version differs from current manifest`);
+      }
+    }
+  }
+  return errors;
+}
 
 function measuredStatistics(measurement) {
   const { medianHz, madPercent } = summarizeComparisonRounds(measurement.statistics.roundHz);
@@ -40,7 +83,7 @@ function condition(report) {
 
 export function compareLocalReports(before, after) {
   for (const [name, report] of [['before', before], ['after', after]]) {
-    const errors = validateComparisonEvidenceReport(report);
+    const errors = validateLocalReport(report);
     if (errors.length) throw new Error(`${name} report is invalid: ${errors.join('; ')}`);
   }
   if (!isDeepStrictEqual(condition(before), condition(after))) {

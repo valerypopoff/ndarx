@@ -26,10 +26,10 @@ Status labels in the guides are synchronized summaries, not separate queues.
 | --- | --- | --- |
 | [07 Numerical correctness](07-numerical-correctness.md) | P2.3–2.4, P5.2 and affected app checks | Focused and installed checks passed locally. Keep NumPy parity separate from application accuracy. |
 | [03 Workers and lifetime](03-workers-and-lifetime.md#reopened-batch-acceptance) | P3a admission and recovery | Reentrant submission and constant rejection fixed locally. Preserve the controls in both dtypes. P3b design hold remains. |
-| [04 Preview and release](04-preview-and-release.md) | P4.0 local checks passed | Repeat audits at freeze. Local worker limits implemented. P4.1 qualifies the integrated product. Delivery and P6 remain separate. |
-| [02 Float64 composition](02-float64-composition.md#p25-materialize-supported-views-through-the-public-api) | P2.5 materialization implemented | Recheck installed layouts at freeze. Preserve the accepted CSV copy and axis ownership. |
-| [05 Float32 and interchange](05-float32-and-interchange.md#p53-prove-useful-complete-workflows) | P5.3 local checks passed | Requalify both modes at freeze. P5.4 conditional. |
-| [06 Performance](06-performance.md) | Prepare now, measure once at P4.1 | Local runner exists. Prior timing inconclusive. Current speed unknown. |
+| [04 Preview and release](04-preview-and-release.md) | P4.0 local checks passed | [P4.1 local handoff ready](../developer-preview.md#windows-qualification-1117f57). Local worker limits verified. Delivery and P6 remain separate. |
+| [02 Float64 composition](02-float64-composition.md#p25-materialize-supported-views-through-the-public-api) | P2.5 materialization implemented | Installed layouts passed at freeze. Preserve the accepted CSV copy and axis ownership. |
+| [05 Float32 and interchange](05-float32-and-interchange.md#p53-prove-useful-complete-workflows) | P5.3 local checks passed | Both modes passed at freeze. P5.4 conditional. |
+| [06 Performance](06-performance.md) | P4.1 control measured | Same-artifact timing inconclusive. Current speed unknown. |
 | [01 Native export](01-native-export.md) | P0–P1 regression reference | Implemented locally. Preserve allocation, ownership and ordinary-memory controls. |
 
 A focused pass unlocks dependent implementation. Use

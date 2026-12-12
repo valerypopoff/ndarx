@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,8 +11,8 @@ import { comparisonReport } from '../tests/support/candidate-observation-fixture
 import { buildPairwiseComparisons, summarizeComparisonRounds } from './comparison-schema.mjs';
 import { javascriptClosureDigest } from '../scripts/artifact-provenance.mjs';
 
-function fixture(sourceRevision = 'a'.repeat(40)) {
-  const report = structuredClone(comparisonReport({ packageIdentity: { name: 'ndarx', version: '0.1.0-alpha.1' }, sourceRevision, manifestSha256: 'b'.repeat(64), threadMode: '1' }));
+function fixture(sourceRevision = 'a'.repeat(40), policy = 'canonical') {
+  const report = structuredClone(comparisonReport({ packageIdentity: { name: 'ndarx', version: '0.1.0-alpha.1' }, sourceRevision, manifestSha256: 'b'.repeat(64), threadMode: '1', policy }));
   Object.assign(report.environment, {
     logicalCpuCount: 8, totalMemoryBytes: 1024, v8: 'test', napi: '9', rustc: '1.95.0',
     rustHost: 'x86_64-test', rustFlags: 'none', targetFeatures: 'default', ndarxTier: 'native',
@@ -19,6 +20,48 @@ function fixture(sourceRevision = 'a'.repeat(40)) {
   });
   return report;
 }
+
+test('only the known current manifest selects the current NumPy pin', () => {
+  const current = fixture(undefined, 'current-alpha');
+  const peer = structuredClone(current);
+  const text = readFileSync(new URL('./comparison-cases-current.json', import.meta.url), 'utf8')
+    .replaceAll('\r\n', '\n');
+  for (const bytes of [text, text.replaceAll('\n', '\r\n')]) {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    for (const report of [current, peer]) {
+      report.selection.manifestSha256 = report.source.manifest.sha256 = hash;
+    }
+    assert.equal(compareLocalReports(current, peer).claimEligibility.eligible, false);
+  }
+  peer.numpyEnvironment.numpy = '2.2.6';
+  assert.throws(() => compareLocalReports(current, peer), /pinned NumPy 2\.5\.3/);
+  peer.numpyEnvironment.numpy = '2.5.3';
+  peer.selection.manifestSha256 = peer.source.manifest.sha256 = 'd'.repeat(64);
+  assert.throws(() => compareLocalReports(current, peer), /pinned NumPy 2\.2\.6/);
+  assert.throws(() => compareLocalReports(current, fixture()), /different host, dependency, manifest/);
+});
+
+test('current manifest contracts hold even when both reports have the same defect', () => {
+  const report = fixture(undefined, 'current-alpha');
+  report.cases = report.cases.slice(1, 3);
+  report.comparisons = buildPairwiseComparisons(report.cases);
+  const ids = report.cases.map(entry => entry.id);
+  Object.assign(report.selection, { caseSet: 'subset', selectedCaseCount: ids.length, selectedCaseIds: ids });
+  report.claimEligibility.reasons.push('case-subset');
+  assert.ok(compareLocalReports(report, report).rows.length > 0);
+
+  for (const change of [
+    r => { r.selection.manifestCaseCount++; },
+    r => { r.cases[0].label = 'unrelated'; },
+    r => { r.cases[0].measurements.find(m => m.library === 'NumPy').libraryVersion = '2.2.6'; },
+    r => { r.cases.reverse(); r.selection.selectedCaseIds.reverse(); },
+  ]) {
+    const altered = structuredClone(report);
+    change(altered);
+    altered.comparisons = buildPairwiseComparisons(altered.cases);
+    assert.throws(() => compareLocalReports(altered, altered), /current manifest/);
+  }
+});
 
 function setRounds(report, values) {
   const statistics = report.cases[0].measurements[0].statistics;

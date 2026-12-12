@@ -490,12 +490,13 @@ outside Node; the ledger tests themselves do not invoke those host functions.
 Keep the existing post-GC `memory:alpha` contract unchanged and run the installed
 million-row consumer separately: neither small test replaces that acceptance.
 `examples/preview-consumer/run-worker.mjs` now stops its own worker at 1 GiB of
-sampled process RSS, in addition to the five-minute timeout. Run all 26 CSV tests in an
+sampled process RSS, in addition to the five-minute timeout. Run all 30 CSV tests in an
 installed consumer. Five require the installed package, including all three
 100,000-row bounded-worker cases. The other checks include the initial RSS
 guard, heartbeat, shortened deadline, malformed and duplicate messages, and
-Wasm finalizer tracing. The 39 batch tests include analytic million-row
-full/summary jobs, queue reentrancy, invalid timing metadata and recovery after constant rejection.
+Wasm finalizer tracing. The 44 batch tests include analytic million-row
+full/summary jobs, queue reentrancy, delayed timers, shared abort signals,
+storage bounds, invalid timing metadata and recovery after constant rejection.
 `npm run test:preview-consumer` in the checkout has five explicit skips.
 For supported-root numerical checks, regenerate `reduction-recipes.json`
 with the cross-validation generator and use the
@@ -695,10 +696,15 @@ node tests/support/application-controls.mjs target/p53b-native22 $csv target/p53
 
 Use a fresh normal installation with `runtimeFiles`. The controller verifies
 the Node executable and version, input hash, receipt paths, archives, loaded
-files and copied examples. It retains exit details, stdout and stderr per
+files and copied examples. It probes actual module resolution before measurement
+and matches the full set of example hashes against the recorded checkout.
+It retains exit details, stdout and stderr per
 child and writes a summary only after all four runs pass. It enforces the 1 GiB sampled RSS and 128 MiB
 warm growth bounds, the ten-iteration CSV, one-generation batch and exact
-checked/returned counts.
+checked/returned counts. For CSV parser or lifetime changes, repeat each
+dtype in three fresh native processes per Node major. Compare post-yield
+iterations 3 and 10 within each report. Preserve every failure even when
+the peak remains under 1 GiB.
 
 For P4.1 append `--include-native-controls` on each major. This performs
 the four runs above once, reproduces the original installed 100-batch soak

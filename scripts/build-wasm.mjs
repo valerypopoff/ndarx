@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { assertMatchingWasmBuildIdentities, WASM_FLAVOR_NAMES } from './wasm-build-identity.mjs';
 
 const require = createRequire(import.meta.url);
@@ -36,9 +36,7 @@ const generatedSuffixes = ['.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts'];
 const namesToClean = mode === 'default' ? flavorNames : [outName];
 mkdirSync(wasmDist, { recursive: true });
 
-const temporaryName = `.build-${outName}-${process.pid}`;
-const temporaryDirectory = join(wasmDist, temporaryName);
-rmSync(temporaryDirectory, { recursive: true, force: true });
+const temporaryDirectory = mkdtempSync(join(wasmDist, `.build-${outName}-`));
 
 const args = [
   'build',
@@ -47,69 +45,63 @@ const args = [
   '--target',
   'nodejs',
   '--out-dir',
-  `../../wasm-dist/${temporaryName}`,
+  `../../wasm-dist/${basename(temporaryDirectory)}`,
   '--out-name',
   outName,
   '--locked',
 ];
 
-const result = spawnSync('wasm-pack', args, {
-  env,
-  stdio: 'inherit',
-  shell: process.platform === 'win32',
-});
+function build() {
+  const result = spawnSync('wasm-pack', args, {
+    env, stdio: 'inherit', windowsHide: true, shell: process.platform === 'win32',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) return result.status ?? 1;
 
-if (result.error) {
-  rmSync(temporaryDirectory, { recursive: true, force: true });
-  console.error(result.error.message);
-  process.exit(1);
-}
-
-if (result.status !== 0) {
-  rmSync(temporaryDirectory, { recursive: true, force: true });
-  process.exit(result.status ?? 1);
-}
-
-const completedArtifacts = generatedSuffixes.map((suffix) => {
-  const filename = `${outName}${suffix}`;
-  return { filename, source: join(temporaryDirectory, filename) };
-});
-const missingArtifact = completedArtifacts.find(({ source }) => !existsSync(source));
-if (missingArtifact) {
-  rmSync(temporaryDirectory, { recursive: true, force: true });
-  console.error(`wasm-pack did not produce expected artifact: ${missingArtifact.filename}`);
-  process.exit(1);
-}
-// Failed compilation/tool installation must not destroy the last usable build.
-// Clear stale flavors only after a complete replacement has been staged.
-for (const name of namesToClean) {
-  for (const suffix of generatedSuffixes) {
-    rmSync(join(wasmDist, `${name}${suffix}`), { force: true });
+  const filenames = generatedSuffixes.map(suffix => outName + suffix);
+  for (const filename of filenames) {
+    if (!existsSync(join(temporaryDirectory, filename))) {
+      throw new Error(`wasm-pack did not produce expected artifact: ${filename}`);
+    }
   }
-}
-if (mode === 'default') {
-  for (const filename of ['package.json', '.gitignore', '.npmignore']) {
-    rmSync(join(wasmDist, filename), { force: true });
+  // Load staged glue beside its own binary and validate the final set
+  // before removing any previously usable flavor.
+  assertMatchingWasmBuildIdentities({
+    flavorNames: mode === 'default' ? [outName] : flavorNames,
+    bindingPath: name => join(name === outName ? temporaryDirectory : wasmDist, name + '.js'),
+    loadBinding: require,
+  });
+  for (const name of namesToClean) {
+    for (const suffix of generatedSuffixes) {
+      rmSync(join(wasmDist, `${name}${suffix}`), { force: true });
+    }
   }
-}
-for (const { filename, source } of completedArtifacts) {
-  renameSync(source, join(wasmDist, filename));
-}
-if (mode === 'default') {
-  for (const filename of ['package.json', '.gitignore']) {
-    const source = join(temporaryDirectory, filename);
-    if (existsSync(source)) renameSync(source, join(wasmDist, filename));
+  if (mode === 'default') {
+    for (const filename of ['package.json', '.gitignore', '.npmignore']) {
+      rmSync(join(wasmDist, filename), { force: true });
+    }
   }
-  // wasm-pack's generated .gitignore excludes this directory. npm gives an
-  // adjacent .npmignore precedence, so keep it intentionally empty and make
-  // the root package's `files` allowlist authoritative.
-  writeFileSync(
-    join(wasmDist, '.npmignore'),
-    '# Build artifacts in this directory are intentionally included by package.json.\n',
-  );
+  for (const filename of filenames) {
+    renameSync(join(temporaryDirectory, filename), join(wasmDist, filename));
+  }
+  if (mode === 'default') {
+    for (const filename of ['package.json', '.gitignore']) {
+      const source = join(temporaryDirectory, filename);
+      if (existsSync(source)) renameSync(source, join(wasmDist, filename));
+    }
+    // wasm-pack's generated .gitignore excludes this directory. npm gives an
+    // adjacent .npmignore precedence, so keep it intentionally empty and make
+    // the root package's `files` allowlist authoritative.
+    writeFileSync(
+      join(wasmDist, '.npmignore'),
+      '# Build artifacts in this directory are intentionally included by package.json.\n',
+    );
+  }
+  return 0;
 }
-rmSync(temporaryDirectory, { recursive: true, force: true });
 
-assertMatchingWasmBuildIdentities({ wasmDist, loadBinding: require });
-
-process.exit(0);
+try {
+  process.exitCode = build();
+} finally {
+  rmSync(temporaryDirectory, { recursive: true, force: true });
+}

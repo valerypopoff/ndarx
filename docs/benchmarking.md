@@ -793,6 +793,17 @@ npm run bench:local -- --case add/float64/allocate/100K --mode full --package-ro
 npm run bench:local:compare -- --before benchmarks/reports/local/matmul-before.json --after benchmarks/reports/local/matmul-after.json
 ```
 
+The local offline comparator selects NumPy 2.5.3 only when the recorded
+manifest SHA-256 matches the repository's `comparison-cases-current.json`
+with LF or CRLF endings. Other manifests keep the historical 2.2.6 pin.
+Reports in a comparison must still have the same exact digest. Never
+select the expected version from a report's declared NumPy version or by
+opening its recorded path. Both the local comparison and the current-alpha
+floor verify the current manifest case count, selected rows in manifest
+order, case fields and measured NumPy versions. The floor still requires
+the exact checkout digest and all eight cases.
+See the [P4.1 replay](developer-preview.md#windows-qualification-1117f57).
+
 **Local matmul backend decision, September 27:** at clean source `5f015d0`,
 three separate 12-round fixed-one-thread Windows/Node 22 comparisons used the
 same NumPy 2.2.6 OpenBLAS interpreter and identical JavaScript package bytes.

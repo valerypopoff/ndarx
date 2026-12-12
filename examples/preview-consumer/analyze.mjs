@@ -23,23 +23,38 @@ function arrayType(dtype) {
 export function readTelemetry(input, dtype = 'float64') {
   const ArrayType = arrayType(dtype);
   assert.ok(statSync(input).size <= 256 * 1024 * 1024, 'CSV exceeds the 256 MiB limit');
-  const lines = readFileSync(input, 'utf8').trimEnd().split(/\r?\n/);
-  assert.deepEqual(lines[0].split(','), ['sample_id', ...columns], 'unexpected CSV header');
-  const rows = lines.length - 1;
-  assert.ok(rows >= 2 && rows <= 1_000_000, 'expected 2..1000000 observations');
+  // Keep the file as bytes. Decoding the whole file and splitting a million
+  // rows leaves a large temporary JS heap competing with native arrays.
+  const bytes = readFileSync(input);
+  let end = bytes.length;
+  while (end && (bytes[end - 1] === 32 || (bytes[end - 1] >= 9 && bytes[end - 1] <= 13))) end--;
+  const csv = bytes.subarray(0, end);
+  const headerEnd = csv.indexOf(10);
+  assert.ok(headerEnd >= 0 && csv.toString('utf8', 0, headerEnd).replace(/\r$/, '') ===
+    ['sample_id', ...columns].join(','), 'unexpected CSV header');
+  // Count LF bytes first to allocate the exact input shape. Only decode one
+  // row at a time and retain at most one extra field for width validation.
+  let rows = 0;
+  for (let i = headerEnd; i !== -1; i = csv.indexOf(10, i + 1)) {
+    if (++rows > 1_000_000) assert.fail('expected 2..1000000 observations');
+  }
+  assert.ok(rows >= 2, 'expected 2..1000000 observations');
   const values = new ArrayType(rows * width);
   let maxInputRounding = 0;
+  let start = headerEnd + 1;
   for (let row = 0; row < rows; row += 1) {
-    const fields = lines[row + 1].split(',');
-    assert.equal(fields.length, width + 1, `row ${row} width`);
-    assert.equal(fields[0], String(row), `row ${row} sample_id`);
+    const next = row === rows - 1 ? csv.length : csv.indexOf(10, start);
+    const fields = csv.toString('utf8', start, next).split(',', width + 2);
+    start = next + 1;
+    if (fields.length !== width + 1) assert.fail(`row ${row} width`);
+    if (fields[0] !== String(row)) assert.fail(`row ${row} sample_id`);
     for (let column = 0; column < width; column += 1) {
       const field = fields[column + 1];
-      assert.ok(field.trim(), `row ${row}, column ${column} is empty`);
+      if (!field.trim()) assert.fail(`row ${row}, column ${column} is empty`);
       const value = Number(field);
-      assert.ok(Number.isFinite(value), `row ${row}, column ${column} is not finite`);
+      if (!Number.isFinite(value)) assert.fail(`row ${row}, column ${column} is not finite`);
       const represented = dtype === 'float32' ? Math.fround(value) : value;
-      assert.ok(Number.isFinite(represented), `row ${row}, column ${column} overflows ${dtype}`);
+      if (!Number.isFinite(represented)) assert.fail(`row ${row}, column ${column} overflows ${dtype}`);
       maxInputRounding = Math.max(maxInputRounding, Math.abs(value - represented));
       values[row * width + column] = represented;
     }

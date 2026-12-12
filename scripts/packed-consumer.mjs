@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { constants, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+export function resolveNpmCli() {
+  const bin = dirname(process.execPath);
+  const cli = [
+    process.env.npm_execpath,
+    join(bin, 'node_modules/npm/bin/npm-cli.js'),
+    resolve(bin, '../lib/node_modules/npm/bin/npm-cli.js'),
+  ].find(path => path && existsSync(path));
+  assert.ok(cli, 'select a Node installation with npm-cli.js or set npm_execpath');
+  return cli;
+}
+
+export function run(command, args, { cwd, env, capture = false, timeout = 300_000 } = {}) {
+  const result = spawnSync(command, args, {
+    cwd, env, encoding: 'utf8', stdio: capture ? 'pipe' : 'inherit',
+    timeout, maxBuffer: 16 * 1024 ** 2, windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    if (capture) {
+      process.stdout.write(result.stdout ?? '');
+      process.stderr.write(result.stderr ?? '');
+    }
+    throw new Error(`${command} ${args.join(' ')} exited with ${result.status ?? result.signal}`);
+  }
+  return result.stdout;
+}
+
+// These files travel with the archives, outside the npm package.
+const csvConsumerFiles = Object.freeze([
+  'analyze.mjs', 'analyze.test.mjs', 'generate-csv.mjs', 'memory-trace.mjs',
+  'run-worker.mjs', 'typecheck.mts', 'README.md',
+]);
+const batchConsumerFiles = Object.freeze([
+  'contract.mjs', 'compute.mjs', 'worker.mjs', 'client.mjs', 'client.test.mjs', 'soak.mjs', 'README.md',
+]);
+
+export const consumerSources = Object.freeze(Object.fromEntries([
+  ...csvConsumerFiles.map(name => [name, 'examples/preview-consumer/' + name]),
+  ...batchConsumerFiles.map(name => ['batch-preprocessing/' + name, 'examples/batch-preprocessing/' + name]),
+]));
+
+export function copyConsumerExamples(root, consumer) {
+  mkdirSync(join(consumer, 'batch-preprocessing'));
+  for (const [name, source] of Object.entries(consumerSources)) {
+    copyFileSync(join(root, source), join(consumer, name), constants.COPYFILE_EXCL);
+  }
+}
+
+export function runConsumerSuites(cwd, env, record = (_, output) => process.stdout.write(output)) {
+  for (const [log, test] of [
+    ['example-tests.log', 'analyze.test.mjs'],
+    ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
+  ]) {
+    const output = run(process.execPath, ['--test', '--test-reporter=tap', test], { cwd, env, capture: true });
+    record(log, output);
+    assert.match(output, /^# pass [1-9]\d*$/m, test + ' must run installed tests');
+    assert.match(output, /^# skipped 0$/m, test + ' must run without skips');
+  }
+}

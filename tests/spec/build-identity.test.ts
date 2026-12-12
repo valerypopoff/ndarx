@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveNpmCli, run } from '../../scripts/packed-consumer.mjs';
 import { inspectNpmArchive } from '../../scripts/npm-archive.mjs';
 
 import {
@@ -116,7 +117,7 @@ describe('build identity generation', () => {
   });
 
   it('matches the complete npm dry-run inventory to packed bytes, including Wasm', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-pack-snapshot-')));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx pack snapshot ')));
     temporaryDirectories.push(root);
     await mkdir(join(root, 'dist'));
     await mkdir(join(root, 'wasm-dist'));
@@ -131,12 +132,10 @@ describe('build identity generation', () => {
     await writeFile(join(root, 'dist', 'index.d.ts'), 'export declare const value: number;\n');
     await writeFile(join(root, 'wasm-dist', 'ndarx_wasm_bg.wasm'), 'original Wasm bytes');
     const npmPack = (...args: string[]) => {
-      const result = spawnSync('npm', ['pack', '--json', '--ignore-scripts', ...args], {
-        cwd: root, encoding: 'utf8', shell: process.platform === 'win32',
-        env: { ...process.env, npm_config_cache: join(root, 'npm-cache') },
+      const output = run(process.execPath, [resolveNpmCli(), 'pack', '--json', '--ignore-scripts', ...args], {
+        cwd: root, capture: true, env: { ...process.env, npm_config_cache: join(root, 'npm-cache') },
       });
-      if (result.status !== 0) throw new Error(`npm pack failed: ${result.stderr || result.stdout}`);
-      return JSON.parse(result.stdout)[0];
+      return JSON.parse(output)[0];
     };
     const dryRun = npmPack('--dry-run');
     const snapshot = snapshotRegularFiles(root, dryRun.files.map(({ path }: { path: string }) => path));

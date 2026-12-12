@@ -22,15 +22,16 @@ export function normalizeWasmBuildIdentity(flavor, binding) {
 export function assertMatchingWasmBuildIdentities({
   wasmDist,
   flavorNames = WASM_FLAVOR_NAMES,
+  bindingPath = name => join(wasmDist, `${name}.js`),
   exists = existsSync,
   loadBinding,
 }) {
   if (typeof loadBinding !== 'function') throw new Error('loadBinding must be a function');
   const identities = flavorNames
-    .filter((name) => exists(join(wasmDist, `${name}.js`)))
+    .filter((name) => exists(bindingPath(name)))
     .map((name) => ({
       name,
-      identity: normalizeWasmBuildIdentity(name, loadBinding(join(wasmDist, `${name}.js`))),
+      identity: normalizeWasmBuildIdentity(name, loadBinding(bindingPath(name))),
     }));
   if (identities.length === 0) throw new Error('Wasm build did not leave any shipped flavor module');
   if (new Set(identities.map(({ identity }) => identity)).size > 1) {

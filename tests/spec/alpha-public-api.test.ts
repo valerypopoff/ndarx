@@ -30,6 +30,35 @@ const contract = JSON.parse(
 };
 
 describe('supported alpha package root', () => {
+  function checkTypedImport<T extends Float32Array | Float64Array | Int32Array>(
+    Storage: { new (buffer: ArrayBufferLike, offset: number, length: number): T; BYTES_PER_ELEMENT: number },
+    from: (data: T, shape: number[]) => ndarx.SupportedNdArray,
+  ) {
+    const width = Storage.BYTES_PER_ELEMENT;
+    for (const BufferType of [ArrayBuffer, SharedArrayBuffer]) {
+      const source = new Storage(new BufferType(5 * width), width, 3);
+      source.set([7, -1, 3]);
+      for (const key of ['buffer', 'length', 'byteOffset', 'byteLength']) {
+        Object.defineProperty(source, key, { get() { throw new Error(`read caller ${key}`); } });
+      }
+      const result = from(source, [3]);
+      source.fill(0);
+      expect(Array.from(ndarx.toTypedArray(result))).toEqual([7, -1, 3]);
+      expectErrorCode(() => from(source, [2]), 'NDARX_E_VALUE');
+    }
+    const buffer = new ArrayBuffer(0);
+    const empty = new Storage(buffer, 0, 0);
+    expect(from(empty, [0]).size).toBe(0);
+    structuredClone(buffer, { transfer: [buffer] });
+    expectErrorCode(() => from(empty, [0]), 'NDARX_E_TYPE');
+  }
+
+  it('uses intrinsic typed input bounds and owns ordinary and shared subviews on both adapters', () => {
+    checkTypedImport<Float64Array>(Float64Array, ndarx.fromFloat64Array);
+    checkTypedImport<Float32Array>(Float32Array, ndarx.fromFloat32Array);
+    checkTypedImport<Int32Array>(Int32Array, ndarx.fromInt32Array);
+  });
+
   it('matches the machine-readable runtime export contract exactly', () => {
     expect(Object.keys(ndarx).sort()).toEqual(
       contract.runtimeExports.map((record) => record.name).sort(),

@@ -28,9 +28,7 @@ Keep three questions separate.
 
 ## M0 Prepare exact installed inputs and identify the runner
 
-**Partial.** H's installed consumers and ordinary controls are historical.
-Stage the chosen successor and verify the separate NumPy 2.5.3 environment
-at execution. A prior A/A verdict cannot establish current speed.
+The [P4.1 installed control](../developer-preview.md#windows-qualification-1117f57) used the current NumPy 2.5.3 environment. Preserve these staging steps for successors.
 
 1. Resolve A/B archives and input hashes from P0. Install into separate fresh
    consumers. Validate correctness and actual backend first.
@@ -106,7 +104,7 @@ needed to establish this plumbing; correctness is required before M2.
 
 ## M2 Run one bounded current measurement campaign
 
-**Prior A/A inconclusive. The H scorecard was never accepted. Check current preflight availability before planning timings.**
+**P4.1 A/A inconclusive.** Both reports are retained. The dispersion limits failed, so further timing stopped. Use the procedure below for a new campaign only after conditions change.
 
 First run untimed current-profile preflight; it cannot also take `--output`:
 

@@ -1180,68 +1180,46 @@ const requireOptionalBinding = <T>(name: string, binding: T | undefined): T => {
 const emptyBinding = requireOptionalBinding('empty', arrayFactoryBindings.empty);
 export const empty = (shape: readonly number[], dtype?: string | null): INdArray =>
   emptyBinding(validateShapeVector(shape, 'empty shape'), dtype ?? null);
-export const fromFloat64Array = (data: Float64Array, shape: readonly number[]): INdArray => {
-  const normalizedShape = validateShapeVector(shape, 'fromFloat64Array shape');
-  const expected = checkedArrayByteSize(normalizedShape, 8, 'fromFloat64Array output');
-  if (intrinsicTypedArrayName(data) !== 'Float64Array') {
-    throw new TypeError('fromFloat64Array expects a Float64Array');
-  }
-  const dataLength = intrinsicTypedArrayLength(data);
-  if (dataLength !== expected) {
-    throw new Error(`fromFloat64Array: data length ${dataLength} does not match shape size ${expected}`);
-  }
-  let snapshot = data;
-  if (isSharedArrayBuffer(intrinsicTypedArrayBuffer(data))) {
-    snapshot = new Float64Array(dataLength);
-    for (let i = 0; i < dataLength; i++) snapshot[i] = data[i];
-  }
-  return arrayFactoryBindings.fromFloat64Array(snapshot, normalizedShape);
-};
-const validateTypedArrayAttachment = Float32Array.prototype.values;
-const Float32Storage = Float32Array;
-const float32ByteOffset = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Float32Array.prototype), 'byteOffset',
+type TypedInput = Float32Array | Float64Array | Int32Array;
+const validateTypedArrayAttachment = Uint8Array.prototype.values;
+const typedArrayByteOffset = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), 'byteOffset',
 )?.get;
-export const fromFloat32Array = (data: Float32Array, shape: readonly number[]): INdArray => {
-  const normalizedShape = validateShapeVector(shape, 'fromFloat32Array shape');
-  const expected = checkedArrayByteSize(normalizedShape, 4, 'fromFloat32Array output');
-  if (intrinsicTypedArrayName(data) !== 'Float32Array') {
-    throw new TypeError('fromFloat32Array expects a Float32Array');
-  }
-  // Intrinsic validation rejects detached input even for shape [0], without
-  // trusting shadowed properties or allocating a second ordinary-input copy.
-  intrinsicApply(validateTypedArrayAttachment, data, []);
-  const length = intrinsicTypedArrayLength(data);
-  if (length !== expected) throw new RangeError(`[NDARX_E_VALUE] fromFloat32Array: data length ${length} does not match shape size ${expected}`);
-  const buffer = intrinsicTypedArrayBuffer(data);
-  if (!float32ByteOffset) throw new TypeError('TypedArray byteOffset getter is unavailable');
-  // Pass an unspoofed view to wasm-bindgen too: its generated ingress uses
-  // .length/.set, so caller-owned shadow properties must not reach that glue.
-  const view = new Float32Storage(buffer, intrinsicApply(float32ByteOffset, data, []), length);
-  let snapshot = view;
-  if (isSharedArrayBuffer(buffer)) {
-    snapshot = new Float32Storage(length);
-    for (let i = 0; i < length; i++) snapshot[i] = view[i];
-  }
-  return arrayFactoryBindings.fromFloat32Array(snapshot, normalizedShape);
-};
-export const fromInt32Array = (data: Int32Array, shape: readonly number[]): INdArray => {
-  const normalizedShape = validateShapeVector(shape, 'fromInt32Array shape');
-  const expected = checkedArrayByteSize(normalizedShape, 4, 'fromInt32Array output');
-  if (intrinsicTypedArrayName(data) !== 'Int32Array') {
-    throw new TypeError('fromInt32Array expects an Int32Array');
-  }
-  const dataLength = intrinsicTypedArrayLength(data);
-  if (dataLength !== expected) {
-    throw new Error(`fromInt32Array: data length ${dataLength} does not match shape size ${expected}`);
-  }
-  let snapshot = data;
-  if (isSharedArrayBuffer(intrinsicTypedArrayBuffer(data))) {
-    snapshot = new Int32Array(dataLength);
-    for (let i = 0; i < dataLength; i++) snapshot[i] = data[i];
-  }
-  return arrayFactoryBindings.fromInt32Array(snapshot, normalizedShape);
-};
+
+function typedArrayFactory<T extends TypedInput>(
+  Storage: {
+    readonly name: string;
+    readonly BYTES_PER_ELEMENT: number;
+    new (buffer: ArrayBufferLike, offset: number, length: number): T;
+    new (source: T): T;
+  },
+  importArray: (data: T, shape: number[]) => INdArray,
+) {
+  const name = `from${Storage.name}`;
+  return (data: T, shape: readonly number[]): INdArray => {
+    const normalizedShape = validateShapeVector(shape, `${name} shape`);
+    const expected = checkedArrayByteSize(normalizedShape, Storage.BYTES_PER_ELEMENT, `${name} output`);
+    if (intrinsicTypedArrayName(data) !== Storage.name) {
+      throw new TypeError(`${name} expects a ${Storage.name}`);
+    }
+    // This also rejects detached and out-of-bounds views with apparent length 0.
+    intrinsicApply(validateTypedArrayAttachment, data, []);
+    const length = intrinsicTypedArrayLength(data);
+    if (length !== expected) {
+      throw new RangeError(`[NDARX_E_VALUE] ${name}: data length ${length} does not match shape size ${expected}`);
+    }
+    // wasm-bindgen reads .length. Give both adapters a fixed view with no
+    // caller properties and copy only shared storage before entering Rust.
+    if (!typedArrayByteOffset) throw new TypeError('TypedArray byteOffset getter is unavailable');
+    const buffer = intrinsicTypedArrayBuffer(data);
+    const view = new Storage(buffer, intrinsicApply(typedArrayByteOffset, data, []), length);
+    return importArray(isSharedArrayBuffer(buffer) ? new Storage(view) : view, normalizedShape);
+  };
+}
+
+export const fromFloat64Array = typedArrayFactory<Float64Array>(Float64Array, arrayFactoryBindings.fromFloat64Array);
+export const fromFloat32Array = typedArrayFactory<Float32Array>(Float32Array, arrayFactoryBindings.fromFloat32Array);
+export const fromInt32Array = typedArrayFactory<Int32Array>(Int32Array, arrayFactoryBindings.fromInt32Array);
 // Route Lite promotion through the validated factory, including SAB snapshots.
 __setNativePromoter((data, shape) => fromFloat64Array(data, shape));
 export const array = (

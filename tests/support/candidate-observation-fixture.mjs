@@ -168,6 +168,7 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
     return {
       library,
       apiSurface,
+      ...(library === 'NumPy' ? { libraryVersion: fixtureManifest.numpyVersion } : {}),
       statistics: {
         medianHz: 100,
         medianNs: 10_000_000,

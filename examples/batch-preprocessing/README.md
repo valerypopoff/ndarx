@@ -51,7 +51,8 @@ retry or worker recycling occurs.
 
 Each matrix and the aggregate submitted input+weights are bounded to 64 MiB.
 These are payload bounds, not process RSS guarantees. Ordinary attached
-ArrayBuffer-backed input is required; shared or detached buffers are rejected.
+ArrayBuffer-backed input is required. The client checks genuine view bounds
+and accepts subviews. Shared and detached buffers are rejected.
 Accepted submissions clone input once, so caller mutation cannot change queued
 work and caller buffers are never detached. Controller-owned copies transfer
 to the worker. One active and at most one pending job are accepted; overflow is
@@ -60,7 +61,9 @@ an option or request getter rejects during admission. Closing or aborting
 inside a getter prevents the outer request from being dispatched. No automatic replay occurs.
 
 `submit(request, { signal, timeoutMs })` defaults to 60 seconds including queue
-time; integer timeout range is 1–300000 ms. Queued cancellation removes only that
+time. The integer timeout range is 1–300000 ms. An expired queued request
+is never dispatched, even if the timer callback is delayed. A reply must
+pass validation before its deadline. Queued cancellation removes only that
 request. Active cancellation, timeout or protocol/worker failure rejects both
 slots and terminates that generation. New submissions are rejected during
 termination. Await `client.waitForTermination()` before recovery. Worker

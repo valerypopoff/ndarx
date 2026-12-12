@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
+import { resolveNpmCli, run } from './packed-consumer.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -11,25 +11,17 @@ import {
   platformPackageName,
 } from './package-contract.mjs';
 
-const npm = 'npm';
+const npmCli = resolveNpmCli();
 const verifyPlatforms = process.argv.includes('--with-platforms');
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const matchesSingleSelector = (actual, expected) =>
   Array.isArray(actual) && actual.length === 1 && actual[0] === expected;
 
 const packReport = (cwd = process.cwd()) => {
-  const result = spawnSync(
-    npm,
-    ['pack', '--dry-run', '--json', '--ignore-scripts'],
-    { cwd, encoding: 'utf8', shell: process.platform === 'win32' },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    process.stderr.write(result.stderr);
-    process.exit(result.status ?? 1);
-  }
+  const output = run(process.execPath, [npmCli, 'pack', '--dry-run', '--json', '--ignore-scripts'],
+    { cwd, capture: true });
   try {
-    return JSON.parse(result.stdout)[0];
+    return JSON.parse(output)[0];
   } catch (error) {
     throw new Error(`npm pack did not return valid JSON: ${error.message}`);
   }
