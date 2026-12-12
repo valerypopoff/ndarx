@@ -179,6 +179,27 @@ then run the existing retained installer in a separate quiet window from the Num
 npm run bench:retained -- --release-directory release-packages --suite workflow -- --profile full --output "benchmarks/reports/workflow-retained-<fresh>.json"
 ```
 
+For local product work, a complete hosted candidate is not required. Prepare a
+separate installed diagnostic consumer using
+`examples/preview-consumer/prepare-local.mjs --benchmark-layout` with explicit
+root/native archives, then select it without supplying retained provenance:
+
+```powershell
+npm run bench:workflow -- --local-package-root <installed-ndarx-root> --case add-100k --case concatenate-2x100k --processes 3 --rounds 6 --output <fresh-report.json>
+```
+
+`--local-package-root` is mutually exclusive with the retained root/receipt pair,
+requires ndarx-stable in the peer set, and rejects selecting this checkout. It
+captures installed JS/native bytes before execution, propagates that identity to
+every child and owned worker, and rechecks it after work. Missing, changed or
+ambient fallback artifacts fail the attempt. `localInstalledSource` records the
+snapshot; `candidateArchiveReference` stays null and claim eligibility stays
+false. Local-mode cold/owned-worker wall times include identity checks and must
+not be interpreted as the retained mode's differently bounded startup metric.
+No thread CLI was added: set and record the same explicit thread environment
+for A/B; do not silently inherit a different profile. Use singular `--warmup`
+only in the operation runner, plural `--warmups` here.
+
 The retained runner owns `--package-root` and `--release-provenance`; passthrough cannot
 override them. For the workflow suite, it also rejects the diagnostic's internal
 `--worker` mode. The direct workflow CLI accepts that mode only as a standalone
@@ -640,9 +661,9 @@ live allocating outputs must not alias inputs or each other.
 
 The native layout runner defaults to 16 focused cases. `--all` selects all 90;
 repeat `--case` for explicit order or filter by repeated `--operation`/`--layout`.
-Repeat `--layer stable|experimental|raw` to narrow actual API layers. Stable Add
-and matmul require C-contiguous inputs; stable copy also accepts transpose views
-but not stepped views. The larger unrecorded batch is experimental/raw only.
+Repeat `--layer stable|experimental|raw` to narrow actual API layers. The supported Add and copy paths cover all catalog layouts.
+Matmul accepts dense two-dimensional transpose inputs and both C-contiguous
+batch sizes. Stepped products and non-C batches remain experimental/raw only.
 Unsupported stable cases are recorded without materialization or fake timing.
 Experimental/raw copy share the backend array method and produce one raw row with
 an alias declaration; function-identical exports are likewise collapsed. This
@@ -1654,6 +1675,16 @@ tiers, or measurement policies. Never let a comparison job create its own
 missing baseline; that compares the candidate to itself.
 
 ## Interpreting results
+
+The report-only workflow inventory includes four `batch-{full,summary}-{inline,worker}-1k`
+cases. They use the same eight-column normalization/projection input and weights
+across ndarx, numpy-ts and TypedArray. Full returns every projected value; summary
+returns four per-output statistics and the package adapters never export the
+whole projected matrix for it. The owned-worker variants include fresh worker
+startup, not the batch application's persistent queue/cancellation policy.
+Correctness tests check every value from all three adapters. Timing these new
+cases remains subject to the same A/A/noise/provenance rules; fixture support
+alone is not a current speed result.
 
 - Use workload-family trends to decide where to investigate; do not optimize a
   single literal benchmark at the expense of the family.

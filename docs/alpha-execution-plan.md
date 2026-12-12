@@ -1,9 +1,51 @@
 # Execute the alpha candidate and establish competitive value
 
+**Execution superseded on 2026-10-23:** use [plan.md](../plan.md) and
+[the competitive product plan](competitive-improvement-plan.md) for current work.
+This document preserves the historical candidate sequence and future release
+requirements. Its old SHA-specific priorities, command counts and effort ranges
+are not current instructions. A3/A4/A5 remain OPEN for the current source.
+
 Planned 2026-09-12. **Status: OPEN.** This is the detailed forward execution plan for
 the five priorities selected after the competitiveness assessment. It extends the existing
 [alpha delivery plan](alpha-delivery-plan.md) and [performance queue](performance-catch-up-plan.md).
 It does not reset their acceptance thresholds, observation requirements or retry budgets.
+
+**2026-10-11 execution order:** No independent testers are currently
+available. The immediate product step is the separate
+[Windows-first developer-preview packet](developer-preview.md): fresh local
+archive installs and the standalone stress-sized application exercise are DONE.
+Its numerical checks passed. Native ordinary lifetime acceptance is now DONE
+locally after backing-pressure and facade-metadata repairs; Wasm ordinary
+memory growth remains OPEN. The
+[bounded memory-reliability packet](developer-preview.md#next-implementation-packet-predictable-memory-for-real-jobs)
+has implemented phase/finalizer attribution, direct-output row broadcasting and
+the 100-batch native worker soak. Six installed native CSV runs now sample
+697–772 MiB; six soaks pass at 430–475 MiB. Wasm still exceeds the unchanged
+1 GiB limit on both Node majors, so its bounded fix-or-hold decision is DONE
+as a storage/lifetime design hold, not a memory repair. MEM4 final local
+validation is DONE: both Node majors' full suites/package/memory checks and
+Rust/developer contracts pass. The host is too busy for controlled speed acceptance.
+The subsequent [statistics packet](developer-preview.md#next-packet-read-only-statistics-without-input-sized-scratch)
+reproduced input-copy costs, but its combined mean/std prototype failed native
+soak preservation. Axis borrowing is deferred; the narrower variance/std change
+is DONE locally on its own source and archives: six native installed CSV runs
+at 686.0–771.5 MiB and six native soaks at 414.8–479.8 MiB pass, with final
+Node/Rust/package/developer checks. Wasm ordinary lifetime remains OPEN. Retain the failure,
+attribute ownership before retrying axis borrowing, and use existing paired
+controls when timing is suitable.
+The subsequent [native owner-diagnostics packet](developer-preview.md#native-owner-lifetime-diagnosis)
+is DONE locally. It identifies pending finalization, rejects an ineffective
+weak-cache repair, and validates the retained ordinary runtime again. The next
+implementation at that observation was Wasm backing lifetime under MEM2; the
+current plan bounds it alongside native product work. Native axis borrowing stays
+deferred until a safe ownership fix passes its acceptance.
+The hold does not waive the fallback contract or indefinitely block native
+engineering. Keep hosted-release work paused. This is a maintainer-run product/usability
+exercise; it does not complete E3/A4, E4/A5, publication, or the retained
+performance scorecard below. The two-user gate remains the definition of a
+validated alpha. A separately approved public experimental preview could
+recruit those users, but is not authorized by this plan.
 
 ## 1. Starting point and intended outcome
 
@@ -61,7 +103,7 @@ behavior blocks it. A current scorecard pass alone does not close release or ado
 
 | Work packet | Starts after | Owner | Planning allowance | Exit |
 | --- | --- | --- | --- | --- |
-| E1 / A3: clean candidate | Package/publication snapshot repair reviewed and frozen at a new SHA | Implementer | OPEN; `c247570` validated historically | New source-specific 48-command index in the evidence ledger |
+| E1 / A3: clean candidate | Package/publication snapshot repair reviewed and frozen at a new SHA | Implementer | OPEN; `c247570` validated historically | New source-specific index from the current ordered matrix, including compatibility freshness |
 | E2 / A0: people and access preparation | Immediately | Maintainer / release operator | 0.5–1 operator day plus scheduling | Named operator/reviewer and two actual task/environment slots |
 | E3 / A4: hosted bundle | E1 plus applicable execution access | Release operator | 2–5 engineering days including first-run repairs | One valid root-plus-seven bundle and four observations |
 | E4 / A5: real integrations | E3; task definitions prepared in E2 | Two independent developers | 3–7 calendar days | Two approved reports on the same unexpired bundle |
@@ -78,7 +120,7 @@ host with P2 and must be scheduled serially. Prepare dependencies and correctnes
 outside measurement windows. A performance change in P4 creates a successor candidate;
 it must not replace bytes already being tested by users.
 
-Provisional public-alpha allowance: roughly 2–4 calendar weeks with prompt access/testers
+Historical, withdrawn scheduling assumption: roughly 2–4 calendar weeks with prompt access/testers
 and no major defect. Reforecast after E1 and E3. A narrow beta may take 6–12 weeks, but
 its scope and acceptance must be reviewed after real use. Calendar estimates do not mark
 any gate complete or predict widespread adoption.

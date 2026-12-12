@@ -42,6 +42,7 @@ const PROVENANCE_INPUTS: &[&str] = &[
     "package-lock.json",
     "package.json",
     "plan.md",
+    "plan-history.md",
     "PRODUCT.md",
     "README.md",
     "requirements-fixtures-ci.txt",

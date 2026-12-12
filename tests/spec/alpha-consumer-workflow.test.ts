@@ -18,24 +18,23 @@ const WEIGHTS = [
 ];
 
 const referenceFirstProjection = (samples: Float64Array, rowCount: number): number[] => {
-  const means = new Array<number>(COLUMN_COUNT).fill(0);
-  for (let row = 0; row < rowCount; row += 1) {
-    for (let column = 0; column < COLUMN_COUNT; column += 1) {
-      means[column] += samples[(row * COLUMN_COUNT) + column];
+  const average = (read: (row: number) => number) => {
+    let sum = 0, correction = 0;
+    for (let row = 0; row < rowCount; row++) {
+      const term = read(row) - correction;
+      const next = sum + term;
+      correction = (next - sum) - term;
+      sum = next;
     }
-  }
-  for (let column = 0; column < COLUMN_COUNT; column += 1) means[column] /= rowCount;
-
-  const variances = new Array<number>(COLUMN_COUNT).fill(0);
-  for (let row = 0; row < rowCount; row += 1) {
-    for (let column = 0; column < COLUMN_COUNT; column += 1) {
-      const delta = samples[(row * COLUMN_COUNT) + column] - means[column];
-      variances[column] += delta * delta;
-    }
-  }
-  const standardized = means.map((mean, column) => (
-    (samples[column] - mean) / Math.sqrt(variances[column] / rowCount)
-  ));
+    return sum / rowCount;
+  };
+  const standardized = Array.from({ length: COLUMN_COUNT }, (_, column) => {
+    const origin = samples[(rowCount - 1) * COLUMN_COUNT + column];
+    const shifted = (row: number) => samples[row * COLUMN_COUNT + column] - origin;
+    const mean = average(shifted);
+    const scale = Math.sqrt(average(row => (shifted(row) - mean) ** 2));
+    return (shifted(0) - mean) / scale;
+  });
   return [0, 1].map((outputColumn) => standardized.reduce(
     (sum, value, column) => sum + value * WEIGHTS[(column * 2) + outputColumn],
     0,
@@ -65,6 +64,21 @@ describe('alpha installed-consumer preprocessing workflow', () => {
     }
   });
 
+  it('rejects represented constants and centers a sub-ULP midpoint inside the worker', async () => {
+    const rows = 100_000;
+    const x = new Float64Array(rows * COLUMN_COUNT).fill(1e16);
+    await expect(runPreprocessInWorker(x, rows)).rejects.toThrow(/constant column 0/);
+    for (let r = 1; r < rows; r += 2) x.fill(1e16 + 2, r * COLUMN_COUNT, (r + 1) * COLUMN_COUNT - 1);
+    await expect(runPreprocessInWorker(x, rows)).rejects.toThrow(/constant column 7/);
+    for (let r = 1; r < rows; r += 2) x[(r + 1) * COLUMN_COUNT - 1] = 1e16 + 2;
+    const result = await runPreprocessInWorker(x, rows);
+    expect(result.standardizedMeans).toEqual(Array(COLUMN_COUNT).fill(0));
+    expect(result.firstProjection).toEqual([0, 1].map(k =>
+      WEIGHTS.reduce((s, w, index) => index % 2 === k ? s - w : s, 0)));
+    expect(referenceFirstProjection(x, rows)).toEqual(result.firstProjection);
+    expect(x[0]).toBe(1e16);
+  }, 30_000);
+
   it('copies JS-owned data into a worker and returns independently checked output', async () => {
     const samples = createDemoSamples(4);
     const expected = referenceFirstProjection(samples, 4);
@@ -73,8 +87,8 @@ describe('alpha installed-consumer preprocessing workflow', () => {
     const result = await resultPromise;
 
     expect(result.projectionShape).toEqual([4, 2]);
-    result.standardizedMeans.forEach((value) => expect(value).toBeCloseTo(0, 12));
-    result.firstProjection.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 12));
+    result.standardizedMeans.forEach((value: number) => expect(value).toBeCloseTo(0, 12));
+    result.firstProjection.forEach((value: number, index: number) => expect(value).toBeCloseTo(expected[index], 12));
   }, 30_000);
 
   it.each([4_096, 32_768])(
@@ -85,8 +99,8 @@ describe('alpha installed-consumer preprocessing workflow', () => {
       const result = await runPreprocessInWorker(samples, rows);
 
       expect(result.projectionShape).toEqual([rows, 2]);
-      result.standardizedMeans.forEach((value) => expect(value).toBeCloseTo(0, 11));
-      result.firstProjection.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 11));
+      result.standardizedMeans.forEach((value: number) => expect(value).toBeCloseTo(0, 11));
+      result.firstProjection.forEach((value: number, index: number) => expect(value).toBeCloseTo(expected[index], 11));
     },
     60_000,
   );

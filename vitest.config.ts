@@ -32,9 +32,9 @@ const nodeCliShebangPlugin = {
 };
 // Archived source is evidence, never executable test or benchmark inventory.
 // Copy public defaults so CLI exclusions cannot mutate Vitest's global defaults.
-// Share this array: Vitest 3 appends CLI --exclude to test.exclude before using
+// Share this array: Vitest 4 appends CLI --exclude to test.exclude before using
 // benchmark.exclude, so separate arrays would silently discard CLI exclusions.
-const exclude = [...defaultExclude, 'benchmarks/reports/**'];
+const exclude = [...defaultExclude, '**/dist/**', '**/target/**', 'benchmarks/reports/**'];
 
 export default defineConfig({
   // Public suites must exercise the TypeScript facade in every backend mode.

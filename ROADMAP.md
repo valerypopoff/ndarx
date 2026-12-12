@@ -1,6 +1,30 @@
-# ndarx Alpha-to-Beta Roadmap
+# ndarx product roadmap
 
-Last reviewed: 2026-09-23 (A1.4/A2 source work is DONE locally. Committed
+**The [current queue](plan.md) was reconciled on 2026-12-13.** This roadmap
+retains the release stages, historical milestones and go/no-go requirements.
+The [competitive plan](docs/competitive-improvement-plan.md) and
+[implementation guides](docs/implementation/README.md) describe scope and
+validation. Dated instructions below preserve their original context.
+
+The [December repair](docs/developer-preview.md#numerical-repair-2026-12-12)
+passed focused P2.3–2.4, P3a and P5.2 checks, including installed consumers
+and ordinary native memory controls. The checkout still contains pending
+tracked and untracked product files. Keep the independent application
+checks because NumPy and ndarx can agree on inaccurate column statistics.
+
+[Both application modes](docs/developer-preview.md#float32-application-workloads-2026-12-12)
+passed focused installed and native memory checks. [P2.5 materialization
+and P4.0 dependency and coverage repair](docs/developer-preview.md#views-and-dependency-repair-2026-12-13)
+have local evidence. Next, review the source and prepare performance inputs.
+[One P4.1 pass](plan.md#one-qualification-pass) qualifies the combined source,
+installed examples and native memory behavior. No current speed ratio,
+immutable bundle, independent adoption or production readiness is established.
+Wasm ordinary lifetime remains on hold. The local workers require native for
+repeated large preview jobs.
+
+## Historical status and future release requirements
+
+Historical review: 2026-09-23 (A1.4/A2 source work is DONE locally. Committed
 `c247570` passed its own clean-source A3 matrix; the subsequent package/publication snapshot
 source repair reopens A3. Hosted archives, canaries and
 publication remain unverified.)
@@ -15,60 +39,49 @@ publication was started. See the active status in `plan.md`.
 
 This is the concise milestone and release-gate view after the pre-alpha recovery.
 [`PRODUCT.md`](PRODUCT.md) owns the product and support contract; the
-[remaining-work map in `plan.md`](plan.md#remaining-work-implementation-map) is the detailed
-status ledger. The focused documents under [`docs/`](docs/) own implementation, testing,
+[historical remaining-work map](plan-history.md#remaining-work-implementation-map) preserves the old
+status ledger; [plan.md](plan.md) owns current execution. The focused documents under [`docs/`](docs/) own implementation, testing,
 compatibility, performance, and release procedures. A milestone status change is valid only when
 this file and `plan.md` agree. The staged work for closing measured native and Wasm performance
 gaps without regressing current strengths lives in
 [`docs/performance-catch-up-plan.md`](docs/performance-catch-up-plan.md).
 
-The [forward execution plan](docs/alpha-execution-plan.md) connects a newly validated
-hardened source SHA to hosted archives and independent applications, then to current competitor
-measurements, a supported bottleneck improvement and evidence-backed beta scope.
+The [earlier alpha sequence](docs/alpha-execution-plan.md) records the hosted
+archive and independent application requirements. Its ordering was superseded.
+Local measurement preparation can proceed before hosted qualification.
 
 ## Recommendation
 
-Do not label the next release beta. Ship a deliberately narrow `0.1.0-alpha.1`, use it to validate installation and semantics with real consumers, then earn `0.1.0-beta.1` through API stability, full target-dtype evidence, repeated releases, and a measured soak period.
+Use focused tests to unlock implementation, then verify the integrated
+Windows preview on one clean source and its retained files. Verify fallback
+behavior in the actual workers. Give testers the same hashed example files
+and archive pair after authorization. A public route needs its own policy
+and implementation.
 
-The active delivery milestone is **OPEN**: one immutable, installable candidate used
-successfully by two independent developers in real workflows, followed by a reviewed
-publish/no-publish decision. The [alpha delivery plan](docs/alpha-delivery-plan.md) owns
-packets A0–A5: readiness, bounded contract/workflow work, performance dispositions,
-clean source freeze, hosted archives and independent integrations. A6 is separately
-authorized publication and seven-day validation. Verified completed product slices and A1.4
-scorecard tooling remain DONE locally; neither planning nor local tests complete
-candidate-specific release gates. Q1/Q2 remain
-the performance track, without making universal NumPy parity an alpha requirement.
-
-The shortest credible path is:
-
-1. review and freeze the implemented API, numeric, type and package contract at one full SHA;
-2. run that SHA through hosted quality, detectors, archive consumers and required observations;
-3. retain the single validated candidate bundle;
-4. give that bundle to canary users and promote it after their success;
-5. publish an alpha and operate it through several feedback releases; and
-6. freeze the contract and complete the stronger beta evidence.
-
-Alpha should be smaller than the prototype. Beta should be more stable, not merely larger.
+The later validated-alpha milestone remains **OPEN**. Its
+[delivery plan](docs/alpha-delivery-plan.md) requires a clean source freeze,
+hosted archive/detector evidence, two independent integrations and a reviewed
+publication decision. After successful release qualification, publish the
+narrow alpha, operate it through feedback releases and complete the stronger
+beta contract and observation requirements.
 
 ## Current implementation checkpoint
 
-The source tree now contains the local alpha-candidate implementation. It is
-still **not an alpha release or an alpha-ready retained artifact**: hosted
-detector evidence, protected release authority, independent canaries,
-publication, and time-based soak gates cannot be manufactured in a source
-checkout.
+The source tree contains a substantial local preview implementation. Retain
+the new reduction and worker admission controls through qualification.
+Dependency and safety coverage, the source freeze and external delivery
+evidence remain open. The historical release
+machinery described below remains implemented. A complete current candidate
+still needs its hosted detector evidence, protected authority, independent
+canaries, publication and time-based observation.
 
-The September implementation closed the remaining source gaps in the release lifecycle:
-candidate schema 2 now binds the complete retained alpha observation set, and candidate version
-validation accepts the recovery `alpha.N` line while keeping alpha.1 bootstrap and later-alpha
-OIDC authority separate. The controlled benchmark workflow still needs R5.1-B1–B3 before it can
-enforce beta retained-report floors; provisioning a runner alone cannot complete that work.
-
-The completed source packet is documented in
-[`alpha candidate lifecycle closure`](docs/alpha-candidate-lifecycle-plan.md). Its fixed
-four-report profile, portable candidate schema 2, and follow-up-alpha authority now await their
-first hosted rehearsal and the separate external release gates.
+The [lifecycle implementation](docs/alpha-candidate-lifecycle-plan.md)
+binds four retained observations in candidate schema 2 and separates
+alpha.1 bootstrap from later OIDC authority. The controlled benchmark
+workflow still needs R5.1-B1–B3 for beta enforcement. The
+[candidate ledger](docs/alpha-candidate-evidence.md) records
+the failed hosted attempts, including the compatibility freshness failure
+on `5d1616b`. No accepted hosted bundle exists for this source.
 
 All package and Cargo manifests are now synchronized at <!-- ndarx-claim: checkout-package-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->. That is a
 source-controlled candidate version, not evidence that an immutable candidate
@@ -80,13 +93,13 @@ the public manifest names the intended contract, not a completed external
 release. The intended first external candidate remains
 <!-- ndarx-claim: planned-alpha-version -->`0.1.0-alpha.1`<!-- /ndarx-claim -->.
 
-| Area | Implemented in this checkout | Evidence still required outside this checkout |
+| Area | Implemented in this checkout | Remaining implementation or evidence |
 |---|---|---|
 | Product and API | `ndarx` is a machine-checked alpha surface, `ndarx/experimental` owns the prototype long tail, and the generated reference is driven by the public-contract and Tier-1 manifests. | Review the final candidate contract against real canary use before freezing it. |
-| Numeric semantics | Integer add/subtract/multiply/power paths use exact modular typed kernels across contiguous, strided, broadcast, scalar, `out=`, and in-place paths. Integer reductions use checked exact accumulation and reject unsafe JavaScript scalar results. The supported alpha facade deliberately restricts broader arithmetic to recorded dtype roles. | Run the same immutable candidate under the hosted native/Wasm and detector matrices. BigInt-backed 64-bit integer arithmetic remains outside alpha. |
-| Compatibility | The Tier-1 manifest has <!-- ndarx-claim: tier1-operation-count -->57<!-- /ndarx-claim --> records: <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> `parity-tested`, <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> `supported subset`, and <!-- ndarx-claim: intentional-analogue-count -->4<!-- /ndarx-claim --> `intentional analogue`; no stable-root operation is presence-only. The direct <!-- ndarx-claim: direct-alpha-selection-count -->204<!-- /ndarx-claim -->-case alpha selection and a separate deterministic <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case, <!-- ndarx-claim: randomized-family-count -->8<!-- /ndarx-claim -->-family randomized corpus run through the supported root in native and forced-Wasm processes. All three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
+| Numeric semantics | Integer modular kernels and checked reductions are implemented. Float64/Float32 statistics and the bounded Float32 numerical pipeline are implemented, with historical local receipts. | Resolve global and axis reductions, signed zeros, application accuracy and batch recovery. Renew P2/P3a/P5.2 evidence and complete candidate backend and detector checks. |
+| Compatibility | The Tier-1 manifest has <!-- ndarx-claim: tier1-operation-count -->58<!-- /ndarx-claim --> records: <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> `parity-tested`, <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> `supported subset`, and <!-- ndarx-claim: intentional-analogue-count -->5<!-- /ndarx-claim --> `intentional analogue`; no stable-root operation is presence-only. The direct <!-- ndarx-claim: direct-alpha-selection-count -->791<!-- /ndarx-claim -->-case alpha selection and a separate deterministic <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case, <!-- ndarx-claim: randomized-family-count -->8<!-- /ndarx-claim -->-family randomized corpus run through the supported root in native and forced-Wasm processes. All three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
 | Types and errors | Supported declarations are separately generated and checked for `any`, invalid overloads have negative compile tests, and supported calls normalize failures to documented `NdarxError` codes. | Verify declarations and error codes again from the exact retained archives and public registry installs. |
-| Safety and memory | Miri/ASan/fuzz workflows, three bounded targets with reviewed seed corpora, checked metadata arithmetic, the temporary 1 GiB per-array limit, and a repeat-workload RSS/allocation-failure check are wired into release prerequisites. | Hosted pinned Miri, full scalar ASan, pull-request fuzz smokes, the longer scheduled campaigns, and review of any detector artifacts must be green on one immutable SHA. |
+| Safety and memory | Detector workflows, bounded fuzz targets, checked metadata arithmetic, the temporary 1 GiB per-array limit, and native ordinary-memory controls exist. | Repeat P4.0 audits and confirm binding coverage on hosted runners. Wasm ordinary memory remains open. The final supported release requires same-source detector, campaign and artifact evidence. |
 | Distribution | One seven-target contract owns platform manifests, Node <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
 | Release authority | Quality and extended safety workflows are hard prerequisites; local policy, archive validation, temporary-registry, bootstrap/OIDC, root-last, post-publish, containment machinery, and a 30-day candidate-record/promotion firewall exist. `release.yml` now rehearses only, while `publish-candidate.yml` consumes the named prior-run artifact without rebuilding. | Run and retain the first hosted candidate, configure protected GitHub/npm authority, have reviewers approve the exact run/attempt/tag/digest tuple, and perform the real bootstrap. |
 | Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
@@ -101,15 +114,18 @@ is a severity-1 failure, not an experimental-surface allowance.
 
 ### Milestone status
 
+M0–M8 below are release milestones. The similarly numbered M0–M3 in the
+[performance guide](docs/implementation/06-performance.md) are measurement steps.
+
 | Milestone | Checkout status | What remains |
 |---|---|---|
-| M0 | Automation implemented; local format, lint, unit, audit, and contract checks are available. | One immutable hosted SHA and captured CI/safety evidence. |
+| M0 | Both npm gates and strict RustSec passed locally on the December 13 locks. | Repeat at freeze and capture immutable-source CI and safety evidence. |
 | M1 | Implemented locally. | Final candidate review and retained-package confirmation. |
-| M2 | Implemented locally for the alpha contract and the explicitly retained integer semantics. | Hosted cross-backend confirmation on the immutable candidate. |
-| M3 | Direct and deterministic bounded randomized Tier-1 conformance, safety harnesses, and CI policy are implemented locally. | Hosted detectors/extended fuzz on the candidate and artifact review. |
+| M2 | The numerical repair passed focused native and scalar Wasm checks. | Qualify both application modes and repeat on the frozen source with hosted confirmation. |
+| M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
-| M6 | Version synchronization and candidate machinery exist; `c247570` passed a historical clean-SHA A3. The later package/publication snapshot repair has focused checks but no new A3. | Freeze and run A3 on the successor, then obtain authorization and run hosted A4 on that exact source, retain its archives/observations, complete two canaries, and obtain separate publication approval, trusted-publisher setup, public verification and seven-day validation. |
+| M6 | Candidate machinery and historical clean-source checks exist. Current dirty-source local packages have no accepted current A3/A4 bundle. | Complete the local preview and real-user feedback path. For the later full alpha, freeze the successor, run its complete A3/A4, retain the required archives/observations, complete two canaries and the authorized publication/verification process. |
 | M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -118,6 +134,7 @@ is a severity-1 failure, not an experimental-surface allowance.
 | Stage | Meaning | Required evidence |
 |---|---|---|
 | Current pre-alpha | Source-checkout development; broad changes are allowed. | Local correctness and recovery evidence. |
+| Windows engineering preview | Proposed bounded handoff stage after current repairs. | One immutable root/native package pair, exact installed application and ordinary-memory checks, resolved audit/coverage work and clear runtime limits. Public distribution requires its selected policy and tested implementation. |
 | Invited-test candidate (A4) | One validated archive bundle is ready for independent testing. | Clean source validation, hosted prerequisite/runtime/archive/registry rehearsal, four valid alpha observations and passing alpha memory. Independent canaries follow in A5. |
 | Alpha-ready candidate (A5) | The same immutable bundle is ready for a publish decision. | All pre-publication alpha gates below, including two successful same-digest independent integrations and explicit issue dispositions. |
 | `0.1.0-alpha.1` | Public, narrow preview on npm tag `next`; API changes remain expected. | Verified publication, root-only registry installs, and clear known limitations. |
@@ -133,11 +150,12 @@ Severity vocabulary used by the gates:
 - **Severity 2:** bounded performance regression, confusing diagnostics, or a documented feature limitation with a viable workaround.
 - **Severity 3:** polish, discoverability, or unsupported-surface requests.
 
-## Product decisions to lock before implementation
+## Product decisions to preserve
 
 ### 1. Supported and experimental entry points
 
-The root `ndarx` entry point should contain only the alpha contract, product diagnostics, and the types needed to use it. Move the broad prototype to `ndarx/experimental` and do not import that module from the root as a side effect.
+The `ndarx` root exposes the alpha contract, diagnostics and associated types.
+The broad prototype lives in `ndarx/experimental`. Preserve import isolation.
 
 In particular:
 
@@ -149,12 +167,14 @@ In particular:
 
 ### 2. Staged dtype contract
 
-The final `v0.1` target remains the nine real dtypes in [`PRODUCT.md`](PRODUCT.md). The first alpha should promise less:
+The final `v0.1` target remains the nine real dtypes in [PRODUCT](PRODUCT.md).
+Keep the first alpha scoped by operation and layout.
 
-- `float64` for the full alpha arithmetic, reduction, joining, and linear-algebra workflow;
-- `bool` for masks, predicates, and comparison results;
-- exact, explicitly scoped integer index and shape results; and
-- any additional real dtype only after its complete declared operation/layout/error matrix passes.
+- Float64 covers the primary arithmetic, reduction, joining and linear algebra workflow.
+- Float32 has bounded manifest roles, subject to renewed numerical acceptance and application evidence.
+- Boolean roles include masks, predicates and comparison results.
+- Preserve exact integer index and shape results and the recorded conversion roles.
+- Extend a dtype only after its declared operation, layout and error matrix passes.
 
 `float16`, `int64`, `uint64`, `complex64`, and `complex128` remain experimental. The TypeScript surface must distinguish alpha dtypes from experimental labels. If integer arithmetic is not completed for alpha, supported operations must reject those combinations rather than silently route them through lossy `f64` traversal.
 
@@ -162,7 +182,10 @@ Beta must either complete the promised `bool`, 8/16/32-bit signed/unsigned integ
 
 ### 3. Golden workflow and exact operation list
 
-The documented preprocessing workflow is the product spine. Promote its real behavior—nested construction, axis mean and standard deviation, broadcasting arithmetic, and nested conversion—into the manifest. Add the intended TypedArray and Buffer exchange paths because they are part of the product statement.
+The manifest already covers the documented preprocessing operations and
+bounded TypedArray and Buffer interchange. Preserve direct evidence for
+construction, axis statistics, broadcasting and conversion. Independently
+validate the numerical output of the complete workflow.
 
 No alpha-root operation may remain `exists`. Promote it with exact evidence, narrow it to a documented subset, or move it to `ndarx/experimental`.
 
@@ -184,19 +207,32 @@ For beta, choose one real ecosystem interchange based on canary demand. Prefer g
 ## Critical path
 
 ```mermaid
-flowchart LR
-  L["A1/A2 and historical c247570 A3 DONE locally"] --> RC["New-source A3, then operator-approved A4 rehearsal"]
-  A0["A0 operator/access and tester scheduling"] --> H
-  RC --> H["R1 + R2 hosted proof and one retained bundle"]
-  H --> M6["M6 Canaries on the same manifest bytes"]
-  M6 --> P["Protected no-rebuild promotion"]
-  P --> A1["0.1.0-alpha.1"]
-  A1 --> M7["M7 Alpha operation and feedback"]
-  M7 --> M8["M8 Beta hardening and freeze"]
+flowchart TD
+  N["Focused numerical and application accuracy checks"] --> Apps["Float32 integration and Float64 regression checks"]
+  Q["Batch admission and recovery"] --> Apps
+  Policy["Decide preview route and backend"] --> Guard["Enforce policy in executing tasks"]
+  Apps --> W["One integrated Windows qualification"]
+  Guard --> W
+  V["View materialization"] --> W
+  D["Dependency and CI repairs"] --> W
+  W --> Feedback["Authorized handoff and real user feedback"]
+  W --> A3["Confirm full alpha scope and clean A3 evidence"]
+  Wasm["Resolve wider Wasm support or implement approved scope"] --> A3
+  A3 --> H["Cost-approved A4 and retained bundle"]
+  A0["Operator access and tester scheduling"] --> H
+  H --> M6["Two independent canaries on that bundle"]
+  M6 --> P["Authorized promotion and registry checks"]
+  P --> A1["Seven-day alpha validation"]
+  A1 --> M7["Alpha operation and feedback"]
+  M7 --> M8["Beta hardening and freeze"]
+  R5B["Controlled baselines and trusted enforcement"] --> M8
   M8 --> B1["0.1.0-beta.1"]
-  R5A["R5.1-A provenance DONE locally"] --> R5B["Controlled baselines and trusted enforcement"]
-  R5B --> M8
 ```
+
+The diagram assumes the proposed narrow preview. Including repeated large
+Wasm workloads puts their ordinary acceptance before Windows qualification.
+Use early feedback to repair observed problems. Any successor needs its own
+evidence. A preview user report cannot replace an exact-bundle alpha canary.
 
 Architecture cleanup and performance work run alongside the alpha critical path only when they
 reduce contract risk. R4.3 claim tooling and R5.1-A retained provenance are already DONE
@@ -205,14 +241,11 @@ mandatory for A4 even without a speed claim. Controlled comparative acceptance i
 only for quantitative speed claims and remains a beta prerequisite. Large mechanical rewrites
 must not delay semantic evidence.
 
-**Next packet:** the [exact `c247570` A3 evidence](docs/alpha-candidate-evidence.md)
-qualifies that historical source locally, not the later package/publication snapshot repair or
-a hosted archive. Review/freeze the repair and rerun A3 on its new SHA. The
-intended operator can then arrange authorized hosted A4, retain the root plus seven native
-archives and four original archive-bound observations, then hand that same
-unexpired bundle to two independent real-application canaries.
-A1's product/scorecard tooling is DONE locally, not a proven 80% result. The no-speed-claim alpha may leave Q1/Q2 and the current
-scorecard open; the A4 observations and A5 canaries remain mandatory.
+Earlier A3 receipts apply only to their original revisions. A4 must produce
+the root plus seven native archives and four original archive-bound
+observations. Two independent canaries exercise the same unexpired bundle.
+A no-speed-claim alpha can leave Q1/Q2 and the current scorecard open.
+A4 observations and A5 canaries remain mandatory.
 
 M0-M5 remain the evidence categories below, but they are not a license to collect final release
 proof from a mutable pre-candidate checkout. A hosted readiness run before the version change is
@@ -632,8 +665,8 @@ collector/gate integration, independent controlled candidate/baseline observatio
 causal profiling before B4 accepts the real baseline.
 The source work is PARTIAL; controlled-host execution is a separate dependency.
 
-**Immediate product priority (2026-09-07):** follow Q1–Q5 at the top of
-[`plan.md`](plan.md): establish reliable current-build reductions and decide the worker-aware
+**Historical product priority (2026-09-07; superseded):** Q1–Q5 were at the top of
+the [historical plan](plan-history.md): establish reliable current-build reductions and decide the worker-aware
 candidate, resolve the measured
 pool latency/absolute-memory trade-off, then optimize allocating Add and matmul from fresh
 evidence. Preserve large concatenate and experimental cumsum strengths; do not use July's
@@ -670,15 +703,13 @@ All Vitest benchmarks remain one-shot: use `npm run bench`, `npm run bench:eleme
 
 ## Original implementation tranche — status reconciled
 
-This is the original recovery sequence, not a queue to reopen from item 1. R2.1-B/C are
-implemented locally; the next external step is exact hosted evidence and retained canaries.
-The immediate performance source track follows the active reduction/pool/product queue;
-R5.1-B's trusted collector/gate integration and reviewed memory/flavor decisions proceed
-as a separate release track. Matched JS/core add and
-broader layout diagnostics, retained collectors and offline evaluators are implemented,
-not protected acceptance proof.
+This table preserves the original recovery sequence and its historical
+implementation status. See the [current plan](plan.md) for remaining acceptance
+and the next implementation work. R2.1-B/C,
+matched JS/core add diagnostics, broader layout diagnostics, retained collectors
+and offline evaluators remain implemented.
 
-| Order | Original issue | Current status and remaining boundary |
+| Order | Original issue | Historical status and remaining boundary |
 |---:|---|---|
 | 1 | Hosted recovery candidate evidence | OPEN execution. Source workflows exist; require quality and extended safety on the new frozen candidate SHA. |
 | 2 | Alpha contract decision record | DONE locally. Product/public/Tier-1/runtime contracts declare the supported scope and exclusions. |
@@ -686,7 +717,7 @@ not protected acceptance proof.
 | 4 | Public declaration hardening | DONE locally. Declaration snapshots and positive/negative consumer tests enforce Tier-1 types. |
 | 5 | Golden workflow manifest reconciliation | DONE locally. Manifest, selected oracle fixtures and supported examples agree. |
 | 6 | Typed integer traversal and weak scalars | DONE locally for alpha. Supported cases are exact or explicitly rejected, not a claim of complete NumPy dtype support. |
-| 7 | Reduction exactness and stable errors | DONE locally for alpha. Native/Wasm semantic and normalized-error tests cover the declared contract. |
+| 7 | Reduction exactness and stable errors | Integer work retains its evidence. Float64/Float32 reduction repairs passed focused checks. Requalify at freeze. |
 | 8 | Manifest-driven conformance generator | DONE locally. R4.1/R4.2 shared direct/randomized runners and freshness enforcement exist. |
 | 9 | Expanded safety and allocation proof | PARTIAL overall. Source guards, detector workflows and tests exist; exact hosted detector/campaign proof remains R1. |
 | 10 | Protected release and registry rehearsal | PARTIAL. Candidate source machinery, retained observations and follow-up-alpha policy are DONE; R2.2–R2.4 external execution remains. |
@@ -703,6 +734,10 @@ estimates, and can overlap only when all conditions for both are met.
 
 | Risk | Consequence | Mitigation |
 |---|---|---|
+| Large-input statistics failures survive green suites | Constant columns appear variable and high-offset data produces inaccurate preprocessing results. | Keep the new size and layout fixtures and independent application references in P2/P5.2 qualification. |
+| A nested submission overwrites a pending job | The caller never receives a result or timeout. | Preserve the admission guard and tests for reentrant submit, close, cancellation, recovery and exactly-once settlement. |
+| Dependency findings or binding coverage gaps survive the freeze | Development tooling remains vulnerable or ownership changes bypass relevant safety checks. | Complete P4.0 dependency migration, fresh audits and native/Wasm owning-path coverage before freezing the preview. |
+| Heavy jobs select the unresolved Wasm fallback | Repeated work exceeds the observed ordinary-memory budget. | Keep Wasm on hold and enforce the scoped preview backend/workload policy until the promised runtime behavior is accepted. |
 | Broad root surface survives alpha | Users depend on unsupported names and beta cannot freeze cleanly. | Enforce root allowlist and experimental subpath before publication. |
 | Integer fixes expand into BigInt/complex work | Alpha stalls in dtype-system redesign. | Keep alpha role-based and reject unsupported exactness cases; defer 64-bit/complex semantics. |
 | Refactoring large files changes behavior | New regressions hide inside cleanup. | Characterize first, move one ownership seam at a time, and keep semantic changes separate. |
@@ -721,7 +756,7 @@ estimates, and can overlap only when all conditions for both are met.
 - hosted CI, Miri, ASan, fuzz, audits, and all retained-artifact jobs are green on one SHA;
 - root and experimental APIs are separated and snapshot-enforced;
 - the golden workflow and every alpha contract cell have direct native/Wasm evidence;
-- known integer/layout/weak-scalar wrong results are fixed or explicitly rejected;
+- known integer, layout, weak-scalar and large-input statistics failures are repaired or explicitly excluded by the reviewed support contract.
 - supported TypeScript declarations contain no `any` and match runtime results;
 - Node, OS, ABI, npm authority, license, provenance, prerelease, and withdrawal policies are explicit and rehearsed;
 - two retained-artifact canaries succeed; and
@@ -741,7 +776,7 @@ estimates, and can overlap only when all conditions for both are met.
 
 No prerelease may ship while any of these is true:
 
-- known memory unsafety, silent data corruption, or wrong Tier-1 arithmetic remains;
+- known memory unsafety, silent data corruption, or wrong supported numerical results remain.
 - supported behavior depends on layout, backend, dispatch size, or Wasm flavor without documentation and evidence;
 - the root advertises a false standard protocol or unsupported stable-looking API;
 - packed artifacts or declarations fail from an empty consumer;

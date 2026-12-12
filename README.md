@@ -8,6 +8,12 @@
 
 **Source-checkout development only. Do not use ndarx in production yet.**
 
+The [numerical repair](https://github.com/valerypopoff/ndarx/blob/main/docs/developer-preview.md#numerical-repair-2026-12-12)
+passed local checks for constant variance, represented column variation and
+nested batch submissions. Reduction accuracy still depends on layout and
+input scale. Both examples shift large offsets before normalization.
+Release qualification remains open.
+
 The implementation now includes a contract-locked root API, explicit numeric
 error semantics, deterministic release archives, a temporary-registry install
 rehearsal, and an evidence-backed Tier-1 manifest. After the complete local
@@ -24,7 +30,27 @@ remaining release gates require hosted and external evidence:
 
 The generated compatibility matrix is a useful inventory of API analogues. It is not a statement that ndarx implements a percentage of NumPy with semantic parity. An API becomes supported only after its documented argument, dtype, layout, error, and backend behavior has direct evidence.
 
-See [PRODUCT.md](https://github.com/valerypopoff/ndarx/blob/main/PRODUCT.md) for the `v0.1` product contract, [ROADMAP.md](https://github.com/valerypopoff/ndarx/blob/main/ROADMAP.md) for current execution status, and [plan.md](https://github.com/valerypopoff/ndarx/blob/main/plan.md) for the recovery audit and detailed rationale.
+See [PRODUCT.md](https://github.com/valerypopoff/ndarx/blob/main/PRODUCT.md) for the `v0.1` product contract, [ROADMAP.md](https://github.com/valerypopoff/ndarx/blob/main/ROADMAP.md) for current execution status, and [plan.md](https://github.com/valerypopoff/ndarx/blob/main/plan.md) for the current implementation queue. The [competitive product plan](https://github.com/valerypopoff/ndarx/blob/main/docs/competitive-improvement-plan.md)
+sets the next Windows-first improvements; the historical recovery audit is
+preserved in [plan-history.md](https://github.com/valerypopoff/ndarx/blob/main/plan-history.md).
+
+For local use without publishing, build native, scalar Wasm and TypeScript in that order and run
+`node examples/preview-consumer/prepare-local.mjs --pack --destination target/my-preview`.
+This retains a Windows package pair and prepares a separate installed consumer
+with both [CSV analysis](https://github.com/valerypopoff/ndarx/blob/main/examples/preview-consumer/README.md) and
+[persistent batch preprocessing](https://github.com/valerypopoff/ndarx/blob/main/examples/batch-preprocessing/README.md).
+It is a local engineering handoff, not a validated public alpha. The supported
+Float64 API now includes symmetric rank-0–3 broadcasting, dense transpose-aware
+matmul, view reductions, sample statistics and rank-3 reshape. Large repeated
+Wasm jobs remain on a memory-design hold; no current NumPy speed claim is made.
+Float32 has owned typed import/export, audited views, same-dtype arithmetic,
+reductions/statistics and dense rank-2 matmul. Both examples default to
+Float64. Use `--dtype float32` for CSV or `dtype: 'float32'` with
+Float32Array inputs for batch. The workers require native for repeated
+large jobs and [limit Wasm fallback](https://github.com/valerypopoff/ndarx/blob/main/docs/runtime-support.md#node-targeted-wasm).
+In the [local application runs](https://github.com/valerypopoff/ndarx/blob/main/docs/developer-preview.md#float32-application-workloads-2026-12-12)
+Float32 halved batch transfer bytes and lowered sampled peak RSS.
+The batch schedule took longer on both Node versions.
 
 ## Intended `v0.1` scope
 

@@ -458,10 +458,11 @@ impl NdArray {
     }
 
     #[wasm_bindgen]
-    pub fn copy(&self) -> NdArray {
-        NdArray {
-            inner: self.inner.clone(),
-        }
+    pub fn copy(&self) -> Result<NdArray, JsError> {
+        self.inner
+            .try_copy()
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
     }
 
     #[wasm_bindgen]
@@ -622,10 +623,11 @@ impl NdArray {
     }
 
     #[wasm_bindgen]
-    pub fn flatten(&self) -> NdArray {
-        NdArray {
-            inner: self.inner.flatten(),
-        }
+    pub fn flatten(&self) -> Result<NdArray, JsError> {
+        self.inner
+            .try_flatten()
+            .map(|inner| NdArray { inner })
+            .map_err(to_js_err)
     }
 
     #[wasm_bindgen(js_name = "toF64Array")]
@@ -639,6 +641,18 @@ impl NdArray {
     pub fn to_f64_typed_array(&self) -> Result<js_sys::Float64Array, JsError> {
         let data = self.inner.to_f64_vec().map_err(to_js_err)?;
         Ok(js_sys::Float64Array::from(data.as_slice()))
+    }
+
+    /// Independent JS copy, not a view into growable Wasm memory.
+    #[wasm_bindgen(js_name = "toF32TypedArray")]
+    pub fn to_f32_typed_array(&self) -> Result<js_sys::Float32Array, JsError> {
+        if self.inner.dtype() != DType::Float32 {
+            return Err(JsError::new(
+                "[NDARX_E_DTYPE] toF32TypedArray requires float32",
+            ));
+        }
+        let data = self.inner.to_f32_vec().map_err(to_js_err)?;
+        Ok(js_sys::Float32Array::from(data.as_slice()))
     }
 
     // -- Reduction methods --
@@ -990,6 +1004,24 @@ pub fn from_float64_array(data: Vec<f64>, shape: Vec<f64>) -> Result<NdArray, Js
 
     CoreNdArray::from_f64_vec(&data, &shape_usize, DType::Float64)
         .map(|arr| NdArray { inner: arr })
+        .map_err(to_js_err)
+}
+
+#[wasm_bindgen(js_name = "fromFloat32Array")]
+pub fn from_float32_array(data: Vec<f32>, shape: Vec<f64>) -> Result<NdArray, JsError> {
+    let shape = parse_js_shape(shape, "fromFloat32Array shape")?;
+    let size = checked_shape_size(&shape, "fromFloat32Array").map_err(to_js_err)?;
+    if data.len() != size {
+        return Err(JsError::new("data length does not match shape product"));
+    }
+    let bytes = checked_nbytes(&shape, 4, "fromFloat32Array").map_err(to_js_err)?;
+    let mut buffer = ndarx_core::shape::try_vec_with_capacity::<u8>(bytes, "fromFloat32Array")
+        .map_err(to_js_err)?;
+    for value in data {
+        buffer.extend_from_slice(&value.to_ne_bytes());
+    }
+    CoreNdArray::try_from_contiguous_output(buffer, shape, DType::Float32)
+        .map(|inner| NdArray { inner })
         .map_err(to_js_err)
 }
 

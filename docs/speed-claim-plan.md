@@ -1,4 +1,12 @@
-# Current speed-answer packet
+# Speed evidence and historical execution packets
+
+**Reconciled 2026-10-23:** current source has no accepted competitive speed
+percentage. [plan.md](../plan.md) and the [current performance plan](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
+own execution. The historical packets below retain protocols and results;
+local installed-package decisions can proceed without a seven-platform A4 bundle,
+while protected/public release evidence still requires its original provenance.
+
+## Historical status at the September update
 
 **Updated 2026-09-27; S0 DONE, S1 source complete but artifact smoke OPEN,
 S2 `f48e534` clean-SHA A3 complete but no A4 for it, S3–S6 OPEN.
@@ -13,7 +21,7 @@ September 5 NumPy report and September 14 checkout peer smoke remain diagnostic
 history, not current-source verdicts.
 
 The execution owners and existing gates are [candidate delivery](alpha-delivery-plan.md),
-[benchmarking](benchmarking.md), and the [Q1–Q5 performance queue](../plan.md#immediate-execution-queue).
+[benchmarking](benchmarking.md), and the [Q1–Q5 performance queue](../plan-history.md#immediate-execution-queue).
 This page owns the *missing connection* between them: obtain a current,
 artifact-bound answer first, then decide whether a narrowly advertised speed
 claim or an optimization is justified. Record every artifact SHA, attempted
@@ -141,6 +149,9 @@ reduction and concatenate rows. S3 remains OPEN until the exact archive set,
 three retained reports and evaluator exist, and S5 remains OPEN.
 
 ## Next local packet: isolate and improve 100K Add
+
+Historical next packet, now deferred behind the current artifact baseline.
+Reopen only with new causal evidence; this heading is retained for old links.
 
 **Status: PARTIAL read-only diagnosis; timing decision OPEN.** This is a bounded local Q3/S5 experiment,
 not permission to mark S3/S5 DONE or to run paid A4. The measured target is
@@ -275,7 +286,8 @@ without default core features. Complete reports are in the ignored local
 The same-binary Node A/A and core placement evidence in `../plan.md` still
 make a performance decision inconclusive. No safe disjoint facade, adapter,
 conversion or kernel fix was isolated; do not invent one to bypass Q2's
-latency/RSS gate. The 32 MiB production cap and public API remain unchanged.
+latency/RSS gate. The 32 MiB production surplus allowance (within the separate total per-pool
+retention ceiling) and public API remain unchanged.
 Q3/S5 performance acceptance remains OPEN, and neither current NumPy nor
 workflow percentages may be inferred from these counter reports.
 
@@ -346,7 +358,7 @@ old pool file as a rollback or mix its timed reports with a current package.
 At that source-applicability audit Q1 was PARTIAL and Q2 OPEN; a changed Q3 Add B package cannot be prepared
 until its one-owner candidate is explicitly selected.
 Q1's separate worker-guard pair was subsequently prepared from current
-source; see [its offline receipt and unresolved timing gate](../plan.md#q1--remaining-decision-and-packet-protocol).
+source; see [its offline receipt and unresolved timing gate](../plan-history.md#q1--remaining-decision-and-packet-protocol).
 The first current-source quiet-window packet stopped during the reversed sum
 pair: the before package's experimental 10M row had 5.41% within-run MAD
 against the predeclared 5% limit. One before/after and one after/before pair showed

@@ -22,7 +22,7 @@ import {
 } from './package-contract.mjs';
 import { generateSupplyChainArtifacts } from './generate-supply-chain.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
-import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
+import { batchConsumerFiles, csvConsumerFiles, alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
 
 const root = process.cwd();
 const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
@@ -77,6 +77,8 @@ const run = (command, args, options = {}) => {
     env: options.env ?? process.env,
     encoding: 'utf8',
     stdio: options.capture ? 'pipe' : 'inherit',
+    timeout: options.timeout ?? 300_000,
+    windowsHide: true,
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
@@ -220,6 +222,22 @@ console.log('Packed ndarx native ESM named-import smoke passed.');
     });
   }
   console.log('All retained-package native examples passed.');
+  const csvDirectory = join(consumerDirectory, 'preview-consumer');
+  await mkdir(csvDirectory);
+  for (const name of csvConsumerFiles) {
+    await copyFile(join(root, 'examples', 'preview-consumer', name), join(csvDirectory, name));
+  }
+  run(process.execPath, ['--test', join(csvDirectory, 'analyze.test.mjs')], {
+    cwd: consumerDirectory, env: nativeEnvironment,
+  });
+  const batchDirectory = join(consumerDirectory, 'batch-preprocessing');
+  await mkdir(batchDirectory);
+  for (const name of batchConsumerFiles) {
+    await copyFile(join(root, 'examples', 'batch-preprocessing', name), join(batchDirectory, name));
+  }
+  run(process.execPath, ['--test', join(batchDirectory, 'client.test.mjs')], {
+    cwd: consumerDirectory, env: nativeEnvironment,
+  });
 
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
   await writeFile(

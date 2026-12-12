@@ -5,8 +5,9 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-27. **Status: `f48e534` A3 PASSED locally / A4 NOT RUN — current source
-needs its own clean-SHA validation.** The exact
+Last updated: 2026-09-27. **Status: `5d1616b` local A3 matrix passed, but
+hosted A4 run `36344595275` failed a missing compatibility-matrix freshness
+gate and was canceled. No candidate bundle exists.** The exact
 `01a3a61d78702dd95cccab3bf76a11907f172d8b` source passed a separate
 51-command A3 and 12-artifact audit, then non-publishing A4 run
 [`36256516775`](https://github.com/valerypopoff/ndarx/actions/runs/36256516775)
@@ -32,9 +33,10 @@ independent application reports or public release has been verified.**
 The `f48e534ab9ecd40335a6c13e043e135fa6d1b226` downstream-gate repair
 subsequently passed a separate clean 51/51-command A3 and 12-artifact audit;
 the local original-output index is `target/a3-f48e534-logs/10-evidence-audit.json`.
-It has not had an A4 run. The current typed-output and benchmark changes are
-newer and cannot inherit that A3. Paid hosted rehearsals are paused
-while Windows native/forced-Wasm and report-only speed/memory work proceeds.
+It has not had an A4 run. Later typed-output work was validated at `5d1616b`
+in a separate isolated local 51-command matrix and 12-artifact audit. That
+source's A4 failed before archive assembly, so it has no accepted hosted
+bundle or current speed result. Further paid attempts require a new decision.
 The later clean `e026eaef802bfd99e1f07f1dda9257ed858c5d57` local A3
 attempt passed both npm clean installs, locked prerequisites, the Rust matrix,
 and native/scalar-Wasm/TypeScript builds, then stopped at `adapter:check`:
@@ -120,6 +122,7 @@ is implied.
 | Empty-slice/hosted-check repair after failed `09e696e` A4 | A3 DONE locally at `8139a61d9b256596c43661d8aba07c4ad0f93c34`; A4 FAILED | The clean managed checkout passed 51/51 new commands and a 12-artifact identity audit. The exact NumPy 2.5.3 preflight and eight supplementary local packed-archive application/runtime tasks passed. Run `36239892847` found a native-only JS test requiring an unbuilt Wasm artifact and a fuzz oracle that incorrectly guaranteed slices beyond the cross-backend stride limit. No retained seven-platform bundle or current speed verdict exists. |
 | Hosted test-harness repair after failed `8139a61` A4 | A3 DONE locally at `ecc1fc51e967ac4037406a97d5cfb1c658a45808`; A4 FAILED | The first A3 attempt's native Vitest worker IPC failure is retained; an unchanged direct rerun passed, then a completely separate 51-command clean-SHA retry and 12-artifact audit passed. All six native-only JS jobs and the full Wasm facade passed in hosted run `36242039532`, but the bounded-array fuzzer found a product panic while copying an empty view. No archive or speed result exists for this SHA. |
 | Empty-copy repair after failed `ecc1fc5` A4 | A3 DONE locally at `01a3a61d78702dd95cccab3bf76a11907f172d8b`; A4 FAILED | A separate clean checkout passed 51/51 logged commands and a 12-artifact identity audit. Its authorized non-publishing run `36256516775` passed all extended fuzz targets and archive assembly, then failed packed tests, Linux archive identity, observations and Node 24 registry rehearsal. The archive artifact is diagnostic only; no current speed result or release candidate exists. |
+| Typed-output and raw adapter repair | A3 previous matrix PASSED locally at `5d1616bc035dfc9f47e62094cb157bf16747aa08`; A4 FAILED | Isolated 51-command A3 and 12-artifact audit: `target/a3-5d1616b-logs/10-evidence-audit.json`. Four self-run Windows Node 22/24 native/Wasm archive installs passed two application tasks each, but cannot replace independent testers. Hosted run `36344595275` attempt 1 found generated compatibility counts stale (1955 versus 1959 static tests) and was canceled before archive assembly. The local A3 checklist omitted this CI gate; the source needs a new complete A3 after repair. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
@@ -128,9 +131,28 @@ is implied.
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | On 2026-09-23 a fresh eight-second sample showed 34.26–45.57% total CPU, so Q1 timing did not start. The default selector found no usable BLAS pool under sandbox, but explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 / scipy-openblas passed the untimed preflight. The September matched pair still matches `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`, but `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` have drifted; that pair isolates its historical guard but cannot certify the current public path without refreshed matched packages. Reserve the unchanged retry for a named quiet window. |
 | Current-alpha scorecard Python preflight | DONE locally again at `ecc1fc5`; timing OPEN | The ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact current-case fixed-one-thread `--preflight` passed from the clean candidate checkout on 2026-09-26. Eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
-| Hosted rehearsal, detector evidence, archives | FAILED for `01a3a61` | Non-publishing run `36256516775` passed quality, safety, all three extended fuzz targets, seven native and Wasm builds, and archive assembly. Downstream packed tests, Linux binding identity, observations and Node 24 registry rehearsal failed. Its archives are diagnostic only; no candidate or observation is reusable. |
+| Hosted rehearsal, detector evidence, archives | FAILED for `5d1616b` | Non-publishing [run `36344595275`](https://github.com/valerypopoff/ndarx/actions/runs/36344595275) attempt 1 failed quality's generated compatibility freshness step and was canceled to limit paid minutes. No retained candidate archives or observations exist for this source. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
 | Independent canary reports | OPEN / unavailable | The user withdrew the proposed live tester pair. Maintainer-run isolated application checks can reduce risk but cannot satisfy the two-independent-developer A5 gate. Do not mark A5 complete or publish on that basis. |
+
+### Seventh hosted A4 failure — `5d1616b`, 2026-09-27
+
+The [non-publishing run](https://github.com/valerypopoff/ndarx/actions/runs/36344595275)
+used exact source `5d1616bc035dfc9f47e62094cb157bf16747aa08` and attempt 1.
+Quality's `Compat Matrix Freshness` job failed because inventory-only generation
+counted 1,959 static test definitions while the committed matrix recorded
+1,955. Its preceding native debug build, TypeScript build, Tier-1 validation,
+fixture reproducibility and release metadata checks succeeded. After the
+prerequisite failure, the run was canceled rather than spending more minutes
+on jobs that could not produce an accepted candidate. The local A3's
+compatibility-drift check did not cover generated-inventory freshness. The
+push-triggered [CI run](https://github.com/valerypopoff/ndarx/actions/runs/36344554125)
+failed, while the separate [Memory Safety run](https://github.com/valerypopoff/ndarx/actions/runs/36344554103)
+passed; neither substitutes for the canceled release rehearsal. The
+follow-up source adds one read-only `compat:check` shared by local A3 and CI,
+regenerates both matrix artifacts, and must receive a new exact-SHA A3 before
+another separately authorized paid rehearsal. This run supplies no A4 pass,
+retained archive, four observations, or current speed verdict.
 
 ### Sixth hosted A4 failure — `01a3a61`, 2026-09-26
 

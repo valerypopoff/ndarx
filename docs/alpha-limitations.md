@@ -30,6 +30,14 @@ Use `showRuntime()` in a bug report. It reports the package version, backend, Wa
 
 ## Memory and interop
 
+Float32 now has owned `fromFloat32Array`/`toTypedArray` interchange and the
+audited T/reshape/slice/broadcast/copy/flatten/ascontiguous/list roles. It also
+includes same-dtype arithmetic, nine reductions, std/variance and dense rank-2
+Float32 matmul with f32 results/accumulation. Mixed array dtypes, Float32 index
+reductions, comparisons, joining and dot remain excluded. Native Float32 export avoids an
+input-sized Rust temporary; Wasm still stages through a Float32 vector. Neither
+returns a view into backend storage. The two local examples support opt-in Float32. They default to Float64.
+
 - TypedArray and Buffer interchange is copy-based. It does not expose or alias Rust or Wasm storage.
 - The temporary per-array limit is 1 GiB. A multi-array operation can require several inputs, snapshots, output buffers, and dependency workspaces; the per-array limit is not a process-memory guarantee.
 - Views can share storage. Broadcast views are read-only. Use `sharesMemory()` when aliasing affects correctness.
@@ -43,10 +51,14 @@ future automatic conversions.
 
 | Operation | Accepted alpha contract | Rejected or requires an explicit copy |
 | --- | --- | --- |
-| `matmul` | Float64 C-contiguous 1-D/2-D pairs, or two rank-3 `[B,M,K] @ [B,K,N]` arrays with equal `B`; empty batch and empty-contraction dimensions follow the checked fixture cases. | Unequal/singleton-broadcast batches, mixed 2-D/3-D calls, ranks above 3, mismatched `K`, non-Float64 inputs, and strided views. |
-| Arithmetic | `add`, `subtract`, `multiply`, `divide`, and `power` accept a Float64 array plus one JavaScript number in either order, and accept equal-shape/recorded-broadcast Float64 arrays in C, F, or other strided layouts. The five documented unary operations also accept those Float64 layouts. | Two JavaScript scalars, non-Float64 arrays, general NumPy broadcasting, and ufunc keywords such as `out`, `where`, and `casting`. A zero-stride broadcast view is only accepted where the individual operation's manifest record says so. |
+| `matmul` | Same-dtype Float32/Float64 dense C/F-contiguous rank-2 pairs including transpose/offset views. Float64 additionally supports C-contiguous vector pairs and equal-batch rank-3 pairs. Empty dimensions follow checked fixtures. | Mixed dtypes, Float32 vector/batch calls, unequal/singleton-broadcast batches, mixed 2-D/3-D calls, ranks above 3, mismatched `K`, non-dense rank-2 views and non-C Float64 vector/batch inputs. |
+| Arithmetic | `add`, `subtract`, `multiply`, `divide`, and `power` accept a Float32/Float64 array plus one JavaScript number in either order, preserving the array dtype; a Float32 weak scalar rounds to f32 first. Same-dtype array pairs support symmetric trailing-axis broadcasting through rank 3 in C/F/strided layouts. Five unary operations preserve dtype. | Two JS scalars, mixed array dtypes, non-floating arrays, unequal-shape broadcasting above rank 3, and ufunc keywords such as `out`, `where`, and `casting`. |
+| Comparisons | All six comparisons accept Float64 equal shapes and symmetric trailing-axis broadcasting through rank 3, returning Boolean arrays. | Float32, JS scalar operands and general view layouts: existing C-layout rules remain, with only the individually recorded zero-stride allowances for `lessEqual`/`greater`. |
+| Reductions/statistics | Float32/Float64 C/F, offset, reversed and zero-stride views. All-axis forms return numbers; axis forms retain dtype. Float32 uses f32 accumulation/results, not a final cast from f64. All nine axis reductions and variance/std support `keepdims`; statistics accept ddof 0/1. Float64 argmin/argmax return global C-order indices. | Float32 index reductions, axis argmin/argmax, all-axis `keepdims`, other corrections and empty-domain mean/variance/std remain excluded. General strided Float64 global variance may normalize through one owned buffer; axis reductions retain their owning-copy path. |
+| Materialization | Float32/Float64 `copy()` and `flatten()` traverse supported views in C order, including offset, stepped, reversed, transposed, broadcast and empty views. `ascontiguousarray` keeps C input identity and otherwise copies. | No order or dtype options. Use an explicit copy before a C-only operation on a non-C view. |
+| Reshape | C-contiguous Float32/Float64 input/output through rank 3, including one inferred dimension and checked empty shapes; shared-storage result. | Non-C input, multiple inferred dimensions, ambiguous zero inference, ranks above 3 and element-count mismatch. |
 | Joining | `concatenate` accepts one or more rank-1 through rank-3 Float64 arrays and positive/negative axes; `stack` accepts same-shaped rank-0 through rank-2 Float64 arrays and an insertion axis; `vstack`/`hstack` accept one or more Float64 inputs with NumPy-like scalar/vector promotion. C, F, and strided views are supported. | Dtype promotion, `out`, concatenate's omitted-axis flattening shorthand, `stack` inputs above rank 2, and incompatible promoted dimensions. `hstack` rejects mixing scalar/vector inputs with rank-2/rank-3 inputs. |
-| Conversion | `toTypedArray` and `toBuffer` make JavaScript-owned copies; `tolist` accepts C-contiguous Float64 arrays through rank 3. | Native/Wasm storage aliasing, raw pointers, and using a strided view where a C-contiguous conversion is required. |
+| Conversion | `toTypedArray` makes independent C-traversal Float32/Float64/Int32 copies; `toBuffer` retains its separately recorded dtype/layout roles. `tolist` accepts C-contiguous Float32/Float64 arrays through rank 3. | Native/Wasm storage aliasing, raw pointers, Float32 Buffer interchange, and using a strided view where a C-contiguous conversion is required. |
 
 For example, make a view explicit before a C-layout-only operation:
 
@@ -60,8 +72,8 @@ The worker recipe in [`preprocess-worker.mjs`](../examples/preprocess-worker.mjs
 imports its adjacent, side-effect-free
 [`preprocess-contract.mjs`](../examples/preprocess-contract.mjs), so copy both
 files into the same consumer directory. It copies a JavaScript `Float64Array`
-into ndarx, rejects missing/non-finite input and constant columns at the recipe
-boundary, requires a positive row count whose fixed eight-column shape has a
+into ndarx and rejects missing or nonfinite input. It rejects constant columns by comparing represented values
+before dividing by their population scales. It requires a positive row count whose fixed eight-column shape has a
 safe JavaScript length, standardizes the data, projects it, and copies small
 results back. It also terminates the worker it owns if input cloning,
 computation, cancellation, or worker startup fails.
@@ -71,6 +83,27 @@ not create an asynchronous JavaScript API.
 
 ## Numerical and compatibility limits
 
+Reduction order matters. Global and fast-axis floating sums use bounded
+pairwise groups. Other axes can accumulate sequentially. For example, with
+100,000 rows of eight Float64 values of `1e16`, `std(x, {axis: 0})` can
+report 26848 for each constant column, matching the pinned NumPy result.
+A positive computed scale alone cannot establish that a column varies.
+Cancellation can also hide small terms in a sum. Check the represented
+input directly and shift large offsets before normalizing.
+
+Both application examples reject constant channels, use translated samples for
+normalization and still require finite positive scales. The CSV and batch
+checks include adjacent represented values with an unrepresentable midpoint.
+The batch client rejects nested submissions during request inspection.
+Integrated release qualification remains open.
+
+- Float32 accumulation can lose accuracy on large, high-offset or cancellation-
+  sensitive inputs. Float32 rounds input before checking variation. Lost
+  distinctions cannot be recovered. In Float32 the examples reduce translated values
+  along a contiguous axis. Their [accuracy checks](testing.md#application-precision-controls)
+  apply to the tested workloads. Use Float64 when the spread is near the
+  Float32 rounding step. Repeated large jobs require native under the
+  [preview policy](runtime-support.md#node-targeted-wasm).
 - Floating-point results use documented tolerances; bit-for-bit equality across native, Wasm flavors, BLAS implementations, and parallel reductions is not promised.
 - Complete NumPy coverage is not an alpha goal. Only the manifest-backed surface is supported.
 - Complex arithmetic, FFT breadth, broad statistics, random generators, file formats, and domain-specific helpers remain experimental.

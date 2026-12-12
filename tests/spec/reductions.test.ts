@@ -5,16 +5,134 @@
  * and axis reductions with keepdims support.
  */
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { zeros, array, arange, NdArray, sum, mean } from '../../js/experimental.js';
 import { NdArrayLite } from '../../js/ndarray-lite.js';
 import * as stable from '../../js/index.js';
 import { sumAllScalar, meanAllScalar } from '../../js/loader.js';
 
+type Recipe = {
+  dtype: 'float32' | 'float64'; size: number; origin: number; step: number;
+  total: number; mean: number; variance: number; sample: number; std: number;
+  centeredVariance: number; columnMean?: number; columnVariance?: number;
+};
+const recipes = JSON.parse(readFileSync(new URL('../crossval/reduction-recipes.json', import.meta.url), 'utf8')) as {
+  numpy: string; cases: Recipe[];
+};
+
+describe('supported reductions on generated NumPy 2.2.6 inputs', () => {
+  it('runs the pinned size and precision boundary cases', () => {
+    expect(recipes.numpy).toBe('2.2.6');
+    expect(recipes.cases).toHaveLength(17);
+  });
+  for (const fixture of recipes.cases) {
+    const { dtype, size, origin, step } = fixture;
+    it(`${dtype} ${size} values at ${origin} with step ${step}`, () => {
+      const make = (cols: number) => {
+        const value = (_: unknown, i: number) => origin + Math.floor(i / cols) % 7 * step;
+        return dtype === 'float32'
+          ? stable.fromFloat32Array(Float32Array.from({ length: size * cols }, value), [size, cols])
+          : stable.fromFloat64Array(Float64Array.from({ length: size * cols }, value), [size, cols]);
+      };
+      const x = make(1).reshape([1, size]);
+      const [rtol, atol] = dtype === 'float32' ? [1e-5, 1e-6] : [1e-7, 1e-14];
+      const check = (actual: number, expected: number) =>
+        expect(Math.abs(actual - expected)).toBeLessThanOrEqual(atol + rtol * Math.abs(expected));
+      // Exact sums guard the grouping at boundaries where relative error on the mean would hide it.
+      expect(stable.sum(x)).toBe(fixture.total);
+      expect(stable.mean(x)).toBe(fixture.mean);
+      check(stable.variance(x), fixture.variance);
+      check(stable.std(x), fixture.std);
+      check(stable.variance(x, { ddof: 1 }), fixture.sample);
+      for (const keepdims of [false, true]) {
+        const result = stable.variance(x, { axis: 1, keepdims });
+        expect(result.shape).toEqual(keepdims ? [1, 1] : [1]);
+        expect(result.dtype).toBe(dtype);
+        const index = keepdims ? [0, 0] : [0];
+        check(result.item(index), fixture.variance);
+        check(stable.std(x, { axis: 1, keepdims }).item(index), fixture.std);
+      }
+      if (fixture.columnVariance !== undefined) {
+        const matrix = make(8);
+        expect(matrix.strides).toEqual([8, 1]);
+        expect(stable.tolist(stable.mean(matrix, { axis: 0 }))).toEqual(Array(8).fill(fixture.columnMean));
+        const columns = stable.variance(matrix, { axis: 0 });
+        for (let j = 0; j < 8; j++) check(columns.item([j]), fixture.columnVariance);
+        // NumPy's slow-axis results are deliberately distinct from the application oracle.
+        expect(fixture.columnVariance).not.toBe(fixture.centeredVariance);
+        const fast = matrix.T.copy();
+        expect(fast.strides).toEqual([size, 1]);
+        const rows = stable.variance(fast, { axis: 1 });
+        for (let j = 0; j < 8; j++) check(rows.item([j]), fixture.variance);
+      }
+    });
+  }
+
+  it('retains fast-axis grouping through real views and preserves source storage', () => {
+    const pattern = [1e16, 1, -1e16, 2, 3, 4, 5, 6];
+    const data = Float64Array.from({ length: 256 }, (_, i) => pattern[i % 8]);
+    const owner = stable.fromFloat64Array(Float64Array.from([9, ...data, ...data, 9]), [514]);
+    const offset = owner.getItem('1:-1').reshape([2, 256]);
+    expect(offset.sharesMemory(owner)).toBe(true);
+    expect(offset.T.strides).toEqual([1, 256]);
+    expect(Array.from(stable.toTypedArray(stable.sum(offset.T, { axis: 0 })))).toEqual([640, 640]);
+    expect(Array.from(stable.toTypedArray(stable.mean(offset.T, { axis: 0 })))).toEqual([2.5, 2.5]);
+    const stepped = stable.fromFloat64Array(Float64Array.from({ length: 512 }, (_, i) => i % 2 ? 99 : data[i / 2]), [512]).getItem('::2');
+    expect(stepped.strides).toEqual([2]);
+    expect(stable.sum(stepped)).toBe(640);
+    const reverse = offset.getItem('0,::-1');
+    expect(reverse.strides).toEqual([-1]);
+    expect(stable.sum(reverse)).toBe(640);
+    expect(stable.mean(reverse)).toBe(2.5);
+    const repeated = stable.broadcastTo(stable.array([1e16]), [100000]);
+    expect(repeated.strides).toEqual([0]);
+    expect(stable.variance(repeated)).toBe(0);
+    const line = stable.fromFloat64Array(Float64Array.from({ length: 200000 }, (_, i) =>
+      i % 2 ? 42 : 1e12 + Math.floor(i / 2) % 7), [1, 200000]);
+    const view = line.T.getItem('::2,:');
+    expect(view.strides).toEqual([2, 200000]);
+    expect(view.sharesMemory(line)).toBe(true);
+    expect(stable.toTypedArray(stable.variance(view, { axis: 0, ddof: 1 }))[0]).toBeCloseTo(3.999990002594156, 12);
+    expect(stable.toTypedArray(stable.mean(view, { axis: 0 }))[0]).toBe(1000000000002.9999);
+    expect(stable.toTypedArray(line)[1]).toBe(42);
+    expect(stable.toTypedArray(owner)).toEqual(Float64Array.from([9, ...data, ...data, 9]));
+  });
+});
+
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];
 }
+
+describe('supported read-only statistics on views', () => {
+  it('reads only the logical offset span and returns independent outputs', () => {
+    const owner = stable.array([[999, 999, 999], [1, 3, 5], [5, 7, 9], [-999, -999, -999]]);
+    const view = owner.getItem('1:3,:');
+    expect(view.isCContiguous).toBe(true);
+    expect(view.sharesMemory(owner)).toBe(true);
+    const mean = stable.mean(view, { axis: 0 });
+    const variance = stable.variance(view, { axis: 0 });
+    const std = stable.std(view, { axis: 0 });
+    expect(Array.from(stable.toTypedArray(mean))).toEqual([3, 5, 7]);
+    expect(Array.from(stable.toTypedArray(variance))).toEqual([4, 4, 4]);
+    expect(Array.from(stable.toTypedArray(std))).toEqual([2, 2, 2]);
+    expect(stable.mean(view, { axis: 0, keepdims: true }).shape).toEqual([1, 3]);
+    for (const result of [mean, variance, std]) expect(result.sharesMemory(owner)).toBe(false);
+    expect(view.tolist()).toEqual([[1, 3, 5], [5, 7, 9]]);
+    expect(owner.item([0, 0])).toBe(999);
+    expect(owner.item([3, 0])).toBe(-999);
+  });
+
+  it('keeps nonfinite columns isolated and preserves empty output shapes', () => {
+    const input = stable.array([[0, Infinity, 1], [-0, 1, NaN]]);
+    for (const operation of [stable.variance, stable.std]) {
+      expect(Array.from(stable.toTypedArray(operation(input, { axis: 0 })))).toEqual([0, NaN, NaN]);
+      expect(operation(stable.zeros([2, 0, 3]), { axis: 0 }).shape).toEqual([0, 3]);
+      expect(() => operation(stable.zeros([2, 0, 3]), { axis: 1 })).toThrow();
+    }
+  });
+});
 
 describe('large scalar reduction entry points', () => {
   it.each([99_999, 100_000, 100_001])('preserves sum and mean across the dispatch boundary at %i elements', (length) => {

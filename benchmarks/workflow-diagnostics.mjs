@@ -30,6 +30,7 @@ import {
   createWorkflowAdapters,
   peerWithoutInstalledSourceHashes,
   portablePeerProvenance,
+  readLocalWorkflowContext,
 } from './workflow-adapters.mjs';
 import { createWorkflowFixture, selectWorkflowCases, verifyWorkflowOutput } from './workflow-cases.mjs';
 
@@ -47,6 +48,7 @@ const DEFAULT_OPTIONS = Object.freeze({
   output: null,
   packageRoot: null,
   releaseProvenance: null,
+  localPackageRoot: null,
 });
 const THIS_FILE = fileURLToPath(import.meta.url);
 const WORKFLOW_WORKER_URL = new URL('./workflow-worker.mjs', import.meta.url);
@@ -165,6 +167,10 @@ export function parseWorkflowDiagnosticArgs(args) {
     } else if (argument === '--package-root') {
       options.packageRoot = takeValue(args, index, argument);
       index += 1;
+    } else if (argument === '--local-package-root') {
+      options.localPackageRoot = takeValue(args, index, argument);
+      assert(options.localPackageRoot.trim().length > 0, '--local-package-root requires a nonempty path');
+      index += 1;
     } else if (argument === '--release-provenance') {
       options.releaseProvenance = takeValue(args, index, argument);
       index += 1;
@@ -198,6 +204,10 @@ export function parseWorkflowDiagnosticArgs(args) {
   }
   assert(Boolean(options.packageRoot) === Boolean(options.releaseProvenance),
     '--package-root and --release-provenance must be supplied together');
+  assert(!options.localPackageRoot || (!options.packageRoot && !options.releaseProvenance),
+    '--local-package-root is mutually exclusive with retained package/provenance');
+  assert(!options.localPackageRoot || options.implementations.includes('ndarx-stable'),
+    'local installed workflow must include ndarx-stable');
   return options;
 }
 
@@ -218,6 +228,7 @@ Options:
   --output <path>               New JSON path; existing outputs are never replaced.
   --package-root <path>         Retained installed ndarx root (requires provenance).
   --release-provenance <path>  Retained archive receipt inside package root.
+  --local-package-root <path>  Local installed native package; no retained claims.
 `;
 }
 
@@ -257,6 +268,7 @@ export function runOwnedWorkflowWorker(implementationId, benchmarkCase, samples,
   WorkerClass = Worker,
   timeoutMs = OWNED_WORKER_TIMEOUT_MS,
   retained = null,
+  local = null,
   expectedPeer = null,
 } = {}) {
   assert(Number.isSafeInteger(timeoutMs) && timeoutMs > 0,
@@ -320,17 +332,17 @@ export function runOwnedWorkflowWorker(implementationId, benchmarkCase, samples,
     try {
       // No transfer list: source samples stay caller-owned and each peer pays
       // the same clone cost as the published worker recipe.
-      worker.postMessage({ implementationId, benchmarkCase, samples, retained, expectedPeer });
+      worker.postMessage({ implementationId, benchmarkCase, samples, retained, local, expectedPeer });
     } catch (error) {
       finish({ error });
     }
   });
 }
 
-function scenarioRunner(adapter, benchmarkCase, fixture, retained) {
+function scenarioRunner(adapter, benchmarkCase, fixture, retained, local = null) {
   if (benchmarkCase.kind === 'workflow' && benchmarkCase.scenario === 'owned-worker') {
     return () => runOwnedWorkflowWorker(adapter.id, benchmarkCase, fixture.inputs.samples, {
-      retained, expectedPeer: portablePeerProvenance(adapter),
+      retained, local, expectedPeer: portablePeerProvenance(adapter),
     });
   }
   return adapter.createRunner(fixture);
@@ -368,8 +380,10 @@ function unsupportedResult(adapter, benchmarkCase) {
 async function runWarmWorker(request) {
   assert(typeof globalThis.gc === 'function', 'workflow diagnostic worker requires node --expose-gc');
   const retained = retainedContext(request);
+  const local = await readLocalWorkflowContext(request);
   const benchmarkCase = selectWorkflowCases({ caseIds: [request.caseId], profile: 'full' })[0];
-  const adapters = await createWorkflowAdapters({ include: request.implementations, packageRoot: retained?.packageRoot });
+  const adapters = await createWorkflowAdapters({ include: request.implementations,
+    packageRoot: retained?.packageRoot ?? local?.localPackageRoot });
   const unsupported = adapters.map((adapter) => unsupportedResult(adapter, benchmarkCase)).filter(Boolean);
   const supported = adapters.filter((adapter) => !adapter.supports(benchmarkCase));
   const schedule = buildWilliamsSchedule(supported.map((adapter) => adapter.id));
@@ -384,7 +398,7 @@ async function runWarmWorker(request) {
     const run = scenarioRunner(adapter, benchmarkCase, fixture, retained && {
       packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
       expectedReleaseSha256: retained.expectedReleaseSha256,
-    });
+    }, local);
     sink = await run();
     validation.set(adapter.id, verifyWorkflowOutput(fixture, sink, `${benchmarkCase.id}/${adapter.id} setup`));
     runners.set(adapter.id, { fixture, run });
@@ -426,6 +440,7 @@ async function runWarmWorker(request) {
     }
   }
   await lifecycle.drain();
+  if (local) await readLocalWorkflowContext(local);
   return {
     pid: process.pid,
     processIndex: request.processIndex,
@@ -444,11 +459,13 @@ async function runWarmWorker(request) {
 async function runColdWorker(request) {
   assert(typeof globalThis.gc === 'function', 'workflow diagnostic worker requires node --expose-gc');
   const retained = retainedContext(request);
+  const local = await readLocalWorkflowContext(request);
   const benchmarkCase = selectWorkflowCases({ caseIds: [request.caseId], profile: 'full' })[0];
   const [adapter] = await createWorkflowAdapters({ include: [request.implementation],
-    packageRoot: retained?.packageRoot, verifyInstalledSource: !retained });
+    packageRoot: retained?.packageRoot ?? local?.localPackageRoot, verifyInstalledSource: !retained });
   const unsupported = unsupportedResult(adapter, benchmarkCase);
   if (unsupported) {
+    if (local) await readLocalWorkflowContext(local);
     return {
       pid: process.pid,
       processIndex: request.processIndex,
@@ -462,11 +479,12 @@ async function runColdWorker(request) {
   const run = scenarioRunner(adapter, benchmarkCase, fixture, retained && {
     packageRoot: retained.packageRoot, releaseProvenance: retained.releaseProvenance,
     expectedReleaseSha256: retained.expectedReleaseSha256,
-  });
+  }, local);
   const started = performance.now();
   const output = await run();
   const elapsedMs = performance.now() - started;
   const correctness = verifyWorkflowOutput(fixture, output, `${benchmarkCase.id}/${adapter.id} cold first task`);
+  if (local) await readLocalWorkflowContext(local);
   return {
     pid: process.pid,
     processIndex: request.processIndex,
@@ -633,6 +651,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
         'Raw durations are local diagnostics, not a protected scorecard or release claim.',
         'RSS is sampled before/after batches and after finalizer draining; it is not a true process peak.',
         'Event-loop delay and stage attribution require separate instrumentation runs and are intentionally absent here.',
+        ...(metadata.localInstalledSource ? ['Local installed cold/owned-worker wall times include source identity checks; not retained-mode startup timing.'] : []),
       ],
     },
     environment: diagnosticEnvironment(),
@@ -640,6 +659,7 @@ export function createWorkflowDiagnosticReport(options, caseReports, metadata = 
     selectedProfile: metadata.selectedProfile ?? null,
     selectedImplementations: metadata.selectedImplementations ?? null,
     candidateArchiveReference: metadata.candidateArchiveReference ?? null,
+    localInstalledSource: metadata.localInstalledSource ?? null,
     cases: caseReports,
   };
 }
@@ -648,8 +668,9 @@ export async function collectWorkflowDiagnostic(options, {
   invokeWorker = invokeWorkflowDiagnosticWorker,
 } = {}) {
   const retained = retainedContext(options);
-  const requestSource = retained && { packageRoot: retained.packageRoot,
-    releaseProvenance: retained.releaseProvenance, expectedReleaseSha256: retained.expectedReleaseSha256 };
+  const local = await readLocalWorkflowContext(options);
+  const requestSource = retained ? { packageRoot: retained.packageRoot,
+    releaseProvenance: retained.releaseProvenance, expectedReleaseSha256: retained.expectedReleaseSha256 } : local;
   const selectedCases = selectWorkflowCases(options);
   const caseReports = [];
   for (const benchmarkCase of selectedCases) {
@@ -688,6 +709,7 @@ export async function collectWorkflowDiagnostic(options, {
       results,
     });
   }
+  if (local) await readLocalWorkflowContext(local);
   return caseReports;
 }
 
@@ -696,7 +718,8 @@ export async function runWorkflowDiagnostic(options, dependencies = {}) {
   const attempt = output(options.output, 'workflow-diagnostic');
   try {
     const retained = retainedContext(options);
-    const cases = await collectWorkflowDiagnostic(options, dependencies);
+    const local = await readLocalWorkflowContext(options);
+    const cases = await collectWorkflowDiagnostic({ ...options, ...local }, dependencies);
     if (retained) {
       assert(retainedContext(options).expectedReleaseSha256 === retained.expectedReleaseSha256,
         'workflow release provenance changed during collection');
@@ -708,9 +731,11 @@ export async function runWorkflowDiagnostic(options, dependencies = {}) {
       assert(isDeepStrictEqual(portablePeerProvenance(finalAdapter), cases[0]?.peers['ndarx-stable']),
         'workflow installed package or backend changed during collection');
     }
+    if (local) await readLocalWorkflowContext(local);
     const report = createWorkflowDiagnosticReport(options, cases, {
       selectedProfile: options.profile,
       selectedImplementations: options.implementations,
+      localInstalledSource: local?.expectedLocalSource ?? null,
       candidateArchiveReference: retained && { manifestSha256: retained.release.manifestSha256,
         archives: retained.release.archives, releaseProvenanceSha256: retained.release.sha256,
         packageRoot: retained.packageRoot },

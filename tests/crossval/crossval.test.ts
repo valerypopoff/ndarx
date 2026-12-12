@@ -12,6 +12,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyFixtureLayout, observeAlphaFixture, validateAlphaFixture } from './alpha-fixture-runner.js';
+import * as supportedApi from '../../js/index.js';
 
 import {
   zeros, ones, full, array, arange, linspace,
@@ -25,7 +27,7 @@ import {
   nansum, nanmean, nanmin, nanmax,
   variance, std,
   concatenate, stack, vstack, hstack,
-  tolist,
+  tolist, broadcastTo,
 } from '../../js/experimental.js';
 import {
   addScalar, subtractScalar, multiplyScalar, divideScalar, powerScalar,
@@ -117,6 +119,13 @@ function toleranceFor(dtype: string, context: ToleranceContext = 'default'): Tol
 
 const fixtures: Fixtures = JSON.parse(readFileSync(FIXTURES_FILE, 'utf-8'));
 
+it('rejects mismatched infinities instead of treating an infinite tolerance as parity', () => {
+  for (const [actual, expected] of [[1, Infinity], [Infinity, 1], [Infinity, -Infinity]]) {
+    expect(valuesClose([actual], [expected], 1e-7, 1e-14).pass).toBe(false);
+    expect(scalarClose(actual, expected).pass).toBe(false);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -126,6 +135,9 @@ function parseVal(v: number | string): number {
   if (v === 'NaN') return NaN;
   if (v === 'Inf') return Infinity;
   if (v === '-Inf') return -Infinity;
+  if (v === 'Infinity') return Infinity;
+  if (v === '-Infinity') return -Infinity;
+  if (v === '-0') return -0;
   return v as number;
 }
 
@@ -161,6 +173,9 @@ function valuesClose(
       return { pass: false, message: `index ${i}: actual=${a}, expected=${e} (NaN mismatch)` };
     }
     if (a === e) continue; // handles ±Inf
+    if (!Number.isFinite(a) || !Number.isFinite(e)) {
+      return { pass: false, message: `index ${i}: actual=${a}, expected=${e} (infinity mismatch)` };
+    }
     const diff = Math.abs(a - e);
     const threshold = atol + rtol * Math.abs(e);
     if (diff > threshold) {
@@ -174,6 +189,7 @@ function scalarClose(actual: number, expected: number, rtol = 1e-7, atol = 1e-14
   if (Number.isNaN(actual) && Number.isNaN(expected)) return { pass: true, message: 'both NaN' };
   if (Number.isNaN(actual) || Number.isNaN(expected)) return { pass: false, message: `actual=${actual}, expected=${expected} (NaN mismatch)` };
   if (actual === expected) return { pass: true, message: 'exact match' };
+  if (!Number.isFinite(actual) || !Number.isFinite(expected)) return { pass: false, message: 'infinity mismatch' };
   const diff = Math.abs(actual - expected);
   const threshold = atol + rtol * Math.abs(expected);
   if (diff > threshold) return { pass: false, message: `actual=${actual}, expected=${expected}, diff=${diff}, threshold=${threshold}` };
@@ -269,10 +285,18 @@ function runFlatten(c: Case) {
   return { result: flatten(a) };
 }
 
+function fixtureView(base: ReturnType<typeof zeros>, layout: unknown) {
+  return applyFixtureLayout(base, layout, {
+    transpose: value => value.T,
+    slice: (value, index) => value.getItem(index),
+    broadcast: (value, shape) => broadcastTo(value, shape),
+  });
+}
+
 function runBinaryUfunc(c: Case) {
   const args = c.args;
   const aBase = makeArray(args.a as (number | string)[], args.a_shape as number[], args.a_dtype as string | undefined);
-  const a = args.a_layout === 'transpose' ? aBase.T : aBase;
+  const a = fixtureView(aBase, args.a_layout);
   const scalar = args.scalar as number | undefined;
   if (scalar !== undefined) {
     const scalarOnLeft = args.scalar_position === 'left';
@@ -300,7 +324,7 @@ function runBinaryUfunc(c: Case) {
     }
   }
   const bBase = makeArray(args.b as (number | string)[], args.b_shape as number[], args.b_dtype as string | undefined);
-  const b = args.b_layout === 'transpose' ? bBase.T : bBase;
+  const b = fixtureView(bBase, args.b_layout);
 
   switch (c.op) {
     case 'add': return { result: add(a, b) };
@@ -330,7 +354,7 @@ function runScalarUfunc(c: Case) {
 function runUnaryUfunc(c: Case) {
   const args = c.args;
   const base = makeArray(args.a as (number | string)[], args.a_shape as number[]);
-  const a = args.a_layout === 'transpose' ? base.T : base;
+  const a = fixtureView(base, args.a_layout);
 
   switch (c.op) {
     case 'negative': return { result: negative(a) };
@@ -357,8 +381,9 @@ function runComparisonUfunc(c: Case) {
     case 'greaterEqual': result = greaterEqual(a, b); break;
     default: throw new Error(`Unknown comparison ufunc: ${c.op}`);
   }
-  // Comparison returns bool dtype; cast to float64 for value comparison
-  return { result: result.astype('float64') };
+  // Older fixtures explicitly recorded a numeric cast; new fixtures retain
+  // the actual Boolean result so dtype parity is checked rather than erased.
+  return { result: 'dtype' in c.expected && c.expected.dtype === 'float64' ? result.astype('float64') : result };
 }
 
 function runReduction(c: Case): { result: ReturnType<typeof zeros> } | { scalar: number } {
@@ -375,6 +400,7 @@ function runReduction(c: Case): { result: ReturnType<typeof zeros> } | { scalar:
   } else {
     a = makeArray(args.a as (number | string)[], args.a_shape as number[]);
   }
+  a = fixtureView(a, args.a_layout);
 
   const axis = args.axis as number | undefined;
   const keepdims = args.keepdims as boolean | undefined;
@@ -410,14 +436,14 @@ function runDot(c: Case) {
   const args = c.args;
   const a = makeArray(args.a as (number | string)[], args.a_shape as number[]);
   const b = makeArray(args.b as (number | string)[], args.b_shape as number[]);
-  return { result: dot(a, b) };
+  return { result: dot(fixtureView(a, args.a_layout), fixtureView(b, args.b_layout)) };
 }
 
 function runMatmul(c: Case) {
   const args = c.args;
   const a = makeArray(args.a as (number | string)[], args.a_shape as number[]);
   const b = makeArray(args.b as (number | string)[], args.b_shape as number[]);
-  return { result: matmul(a, b) };
+  return { result: matmul(fixtureView(a, args.a_layout), fixtureView(b, args.b_layout)) };
 }
 
 function runIndexing(c: Case) {
@@ -520,12 +546,33 @@ function runChained(c: Case): { result: ReturnType<typeof zeros> } | { scalar: n
 
 function runAlphaWorkflow(c: Case):
   | { result: ReturnType<typeof zeros> }
+  | { nested: unknown }
   | { scalar: number } {
+  if (c.op.startsWith('float32')) {
+    const source = makeArray(c.args.a as (number | string)[], c.args.a_shape as number[], 'float32');
+    switch (c.op) {
+      case 'float32Import': return { result: source };
+      case 'float32Copy': return { result: source.T.copy() };
+      case 'float32Transpose': return { result: source.T };
+      case 'float32Reshape': return { result: source.reshape(c.args.shape as number[]) };
+      case 'float32Flatten': return { result: source.T.flatten() };
+      case 'float32GetItem': return { result: source.getItem(c.args.index as string) };
+      case 'float32Broadcast': return { result: broadcastTo(source, c.args.shape as number[]) };
+      case 'float32Ascontiguous': return { result: source.T.copy() };
+      case 'float32Tolist': return { nested: source.tolist() };
+      default: throw new Error(`Unknown Float32 fixture: ${c.op}`);
+    }
+  }
   const nested = c.args.nested as number[][] | undefined;
   const leftData = c.args.left as number[][] | undefined;
   const rightData = c.args.right as number[][] | undefined;
   const left = leftData ? array(leftData, 'float64') : undefined;
   const right = rightData ? array(rightData, 'float64') : undefined;
+  const statisticSource = () => c.args.a !== undefined
+    ? fixtureView(makeArray(c.args.a as (number | string)[], c.args.a_shape as number[]), c.args.a_layout)
+    : array(nested!, 'float64');
+  const ddof = (c.args.ddof ?? 0) as number;
+  const statisticOptions = { axis: c.args.axis as number, ddof, keepdims: (c.args.keepdims ?? false) as boolean };
   const joinInputs = (c.args.arrays as Array<{
     data: (number | string)[];
     shape: number[];
@@ -539,13 +586,13 @@ function runAlphaWorkflow(c: Case):
     case 'arrayNested':
       return { result: array(nested!, c.args.dtype as 'float64') };
     case 'varianceAll':
-      return { scalar: variance(array(nested!, 'float64')) as number };
+      return { scalar: variance(statisticSource(), { ddof }) as number };
     case 'varianceAxis':
-      return { result: variance(array(nested!, 'float64'), { axis: c.args.axis as number }) as ReturnType<typeof zeros> };
+      return { result: variance(statisticSource(), statisticOptions) as ReturnType<typeof zeros> };
     case 'stdAll':
-      return { scalar: std(array(nested!, 'float64')) as number };
+      return { scalar: std(statisticSource(), { ddof }) as number };
     case 'stdAxis':
-      return { result: std(array(nested!, 'float64'), { axis: c.args.axis as number }) as ReturnType<typeof zeros> };
+      return { result: std(statisticSource(), statisticOptions) as ReturnType<typeof zeros> };
     case 'copyTransposed':
       return { result: array(nested!, 'float64').T.copy() as ReturnType<typeof zeros> };
     case 'concatenateAxis0':
@@ -750,6 +797,11 @@ const FEATURE_SWEEP_OP_TO_NUMPY: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 function assertCase(c: Case) {
+  // Keep the supported-root layout interpreter and f32 tolerances in one place.
+  if (c.op === 'float32Kernel' || c.op === 'materialize') {
+    expect(validateAlphaFixture(c, observeAlphaFixture(supportedApi, c))).toEqual([]);
+    return;
+  }
   const actual = runCase(c);
   const expected = c.expected;
 

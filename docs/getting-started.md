@@ -16,6 +16,66 @@ running the canonical NumPy comparison report. Fixture work uses
 `benchmarks/requirements-comparison.txt` (NumPy plus threadpoolctl). See
 [`benchmarking.md`](benchmarking.md) before interpreting comparison output.
 
+## Local Windows engineering preview
+
+From a built checkout, retain exact archives and prepare an independent installed
+consumer without publishing or paying for hosted jobs:
+
+```powershell
+npm run build:rs
+npm run build:wasm
+npm run build:ts
+node examples/preview-consumer/prepare-local.mjs --pack --destination target/my-preview
+```
+
+Use a new destination. The helper defaults to cached offline installation,
+checks CJS/ESM, strict TypeScript and both application suites, and records hashes
+in `local-consumer.json`. Its normal native layout uses a sibling platform
+package. Root-only installation is a separate Wasm correctness consumer, not
+large-job memory acceptance. Read [CSV analysis](../examples/preview-consumer/README.md)
+and [batch preprocessing](../examples/batch-preprocessing/README.md) for complete
+inputs, commands, output contracts and safety bounds. The supplied
+`archives/examples` directory contains the matched examples. Keep its
+structure when copying it to a separate project. Both examples use the
+supported root only. Before installation, compare the two archives and
+14 example files against a trusted copy of `archives/local-preview.json`.
+From the archives directory run
+
+```powershell
+$manifest = Get-Content -Raw local-preview.json | ConvertFrom-Json
+foreach ($file in $manifest.files.PSObject.Properties) {
+  if ((Get-FileHash -LiteralPath $file.Name -Algorithm SHA256).Hash -ne $file.Value) {
+    throw "Preview file mismatch $($file.Name)"
+  }
+}
+```
+
+A null `verifiedRevision` means an engineering pack without a verified source
+revision. For a qualified pair, also compare the full expected SHA with
+`verifiedRevision` and `showRuntime().package.buildIdentity`.
+
+Both default to Float64. To try Float32 on the installed Windows pair
+
+```powershell
+Set-Location target/my-preview/consumer
+node generate-csv.mjs telemetry.csv 250000
+node run-worker.mjs telemetry.csv 3 native --dtype float32
+```
+
+For batch requests set `dtype: 'float32'` and pass two Float32Array inputs.
+Results use the requested precision in both full and summary mode.
+If the input spread disappears on conversion the examples reject the column.
+Use Float64 for finer distinctions. Repeated large work requires native.
+See [fallback bounds](runtime-support.md#node-targeted-wasm) and the
+[observed tradeoffs](developer-preview.md#float32-application-workloads-2026-12-12).
+
+These local tarballs carry the current source package version but are not a
+published release or protected candidate. Keep them in a separate project,
+verify `showRuntime().backend.tier === 'native'` for repeated large jobs, and do
+not infer safety from a successful silent fallback. Upgrade by installing a new
+verified archive pair; rollback by reinstalling the saved prior pair. Removing
+both installed packages or deleting only that disposable consumer removes it.
+
 ## Alpha-candidate installation paths
 
 No public alpha is available yet. Invited canaries must receive the exact `release-packages/manifest.json` digest and retained archives produced by the protected rehearsal; a source build is not a substitute for candidate evidence.
@@ -60,6 +120,21 @@ copy the worker recipe's adjacent, non-executable
 relative path. The retained native and Wasm package smokes do exactly that. The
 matrix example shows the alpha layout boundary explicitly by copying a
 transposed view before converting it with `tolist`.
+
+For a larger standalone application, see the
+[telemetry consumer](../examples/preview-consumer/README.md). It exercises CSV
+ingestion, column statistics, broadcasting and correlation in a worker, validates
+results independently, and records memory with and without forced collection.
+Its local archive exercise is separate from the hosted alpha-candidate gates.
+The latest local native archives passed its fixed million-row workload on
+Node 22/24 at 694.7–771.4 MiB sampled RSS, with no forced GC or positive warm growth.
+A separate 100-batch native soak also passes; neither gives a universal process
+memory guarantee. The corresponding Wasm attempts failed the 1 GiB stop and
+have an explicit storage/lifetime design hold; passing numerical or forced-GC
+tests does not establish safe ordinary memory behavior. Use the example's
+explicit `native` expected-tier argument for heavy native experiments, and keep
+jobs bounded. See the [current limits and next work](developer-preview.md#native-owner-lifetime-diagnosis);
+this is not a production-server recipe.
 
 ## Build the native development runtime
 
@@ -170,7 +245,7 @@ Use [`testing.md`](testing.md) for safety and fuzz checks, [`compatibility.md`](
 ## Current limitations
 
 - Public factories and array-producing operations return an exact supported proxy recognized by the non-constructible `NdArray` instance token. The native/Wasm receiver and its broad prototype remain private; `NdArrayLite` is quarantined to internal/legacy deep imports.
-- The alpha dtype inventory is role-based: `bool`, `int32`, `uint8`, `uint32`, `float32`, and `float64` each have at least one contracted role, but most arithmetic and reductions are currently float64-only. Signed/unsigned 8/16/32-bit coverage beyond those recorded roles is a `v0.1` target, not a current root-wide promise.
+- The alpha dtype inventory is role-based. Float32/Float64 support the recorded arithmetic, reductions and statistics; Float32 matmul is limited to same-dtype dense rank-2 pairs. Comparisons, joining and dot retain their Float64-only roles. Other Boolean/integer capabilities remain individually recorded; the broader `v0.1` dtype target is not a root-wide promise.
 - One logical array or newly allocated result is temporarily limited to 1 GiB. Shape-derived public allocations and JavaScript-number staging reject overflow and larger requests before reserving storage, but one operation may hold several bounded arrays at once.
 - The broad generated compatibility matrix is an inventory, not a percentage of NumPy implemented.
 - Package publication and production use remain blocked by the gates in [`ROADMAP.md`](../ROADMAP.md).

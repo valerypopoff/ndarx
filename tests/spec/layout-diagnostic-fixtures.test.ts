@@ -64,7 +64,11 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
       // stable tolist boundary; arithmetic must nevertheless produce a dense
       // independent result with the view's logical ordering.
       expect(stable.add(view, view).tolist()).toEqual(expected);
-      expect(() => view.copy()).toThrow(/contiguous arrays or transpose views/);
+      const copy = view.copy();
+      expect(copy.sharesMemory(view)).toBe(false);
+      expect(copy.tolist()).toEqual(expected.map((value: number) => value / 2));
+      expect(() => view.tolist()).toThrow(/contiguous/);
+      expect(() => view.reshape([7, 1])).toThrow(/contiguous/);
     }
     const matrix = stable.fromFloat64Array(
       Float64Array.from({ length: 64 * 64 }, (_, index) => index),
@@ -75,7 +79,7 @@ describe.skipIf(forcedWasm)('compiled native layout diagnostic fixtures (correct
     expect(doubledTranspose[0]).toHaveLength(64);
     expect(doubledTranspose[0][1]).toBe(128);
     expect(doubledTranspose[1][0]).toBe(2);
-    expect(() => stable.matmul(matrix, matrix)).toThrow(/C-contiguous/);
+    expect(stable.matmul(matrix, matrix).shape).toEqual([64, 64]);
     expect(() => matrix.copy()).not.toThrow();
     const a = stable.fromFloat64Array(new Float64Array(2 * 16 * 32), [2, 16, 32]);
     const b = stable.fromFloat64Array(new Float64Array(2 * 32 * 24), [2, 32, 24]);

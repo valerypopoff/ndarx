@@ -36,7 +36,11 @@ jobs:
       - name: Install cargo-audit with its locked dependency graph
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      - name: Enforce locked RustSec warning policy
+        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0173
+
       - name: Audit Rust dependencies
+        if: ${{ !cancelled() }}
         uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

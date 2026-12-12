@@ -16,7 +16,6 @@ bytemuck = { version = "1", features = ["derive"] }
 thiserror = "2"
 rustfft = "6"
 realfft = "3"
-ndarray-linalg = { version = "0.16", optional = true }
 faer = { version = "0.19", optional = true }
 cblas-sys = { version = "0.1", optional = true }
 openblas-src = { version = "0.10", optional = true, features = ["cblas", "system"] }
@@ -28,8 +27,10 @@ libm = "0.2"
 [features]
 default = ["parallel"]
 parallel = ["rayon"]
-openblas = ["ndarray-linalg", "ndarray-linalg/openblas-system", "cblas-sys", "openblas-src"]
-mkl = ["ndarray-linalg", "ndarray-linalg/intel-mkl-static"]
+openblas = ["cblas-sys", "openblas-src"]
+# Compatibility selector for the existing nalgebra decomposition fallback.
+# No ndarx kernel calls MKL. Do not download Intel binaries at build time.
+mkl = []
 faer-matmul = ["faer"]
 faer-backend = ["faer-matmul"]
 benchmark-diagnostics = []

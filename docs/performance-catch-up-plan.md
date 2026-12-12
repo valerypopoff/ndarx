@@ -1,5 +1,12 @@
 # Native and Wasm performance catch-up plan
 
+**Historical performance backlog, reconciled 2026-10-23.** Current priorities
+and local installed-package measurements are owned by [plan.md](../plan.md) and
+[the competitive plan](competitive-improvement-plan.md#performance-answer-and-optimization-rules).
+This page preserves July–September findings, experiment budgets and acceptance
+contracts. Dated "current" or "next" instructions below are not the active queue;
+source drift must be checked before reusing any comparator.
+
 This document turns the preserved July–September 2026 benchmark evidence into an execution plan.
 It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
@@ -38,8 +45,8 @@ can proceed while timing waits; existing Q1/Q2 retry and preservation policies d
 Performance priority revised on 2026-09-07: current-build reduction reliability and the pool
 decision come first; local product experiments and trusted release integration are separate
 tracks. The detailed immediate performance packet is the local performance section of
-[`../plan.md`](../plan.md#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07).
-The [delivery-control rules](../plan.md#delivery-control--fewer-detours-completed-product-decisions)
+[`../plan.md`](../plan-history.md#local-performance-execution-plan--reliability-and-speed-quickly-2026-09-07).
+The [delivery-control rules](../plan-history.md#delivery-control--fewer-detours-completed-product-decisions)
 now make that sequence bounded: close Q1, close Q2, then deliver one supported Add/matmul
 gain. Q1 evaluates sums before spending the neighbor/preservation/memory budget; all stages
 are still required for acceptance. Retry allowances do not reset on continuation. DONE
@@ -95,7 +102,7 @@ the cases that are already competitive or faster than NumPy.
 
 ### September 7 reprioritization — current evidence first
 
-**DONE locally: Q0 in [the active plan](../plan.md#q0--finish-fast-reliable-local-feedback-before-more-timing).**
+**DONE locally: Q0 in [the active plan](../plan-history.md#q0--finish-fast-reliable-local-feedback-before-more-timing).**
 Pool TLS-teardown safety and allocation-free reduction benchmark registration are
 implemented and locally tested. The initial localized smoke discovered archived source
 copies and failed; archive-safe resolved Vitest discovery is now verified by nine real
@@ -180,7 +187,8 @@ unrelated app worker was observed and not terminated. Do not rerun an unchanged 
 packet in search of a passing verdict; identify and change a named condition first. The active plan owns
 the next bounded decision, with the full scorecard deferred until the Q2 milestone.
 
-The newest complete NumPy comparison found is the local
+The newest preserved complete 23-case historical NumPy inventory found in that
+review was the local
 `benchmarks/reports/local/2026-09-05-borrowed-pool-before-full-r1.json`: 23 canonical
 Float64 cases, one thread, 12 rounds, lifecycle v2 and NumPy 2.2.6. Its native artifact
 is `9402d606...`; the later addon is `a28b2f28...`. No completed `after-full` counterpart
@@ -1164,7 +1172,7 @@ output lifetime/allocation or pool capacity; it does not justify a pool edit
 before Q1/Q2's current-source matched latency and absolute-memory decision.
 Q1's worker-guard matched packages have since been rebuilt from current
 source and passed offline identity, scalar-sum and pinned-Python preflight;
-their [timed decision remains open](../plan.md#q1--remaining-decision-and-packet-protocol).
+their [timed decision remains open](../plan-history.md#q1--remaining-decision-and-packet-protocol).
 
 The 2026-09-27 Q2 cap-only diagnostic used the current Q1 after-package and
 an isolated native rebuild differing in source only by the 32→34 MiB surplus
@@ -1197,7 +1205,7 @@ preservation and memory packet. If that control is disproportionate, keep the
 32 MiB policy and proceed with independent product work while leaving the
 speed trade-off unresolved. No cap change was made to shipped source, no current
 NumPy percentage follows, and Q1's blocked measured acceptance is unchanged.
-See the [Q2 stop record](../plan.md#immediate-execution-queue) and ignored
+See the [Q2 stop record](../plan-history.md#immediate-execution-queue) and ignored
 local JSON in `benchmarks/reports/local/2026-09-27-q2-cap34-v1/` and
 `benchmarks/reports/local/2026-09-27-q2-placement-v1/`.
 

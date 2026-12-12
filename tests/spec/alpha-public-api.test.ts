@@ -441,7 +441,7 @@ describe('supported alpha package root', () => {
         call: () => (ndarx.std as unknown as (
           value: ndarx.INdArray,
           options: { ddof: number },
-        ) => unknown)(array, { ddof: 1 }),
+        ) => unknown)(array, { ddof: 2 }),
         code: 'NDARX_E_VALUE',
       },
       {
@@ -477,8 +477,8 @@ describe('supported alpha package root', () => {
         call: () => (ndarx.min as unknown as (
           value: ndarx.INdArray,
           options: { axis: number; keepdims: boolean },
-        ) => unknown)(array, { axis: 0, keepdims: true }),
-        code: 'NDARX_E_VALUE',
+        ) => unknown)(array, { axis: 0, keepdims: 'true' } as unknown as { axis: number; keepdims: boolean }),
+        code: 'NDARX_E_TYPE',
       },
     ];
 
@@ -656,6 +656,19 @@ describe('supported alpha package root', () => {
     );
   });
 
+  it('multiplies dense rank-2 transpose views without widening vector/batch layouts', () => {
+    const owner = ndarx.array([[1,2],[3,4],[5,6]]);
+    const gram = ndarx.matmul(owner.T, owner);
+    expect(gram.tolist()).toEqual([[35,44],[44,56]]);
+    expect(gram.sharesMemory(owner)).toBe(false);
+    expect(owner.tolist()).toEqual([[1,2],[3,4],[5,6]]);
+    const left = ndarx.array([[1,3,5],[2,4,6]]).T;
+    const right = ndarx.array([[2,6],[3,7],[4,8],[5,9]]).T;
+    expect(ndarx.matmul(left,right).tolist()).toEqual([[14,17,20,23],[30,37,44,51],[46,57,68,79]]);
+    expectErrorCode(() => ndarx.matmul(owner.getItem('::-1,:'), owner.T), 'NDARX_E_VALUE');
+    expectErrorCode(() => ndarx.dot(owner.T, owner), 'NDARX_E_VALUE');
+  });
+
   it('contracts TypedArray and Buffer import/export paths', () => {
     const typedInput = new Float64Array([1.25, 2.5]);
     const array = ndarx.fromFloat64Array(typedInput, [2]);
@@ -671,8 +684,8 @@ describe('supported alpha package root', () => {
   it('rejects layouts, ranks, joins, and argument forms outside manifest scope', () => {
     const matrix = ndarx.array([[1, 2], [3, 4]]);
     const row = ndarx.array([[5, 6]]);
+    expect(ndarx.sum(matrix.T)).toBe(10);
     const failures: Array<{ call: () => unknown; code: ndarx.NdarxErrorCode }> = [
-      { call: () => ndarx.sum(matrix.T), code: 'NDARX_E_VALUE' },
       { call: () => (ndarx.sum as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0, keepdims: null }), code: 'NDARX_E_TYPE' },
       { call: () => (ndarx.mean as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0, keepdims: 'true' }), code: 'NDARX_E_TYPE' },
       { call: () => (ndarx.argmin as unknown as (...args: unknown[]) => unknown)(matrix, { axis: 0 }), code: 'NDARX_E_TYPE' },

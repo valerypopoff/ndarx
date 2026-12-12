@@ -16,6 +16,8 @@ const archive = 'benchmarks/reports/local/before/source/benchmarks/reduction-par
 const dependency = 'node_modules/copied/benchmarks/reduction-parallel.bench.ts';
 const build = 'dist/benchmarks/reduction-parallel.bench.ts';
 
+const staged = 'target/consumer/benchmarks/reduction-parallel.bench.ts';
+
 const scenarios = [
   { name: 'direct file selection', filters: [live], expected: [live] },
   { name: 'direct complete inventory', filters: [], expected: [live, competitor] },
@@ -25,6 +27,7 @@ const scenarios = [
   { name: 'explicit archive path', filters: [archive], expected: [] },
   { name: 'wrapper explicit archive path', wrapper: ['--filter', archive], expected: [] },
   { name: 'explicit dependency path', filters: [dependency], expected: [] },
+  { name: 'installed consumer path', filters: [staged], expected: [] },
   { name: 'explicit build path', filters: [build], expected: [] },
 ];
 
@@ -32,7 +35,7 @@ for (const scenario of scenarios) {
   test(`real no-timing Vitest discovery: ${scenario.name}`, async (t) => {
     const temporary = mkdtempSync(join(tmpdir(), 'ndarx-vitest-discovery-'));
     t.after(() => rmSync(temporary, { recursive: true, force: true }));
-    for (const path of [live, competitor, archive, dependency, build]) {
+    for (const path of [live, competitor, archive, dependency, build, staged]) {
       const target = join(temporary, path);
       mkdirSync(dirname(target), { recursive: true });
       // Glob discovery must never execute any module, including the live one.

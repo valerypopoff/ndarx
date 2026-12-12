@@ -1,7 +1,8 @@
-//! Allocation regressions for a warmed, uncontended, same-shape core call.
+//! Allocation regressions for warmed, uncontended core calls.
 //! This test executable alone wraps System; counts are scoped to the test thread.
 
 use ndarx_core::flags::ArrayFlags;
+use ndarx_core::stats::{std_all, std_axis, var_all, var_axis};
 use ndarx_core::ufunc::{binary_ufunc_into, BinaryOp};
 use ndarx_core::{DType, NdArray};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -90,6 +91,127 @@ fn recorder_observes_allocation_and_reallocation_without_changing_values() {
 }
 
 #[test]
+fn copy_f64_into_makes_no_heap_requests_for_contiguous_or_strided_exports(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for size in [0, 1, 1_000, 1_000_000] {
+        for dtype in [DType::Float64, DType::Int32] {
+            let input = NdArray::from_f64_vec(&vec![3.; size], &[size], dtype)?;
+            let reversed = input.slice_axis(0, None, None, -1)?;
+            let mut destination = vec![0; size * 8];
+            for array in [&input, &reversed] {
+                array.copy_f64_into(&mut destination)?;
+                let (result, requests) = observe(|| array.copy_f64_into(&mut destination));
+                result?;
+                assert_eq!(requests, Some(Requests::default()), "{size} {dtype:?}");
+                for bytes in destination.chunks_exact(8) {
+                    assert_eq!(f64::from_ne_bytes(bytes.try_into()?), 3.);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn copy_f32_into_makes_no_heap_requests_for_contiguous_or_strided_exports(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for size in [0, 1, 1_000, 1_000_000] {
+        let input = NdArray::from_f64_vec(&vec![3.; size], &[size], DType::Float32)?;
+        let reversed = input.slice_axis(0, None, None, -1)?;
+        let mut destination = vec![0; size * 4];
+        for array in [&input, &reversed] {
+            array.copy_f32_into(&mut destination)?;
+            let (result, requests) = observe(|| array.copy_f32_into(&mut destination));
+            result?;
+            assert_eq!(requests, Some(Requests::default()), "{size}");
+            for bytes in destination.chunks_exact(4) {
+                assert_eq!(f32::from_ne_bytes(bytes.try_into()?), 3.);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dense_transposed_matmul_does_not_stage_the_full_inputs() -> Result<(), Box<dyn std::error::Error>>
+{
+    let rows = 262_144;
+    let nbytes = rows * 8 * 8;
+    let mut bytes = vec![0; nbytes + 7];
+    let offset = bytes.as_ptr().align_offset(8);
+    for target in bytes[offset..offset + nbytes].chunks_exact_mut(8) {
+        target.copy_from_slice(&1_f64.to_ne_bytes());
+    }
+    let input = NdArray::from_raw_parts(
+        Arc::new(bytes),
+        vec![rows, 8],
+        vec![64, 8],
+        offset,
+        DType::Float64,
+        ArrayFlags::new_c_owned(&[rows, 8]),
+    )?;
+    let transposed = input.transpose();
+    drop(ndarx_core::blas::matmul(&transposed, &input)?);
+    let (result, requests) = observe(|| ndarx_core::blas::matmul(&transposed, &input));
+    let result = result?;
+    assert!(
+        requests.is_some_and(|count| count.bytes < input.nbytes()),
+        "full input staging reappeared: {requests:?}"
+    );
+    assert_eq!(result.shape(), &[8, 8]);
+    assert_eq!(result.to_f64_vec()?, vec![rows as f64; 64]);
+    assert!(!result.shares_storage(&input));
+    Ok(())
+}
+
+#[test]
+fn float32_views_statistics_and_gemm_do_not_widen_full_inputs(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rows = 262_144;
+    let nbytes = rows * 8 * 4;
+    let mut bytes = vec![0; nbytes + 3];
+    let offset = bytes.as_ptr().align_offset(4);
+    for target in bytes[offset..offset + nbytes].chunks_exact_mut(4) {
+        target.copy_from_slice(&1_f32.to_ne_bytes());
+    }
+    let input = NdArray::from_raw_parts(
+        Arc::new(bytes),
+        vec![rows, 8],
+        vec![32, 4],
+        offset,
+        DType::Float32,
+        ArrayFlags::new_c_owned(&[rows, 8]),
+    )?;
+    let transposed = input.transpose();
+    drop(ndarx_core::blas::matmul(&transposed, &input)?);
+    let (result, requests) = observe(|| ndarx_core::blas::matmul(&transposed, &input));
+    let result = result?;
+    assert!(
+        requests.is_some_and(|count| count.bytes < input.nbytes()),
+        "Float32 input staging: {requests:?}"
+    );
+    assert_eq!(result.dtype(), DType::Float32);
+    assert_eq!(result.to_f64_vec()?, vec![rows as f64; 64]);
+    assert!(!result.shares_storage(&input));
+    for view in [&input, &transposed] {
+        let (result, requests) = observe(|| var_all(view, 0));
+        assert_eq!(result?, 0.);
+        assert_eq!(requests, Some(Requests::default()));
+    }
+    for operation in [var_axis, std_axis] {
+        let (result, requests) = observe(|| operation(&input, 0, 0, false));
+        let result = result?;
+        assert_eq!(result.dtype(), DType::Float32);
+        assert!(
+            requests.is_some_and(|count| count.bytes < 16 * 1024),
+            "{requests:?}"
+        );
+        assert_eq!(result.to_f64_vec()?, vec![0.; 8]);
+    }
+    Ok(())
+}
+
+#[test]
 fn same_shape_preallocated_f64_add_makes_no_heap_requests() -> Result<(), Box<dyn std::error::Error>>
 {
     // Stay below the parallel threshold: thread-pool setup and contended-lock
@@ -127,6 +249,76 @@ fn same_shape_preallocated_f64_add_makes_no_heap_requests() -> Result<(), Box<dy
         assert_eq!(out.item(&[size - 1])?, 5.0);
         assert_eq!(left.item(&[0])?, 2.0);
         assert_eq!(right.item(&[0])?, 3.0);
+    }
+    Ok(())
+}
+
+fn statistics_input(dtype: DType) -> Result<NdArray, Box<dyn std::error::Error>> {
+    // Explicitly align byte-owned storage: Vec<u8> does not promise typed
+    // alignment. Padding and a row slice exercise a nonzero logical offset.
+    let rows = 8_194;
+    let cols = 8;
+    let itemsize = dtype.itemsize();
+    let mut bytes = vec![0; rows * cols * itemsize + itemsize - 1];
+    let offset = bytes.as_ptr().align_offset(itemsize);
+    for (index, target) in bytes[offset..offset + rows * cols * itemsize]
+        .chunks_exact_mut(itemsize)
+        .enumerate()
+    {
+        let column = index % cols;
+        let sign = if index / cols % 2 == 0 { -1 } else { 1 };
+        let value = 10 * column as i32 + sign * (column as i32 + 1);
+        match dtype {
+            DType::Float64 => target.copy_from_slice(&f64::from(value).to_ne_bytes()),
+            DType::Float32 => target.copy_from_slice(&(value as f32).to_ne_bytes()),
+            DType::Int32 => target.copy_from_slice(&value.to_ne_bytes()),
+            _ => unreachable!("only tested statistics dtypes"),
+        }
+    }
+    let owner = NdArray::from_raw_parts(
+        Arc::new(bytes),
+        vec![rows, cols],
+        vec![(cols * itemsize) as isize, itemsize as isize],
+        offset,
+        dtype,
+        ArrayFlags::new_c_owned(&[rows, cols]),
+    )?;
+    Ok(owner.slice_axis(0, Some(1), Some(8_193), 1)?)
+}
+
+#[test]
+fn contiguous_scalar_statistics_make_no_heap_requests() -> Result<(), Box<dyn std::error::Error>> {
+    for dtype in [DType::Float64, DType::Float32, DType::Int32] {
+        let input = statistics_input(dtype)?;
+        for operation in [var_all, std_all] {
+            let expected = operation(&input, 0)?;
+            let (result, requests) = observe(|| operation(&input, 0));
+            assert_eq!(result?, expected);
+            assert_eq!(requests, Some(Requests::default()), "dtype {dtype:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn contiguous_axis_statistics_do_not_copy_the_input() -> Result<(), Box<dyn std::error::Error>> {
+    let input = statistics_input(DType::Float64)?;
+    for (index, operation) in [var_axis, std_axis].into_iter().enumerate() {
+        drop(operation(&input, 0, 0, false)?);
+        let (result, requests) = observe(|| operation(&input, 0, 0, false));
+        let result = result?;
+        assert!(
+            requests.is_some_and(|count| count.bytes < 16 * 1024),
+            "{requests:?}"
+        );
+        for column in 0..8 {
+            let scale = (column + 1) as f64;
+            assert_eq!(
+                result.item(&[column])?,
+                if index == 0 { scale * scale } else { scale }
+            );
+        }
+        assert!(!result.shares_storage(&input));
     }
     Ok(())
 }

@@ -283,6 +283,52 @@ function makeFloatArray(
   return api.array(decodeNumbers(data), shape);
 }
 
+/** Bounded view construction: fixtures must exercise views, not copied values. */
+export function makeAlphaOperand(
+  api: AlphaApi,
+  data: Array<number | string>,
+  shape: number[],
+  layout?: unknown,
+): SupportedNdArray<'float64'> {
+  return applyFixtureLayout(makeFloatArray(api, data, shape), layout, {
+    transpose: array => array.T,
+    slice: (array, index) => array.getItem(index),
+    broadcast: (array, outputShape) => api.broadcastTo(array, outputShape),
+  });
+}
+
+/** One descriptor interpreter for the supported and broad experimental suites. */
+export function applyFixtureLayout<T>(array: T, layout: unknown, transforms: {
+  transpose: (array: T) => T;
+  slice: (array: T, index: string) => T;
+  broadcast: (array: T, shape: number[]) => T;
+}): T {
+  if (layout === undefined) return array;
+  const steps = layout === 'transpose' ? [{ kind: 'transpose' }] : layout;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > 3) {
+    throw new Error('fixture layout requires one to three explicit view transforms');
+  }
+  for (const step of steps) {
+    if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error('invalid fixture layout transform');
+    const keys = Object.keys(step).sort().join(',');
+    if (step.kind === 'transpose' && keys === 'kind') {
+      array = transforms.transpose(array);
+    } else if (step.kind === 'slice' && keys === 'index,kind'
+      && typeof step.index === 'string' && step.index.length > 0 && step.index.length <= 256) {
+      array = transforms.slice(array, step.index);
+    } else if (step.kind === 'broadcast' && keys === 'kind,shape'
+      && Array.isArray(step.shape) && step.shape.length <= 3
+      && step.shape.every((dimension: unknown) => typeof dimension === 'number'
+        && Number.isSafeInteger(dimension) && dimension >= 0 && dimension <= 256)
+      && step.shape.reduce((size: number, dimension: number) => size * dimension, 1) <= 256) {
+      array = transforms.broadcast(array, step.shape);
+    } else {
+      throw new Error('invalid or out-of-budget fixture layout transform');
+    }
+  }
+  return array;
+}
+
 function runCreation(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
   const shape = args.shape as number[];
@@ -366,8 +412,7 @@ function runFlatten(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
 
 function runBinary(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
-  const leftBase = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
-  const left = args.a_layout === 'transpose' ? leftBase.T : leftBase;
+  const left = makeAlphaOperand(api, args.a as Array<number | string>, args.a_shape as number[], args.a_layout);
   const scalar = args.scalar as number | undefined;
   const scalarOnLeft = args.scalar_position === 'left';
   if (scalar !== undefined) {
@@ -380,8 +425,7 @@ function runBinary(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
       default: throw new Error(`Unsupported stable scalar binary fixture: ${op}`);
     }
   }
-  const rightBase = makeFloatArray(api, args.b as Array<number | string>, args.b_shape as number[]);
-  const right = args.b_layout === 'transpose' ? rightBase.T : rightBase;
+  const right = makeAlphaOperand(api, args.b as Array<number | string>, args.b_shape as number[], args.b_layout);
 
   switch (op) {
     case 'add': return { result: api.add(left, right) };
@@ -426,7 +470,7 @@ function runComparison(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
 
 function runReduction(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
-  const source = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
+  const source = makeAlphaOperand(api, args.a as Array<number | string>, args.a_shape as number[], args.a_layout);
   const axis = args.axis as number;
   const keepdims = args.keepdims as boolean | undefined;
 
@@ -454,21 +498,21 @@ function runReduction(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
           ? api.mean(source, { axis })
           : api.mean(source, { axis, keepdims }),
       };
-    case 'minAxis': return { result: api.min(source, { axis }) };
-    case 'maxAxis': return { result: api.max(source, { axis }) };
-    case 'prodAxis': return { result: api.prod(source, { axis }) };
-    case 'nansumAxis': return { result: api.nansum(source, { axis }) };
-    case 'nanmeanAxis': return { result: api.nanmean(source, { axis }) };
-    case 'nanminAxis': return { result: api.nanmin(source, { axis }) };
-    case 'nanmaxAxis': return { result: api.nanmax(source, { axis }) };
+    case 'minAxis': return { result: api.min(source, { axis, keepdims }) };
+    case 'maxAxis': return { result: api.max(source, { axis, keepdims }) };
+    case 'prodAxis': return { result: api.prod(source, { axis, keepdims }) };
+    case 'nansumAxis': return { result: api.nansum(source, { axis, keepdims }) };
+    case 'nanmeanAxis': return { result: api.nanmean(source, { axis, keepdims }) };
+    case 'nanminAxis': return { result: api.nanmin(source, { axis, keepdims }) };
+    case 'nanmaxAxis': return { result: api.nanmax(source, { axis, keepdims }) };
     default: throw new Error(`Unsupported stable reduction fixture: ${op}`);
   }
 }
 
 function runDotOrMatmul(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
-  const left = makeFloatArray(api, args.a as Array<number | string>, args.a_shape as number[]);
-  const right = makeFloatArray(api, args.b as Array<number | string>, args.b_shape as number[]);
+  const left = makeAlphaOperand(api, args.a as Array<number | string>, args.a_shape as number[], args.a_layout);
+  const right = makeAlphaOperand(api, args.b as Array<number | string>, args.b_shape as number[], args.b_layout);
   return { result: op === 'dot' ? api.dot(left, right) : api.matmul(left, right) };
 }
 
@@ -547,7 +591,73 @@ function runTolist(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
 
 function runAlphaWorkflow(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
   const { args, op } = fixtureCase;
+  if (op === 'materialize') {
+    const data = decodeNumbers(args.a as FixtureNumber[]);
+    const shape = args.a_shape as number[];
+    if (args.dtype !== 'float32' && args.dtype !== 'float64') throw new Error('Invalid view dtype');
+    const source = args.dtype === 'float32'
+      ? api.fromFloat32Array(Float32Array.from(data), shape)
+      : api.fromFloat64Array(Float64Array.from(data), shape);
+    const view = applyFixtureLayout<SupportedNdArray<'float32' | 'float64'>>(source, args.layout, {
+      transpose: x => x.T,
+      slice: (x, index) => x.getItem(index),
+      broadcast: (x, outputShape) => api.broadcastTo(x, outputShape),
+    });
+    switch (args.method) {
+      case 'copy': return { result: view.copy() };
+      case 'flatten': return { result: view.flatten() };
+      case 'ascontiguousarray': return { result: api.ascontiguousarray(view) };
+      default: throw new Error('Invalid materialization method');
+    }
+  }
+  if (op.startsWith('float32')) {
+    const source = api.fromFloat32Array(Float32Array.from(decodeNumbers(args.a as Array<number | string>)), args.a_shape as number[]);
+    switch (op) {
+      case 'float32Import': return { result: source };
+      case 'float32Copy': return { result: source.T.copy() };
+      case 'float32Transpose': return { result: source.T };
+      case 'float32Reshape': return { result: source.reshape(args.shape as number[]) };
+      case 'float32Flatten': return { result: source.T.flatten() };
+      case 'float32GetItem': return { result: source.getItem(args.index as string) };
+      case 'float32Broadcast': return { result: api.broadcastTo(source, args.shape as number[]) };
+      case 'float32Ascontiguous': return { result: api.ascontiguousarray(source.T) };
+      case 'float32Tolist': return { nested: api.tolist(source) };
+      case 'float32Kernel': {
+        const left = args.a_layout === 'transpose' ? source.T
+          : args.index !== undefined ? source.getItem(args.index as string) : source;
+        const kernel = args.kernel as string;
+        switch (kernel) {
+          case 'add': case 'subtract': case 'multiply': case 'divide': case 'power': {
+            if (args.scalar !== undefined) return { result: args.scalar_left
+              ? api[kernel](args.scalar as number, left) : api[kernel](left, args.scalar as number) };
+            const right = api.fromFloat32Array(Float32Array.from(decodeNumbers(args.b as Array<number | string>)), args.b_shape as number[]);
+            return { result: api[kernel](left, right) };
+          }
+          case 'negative': case 'abs': case 'sqrt': case 'exp': case 'log': return { result: api[kernel](left) };
+          case 'sum': case 'mean': case 'min': case 'max': case 'prod': case 'nansum': case 'nanmean': case 'nanmin': case 'nanmax':
+            return args.axis === undefined ? { scalar: api[kernel](left) }
+              : { result: api[kernel](left, { axis: args.axis as number, keepdims: args.keepdims as boolean | undefined }) };
+          case 'variance': case 'std':
+            return args.axis === undefined ? { scalar: api[kernel](left, { ddof: args.ddof as 0 | 1 | undefined }) }
+              : { result: api[kernel](left, { axis: args.axis as number, ddof: args.ddof as 0 | 1 | undefined, keepdims: args.keepdims as boolean | undefined }) };
+          case 'matmul': {
+            const right = api.fromFloat32Array(Float32Array.from(decodeNumbers(args.b as Array<number | string>)), args.b_shape as number[]);
+            return { result: api.matmul(left, right) };
+          }
+          case 'pipeline': {
+            const normalized = api.divide(api.subtract(left, api.mean(left, { axis: 0 })), api.std(left, { axis: 0 }));
+            return { result: api.matmul(normalized.T, normalized) };
+          }
+          default: throw new Error(`Unknown Float32 kernel: ${kernel}`);
+        }
+      }
+      default: throw new Error(`Unsupported Float32 interchange fixture: ${op}`);
+    }
+  }
   const nested = args.nested as number[][] | undefined;
+  const statisticSource = () => args.a === undefined ? api.array(nested!, 'float64')
+    : makeAlphaOperand(api, args.a as Array<number | string>, args.a_shape as number[], args.a_layout);
+  const ddof = args.ddof as 0 | 1 | undefined;
   const leftValues = args.left as number[][] | undefined;
   const rightValues = args.right as number[][] | undefined;
   const left = leftValues === undefined ? undefined : api.array(leftValues, 'float64');
@@ -563,12 +673,12 @@ function runAlphaWorkflow(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult 
 
   switch (op) {
     case 'arrayNested': return { result: api.array(nested!, 'float64') };
-    case 'varianceAll': return { scalar: api.variance(api.array(nested!, 'float64')) };
+    case 'varianceAll': return { scalar: api.variance(statisticSource(), { ddof }) };
     case 'varianceAxis':
-      return { result: api.variance(api.array(nested!, 'float64'), { axis: args.axis as number }) };
-    case 'stdAll': return { scalar: api.std(api.array(nested!, 'float64')) };
+      return { result: api.variance(statisticSource(), { axis: args.axis as number, ddof, keepdims: args.keepdims as boolean | undefined }) };
+    case 'stdAll': return { scalar: api.std(statisticSource(), { ddof }) };
     case 'stdAxis':
-      return { result: api.std(api.array(nested!, 'float64'), { axis: args.axis as number }) };
+      return { result: api.std(statisticSource(), { axis: args.axis as number, ddof, keepdims: args.keepdims as boolean | undefined }) };
     case 'copyTransposed': return { result: api.array(nested!, 'float64').T.copy() };
     case 'concatenateAxis0': return { result: api.concatenate([left!, right!], { axis: 0 }) };
     case 'stackAxis0': return { result: api.stack([left!, right!], { axis: 0 }) };
@@ -595,6 +705,7 @@ function runAlphaFixture(api: AlphaApi, fixtureCase: FixtureCase): AlphaResult {
     case 'unary_ufuncs': return runUnary(api, fixtureCase);
     case 'comparison_ufuncs': return runComparison(api, fixtureCase);
     case 'reductions':
+    case 'reduction_keepdims_3d':
     case 'nan_reductions':
     case 'empty_arrays':
       return runReduction(api, fixtureCase);

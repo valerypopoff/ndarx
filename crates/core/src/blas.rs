@@ -1,9 +1,8 @@
 // BLAS/LAPACK integration — Phase 4 implementation
 //
 // GEMM dispatch is selected at compile time: OpenBLAS when enabled, otherwise
-// faer when enabled, otherwise the portable `matrixmultiply` crate. MKL is
-// currently used only by the separately-featured decomposition routines, so a
-// build with `mkl` alone still reports and uses `matrixmultiply` for matmul.
+// faer when enabled, otherwise the portable `matrixmultiply` crate. The legacy
+// mkl selector does not enable a separate GEMM implementation.
 //
 // Supported operations:
 // - dot(a, b): NumPy-compatible dot product
@@ -28,7 +27,13 @@ use crate::shape::{
     checked_allocation_nbytes, checked_byte_offset, checked_nbytes, checked_shape_size,
 };
 #[cfg(feature = "openblas")]
-use cblas_sys::{cblas_dgemm, CBLAS_LAYOUT::CblasRowMajor, CBLAS_TRANSPOSE::CblasNoTrans};
+use cblas_sys::{
+    cblas_dgemm, cblas_sgemm,
+    CBLAS_LAYOUT::CblasRowMajor,
+    CBLAS_TRANSPOSE::{CblasNoTrans, CblasTrans},
+};
+#[cfg(feature = "openblas")]
+use openblas_src as _;
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -153,6 +158,281 @@ fn dgemm_auto(a_data: &[f64], b_data: &[f64], c_data: &mut [f64], m: usize, k: u
 
     // Single-threaded GEMM for small matrices or when parallel feature is off
     dgemm_backend(a_data, b_data, c_data, m, k, n);
+}
+
+/// Dense C/F inputs borrow their physical spans, with no transpose staging.
+/// The C/C case retains the original dispatch and portable row splitting.
+fn dgemm_dense(
+    a: &[f64],
+    b: &[f64],
+    c: &mut [f64],
+    m: usize,
+    k: usize,
+    n: usize,
+    column_major: [bool; 2],
+) {
+    let [a_f, b_f] = column_major;
+    if !a_f && !b_f {
+        dgemm_auto(a, b, c, m, k, n);
+        return;
+    }
+    #[cfg(feature = "openblas")]
+    unsafe {
+        // All dimensions/physical spans passed checked ndarray construction;
+        // rank-2 dense C/F storage supplies these leading dimensions.
+        cblas_dgemm(
+            CblasRowMajor,
+            if a_f { CblasTrans } else { CblasNoTrans },
+            if b_f { CblasTrans } else { CblasNoTrans },
+            m as i32,
+            n as i32,
+            k as i32,
+            1.,
+            a.as_ptr(),
+            if a_f { m } else { k } as i32,
+            b.as_ptr(),
+            if b_f { k } else { n } as i32,
+            0.,
+            c.as_mut_ptr(),
+            n as i32,
+        );
+    }
+    #[cfg(all(not(feature = "openblas"), feature = "faer-matmul"))]
+    {
+        let a = if a_f {
+            faer::mat::from_column_major_slice(a, m, k)
+        } else {
+            faer::mat::from_row_major_slice(a, m, k)
+        };
+        let b = if b_f {
+            faer::mat::from_column_major_slice(b, k, n)
+        } else {
+            faer::mat::from_row_major_slice(b, k, n)
+        };
+        let mut c = faer::mat::from_row_major_slice_mut(c, m, n);
+        faer::linalg::matmul::matmul(c.as_mut(), a, b, None, 1., faer::get_global_parallelism());
+    }
+    #[cfg(all(not(feature = "openblas"), not(feature = "faer-matmul")))]
+    unsafe {
+        // Do not apply the C-only row-slice parallel helper to a column-major
+        // span: its original leading dimension must remain intact.
+        matrixmultiply::dgemm(
+            m,
+            k,
+            n,
+            1.,
+            a.as_ptr(),
+            if a_f { 1 } else { k as isize },
+            if a_f { m as isize } else { 1 },
+            b.as_ptr(),
+            if b_f { 1 } else { n as isize },
+            if b_f { k as isize } else { 1 },
+            0.,
+            c.as_mut_ptr(),
+            n as isize,
+            1,
+        );
+    }
+}
+
+/// Genuine f32 GEMM; dense physical input spans never widen to f64.
+fn sgemm_dense(
+    a: &[f32],
+    b: &[f32],
+    c: &mut [f32],
+    dimensions: [usize; 3],
+    column_major: [bool; 2],
+) {
+    let [m, k, n] = dimensions;
+    let [a_f, b_f] = column_major;
+    #[cfg(feature = "openblas")]
+    unsafe {
+        cblas_sgemm(
+            CblasRowMajor,
+            if a_f { CblasTrans } else { CblasNoTrans },
+            if b_f { CblasTrans } else { CblasNoTrans },
+            m as i32,
+            n as i32,
+            k as i32,
+            1.,
+            a.as_ptr(),
+            if a_f { m } else { k } as i32,
+            b.as_ptr(),
+            if b_f { k } else { n } as i32,
+            0.,
+            c.as_mut_ptr(),
+            n as i32,
+        );
+    }
+    #[cfg(all(not(feature = "openblas"), feature = "faer-matmul"))]
+    {
+        let a = if a_f {
+            faer::mat::from_column_major_slice(a, m, k)
+        } else {
+            faer::mat::from_row_major_slice(a, m, k)
+        };
+        let b = if b_f {
+            faer::mat::from_column_major_slice(b, k, n)
+        } else {
+            faer::mat::from_row_major_slice(b, k, n)
+        };
+        let mut c = faer::mat::from_row_major_slice_mut(c, m, n);
+        faer::linalg::matmul::matmul(c.as_mut(), a, b, None, 1., faer::get_global_parallelism());
+    }
+    #[cfg(all(not(feature = "openblas"), not(feature = "faer-matmul")))]
+    unsafe {
+        matrixmultiply::sgemm(
+            m,
+            k,
+            n,
+            1.,
+            a.as_ptr(),
+            if a_f { 1 } else { k as isize },
+            if a_f { m as isize } else { 1 },
+            b.as_ptr(),
+            if b_f { 1 } else { n as isize },
+            if b_f { k as isize } else { 1 },
+            0.,
+            c.as_mut_ptr(),
+            n as isize,
+            1,
+        );
+    }
+}
+
+fn dense_f32_span(bytes: &[u8]) -> NdarxResult<std::borrow::Cow<'_, [f32]>> {
+    if let Ok(values) = bytemuck::try_cast_slice(bytes) {
+        return Ok(std::borrow::Cow::Borrowed(values));
+    }
+    // Valid but unaligned byte owners need only f32 staging, never f64.
+    let mut values = crate::shape::try_vec_with_capacity::<f32>(
+        bytes.len() / 4,
+        "unaligned Float32 GEMM input",
+    )?;
+    for at in (0..bytes.len()).step_by(4) {
+        values.push(crate::float32::read(bytes, at));
+    }
+    Ok(std::borrow::Cow::Owned(values))
+}
+
+fn matmul_2d_2d_f32(a: &NdArray, b: &NdArray, dimensions: [usize; 3]) -> NdarxResult<NdArray> {
+    let [m, _, n] = dimensions;
+    let shape = vec![m, n];
+    let bytes = checked_nbytes(&shape, 4, "Float32 matmul output")?;
+    let multiply = |a_buffer: &[u8], b_buffer: &[u8]| {
+        let a_values = dense_f32_span(&a_buffer[a.offset()..a.offset() + a.nbytes()])?;
+        let b_values = dense_f32_span(&b_buffer[b.offset()..b.offset() + b.nbytes()])?;
+        let mut output = pool::try_take_f32_buffer_uninit(bytes / 4)
+            .map_err(|error| crate::shape::allocation_error("Float32 GEMM output", bytes, error))?;
+        sgemm_dense(
+            &a_values,
+            &b_values,
+            &mut output,
+            dimensions,
+            [!a.is_c_contiguous(), !b.is_c_contiguous()],
+        );
+        // Keep the allocation layout sound. This owned f32-to-byte copy is
+        // output-sized; there is no f64 input or work array.
+        let mut owned = crate::shape::try_vec_with_capacity::<u8>(bytes, "Float32 matmul output")?;
+        owned.extend_from_slice(bytemuck::cast_slice(&output));
+        NdArray::try_from_contiguous_output(owned, shape.clone(), DType::Float32)
+    };
+    if a.shares_storage(b) {
+        let buffer = a.read_buffer();
+        multiply(&buffer, &buffer)
+    } else if a.storage_id() < b.storage_id() {
+        let a_buffer = a.read_buffer();
+        let b_buffer = b.read_buffer();
+        multiply(&a_buffer, &b_buffer)
+    } else {
+        let b_buffer = b.read_buffer();
+        let a_buffer = a.read_buffer();
+        multiply(&a_buffer, &b_buffer)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod dense_layout_tests {
+    use super::*;
+
+    #[test]
+    fn dense_rank2_matmul_preserves_all_c_f_orientations() {
+        for a_f in [false, true] {
+            for b_f in [false, true] {
+                let a = if a_f {
+                    NdArray::from_f64_vec(&[1., 3., 5., 2., 4., 6.], &[2, 3], DType::Float64)
+                        .unwrap()
+                        .transpose()
+                } else {
+                    NdArray::from_f64_vec(&[1., 2., 3., 4., 5., 6.], &[3, 2], DType::Float64)
+                        .unwrap()
+                };
+                let b = if b_f {
+                    NdArray::from_f64_vec(
+                        &[2., 6., 3., 7., 4., 8., 5., 9.],
+                        &[4, 2],
+                        DType::Float64,
+                    )
+                    .unwrap()
+                    .transpose()
+                } else {
+                    NdArray::from_f64_vec(
+                        &[2., 3., 4., 5., 6., 7., 8., 9.],
+                        &[2, 4],
+                        DType::Float64,
+                    )
+                    .unwrap()
+                };
+                let a_before = a.to_f64_vec().unwrap();
+                let b_before = b.to_f64_vec().unwrap();
+                let result = matmul(&a, &b).unwrap();
+                assert_eq!(
+                    result.to_f64_vec().unwrap(),
+                    vec![14., 17., 20., 23., 30., 37., 44., 51., 46., 57., 68., 79.]
+                );
+                assert_eq!(a.to_f64_vec().unwrap(), a_before);
+                assert_eq!(b.to_f64_vec().unwrap(), b_before);
+                assert!(!result.shares_storage(&a) && !result.shares_storage(&b));
+            }
+        }
+    }
+
+    #[test]
+    fn dense_rank2_matmul_preserves_offset_shared_owner_and_unaligned_fallback() {
+        let owner =
+            NdArray::from_f64_vec(&[9., 9., 1., 2., 3., 4., 5., 6.], &[4, 2], DType::Float64)
+                .unwrap();
+        let input = owner.slice_axis(0, Some(1), None, 1).unwrap();
+        let result = matmul(&input.transpose(), &input).unwrap();
+        assert_eq!(result.to_f64_vec().unwrap(), vec![35., 44., 44., 56.]);
+        owner.set_item_scalar(&[1, 0], 99.).unwrap();
+        assert_eq!(result.item(&[0, 0]).unwrap(), 35.);
+
+        let mut bytes = vec![0; 6 * 8 + 8];
+        let offset = bytes.as_ptr().align_offset(8) + 1;
+        for (target, value) in bytes[offset..offset + 48]
+            .chunks_exact_mut(8)
+            .zip([1_f64, 3., 5., 2., 4., 6.])
+        {
+            target.copy_from_slice(&value.to_ne_bytes());
+        }
+        let a = NdArray::from_raw_parts(
+            Arc::new(bytes),
+            vec![2, 3],
+            vec![24, 8],
+            offset,
+            DType::Float64,
+            ArrayFlags::new_c_owned(&[2, 3]),
+        )
+        .unwrap()
+        .transpose();
+        let b = NdArray::from_f64_vec(&[1., 0., 0., 1.], &[2, 2], DType::Float64).unwrap();
+        assert_eq!(
+            matmul(&a, &b).unwrap().to_f64_vec().unwrap(),
+            vec![1., 2., 3., 4., 5., 6.]
+        );
+    }
 }
 
 #[inline]
@@ -465,7 +745,7 @@ fn dot_2d_1d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     build_c_contiguous_array(result, shape, result_dtype)
 }
 
-/// Run contiguous f64 GEMM while holding each distinct input storage once.
+/// Run dense C/F f64 GEMM while holding each distinct input storage once.
 /// Storage IDs define the global multi-array acquisition order, while two
 /// views of one allocation reuse a single guard.
 fn matmul_2d_2d_from_locked_inputs(
@@ -474,16 +754,23 @@ fn matmul_2d_2d_from_locked_inputs(
     m: usize,
     k: usize,
     n: usize,
-    result_dtype: DType,
 ) -> Option<NdarxResult<NdArray>> {
     let a_count = m.checked_mul(k)?;
     let b_count = k.checked_mul(n)?;
+    let multiply = |a_slice: &[f64], b_slice: &[f64]| {
+        matmul_2d_2d_dgemm(
+            a_slice,
+            b_slice,
+            [m, k, n],
+            [!a.is_c_contiguous(), !b.is_c_contiguous()],
+        )
+    };
 
     if a.shares_storage(b) {
         let buffer = a.read_buffer();
         let a_slice = try_as_f64(&buffer, a.offset(), a_count)?;
         let b_slice = try_as_f64(&buffer, b.offset(), b_count)?;
-        return Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype));
+        return Some(multiply(a_slice, b_slice));
     }
 
     if a.storage_id() < b.storage_id() {
@@ -491,13 +778,13 @@ fn matmul_2d_2d_from_locked_inputs(
         let b_buffer = b.read_buffer();
         let a_slice = try_as_f64(&a_buffer, a.offset(), a_count)?;
         let b_slice = try_as_f64(&b_buffer, b.offset(), b_count)?;
-        Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype))
+        Some(multiply(a_slice, b_slice))
     } else {
         let b_buffer = b.read_buffer();
         let a_buffer = a.read_buffer();
         let a_slice = try_as_f64(&a_buffer, a.offset(), a_count)?;
         let b_slice = try_as_f64(&b_buffer, b.offset(), b_count)?;
-        Some(matmul_2d_2d_dgemm(a_slice, b_slice, m, k, n, result_dtype))
+        Some(multiply(a_slice, b_slice))
     }
 }
 
@@ -557,13 +844,22 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
         return NdArray::try_zeros(&[m, n], result_dtype);
     }
 
-    // Fast path: both f64 and C-contiguous → use matrixmultiply::dgemm
+    if a.dtype() == DType::Float32
+        && b.dtype() == DType::Float32
+        && (a.is_c_contiguous() || a.is_f_contiguous())
+        && (b.is_c_contiguous() || b.is_f_contiguous())
+    {
+        return matmul_2d_2d_f32(a, b, [m, k, n]);
+    }
+
+    // Borrow only verified dense spans. try_as_f64 below preserves the safe
+    // staging fallback for byte-backed input that is not f64-aligned.
     if a.dtype() == DType::Float64
         && b.dtype() == DType::Float64
-        && a.is_c_contiguous()
-        && b.is_c_contiguous()
+        && (a.is_c_contiguous() || a.is_f_contiguous())
+        && (b.is_c_contiguous() || b.is_f_contiguous())
     {
-        if let Some(result) = matmul_2d_2d_from_locked_inputs(a, b, m, k, n, result_dtype) {
+        if let Some(result) = matmul_2d_2d_from_locked_inputs(a, b, m, k, n) {
             return result;
         }
     }
@@ -592,33 +888,20 @@ fn matmul_2d_2d(a: &NdArray, b: &NdArray) -> NdarxResult<NdArray> {
     build_c_contiguous_array(buf, shape, result_dtype)
 }
 
-/// Fast path: both inputs are C-contiguous f64, use dgemm directly on buffers.
+/// Dense f64 output, preserving C/F input layouts under their storage guards.
 fn matmul_2d_2d_dgemm(
     a_slice: &[f64],
     b_slice: &[f64],
-    m: usize,
-    k: usize,
-    n: usize,
-    result_dtype: DType,
+    dimensions: [usize; 3],
+    column_major: [bool; 2],
 ) -> NdarxResult<NdArray> {
+    let [m, k, n] = dimensions;
     let shape = vec![m, n];
     let out_size = checked_shape_size(&shape, "matmul output")?;
-    checked_nbytes(&shape, result_dtype.itemsize(), "matmul output")?;
-
-    if result_dtype == DType::Float64 {
-        let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
-        dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-        return NdArray::try_from_f64_contiguous_output(c_vals, shape);
-    }
-
+    checked_nbytes(&shape, 8, "matmul output")?;
     let mut c_vals = try_f64_work_buffer(out_size, "matmul work buffer")?;
-    dgemm_auto(a_slice, b_slice, &mut c_vals, m, k, n);
-    let mut buf = try_output_buffer(&shape, result_dtype, "matmul output")?;
-    for &v in &c_vals {
-        encode_element(v, result_dtype, &mut buf);
-    }
-
-    build_c_contiguous_array(buf, shape, result_dtype)
+    dgemm_dense(a_slice, b_slice, &mut c_vals, m, k, n, column_major);
+    NdArray::try_from_f64_contiguous_output(c_vals, shape)
 }
 
 // ---------------------------------------------------------------------------

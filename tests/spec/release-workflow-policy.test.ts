@@ -18,6 +18,66 @@ const job = (workflow: string, name: string, nextName?: string) => {
   return workflow.slice(start, end);
 };
 
+describe('binding changes and dependency safety', () => {
+  const safety = readWorkflow('safety.yml');
+  const ci = readWorkflow('ci.yml');
+  const scripts = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).scripts;
+  const commands = (yaml: string) => [...yaml.matchAll(/^        run: (?:[|>]-?\n((?:          .*\n?)+)|(.+))$/gm)]
+    .flatMap(match => (match[1] ?? match[2]).trim().split('\n').map(line => line.trim()))
+    .filter(line => line && !line.startsWith('#'));
+
+  for (const event of ['push', 'pull_request']) {
+    it('covers binding-only changes on ' + event, () => {
+      const trigger = (yaml: string) => yaml.split('\n  ' + event + ':\n')[1].split(/\n(?=  \w|[a-z])/)[0];
+      expect(trigger(ci).trim()).toBe('branches: [main]');
+      const policy = trigger(safety);
+      expect(policy).toContain('branches: [main]');
+      expect(policy).not.toMatch(/paths-ignore|!src|!crates/);
+      const paths = policy.split('    paths:\n')[1].split('\n');
+      for (const path of ['src/lib.rs', 'crates/wasm/src/lib.rs', 'crates/core/src/ndarray.rs']) {
+        expect(paths.some(line => {
+          const prefix = line.match(/^      - "([^"*]+\/)\*\*"$/)?.[1];
+          return prefix && path.startsWith(prefix);
+        }), path).toBe(true);
+      }
+    });
+  }
+
+  it('runs the core detectors and both complete adapter suites', () => {
+    const miri = commands(job(safety, 'miri', 'address-sanitizer'));
+    expect(miri).toContain('cargo "+$NIGHTLY_TOOLCHAIN" miri test \\');
+    expect(miri).toContain('--test storage_safety \\');
+    expect(miri).toContain('--test checked_shape_arithmetic \\');
+    const asan = job(safety, 'address-sanitizer', 'fuzz');
+    expect(asan).toContain('RUSTFLAGS: -Zsanitizer=address -Zub-checks=yes');
+    expect(commands(asan)).toEqual(expect.arrayContaining([
+      'cargo "+$NIGHTLY_TOOLCHAIN" test', '-p ndarx-core', '--no-default-features',
+    ]));
+    const native = job(ci, 'js-test', 'wasm-test');
+    const wasm = job(ci, 'wasm-test', 'compat-matrix');
+    expect(commands(native)).toEqual(expect.arrayContaining([
+      'npx napi build --platform --cargo-flags="--locked"', 'npm run build:ts', 'npm run test:ci',
+    ]));
+    expect(commands(wasm)).toEqual(expect.arrayContaining([
+      'npm run build:rs:debug', 'npm run build:wasm', 'npm run build:ts', 'npm run test:ci:wasm:all',
+      'node scripts/check-alpha-backend-parity.mjs', 'npm run test:package:wasm',
+    ]));
+    expect(native).toContain('NDARX_EXPECT_TIER: native\n        run: npm run test:ci\n');
+    expect(wasm).toContain('NDARX_EXPECT_TIER: wasm\n        run: npm run test:ci:wasm:all\n');
+    expect(scripts['test:ci']).toBe('node scripts/run-vitest.mjs');
+    expect(scripts['test:ci:wasm:all']).toBe('node scripts/run-vitest.mjs --force-wasm');
+  });
+
+  it('keeps the full npm and strict RustSec gates in both audit paths', () => {
+    for (const file of [job(ci, 'dependency-audit'), readWorkflow('dependency-audit.yml')]) {
+      expect(commands(file)).toEqual(expect.arrayContaining([
+        'npm audit --omit=dev --audit-level=high', 'npm audit --audit-level=high',
+        'cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0173',
+      ]));
+    }
+  });
+});
+
 describe('candidate rehearsal and promotion firewall', () => {
   const rehearsal = readWorkflow('release.yml');
   const promotion = readWorkflow('publish-candidate.yml');

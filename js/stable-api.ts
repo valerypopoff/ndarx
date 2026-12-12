@@ -17,6 +17,7 @@ import {
   arange as internalArange,
   exp as internalExp,
   fromFloat64Array as internalFromFloat64Array,
+  fromFloat32Array as internalFromFloat32Array,
   fromInt32Array as internalFromInt32Array,
   full as internalFull,
   linspace as internalLinspace,
@@ -46,6 +47,7 @@ import {
   INT32_MAX,
   MAX_ARRAY_RANK,
   MAX_JS_NUMBER_STAGING_ELEMENTS,
+  checkedArrayByteSize,
   checkedShapeProduct,
   validateShapeVector,
 } from './allocation-guards.js';
@@ -58,37 +60,32 @@ export interface ScalarReduceOptions {
 
 export interface AxisReduceOptions {
   axis: number;
-  keepdims?: never;
+  keepdims?: boolean;
   ddof?: never;
 }
 
 type BasicReduceOptions = ScalarReduceOptions | AxisReduceOptions;
 
-interface AxisKeepdimsReduceOptions {
-  axis: number;
-  keepdims?: boolean;
-  ddof?: never;
-}
-
-export type ReduceOptions = BasicReduceOptions | AxisKeepdimsReduceOptions;
+export type ReduceOptions = BasicReduceOptions;
 
 type SupportedReductionOptions = ReduceOptions;
 
 export interface ScalarStatsOptions {
   axis?: never;
-  ddof?: 0;
+  ddof?: 0 | 1;
   keepdims?: never;
 }
 
 export interface AxisStatsOptions {
   axis: number;
-  ddof?: 0;
-  keepdims?: never;
+  ddof?: 0 | 1;
+  keepdims?: boolean;
 }
 
 export type StatsOptions = ScalarStatsOptions | AxisStatsOptions;
 
 export type SupportedTypedArray =
+  | Float32Array
   | Float64Array
   | Int32Array;
 
@@ -104,11 +101,12 @@ export const wasmTierFlavor: 'scalar' | 'simd' | 'relaxed-simd' | null =
   internalWasmTierFlavor;
 
 const FLOAT64_ONLY = ['float64'] as const;
+const FLOAT_DTYPES = ['float32', 'float64'] as const;
 const BOOL_ONLY = ['bool'] as const;
 const CONSTRUCTION_DTYPES = ['bool', 'int32', 'float32', 'float64'] as const;
 const RANGE_DTYPES = ['int32', 'uint32', 'float64'] as const;
 const FROMBUFFER_DTYPES = ['uint8', 'float64'] as const;
-const TYPED_ARRAY_DTYPES = ['int32', 'float64'] as const;
+const TYPED_ARRAY_DTYPES = ['int32', 'float32', 'float64'] as const;
 const CAST_DTYPES = ['bool', 'int32', 'uint32', 'float32', 'float64'] as const;
 const RECORDED_CAST_TARGETS = new Map<string, string>([
   ['bool', 'int32'],
@@ -158,7 +156,6 @@ const supportedArrayMemberNames = [
 ].sort();
 
 const stableProxyByInternal = new WeakMap<object, SupportedNdArray>();
-const internalByStableProxy = new WeakMap<object, InternalNdArray>();
 type StableArrayMetadata = Readonly<{
   shape: readonly number[];
   strides: readonly number[];
@@ -171,10 +168,20 @@ type StableArrayMetadata = Readonly<{
   isCContiguous: boolean;
   isFContiguous: boolean;
 }>;
-const stableMetadataCache = new WeakMap<object, StableArrayMetadata>();
+type StableArrayState = {
+  readonly array: InternalNdArray;
+  metadata?: StableArrayMetadata;
+};
+const stateByStableProxy = new WeakMap<object, StableArrayState>();
 
 const readStableArrayMetadata = (array: InternalNdArray): StableArrayMetadata => {
-  const cached = stableMetadataCache.get(array as object);
+  // Metadata belongs to the facade's existing ownership record. A separate
+  // raw-array WeakMap adds an ephemeron table to every large-buffer lifetime;
+  // under incremental GC, the composed workflow retained entire old batches.
+  // Trusted experimental arrays without a facade simply read fresh metadata.
+  const proxy = stableProxyByInternal.get(array as object);
+  const state = proxy === undefined ? undefined : stateByStableProxy.get(proxy);
+  const cached = state?.metadata;
   if (cached !== undefined) return cached;
 
   const raw = invokeStableBackendMethod(array, 'metadata') as StableArrayMetadata;
@@ -190,7 +197,7 @@ const readStableArrayMetadata = (array: InternalNdArray): StableArrayMetadata =>
     isCContiguous: raw.isCContiguous,
     isFContiguous: raw.isFContiguous,
   });
-  stableMetadataCache.set(array as object, metadata);
+  if (state !== undefined) state.metadata = metadata;
   return metadata;
 };
 
@@ -204,7 +211,7 @@ Object.defineProperty(StableNdArrayFacade, Symbol.hasInstance, {
   configurable: false,
   value: (value: unknown): boolean => value !== null
     && typeof value === 'object'
-    && internalByStableProxy.has(value),
+    && stateByStableProxy.has(value),
 });
 export const NdArray = StableNdArrayFacade as unknown as NdArrayConstructor;
 
@@ -255,7 +262,7 @@ function requireArrayDtype(
       `[NDARX_E_TYPE] ${operation} expects an ndarx array`,
     );
   }
-  const internal = internalByStableProxy.get(array);
+  const internal = stateByStableProxy.get(array)?.array;
   if (internal === undefined && !isTrustedNdArray(array)) {
     throw new NdarxError(
       'NDARX_E_TYPE',
@@ -267,6 +274,16 @@ function requireArrayDtype(
     dtypeFailure(operation, dtype, supported);
   }
 }
+
+const requireSameFloatDtype = (operation: string, left: SupportedNdArray, right: SupportedNdArray): 'float32' | 'float64' => {
+  requireArrayDtype(operation, left, FLOAT_DTYPES);
+  requireArrayDtype(operation, right, FLOAT_DTYPES);
+  const dtype = readStableArrayMetadata(toInternal(left)).dtype;
+  if (dtype !== readStableArrayMetadata(toInternal(right)).dtype) {
+    throw new NdarxError('NDARX_E_DTYPE', `[NDARX_E_DTYPE] ${operation} requires matching floating dtypes`);
+  }
+  return dtype as 'float32' | 'float64';
+};
 
 const getArrayShape = (array: InternalNdArray | SupportedNdArray): readonly number[] =>
   readStableArrayMetadata(toInternal(array)).shape;
@@ -364,35 +381,34 @@ const requireSameShape = (
   }
 };
 
-const isRecordedTrailingBroadcast = (
-  left: readonly number[],
-  right: readonly number[],
-): boolean => left.length === 2 && right.length === 1 && left[1] === right[0];
-
-const isRecordedOuterBroadcast = (
-  left: readonly number[],
-  right: readonly number[],
-): boolean => left.length === 2
-  && right.length === 2
-  && left[1] === 1
-  && right[0] === 1;
-
 const requireRecordedBinaryShapes = (
   operation: string,
   left: InternalNdArray | SupportedNdArray,
   right: InternalNdArray | SupportedNdArray,
+  outputItemSize = 8,
 ): void => {
   const leftShape = getArrayShape(left);
   const rightShape = getArrayShape(right);
-  const supported = shapesEqual(leftShape, rightShape)
-    || isRecordedTrailingBroadcast(leftShape, rightShape)
-    || (operation === 'add' && isRecordedOuterBroadcast(leftShape, rightShape));
-  if (!supported) {
+  // Preserve the previously accepted equal-shape ranks through the global
+  // bound; only newly promoted unequal-shape broadcasting is rank-0..3.
+  if (shapesEqual(leftShape, rightShape)) return;
+  const rank = Math.max(leftShape.length, rightShape.length);
+  if (rank > 3) {
     throw new NdarxError(
       'NDARX_E_VALUE',
       `[NDARX_E_VALUE] ${operation} operand shapes are outside the recorded alpha broadcasting cases`,
     );
   }
+  const output = new Array<number>(rank);
+  for (let axis = 0; axis < rank; axis++) {
+    const leftDimension = leftShape[axis - (rank - leftShape.length)] ?? 1;
+    const rightDimension = rightShape[axis - (rank - rightShape.length)] ?? 1;
+    if (leftDimension !== rightDimension && leftDimension !== 1 && rightDimension !== 1) {
+      throw new NdarxError('NDARX_E_VALUE', `[NDARX_E_VALUE] ${operation} operand shapes cannot broadcast`);
+    }
+    output[axis] = leftDimension === 1 ? rightDimension : leftDimension;
+  }
+  checkedArrayByteSize(output, outputItemSize, `${operation} broadcast output`);
 };
 
 function requireIntegerIndices(operation: string, indices: unknown): asserts indices is number[] {
@@ -494,7 +510,7 @@ const requireCallArity = (
 
 const toInternal = (array: object): InternalNdArray => {
   if (array !== null && typeof array === 'object') {
-    const internal = internalByStableProxy.get(array as object);
+    const internal = stateByStableProxy.get(array as object)?.array;
     if (internal !== undefined) return internal;
   }
   return array as unknown as InternalNdArray;
@@ -654,22 +670,21 @@ const callSupportedArrayMethod = (
       ]));
     }
     case 'getItem':
-      requireArrayDtype(`NdArray.${name}`, array, FLOAT64_ONLY);
+      requireArrayDtype(`NdArray.${name}`, array, FLOAT_DTYPES);
       requireCContiguous(`NdArray.${name}`, array);
       return toSupported(invokeInternalMethod<InternalNdArray>(array, 'getItem', [
         normalizeSupportedIndex(args[0], getArrayShape(array).length),
       ]));
     case 'reshape':
-      requireArrayDtype('NdArray.reshape', array, FLOAT64_ONLY);
+      requireArrayDtype('NdArray.reshape', array, FLOAT_DTYPES);
       requireCContiguous('NdArray.reshape', array);
-      requireRankAtMost('NdArray.reshape input', array, 2);
+      requireRankAtMost('NdArray.reshape input', array, 3);
       return toSupported(invokeInternalMethod<InternalNdArray>(array, 'reshape', [
         normalizeReshapeShape(args[0]),
       ]));
     case 'copy':
     case 'flatten':
-      requireArrayDtype(`NdArray.${name}`, array, FLOAT64_ONLY);
-      requireCOrFContiguous(`NdArray.${name}`, array);
+      requireArrayDtype(`NdArray.${name}`, array, FLOAT_DTYPES);
       return toSupported(invokeInternalMethod<InternalNdArray>(array, name, args));
     case 'take':
       requireArrayDtype('NdArray.take', array, FLOAT64_ONLY);
@@ -678,7 +693,7 @@ const callSupportedArrayMethod = (
       requireSafeIntegerAxis('NdArray.take', args[1]);
       return toSupported(invokeInternalMethod<InternalNdArray>(array, 'take', args));
     case 'tolist':
-      requireArrayDtype('NdArray.tolist', array, FLOAT64_ONLY);
+      requireArrayDtype('NdArray.tolist', array, FLOAT_DTYPES);
       requireCContiguous('NdArray.tolist', array);
       requireRankAtMost('NdArray.tolist', array, 3);
       return stableTolist(array);
@@ -720,7 +735,7 @@ const getSupportedArrayProperty = (
   name: SupportedArrayProperty,
 ): unknown => invokeSupported(() => {
   if (name === 'T') {
-    requireArrayDtype('NdArray.T', array, FLOAT64_ONLY);
+    requireArrayDtype('NdArray.T', array, FLOAT_DTYPES);
     requireCOrFContiguous('NdArray.T', array);
     requireRankAtMost('NdArray.T', array, 3);
     return toSupported(readStableBackendProperty(array, name) as InternalNdArray);
@@ -735,7 +750,7 @@ const getStableReceiver = (receiver: unknown, member: string): InternalNdArray =
       `[NDARX_E_TYPE] NdArray.${member} requires a supported ndarx array receiver`,
     );
   }
-  const array = internalByStableProxy.get(receiver as object);
+  const array = stateByStableProxy.get(receiver as object)?.array;
   if (array === undefined) {
     throw new NdarxError(
       'NDARX_E_TYPE',
@@ -786,7 +801,7 @@ const toSupported = <DType extends SupportedDType = SupportedDType>(
     );
   }
 
-  if (internalByStableProxy.has(array as object)) {
+  if (stateByStableProxy.has(array as object)) {
     return array as unknown as SupportedNdArray<DType>;
   }
 
@@ -848,7 +863,7 @@ const toSupported = <DType extends SupportedDType = SupportedDType>(
 
   proxy = new Proxy(target, handler) as unknown as SupportedNdArray;
   stableProxyByInternal.set(array as object, proxy);
-  internalByStableProxy.set(proxy as object, array);
+  stateByStableProxy.set(proxy as object, { array });
   return proxy as unknown as SupportedNdArray<DType>;
 };
 
@@ -927,10 +942,10 @@ const normalizeReshapeShape = (shape: unknown): number[] => {
     );
   }
   const length = shape.length;
-  if (length > 2) {
+  if (length > 3) {
     throw new NdarxError(
       'NDARX_E_VALUE',
-      `[NDARX_E_VALUE] NdArray.reshape output supports shapes with rank at most 2; received rank ${length}`,
+      `[NDARX_E_VALUE] NdArray.reshape output supports shapes with rank at most 3; received rank ${length}`,
     );
   }
   let inferredDimensions = 0;
@@ -1253,6 +1268,12 @@ export function fromInt32Array(
     )) as SupportedNdArray<'int32'>);
 }
 
+export function fromFloat32Array(data: Float32Array, shape: readonly number[]): SupportedNdArray<'float32'> {
+  requireCallArity('fromFloat32Array', arguments.length, 2);
+  return invokeSupported(() => toSupported<'float32'>(internalFromFloat32Array(data,
+    normalizeShapeRankAtMost('fromFloat32Array', shape, MAX_ARRAY_RANK))));
+}
+
 export function frombuffer(
   buffer: Buffer,
   options?: Omit<FromBufferOptions, 'dtype'> & { dtype?: 'float64' },
@@ -1334,14 +1355,16 @@ export function frombuffer(
 
 export function toTypedArray(array: SupportedNdArray<'int32'>): Int32Array;
 export function toTypedArray(array: SupportedNdArray<'float64'>): Float64Array;
+export function toTypedArray(array: SupportedNdArray<'float32'>): Float32Array;
 export function toTypedArray(
-  array: SupportedNdArray<'int32' | 'float64'>,
+  array: SupportedNdArray<'int32' | 'float32' | 'float64'>,
 ): SupportedTypedArray {
   return invokeSupported(() => {
     requireCallArity('toTypedArray', arguments.length, 1);
     requireArrayDtype('toTypedArray', array, TYPED_ARRAY_DTYPES);
     const internal = toInternal(array);
     const dtype = readStableArrayMetadata(internal).dtype;
+    if (dtype === 'float32') return invokeInternalMethod<Float32Array>(internal, 'toF32TypedArray');
     if (dtype === 'int32') requireCContiguous('toTypedArray', internal);
     const values = invokeInternalMethod<Float64Array>(internal, 'toF64TypedArray');
     return dtype === 'int32' ? new Int32Array(values) : values;
@@ -1357,17 +1380,16 @@ export function toBuffer(array: SupportedNdArray<'float64'>): Buffer {
   });
 }
 
-export function ascontiguousarray(
-  array: SupportedNdArray<'float64'>,
-): SupportedNdArray<'float64'> {
+export function ascontiguousarray<DType extends 'float32' | 'float64'>(
+  array: SupportedNdArray<DType>,
+): SupportedNdArray<DType> {
   return invokeSupported(() => {
     requireCallArity('ascontiguousarray', arguments.length, 1);
-    requireArrayDtype('ascontiguousarray', array, FLOAT64_ONLY);
-    requireCOrFContiguous('ascontiguousarray', array);
+    requireArrayDtype('ascontiguousarray', array, FLOAT_DTYPES);
     const internal = toInternal(array);
     return readStableArrayMetadata(internal).isCContiguous
-      ? toSupported<'float64'>(internal)
-      : toSupported<'float64'>(invokeInternalMethod<InternalNdArray>(internal, 'copy'));
+      ? toSupported<DType>(internal)
+      : toSupported<DType>(invokeInternalMethod<InternalNdArray>(internal, 'copy'));
   });
 }
 
@@ -1390,16 +1412,16 @@ export function take(
   });
 }
 
-export function broadcastTo(
-  array: SupportedNdArray<'float64'>,
+export function broadcastTo<DType extends 'float32' | 'float64'>(
+  array: SupportedNdArray<DType>,
   shape: number[],
-): SupportedNdArray<'float64'> {
+): SupportedNdArray<DType> {
   return invokeSupported(() => {
     requireCallArity('broadcastTo', arguments.length, 2);
-    requireArrayDtype('broadcastTo', array, FLOAT64_ONLY);
+    requireArrayDtype('broadcastTo', array, FLOAT_DTYPES);
     requireCContiguous('broadcastTo', array);
     const normalizedShape = normalizeShapeRankAtMost('broadcastTo', shape, MAX_ARRAY_RANK);
-    return toSupported<'float64'>(invokeInternalMethod<InternalNdArray>(
+    return toSupported<DType>(invokeInternalMethod<InternalNdArray>(
       toInternal(array),
       'broadcastTo',
       [normalizedShape],
@@ -1416,11 +1438,11 @@ const binaryUfunc = (
     if (typeof left === 'number' && typeof right === 'number') {
       throw new NdarxError(
         'NDARX_E_TYPE',
-        `[NDARX_E_TYPE] ${operation} requires at least one Float64 array operand`,
+        `[NDARX_E_TYPE] ${operation} requires at least one floating array operand`,
       );
     }
     if (typeof left === 'number') {
-      requireArrayDtype(operation, right, FLOAT64_ONLY);
+      requireArrayDtype(operation, right, FLOAT_DTYPES);
       return toSupported(invokeStableScalarBinaryKernel(
         operation,
         left,
@@ -1428,7 +1450,7 @@ const binaryUfunc = (
         true,
       ));
     }
-    requireArrayDtype(operation, left, FLOAT64_ONLY);
+    requireArrayDtype(operation, left, FLOAT_DTYPES);
     return toSupported(invokeStableScalarBinaryKernel(
       operation,
       right as number,
@@ -1436,11 +1458,8 @@ const binaryUfunc = (
       false,
     ));
   }
-  requireArrayDtype(operation, left, FLOAT64_ONLY);
-  requireArrayDtype(operation, right, FLOAT64_ONLY);
-  const supportsRecordedBroadcasting = operation !== 'power';
-  if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(operation, left, right);
-  else requireSameShape(operation, left, right);
+  requireSameFloatDtype(operation, left, right);
+  requireRecordedBinaryShapes(operation, left, right);
   return toSupported(invokeStableBinaryKernel(
     operation,
     toInternal(left),
@@ -1449,6 +1468,9 @@ const binaryUfunc = (
 });
 
 type PublicBinaryUfunc = {
+  (left: SupportedNdArray<'float32'>, right: SupportedNdArray<'float32'>): SupportedNdArray<'float32'>;
+  (left: SupportedNdArray<'float32'>, right: number): SupportedNdArray<'float32'>;
+  (left: number, right: SupportedNdArray<'float32'>): SupportedNdArray<'float32'>;
   (left: SupportedNdArray<'float64'>, right: SupportedNdArray<'float64'>): SupportedNdArray<'float64'>;
   (left: SupportedNdArray<'float64'>, right: number): SupportedNdArray<'float64'>;
   (left: number, right: SupportedNdArray<'float64'>): SupportedNdArray<'float64'>;
@@ -1473,13 +1495,13 @@ const unaryUfunc = (
   operation: (array: InternalNdArray) => InternalNdArray,
   array: SupportedNdArray,
 ): SupportedNdArray => invokeSupported(() => {
-  requireArrayDtype(name, array, FLOAT64_ONLY);
+  requireArrayDtype(name, array, FLOAT_DTYPES);
   return toSupported(operation(toInternal(array)));
 });
 
-type PublicUnaryUfunc = (
-  array: SupportedNdArray<'float64'>,
-) => SupportedNdArray<'float64'>;
+type PublicUnaryUfunc = <DType extends 'float32' | 'float64'>(
+  array: SupportedNdArray<DType>,
+) => SupportedNdArray<DType>;
 
 const makeUnaryUfunc = (
   name: string,
@@ -1503,11 +1525,10 @@ const comparison = (
 ): SupportedNdArray<'bool'> => invokeSupported(() => {
   requireArrayDtype(name, left, FLOAT64_ONLY);
   requireArrayDtype(name, right, FLOAT64_ONLY);
-  const supportsRecordedBroadcasting = name === 'lessEqual' || name === 'greater';
-  requireCContiguous(`${name} left operand`, left, supportsRecordedBroadcasting);
-  requireCContiguous(`${name} right operand`, right, supportsRecordedBroadcasting);
-  if (supportsRecordedBroadcasting) requireRecordedBinaryShapes(name, left, right);
-  else requireSameShape(name, left, right);
+  const allowsRecordedBroadcastView = name === 'lessEqual' || name === 'greater';
+  requireCContiguous(`${name} left operand`, left, allowsRecordedBroadcastView);
+  requireCContiguous(`${name} right operand`, right, allowsRecordedBroadcastView);
+  requireRecordedBinaryShapes(name, left, right, 1);
   return toSupported(invokeStableBinaryKernel(
     operation,
     toInternal(left),
@@ -1563,8 +1584,7 @@ const reduction = (
   array: SupportedNdArray,
   options?: SupportedReductionOptions,
 ): number | SupportedNdArray => invokeSupported(() => {
-  requireArrayDtype(name, array, FLOAT64_ONLY);
-  requireCContiguous(name, array);
+  requireArrayDtype(name, array, name === 'argmin' || name === 'argmax' ? FLOAT64_ONLY : FLOAT_DTYPES);
   const normalizedOptions = snapshotOptions(
     name,
     options,
@@ -1594,7 +1614,7 @@ const reduction = (
     );
   }
   if (keepdims !== undefined
-      && (normalizedOptions?.axis === undefined || (name !== 'sum' && name !== 'mean'))) {
+      && normalizedOptions?.axis === undefined) {
     throw new NdarxError(
       'NDARX_E_VALUE',
       `[NDARX_E_VALUE] ${name} does not support this keepdims option in the alpha contract`,
@@ -1634,17 +1654,10 @@ const reduction = (
 });
 
 type PublicReduction = {
-  (array: SupportedNdArray<'float64'>): number;
-  (array: SupportedNdArray<'float64'>, options: ScalarReduceOptions): number;
-  (array: SupportedNdArray<'float64'>, options: AxisReduceOptions): SupportedNdArray<'float64'>;
-  (array: SupportedNdArray<'float64'>, options: BasicReduceOptions): number | SupportedNdArray<'float64'>;
-};
-
-type PublicKeepdimsReduction = {
-  (array: SupportedNdArray<'float64'>): number;
-  (array: SupportedNdArray<'float64'>, options: ScalarReduceOptions): number;
-  (array: SupportedNdArray<'float64'>, options: AxisKeepdimsReduceOptions): SupportedNdArray<'float64'>;
-  (array: SupportedNdArray<'float64'>, options: ReduceOptions): number | SupportedNdArray<'float64'>;
+  (array: SupportedNdArray<'float32' | 'float64'>): number;
+  (array: SupportedNdArray<'float32' | 'float64'>, options: ScalarReduceOptions): number;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: AxisReduceOptions): SupportedNdArray<DType>;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: BasicReduceOptions): number | SupportedNdArray<DType>;
 };
 
 const makeReduction = (name: ReductionName): PublicReduction =>
@@ -1656,17 +1669,6 @@ const makeReduction = (name: ReductionName): PublicReduction =>
       args[1] as SupportedReductionOptions | undefined,
     );
   }) as PublicReduction;
-
-const makeKeepdimsReduction = (
-  name: ReductionName,
-): PublicKeepdimsReduction => ((...args: unknown[]) => {
-  requireCallArity(name, args.length, 1, 2);
-  return reduction(
-    name,
-    args[0] as SupportedNdArray,
-    args[1] as SupportedReductionOptions | undefined,
-  );
-}) as PublicKeepdimsReduction;
 
 type PublicScalarReduction = (array: SupportedNdArray<'float64'>) => number;
 
@@ -1688,8 +1690,8 @@ const makeScalarReduction = (
   return result;
 })) as PublicScalarReduction;
 
-export const sum = makeKeepdimsReduction('sum');
-export const mean = makeKeepdimsReduction('mean');
+export const sum = makeReduction('sum');
+export const mean = makeReduction('mean');
 export const min = makeReduction('min');
 export const max = makeReduction('max');
 export const prod = makeReduction('prod');
@@ -1701,10 +1703,10 @@ export const nanmin = makeReduction('nanmin');
 export const nanmax = makeReduction('nanmax');
 
 type PublicStatistic = {
-  (array: SupportedNdArray<'float64'>): number;
-  (array: SupportedNdArray<'float64'>, options: ScalarStatsOptions): number;
-  (array: SupportedNdArray<'float64'>, options: AxisStatsOptions): SupportedNdArray<'float64'>;
-  (array: SupportedNdArray<'float64'>, options: StatsOptions): number | SupportedNdArray<'float64'>;
+  (array: SupportedNdArray<'float32' | 'float64'>): number;
+  (array: SupportedNdArray<'float32' | 'float64'>, options: ScalarStatsOptions): number;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: AxisStatsOptions): SupportedNdArray<DType>;
+  <DType extends 'float32' | 'float64'>(array: SupportedNdArray<DType>, options: StatsOptions): number | SupportedNdArray<DType>;
 };
 
 const makeStatistic = (
@@ -1715,8 +1717,7 @@ const makeStatistic = (
     requireCallArity(name, args.length, 1, 2);
     const array = args[0] as SupportedNdArray;
     const options = args[1] as StatsOptions | undefined;
-    requireArrayDtype(name, array, FLOAT64_ONLY);
-    requireCContiguous(name, array);
+    requireArrayDtype(name, array, FLOAT_DTYPES);
     const normalizedOptions = snapshotOptions(
       name,
       options,
@@ -1734,17 +1735,21 @@ const makeStatistic = (
       if (typeof normalizedOptions.ddof !== 'number') {
         throw new NdarxError('NDARX_E_TYPE', `[NDARX_E_TYPE] ${name} ddof must be a number`);
       }
-      if (!Number.isFinite(normalizedOptions.ddof) || normalizedOptions.ddof !== 0) {
+      if (normalizedOptions.ddof !== 0 && normalizedOptions.ddof !== 1) {
         throw new NdarxError(
           'NDARX_E_VALUE',
-          `[NDARX_E_VALUE] ${name} supports ddof=0 in the alpha contract`,
+          `[NDARX_E_VALUE] ${name} supports ddof=0 or ddof=1`,
         );
       }
     }
-    if ((normalizedOptions as { keepdims?: unknown } | undefined)?.keepdims !== undefined) {
+    const keepdims = (normalizedOptions as { keepdims?: unknown } | undefined)?.keepdims;
+    if (keepdims !== undefined && typeof keepdims !== 'boolean') {
+      throw new NdarxError('NDARX_E_TYPE', `[NDARX_E_TYPE] ${name} keepdims must be boolean`);
+    }
+    if (keepdims !== undefined && normalizedOptions?.axis === undefined) {
       throw new NdarxError(
         'NDARX_E_VALUE',
-        `[NDARX_E_VALUE] ${name} does not support keepdims in the alpha contract`,
+        `[NDARX_E_VALUE] ${name} keepdims requires an axis`,
       );
     }
     const internal = toInternal(array);
@@ -1754,7 +1759,7 @@ const makeStatistic = (
       : invokeInternalMethod<InternalNdArray>(internal, methods.axis, [
         normalizedOptions.axis,
         ddof,
-        false,
+        keepdims ?? false,
       ]);
     return typeof result === 'number'
       ? result
@@ -2015,16 +2020,32 @@ const requireSupportedMatmulShapes = (
   }
 };
 
-export const matmul: PublicBinaryArrayOperation = ((...args: unknown[]) => {
+type PublicMatmulOperation = PublicBinaryArrayOperation & {
+  (left: SupportedNdArray<'float32'>, right: SupportedNdArray<'float32'>): SupportedNdArray<'float32'>;
+};
+
+export const matmul: PublicMatmulOperation = ((...args: unknown[]) => {
   requireCallArity('matmul', args.length, 2);
   const [a, b] = args as [SupportedNdArray, SupportedNdArray];
   return invokeSupported(() => {
-    requireArrayDtype('matmul', a, FLOAT64_ONLY);
-    requireArrayDtype('matmul', b, FLOAT64_ONLY);
-    requireCContiguous('matmul left operand', a);
-    requireCContiguous('matmul right operand', b);
+    const dtype = requireSameFloatDtype('matmul', a, b);
     const leftShape = getArrayShape(a);
     const rightShape = getArrayShape(b);
+    if (dtype === 'float32' && (leftShape.length !== 2 || rightShape.length !== 2)) {
+      throw new NdarxError('NDARX_E_VALUE', '[NDARX_E_VALUE] Float32 matmul supports rank-2 pairs only');
+    }
+    if (leftShape.length === 2 && rightShape.length === 2) {
+      for (const [name, operand] of [['left', a], ['right', b]] as const) {
+        const metadata = readStableArrayMetadata(toInternal(operand));
+        if (!metadata.isCContiguous && !metadata.isFContiguous) {
+          throw new NdarxError('NDARX_E_VALUE',
+            `[NDARX_E_VALUE] matmul ${name} operand requires a C- or F-contiguous rank-2 array`);
+        }
+      }
+    } else {
+      requireCContiguous('matmul left operand', a);
+      requireCContiguous('matmul right operand', b);
+    }
     requireSupportedMatmulShapes(leftShape, rightShape);
     requireContractedAxesMatch('matmul', leftShape, rightShape);
     return toSupported(invokeStableBinaryKernel(
@@ -2033,12 +2054,12 @@ export const matmul: PublicBinaryArrayOperation = ((...args: unknown[]) => {
       toInternal(b),
     )) as SupportedNdArray<'float64'>;
   });
-}) as PublicBinaryArrayOperation;
+}) as PublicMatmulOperation;
 
-export function tolist(array: SupportedNdArray<'float64'>): SupportedList {
+export function tolist(array: SupportedNdArray<'float32' | 'float64'>): SupportedList {
   return invokeSupported(() => {
     requireCallArity('tolist', arguments.length, 1);
-    requireArrayDtype('tolist', array, FLOAT64_ONLY);
+    requireArrayDtype('tolist', array, FLOAT_DTYPES);
     requireCContiguous('tolist', array);
     requireRankAtMost('tolist', array, 3);
     return stableTolist(toInternal(array));

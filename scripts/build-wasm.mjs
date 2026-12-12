@@ -8,7 +8,14 @@ import { assertMatchingWasmBuildIdentities, WASM_FLAVOR_NAMES } from './wasm-bui
 
 const require = createRequire(import.meta.url);
 
-const mode = process.argv[2] ?? 'default';
+const options = process.argv.slice(2);
+const noInstall = options.includes('--no-install');
+const modes = options.filter(option => option !== '--no-install');
+if (modes.length > 1 || options.filter(option => option === '--no-install').length > 1) {
+  console.error('Usage: node scripts/build-wasm.mjs [default|simd|relaxed-simd] [--no-install]');
+  process.exit(2);
+}
+const mode = modes[0] ?? 'default';
 const env = { ...process.env };
 let outName = 'ndarx_wasm';
 const wasmDist = join(process.cwd(), 'wasm-dist');
@@ -28,16 +35,6 @@ const flavorNames = WASM_FLAVOR_NAMES;
 const generatedSuffixes = ['.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts'];
 const namesToClean = mode === 'default' ? flavorNames : [outName];
 mkdirSync(wasmDist, { recursive: true });
-for (const name of namesToClean) {
-  for (const suffix of generatedSuffixes) {
-    rmSync(join(wasmDist, `${name}${suffix}`), { force: true });
-  }
-}
-if (mode === 'default') {
-  rmSync(join(wasmDist, 'package.json'), { force: true });
-  rmSync(join(wasmDist, '.gitignore'), { force: true });
-  rmSync(join(wasmDist, '.npmignore'), { force: true });
-}
 
 const temporaryName = `.build-${outName}-${process.pid}`;
 const temporaryDirectory = join(wasmDist, temporaryName);
@@ -45,6 +42,7 @@ rmSync(temporaryDirectory, { recursive: true, force: true });
 
 const args = [
   'build',
+  ...(noInstall ? ['--mode', 'no-install'] : []),
   'crates/wasm',
   '--target',
   'nodejs',
@@ -81,6 +79,18 @@ if (missingArtifact) {
   rmSync(temporaryDirectory, { recursive: true, force: true });
   console.error(`wasm-pack did not produce expected artifact: ${missingArtifact.filename}`);
   process.exit(1);
+}
+// Failed compilation/tool installation must not destroy the last usable build.
+// Clear stale flavors only after a complete replacement has been staged.
+for (const name of namesToClean) {
+  for (const suffix of generatedSuffixes) {
+    rmSync(join(wasmDist, `${name}${suffix}`), { force: true });
+  }
+}
+if (mode === 'default') {
+  for (const filename of ['package.json', '.gitignore', '.npmignore']) {
+    rmSync(join(wasmDist, filename), { force: true });
+  }
 }
 for (const { filename, source } of completedArtifacts) {
   renameSync(source, join(wasmDist, filename));

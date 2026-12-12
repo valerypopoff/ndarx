@@ -176,8 +176,8 @@ def _shape_layout(api: str, rng: np.random.Generator, count: int) -> list[Fixtur
     elif api == "NdArray.reshape":
         shapes = [
             ([1], []), ([], [1]), ([6], [2, 3]), ([2, 3], [3, 2]),
-            ([2, 4], [4, 2]), ([0], [0, 2]), ([4], [4]),
-            ([3, 4], [2, 6]), ([3, 4], [4, 3]),
+            ([2, 2, 3], [3, 4]), ([0], [0, 2]), ([4], [4]),
+            ([3, 4], [2, 6]), ([3, 4], [2, 2, 3]),
         ]
         for index, (shape, target) in enumerate(shapes):
             source = _finite_array(rng, shape)
@@ -271,23 +271,21 @@ def _binary_inputs(
     rng: np.random.Generator,
     draw: int,
 ) -> tuple[str, np.ndarray, np.ndarray]:
-    if api == "power":
-        shape = [1, 4, 2, 3, 5, 1, 4][draw]
-        shape_list = [] if shape == 1 and draw == 5 else [shape]
-        left = np.abs(_finite_array(rng, shape_list, low=0, high=6)) + 0.5
-        right = rng.integers(0, 4, size=left.size).astype(np.float64).reshape(shape_list)
-        return ("scalar" if not shape_list else "finite", left, right)
-    if draw in {2, 3}:
-        left = _finite_array(rng, [2, 3])
-        right = _finite_array(rng, [3])
+    if draw == 2:
+        left = _finite_array(rng, [3])
+        right = _finite_array(rng, [2, 3])
+        scenario = "broadcast"
+    elif draw == 3:
+        left = _finite_array(rng, [3, 1])
+        right = _finite_array(rng, [1, 4])
         scenario = "broadcast"
     elif draw == 4:
         left = _finite_array(rng, [])
-        right = _finite_array(rng, [])
+        right = _finite_array(rng, [2, 3])
         scenario = "scalar"
-    elif draw == 6 and api == "add":
-        left = _finite_array(rng, [3, 1])
-        right = _finite_array(rng, [1, 4])
+    elif draw == 6:
+        left = _finite_array(rng, [2, 1, 3])
+        right = _finite_array(rng, [1, 4, 1])
         scenario = "broadcast"
     else:
         shape = [4] if draw % 2 == 0 else [2, 3]
@@ -296,6 +294,9 @@ def _binary_inputs(
         scenario = "finite"
     if api == "divide":
         right = np.where(np.abs(right) < 0.125, 1.25, right)
+    elif api == "power":
+        left = np.abs(left) + 0.5
+        right = rng.integers(0, 4, size=right.size).astype(np.float64).reshape(right.shape)
     return scenario, left, right
 
 
@@ -348,13 +349,17 @@ def _elementwise(api: str, rng: np.random.Generator, count: int) -> list[Fixture
         }.get(api, api)
         np_fn = getattr(np, np_name)
         for draw in range(count):
-            if draw in {2, 3} and api in {"lessEqual", "greater"}:
-                left = _finite_array(rng, [2, 3])
-                right = _finite_array(rng, [3])
+            if draw == 2:
+                left = _finite_array(rng, [3])
+                right = _finite_array(rng, [2, 3])
+                scenario = "broadcast"
+            elif draw == 3:
+                left = _finite_array(rng, [3, 1])
+                right = _finite_array(rng, [1, 4])
                 scenario = "broadcast"
             elif draw == 4:
                 left = _finite_array(rng, [])
-                right = _finite_array(rng, [])
+                right = _finite_array(rng, [2, 3])
                 scenario = "scalar"
             else:
                 shape = [5] if draw % 2 == 0 else [2, 3]
@@ -374,22 +379,43 @@ def _elementwise(api: str, rng: np.random.Generator, count: int) -> list[Fixture
     return specs
 
 
+def _reduction_view(source: np.ndarray, draw: int) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    if draw % 5 == 1:
+        return source.T, [{"kind": "transpose"}]
+    if draw % 5 == 2:
+        return source[::-1, :], [{"kind": "slice", "index": "::-1,:"}]
+    if draw % 5 == 3:
+        return source[1:, :], [{"kind": "slice", "index": "1:,:"}]
+    if draw % 5 == 4:
+        return np.broadcast_to(source[:1, :], source.shape), [
+            {"kind": "slice", "index": ":1,:"},
+            {"kind": "broadcast", "shape": list(source.shape)},
+        ]
+    return source, []
+
+
 def _reduction(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]:
     specs: list[FixtureSpec] = []
     if api in {"variance", "std"}:
         np_fn = np.var if api == "variance" else np.std
         for draw in range(count):
             source = _finite_array(rng, [2 + draw % 2, 3])
+            view, layout = _reduction_view(source, draw)
+            ddof = draw % 2
+            args: dict[str, Any] = {
+                "a": _values(source), "a_shape": list(source.shape),
+                **({"a_layout": layout} if layout else {}), "ddof": ddof,
+            }
             if draw % 3 == 0:
                 op = f"{api}All"
-                expected = _scalar_result(np_fn(source))
-                args: dict[str, Any] = {"nested": source.tolist()}
+                expected = _scalar_result(np_fn(view, ddof=ddof))
                 scenario = "all"
             else:
                 axis = draw % 2
+                keepdims = draw % 2 == 0
                 op = f"{api}Axis"
-                expected = _array_result(np_fn(source, axis=axis))
-                args = {"nested": source.tolist(), "axis": axis}
+                expected = _array_result(np_fn(view, axis=axis, ddof=ddof, keepdims=keepdims))
+                args.update(axis=axis, keepdims=keepdims)
                 scenario = "axis"
             specs.append((scenario, "alpha_workflow", op, args, expected))
         return specs
@@ -400,11 +426,13 @@ def _reduction(api: str, rng: np.random.Generator, count: int) -> list[FixtureSp
     nan_api = api.startswith("nan")
     for draw in range(count):
         if api in {"argmin", "argmax"}:
-            source = _finite_array(rng, [5 + draw % 3], fractional=False)
+            source = _finite_array(rng, [2, 3], fractional=False)
             source += np.arange(source.size).reshape(source.shape) * 0.01
+            view, layout = _reduction_view(source, draw)
             specs.append(("all", "reductions", all_op, {
                 "a": _values(source), "a_shape": list(source.shape),
-            }, _scalar_result(np_fn(source))))
+                **({"a_layout": layout} if layout else {}),
+            }, _scalar_result(np_fn(view))))
             continue
         if api == "prod" and draw == count - 1:
             source = np.array([], dtype=np.float64)
@@ -416,24 +444,27 @@ def _reduction(api: str, rng: np.random.Generator, count: int) -> list[FixtureSp
         if nan_api:
             source = source.copy()
             source.flat[draw % source.size] = np.nan
+        view, layout = _reduction_view(source, draw)
         if draw in {0, 3}:
             with np.errstate(all="ignore"):
-                expected = _scalar_result(np_fn(source))
+                expected = _scalar_result(np_fn(view))
             scenario = "nan" if nan_api else "all"
             specs.append((scenario, "nan_reductions" if nan_api else "reductions", all_op, {
                 "a": _values(source), "a_shape": list(source.shape),
+                **({"a_layout": layout} if layout else {}),
             }, expected))
         else:
             axis = draw % 2
-            keepdims = api in {"sum", "mean"} and draw == 2
+            keepdims = draw == 2
             kwargs = {"axis": axis}
             if keepdims:
                 kwargs["keepdims"] = True
             with np.errstate(all="ignore"):
-                expected = _array_result(np_fn(source, **kwargs))
+                expected = _array_result(np_fn(view, **kwargs))
             scenario = "nan" if nan_api else "keepdims" if keepdims else "axis"
             args = {
                 "a": _values(source), "a_shape": list(source.shape), "axis": axis,
+                **({"a_layout": layout} if layout else {}),
             }
             if keepdims:
                 args["keepdims"] = True
@@ -487,13 +518,26 @@ def _linalg(api: str, rng: np.random.Generator, count: int) -> list[FixtureSpec]
         ]
     specs: list[FixtureSpec] = []
     np_fn = np.dot if api == "dot" else np.matmul
+    matrix_draw = 0
     for left_shape, right_shape, scenario in configs:
         left = _finite_array(rng, left_shape, low=-3, high=4)
         right = _finite_array(rng, right_shape, low=-3, high=4)
-        specs.append((scenario, api, api, {
+        args = {
             "a": _values(left), "a_shape": left_shape,
             "b": _values(right), "b_shape": right_shape,
-        }, _array_result(np_fn(left, right))))
+        }
+        if api == "matmul" and scenario == "matrix-matrix":
+            # Keep the seed/draw/shape budget, but prove actual operand views.
+            if matrix_draw == 0:
+                base = left.T.copy()
+                args.update({"a": _values(base), "a_shape": list(base.shape), "a_layout": "transpose"})
+                left = base.T
+            else:
+                base = right.T.copy()
+                args.update({"b": _values(base), "b_shape": list(base.shape), "b_layout": "transpose"})
+                right = base.T
+            matrix_draw += 1
+        specs.append((scenario, api, api, args, _array_result(np_fn(left, right))))
     if len(specs) != count:
         raise ValueError(f"{api}: generated {len(specs)} linear-algebra cases, expected {count}")
     return specs

@@ -32,11 +32,54 @@ The same target assertion runs on the direct host jobs before and after publicat
 
 ## Node-targeted Wasm
 
+The local Windows preview examples require native for repeated large jobs.
+These are application limits. They leave the general package loader and
+published runtime policy unchanged. An explicit mismatched tier fails even
+for small work. When native is missing or Wasm is forced, the executing
+worker checks these bounds before calling numerical kernels.
+
+- Telemetry allows up to 100,000 total row visits per analysis
+  (`rows × iterations`) in either precision. Only the explicit diagnostic
+  combination `wasm --diagnostic-wasm` opts into the historical stress path.
+  Keep that path inside `run-worker.mjs` with the original RSS and time stops.
+- A batch Wasm generation permits up to 100 jobs, 1,000,000 cumulative
+  rows, 8,000,000 cumulative sample elements and 8,000,000 cumulative
+  projected elements. Each request allows at most 16 features and 16 outputs.
+  These counts include admitted numerical failures and full projections in
+  summary mode. One million-row 8×8 job exhausts the generation. The
+  100-job large soak requires native. For more work, install the matching
+  native package. There is no automatic retry.
+
+These engineering limits bound the tested workloads. They do not guarantee
+a memory ceiling for every mix of inputs.
+
 The Wasm package is a fallback for Node.js 22 and 24. The retained scalar artifact is mandatory; SIMD and relaxed-SIMD flavors are optional accelerators selected by feature probing. Release CI runs the full forced-Wasm suite and the packed root-only fallback smoke on both Node majors.
 
 This does not establish browser, Deno, Bun, edge-worker, or WASI support.
 
+**Known pre-release memory limitation:** local Wasm archives still fail ordinary
+million-row telemetry stress on Windows/Node 22/24 at the application's 1 GiB
+process stop, despite passing numerical and explicit-GC checks. The last measured
+variance/std-copy-reduced candidate failed once on each major; repeated failing
+runs were stopped. The [statistics packet](developer-preview.md#next-packet-read-only-statistics-without-input-sized-scratch)
+records the latest exact archives and failures. The earlier
+[memory-reliability packet](developer-preview.md#memory-reliability-implementation-2026-10-11)
+records raw/facade controls, delayed wrapper finalization and reusable linear
+high-water, with an explicit storage/lifetime design hold and unchanged
+acceptance target. Correctness and fallback loading do not establish bounded
+memory for repeated large jobs. This remains an open product issue, not a
+change to the runtime matrix or permission to claim the fallback ready.
+
 ## Changing the matrix
+
+Local product work currently targets Windows x64 with Node 22/24. The
+[local preview helper](../examples/preview-consumer/prepare-local.mjs) verifies
+the actual selected backend and retains root/native hashes. This engineering
+route does not change any target floor or satisfy the seven-target publisher.
+For large repeated work, assert native selection explicitly; fallback loading
+and small numerical parity do not establish the Wasm ordinary-memory contract.
+The [Wasm ownership disposition](developer-preview.md#p3b-wasm-ownership-disposition)
+is DESIGN HOLD, not a successful storage repair.
 
 Changing a runtime claim requires one coordinated change:
 

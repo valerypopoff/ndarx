@@ -14,6 +14,7 @@
  *   node scripts/generate-compat-matrix.mjs --stable --adaptive-rsd 5
  *   node scripts/generate-compat-matrix.mjs --profile local
  *   node scripts/generate-compat-matrix.mjs --inventory-only
+ *   node scripts/generate-compat-matrix.mjs --inventory-only --check
  */
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -37,6 +38,10 @@ const CLI_ARGS = process.argv.slice(2);
 const FAST_MODE = CLI_ARGS.includes('--fst') || CLI_ARGS.includes('--fast');
 const STABLE_MODE = CLI_ARGS.includes('--stable');
 const INVENTORY_ONLY = CLI_ARGS.includes('--inventory-only');
+const CHECK_MODE = CLI_ARGS.includes('--check');
+if (CHECK_MODE && !INVENTORY_ONLY) {
+  throw new Error('--check requires --inventory-only; checking must not run benchmarks.');
+}
 const FORCE_ISOLATE_HARNESSES = CLI_ARGS.includes('--isolate-harnesses');
 const FORCE_DISABLE_ISOLATE_HARNESSES = CLI_ARGS.includes('--no-isolate-harnesses');
 const PROFILE_LOCAL_FLAG = CLI_ARGS.includes('--local');
@@ -4304,7 +4309,7 @@ function validateGeneratedArtifacts(entries, markdown, jsonData) {
 // Main
 // ---------------------------------------------------------------------------
 
-if (!existsSync(DOCS_DIR)) mkdirSync(DOCS_DIR);
+if (!CHECK_MODE && !existsSync(DOCS_DIR)) mkdirSync(DOCS_DIR);
 
 const testInfo = withProgress('Scanning tests', () => scanTestFiles());
 const manualNotes = withProgress('Loading manual notes block', () => loadManualNotesBlock());
@@ -4314,12 +4319,29 @@ const jsonData = withProgress('Generating compatibility JSON', () => generateJSO
 withProgress('Validating generated artifacts', () => validateGeneratedArtifacts(COMPAT_ENTRIES, md, jsonData));
 const json = JSON.stringify(jsonData, null, 2);
 
-withProgress('Writing compatibility-matrix.md', () => writeFileSync(MATRIX_MD_PATH, md));
-withProgress('Writing compatibility-matrix.json', () => writeFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), json));
+if (CHECK_MODE) {
+  const committedJson = JSON.parse(readFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), 'utf8'));
+  const committedContent = { ...committedJson };
+  const currentContent = { ...jsonData };
+  delete committedContent.generated;
+  delete currentContent.generated;
+  const normalizeMarkdown = (value) => value.replace(/\r\n?/g, '\n').replace(
+    /on \d{4}-\d{2}-\d{2}\./,
+    'on YYYY-MM-DD.',
+  );
+  if (JSON.stringify(committedContent) !== JSON.stringify(currentContent)
+      || normalizeMarkdown(readFileSync(MATRIX_MD_PATH, 'utf8')) !== normalizeMarkdown(md)) {
+    throw new Error('Compatibility matrix artifacts are out of date. Run npm run compat:matrix and commit both files.');
+  }
+  console.log('Compatibility matrix JSON and Markdown are up to date.');
+} else {
+  withProgress('Writing compatibility-matrix.md', () => writeFileSync(MATRIX_MD_PATH, md));
+  withProgress('Writing compatibility-matrix.json', () => writeFileSync(join(DOCS_DIR, 'compatibility-matrix.json'), json));
 
-console.log(`✔ Compatibility matrix generated:`);
-console.log(`  docs/compatibility-matrix.md`);
-console.log(`  docs/compatibility-matrix.json`);
-console.log(`  Tracked: ${COMPAT_ENTRIES.length} APIs (${COMPAT_ENTRIES.filter(e => e.status === 'implemented').length} analogues exist, ${COMPAT_ENTRIES.filter(e => e.status === 'partial').length} subsets/analogues, ${COMPAT_ENTRIES.filter(e => e.status === 'unsupported').length} unsupported)`);
-console.log(`  Tests: ${testInfo.totalTests} across ${Object.keys(testInfo.testCounts).length} files`);
-console.log(`  Total time: ${((Date.now() - SCRIPT_START) / 1000).toFixed(1)}s`);
+  console.log(`✔ Compatibility matrix generated:`);
+  console.log(`  docs/compatibility-matrix.md`);
+  console.log(`  docs/compatibility-matrix.json`);
+  console.log(`  Tracked: ${COMPAT_ENTRIES.length} APIs (${COMPAT_ENTRIES.filter(e => e.status === 'implemented').length} analogues exist, ${COMPAT_ENTRIES.filter(e => e.status === 'partial').length} subsets/analogues, ${COMPAT_ENTRIES.filter(e => e.status === 'unsupported').length} unsupported)`);
+  console.log(`  Tests: ${testInfo.totalTests} across ${Object.keys(testInfo.testCounts).length} files`);
+  console.log(`  Total time: ${((Date.now() - SCRIPT_START) / 1000).toFixed(1)}s`);
+}

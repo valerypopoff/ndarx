@@ -33,6 +33,9 @@ export const WORKFLOW_DIAGNOSTIC_CASES = Object.freeze([
   freezeCase({ id: 'preprocess-worker-1k', kind: 'workflow', scenario: 'owned-worker', rows: 1_000, profile: 'full' }),
   freezeCase({ id: 'preprocess-worker-10k', kind: 'workflow', scenario: 'owned-worker', rows: 10_000, profile: 'full' }),
   freezeCase({ id: 'preprocess-worker-100k', kind: 'workflow', scenario: 'owned-worker', rows: 100_000, profile: 'full' }),
+  ...['full', 'summary'].flatMap(outputMode => ['inline', 'owned-worker'].map(scenario =>
+    freezeCase({ id: `batch-${outputMode}-${scenario === 'inline' ? 'inline' : 'worker'}-1k`,
+      kind: 'workflow', task: 'batch-projection', outputMode, scenario, rows: 1_000, profile: 'full' }))),
 ]);
 
 const CASE_BY_ID = new Map(WORKFLOW_DIAGNOSTIC_CASES.map((benchmarkCase) => [benchmarkCase.id, benchmarkCase]));
@@ -123,38 +126,63 @@ function operationOracle(benchmarkCase, inputs) {
   throw new Error(`unknown operation diagnostic case ${operation}`);
 }
 
-function preprocessOracle(rows, samples) {
-  const means = new Float64Array(WORKFLOW_COLUMN_COUNT);
+// Keep expected outputs independent of both the measured adapter and
+// the reduction order used by its backend.
+function compensatedMean(rows, read) {
+  let sum = 0, correction = 0;
+  for (let row = 0; row < rows; row++) {
+    const term = read(row) - correction;
+    const next = sum + term;
+    correction = (next - sum) - term;
+    sum = next;
+  }
+  return sum / rows;
+}
+
+export function preprocessOracle(rows, samples, outputMode) {
+  const shifted = (row, column) => samples[row * WORKFLOW_COLUMN_COUNT + column] - samples[column];
+  const centers = new Float64Array(WORKFLOW_COLUMN_COUNT);
   const scales = new Float64Array(WORKFLOW_COLUMN_COUNT);
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) means[column] += samples[(row * WORKFLOW_COLUMN_COUNT) + column];
-  }
-  for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) means[column] /= rows;
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) {
-      const distance = samples[(row * WORKFLOW_COLUMN_COUNT) + column] - means[column];
-      scales[column] += distance * distance;
-    }
-  }
-  for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) {
-    scales[column] = Math.sqrt(scales[column] / rows);
-    assert(Number.isFinite(scales[column]) && scales[column] !== 0,
+  for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column++) {
+    centers[column] = compensatedMean(rows, row => shifted(row, column));
+    scales[column] = Math.sqrt(compensatedMean(rows, row => (shifted(row, column) - centers[column]) ** 2));
+    assert(Number.isFinite(scales[column]) && scales[column] > 0,
       `preprocess oracle has a constant column ${column}`);
   }
   const standardizedMeans = new Float64Array(WORKFLOW_COLUMN_COUNT);
   const firstProjection = new Float64Array(WORKFLOW_PROJECTION_WIDTH);
+  const complete = outputMode ? new Float64Array(rows * WORKFLOW_PROJECTION_WIDTH) : null;
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) {
-      const standardized = (samples[(row * WORKFLOW_COLUMN_COUNT) + column] - means[column]) / scales[column];
+      const standardized = (shifted(row, column) - centers[column]) / scales[column];
       standardizedMeans[column] += standardized;
-      if (row === 0) {
+      if (row === 0 || complete) {
         for (let output = 0; output < WORKFLOW_PROJECTION_WIDTH; output += 1) {
-          firstProjection[output] += standardized * WORKFLOW_PROJECTION_WEIGHTS[(column * WORKFLOW_PROJECTION_WIDTH) + output];
+          const value = standardized * WORKFLOW_PROJECTION_WEIGHTS[(column * WORKFLOW_PROJECTION_WIDTH) + output];
+          if (row === 0) firstProjection[output] += value;
+          if (complete) complete[row * WORKFLOW_PROJECTION_WIDTH + output] += value;
         }
       }
     }
   }
   for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) standardizedMeans[column] /= rows;
+  if (outputMode === 'full') return { values: complete, shape: [rows, WORKFLOW_PROJECTION_WIDTH] };
+  if (outputMode === 'summary') {
+    const values = new Float64Array(4 * WORKFLOW_PROJECTION_WIDTH);
+    for (let output = 0; output < WORKFLOW_PROJECTION_WIDTH; output++) {
+      const read = row => complete[row * WORKFLOW_PROJECTION_WIDTH + output];
+      let min = Infinity, max = -Infinity;
+      const mean = compensatedMean(rows, row => {
+        const value = read(row);
+        min = Math.min(min, value); max = Math.max(max, value);
+        return value;
+      });
+      values[output] = mean;
+      values[WORKFLOW_PROJECTION_WIDTH + output] = Math.sqrt(compensatedMean(rows, row => (read(row) - mean) ** 2));
+      values[2 * WORKFLOW_PROJECTION_WIDTH + output] = min; values[3 * WORKFLOW_PROJECTION_WIDTH + output] = max;
+    }
+    return { values, shape: [4, WORKFLOW_PROJECTION_WIDTH] };
+  }
   const values = new Float64Array(WORKFLOW_COLUMN_COUNT + WORKFLOW_PROJECTION_WIDTH);
   values.set(standardizedMeans);
   values.set(firstProjection, WORKFLOW_COLUMN_COUNT);
@@ -201,7 +229,8 @@ export function createWorkflowFixture(benchmarkCase) {
     ? createOperationFixture(benchmarkCase)
     : (() => {
       const samples = createPreprocessSamples(benchmarkCase.rows);
-      return { inputs: { samples }, expected: preprocessOracle(benchmarkCase.rows, samples) };
+      return { inputs: { samples }, expected: preprocessOracle(benchmarkCase.rows, samples,
+        benchmarkCase.task === 'batch-projection' ? benchmarkCase.outputMode : undefined) };
     })();
   return Object.freeze({
     schemaVersion: WORKFLOW_DIAGNOSTIC_CASE_SCHEMA,

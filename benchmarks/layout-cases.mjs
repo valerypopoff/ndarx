@@ -92,8 +92,11 @@ function createInput(api, shape, layout, operand, label) {
   backingValues[0] = saved;
   let view = backing;
   const last = shape.length - 1;
-  if (layout === 'stride2') view = backing.sliceAxis(last, 1, 2 * shape[last], 2);
-  if (layout === 'reverse2') view = backing.sliceAxis(last, 2 * shape[last] - 1, 0, -2);
+  if (layout === 'stride2' || layout === 'reverse2') {
+    const end = 2 * shape[last];
+    const slice = layout === 'stride2' ? `1:${end}:2` : `${end - 1}:0:-2`;
+    view = backing.getItem(':,'.repeat(last) + slice);
+  }
   if (layout === 'transpose') {
     if (shape.length === 2) view = backing.T;
     else {
@@ -129,15 +132,11 @@ function createInput(api, shape, layout, operand, label) {
 }
 
 export function stableLayoutUnsupportedReason(spec) {
-  if (spec.layout !== 'contiguous' && !(spec.operation === 'copy' && spec.layout === 'transpose')) {
-    return spec.operation === 'copy' ? 'stable copy accepts C/F contiguous arrays, not stepped views'
-      : `stable ${spec.operation} accepts C-contiguous inputs, not this layout`;
-  }
-  if (spec.operation === 'matmul' && spec.aShape.length > 2
-      && JSON.stringify(spec.aShape) !== '[2,2,3]') {
-    return 'stable matmul only records the [2,2,3] @ [2,3,2] batched shape';
-  }
-  return null;
+  // Catalog entries are Float64. Add and materialization accept every
+  // catalog layout, matrix products still require dense rank-2 or C batches.
+  if (spec.operation !== 'matmul' || spec.layout === 'contiguous') return null;
+  if (spec.aShape.length === 2 && spec.layout === 'transpose') return null;
+  return 'stable matmul requires dense rank-2 or C-contiguous batched inputs';
 }
 
 function expectedOutput(spec) {

@@ -1,0 +1,181 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { tier } from '../../js/index.js';
+import { NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak } from '../support/native-memory-soak.mjs';
+import { EXPORT_LENGTHS, finishExportReport, validateExportSamples, verifyValues } from '../support/native-export-soak.mjs';
+
+const child = fileURLToPath(new URL('../support/native-memory-child.mjs', import.meta.url));
+const run = (mode: string, exposeGc: boolean) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, NDARX_FORCE_WASM: '' };
+  // A caller's NODE_OPTIONS must not silently expose GC in the ordinary test.
+  delete env.NODE_OPTIONS;
+  const result = spawnSync(process.execPath, [
+    ...(exposeGc ? ['--expose-gc'] : []), child, mode,
+  ], { env, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+  expect(result.error, result.error?.message).toBeUndefined();
+  expect(result.status, result.stderr || result.stdout).toBe(0);
+  return JSON.parse(result.stdout.trim());
+};
+
+// CI must never turn a missing native binary into a successful skipped suite.
+it('loads the backend selected by the integration job', () => {
+  const expected = process.env.NDARX_EXPECT_TIER;
+  if (expected) expect(tier).toBe(expected);
+  if (process.env.NDARX_FORCE_WASM === '1') expect(tier).toBe('wasm');
+  expect(['native', 'wasm']).toContain(tier);
+});
+
+describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', () => {
+  it.each(['sum', 'matmul'])('exits cleanly after worker-only parallel %s in fresh processes', (kind) => {
+    const script = fileURLToPath(new URL('../support/native-worker-teardown.mjs', import.meta.url));
+    const env = { ...process.env, NDARX_FORCE_WASM: '' }; delete env.NODE_OPTIONS;
+    for (let repetition = 0; repetition < 12; repetition++) {
+      const result = spawnSync(process.execPath, [script, process.cwd(), kind],
+        { env, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+      expect(result.error).toBeUndefined();
+      // Checking JSON alone misses a native crash after the success report.
+      expect(result.status, result.stderr || result.stdout).toBe(0);
+      expect(JSON.parse(result.stdout).workerExit).toBe(0);
+    }
+  }, 45_000);
+
+  it.each(['smoke', 'smoke-reverse', 'float32-smoke', 'float32-smoke-reverse'])('checks the ordinary large-export protocol (%s), not full acceptance', (variant) => {
+    const env = { ...process.env, NDARX_FORCE_WASM: '' };
+    delete env.NODE_OPTIONS;
+    const script = fileURLToPath(new URL('../support/native-export-soak.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, [script, process.cwd(), variant],
+      { env, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    const report = JSON.parse(result.stdout);
+    expect(report.mode).toBe('native-export-control-only');
+    if (variant.startsWith('float32-')) expect(report.dtype).toBe('float32');
+    expect(report.samples.map((sample: { checkedValues: number }) => sample.checkedValues)).toEqual([16, 32, 16]);
+    expect(report.explicitGc).toBe(false);
+    expect(report.acceptance).toBeUndefined();
+  }, 35_000);
+
+  it('preserves view, copy and exported-buffer lifetimes across collection and errors', () => {
+    expect(run('lifetime', true).mode).toBe('lifetime');
+  }, 65_000);
+
+  it('bounds repeated allocations without explicit garbage collection', () => {
+    expect(run('ordinary', false).samples).toHaveLength(24);
+  }, 65_000);
+
+  it('reclaims composed reduction, broadcast, view and small-matrix results without explicit GC', () => {
+    expect(run('composition', false).samples).toHaveLength(10);
+  }, 65_000);
+
+  it('isolates concurrent environments and finalizes live arrays on worker teardown', () => {
+    expect(run('workers', true).workers).toBe(6);
+  }, 65_000);
+
+  it('runs the manual soak control path in one worker without claiming full acceptance', () => {
+    const report = run('soak-smoke', false);
+    expect(report.mode).toBe('native-memory-soak-control-only');
+    expect(report.samples).toHaveLength(3);
+    expect(report.samples.every((sample: { checkedValues: number }) => sample.checkedValues === 80)).toBe(true);
+    expect(report.acceptance).toBeUndefined();
+    expect(report.mainThread.maximumAllowedRss).toBe(1024 ** 3);
+  }, 65_000);
+
+  it('refuses owner tracing on an ordinary build before running the workload', () => {
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
+    delete env.NDARX_FORCE_WASM;
+    const result = spawnSync(process.execPath, [child, 'soak-trace-smoke', process.cwd()],
+      { env, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    const report = JSON.parse(result.stderr);
+    expect(report.error).toMatch(/benchmark-diagnostics build/);
+    expect(report.samples).toEqual([]);
+  }, 15_000);
+});
+
+describe('manual native soak contract', () => {
+  it('requires the fixed large-export schedule, complete checks and unchanged memory limits', () => {
+    const samples = EXPORT_LENGTHS.map((elements: number, i: number) => ({ batch: i + 1, elements,
+      checkedValues: elements, reverse: false, phase: 'afterAcknowledgementAndYield', rss: 256 * 1024 ** 2 }));
+    expect(EXPORT_LENGTHS[19]).toBe(1_000_000);
+    expect(EXPORT_LENGTHS[99]).toBe(1_000_000);
+    expect(validateExportSamples(samples, false).passes).toBe(true);
+    const f32Samples = samples.map((sample: typeof samples[number]) => ({ ...sample, dtype: 'float32' }));
+    expect(validateExportSamples(f32Samples, false, 'float32').passes).toBe(true);
+    expect(() => validateExportSamples(samples, false, 'float32')).toThrow();
+    expect(() => validateExportSamples(f32Samples, false, 'float64')).toThrow();
+    expect(() => validateExportSamples(samples.slice(1), false)).toThrow();
+    for (const change of [{ elements: 1 }, { checkedValues: 1 }, { batch: 1 },
+      { reverse: true }, { phase: 'beforeYield' }, { rss: NaN }, { rss: 1024 ** 3 }]) {
+      const changed = samples.map((sample: typeof samples[number]) => ({ ...sample }));
+      Object.assign(changed[99], change);
+      expect(() => validateExportSamples(changed, false)).toThrow();
+    }
+    samples[99].rss += 128 * 1024 ** 2;
+    expect(() => validateExportSamples(samples, false)).toThrow(/128 MiB/);
+    let failed: unknown;
+    try {
+      finishExportReport({ samples, reverse: false });
+    } catch (error) {
+      failed = error;
+    }
+    expect(failed).toMatchObject({ exportReport: { samples, acceptance: { passes: false } } });
+  });
+
+  it('checks every transferred value and reports the exact failing element', () => {
+    for (const reverse of [false, true]) {
+      const values = Float64Array.from({ length: 16 }, (_, i) => ((reverse ? 15 - i : i) - 128) / 8);
+      const message = { batch: 1, values };
+      expect(verifyValues(message, 1, reverse, true, 'float64')).toBe(16);
+      values[15] = NaN;
+      expect(() => verifyValues(message, 1, reverse, true, 'float64')).toThrow(/export mismatch at 1\/15/);
+    }
+  });
+
+  it('requires private numeric snapshots with conserved wrapper and backing counts', () => {
+    const valid = Object.fromEntries(NATIVE_MEMORY_FIELDS.map(field => [field, 0]));
+    Object.assign(valid, { liveWrappers: 2, liveBackings: 1, liveBytes: 64,
+      wrapperRegistrations: 3, wrapperReleases: 1, backingRegistrations: 1,
+      bytesRegistered: 64, finalizedWrappers: 1 });
+    const raw = (snapshot: Record<string, number>) => ({ __ndarxNativeMemorySnapshot: () => snapshot });
+    expect(readNativeMemorySnapshot(raw(valid))).toEqual(valid);
+    expect(() => readNativeMemorySnapshot({})).toThrow(/diagnostics build/);
+    for (const change of [{ liveBytes: -1 }, { liveWrappers: NaN },
+      { wrapperReleases: 0 }, { backingReleases: 1 }, { bytesReleased: 64 },
+      { finalizedWrappers: 2 }, { extra: 1 }]) {
+      expect(() => readNativeMemorySnapshot(raw({ ...valid, ...change }))).toThrow();
+    }
+    expect(() => readNativeMemorySnapshot(raw({ ...valid, liveBytes: 2 ** 53 }))).toThrow();
+  });
+
+  const validSamples = () => SOAK_ROWS.map((rows: number, i: number) => ({
+    phase: 'afterYield', batch: i + 1, rows, checkedValues: 80, maximumError: 0, rss: 256 * 1024 ** 2,
+  }));
+
+  it('requires 100 varied batches with matching million-row warmed endpoints', () => {
+    expect(SOAK_ROWS).toHaveLength(100);
+    expect(new Set(SOAK_ROWS)).toEqual(new Set([1024, 250_000, 1_000_000]));
+    expect(SOAK_ROWS[19]).toBe(1_000_000);
+    expect(SOAK_ROWS[99]).toBe(1_000_000);
+    expect(validateSoak(validSamples()).growthBytes).toBe(0);
+    expect(() => validateSoak(validSamples().slice(1))).toThrow(/100 batches/);
+  });
+
+  it('rejects reduced work, invalid outputs, memory excess and changed phases', () => {
+    for (const change of [
+      { rows: 1024 }, { phase: 'beforeYield' }, { checkedValues: 79 },
+      { maximumError: NaN }, { maximumError: 1e-6 }, { rss: 1024 ** 3 }, { batch: 99 },
+    ]) {
+      const samples = validSamples();
+      Object.assign(samples[99], change);
+      expect(() => validateSoak(samples)).toThrow();
+    }
+    const samples = validSamples();
+    samples[99].rss += 128 * 1024 ** 2;
+    expect(() => validateSoak(samples)).toThrow(/128 MiB/);
+    samples[99].rss = samples[19].rss - 1;
+    expect(validateSoak(samples).growthBytes).toBe(-1);
+  });
+});

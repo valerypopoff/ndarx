@@ -1,5 +1,10 @@
 # Alpha delivery: one candidate, two real users
 
+**Execution superseded on 2026-10-23:** [plan.md](../plan.md) owns current
+Windows-first product work. This document retains A0–A6 requirements and dated
+candidate history. Its old source IDs do not authorize a new hosted run. No
+independent testers are available; A5 remains OPEN.
+
 Planned 2026-09-09; reconciled 2026-09-26. **Status: OPEN — A1/A2 source work
 is DONE locally. The corrective `ddac1b4` source passed its own clean A3
 matrix after `8ab8eaa`'s first hosted A4 failed prerequisites. Replacement
@@ -596,12 +601,9 @@ DONE source slices DONE and every unexecuted external gate OPEN. Review a reprod
 and adjacent boundaries once, then run the relevant checks; do not repeatedly reopen whole
 frameworks without a new finding. Full inventories are freeze/release gates, not the edit loop.
 
-**Next executable packet:** finish and validate the authorized non-publishing
-A4 run on exact `ddac1b4`, retaining the root
-plus seven native archives, four observations and original workflow/run/attempt
-identities. If independent testers become available, confirm their two real
-application tasks and OS/Node environments before A5; do not count two runs by
-the same person or maintainer-run exercises. A4 needs release authority and repository access, and A5
-needs the same unexpired A4 bundle. Reserve measurements separately and retain Q1's
-existing retry budget. The `b68396b`/`afbda2d`/`c641dcf` logs remain historical
-evidence, not approval to dispatch those superseded SHAs with newer code.
+**Current next action:** use [plan.md](../plan.md). The old `ddac1b4` run
+and subsequent candidate attempts remain historical evidence, not dispatch
+instructions. Once the Windows product is ready and a hosted run is separately
+authorized, freeze the then-current source and follow the current A3/A4 matrix.
+If independent testers become available, give them the same accepted bundle;
+maintainer runs do not complete A5.

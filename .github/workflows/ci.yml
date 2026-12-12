@@ -98,6 +98,9 @@ jobs:
       - name: Check scalar core without default features
         run: cargo check --locked -p ndarx-core --no-default-features
 
+      - name: Check legacy MKL selector without a vendor download
+        run: cargo test --locked -p ndarx-core --no-default-features --features mkl --lib linalg
+
       - name: Check optional faer backend
         run: cargo check --locked -p ndarx-core --no-default-features --features faer-backend
 
@@ -130,6 +133,8 @@ jobs:
           git diff --exit-code --
           tests/crossval/fixtures.json
           tests/crossval/randomized-alpha-fixtures.json
+          tests/crossval/float32-kernel-reference.json
+          tests/crossval/reduction-recipes.json
           tests/gold/fixtures
 
   js-test:
@@ -185,6 +190,8 @@ jobs:
           npm run runtime:check
 
       - name: Run JS tests
+        env:
+          NDARX_EXPECT_TIER: native
         run: npm run test:ci
 
       - name: Run benchmark tooling contract tests
@@ -193,6 +200,12 @@ jobs:
           npm run bench:install
           npm run bench:comparisons:test
           npm run bench:diagnostic:test
+
+      - name: Test standalone consumer controls (no stress run)
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: |
+          npm run test:preview-consumer
+          node --test examples/preview-consumer/prepare-local.test.mjs scripts/build-wasm.test.mjs
 
       - name: Run bounded alpha memory contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
@@ -246,6 +259,8 @@ jobs:
         run: npm run adapter:check
 
       - name: Run full public facade through Wasm
+        env:
+          NDARX_EXPECT_TIER: wasm
         run: npm run test:ci:wasm:all
 
       - name: Run supported examples through Wasm
@@ -302,30 +317,7 @@ jobs:
           npm run docs:claims
 
       - name: Verify compatibility matrix is up-to-date
-        run: |
-          # Save both committed artifacts for comparison (generation timestamps are volatile).
-          cp docs/compatibility-matrix.json /tmp/compat-before.json
-          cp docs/compatibility-matrix.md /tmp/compat-before.md
-          node scripts/generate-compat-matrix.mjs --inventory-only --quiet
-          node -e "
-            const fs = require('fs');
-            const before = JSON.parse(fs.readFileSync('/tmp/compat-before.json','utf-8'));
-            const after = JSON.parse(fs.readFileSync('docs/compatibility-matrix.json','utf-8'));
-            delete before.generated;
-            delete after.generated;
-            const normalizeMarkdown = (value) => value.replace(
-              /on \\d{4}-\\d{2}-\\d{2}\\./,
-              'on YYYY-MM-DD.',
-            );
-            const jsonMatches = JSON.stringify(before) === JSON.stringify(after);
-            const markdownMatches = normalizeMarkdown(fs.readFileSync('/tmp/compat-before.md','utf-8'))
-              === normalizeMarkdown(fs.readFileSync('docs/compatibility-matrix.md','utf-8'));
-            if (!jsonMatches || !markdownMatches) {
-              console.error('::error::Compatibility matrix artifacts are out of date. Run npm run compat:matrix and commit both files.');
-              process.exit(1);
-            }
-            console.log('Compatibility matrix JSON and Markdown are up to date.');
-          "
+        run: npm run compat:check
 
       - name: Verify compatibility drift checks
         run: npm run compat:drift
@@ -366,7 +358,11 @@ jobs:
       - name: Install cargo-audit with its locked dependency graph
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      - name: Enforce locked RustSec warning policy
+        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0436 --ignore RUSTSEC-2026-0173
+
       - name: Audit Rust dependencies
+        if: ${{ !cancelled() }}
         uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

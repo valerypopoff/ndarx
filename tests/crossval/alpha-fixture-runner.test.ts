@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as ndarx from '../../js/index.js';
 
 import {
   compareAlphaFixtureObservations,
@@ -6,6 +7,7 @@ import {
   serializedValueIncludesString,
   selectAlphaFixtureCases,
   validateAlphaFixture,
+  makeAlphaOperand,
   type AlphaArrayObservation,
   type AlphaScalarObservation,
   type FixtureCase,
@@ -18,6 +20,35 @@ const scalarFixture = (value: FixtureNumber): FixtureCase => ({
   op: 'synthetic',
   args: {},
   expected: { scalar: true, value },
+});
+
+describe('explicit fixture operand layouts', () => {
+  it('retains actual transpose, offset, reverse and zero-stride view metadata', () => {
+    const transposed = makeAlphaOperand(ndarx, [1,2,3,4,5,6], [2,3], 'transpose');
+    expect(transposed.shape).toEqual([3,2]);
+    expect(transposed.isCContiguous).toBe(false);
+    expect(transposed.isFContiguous).toBe(true);
+    expect(transposed.isView).toBe(true);
+    expect(Array.from(ndarx.toTypedArray(transposed))).toEqual([1,4,2,5,3,6]);
+    const offset = makeAlphaOperand(ndarx, [1,2,3,4,5,6], [2,3],
+      [{ kind: 'slice', index: '1:,:' }, { kind: 'transpose' }]);
+    expect(offset.shape).toEqual([3,1]);
+    expect(Array.from(ndarx.toTypedArray(offset))).toEqual([4,5,6]);
+    const reverse = makeAlphaOperand(ndarx, [1,2,3], [3], [{ kind: 'slice', index: '::-1' }]);
+    expect(reverse.strides).toEqual([-1]);
+    expect(Array.from(ndarx.toTypedArray(reverse))).toEqual([3,2,1]);
+    const broadcast = makeAlphaOperand(ndarx, [1,2,3], [3], [{ kind: 'broadcast', shape: [2,3] }]);
+    expect(broadcast.strides).toEqual([0,1]);
+    expect(Array.from(ndarx.toTypedArray(broadcast))).toEqual([1,2,3,1,2,3]);
+  });
+
+  it('rejects unknown, excessive and malformed transforms instead of silently making C copies', () => {
+    for (const layout of [[], {}, 'reverse', [{ kind: 'transpose', extra: true }],
+      Array(4).fill({ kind: 'transpose' }), [{ kind: 'slice', index: '' }],
+      [{ kind: 'broadcast', shape: [257] }], [{ kind: 'broadcast', shape: [2,2,2,2] }]]) {
+      expect(() => makeAlphaOperand(ndarx, [1,2,3], [3], layout)).toThrow(/fixture layout/);
+    }
+  });
 });
 
 const scalarObservation = (value: AlphaScalarObservation['value']): AlphaScalarObservation => ({

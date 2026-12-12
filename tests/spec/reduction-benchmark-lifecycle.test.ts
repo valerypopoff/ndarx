@@ -1,5 +1,6 @@
 import { Bench, Task } from 'tinybench';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerReductionBenchmarks } from '../../benchmarks/register-reductions.js';
+import { describe, expect, it, vi } from 'vitest';
 
 type RegisteredBench = {
   group: string;
@@ -9,7 +10,6 @@ type RegisteredBench = {
 };
 
 async function collectBenchmarks() {
-  vi.resetModules();
   const registered: RegisteredBench[] = [];
   const created: ReturnType<typeof fixture>[] = [];
   let group = '';
@@ -26,7 +26,7 @@ async function collectBenchmarks() {
   }
   const ones = vi.fn((shape: number[]) => fixture('ones', shape[0]));
   const arange = vi.fn((size: number) => fixture('arange', size));
-  vi.doMock('vitest', () => ({
+  registerReductionBenchmarks({ ones, arange,
     describe: (name: string, register: () => void) => {
       const previous = group;
       group = name;
@@ -35,17 +35,9 @@ async function collectBenchmarks() {
     bench: (name: string, run: () => unknown, options: RegisteredBench['options']) => {
       registered.push({ group, name, run, options });
     },
-  }));
-  vi.doMock('../../js/experimental.js', () => ({ ones, arange }));
-  await import('../../benchmarks/reduction-parallel.bench.js');
+  });
   return { registered, created, ones, arange };
 }
-
-afterEach(() => {
-  vi.doUnmock('vitest');
-  vi.doUnmock('../../js/experimental.js');
-  vi.resetModules();
-});
 
 describe('selected-only reduction benchmark fixtures', () => {
   it('registers the existing inventory without allocating even the 800 MB fixture', async () => {

@@ -11,8 +11,8 @@ const hasVitestOption = (name) => passthrough.some((arg) => arg === `--${name}` 
 // Vitest forks can close a child IPC channel before a contract reports its own
 // result on high-core Windows hosts. Keep the canonical launcher deterministic;
 // maintainers can still opt into a measured worker count explicitly.
-const callerControlsWorkers = hasVitestOption('maxWorkers') || hasVitestOption('minWorkers');
-const workerBounds = callerControlsWorkers ? [] : ['--maxWorkers=1', '--minWorkers=1'];
+const callerControlsWorkers = hasVitestOption('maxWorkers');
+const workerBounds = callerControlsWorkers ? [] : ['--maxWorkers=1'];
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const vitestCli = join(__dirname, '..', 'node_modules', 'vitest', 'vitest.mjs');

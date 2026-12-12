@@ -220,6 +220,7 @@ const STABLE_BACKEND_METHODS = [
   'sumAll',
   'sumAxis',
   'take',
+  'toF32TypedArray',
   'toF64Array',
   'toF64TypedArray',
   'varAll',
@@ -556,7 +557,7 @@ const _rawMaxAllScalar = binding.maxAllScalar as RawScalarReductionBinding | und
 
 const ARENA_RESULT_FUNCTIONS = [
   // Creation
-  'zeros', 'ones', 'empty', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
+  'zeros', 'ones', 'empty', 'fromFloat32Array', 'fromFloat64Array', 'fromInt32Array', 'array', 'linspace', 'full',
   'eye', 'diag', 'tril', 'triu',
   // Ufuncs / comparisons
   'addScalar', 'subtractScalar', 'multiplyScalar', 'divideScalar', 'power', 'powerScalar',
@@ -1163,6 +1164,7 @@ export const NdArray = binding.NdArray as NdArrayConstructor;
 type ArrayFactoryBindings = {
   empty?: (shape: number[], dtype?: string | null) => INdArray;
   fromFloat64Array(data: Float64Array, shape: number[]): INdArray;
+  fromFloat32Array(data: Float32Array, shape: number[]): INdArray;
   fromInt32Array(data: Int32Array, shape: number[]): INdArray;
   array(data: number[], shape: number[], dtype?: string | null): INdArray;
   linspace(start: number, stop: number, num?: number | null, dtype?: string | null): INdArray;
@@ -1194,6 +1196,34 @@ export const fromFloat64Array = (data: Float64Array, shape: readonly number[]): 
     for (let i = 0; i < dataLength; i++) snapshot[i] = data[i];
   }
   return arrayFactoryBindings.fromFloat64Array(snapshot, normalizedShape);
+};
+const validateTypedArrayAttachment = Float32Array.prototype.values;
+const Float32Storage = Float32Array;
+const float32ByteOffset = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Float32Array.prototype), 'byteOffset',
+)?.get;
+export const fromFloat32Array = (data: Float32Array, shape: readonly number[]): INdArray => {
+  const normalizedShape = validateShapeVector(shape, 'fromFloat32Array shape');
+  const expected = checkedArrayByteSize(normalizedShape, 4, 'fromFloat32Array output');
+  if (intrinsicTypedArrayName(data) !== 'Float32Array') {
+    throw new TypeError('fromFloat32Array expects a Float32Array');
+  }
+  // Intrinsic validation rejects detached input even for shape [0], without
+  // trusting shadowed properties or allocating a second ordinary-input copy.
+  intrinsicApply(validateTypedArrayAttachment, data, []);
+  const length = intrinsicTypedArrayLength(data);
+  if (length !== expected) throw new RangeError(`[NDARX_E_VALUE] fromFloat32Array: data length ${length} does not match shape size ${expected}`);
+  const buffer = intrinsicTypedArrayBuffer(data);
+  if (!float32ByteOffset) throw new TypeError('TypedArray byteOffset getter is unavailable');
+  // Pass an unspoofed view to wasm-bindgen too: its generated ingress uses
+  // .length/.set, so caller-owned shadow properties must not reach that glue.
+  const view = new Float32Storage(buffer, intrinsicApply(float32ByteOffset, data, []), length);
+  let snapshot = view;
+  if (isSharedArrayBuffer(buffer)) {
+    snapshot = new Float32Storage(length);
+    for (let i = 0; i < length; i++) snapshot[i] = view[i];
+  }
+  return arrayFactoryBindings.fromFloat32Array(snapshot, normalizedShape);
 };
 export const fromInt32Array = (data: Int32Array, shape: readonly number[]): INdArray => {
   const normalizedShape = validateShapeVector(shape, 'fromInt32Array shape');

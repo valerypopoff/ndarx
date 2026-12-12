@@ -35,8 +35,10 @@ import {
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
+  // Git/Windows scanners can briefly retain handles after the child exits.
+  // Retry only deletion of our mkdtemp fixtures; persistent failures still fail.
   await Promise.all(temporaryDirectories.splice(0).map((directory) =>
-    rm(directory, { recursive: true, force: true })));
+    rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })));
 });
 
 const runGit = (root: string, args: string[]): string => {

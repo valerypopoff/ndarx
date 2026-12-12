@@ -9,7 +9,10 @@ use crate::pool;
 use crate::shape::{checked_nbytes, checked_shape_size};
 #[cfg(feature = "parallel")]
 use crate::tuning::PARALLEL_LINALG_CONVERT_MIN_ELEMS;
-#[cfg(feature = "faer-backend")]
+#[cfg(all(
+    feature = "faer-backend",
+    not(any(feature = "mkl", feature = "openblas"))
+))]
 use faer::prelude::SpSolver;
 
 fn try_f64_buffer(count: usize, context: &str) -> NdarxResult<Vec<f64>> {
@@ -35,36 +38,18 @@ fn checked_region_end(
         .ok_or_else(|| NdarxError::ValueError(format!("{context}: byte-offset overflow")))
 }
 
-/// Compile-time selected decomposition backend descriptor.
-#[cfg(feature = "mkl")]
+/// Report the actual solve/inverse backend. The legacy mkl selector and
+/// OpenBLAS GEMM builds use the same nalgebra path as scalar builds.
 pub fn configured_decomposition_backend() -> &'static str {
-    "mkl"
-}
-
-/// Compile-time selected decomposition backend descriptor.
-#[cfg(all(not(feature = "mkl"), feature = "openblas"))]
-pub fn configured_decomposition_backend() -> &'static str {
-    "openblas"
-}
-
-/// Compile-time selected decomposition backend descriptor.
-#[cfg(all(
-    not(feature = "mkl"),
-    not(feature = "openblas"),
-    feature = "faer-backend"
-))]
-pub fn configured_decomposition_backend() -> &'static str {
-    "faer"
-}
-
-/// Compile-time selected decomposition backend descriptor.
-#[cfg(all(
-    not(feature = "mkl"),
-    not(feature = "openblas"),
-    not(feature = "faer-backend")
-))]
-pub fn configured_decomposition_backend() -> &'static str {
-    "nalgebra"
+    if cfg!(all(
+        not(feature = "mkl"),
+        not(feature = "openblas"),
+        feature = "faer-backend"
+    )) {
+        "faer"
+    } else {
+        "nalgebra"
+    }
 }
 
 /// Solve a linear system Ax = b.
@@ -821,13 +806,13 @@ mod tests {
     #[cfg(feature = "mkl")]
     #[test]
     fn test_configured_decomposition_backend_mkl() {
-        assert_eq!(configured_decomposition_backend(), "mkl");
+        assert_eq!(configured_decomposition_backend(), "nalgebra");
     }
 
     #[cfg(all(not(feature = "mkl"), feature = "openblas"))]
     #[test]
     fn test_configured_decomposition_backend_openblas() {
-        assert_eq!(configured_decomposition_backend(), "openblas");
+        assert_eq!(configured_decomposition_backend(), "nalgebra");
     }
 
     #[cfg(all(

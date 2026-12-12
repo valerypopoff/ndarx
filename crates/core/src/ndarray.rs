@@ -10,7 +10,7 @@ use crate::pool;
 use crate::shape::{
     checked_allocation_nbytes, checked_byte_offset, checked_c_strides, checked_f_strides,
     checked_nbytes, checked_shape_size, try_vec_with_capacity, MAX_ARRAY_BYTES,
-    MAX_CROSS_BACKEND_STRIDE_BYTES,
+    MAX_CROSS_BACKEND_RANK, MAX_CROSS_BACKEND_STRIDE_BYTES,
 };
 
 #[cfg(test)]
@@ -1141,6 +1141,16 @@ impl NdArray {
     /// Stable identity for lock ordering and diagnostics.
     pub fn storage_id(&self) -> usize {
         Arc::as_ptr(&self.buffer) as usize
+    }
+
+    /// Capacity of the shared allocation, including unused reserved space.
+    /// Views retain this entire allocation, regardless of their logical size.
+    /// Binding layers use this for external-memory pressure accounting.
+    pub fn storage_capacity_bytes(&self) -> usize {
+        match &*self.buffer.lock() {
+            Storage::Bytes(bytes) => bytes.capacity(),
+            Storage::F64(values) => values.capacity() * std::mem::size_of::<f64>(),
+        }
     }
 
     /// Snapshot the data addresses touched by three live arrays while holding
@@ -2898,6 +2908,101 @@ impl NdArray {
         }
     }
 
+    /// Copy decoded f64 values into an exactly sized, caller-owned byte span.
+    ///
+    /// Output follows logical C order and uses native-endian f64 bytes. Byte
+    /// slices need no typed alignment. No input-sized scratch or lock escapes
+    /// this call; binding callers must allocate their destination before entry.
+    pub fn copy_f64_into(&self, destination: &mut [u8]) -> NdarxResult<()> {
+        let byte_len = checked_nbytes(self.shape(), 8, "copy_f64_into output")?;
+        if destination.len() != byte_len {
+            return Err(NdarxError::ValueError(format!(
+                "copy_f64_into requires {byte_len} destination bytes; received {}",
+                destination.len()
+            )));
+        }
+        if byte_len == 0 {
+            return Ok(());
+        }
+
+        let buffer = self.read_buffer();
+        if self.dtype == DType::Float64 && self.is_c_contiguous() {
+            destination.copy_from_slice(&buffer[self.offset..self.offset + byte_len]);
+            return Ok(());
+        }
+
+        // Checked constructors bound rank, so traversal metadata stays on the
+        // stack even for strided, broadcast and dtype-converting exports.
+        let mut indices = [0usize; MAX_CROSS_BACKEND_RANK];
+        let indices = &mut indices[..self.ndim()];
+        let itemsize = self.dtype.itemsize();
+        for output in destination.chunks_exact_mut(8) {
+            let offset = checked_byte_offset(&self.strides, self.offset, indices, "copy_f64_into")?;
+            let value = self.decode_element_as_f64(&buffer[offset..offset + itemsize])?;
+            output.copy_from_slice(&value.to_ne_bytes());
+            for axis in (0..indices.len()).rev() {
+                indices[axis] += 1;
+                if indices[axis] < self.shape[axis] {
+                    break;
+                }
+                indices[axis] = 0;
+            }
+        }
+        Ok(())
+    }
+
+    /// Copy Float32 storage bits into a caller-owned span in logical C order.
+    /// No conversion, typed alignment, heap allocation or escaping read guard.
+    pub fn copy_f32_into(&self, destination: &mut [u8]) -> NdarxResult<()> {
+        if self.dtype != DType::Float32 {
+            return Err(NdarxError::DTypeError(
+                "copy_f32_into requires float32 storage".to_string(),
+            ));
+        }
+        let bytes = checked_nbytes(self.shape(), 4, "copy_f32_into output")?;
+        if destination.len() != bytes {
+            return Err(NdarxError::ValueError(format!(
+                "copy_f32_into requires {bytes} destination bytes; received {}",
+                destination.len()
+            )));
+        }
+        if bytes == 0 {
+            return Ok(());
+        }
+        let buffer = self.read_buffer();
+        if self.is_c_contiguous() {
+            destination.copy_from_slice(&buffer[self.offset..self.offset + bytes]);
+            return Ok(());
+        }
+        let mut indices = [0usize; MAX_CROSS_BACKEND_RANK];
+        let indices = &mut indices[..self.ndim()];
+        for output in destination.chunks_exact_mut(4) {
+            let offset = checked_byte_offset(&self.strides, self.offset, indices, "copy_f32_into")?;
+            output.copy_from_slice(&buffer[offset..offset + 4]);
+            for axis in (0..indices.len()).rev() {
+                indices[axis] += 1;
+                if indices[axis] < self.shape[axis] {
+                    break;
+                }
+                indices[axis] = 0;
+            }
+        }
+        Ok(())
+    }
+
+    /// Owned Float32 traversal for adapters that require a staging slice.
+    pub fn to_f32_vec(&self) -> NdarxResult<Vec<f32>> {
+        if self.dtype != DType::Float32 {
+            return Err(NdarxError::DTypeError(
+                "to_f32_vec requires float32 storage".to_string(),
+            ));
+        }
+        let mut values = try_vec_with_capacity::<f32>(self.size(), "to_f32_vec output")?;
+        values.resize(self.size(), 0.);
+        self.copy_f32_into(bytemuck::cast_slice_mut(&mut values))?;
+        Ok(values)
+    }
+
     /// Return the array data as a Vec<f64> (all elements decoded to f64).
     pub fn to_f64_vec(&self) -> NdarxResult<Vec<f64>> {
         let size = self.size();
@@ -2933,40 +3038,31 @@ impl Clone for NdArray {
 }
 
 impl NdArray {
-    /// Internal: always creates a new owned C-contiguous copy (even if already contiguous).
+    #[allow(clippy::panic)]
     fn to_c_contiguous_copy(&self) -> Self {
-        let itemsize = self.dtype.itemsize();
-        let nbytes = self.nbytes();
+        self.try_copy()
+            .unwrap_or_else(|error| panic!("array copy failed: {error}"))
+    }
 
-        let buffer = if self.is_c_contiguous() {
-            // Fast path: single memcpy for already-contiguous data
-            let mut buf = vec![0u8; nbytes];
-            let source = self.read_buffer();
-            buf.copy_from_slice(&source[self.offset..self.offset + nbytes]);
-            buf
-        } else {
-            let mut buf = vec![0u8; nbytes];
-            self.copy_strided_to_c_contiguous(&mut buf);
-            buf
-        };
+    /// Deep copy in logical C order. Binding callers must propagate allocation errors.
+    pub fn try_copy(&self) -> NdarxResult<Self> {
+        let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
+        let mut buffer = try_vec_with_capacity::<u8>(nbytes, "copy")?;
+        if nbytes != 0 {
+            if self.is_c_contiguous() {
+                let source = self.read_buffer();
+                buffer.extend_from_slice(&source[self.offset..self.offset + nbytes]);
+            } else {
+                buffer.resize(nbytes, 0);
+                self.copy_strided_to_c_contiguous(&mut buffer);
+            }
+        }
+        Self::try_from_contiguous_output(buffer, self.shape.clone(), self.dtype)
+    }
 
-        let strides = Self::c_strides(&self.shape, itemsize);
-        // C-strides are always C-contiguous; F-contiguous only when <=1 non-unit dim
-        let f_contig = self.shape.len() <= 1 || self.shape.iter().filter(|&&d| d > 1).count() <= 1;
-
-        Self::from_raw_parts_unchecked(
-            Arc::new(buffer),
-            self.shape.clone(),
-            strides,
-            0,
-            self.dtype,
-            ArrayFlags {
-                c_contiguous: true,
-                f_contiguous: f_contig,
-                writeable: true,
-                owns_data: true,
-            },
-        )
+    /// Flatten an independent copy and propagate errors to the adapter.
+    pub fn try_flatten(&self) -> NdarxResult<Self> {
+        self.try_copy()?.reshape(&[self.size() as isize])
     }
 }
 
@@ -5603,6 +5699,165 @@ mod tests {
 
     // -- to_f64_vec tests --
 
+    fn assert_copy_f64_into(array: &NdArray) {
+        let expected = array.to_f64_vec().unwrap();
+        // Deliberately offset destination bytes; no f64 alignment is promised.
+        let mut destination = vec![0xa5; expected.len() * 8 + 1];
+        array.copy_f64_into(&mut destination[1..]).unwrap();
+        assert_eq!(destination[0], 0xa5);
+        for (bytes, expected) in destination[1..].chunks_exact(8).zip(expected) {
+            let actual = f64::from_ne_bytes(bytes.try_into().unwrap());
+            assert!(actual.to_bits() == expected.to_bits() || actual.is_nan() && expected.is_nan());
+        }
+    }
+
+    #[test]
+    fn copy_f32_into_preserves_bits_unaligned_views_and_errors() {
+        let bits = [
+            0u32, 0x80000000, 0x7f800000, 0xff800000, 1, 0x007fffff, 0x00800000, 0x7fc01234,
+        ];
+        let mut bytes = vec![0xa5; bits.len() * 4 + 4];
+        let offset = bytes.as_ptr().align_offset(4) + 1;
+        for (target, word) in bytes[offset..offset + bits.len() * 4]
+            .chunks_exact_mut(4)
+            .zip(bits)
+        {
+            target.copy_from_slice(&word.to_ne_bytes());
+        }
+        let owner = NdArray::from_raw_parts(
+            Arc::new(bytes),
+            vec![2, 4],
+            vec![16, 4],
+            offset,
+            DType::Float32,
+            ArrayFlags::new_c_owned(&[2, 4]),
+        )
+        .unwrap();
+        let before = owner.read_buffer().to_vec();
+        let variants = [
+            owner.transpose().transpose(),
+            owner.transpose(),
+            owner.slice_axis(0, Some(1), None, 1).unwrap(),
+            owner.slice_axis(1, None, None, -1).unwrap(),
+            owner.slice_axis(1, None, None, 2).unwrap(),
+            owner
+                .index_axis(0, 0)
+                .unwrap()
+                .broadcast_to(&[3, 4])
+                .unwrap(),
+        ];
+        for view in variants {
+            let mut destination = vec![0xa5; view.size() * 4 + 1];
+            view.copy_f32_into(&mut destination[1..]).unwrap();
+            let mut expected = Vec::new();
+            for i in 0..view.size() {
+                let mut flat = i;
+                let mut at = view.offset as isize;
+                for axis in (0..view.ndim()).rev() {
+                    at += (flat % view.shape[axis]) as isize * view.strides[axis];
+                    flat /= view.shape[axis];
+                }
+                expected.extend_from_slice(&before[at as usize..at as usize + 4]);
+            }
+            assert_eq!(destination[0], 0xa5);
+            assert_eq!(&destination[1..], expected);
+            let staged = view.to_f32_vec().unwrap();
+            assert_eq!(bytemuck::cast_slice::<f32, u8>(&staged), expected);
+        }
+        assert_eq!(owner.read_buffer().as_ref(), before);
+        let mut wrong_size = [0xa5; 1];
+        assert!(owner.copy_f32_into(&mut wrong_size).is_err());
+        assert_eq!(wrong_size, [0xa5]);
+        let wrong_dtype = NdArray::zeros(&[0], DType::Float64);
+        assert!(wrong_dtype.copy_f32_into(&mut []).is_err());
+        assert!(wrong_dtype.to_f32_vec().is_err());
+        assert!(NdArray::zeros(&[0, 3], DType::Float32)
+            .to_f32_vec()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            NdArray::from_f64_vec(&[-0.], &[], DType::Float32)
+                .unwrap()
+                .to_f32_vec()
+                .unwrap()[0]
+                .to_bits(),
+            0x80000000
+        );
+    }
+
+    #[test]
+    fn copy_f64_into_preserves_every_dtype_and_layout() {
+        for dtype in [
+            DType::Bool,
+            DType::Int8,
+            DType::Int16,
+            DType::Int32,
+            DType::Int64,
+            DType::Uint8,
+            DType::Uint16,
+            DType::Uint32,
+            DType::Uint64,
+            DType::Float16,
+            DType::Float32,
+            DType::Float64,
+            DType::Complex64,
+            DType::Complex128,
+        ] {
+            let owner = NdArray::from_f64_vec(&[-3., 0., 2., 5., 7., 11.], &[2, 3], dtype).unwrap();
+            let original = owner.read_buffer().to_vec();
+            assert_copy_f64_into(&owner);
+            assert_copy_f64_into(&owner.transpose());
+            assert_copy_f64_into(&owner.slice_axis(0, Some(1), None, 1).unwrap());
+            assert_copy_f64_into(&owner.slice_axis(1, None, None, -1).unwrap());
+            assert_copy_f64_into(&owner.slice_axis(1, None, None, 2).unwrap());
+            assert_copy_f64_into(
+                &owner
+                    .index_axis(0, 0)
+                    .unwrap()
+                    .broadcast_to(&[4, 3])
+                    .unwrap(),
+            );
+            assert_copy_f64_into(&NdArray::from_f64_vec(&[7.], &[], dtype).unwrap());
+            assert_copy_f64_into(&NdArray::zeros(&[0, 3], dtype));
+            assert_eq!(owner.read_buffer().as_ref(), original);
+        }
+    }
+
+    #[test]
+    fn copy_f64_into_preserves_special_values_and_unaligned_source() {
+        let values = [f64::NAN, -0.0, f64::INFINITY, f64::NEG_INFINITY, 1.25];
+        let mut bytes = vec![0; values.len() * 8 + 8];
+        let offset = bytes.as_ptr().align_offset(8) + 1;
+        for (target, value) in bytes[offset..offset + values.len() * 8]
+            .chunks_exact_mut(8)
+            .zip(values)
+        {
+            target.copy_from_slice(&value.to_ne_bytes());
+        }
+        let array = NdArray::from_raw_parts(
+            Arc::new(bytes),
+            vec![values.len()],
+            vec![8],
+            offset,
+            DType::Float64,
+            ArrayFlags::new_c_owned(&[values.len()]),
+        )
+        .unwrap();
+        assert_ne!(array.read_buffer()[offset..].as_ptr().align_offset(8), 0);
+        assert_copy_f64_into(&array);
+        assert_copy_f64_into(&array.slice_axis(0, None, None, -1).unwrap());
+    }
+
+    #[test]
+    fn copy_f64_into_rejects_wrong_length_before_writing() {
+        let array = NdArray::from_f64_vec(&[1., 2.], &[2], DType::Float64).unwrap();
+        for length in [0, 8, 15, 17, 24] {
+            let mut bytes = vec![0xa5; length];
+            assert!(array.copy_f64_into(&mut bytes).is_err());
+            assert!(bytes.iter().all(|byte| *byte == 0xa5));
+        }
+    }
+
     #[test]
     fn test_to_f64_vec_basic() {
         let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0], &[3], DType::Float64).unwrap();
@@ -6231,9 +6486,14 @@ mod tests {
 
     #[test]
     fn test_f64_contiguous_output_preserves_typed_allocation() {
-        let values = vec![1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let mut values = Vec::with_capacity(32);
+        values.extend([1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let capacity_bytes = values.capacity() * std::mem::size_of::<f64>();
         let allocation = values.as_ptr().cast::<u8>();
         let array = NdArray::try_from_f64_contiguous_output(values, vec![2, 3]).unwrap();
+
+        assert_eq!(array.storage_capacity_bytes(), capacity_bytes);
+        assert_eq!(array.transpose().storage_capacity_bytes(), capacity_bytes);
 
         assert_eq!(array.dtype(), DType::Float64);
         assert_eq!(array.shape(), &[2, 3]);

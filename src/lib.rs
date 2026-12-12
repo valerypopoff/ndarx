@@ -28,6 +28,10 @@ use ndarx_core::ufunc::{
 };
 use ndarx_core::{DType, NdArray as CoreNdArray};
 
+mod external_memory;
+mod module_lifetime;
+use external_memory::{ArrayOutput, MemoryCharge};
+
 const BUILD_IDENTITY: Option<&str> = option_env!("NDARX_BUILD_IDENTITY");
 
 fn clean_build_identity() -> Option<String> {
@@ -76,6 +80,13 @@ pub fn benchmark_data_placement(
     })
 }
 
+/// Local-only owner counters. Absent from ordinary builds and the public facade.
+#[cfg(feature = "benchmark-diagnostics")]
+#[napi(js_name = "__ndarxNativeMemorySnapshot")]
+pub fn native_memory_snapshot(env: Env) -> external_memory::MemorySnapshot {
+    external_memory::native_memory_snapshot(env)
+}
+
 fn try_vec_with_capacity<T>(count: usize, context: &str) -> Result<Vec<T>> {
     let nbytes = checked_nbytes(&[count], std::mem::size_of::<T>(), context)
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -113,9 +124,10 @@ fn try_byte_buffer(shape: &[usize], itemsize: usize, context: &str) -> Result<Ve
 /// This is a thin wrapper that holds the native Rust NdArray and caches
 /// frequently-accessed metadata (shape, strides, dtype) on the JS side
 /// to avoid FFI round-trips for property access.
-#[napi]
+#[napi(custom_finalize)]
 pub struct NdArray {
     inner: CoreNdArray,
+    charge: Option<MemoryCharge>,
 }
 
 #[napi(object)]
@@ -159,7 +171,7 @@ impl NdArray {
         op: ReduceOp,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         let axes = parse_axis_argument(axis, self.inner.ndim())?;
         let opts = ReduceOptions {
             axis: Some(axes),
@@ -167,7 +179,7 @@ impl NdArray {
             dtype: None,
         };
         reduce(op, &self.inner, &opts)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -296,16 +308,16 @@ impl NdArray {
     }
 
     /// Transpose the array (returns a view with reversed axes).
-    #[napi(getter, js_name = "T")]
-    pub fn transpose(&self) -> NdArray {
-        NdArray {
+    #[napi(getter, js_name = "T", ts_return_type = "NdArray")]
+    pub fn transpose(&self) -> ArrayOutput {
+        ArrayOutput {
             inner: self.inner.transpose(),
         }
     }
 
     /// Transpose with an explicit axis permutation. Returns a view.
-    #[napi(js_name = "transposeAxes")]
-    pub fn transpose_axes_js(&self, axes: Vec<f64>) -> Result<NdArray> {
+    #[napi(js_name = "transposeAxes", ts_return_type = "NdArray")]
+    pub fn transpose_axes_js(&self, axes: Vec<f64>) -> Result<ArrayOutput> {
         let parsed: Vec<isize> = axes
             .iter()
             .enumerate()
@@ -313,28 +325,28 @@ impl NdArray {
             .collect::<Result<Vec<_>>>()?;
         self.inner
             .transpose_axes(&parsed)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Swap two axes. Returns a view.
-    #[napi(js_name = "swapAxes")]
-    pub fn swap_axes_js(&self, axis1: f64, axis2: f64) -> Result<NdArray> {
+    #[napi(js_name = "swapAxes", ts_return_type = "NdArray")]
+    pub fn swap_axes_js(&self, axis1: f64, axis2: f64) -> Result<ArrayOutput> {
         let a1 = parse_js_integer(axis1, "axis1")?;
         let a2 = parse_js_integer(axis2, "axis2")?;
         self.inner
             .swapaxes(a1, a2)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Move source axis/axes to destination positions. Returns a view.
-    #[napi(js_name = "moveAxis")]
+    #[napi(js_name = "moveAxis", ts_return_type = "NdArray")]
     pub fn move_axis_js(
         &self,
         source: Either<f64, Vec<f64>>,
         destination: Either<f64, Vec<f64>>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         let src = parse_axis_argument(source, self.inner.ndim())?;
         let dst = parse_axis_argument(destination, self.inner.ndim())?;
         let src_isize: Vec<isize> = src
@@ -355,37 +367,38 @@ impl NdArray {
             .collect::<Result<Vec<_>>>()?;
         self.inner
             .moveaxis(&src_isize, &dst_isize)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Broadcast to target shape as a read-only view.
-    #[napi(js_name = "broadcastTo")]
-    pub fn broadcast_to_js(&self, shape: Vec<f64>) -> Result<NdArray> {
+    #[napi(js_name = "broadcastTo", ts_return_type = "NdArray")]
+    pub fn broadcast_to_js(&self, shape: Vec<f64>) -> Result<ArrayOutput> {
         let shape = parse_js_shape(shape, "broadcastTo shape")?;
         self.inner
             .broadcast_to(&shape)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Reshape the array. Returns a view if data is contiguous.
     /// Supports `-1` for exactly one dimension to auto-infer its size.
-    #[napi]
-    pub fn reshape(&self, shape: Vec<f64>) -> Result<NdArray> {
+    #[napi(ts_return_type = "NdArray")]
+    pub fn reshape(&self, shape: Vec<f64>) -> Result<ArrayOutput> {
         let shape = parse_js_reshape_shape(shape)?;
         self.inner
             .reshape(&shape)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Create a deep copy of this array.
-    #[napi]
-    pub fn copy(&self) -> NdArray {
-        NdArray {
-            inner: self.inner.clone(),
-        }
+    #[napi(ts_return_type = "NdArray")]
+    pub fn copy(&self) -> Result<ArrayOutput> {
+        self.inner
+            .try_copy()
+            .map(|inner| ArrayOutput { inner })
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Read a single element by multi-dimensional index, returned as f64.
@@ -415,51 +428,51 @@ impl NdArray {
     }
 
     /// Clamp every element to [min, max]. Returns a new array.
-    #[napi]
-    pub fn clip(&self, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray> {
+    #[napi(ts_return_type = "NdArray")]
+    pub fn clip(&self, a_min: Option<f64>, a_max: Option<f64>) -> Result<ArrayOutput> {
         core_clip(&self.inner, a_min, a_max)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Cast the array to a new dtype. Returns a new owned copy.
-    #[napi]
-    pub fn astype(&self, dtype: String) -> Result<NdArray> {
+    #[napi(ts_return_type = "NdArray")]
+    pub fn astype(&self, dtype: String) -> Result<ArrayOutput> {
         let dt = DType::from_str_code(&dtype)
             .ok_or_else(|| Error::from_reason(format!("data type '{dtype}' not understood")))?;
         self.inner
             .astype(dt)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Slice along a single axis, returning a view.
-    #[napi(js_name = "sliceAxis")]
+    #[napi(js_name = "sliceAxis", ts_return_type = "NdArray")]
     pub fn slice_axis(
         &self,
         axis: f64,
         start: Option<f64>,
         stop: Option<f64>,
         step: Option<f64>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
         let start = parse_optional_js_integer(start, "start")?;
         let stop = parse_optional_js_integer(stop, "stop")?;
         let st = parse_optional_js_integer(step, "step")?.unwrap_or(1);
         self.inner
             .slice_axis(axis, start, stop, st)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Integer index along a single axis, reducing that dimension.
-    #[napi(js_name = "indexAxis")]
-    pub fn index_axis(&self, axis: f64, index: f64) -> Result<NdArray> {
+    #[napi(js_name = "indexAxis", ts_return_type = "NdArray")]
+    pub fn index_axis(&self, axis: f64, index: f64) -> Result<ArrayOutput> {
         let axis = normalize_axis(parse_js_integer(axis, "axis")?, self.inner.ndim())?;
         let index = parse_js_integer(index, "index")?;
         self.inner
             .index_axis(axis, index)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -468,11 +481,11 @@ impl NdArray {
     /// Supports: integer indices, slices (start:stop:step), ellipsis ("..."),
     /// newaxis ("newaxis"/"None").
     /// Returns a view — no data is copied.
-    #[napi(js_name = "getItem")]
-    pub fn get_item(&self, index_str: String) -> Result<NdArray> {
+    #[napi(js_name = "getItem", ts_return_type = "NdArray")]
+    pub fn get_item(&self, index_str: String) -> Result<ArrayOutput> {
         self.inner
             .get_item_str(&index_str)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -483,13 +496,13 @@ impl NdArray {
     /// - { type: "slice", start?: number, stop?: number, step?: number }
     /// - { type: "ellipsis" }
     /// - { type: "newaxis" }
-    #[napi(js_name = "getItemSpecs")]
-    pub fn get_item_specs(&self, env: Env, specs: Vec<Object>) -> Result<NdArray> {
+    #[napi(js_name = "getItemSpecs", ts_return_type = "NdArray")]
+    pub fn get_item_specs(&self, env: Env, specs: Vec<Object>) -> Result<ArrayOutput> {
         let _ = env;
         let parsed = parse_js_spec_objects(&specs)?;
         self.inner
             .get_item(&parsed)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -497,19 +510,19 @@ impl NdArray {
     ///
     /// Returns a 1-D copy of the selected elements.
     /// The mask must be Bool dtype and its shape must match the array's shape.
-    #[napi(js_name = "booleanMask")]
-    pub fn boolean_mask(&self, mask: &NdArray) -> Result<NdArray> {
+    #[napi(js_name = "booleanMask", ts_return_type = "NdArray")]
+    pub fn boolean_mask(&self, mask: &NdArray) -> Result<ArrayOutput> {
         self.inner
             .boolean_mask(&mask.inner)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Take elements along an axis using an array of integer indices (fancy indexing).
     ///
     /// Returns a new owned array.
-    #[napi(js_name = "take")]
-    pub fn take(&self, indices: Vec<f64>, axis: f64) -> Result<NdArray> {
+    #[napi(js_name = "take", ts_return_type = "NdArray")]
+    pub fn take(&self, indices: Vec<f64>, axis: f64) -> Result<ArrayOutput> {
         let idx: Vec<isize> = indices
             .iter()
             .enumerate()
@@ -519,15 +532,15 @@ impl NdArray {
         let normalized_axis = normalize_axis(axis_isize, self.inner.ndim())?;
         self.inner
             .take(&idx, normalized_axis)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// 2-D paired fancy indexing gather in one native call.
     ///
     /// Equivalent to NumPy-style `a[[rows], [cols]]` for 2-D arrays.
-    #[napi(js_name = "getItemPaired2d")]
-    pub fn get_item_paired_2d(&self, rows: Vec<f64>, cols: Vec<f64>) -> Result<NdArray> {
+    #[napi(js_name = "getItemPaired2d", ts_return_type = "NdArray")]
+    pub fn get_item_paired_2d(&self, rows: Vec<f64>, cols: Vec<f64>) -> Result<ArrayOutput> {
         if rows.len() != cols.len() {
             return Err(Error::from_reason(format!(
                 "paired fancy indices must have the same length, got {} and {}",
@@ -592,7 +605,7 @@ impl NdArray {
 
         let out = CoreNdArray::try_from_contiguous_output(out_buf, out_shape, self.inner.dtype())
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        Ok(NdArray { inner: out })
+        Ok(ArrayOutput { inner: out })
     }
 
     /// 2-D paired fancy assignment in one native call.
@@ -703,11 +716,12 @@ impl NdArray {
     }
 
     /// Flatten the array into a 1-D C-contiguous copy.
-    #[napi]
-    pub fn flatten(&self) -> NdArray {
-        NdArray {
-            inner: self.inner.flatten(),
-        }
+    #[napi(ts_return_type = "NdArray")]
+    pub fn flatten(&self) -> Result<ArrayOutput> {
+        self.inner
+            .try_flatten()
+            .map(|inner| ArrayOutput { inner })
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Return all elements as a Float64Array (decoded to f64).
@@ -722,27 +736,48 @@ impl NdArray {
     /// every element as a JS number or exposing native array storage.
     #[napi(js_name = "toF64TypedArray")]
     pub fn to_f64_typed_array(&self, env: Env) -> Result<Float64Array> {
-        let values = self
-            .inner
-            .to_f64_vec()
-            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let size = self.inner.size();
         let byte_len = checked_nbytes(
-            &[values.len()],
+            &[size],
             std::mem::size_of::<f64>(),
             "toF64TypedArray output",
         )
         .map_err(|e| Error::from_reason(e.to_string()))?;
         let mut buffer = env.create_arraybuffer(byte_len)?;
-        buffer
-            .as_mut()
-            .copy_from_slice(bytemuck::cast_slice(&values));
+        // JS allocation may trigger finalizers: allocate/root first, then hold
+        // the core read guard only inside the destination fill call.
+        self.inner
+            .copy_f64_into(buffer.as_mut())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
         let typed = buffer
             .value
-            .into_typedarray(TypedArrayType::Float64, values.len(), 0)?;
+            .into_typedarray(TypedArrayType::Float64, size, 0)?;
         // The array was constructed above with the Float64 element type and
         // remains rooted in this N-API handle scope. Rewrap its JS-owned
         // buffer in the bindgen type so generated declarations stay precise.
         unsafe { Float64Array::from_napi_value(env.raw(), typed.raw()) }
+    }
+
+    /// Return an independent JS-owned Float32 copy; no Float64 staging.
+    #[napi(js_name = "toF32TypedArray")]
+    pub fn to_f32_typed_array(&self, env: Env) -> Result<Float32Array> {
+        if self.inner.dtype() != DType::Float32 {
+            return Err(Error::from_reason(
+                "[NDARX_E_DTYPE] toF32TypedArray requires float32",
+            ));
+        }
+        let size = self.inner.size();
+        let bytes = checked_nbytes(&[size], 4, "toF32TypedArray output")
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        let mut buffer = env.create_arraybuffer(bytes)?;
+        self.inner
+            .copy_f32_into(buffer.as_mut())
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        let typed = buffer
+            .value
+            .into_typedarray(TypedArrayType::Float32, size, 0)?;
+        // Constructed with the exact element type, rooted in this handle scope.
+        unsafe { Float32Array::from_napi_value(env.raw(), typed.raw()) }
     }
 
     /// Native Rust storage is not exposed as a persistent JavaScript view.
@@ -764,8 +799,12 @@ impl NdArray {
     }
 
     /// Sum along an axis, returning a new array.
-    #[napi(js_name = "sumAxis")]
-    pub fn sum_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
+    #[napi(js_name = "sumAxis", ts_return_type = "NdArray")]
+    pub fn sum_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::Sum, axis, keepdims)
     }
 
@@ -776,12 +815,12 @@ impl NdArray {
     }
 
     /// Mean along an axis.
-    #[napi(js_name = "meanAxis")]
+    #[napi(js_name = "meanAxis", ts_return_type = "NdArray")]
     pub fn mean_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::Mean, axis, keepdims)
     }
 
@@ -792,8 +831,12 @@ impl NdArray {
     }
 
     /// Min along an axis.
-    #[napi(js_name = "minAxis")]
-    pub fn min_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
+    #[napi(js_name = "minAxis", ts_return_type = "NdArray")]
+    pub fn min_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::Min, axis, keepdims)
     }
 
@@ -804,8 +847,12 @@ impl NdArray {
     }
 
     /// Max along an axis.
-    #[napi(js_name = "maxAxis")]
-    pub fn max_axis(&self, axis: Either<f64, Vec<f64>>, keepdims: Option<bool>) -> Result<NdArray> {
+    #[napi(js_name = "maxAxis", ts_return_type = "NdArray")]
+    pub fn max_axis(
+        &self,
+        axis: Either<f64, Vec<f64>>,
+        keepdims: Option<bool>,
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::Max, axis, keepdims)
     }
 
@@ -817,12 +864,12 @@ impl NdArray {
     }
 
     /// Argmin along an axis.
-    #[napi(js_name = "argminAxis")]
+    #[napi(js_name = "argminAxis", ts_return_type = "NdArray")]
     pub fn argmin_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::ArgMin, axis, keepdims)
     }
 
@@ -834,12 +881,12 @@ impl NdArray {
     }
 
     /// Argmax along an axis.
-    #[napi(js_name = "argmaxAxis")]
+    #[napi(js_name = "argmaxAxis", ts_return_type = "NdArray")]
     pub fn argmax_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::ArgMax, axis, keepdims)
     }
 
@@ -850,12 +897,12 @@ impl NdArray {
     }
 
     /// Product along an axis.
-    #[napi(js_name = "prodAxis")]
+    #[napi(js_name = "prodAxis", ts_return_type = "NdArray")]
     pub fn prod_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::Prod, axis, keepdims)
     }
 
@@ -869,12 +916,12 @@ impl NdArray {
     }
 
     /// NaN-safe sum along an axis.
-    #[napi(js_name = "nansumAxis")]
+    #[napi(js_name = "nansumAxis", ts_return_type = "NdArray")]
     pub fn nansum_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::NanSum, axis, keepdims)
     }
 
@@ -886,12 +933,12 @@ impl NdArray {
     }
 
     /// NaN-safe mean along an axis.
-    #[napi(js_name = "nanmeanAxis")]
+    #[napi(js_name = "nanmeanAxis", ts_return_type = "NdArray")]
     pub fn nanmean_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::NanMean, axis, keepdims)
     }
 
@@ -903,12 +950,12 @@ impl NdArray {
     }
 
     /// NaN-safe minimum along an axis.
-    #[napi(js_name = "nanminAxis")]
+    #[napi(js_name = "nanminAxis", ts_return_type = "NdArray")]
     pub fn nanmin_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::NanMin, axis, keepdims)
     }
 
@@ -920,12 +967,12 @@ impl NdArray {
     }
 
     /// NaN-safe maximum along an axis.
-    #[napi(js_name = "nanmaxAxis")]
+    #[napi(js_name = "nanmaxAxis", ts_return_type = "NdArray")]
     pub fn nanmax_axis(
         &self,
         axis: Either<f64, Vec<f64>>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         self.reduce_with_axis_argument(ReduceOp::NanMax, axis, keepdims)
     }
 
@@ -1005,40 +1052,40 @@ impl NdArray {
     }
 
     /// Variance along an axis.
-    #[napi(js_name = "varAxis")]
+    #[napi(js_name = "varAxis", ts_return_type = "NdArray")]
     pub fn var_axis(
         &self,
         axis: f64,
         ddof: Option<f64>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::var_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Standard deviation along an axis.
-    #[napi(js_name = "stdAxis")]
+    #[napi(js_name = "stdAxis", ts_return_type = "NdArray")]
     pub fn std_axis(
         &self,
         axis: f64,
         ddof: Option<f64>,
         keepdims: Option<bool>,
-    ) -> Result<NdArray> {
+    ) -> Result<ArrayOutput> {
         let axis_isize = parse_js_integer(axis, "axis")?;
         let axis = normalize_axis(axis_isize, self.inner.ndim())?;
         let ddof = parse_optional_nonnegative_usize(ddof, "ddof")?.unwrap_or(0);
         stats::std_axis(&self.inner, axis, ddof, keepdims.unwrap_or(false))
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Cumulative sum (flattened or along an axis).
-    #[napi(js_name = "cumsum")]
-    pub fn cumsum_js(&self, axis: Option<f64>) -> Result<NdArray> {
+    #[napi(js_name = "cumsum", ts_return_type = "NdArray")]
+    pub fn cumsum_js(&self, axis: Option<f64>) -> Result<ArrayOutput> {
         let ax = match axis {
             Some(a) => {
                 let a_isize = parse_js_integer(a, "axis")?;
@@ -1048,7 +1095,7 @@ impl NdArray {
             None => None,
         };
         stats::cumsum(&self.inner, ax)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -1067,8 +1114,8 @@ impl NdArray {
     }
 
     /// Cumulative product (flattened or along an axis).
-    #[napi(js_name = "cumprod")]
-    pub fn cumprod_js(&self, axis: Option<f64>) -> Result<NdArray> {
+    #[napi(js_name = "cumprod", ts_return_type = "NdArray")]
+    pub fn cumprod_js(&self, axis: Option<f64>) -> Result<ArrayOutput> {
         let ax = match axis {
             Some(a) => {
                 let a_isize = parse_js_integer(a, "axis")?;
@@ -1078,7 +1125,7 @@ impl NdArray {
             None => None,
         };
         stats::cumprod(&self.inner, ax)
-            .map(|arr| NdArray { inner: arr })
+            .map(|arr| ArrayOutput { inner: arr })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
@@ -1146,31 +1193,31 @@ pub fn max_all_scalar(a: &NdArray) -> Result<f64> {
 /// const a = ndarx.zeros([3, 4]);              // float64 by default
 /// const b = ndarx.zeros([2, 3], 'float32');
 /// ```
-#[napi]
-pub fn zeros(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn zeros(shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let shape = parse_js_shape(shape, "zeros shape")?;
     CoreNdArray::try_zeros(&shape, dt)
-        .map(|inner| NdArray { inner })
+        .map(|inner| ArrayOutput { inner })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an array filled with ones.
-#[napi]
-pub fn ones(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn ones(shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let shape = parse_js_shape(shape, "ones shape")?;
 
     // Fill with the byte representation of 1 for the given dtype
     let fill = one_bytes(dt);
     CoreNdArray::full_bytes(&shape, dt, &fill)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an empty (uninitialized — actually zero-filled for safety) array.
-#[napi]
-pub fn empty(shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn empty(shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
     // For safety, we zero-fill. NumPy's empty returns uninitialized memory.
     zeros(shape, dtype)
 }
@@ -1208,8 +1255,8 @@ fn one_bytes(dtype: DType) -> Vec<u8> {
 /// The input is copied into Rust-owned byte storage. This prevents JavaScript
 /// aliases (including transferred ArrayBuffers) from racing native reads or
 /// writes.
-#[napi]
-pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<ArrayOutput> {
     let shape_usize = parse_js_shape(shape, "fromFloat64Array shape")?;
     let expected_size = checked_shape_size(&shape_usize, "fromFloat64Array")
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -1223,13 +1270,31 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<NdArray
     }
 
     CoreNdArray::from_f64_vec(data.as_ref(), &shape_usize, DType::Float64)
-        .map(|inner| NdArray { inner })
+        .map(|inner| ArrayOutput { inner })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Copy Float32 input bytes directly into owned Float32 storage.
+#[napi(ts_return_type = "NdArray")]
+pub fn from_float32_array(data: Float32Array, shape: Vec<f64>) -> Result<ArrayOutput> {
+    let shape = parse_js_shape(shape, "fromFloat32Array shape")?;
+    let size = checked_shape_size(&shape, "fromFloat32Array")
+        .map_err(|error| Error::from_reason(error.to_string()))?;
+    if data.len() != size {
+        return Err(Error::from_reason(
+            "data length does not match shape product",
+        ));
+    }
+    let mut buffer = try_byte_buffer(&shape, 4, "fromFloat32Array")?;
+    buffer.extend_from_slice(bytemuck::cast_slice::<f32, u8>(data.as_ref()));
+    CoreNdArray::try_from_contiguous_output(buffer, shape, DType::Float32)
+        .map(|inner| ArrayOutput { inner })
+        .map_err(|error| Error::from_reason(error.to_string()))
+}
+
 /// Create an array from a flat Int32Array with a given shape.
-#[napi]
-pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<ArrayOutput> {
     let shape_usize = parse_js_shape(shape, "fromInt32Array shape")?;
     let expected_size = checked_shape_size(&shape_usize, "fromInt32Array")
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -1247,7 +1312,7 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<NdArray> {
     buffer.extend_from_slice(bytemuck::cast_slice::<i32, u8>(data.as_ref()));
 
     CoreNdArray::try_from_contiguous_output(buffer, shape_usize, DType::Int32)
-        .map(|inner| NdArray { inner })
+        .map(|inner| ArrayOutput { inner })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1257,12 +1322,12 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<NdArray> {
 /// const a = ndarx.array([1, 2, 3, 4, 5, 6], [2, 3]);
 /// const b = ndarx.array([1, 2, 3], [3], 'int32');
 /// ```
-#[napi]
-pub fn array(data: Vec<f64>, shape: Vec<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn array(data: Vec<f64>, shape: Vec<f64>, dtype: Option<String>) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let shape_usize = parse_js_shape(shape, "array shape")?;
     CoreNdArray::from_f64_vec_owned(data, &shape_usize, dt)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1273,13 +1338,13 @@ pub fn array(data: Vec<f64>, shape: Vec<f64>, dtype: Option<String>) -> Result<N
 /// const b = ndarx.arange(0, 10, 2);     // [0, 2, 4, 6, 8] float64
 /// const c = ndarx.arange(0, 5, 1, 'int32');
 /// ```
-#[napi]
+#[napi(ts_return_type = "NdArray")]
 pub fn arange(
     start_or_stop: f64,
     stop: Option<f64>,
     step: Option<f64>,
     dtype: Option<String>,
-) -> Result<NdArray> {
+) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let (actual_start, actual_stop) = match stop {
         Some(s) => (start_or_stop, s),
@@ -1287,7 +1352,7 @@ pub fn arange(
     };
     let actual_step = step.unwrap_or(1.0);
     CoreNdArray::arange(actual_start, actual_stop, actual_step, dt)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1296,12 +1361,17 @@ pub fn arange(
 /// ```js
 /// const a = ndarx.linspace(0, 1, 100);  // 100 values from 0 to 1
 /// ```
-#[napi]
-pub fn linspace(start: f64, stop: f64, num: Option<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn linspace(
+    start: f64,
+    stop: f64,
+    num: Option<f64>,
+    dtype: Option<String>,
+) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let n = parse_optional_nonnegative_usize(num, "num")?.unwrap_or(50);
     CoreNdArray::linspace(start, stop, n, dt)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1311,12 +1381,12 @@ pub fn linspace(start: f64, stop: f64, num: Option<f64>, dtype: Option<String>) 
 /// const a = ndarx.full([3, 4], 7.0);            // 3x4 of 7.0, float64
 /// const b = ndarx.full([2, 2], 1, 'int32');
 /// ```
-#[napi]
-pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let shape_usize = parse_js_shape(shape, "full shape")?;
     CoreNdArray::full(&shape_usize, fill_value, dt)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1325,129 +1395,129 @@ pub fn full(shape: Vec<f64>, fill_value: f64, dtype: Option<String>) -> Result<N
 // ---------------------------------------------------------------------------
 
 /// Elementwise addition of two arrays (with broadcasting).
-#[napi(js_name = "add")]
-pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "add", ts_return_type = "NdArray")]
+pub fn add_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc(BinaryOp::Add, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise addition: array + scalar.
-#[napi(js_name = "addScalar")]
-pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+#[napi(js_name = "addScalar", ts_return_type = "NdArray")]
+pub fn add_scalar(a: &NdArray, scalar: f64) -> Result<ArrayOutput> {
     binary_ufunc_scalar(BinaryOp::Add, &a.inner, scalar)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise addition: scalar + array.
-#[napi(js_name = "addScalarLeft")]
-pub fn add_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "addScalarLeft", ts_return_type = "NdArray")]
+pub fn add_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_scalar_left(BinaryOp::Add, scalar, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise subtraction of two arrays.
-#[napi(js_name = "subtract")]
-pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "subtract", ts_return_type = "NdArray")]
+pub fn subtract_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc(BinaryOp::Subtract, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise subtraction: array - scalar.
-#[napi(js_name = "subtractScalar")]
-pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+#[napi(js_name = "subtractScalar", ts_return_type = "NdArray")]
+pub fn subtract_scalar(a: &NdArray, scalar: f64) -> Result<ArrayOutput> {
     binary_ufunc_scalar(BinaryOp::Subtract, &a.inner, scalar)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise subtraction: scalar - array.
-#[napi(js_name = "subtractScalarLeft")]
-pub fn subtract_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "subtractScalarLeft", ts_return_type = "NdArray")]
+pub fn subtract_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_scalar_left(BinaryOp::Subtract, scalar, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication of two arrays.
-#[napi(js_name = "multiply")]
-pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "multiply", ts_return_type = "NdArray")]
+pub fn multiply_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc(BinaryOp::Multiply, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication: array * scalar.
-#[napi(js_name = "multiplyScalar")]
-pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+#[napi(js_name = "multiplyScalar", ts_return_type = "NdArray")]
+pub fn multiply_scalar(a: &NdArray, scalar: f64) -> Result<ArrayOutput> {
     binary_ufunc_scalar(BinaryOp::Multiply, &a.inner, scalar)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise multiplication: scalar * array.
-#[napi(js_name = "multiplyScalarLeft")]
-pub fn multiply_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "multiplyScalarLeft", ts_return_type = "NdArray")]
+pub fn multiply_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_scalar_left(BinaryOp::Multiply, scalar, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division of two arrays.
-#[napi(js_name = "divide")]
-pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "divide", ts_return_type = "NdArray")]
+pub fn divide_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc(BinaryOp::Divide, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division: array / scalar.
-#[napi(js_name = "divideScalar")]
-pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+#[napi(js_name = "divideScalar", ts_return_type = "NdArray")]
+pub fn divide_scalar(a: &NdArray, scalar: f64) -> Result<ArrayOutput> {
     binary_ufunc_scalar(BinaryOp::Divide, &a.inner, scalar)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise division: scalar / array.
-#[napi(js_name = "divideScalarLeft")]
-pub fn divide_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "divideScalarLeft", ts_return_type = "NdArray")]
+pub fn divide_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_scalar_left(BinaryOp::Divide, scalar, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise power of two arrays.
-#[napi(js_name = "power")]
-pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "power", ts_return_type = "NdArray")]
+pub fn power_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc(BinaryOp::Power, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise power: array ** scalar.
-#[napi(js_name = "powerScalar")]
-pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<NdArray> {
+#[napi(js_name = "powerScalar", ts_return_type = "NdArray")]
+pub fn power_scalar(a: &NdArray, scalar: f64) -> Result<ArrayOutput> {
     binary_ufunc_scalar(BinaryOp::Power, &a.inner, scalar)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise power: scalar ** array.
-#[napi(js_name = "powerScalarLeft")]
-pub fn power_scalar_left(scalar: f64, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "powerScalarLeft", ts_return_type = "NdArray")]
+pub fn power_scalar_left(scalar: f64, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_scalar_left(BinaryOp::Power, scalar, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Unified binary ufunc dispatch — reduces FFI overhead by using a single
 /// entry point with a u8 op discriminant instead of per-op napi functions.
-#[napi(js_name = "binaryUfunc")]
-pub fn binary_ufunc_dispatch(op: u8, a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "binaryUfunc", ts_return_type = "NdArray")]
+pub fn binary_ufunc_dispatch(op: u8, a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     let binary_op = match op {
         0 => BinaryOp::Add,
         1 => BinaryOp::Subtract,
@@ -1457,14 +1527,14 @@ pub fn binary_ufunc_dispatch(op: u8, a: &NdArray, b: &NdArray) -> Result<NdArray
         _ => return Err(Error::from_reason(format!("Unknown binary op: {op}"))),
     };
     binary_ufunc(binary_op, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Backward-compatible alias for older JS bindings that reference
 /// `binaryUfuncDispatch`.
-#[napi(js_name = "binaryUfuncDispatch")]
-pub fn binary_ufunc_dispatch_legacy(op: u8, a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "binaryUfuncDispatch", ts_return_type = "NdArray")]
+pub fn binary_ufunc_dispatch_legacy(op: u8, a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     binary_ufunc_dispatch(op, a, b)
 }
 
@@ -1501,42 +1571,42 @@ pub fn divide_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
 // -- Unary ufuncs --
 
 /// Elementwise negation.
-#[napi]
-pub fn negative(a: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn negative(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Negative, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise absolute value.
-#[napi(js_name = "abs")]
-pub fn abs_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "abs", ts_return_type = "NdArray")]
+pub fn abs_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Abs, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise square root.
-#[napi]
-pub fn sqrt(a: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn sqrt(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Sqrt, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise exponential.
-#[napi]
-pub fn exp(a: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn exp(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Exp, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise natural logarithm.
-#[napi]
-pub fn log(a: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn log(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Log, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -1624,8 +1694,8 @@ fn write_kernel_pair(
     Ok(())
 }
 
-#[napi(js_name = "kernelFft")]
-pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "kernelFft", ts_return_type = "Array<NdArray>")]
+pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<ArrayOutput>> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
@@ -1639,17 +1709,17 @@ pub fn kernel_fft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray {
+        ArrayOutput {
             inner: out_real_arr,
         },
-        NdArray {
+        ArrayOutput {
             inner: out_imag_arr,
         },
     ])
 }
 
-#[napi(js_name = "kernelIfft")]
-pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "kernelIfft", ts_return_type = "Array<NdArray>")]
+pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<ArrayOutput>> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
 
@@ -1663,17 +1733,17 @@ pub fn kernel_ifft(real: &NdArray, imag: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray {
+        ArrayOutput {
             inner: out_real_arr,
         },
-        NdArray {
+        ArrayOutput {
             inner: out_imag_arr,
         },
     ])
 }
 
-#[napi(js_name = "kernelRfft")]
-pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "kernelRfft", ts_return_type = "Array<NdArray>")]
+pub fn kernel_rfft(real: &NdArray) -> Result<Vec<ArrayOutput>> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
 
     let (out_real, out_imag) =
@@ -1686,10 +1756,10 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<NdArray>> {
         .map_err(|e| Error::from_reason(e.to_string()))?;
 
     Ok(vec![
-        NdArray {
+        ArrayOutput {
             inner: out_real_arr,
         },
-        NdArray {
+        ArrayOutput {
             inner: out_imag_arr,
         },
     ])
@@ -1740,8 +1810,8 @@ pub fn kernel_fft_real_into(real: &NdArray, out_real: &NdArray, out_imag: &NdArr
     write_kernel_pair("kernelFftRealInto", out_real, out_imag, out_r, out_i)
 }
 
-#[napi(js_name = "kernelIrfft")]
-pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: f64) -> Result<NdArray> {
+#[napi(js_name = "kernelIrfft", ts_return_type = "NdArray")]
+pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: f64) -> Result<ArrayOutput> {
     let n = parse_js_nonnegative_usize(n, "n")?;
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
@@ -1751,241 +1821,241 @@ pub fn kernel_irfft(real: &NdArray, imag: &NdArray, n: f64) -> Result<NdArray> {
     let out_len = out_real.len();
     let out_arr = CoreNdArray::from_f64_vec_owned(out_real, &[out_len], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(NdArray { inner: out_arr })
+    Ok(ArrayOutput { inner: out_arr })
 }
 
 // -- Trig ufuncs --
 
-#[napi(js_name = "kernelSin")]
-pub fn sin_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelSin", ts_return_type = "NdArray")]
+pub fn sin_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Sin, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelCos")]
-pub fn cos_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelCos", ts_return_type = "NdArray")]
+pub fn cos_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Cos, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelTan")]
-pub fn tan_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelTan", ts_return_type = "NdArray")]
+pub fn tan_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Tan, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAsin")]
-pub fn asin_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAsin", ts_return_type = "NdArray")]
+pub fn asin_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Asin, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAcos")]
-pub fn acos_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAcos", ts_return_type = "NdArray")]
+pub fn acos_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Acos, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAtan")]
-pub fn atan_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAtan", ts_return_type = "NdArray")]
+pub fn atan_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Atan, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- Hyperbolic ufuncs --
 
-#[napi(js_name = "kernelSinh")]
-pub fn sinh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelSinh", ts_return_type = "NdArray")]
+pub fn sinh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Sinh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelCosh")]
-pub fn cosh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelCosh", ts_return_type = "NdArray")]
+pub fn cosh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Cosh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelTanh")]
-pub fn tanh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelTanh", ts_return_type = "NdArray")]
+pub fn tanh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Tanh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAsinh")]
-pub fn asinh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAsinh", ts_return_type = "NdArray")]
+pub fn asinh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Asinh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAcosh")]
-pub fn acosh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAcosh", ts_return_type = "NdArray")]
+pub fn acosh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Acosh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelAtanh")]
-pub fn atanh_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelAtanh", ts_return_type = "NdArray")]
+pub fn atanh_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Atanh, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- Transcendental ufuncs --
 
-#[napi(js_name = "kernelExp2")]
-pub fn exp2_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelExp2", ts_return_type = "NdArray")]
+pub fn exp2_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Exp2, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelLog2")]
-pub fn log2_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelLog2", ts_return_type = "NdArray")]
+pub fn log2_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Log2, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelLog10")]
-pub fn log10_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelLog10", ts_return_type = "NdArray")]
+pub fn log10_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Log10, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelLog1p")]
-pub fn log1p_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelLog1p", ts_return_type = "NdArray")]
+pub fn log1p_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Log1p, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelExpm1")]
-pub fn expm1_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelExpm1", ts_return_type = "NdArray")]
+pub fn expm1_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Expm1, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- Rounding ufuncs --
 
-#[napi(js_name = "kernelFloor")]
-pub fn floor_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelFloor", ts_return_type = "NdArray")]
+pub fn floor_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Floor, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelCeil")]
-pub fn ceil_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelCeil", ts_return_type = "NdArray")]
+pub fn ceil_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Ceil, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelRound")]
-pub fn round_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelRound", ts_return_type = "NdArray")]
+pub fn round_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Round, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelTrunc")]
-pub fn trunc_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelTrunc", ts_return_type = "NdArray")]
+pub fn trunc_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Trunc, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- Other unary ufuncs --
 
-#[napi(js_name = "kernelSign")]
-pub fn sign_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelSign", ts_return_type = "NdArray")]
+pub fn sign_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Sign, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelSquare")]
-pub fn square_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelSquare", ts_return_type = "NdArray")]
+pub fn square_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Square, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelReciprocal")]
-pub fn reciprocal_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelReciprocal", ts_return_type = "NdArray")]
+pub fn reciprocal_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Reciprocal, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelCbrt")]
-pub fn cbrt_array(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelCbrt", ts_return_type = "NdArray")]
+pub fn cbrt_array(a: &NdArray) -> Result<ArrayOutput> {
     unary_ufunc(UnaryOp::Cbrt, &a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 // -- Comparison ufuncs --
 
 /// Elementwise equality comparison. Returns Bool array.
-#[napi]
-pub fn equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn equal(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::Equal, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise not-equal comparison.
-#[napi(js_name = "notEqual")]
-pub fn not_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "notEqual", ts_return_type = "NdArray")]
+pub fn not_equal(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::NotEqual, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise less-than comparison.
-#[napi]
-pub fn less(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn less(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::Less, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise less-than-or-equal comparison.
-#[napi(js_name = "lessEqual")]
-pub fn less_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "lessEqual", ts_return_type = "NdArray")]
+pub fn less_equal(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::LessEqual, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise greater-than comparison.
-#[napi]
-pub fn greater(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn greater(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::Greater, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Elementwise greater-than-or-equal comparison.
-#[napi(js_name = "greaterEqual")]
-pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "greaterEqual", ts_return_type = "NdArray")]
+pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     compare_ufunc(CompareOp::GreaterEqual, &a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2002,10 +2072,10 @@ pub fn greater_equal(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 /// - N-D × 1-D → N-1-D (contract last axis of `a` with axis 0 of `b`)
 /// - N-D × M-D (M>=2) → N+M-2-D (contract last axis of `a` with second-last of `b`)
 /// - 0-d × any → elementwise multiply
-#[napi(js_name = "dot")]
-pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "dot", ts_return_type = "NdArray")]
+pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     blas::dot(&a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2013,10 +2083,10 @@ pub fn dot_arrays(a: &NdArray, b: &NdArray) -> Result<NdArray> {
 ///
 /// Like dot, but also supports N-D batched matmul with broadcasting.
 /// Scalars (0-d) are NOT allowed.
-#[napi]
-pub fn matmul(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(ts_return_type = "NdArray")]
+pub fn matmul(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     blas::matmul(&a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2035,18 +2105,18 @@ pub fn linalg_backend_config() -> LinalgBackendConfig {
 
 /// Conditional element selection: where condition is true pick from x, else y.
 /// All three arrays are broadcast together. Condition must be Bool dtype.
-#[napi(js_name = "where")]
-pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "where", ts_return_type = "NdArray")]
+pub fn where_arrays(condition: &NdArray, x: &NdArray, y: &NdArray) -> Result<ArrayOutput> {
     core_where(&condition.inner, &x.inner, &y.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Clamp every element of an array to [a_min, a_max]. Free function variant.
-#[napi(js_name = "clipArray")]
-pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "clipArray", ts_return_type = "NdArray")]
+pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result<ArrayOutput> {
     core_clip(&a.inner, a_min, a_max)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2055,38 +2125,43 @@ pub fn clip_array(a: &NdArray, a_min: Option<f64>, a_max: Option<f64>) -> Result
 // ---------------------------------------------------------------------------
 
 /// Create a 2-D identity/diagonal matrix.
-#[napi(js_name = "eye")]
-pub fn eye_array(n: f64, m: Option<f64>, k: Option<f64>, dtype: Option<String>) -> Result<NdArray> {
+#[napi(js_name = "eye", ts_return_type = "NdArray")]
+pub fn eye_array(
+    n: f64,
+    m: Option<f64>,
+    k: Option<f64>,
+    dtype: Option<String>,
+) -> Result<ArrayOutput> {
     let dt = parse_dtype(dtype)?;
     let n = parse_js_nonnegative_usize(n, "n")?;
     let m = parse_optional_nonnegative_usize(m, "m")?;
     let k = parse_optional_js_integer(k, "k")?.unwrap_or(0);
     creation::eye(n, m, k, dt)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Extract a diagonal or construct a diagonal matrix.
-#[napi(js_name = "diag")]
-pub fn diag_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "diag", ts_return_type = "NdArray")]
+pub fn diag_array(a: &NdArray, k: Option<f64>) -> Result<ArrayOutput> {
     creation::diag(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Lower triangle of a matrix.
-#[napi(js_name = "tril")]
-pub fn tril_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "tril", ts_return_type = "NdArray")]
+pub fn tril_array(a: &NdArray, k: Option<f64>) -> Result<ArrayOutput> {
     creation::tril(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Upper triangle of a matrix.
-#[napi(js_name = "triu")]
-pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "triu", ts_return_type = "NdArray")]
+pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<ArrayOutput> {
     creation::triu(&a.inner, parse_optional_js_integer(k, "k")?.unwrap_or(0))
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2095,35 +2170,35 @@ pub fn triu_array(a: &NdArray, k: Option<f64>) -> Result<NdArray> {
 // ---------------------------------------------------------------------------
 
 /// Sort an array along an axis (or flattened if axis is null).
-#[napi(js_name = "sort")]
-pub fn sort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "sort", ts_return_type = "NdArray")]
+pub fn sort_array(a: &NdArray, axis: Option<f64>) -> Result<ArrayOutput> {
     let ax = match axis {
         Some(a) => Some(parse_js_integer(a, "axis")?),
         None => None,
     };
     sort::sort(&a.inner, ax)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Return the indices that would sort an array.
-#[napi(js_name = "argsort")]
-pub fn argsort_array(a: &NdArray, axis: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "argsort", ts_return_type = "NdArray")]
+pub fn argsort_array(a: &NdArray, axis: Option<f64>) -> Result<ArrayOutput> {
     let ax = match axis {
         Some(a) => Some(parse_js_integer(a, "axis")?),
         None => None,
     };
     sort::argsort(&a.inner, ax)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Binary search in a sorted 1-D array.
-#[napi(js_name = "searchsorted")]
-pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Result<NdArray> {
+#[napi(js_name = "searchsorted", ts_return_type = "NdArray")]
+pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Result<ArrayOutput> {
     let side_str = side.as_deref().unwrap_or("left");
     sort::searchsorted(&a.inner, &v.inner, side_str)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2132,8 +2207,8 @@ pub fn searchsorted_array(a: &NdArray, v: &NdArray, side: Option<String>) -> Res
 // ---------------------------------------------------------------------------
 
 /// Concatenate arrays along an existing axis.
-#[napi(js_name = "concatenate")]
-pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "concatenate", ts_return_type = "NdArray")]
+pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<ArrayOutput> {
     if arrays.is_empty() {
         return Err(Error::from_reason(
             "need at least one array to concatenate".to_string(),
@@ -2143,13 +2218,13 @@ pub fn concatenate_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<Nd
     let axis = normalize_axis(axis_isize, arrays[0].inner.ndim())?;
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::concatenate(&inner_refs, axis)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Stack arrays along a new axis.
-#[napi(js_name = "stack")]
-pub fn stack_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray> {
+#[napi(js_name = "stack", ts_return_type = "NdArray")]
+pub fn stack_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<ArrayOutput> {
     if arrays.is_empty() {
         return Err(Error::from_reason(
             "need at least one array to stack".to_string(),
@@ -2172,47 +2247,59 @@ pub fn stack_arrays(arrays: Vec<&NdArray>, axis: Option<f64>) -> Result<NdArray>
     let axis = normalized as usize;
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::stack(&inner_refs, axis)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Vertical stack (row-wise concatenation).
-#[napi(js_name = "vstack")]
-pub fn vstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
+#[napi(js_name = "vstack", ts_return_type = "NdArray")]
+pub fn vstack_arrays(arrays: Vec<&NdArray>) -> Result<ArrayOutput> {
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::vstack(&inner_refs)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Horizontal stack (column-wise concatenation).
-#[napi(js_name = "hstack")]
-pub fn hstack_arrays(arrays: Vec<&NdArray>) -> Result<NdArray> {
+#[napi(js_name = "hstack", ts_return_type = "NdArray")]
+pub fn hstack_arrays(arrays: Vec<&NdArray>) -> Result<ArrayOutput> {
     let inner_refs: Vec<&CoreNdArray> = arrays.iter().map(|a| &a.inner).collect();
     concat::hstack(&inner_refs)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Split an array into sub-arrays at given indices along an axis.
-#[napi(js_name = "split")]
-pub fn split_array(a: &NdArray, indices: Vec<f64>, axis: Option<f64>) -> Result<Vec<NdArray>> {
+#[napi(js_name = "split", ts_return_type = "Array<NdArray>")]
+pub fn split_array(a: &NdArray, indices: Vec<f64>, axis: Option<f64>) -> Result<Vec<ArrayOutput>> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     let indices_usize = parse_js_nonnegative_indices(indices, "indices")?;
     concat::split(&a.inner, &indices_usize, axis)
-        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map(|arrs| {
+            arrs.into_iter()
+                .map(|arr| ArrayOutput { inner: arr })
+                .collect()
+        })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Split an array into equal sections along an axis.
-#[napi(js_name = "splitEqual")]
-pub fn split_equal_array(a: &NdArray, sections: f64, axis: Option<f64>) -> Result<Vec<NdArray>> {
+#[napi(js_name = "splitEqual", ts_return_type = "Array<NdArray>")]
+pub fn split_equal_array(
+    a: &NdArray,
+    sections: f64,
+    axis: Option<f64>,
+) -> Result<Vec<ArrayOutput>> {
     let axis_isize = parse_js_integer(axis.unwrap_or(0.0), "axis")?;
     let axis = normalize_axis(axis_isize, a.inner.ndim())?;
     let sections = parse_js_nonnegative_usize(sections, "sections")?;
     concat::split_equal(&a.inner, sections, axis)
-        .map(|arrs| arrs.into_iter().map(|arr| NdArray { inner: arr }).collect())
+        .map(|arrs| {
+            arrs.into_iter()
+                .map(|arr| ArrayOutput { inner: arr })
+                .collect()
+        })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2221,18 +2308,18 @@ pub fn split_equal_array(a: &NdArray, sections: f64, axis: Option<f64>) -> Resul
 // ---------------------------------------------------------------------------
 
 /// Solve a linear system Ax = b.
-#[napi(js_name = "linalgSolve")]
-pub fn linalg_solve(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "linalgSolve", ts_return_type = "NdArray")]
+pub fn linalg_solve(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     linalg::solve(&a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Compute the matrix inverse.
-#[napi(js_name = "linalgInv")]
-pub fn linalg_inv(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "linalgInv", ts_return_type = "NdArray")]
+pub fn linalg_inv(a: &NdArray) -> Result<ArrayOutput> {
     linalg::inv(&a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2249,36 +2336,36 @@ pub fn linalg_norm(a: &NdArray, ord: Option<String>) -> Result<f64> {
 }
 
 /// Singular Value Decomposition. Returns [u, s, vh].
-#[napi(js_name = "linalgSvd")]
-pub fn linalg_svd(a: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "linalgSvd", ts_return_type = "Array<NdArray>")]
+pub fn linalg_svd(a: &NdArray) -> Result<Vec<ArrayOutput>> {
     let (u, s, vh) = linalg::svd(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![
-        NdArray { inner: u },
-        NdArray { inner: s },
-        NdArray { inner: vh },
+        ArrayOutput { inner: u },
+        ArrayOutput { inner: s },
+        ArrayOutput { inner: vh },
     ])
 }
 
 /// QR decomposition. Returns [q, r].
-#[napi(js_name = "linalgQr")]
-pub fn linalg_qr(a: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "linalgQr", ts_return_type = "Array<NdArray>")]
+pub fn linalg_qr(a: &NdArray) -> Result<Vec<ArrayOutput>> {
     let (q, r) = linalg::qr(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: q }, NdArray { inner: r }])
+    Ok(vec![ArrayOutput { inner: q }, ArrayOutput { inner: r }])
 }
 
 /// Cholesky decomposition. Returns lower-triangular matrix L.
-#[napi(js_name = "linalgCholesky")]
-pub fn linalg_cholesky(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "linalgCholesky", ts_return_type = "NdArray")]
+pub fn linalg_cholesky(a: &NdArray) -> Result<ArrayOutput> {
     linalg::cholesky(&a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Least-squares solution to Ax = b.
-#[napi(js_name = "linalgLstsq")]
-pub fn linalg_lstsq(a: &NdArray, b: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "linalgLstsq", ts_return_type = "NdArray")]
+pub fn linalg_lstsq(a: &NdArray, b: &NdArray) -> Result<ArrayOutput> {
     linalg::lstsq(&a.inner, &b.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
@@ -2291,23 +2378,23 @@ pub fn linalg_matrix_rank(a: &NdArray, tol: Option<f64>) -> Result<u32> {
 }
 
 /// Moore-Penrose pseudoinverse.
-#[napi(js_name = "linalgPinv")]
-pub fn linalg_pinv(a: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "linalgPinv", ts_return_type = "NdArray")]
+pub fn linalg_pinv(a: &NdArray) -> Result<ArrayOutput> {
     linalg::pinv(&a.inner)
-        .map(|arr| NdArray { inner: arr })
+        .map(|arr| ArrayOutput { inner: arr })
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Complex eigenvalues of a real square matrix.
 ///
 /// Returns `[valuesReal, valuesImag]`, both float64 arrays of shape `[n]`.
-#[napi(js_name = "linalgEigvalsComplex")]
-pub fn linalg_eigvals_complex(a: &NdArray) -> Result<Vec<NdArray>> {
+#[napi(js_name = "linalgEigvalsComplex", ts_return_type = "Array<NdArray>")]
+pub fn linalg_eigvals_complex(a: &NdArray) -> Result<Vec<ArrayOutput>> {
     let (values_real, values_imag) =
         linalg::eigvals_complex(&a.inner).map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(vec![
-        NdArray { inner: values_real },
-        NdArray { inner: values_imag },
+        ArrayOutput { inner: values_real },
+        ArrayOutput { inner: values_imag },
     ])
 }
 
@@ -2863,27 +2950,31 @@ fn quantile_axis_core(
         .map_err(|e| Error::from_reason(e.to_string()))
 }
 
-#[napi(js_name = "kernelQuantileAll")]
-pub fn kernel_quantile_all(a: &NdArray, q: Vec<f64>, ignore_nan: Option<bool>) -> Result<NdArray> {
+#[napi(js_name = "kernelQuantileAll", ts_return_type = "NdArray")]
+pub fn kernel_quantile_all(
+    a: &NdArray,
+    q: Vec<f64>,
+    ignore_nan: Option<bool>,
+) -> Result<ArrayOutput> {
     let arr = quantile_all_core(&a.inner, &q, ignore_nan.unwrap_or(false))?;
-    Ok(NdArray { inner: arr })
+    Ok(ArrayOutput { inner: arr })
 }
 
-#[napi(js_name = "kernelQuantileAxis")]
+#[napi(js_name = "kernelQuantileAxis", ts_return_type = "NdArray")]
 pub fn kernel_quantile_axis(
     a: &NdArray,
     q: Vec<f64>,
     axis: f64,
     ignore_nan: Option<bool>,
-) -> Result<NdArray> {
+) -> Result<ArrayOutput> {
     let axis_isize = parse_js_integer(axis, "axis")?;
     let ax = normalize_axis(axis_isize, a.inner.ndim())?;
     let arr = quantile_axis_core(&a.inner, &q, ax, ignore_nan.unwrap_or(false))?;
-    Ok(NdArray { inner: arr })
+    Ok(ArrayOutput { inner: arr })
 }
 
-#[napi(js_name = "kernelHistogramFromEdges")]
-pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<NdArray> {
+#[napi(js_name = "kernelHistogramFromEdges", ts_return_type = "NdArray")]
+pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<ArrayOutput> {
     if edges.len() < 2 {
         return Err(Error::from_reason(
             "bins array must have at least two edges".to_string(),
@@ -2918,7 +3009,7 @@ pub fn kernel_histogram_from_edges(a: &NdArray, edges: Vec<f64>) -> Result<NdArr
 
     let out = CoreNdArray::from_f64_vec_owned(counts, &[edges.len() - 1], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(NdArray { inner: out })
+    Ok(ArrayOutput { inner: out })
 }
 
 fn normalize_ravel_index(v: isize, dim: usize, mode: &str) -> Result<usize> {
@@ -2943,13 +3034,13 @@ fn normalize_ravel_index(v: isize, dim: usize, mode: &str) -> Result<usize> {
     }
 }
 
-#[napi(js_name = "kernelRavelMultiIndex")]
+#[napi(js_name = "kernelRavelMultiIndex", ts_return_type = "NdArray")]
 pub fn kernel_ravel_multi_index(
     coords: Vec<Vec<f64>>,
     dims: Vec<f64>,
     mode: Option<String>,
     order: Option<String>,
-) -> Result<NdArray> {
+) -> Result<ArrayOutput> {
     let dims_usize = parse_js_shape(dims, "dims")?;
     checked_nbytes(&dims_usize, 1, "ravel_multi_index dimensions")
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -3000,15 +3091,15 @@ pub fn kernel_ravel_multi_index(
     }
     let arr = CoreNdArray::from_f64_vec_owned(out, &[n], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(NdArray { inner: arr })
+    Ok(ArrayOutput { inner: arr })
 }
 
-#[napi(js_name = "kernelUnravelIndex")]
+#[napi(js_name = "kernelUnravelIndex", ts_return_type = "Array<NdArray>")]
 pub fn kernel_unravel_index(
     indices: Vec<f64>,
     dims: Vec<f64>,
     order: Option<String>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let dims_usize = parse_js_shape(dims, "dims")?;
     let total = checked_shape_size(&dims_usize, "unravel_index dimensions")
         .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -3050,7 +3141,7 @@ pub fn kernel_unravel_index(
     for c in coords {
         let arr = CoreNdArray::from_f64_vec_owned(c, &[indices.len()], DType::Int32)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        out.push(NdArray { inner: arr });
+        out.push(ArrayOutput { inner: arr });
     }
     Ok(out)
 }
@@ -3073,8 +3164,8 @@ pub fn kernel_vdot(a: &NdArray, b: &NdArray) -> Result<f64> {
     Ok(acc)
 }
 
-#[napi(js_name = "kernelFma")]
-pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
+#[napi(js_name = "kernelFma", ts_return_type = "NdArray")]
+pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<ArrayOutput> {
     if a.inner.shape() != b.inner.shape() || a.inner.shape() != c.inner.shape() {
         return Err(Error::from_reason(format!(
             "kernelFma requires matching shapes, got a={}, b={}, c={}",
@@ -3100,11 +3191,11 @@ pub fn kernel_fma(a: &NdArray, b: &NdArray, c: &NdArray) -> Result<NdArray> {
 
     let out_arr = CoreNdArray::from_f64_vec_owned(out, a.inner.shape(), DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(NdArray { inner: out_arr })
+    Ok(ArrayOutput { inner: out_arr })
 }
 
-#[napi(js_name = "kernelVecdot")]
-pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
+#[napi(js_name = "kernelVecdot", ts_return_type = "NdArray")]
+pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<ArrayOutput> {
     let ax_a = normalize_axis(parse_js_integer(axis, "axis")?, a.inner.ndim())?;
     let ax_b = normalize_axis(parse_js_integer(axis, "axis")?, b.inner.ndim())?;
     let shape_a = a.inner.shape();
@@ -3188,7 +3279,7 @@ pub fn kernel_vecdot(a: &NdArray, b: &NdArray, axis: f64) -> Result<NdArray> {
     let out_shape = if rem_a.is_empty() { Vec::new() } else { rem_a };
     let arr = CoreNdArray::from_f64_vec_owned(out, &out_shape, DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(NdArray { inner: arr })
+    Ok(ArrayOutput { inner: arr })
 }
 
 struct KernelRng {
@@ -3256,11 +3347,11 @@ impl KernelRng {
         }
     }
 
-    fn state_array(&self) -> Result<NdArray> {
+    fn state_array(&self) -> Result<ArrayOutput> {
         let spare = self.spare.unwrap_or(f64::NAN);
         let state = CoreNdArray::from_f64_vec(&[self.seed as f64, spare], &[2], DType::Float64)
             .map_err(|e| Error::from_reason(e.to_string()))?;
-        Ok(NdArray { inner: state })
+        Ok(ArrayOutput { inner: state })
     }
 }
 
@@ -3288,12 +3379,12 @@ fn parse_random_int32_bound(value: f64, field: &str, allow_exclusive_max: bool) 
     Ok(parsed)
 }
 
-#[napi(js_name = "kernelRandomRand")]
+#[napi(js_name = "kernelRandomRand", ts_return_type = "Array<NdArray>")]
 pub fn kernel_random_rand(
     size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let size = parse_js_nonnegative_usize(size, "size")?;
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
     let mut data = try_zeroed_f64_vec(size, "kernelRandomRand output")?;
@@ -3302,15 +3393,15 @@ pub fn kernel_random_rand(
     }
     let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: out }, rng.state_array()?])
 }
 
-#[napi(js_name = "kernelRandomRandn")]
+#[napi(js_name = "kernelRandomRandn", ts_return_type = "Array<NdArray>")]
 pub fn kernel_random_randn(
     size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let size = parse_js_nonnegative_usize(size, "size")?;
     let mut rng = KernelRng::new(parse_seed(seed)?, spare_gaussian);
     let mut data = try_zeroed_f64_vec(size, "kernelRandomRandn output")?;
@@ -3319,17 +3410,17 @@ pub fn kernel_random_randn(
     }
     let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: out }, rng.state_array()?])
 }
 
-#[napi(js_name = "kernelRandomRandint")]
+#[napi(js_name = "kernelRandomRandint", ts_return_type = "Array<NdArray>")]
 pub fn kernel_random_randint(
     low: f64,
     high: f64,
     size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let low = parse_random_int32_bound(low, "low", false)?;
     let high = parse_random_int32_bound(high, "high", true)?;
     let size = parse_js_nonnegative_usize(size, "size")?;
@@ -3350,16 +3441,16 @@ pub fn kernel_random_randint(
     }
     let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Int32)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: out }, rng.state_array()?])
 }
 
-#[napi(js_name = "kernelRandomExponential")]
+#[napi(js_name = "kernelRandomExponential", ts_return_type = "Array<NdArray>")]
 pub fn kernel_random_exponential(
     scale: f64,
     size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let size = parse_js_nonnegative_usize(size, "size")?;
     if scale.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!(
@@ -3374,16 +3465,16 @@ pub fn kernel_random_exponential(
     }
     let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: out }, rng.state_array()?])
 }
 
-#[napi(js_name = "kernelRandomStandardT")]
+#[napi(js_name = "kernelRandomStandardT", ts_return_type = "Array<NdArray>")]
 pub fn kernel_random_standard_t(
     df: f64,
     size: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let size = parse_js_nonnegative_usize(size, "size")?;
     if df.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Error::from_reason(format!("df must be positive, got {df}")));
@@ -3397,17 +3488,20 @@ pub fn kernel_random_standard_t(
     }
     let out = CoreNdArray::from_f64_vec_owned(data, &[size], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: out }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: out }, rng.state_array()?])
 }
 
-#[napi(js_name = "kernelRandomMultivariateNormal")]
+#[napi(
+    js_name = "kernelRandomMultivariateNormal",
+    ts_return_type = "Array<NdArray>"
+)]
 pub fn kernel_random_multivariate_normal(
     mean: &NdArray,
     cov: &NdArray,
     samples: f64,
     seed: f64,
     spare_gaussian: Option<f64>,
-) -> Result<Vec<NdArray>> {
+) -> Result<Vec<ArrayOutput>> {
     let samples = parse_js_nonnegative_usize(samples, "samples")?;
     if mean.inner.ndim() != 1 {
         return Err(Error::from_reason(
@@ -3451,5 +3545,5 @@ pub fn kernel_random_multivariate_normal(
     }
     let arr = CoreNdArray::from_f64_vec_owned(out, &[n, d], DType::Float64)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    Ok(vec![NdArray { inner: arr }, rng.state_array()?])
+    Ok(vec![ArrayOutput { inner: arr }, rng.state_array()?])
 }

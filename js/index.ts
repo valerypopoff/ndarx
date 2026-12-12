@@ -63,6 +63,7 @@ export {
   equal,
   exp,
   fromFloat64Array,
+  fromFloat32Array,
   fromInt32Array,
   frombuffer,
   full,

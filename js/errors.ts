@@ -51,7 +51,7 @@ const classifyLegacyMessage = (message: string): NdarxErrorCode => {
   if (/data type|unsupported dtype|invalid dtype/i.test(message)) return 'NDARX_E_DTYPE';
   if (/not writeable|read.?only/i.test(message)) return 'NDARX_E_READ_ONLY';
   if (
-    /shapes? .*not aligned|contracted dimensions|requested count .*exceeds|count exceeds .*available|zero-size array .* reduction|cannot reduce an empty array/i
+    /shapes? .*not aligned|contracted dimensions|requested count .*exceeds|count exceeds .*available|zero-size array .* reduction|cannot reduce an empty array|mean of empty slice|cannot compute variance (?:of empty array|along zero-length axis)/i
       .test(message)
   ) return 'NDARX_E_VALUE';
   if (/failed to convert napi value|expected .*array|expected .*number/i.test(message)) {

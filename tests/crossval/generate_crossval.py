@@ -24,6 +24,7 @@ from randomized_alpha import generate_randomized_alpha
 
 OUTPUT_FILE = Path(__file__).parent / "fixtures.json"
 RANDOMIZED_OUTPUT_FILE = Path(__file__).parent / "randomized-alpha-fixtures.json"
+FLOAT32_REFERENCE_FILE = Path(__file__).parent / "float32-kernel-reference.json"
 MANIFEST_FILE = Path(__file__).parents[2] / "docs" / "tier1-compatibility.json"
 REQUIRED_NUMPY_VERSION = "2.2.6"
 
@@ -200,6 +201,15 @@ def gen_reshape():
     cases.append({"id": "reshape_0d_to_1d", "op": "reshape", "args": {"data": [42], "shape": [], "new_shape": [1]}, "expected": arr_result(np.array(42.0).reshape(1))})
     cases.append({"id": "reshape_1d_to_0d", "op": "reshape", "args": {"data": [42], "shape": [1], "new_shape": []}, "expected": arr_result(np.array([42.0]).reshape(()))})
     # 4D reshape
+    for label, shape, target in [
+        ("rank3_input",[2,2,3],[3,4]),
+        ("rank3_infer",[12],[2,-1,3]),
+        ("rank3_empty",[0,3],[0,1,3]),
+    ]:
+        source = np.arange(int(np.prod(shape)),dtype=np.float64).reshape(shape)
+        cases.append({"id":f"reshape_{label}","op":"reshape",
+            "args":{"data":to_list(source),"shape":shape,"new_shape":target},
+            "expected":arr_result(source.reshape(target))})
     cases.append({"id": "reshape_4d", "op": "reshape", "args": {"data": list(range(24)), "shape": [24], "new_shape": [2, 3, 2, 2]}, "expected": arr_result(np.arange(24, dtype=np.float64).reshape(2, 3, 2, 2))})
 
     return cases
@@ -249,9 +259,47 @@ def gen_flatten():
     return cases
 
 
+def gen_bounded_broadcast(operations):
+    """Exact new rank-0..3 cells, without widening comparison layout roles."""
+    cases = []
+    matrix = np.arange(2, 8, dtype=np.float64).reshape(2, 3)
+    vector = np.arange(1, 4, dtype=np.float64)
+    column = np.arange(1, 4, dtype=np.float64).reshape(3, 1)
+    row = np.arange(1, 5, dtype=np.float64).reshape(1, 4)
+    inputs = [
+        ("trailing_left", vector, matrix), ("trailing_right", matrix, vector),
+        ("outer", column, row), ("outer_reverse", row, column),
+        ("rank3", np.arange(1,7,dtype=np.float64).reshape(2,1,3), np.arange(1,5,dtype=np.float64).reshape(1,4,1)),
+        ("scalar_left", np.array(2.,dtype=np.float64), matrix),
+        ("scalar_right", matrix, np.array(2.,dtype=np.float64)),
+        ("empty_leading", np.empty((0,3),dtype=np.float64), vector.reshape(1,3)),
+        ("empty_inner", np.empty((2,0,3),dtype=np.float64), vector),
+        ("special", np.array([[np.nan,-0.,np.inf,-np.inf]]), np.array([[0.],[2.]])),
+    ]
+    aliases = {"notEqual":"not_equal", "lessEqual":"less_equal", "greaterEqual":"greater_equal"}
+    for operation in operations:
+        function = getattr(np, aliases.get(operation, operation))
+        for label, left, right in inputs:
+            with np.errstate(all="ignore"):
+                expected = function(left,right)
+            cases.append({"id":f"p2_broadcast_{operation}_{label}", "op":operation,
+                "args":{"a":to_list(left),"a_shape":list(left.shape),"b":to_list(right),"b_shape":list(right.shape)},
+                "expected":arr_result(expected)})
+        if operation in {"add","subtract","multiply","divide","power"}:
+            for label, base, transforms, view in [
+                ("transpose", matrix.T.copy(), "transpose", matrix.T.copy().T),
+                ("reverse", matrix, [{"kind":"slice","index":"::-1,:"}], matrix[::-1,:]),
+                ("zero_stride", vector, [{"kind":"broadcast","shape":[2,3]}], np.broadcast_to(vector,(2,3))),
+            ]:
+                cases.append({"id":f"p2_broadcast_{operation}_{label}", "op":operation,
+                    "args":{"a":to_list(base),"a_shape":list(base.shape),"a_layout":transforms,
+                            "b":to_list(vector),"b_shape":[3]},"expected":arr_result(function(view,vector))})
+    return cases
+
+
 def gen_binary_ufuncs():
     """Binary ufunc operations: add, subtract, multiply, divide, power."""
-    cases = []
+    cases = gen_bounded_broadcast(["add","subtract","multiply","divide","power"])
 
     a = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
     b = np.array([6.0, 5.0, 4.0, 3.0, 2.0, 1.0])
@@ -448,7 +496,7 @@ def gen_unary_ufuncs():
 
 def gen_comparison_ufuncs():
     """Comparison ufuncs: equal, notEqual, less, etc."""
-    cases = []
+    cases = gen_bounded_broadcast(["equal","notEqual","less","lessEqual","greater","greaterEqual"])
 
     a = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     b = np.array([1.0, 0.0, 3.0, 5.0, 4.0])
@@ -486,9 +534,36 @@ def gen_comparison_ufuncs():
     return cases
 
 
+def composition_inputs():
+    base = np.arange(1, 7, dtype=np.float64).reshape(2, 3)
+    padded = np.vstack([np.array([[99.,99.,99.]]), base])
+    vector = np.array([1.,2.,3.])
+    return [
+        ("transpose", base, "transpose", base.T),
+        ("offset", padded, [{"kind":"slice","index":"1:,:"}], padded[1:,:]),
+        ("reverse", base, [{"kind":"slice","index":"::-1,:"}], base[::-1,:]),
+        ("zero_stride", vector, [{"kind":"broadcast","shape":[2,3]}], np.broadcast_to(vector,(2,3))),
+    ]
+
+
+def gen_composition_reductions():
+    cases = []
+    for name in ["sum","mean","min","max","prod","argmin","argmax","nansum","nanmean","nanmin","nanmax"]:
+        function = getattr(np,name)
+        for label, base, layout, view in composition_inputs():
+            args = {"a":to_list(base),"a_shape":list(base.shape),"a_layout":layout}
+            cases.append({"id":f"p2_reduce_{name}_{label}_all","op":f"{name}All","args":args,
+                "expected":scalar_result(function(view))})
+            if name not in {"argmin","argmax"}:
+                cases.append({"id":f"p2_reduce_{name}_{label}_axis","op":f"{name}Axis",
+                    "args":{**args,"axis":-1,"keepdims":True},
+                    "expected":arr_result(function(view,axis=-1,keepdims=True))})
+    return cases
+
+
 def gen_reductions():
     """Reduction operations: sum, mean, min, max, prod, argmin, argmax."""
-    cases = []
+    cases = gen_composition_reductions()
 
     a = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
 
@@ -652,6 +727,27 @@ def gen_matmul():
     A = np.array([[1, 2], [3, 4]], dtype=np.float64)
     B = np.array([[5, 6], [7, 8]], dtype=np.float64)
     cases.append({"id": "matmul_2d", "op": "matmul", "args": {"a": [1,2,3,4], "a_shape": [2, 2], "b": [5,6,7,8], "b_shape": [2, 2]}, "expected": arr_result(np.matmul(A, B))})
+
+    # Store base C-order values and explicitly construct actual views in Node.
+    left = np.arange(1, 7, dtype=np.float64).reshape(3, 2)
+    right = np.arange(2, 10, dtype=np.float64).reshape(2, 4)
+    for label, a_t, b_t in [("tc", True, False), ("ct", False, True), ("tt", True, True)]:
+        a_base = left.T.copy() if a_t else left
+        b_base = right.T.copy() if b_t else right
+        args = {"a": to_list(a_base), "a_shape": list(a_base.shape),
+                "b": to_list(b_base), "b_shape": list(b_base.shape)}
+        if a_t:
+            args["a_layout"] = "transpose"
+        if b_t:
+            args["b_layout"] = "transpose"
+        cases.append({"id": f"matmul_dense_{label}", "op": "matmul", "args": args,
+                      "expected": arr_result(np.matmul(a_base.T if a_t else a_base, b_base.T if b_t else b_base))})
+    offset_base = np.array([[99,99],[1,2],[3,4],[5,6]], dtype=np.float64)
+    cases.append({"id": "matmul_offset_transpose", "op": "matmul", "args": {
+        "a": to_list(offset_base), "a_shape": [4,2],
+        "a_layout": [{"kind": "slice", "index": "1:,:"}, {"kind": "transpose"}],
+        "b": to_list(left), "b_shape": [3,2]},
+        "expected": arr_result(np.matmul(offset_base[1:,:].T, left))})
 
     # 1D x 1D (inner product)
     a = np.array([1, 2, 3], dtype=np.float64)
@@ -1379,9 +1475,42 @@ def gen_reduction_keepdims_3d():
     return cases
 
 
+def gen_composition_stats():
+    cases = []
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for name, function in [("variance",np.var),("std",np.std)]:
+            for label, base, layout, view in composition_inputs():
+                for ddof in [0,1]:
+                    args = {"a":to_list(base),"a_shape":list(base.shape),"a_layout":layout,"ddof":ddof}
+                    cases.append({"id":f"p2_stats_{name}_{label}_all_d{ddof}","op":f"{name}All",
+                        "args":args,"expected":scalar_result(function(view,ddof=ddof))})
+                    for axis in [0,-1]:
+                        cases.append({"id":f"p2_stats_{name}_{label}_axis{axis}_d{ddof}","op":f"{name}Axis",
+                            "args":{**args,"axis":axis,"keepdims":True},
+                            "expected":arr_result(function(view,axis=axis,keepdims=True,ddof=ddof))})
+            for label, base, layout in [
+                ("singleton",np.array([42.]),None),
+                ("constant",np.full((2,3),3.),"transpose"),
+                ("nonfinite",np.array([[np.nan,np.inf],[1.,-np.inf]]),"transpose"),
+                ("high_offset",1e12+np.array([[0.1,0.2],[0.3,0.4],[0.5,0.6]]),"transpose"),
+            ]:
+                view = base.T if layout else base
+                args = {"a":to_list(base),"a_shape":list(base.shape),"ddof":1}
+                if layout:
+                    args["a_layout"] = layout
+                cases.append({"id":f"p2_stats_{name}_{label}","op":f"{name}All","args":args,
+                    "expected":scalar_result(function(view,ddof=1))})
+            single = np.array([[2.,3.,4.]])
+            cases.append({"id":f"p2_stats_{name}_singleton_axis","op":f"{name}Axis",
+                "args":{"a":to_list(single),"a_shape":[1,3],"axis":0,"ddof":1,"keepdims":True},
+                "expected":arr_result(function(single,axis=0,ddof=1,keepdims=True))})
+    return cases
+
+
 def gen_alpha_workflow():
     """Exact operations used by the supported alpha examples and join contract."""
-    cases = []
+    cases = gen_composition_stats()
 
     samples = np.array([
         [120.0, 10.0, 0.20],
@@ -1546,6 +1675,198 @@ def gen_alpha_workflow():
     return cases
 
 
+def gen_materialization():
+    """Create real views on both sides of the oracle boundary."""
+    cases = []
+    for dtype in ("float32", "float64"):
+        x = np.arange(12, dtype=dtype).reshape(3, 4)
+        views = [
+            ("transpose", "transpose", x.T),
+            ("offset", [{"kind": "slice", "index": "1:,:"}], x[1:, :]),
+            ("step", [{"kind": "slice", "index": ":,::2"}], x[:, ::2]),
+            ("reverse", [{"kind": "slice", "index": "::2,::-1"}], x[::2, ::-1]),
+            ("broadcast", [{"kind": "slice", "index": "1:2,:"}, {"kind": "broadcast", "shape": [3, 4]}],
+             np.broadcast_to(x[1:2], (3, 4))),
+            ("empty", [{"kind": "slice", "index": "1:1,::2"}], x[1:1, ::2]),
+        ]
+        for name, layout, view in views:
+            for op, result in (("copy", view.copy()), ("flatten", view.flatten()),
+                               ("ascontiguousarray", np.ascontiguousarray(view))):
+                cases.append({"id": f"view_{op}_{dtype}_{name}", "op": "materialize",
+                              "args": {"a": to_list(x), "a_shape": list(x.shape), "dtype": dtype,
+                                       "layout": layout, "method": op},
+                              "expected": arr_result(result)})
+    return cases
+
+
+def gen_float32_interchange():
+    """Implemented owned ingress/view cells, selected through existing API records."""
+    matrix = np.arange(1, 7, dtype=np.float32).reshape(2, 3)
+    specs = [
+        ("import_specials", "Import", np.array([0., -0., np.inf, -np.inf, np.nan, np.nextafter(np.float32(0), np.float32(1))], dtype=np.float32), {}, None),
+        ("import_scalar", "Import", np.array(-0., dtype=np.float32), {}, None),
+        ("import_empty", "Import", np.empty((0, 3), dtype=np.float32), {}, None),
+        ("copy_transpose", "Copy", matrix, {}, matrix.T.copy()),
+        ("transpose", "Transpose", matrix, {}, matrix.T),
+        ("reshape_rank3", "Reshape", np.arange(24, dtype=np.float32), {"shape": [2, 3, -1]}, np.arange(24, dtype=np.float32).reshape(2, 3, 4)),
+        ("flatten_transpose", "Flatten", matrix, {}, matrix.T.flatten()),
+        ("slice_reverse", "GetItem", matrix, {"index": "::-1,::-1"}, matrix[::-1, ::-1]),
+        ("slice_offset", "GetItem", matrix, {"index": "1:,:"}, matrix[1:, :]),
+        ("broadcast", "Broadcast", matrix[0], {"shape": [2, 3]}, np.broadcast_to(matrix[0], (2, 3))),
+        ("ascontiguous_transpose", "Ascontiguous", matrix, {}, np.ascontiguousarray(matrix.T)),
+        ("tolist", "Tolist", matrix, {}, None),
+    ]
+    return [{"id": f"float32_{name}", "op": f"float32{op}",
+             "args": {"a": to_list(source), "a_shape": list(source.shape), **extra},
+             "expected": {"nested": source.tolist()} if op == "Tolist" else arr_result(source if expected is None else expected)}
+            for name, op, source, extra, expected in specs]
+
+
+def gen_float32_kernel_reference():
+    """Future kernel semantics only: not selected as implemented runtime evidence."""
+    cases = []
+    samples = {
+        "finite": [-3, 1, 2, 7], "cancellation": [16777216, 1, -16777216],
+        "bad_scale": [1e8, 1.00001, 1.00002], "overflow": [np.finfo(np.float32).max] * 2,
+        "subnormal": [np.nextafter(np.float32(0), np.float32(1)), 0., -0.],
+        "nonfinite": [np.nan, np.inf, -np.inf, -0.],
+    }
+    def record(name, operation, source, expected, **args):
+        cases.append({"id": f"p5_ref_{name}", "op": operation,
+                      "args": {"a": to_list(source), "a_shape": list(source.shape), **args},
+                      "expected": arr_result(np.asarray(expected)),
+                      "comparison": {"rtol": 1e-5, "atol": 1e-6}})
+    for name, values in samples.items():
+        source = np.array(values, dtype=np.float32)
+        for operation in ["sum", "mean", "min", "max", "prod", "nansum", "nanmean", "nanmin", "nanmax"]:
+            record(f"{operation}_{name}", operation, source, getattr(np, operation)(source))
+        for operation, function in [("variance", np.var), ("std", np.std)]:
+            for ddof in [0, 1]:
+                record(f"{operation}_{name}_ddof{ddof}", operation, source, function(source, ddof=ddof), ddof=ddof)
+    source = np.array([[-3., 1., 8.], [7., 2., -4.]], dtype=np.float32)
+    for operation in ["add", "subtract", "multiply", "divide", "power"]:
+        right = np.array([1., 2., 3.], dtype=np.float32)
+        record(f"{operation}_trailing", operation, source, getattr(np, operation)(source, right), b=to_list(right), b_shape=[3])
+        record(f"{operation}_weak_scalar", operation, source, getattr(np, operation)(source, 1.1), scalar=1.1)
+    for operation in ["negative", "absolute", "sqrt", "exp", "log"]:
+        record(operation, "abs" if operation == "absolute" else operation, source, getattr(np, operation)(source))
+        zero = np.array([-0., 0.], dtype=np.float32)
+        record(f"{operation}_signed_zero", "abs" if operation == "absolute" else operation, zero, getattr(np, operation)(zero))
+    for operation in ["add", "subtract", "multiply", "divide", "power"]:
+        record(f"{operation}_weak_overflow", operation, source, getattr(np, operation)(source, 1e40), scalar=1e40)
+    for operation in ["multiply", "divide"]:
+        record(f"{operation}_weak_underflow", operation, source, getattr(np, operation)(source, 1e-50), scalar=1e-50)
+    for operation, function in [("variance", np.var), ("std", np.std), ("mean", np.mean)]:
+        record(f"{operation}_axis_keepdims", operation, source, function(source, axis=0, keepdims=True), axis=0, keepdims=True)
+    record("matmul_transpose", "matmul", source, source.T @ source, a_layout="transpose", b=to_list(source), b_shape=[2, 3])
+    record("matmul_rectangular", "matmul", source, source @ source.T, b=to_list(source.T.copy()), b_shape=[3, 2])
+    return {"schema_version": 1, "numpy_version": np.__version__,
+            "evidence_class": "planned Float32 kernel expectations, NOT runtime parity or supported cells",
+            "total_cases": len(cases), "cases": cases}
+
+
+def gen_float32_kernels():
+    """Promote frozen expectations to actual supported-root execution cases."""
+    cases = []
+    scalar_operations = {"sum", "mean", "min", "max", "prod", "nansum", "nanmean", "nanmin", "nanmax", "variance", "std"}
+    for reference in gen_float32_kernel_reference()["cases"]:
+        expected = reference["expected"]
+        if reference["op"] in scalar_operations and "axis" not in reference["args"]:
+            expected = {"scalar": True, "value": expected["values"][0]}
+        cases.append({"id": reference["id"].replace("p5_ref_", "float32_kernel_"),
+                      "op": "float32Kernel", "args": {**reference["args"], "kernel": reference["op"]},
+                      "expected": expected,
+                      "comparison": {**reference["comparison"], "signedZeroExact": True, "nanEqual": True}})
+    source = np.array([[1., 3., 7.], [2., 8., 4.], [4., 5., 10.], [8., 11., 12.]], dtype=np.float32)
+    def extra(name, kernel, origin, expected, **args):
+        cases.append({"id": f"float32_kernel_{name}", "op": "float32Kernel",
+                      "args": {"a": to_list(origin), "a_shape": list(origin.shape), "kernel": kernel, **args},
+                      "expected": arr_result(expected) if isinstance(expected, np.ndarray) else {"scalar": True, "value": to_list(np.asarray(expected))[0]},
+                      "comparison": {"rtol": 1e-5, "atol": 1e-6, "signedZeroExact": True, "nanEqual": True}})
+    for operation in ["add", "subtract", "multiply", "divide", "power"]:
+        extra(f"{operation}_scalar_left", operation, source, getattr(np, operation)(1.1, source), scalar=1.1, scalar_left=True)
+    for operation in ["sum", "mean", "min", "max", "prod", "nansum", "nanmean", "nanmin", "nanmax"]:
+        for axis in [0, 1]:
+            extra(f"{operation}_axis{axis}", operation, source, getattr(np, operation)(source, axis=axis, keepdims=True), axis=axis, keepdims=True)
+        extra(f"{operation}_reverse", operation, source, getattr(np, operation)(source[::-1, ::-1]), index="::-1,::-1")
+    for operation, function in [("variance", np.var), ("std", np.std)]:
+        for ddof in [0, 1]:
+            extra(f"{operation}_transpose_ddof{ddof}", operation, source, function(source.T, axis=1, ddof=ddof, keepdims=True), a_layout="transpose", axis=1, ddof=ddof, keepdims=True)
+            extra(f"{operation}_reverse_ddof{ddof}", operation, source, function(source[::-1, ::-1], ddof=ddof), index="::-1,::-1", ddof=ddof)
+    normalized = (source - source.mean(axis=0)) / source.std(axis=0)
+    extra("pipeline", "pipeline", source, normalized.T @ normalized)
+    # Independent bounded f32 substream; the 336-case alpha corpus and its
+    # existing per-API substreams are deliberately unchanged.
+    rng = np.random.Generator(np.random.PCG64(71009))
+    operations = ["add", "subtract", "multiply", "divide", "power", "negative", "abs", "sqrt", "exp", "log",
+                  "sum", "mean", "min", "max", "prod", "nansum", "nanmean", "nanmin", "nanmax", "variance", "std", "matmul"]
+    for operation in operations:
+        for draw in range(4):
+            origin = rng.uniform(-2, 3, size=(draw + 2, draw + 3)).astype(np.float32)
+            if operation in {"power", "sqrt", "log"}: origin = np.abs(origin) + np.float32(.5)
+            args = {"a_layout": "transpose"} if draw == 1 else {"index": "::-1,::-1"} if draw == 2 and operation != "matmul" else {}
+            left = origin.T if draw == 1 else origin[::-1, ::-1] if "index" in args else origin
+            function = np.var if operation == "variance" else np.abs if operation == "abs" else getattr(np, operation)
+            if operation in {"add", "subtract", "multiply", "divide", "power"}:
+                right = rng.uniform(.5, 2, size=(left.shape[-1],)).astype(np.float32)
+                expected = function(left, right)
+                args.update(b=to_list(right), b_shape=list(right.shape))
+            elif operation == "matmul":
+                right = rng.uniform(-2, 3, size=(left.shape[-1], 4)).astype(np.float32)
+                expected = left @ right
+                args.update(b=to_list(right), b_shape=list(right.shape))
+            elif operation in scalar_operations:
+                if draw == 0:
+                    expected = function(left)
+                else:
+                    axis = draw % 2
+                    options = {"axis": axis, "keepdims": True}
+                    if operation in {"variance", "std"}: options["ddof"] = draw % 2
+                    expected = function(left, **options)
+                    args.update(**options)
+            else:
+                expected = function(left)
+            extra(f"seed71009_{operation}_{draw}", operation, origin, expected, **args)
+    for count in [7, 8, 9, 127, 128, 129, 1024]:
+        origin = rng.uniform(-20, 20, size=count).astype(np.float32)
+        for operation, function in [("sum", np.sum), ("variance", np.var)]:
+            extra(f"{operation}_pairwise_{count}", operation, origin, function(origin))
+    cancellation = np.array([[16777216., 1., -16777216.] * 43, [1., 2., 3.] * 43], dtype=np.float32)
+    for operation, function in [("sum", np.sum), ("mean", np.mean), ("variance", np.var), ("std", np.std)]:
+        extra(f"{operation}_transpose_fast_axis", operation, cancellation,
+              function(cancellation.T, axis=0, keepdims=True), a_layout="transpose", axis=0, keepdims=True)
+    return cases
+
+
+def reduction_recipe(dtype, size, origin, step, columns=False):
+    # Compute in binary64 before the typed-array conversion, as in JavaScript.
+    x = (origin + (np.arange(size, dtype=np.float64) % 7) * step).astype(dtype)
+    delta = x.astype(np.float64) - float(x[0])
+    center = math.fsum(delta) / size
+    case = dict(dtype=dtype, size=size, origin=origin, step=step,
+                total=float(x.sum()), mean=float(x.mean()), variance=float(x.var()),
+                std=float(x.std()), sample=float(x.var(ddof=1)),
+                centeredVariance=math.fsum((delta - center) ** 2) / size)
+    if columns:
+        slow = np.repeat(x[:, None], 8, axis=1)
+        case.update(columnMean=float(slow.mean(axis=0)[0]),
+                    columnVariance=float(slow.var(axis=0)[0]))
+    return case
+
+
+def gen_reduction_recipes():
+    """Compact NumPy and centered references for typed-array size boundaries."""
+    cases = [reduction_recipe("float64", 100000, 1e16, 0, True),
+             reduction_recipe("float32", 10000, 1e8, 0, True),
+             reduction_recipe("float32", 100000, 1e8, 0),
+             reduction_recipe("float32", 100000, 1e6, .125, True)]
+    cases.extend(reduction_recipe("float32", n, 1e6, .125) for n in (8191, 8192, 8193, 10103))
+    cases.extend(reduction_recipe("float64", n, 1e12, 1, n == 100000)
+                 for n in (65535, 65536, 65537, 99999, 100000, 100001, 1000000))
+    cases.extend(reduction_recipe("float64", n, 1e9, .001) for n in (100000, 1000000))
+    return {"numpy": np.__version__, "cases": cases}
+
+
 def main():
     ensure_numpy_version()
 
@@ -1583,6 +1904,9 @@ def main():
         ("empty_arrays", gen_empty_arrays),
         ("reduction_keepdims_3d", gen_reduction_keepdims_3d),
         ("alpha_workflow", gen_alpha_workflow),
+        ("alpha_workflow", gen_materialization),
+        ("alpha_workflow", gen_float32_interchange),
+        ("alpha_workflow", gen_float32_kernels),
     ]
 
     for group_name, gen_fn in generators:
@@ -1599,13 +1923,19 @@ def main():
     }
 
     randomized_output = generate_randomized_alpha(MANIFEST_FILE)
+    float32_reference = gen_float32_kernel_reference()
+    recipes = gen_reduction_recipes()
     write_json_atomic(OUTPUT_FILE, output)
     write_json_atomic(RANDOMIZED_OUTPUT_FILE, randomized_output)
+    write_json_atomic(FLOAT32_REFERENCE_FILE, float32_reference)
+    write_json_atomic(OUTPUT_FILE.with_name("reduction-recipes.json"), recipes)
 
     print(f"\nTotal: {len(all_cases)} cross-validation cases")
     print(f"Written to {OUTPUT_FILE}")
     print(f"Randomized alpha: {randomized_output['total_cases']} cases")
     print(f"Written to {RANDOMIZED_OUTPUT_FILE}")
+    print(f"Float32 planned kernel reference: {float32_reference['total_cases']} cases; {FLOAT32_REFERENCE_FILE}")
+    print(f"Large reduction recipes: {len(recipes['cases'])} cases in reduction-recipes.json")
 
 
 if __name__ == "__main__":

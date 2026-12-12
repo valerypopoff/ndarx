@@ -40,7 +40,15 @@ export const createDemoSamples = createPreprocessDemoSamples;
 export const runPreprocessProjection = (samples, rowCount) => {
   requireInput(samples, rowCount);
   const np = require('ndarx');
-  const observations = np.fromFloat64Array(samples, [rowCount, COLUMN_COUNT]);
+  for (let c = 0; c < COLUMN_COUNT; c++) {
+    let i = c + COLUMN_COUNT;
+    while (i < samples.length && samples[i] === samples[c]) i += COLUMN_COUNT;
+    if (i >= samples.length) throw new Error(`preprocess worker rejects constant column ${c}`);
+  }
+  // Preserve the caller's input and avoid rounding a large absolute center.
+  const source = np.fromFloat64Array(samples, [rowCount, COLUMN_COUNT]);
+  const origin = np.fromFloat64Array(samples.subarray(0, COLUMN_COUNT), [COLUMN_COUNT]);
+  const observations = np.subtract(source, origin);
   const centers = np.mean(observations, { axis: 0 });
   const scales = np.std(observations, { axis: 0 });
   const scaleValues = np.toTypedArray(scales);

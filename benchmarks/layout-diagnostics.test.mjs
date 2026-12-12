@@ -93,12 +93,12 @@ test('calibration uses a single reference and invalid counts/times never become 
 });
 
 test('unsupported requested cases are explicit and contain no fabricated timings', async () => {
-  const stepped = LAYOUT_CASES.find((entry) => entry.id === 'add-1000-by-1000-reverse2');
-  const f = fixture(['raw']); f.unsupported = [{ name: 'stable', reason: stableLayoutUnsupportedReason(stepped) }];
+  const stepped = LAYOUT_CASES.find((entry) => entry.id === 'matmul-64x64-by-64x64-reverse2');
+  const f = fixture(['raw']); f.metadata.outputPayloadBytes = stepped.outputPayloadBytes; f.unsupported = [{ name: 'stable', reason: stableLayoutUnsupportedReason(stepped) }];
   const options = parseLayoutDiagnosticArgs(['--case', stepped.id, '--layer', 'stable']);
   const result = await measureLayoutCase(stepped, f, options, lifecycle(), () => {});
   assert.equal(result.status, 'unsupported'); assert.deepEqual(result.samples, []); assert.deepEqual(f.calls, []);
-  const fabricated = fixture(['stable']);
+  const fabricated = fixture(['stable']); fabricated.metadata.outputPayloadBytes = stepped.outputPayloadBytes;
   await assert.rejects(measureLayoutCase(stepped, fabricated, options, lifecycle(), () => {}), /unsupported stable contract/);
   assert.deepEqual(fabricated.calls, []);
 });
@@ -121,7 +121,8 @@ test('main revalidates sources before publication and rejects incomplete/raw-inc
     (r) => { r.results[0].calibrationLayer = 'raw'; }, (r) => { r.results[0].samples[0].targetReached = true; },
     (r) => { r.results[0].metadata.outputPayloadBytes = 1; },
     (r) => {
-      r.results[0].case = LAYOUT_CASES.find((entry) => entry.id === 'add-1000-by-1000-stride2');
+      r.results[0].case = LAYOUT_CASES.find((entry) => entry.id === 'matmul-64x64-by-64x64-stride2');
+      r.results[0].metadata.outputPayloadBytes = r.results[0].case.outputPayloadBytes;
       r.policy.caseIds = [r.results[0].case.id];
     },
   ]) { const changed = structuredClone(report); edit(changed); assert.throws(() => validateLayoutDiagnosticReport(changed)); }

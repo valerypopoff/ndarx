@@ -4,7 +4,9 @@ import {
   argmax,
   array,
   arrayFromFlat,
+  ascontiguousarray,
   divide,
+  fromFloat32Array,
   frombuffer,
   concatenate,
   hstack,
@@ -33,6 +35,7 @@ import type {
   ReduceOptions,
   StatsOptions,
   SupportedDType,
+  SupportedNdArray,
   SupportedTypedArray,
 } from 'ndarx';
 import { array as experimentalArray } from 'ndarx/experimental';
@@ -123,21 +126,25 @@ add(arrayValue, arrayValue, { dtype: 'float32' });
 arrayValue.astype('uint8');
 // @ts-expect-error the supported frombuffer contract accepts Node.js Buffer, not arbitrary views
 frombuffer(new Uint8Array(8));
-// @ts-expect-error alpha statistics fix ddof at zero
+// Sample statistics are a supported scalar result.
 std(arrayValue, { ddof: 1 });
+// @ts-expect-error corrections other than 0 or 1 remain outside the contract
+std(arrayValue, { ddof: 2 });
 // Explicit undefined is treated as an omitted optional key by both types and runtime.
 std(arrayValue, { keepdims: undefined });
 sum(arrayValue, { ddof: undefined });
 // @ts-expect-error a statistics-options variable may contain ddof, which reductions reject
 mean(arrayValue, statsOptions);
-// @ts-expect-error a reduction-options variable may contain keepdims, which statistics reject
+// Reduction options now form a compatible subset of statistics options.
 variance(arrayValue, reduceOptions);
 // @ts-expect-error alpha reductions accept one axis, not a multi-axis list
 sum(arrayValue, { axis: [0, 1] });
 // @ts-expect-error axis must be numeric
 sum(arrayValue, { axis: '0' });
-// @ts-expect-error non-sum/mean reductions do not expose keepdims
+// Every already axis-capable reduction supports keepdims.
 min(arrayValue, { axis: 0, keepdims: true });
+const sampleAxisStd: INdArray = std(arrayValue, { axis: 1, ddof: 1, keepdims: true });
+void sampleAxisStd;
 // @ts-expect-error index reductions are scalar-only in the alpha contract
 argmax(arrayValue, { axis: 0 });
 // @ts-expect-error take requires an explicit axis in the alpha contract
@@ -152,27 +159,43 @@ linspace(0, 1, 5, undefined);
 array([[[1]]]);
 // @ts-expect-error float64 has only the recorded float64-to-int32 cast
 arrayValue.astype('uint32');
-// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+// @ts-expect-error floating view capabilities are excluded on int32 arrays
 zeros([2], 'int32').copy();
-// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+// @ts-expect-error floating view capabilities are excluded on int32 arrays
 zeros([2], 'int32').reshape([1, 2]);
-// @ts-expect-error float64-only supported methods are excluded on int32 arrays
+// @ts-expect-error floating view capabilities are excluded on int32 arrays
 zeros([2], 'int32').tolist();
 // @ts-expect-error reductions are float64-only in the alpha contract
 sum(zeros([2], 'int32'));
-// @ts-expect-error statistics are float64-only in the alpha contract
-std(zeros([2], 'float32'));
+const float32Statistic: SupportedNdArray<'float32'> = std(zeros([2, 3], 'float32'), { axis: 0 });
+const float32Sum: number = sum(zeros([2], 'float32'));
+const float32Arithmetic: SupportedNdArray<'float32'> = subtract(2, zeros([2], 'float32'));
+const float32Product: SupportedNdArray<'float32'> = matmul(zeros([2, 3], 'float32'), zeros([3, 2], 'float32'));
+// @ts-expect-error mixed floating array arithmetic is not a supported promotion
+add(zeros([2], 'float32'), arrayValue);
+// @ts-expect-error mixed floating matmul is rejected too
+matmul(zeros([2, 2], 'float32'), arrayValue);
+// @ts-expect-error Float32 index reductions are outside this slice
+argmax(zeros([2], 'float32'));
 // @ts-expect-error Buffer export is float64-only
 toBuffer(zeros([2], 'int32'));
-// @ts-expect-error toTypedArray supports int32 and float64, not float32
-toTypedArray(zeros([2], 'float32'));
+const float32Export: Float32Array = toTypedArray(zeros([2], 'float32'));
+const float32View: SupportedNdArray<'float32'> = zeros([2, 3], 'float32').T;
+const typedFloat32: SupportedNdArray<'float32'> = fromFloat32Array(new Float32Array(6), [2, 3]);
+float32View.copy().reshape([6]).getItem('::-1').flatten();
+const materialized32: SupportedNdArray<'float32'> = ascontiguousarray(typedFloat32.getItem(':,::2'));
+const materialized64: SupportedNdArray<'float64'> = ascontiguousarray(arrayValue.getItem('::-1')).copy().flatten();
+// @ts-expect-error Materialization does not introduce integer support.
+ascontiguousarray(zeros([2], 'int32'));
+// @ts-expect-error Float32 export is not a Float64Array
+const wrongFloatExport: Float64Array = toTypedArray(zeros([2], 'float32'));
 // @ts-expect-error free take is float64-only
 take(zeros([2], 'int32'), [0], 0);
 // @ts-expect-error joining is float64-only
 concatenate([zeros([2, 2], 'int32'), zeros([2, 2], 'int32')]);
-// @ts-expect-error free tolist is float64-only
+// @ts-expect-error free tolist is limited to supported floating dtypes
 tolist(zeros([2], 'int32'));
-// @ts-expect-error non-float64 arrays do not expose the transpose capability
+// @ts-expect-error integer arrays do not expose the transpose capability
 zeros([2], 'int32').T;
 // @ts-expect-error widening an integer array must not restore float64-only capabilities
 widenedInteger.copy();

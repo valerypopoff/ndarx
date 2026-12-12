@@ -3,7 +3,7 @@ import { parentPort } from 'node:worker_threads';
 import { isDeepStrictEqual } from 'node:util';
 
 import { readRetainedReleaseProvenance } from '../scripts/artifact-provenance.mjs';
-import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance } from './workflow-adapters.mjs';
+import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance, readLocalWorkflowContext } from './workflow-adapters.mjs';
 import { createWorkflowFixture } from './workflow-cases.mjs';
 
 if (!parentPort) throw new Error('workflow worker must run in a Node.js Worker thread');
@@ -11,6 +11,8 @@ if (!parentPort) throw new Error('workflow worker must run in a Node.js Worker t
 parentPort.once('message', async (message) => {
   try {
     const retained = message?.retained;
+    const local = await readLocalWorkflowContext(message?.local ?? {});
+    if (local && retained) throw new Error('owned workflow cannot mix local and retained selection');
     if (retained) {
       const release = readRetainedReleaseProvenance(retained.packageRoot, retained.releaseProvenance);
       if (release.sha256 !== retained.expectedReleaseSha256) {
@@ -18,7 +20,7 @@ parentPort.once('message', async (message) => {
       }
     }
     const [adapter] = await createWorkflowAdapters({
-      include: [message?.implementationId], packageRoot: retained?.packageRoot,
+      include: [message?.implementationId], packageRoot: retained?.packageRoot ?? local?.localPackageRoot,
       verifyInstalledSource: !retained,
     });
     const observedPeer = portablePeerProvenance(adapter);
@@ -32,6 +34,7 @@ parentPort.once('message', async (message) => {
     // samples into the worker rather than reconstructing an unrelated fixture.
     fixture.inputs.samples.set(message?.samples);
     const result = adapter.createRunner(fixture)();
+    if (local) await readLocalWorkflowContext(local);
     parentPort.postMessage({ ok: true, result });
   } catch (error) {
     parentPort.postMessage({ ok: false, error: error instanceof Error ? error.message : String(error) });

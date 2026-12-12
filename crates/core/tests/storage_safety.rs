@@ -10,6 +10,47 @@ fn array(values: &[f64], shape: &[usize]) -> NdArray {
 }
 
 #[test]
+fn storage_capacity_counts_reserved_bytes_even_for_empty_views() {
+    let mut bytes = Vec::with_capacity(4096);
+    bytes.extend_from_slice(&1.0f64.to_ne_bytes());
+    let capacity = bytes.capacity();
+    let owner = NdArray::try_from_contiguous_output(bytes, vec![1], DType::Float64)
+        .expect("valid reserved byte buffer");
+    let empty = owner
+        .slice_axis(0, Some(0), Some(0), 1)
+        .expect("empty view");
+    assert_eq!(owner.storage_capacity_bytes(), capacity);
+    assert_eq!(empty.size(), 0);
+    assert_eq!(empty.storage_id(), owner.storage_id());
+    assert_eq!(empty.storage_capacity_bytes(), capacity);
+    drop(owner);
+    assert_eq!(empty.storage_capacity_bytes(), capacity);
+}
+
+#[test]
+fn fallible_materialization_owns_values_for_strided_and_empty_views() {
+    for dtype in [DType::Float32, DType::Float64] {
+        let base = NdArray::from_f64_vec(&[0., 1., 2., 3.], &[4], dtype).expect("owner");
+        let step = base.slice_axis(0, None, None, -2).expect("negative step");
+        let view = step.broadcast_to(&[2, 2]).expect("broadcast");
+        let copy = view.try_copy().expect("materialize");
+        let flat = view.try_flatten().expect("flatten");
+        assert_eq!(copy.shape(), &[2, 2]);
+        assert_eq!(flat.shape(), &[4]);
+        assert!(!flat.shares_storage(&copy));
+        for result in [copy, flat] {
+            assert_eq!(result.dtype(), dtype);
+            assert!(result.is_c_contiguous());
+            assert!(!result.shares_storage(&view));
+            assert_eq!(result.to_f64_vec().expect("C order"), [3., 1., 3., 1.]);
+        }
+        let empty = view.slice_axis(1, Some(2), None, 1).expect("empty");
+        assert_eq!(empty.try_copy().expect("empty copy").shape(), &[2, 0]);
+        assert_eq!(empty.try_flatten().expect("empty flatten").shape(), &[0]);
+    }
+}
+
+#[test]
 fn writable_views_share_mutations_at_their_logical_offsets() {
     let owner = array(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], &[2, 3]);
     let sibling = owner.view();

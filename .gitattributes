@@ -4,3 +4,5 @@
 tests/spec/__snapshots__/*.snap text eol=lf
 tests/crossval/fixtures.json text eol=lf
 tests/crossval/randomized-alpha-fixtures.json text eol=lf
+tests/crossval/float32-kernel-reference.json text eol=lf
+tests/crossval/reduction-recipes.json text eol=lf

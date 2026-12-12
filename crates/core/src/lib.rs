@@ -9,6 +9,7 @@
 #![allow(clippy::type_complexity)]
 #![allow(clippy::uninit_vec)]
 
+mod accumulation;
 pub mod blas;
 pub mod broadcast;
 pub mod codec;
@@ -18,6 +19,7 @@ pub mod dtype;
 pub mod error;
 pub mod fft;
 pub mod flags;
+mod float32;
 pub mod indexing;
 pub mod linalg;
 pub mod ndarray;

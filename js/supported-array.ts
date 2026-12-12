@@ -29,20 +29,26 @@ interface SupportedNdArrayBase<DType extends SupportedDType> {
   mayShareMemory(other: SupportedNdArray): boolean;
 }
 
-interface SupportedFloat64Capabilities {
-  readonly T: SupportedNdArray<'float64'>;
+interface SupportedFloatCapabilities<DType extends 'float32' | 'float64'> {
+  readonly T: SupportedNdArray<DType>;
   tolist(): SupportedList;
-  reshape(shape: number[]): SupportedNdArray<'float64'>;
-  flatten(): SupportedNdArray<'float64'>;
-  copy(): SupportedNdArray<'float64'>;
+  reshape(shape: number[]): SupportedNdArray<DType>;
+  /** Independent rank-one copy in logical C order, including strided views. */
+  flatten(): SupportedNdArray<DType>;
+  /** Independent C-contiguous copy of the logical view, preserving shape. */
+  copy(): SupportedNdArray<DType>;
 
-  getItem(index: number | string): SupportedNdArray<'float64'>;
+  getItem(index: number | string): SupportedNdArray<DType>;
+}
+
+interface SupportedFloat64Capabilities extends SupportedFloatCapabilities<'float64'> {
   booleanMask(mask: SupportedNdArray<'bool'>): SupportedNdArray<'float64'>;
   take(indices: number[], axis: number): SupportedNdArray<'float64'>;
 }
 
 type SupportedCapabilities<DType extends SupportedDType> =
-  DType extends 'float64' ? SupportedFloat64Capabilities : object;
+  DType extends 'float64' ? SupportedFloat64Capabilities
+    : DType extends 'float32' ? SupportedFloatCapabilities<'float32'> : object;
 
 /**
  * Array contract exposed by the supported package root.

@@ -8,7 +8,6 @@ import {
   mkdir,
   mkdtemp,
   readFile,
-  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -21,7 +20,7 @@ import {
   platformPackageName,
 } from './package-contract.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
-import { alphaWorkflowSmokeSource } from './alpha-workflow-smoke.mjs';
+import { batchConsumerFiles, csvConsumerFiles, alphaWorkflowSmokeSource, probePackedWasmFlavors } from './alpha-workflow-smoke.mjs';
 
 const root = process.cwd();
 const releaseDirectoryFlag = process.argv.indexOf('--release-directory');
@@ -74,6 +73,8 @@ const run = (command, args, options = {}) => {
     env: options.env ?? process.env,
     encoding: 'utf8',
     stdio: options.capture ? 'pipe' : 'inherit',
+    timeout: options.timeout ?? 300_000,
+    windowsHide: true,
   });
   if (result.error) throw result.error;
   if (result.status !== 0) {
@@ -191,60 +192,14 @@ console.log(\`Packed ndarx Wasm CommonJS smoke passed (\${mode} fallback).\`);
     env: naturalFallbackEnvironment,
   });
 
-  const installedWasmDirectory = join(
-    consumerDirectory,
-    'node_modules',
-    'ndarx',
-    'wasm-dist',
-  );
-  const suffixes = ['.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts'];
-  const flavorBaseNames = {
-    'relaxed-simd': 'ndarx_wasm_relaxed_simd',
-    simd: 'ndarx_wasm_simd',
-    scalar: 'ndarx_wasm',
-  };
-  const hasFlavor = (flavor) => existsSync(
-    join(installedWasmDirectory, `${flavorBaseNames[flavor]}.js`),
-  );
-  const disableFlavor = async (flavor) => {
-    const renamed = [];
-    for (const suffix of suffixes) {
-      const source = join(installedWasmDirectory, `${flavorBaseNames[flavor]}${suffix}`);
-      if (!existsSync(source)) continue;
-      const destination = `${source}.disabled`;
-      await rename(source, destination);
-      renamed.push([destination, source]);
-    }
-    return renamed;
-  };
-  const restore = async (renamed) => {
-    for (const [source, destination] of renamed.reverse()) await rename(source, destination);
-  };
-  const runFlavor = async (flavor, disabledFlavors) => {
-    if (!hasFlavor(flavor)) return;
-    const renamed = [];
-    try {
-      for (const disabled of disabledFlavors) renamed.push(...await disableFlavor(disabled));
-      const flavorSmoke = join(consumerDirectory, `smoke-${flavor}.cjs`);
-      await writeFile(
-        flavorSmoke,
-        `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedWasmFlavor: flavor, expectedBuildIdentity })}
-console.log(${JSON.stringify('Packed ndarx compact workflow passed through the selected Wasm flavor.')} + ' ' + np.wasmTierFlavor);
-`,
-        'utf8',
-      );
-      run(process.execPath, [flavorSmoke], {
-        cwd: consumerDirectory,
-        env: forcedFallbackEnvironment,
-      });
-    } finally {
-      await restore(renamed);
-    }
-  };
-
-  await runFlavor('relaxed-simd', []);
-  await runFlavor('simd', ['relaxed-simd']);
-  await runFlavor('scalar', ['relaxed-simd', 'simd']);
+  await probePackedWasmFlavors(join(consumerDirectory, 'node_modules/ndarx'), async flavor => {
+    const flavorSmoke = join(consumerDirectory, `smoke-${flavor}.cjs`);
+    await writeFile(flavorSmoke,
+      `${alphaWorkflowSmokeSource({ expectedTier: 'wasm', expectedWasmFlavor: flavor, expectedBuildIdentity })}
+console.log('Packed ndarx compact workflow passed through the selected Wasm flavor. ' + np.wasmTierFlavor);
+`, 'utf8');
+    run(process.execPath, [flavorSmoke], { cwd: consumerDirectory, env: forcedFallbackEnvironment });
+  }, { requireAll: Boolean(releaseDirectory) });
 
   const esmSmokePath = join(consumerDirectory, 'smoke.mjs');
   await writeFile(
@@ -293,6 +248,22 @@ console.log('Packed ndarx Wasm ESM named-import smoke passed.');
     });
   }
   console.log('All retained-package Wasm examples passed.');
+  const csvDirectory = join(consumerDirectory, 'preview-consumer');
+  await mkdir(csvDirectory);
+  for (const name of csvConsumerFiles) {
+    await copyFile(join(root, 'examples', 'preview-consumer', name), join(csvDirectory, name));
+  }
+  run(process.execPath, ['--test', join(csvDirectory, 'analyze.test.mjs')], {
+    cwd: consumerDirectory, env: forcedFallbackEnvironment,
+  });
+  const batchDirectory = join(consumerDirectory, 'batch-preprocessing');
+  await mkdir(batchDirectory);
+  for (const name of batchConsumerFiles) {
+    await copyFile(join(root, 'examples', 'batch-preprocessing', name), join(batchDirectory, name));
+  }
+  run(process.execPath, ['--test', join(batchDirectory, 'client.test.mjs')], {
+    cwd: consumerDirectory, env: forcedFallbackEnvironment,
+  });
 
   const typeSmokePath = join(consumerDirectory, 'types-smoke.mts');
   await writeFile(

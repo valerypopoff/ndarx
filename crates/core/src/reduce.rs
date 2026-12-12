@@ -5,6 +5,7 @@
 // Implementation: typed/exact integer accumulation and floating-point
 // traversal with contiguous and checked-stride fast paths
 
+use crate::accumulation::{axis_base, fast_axis, logical_offset, sum};
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
@@ -88,112 +89,51 @@ fn checked_stride_index(base: isize, step: usize, stride: isize) -> Option<usize
 }
 
 #[inline]
-fn sum_f64_unrolled(slice: &[f64]) -> f64 {
-    let len = slice.len();
-    let mut i = 0usize;
-    let mut s0 = 0.0f64;
-    let mut s1 = 0.0f64;
-    let mut s2 = 0.0f64;
-    let mut s3 = 0.0f64;
-
-    while i + 4 <= len {
-        s0 += slice[i];
-        s1 += slice[i + 1];
-        s2 += slice[i + 2];
-        s3 += slice[i + 3];
-        i += 4;
-    }
-
-    let mut sum = (s0 + s1) + (s2 + s3);
-    while i < len {
-        sum += slice[i];
-        i += 1;
-    }
-    sum
-}
-
-#[inline]
 fn sum_f64(slice: &[f64]) -> f64 {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if std::is_x86_feature_detected!("avx2") {
-            // SAFETY: guarded by runtime AVX2 feature detection.
-            return unsafe { sum_f64_avx2(slice) };
-        }
-    }
-    sum_f64_unrolled(slice)
-}
-
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[target_feature(enable = "avx2")]
-unsafe fn sum_f64_avx2(slice: &[f64]) -> f64 {
-    #[cfg(target_arch = "x86")]
-    use std::arch::x86::{
-        __m256d, _mm256_add_pd, _mm256_loadu_pd, _mm256_setzero_pd, _mm256_storeu_pd,
-    };
-    #[cfg(target_arch = "x86_64")]
-    use std::arch::x86_64::{
-        __m256d, _mm256_add_pd, _mm256_loadu_pd, _mm256_setzero_pd, _mm256_storeu_pd,
-    };
-
-    let len = slice.len();
-    let mut i = 0usize;
-    let mut acc: __m256d = _mm256_setzero_pd();
-
-    while i + 4 <= len {
-        let v = unsafe { _mm256_loadu_pd(slice.as_ptr().add(i)) };
-        acc = _mm256_add_pd(acc, v);
-        i += 4;
-    }
-
-    let mut lanes = [0.0f64; 4];
-    unsafe { _mm256_storeu_pd(lanes.as_mut_ptr(), acc) };
-    let mut sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
-    while i < len {
-        sum += slice[i];
-        i += 1;
-    }
-    sum
+    sum(slice.len(), true, |i| slice[i])
 }
 
 #[inline]
-fn nansum_f64_unrolled(slice: &[f64]) -> f64 {
-    let len = slice.len();
-    let mut i = 0usize;
-    let mut s0 = 0.0f64;
-    let mut s1 = 0.0f64;
-    let mut s2 = 0.0f64;
-    let mut s3 = 0.0f64;
+fn nansum_f64(slice: &[f64]) -> f64 {
+    sum(slice.len(), true, |i| {
+        if slice[i].is_nan() {
+            0.
+        } else {
+            slice[i]
+        }
+    })
+}
 
-    while i + 4 <= len {
-        let v0 = slice[i];
-        if !v0.is_nan() {
-            s0 += v0;
+fn additive_f64(op: ReduceOp, len: usize, pairwise: bool, read: impl Fn(usize) -> f64) -> f64 {
+    let skip = matches!(op, ReduceOp::NanSum | ReduceOp::NanMean);
+    let total = sum(len, pairwise, |i| {
+        let v = read(i);
+        if skip && v.is_nan() {
+            0.
+        } else {
+            v
         }
-        let v1 = slice[i + 1];
-        if !v1.is_nan() {
-            s1 += v1;
-        }
-        let v2 = slice[i + 2];
-        if !v2.is_nan() {
-            s2 += v2;
-        }
-        let v3 = slice[i + 3];
-        if !v3.is_nan() {
-            s3 += v3;
-        }
-        i += 4;
+    });
+    match op {
+        ReduceOp::Mean => total / len as f64,
+        ReduceOp::NanMean => total / (0..len).filter(|&i| !read(i).is_nan()).count() as f64,
+        _ => total,
     }
+}
 
-    let mut sum = (s0 + s1) + (s2 + s3);
-    while i < len {
-        let v = slice[i];
-        if !v.is_nan() {
-            sum += v;
-        }
-        i += 1;
+// Horizontal SIMD lanes can otherwise pick an earlier zero of the opposite
+// sign. Arg reductions have their own first-index rule.
+fn last_zero(slice: &[f64], result: f64) -> f64 {
+    if result == 0. {
+        slice
+            .iter()
+            .rev()
+            .copied()
+            .find(|&x| x == 0.)
+            .unwrap_or(result)
+    } else {
+        result
     }
-    sum
 }
 
 /// NaN-propagating min with 4-wide accumulator unrolling for auto-vectorization.
@@ -614,24 +554,13 @@ macro_rules! reduce_typed_slice_float {
             }
             ReduceOp::NanSum => Ok($nansum + 0.0),
             ReduceOp::NanMean => {
-                let mut acc = 0.0f64;
-                let mut count = 0usize;
-                for &v in slice {
-                    if !v.is_nan() {
-                        acc += v as f64;
-                        count += 1;
-                    }
-                }
-                if count == 0 {
-                    Ok(f64::NAN)
-                } else {
-                    Ok(acc / count as f64)
-                }
+                let count = slice.iter().filter(|v| !v.is_nan()).count();
+                Ok($nansum / count as f64)
             }
             ReduceOp::NanMin => {
                 let first = slice[0];
                 let out = slice[1..].iter().copied().fold(first, |acc, v| {
-                    if acc.is_nan() || (!v.is_nan() && v < acc) {
+                    if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_lt()) {
                         v
                     } else {
                         acc
@@ -642,7 +571,7 @@ macro_rules! reduce_typed_slice_float {
             ReduceOp::NanMax => {
                 let first = slice[0];
                 let out = slice[1..].iter().copied().fold(first, |acc, v| {
-                    if acc.is_nan() || (!v.is_nan() && v > acc) {
+                    if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_gt()) {
                         v
                     } else {
                         acc
@@ -731,9 +660,9 @@ fn reduce_typed_slice_f64(op: ReduceOp, slice: &[f64]) -> NdarxResult<f64> {
         op,
         slice,
         sum_f64(slice),
-        nansum_f64_unrolled(slice),
-        min_f64_nan_propagating(slice),
-        max_f64_nan_propagating(slice)
+        nansum_f64(slice),
+        last_zero(slice, min_f64_nan_propagating(slice)),
+        last_zero(slice, max_f64_nan_propagating(slice))
     )
 }
 
@@ -757,7 +686,7 @@ fn reduce_typed_slice_f32(op: ReduceOp, slice: &[f32]) -> NdarxResult<f64> {
     let min = || {
         let mut best = slice[0];
         for &v in &slice[1..] {
-            if v < best || v.is_nan() {
+            if v <= best || v.is_nan() {
                 best = v;
             }
         }
@@ -766,7 +695,7 @@ fn reduce_typed_slice_f32(op: ReduceOp, slice: &[f32]) -> NdarxResult<f64> {
     let max = || {
         let mut best = slice[0];
         for &v in &slice[1..] {
-            if v > best || v.is_nan() {
+            if v >= best || v.is_nan() {
                 best = v;
             }
         }
@@ -882,15 +811,34 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
     use rayon::prelude::*;
 
     match op {
-        ReduceOp::Sum => Some(Ok(slice
-            .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
-            .map(sum_f64_unrolled)
-            .sum::<f64>())),
-        ReduceOp::Mean => Some(Ok(slice
-            .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
-            .map(sum_f64_unrolled)
-            .sum::<f64>()
-            / size as f64)),
+        ReduceOp::Sum | ReduceOp::Mean | ReduceOp::NanSum => {
+            // Independent inner blocks, ordered outer fold. Bound scratch
+            // regardless of the array size or the Rayon worker count.
+            use crate::accumulation::BLOCK;
+            let mut partials = [0.; 64];
+            let mut total = 0.;
+            for batch in slice.chunks(BLOCK * partials.len()) {
+                let outputs = &mut partials[..batch.len().div_ceil(BLOCK)];
+                outputs
+                    .par_iter_mut()
+                    .zip(batch.par_chunks(BLOCK))
+                    .for_each(|(out, chunk)| {
+                        *out = if op == ReduceOp::NanSum {
+                            nansum_f64(chunk)
+                        } else {
+                            sum_f64(chunk)
+                        };
+                    });
+                for &value in outputs.iter() {
+                    total += value;
+                }
+            }
+            Some(Ok(if op == ReduceOp::Mean {
+                total / size as f64
+            } else {
+                total
+            }))
+        }
         ReduceOp::Prod => Some(Ok(slice.par_iter().copied().product())),
         ReduceOp::Min => {
             let result = slice
@@ -908,7 +856,7 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
                         }
                     },
                 );
-            Some(Ok(result))
+            Some(Ok(last_zero(slice, result)))
         }
         ReduceOp::Max => {
             let result = slice
@@ -926,14 +874,7 @@ fn reduce_all_contiguous_parallel(op: ReduceOp, a: &NdArray) -> Option<NdarxResu
                         }
                     },
                 );
-            Some(Ok(result))
-        }
-        ReduceOp::NanSum => {
-            let r: f64 = slice
-                .par_chunks(PARALLEL_REDUCE_CHUNK_ELEMS)
-                .map(nansum_f64_unrolled)
-                .sum();
-            Some(Ok(r + 0.0))
+            Some(Ok(last_zero(slice, result)))
         }
         ReduceOp::ArgMin => {
             let best = slice
@@ -1144,7 +1085,7 @@ fn reduce_axis0_2d_f64(
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
                 for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if v < *a || v.is_nan() {
+                    if v <= *a || v.is_nan() {
                         *a = v;
                     }
                 }
@@ -1154,7 +1095,7 @@ fn reduce_axis0_2d_f64(
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
                 for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if v > *a || v.is_nan() {
+                    if v >= *a || v.is_nan() {
                         *a = v;
                     }
                 }
@@ -1188,7 +1129,7 @@ fn reduce_axis0_2d_f64(
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
                 for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if a.is_nan() || (!v.is_nan() && v < *a) {
+                    if a.is_nan() || (!v.is_nan() && v.total_cmp(a).is_lt()) {
                         *a = v;
                     }
                 }
@@ -1198,7 +1139,7 @@ fn reduce_axis0_2d_f64(
             for r in 1..rows {
                 let row = &slice[r * cols..(r + 1) * cols];
                 for (a, &v) in acc.iter_mut().zip(row.iter()) {
-                    if a.is_nan() || (!v.is_nan() && v > *a) {
+                    if a.is_nan() || (!v.is_nan() && v.total_cmp(a).is_gt()) {
                         *a = v;
                     }
                 }
@@ -1255,7 +1196,7 @@ fn reduce_line_strided_f64(
             for i in 1..len {
                 let idx = checked_stride_index(base, i, stride)?;
                 let v = *slice.get(idx)?;
-                if v < best || v.is_nan() {
+                if v <= best || v.is_nan() {
                     best = v;
                 }
             }
@@ -1266,7 +1207,7 @@ fn reduce_line_strided_f64(
             for i in 1..len {
                 let idx = checked_stride_index(base, i, stride)?;
                 let v = *slice.get(idx)?;
-                if v > best || v.is_nan() {
+                if v >= best || v.is_nan() {
                     best = v;
                 }
             }
@@ -1335,7 +1276,7 @@ fn reduce_line_strided_f64(
             for i in 1..len {
                 let idx = checked_stride_index(base, i, stride)?;
                 let v = *slice.get(idx)?;
-                if best.is_nan() || (!v.is_nan() && v < best) {
+                if best.is_nan() || (!v.is_nan() && v.total_cmp(&best).is_lt()) {
                     best = v;
                 }
             }
@@ -1346,7 +1287,7 @@ fn reduce_line_strided_f64(
             for i in 1..len {
                 let idx = checked_stride_index(base, i, stride)?;
                 let v = *slice.get(idx)?;
-                if best.is_nan() || (!v.is_nan() && v > best) {
+                if best.is_nan() || (!v.is_nan() && v.total_cmp(&best).is_gt()) {
                     best = v;
                 }
             }
@@ -1841,7 +1782,7 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
         }
         ReduceOp::Mean | ReduceOp::NanMean => {
             // Mean always returns float
-            if input_dtype.is_complex() {
+            if input_dtype.is_complex() || input_dtype == DType::Float32 {
                 input_dtype
             } else {
                 DType::Float64
@@ -1855,6 +1796,75 @@ fn reduce_result_dtype(op: ReduceOp, input_dtype: DType, override_dtype: Option<
 // ---------------------------------------------------------------------------
 // Full reduction (all axes)
 // ---------------------------------------------------------------------------
+
+fn reduce_f32_values(
+    op: ReduceOp,
+    count: usize,
+    pairwise: bool,
+    value: impl Fn(usize) -> f32,
+) -> NdarxResult<f32> {
+    debug_assert!(count > 0);
+    match op {
+        ReduceOp::Sum => Ok(sum(count, pairwise, value)),
+        ReduceOp::Mean => Ok(sum(count, pairwise, value) / count as f32),
+        ReduceOp::NanSum | ReduceOp::NanMean => {
+            let mut valid = 0usize;
+            for i in 0..count {
+                valid += usize::from(!value(i).is_nan());
+            }
+            let total = sum(count, pairwise, |i| {
+                let v = value(i);
+                if v.is_nan() {
+                    0.
+                } else {
+                    v
+                }
+            });
+            Ok(if op == ReduceOp::NanMean {
+                total / valid as f32
+            } else {
+                total
+            })
+        }
+        ReduceOp::Prod => {
+            let mut product = 1.0f32;
+            for i in 0..count {
+                product *= value(i);
+            }
+            Ok(product)
+        }
+        ReduceOp::Min | ReduceOp::Max | ReduceOp::NanMin | ReduceOp::NanMax => {
+            let skip_nan = matches!(op, ReduceOp::NanMin | ReduceOp::NanMax);
+            let minimum = matches!(op, ReduceOp::Min | ReduceOp::NanMin);
+            let mut best = value(0);
+            for i in 1..count {
+                let v = value(i);
+                if (skip_nan && best.is_nan())
+                    || (!skip_nan && v.is_nan())
+                    || (!v.is_nan()
+                        && if skip_nan {
+                            !best.is_nan()
+                                && if minimum {
+                                    v.total_cmp(&best).is_lt()
+                                } else {
+                                    v.total_cmp(&best).is_gt()
+                                }
+                        } else if minimum {
+                            v <= best
+                        } else {
+                            v >= best
+                        })
+                {
+                    best = v;
+                }
+            }
+            Ok(best)
+        }
+        _ => Err(NdarxError::ValueError(
+            "Float32 index reductions use the existing index kernel".to_string(),
+        )),
+    }
+}
 
 fn reduce_all_exact_integer(op: ReduceOp, a: &NdArray) -> NdarxResult<ExactReductionValue> {
     let size = a.size();
@@ -1902,6 +1912,20 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     let strides = a.strides_bytes();
     let ndim = a.ndim();
 
+    if dtype == DType::Float32 && !matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
+        let buffer = a.read_buffer();
+        let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        return reduce_f32_values(op, size, true, |i| {
+            let at = if dense {
+                offset + i * 4
+            } else {
+                logical_offset(a, i)
+            };
+            crate::float32::read(&buffer, at)
+        })
+        .map(f64::from);
+    }
+
     if ndim == 0 {
         // For ArgMin/ArgMax, the only element is at index 0
         if matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
@@ -1936,6 +1960,23 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
     let buffer_guard = a.read_buffer();
     let buf: &[u8] = &buffer_guard;
 
+    if dtype == DType::Float64
+        && matches!(
+            op,
+            ReduceOp::Sum | ReduceOp::Mean | ReduceOp::NanSum | ReduceOp::NanMean
+        )
+    {
+        let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        return Ok(additive_f64(op, size, true, |i| {
+            let at = if dense {
+                offset + i * 8
+            } else {
+                logical_offset(a, i)
+            };
+            read_element(buf, at, dtype)
+        }));
+    }
+
     let mut indices = vec![0usize; ndim];
     let first_val = read_element(buf, strided_offset(&indices, strides, offset), dtype);
 
@@ -1965,7 +2006,7 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             let mut acc = first_val;
             while increment_indices(&mut indices, shape) {
                 let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
-                if v < acc || v.is_nan() {
+                if v <= acc || v.is_nan() {
                     acc = v;
                 }
             }
@@ -1975,7 +2016,7 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             let mut acc = first_val;
             while increment_indices(&mut indices, shape) {
                 let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
-                if v > acc || v.is_nan() {
+                if v >= acc || v.is_nan() {
                     acc = v;
                 }
             }
@@ -2041,7 +2082,7 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             let mut acc = first_val;
             while increment_indices(&mut indices, shape) {
                 let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
-                if acc.is_nan() || (!v.is_nan() && v < acc) {
+                if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_lt()) {
                     acc = v;
                 }
             }
@@ -2051,7 +2092,7 @@ fn reduce_all_float(op: ReduceOp, a: &NdArray) -> NdarxResult<f64> {
             let mut acc = first_val;
             while increment_indices(&mut indices, shape) {
                 let v = read_element(buf, strided_offset(&indices, strides, offset), dtype);
-                if acc.is_nan() || (!v.is_nan() && v > acc) {
+                if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_gt()) {
                     acc = v;
                 }
             }
@@ -2125,6 +2166,16 @@ fn reduce_axis(
     axis: usize,
     override_dtype: Option<DType>,
 ) -> NdarxResult<NdArray> {
+    reduce_axis_with_order(op, a, axis, override_dtype, None)
+}
+
+fn reduce_axis_with_order(
+    op: ReduceOp,
+    a: &NdArray,
+    axis: usize,
+    override_dtype: Option<DType>,
+    pairwise_order: Option<bool>,
+) -> NdarxResult<NdArray> {
     let shape = a.shape();
     let ndim = a.ndim();
 
@@ -2176,6 +2227,51 @@ fn reduce_axis(
             result_dtype,
             out_nbytes,
         );
+    }
+
+    if a.dtype() == DType::Float32 && !matches!(op, ReduceOp::ArgMin | ReduceOp::ArgMax) {
+        let input = a.read_buffer();
+        let stride = a.strides_bytes()[axis];
+        let mut output = try_vec_with_capacity::<u8>(out_nbytes, "Float32 axis reduction")?;
+        for i in 0..out_size {
+            let base = axis_base(a, axis, i) as isize;
+            let value = reduce_f32_values(
+                op,
+                axis_len,
+                pairwise_order.unwrap_or_else(|| fast_axis(a, axis)),
+                |k| crate::float32::read(&input, (base + k as isize * stride) as usize),
+            )?;
+            encode_element(f64::from(value), result_dtype, &mut output);
+        }
+        return NdArray::try_from_contiguous_output(output, out_shape, result_dtype);
+    }
+
+    if a.dtype() == DType::Float64
+        && matches!(
+            op,
+            ReduceOp::Sum | ReduceOp::Mean | ReduceOp::NanSum | ReduceOp::NanMean
+        )
+    {
+        let pairwise = pairwise_order.unwrap_or_else(|| fast_axis(a, axis));
+        // Keep the row-wise and column-wise dense loops when their order
+        // already agrees with the source. A normalized transpose can flip it.
+        if !a.is_c_contiguous() || pairwise != (axis == ndim - 1) {
+            let input = a.read_buffer();
+            let stride = a.strides_bytes()[axis];
+            let mut output = try_vec_with_capacity::<u8>(out_nbytes, "Float64 axis reduction")?;
+            for i in 0..out_size {
+                let base = axis_base(a, axis, i) as isize;
+                let value = additive_f64(op, axis_len, pairwise, |k| {
+                    read_element(
+                        &input,
+                        (base + k as isize * stride) as usize,
+                        DType::Float64,
+                    )
+                });
+                encode_element(value, result_dtype, &mut output);
+            }
+            return NdArray::try_from_contiguous_output(output, out_shape, result_dtype);
+        }
     }
 
     // --- Contiguous axis-reduction fast path (P1-B) ---
@@ -2258,7 +2354,7 @@ fn reduce_axis(
                 for k in 1..axis_len {
                     in_indices[axis] = k;
                     let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
-                    if v < acc || v.is_nan() {
+                    if v <= acc || v.is_nan() {
                         acc = v;
                     }
                 }
@@ -2269,7 +2365,7 @@ fn reduce_axis(
                 for k in 1..axis_len {
                     in_indices[axis] = k;
                     let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
-                    if v > acc || v.is_nan() {
+                    if v >= acc || v.is_nan() {
                         acc = v;
                     }
                 }
@@ -2334,7 +2430,7 @@ fn reduce_axis(
                 for k in 1..axis_len {
                     in_indices[axis] = k;
                     let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
-                    if acc.is_nan() || (!v.is_nan() && v < acc) {
+                    if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_lt()) {
                         acc = v;
                     }
                 }
@@ -2345,7 +2441,7 @@ fn reduce_axis(
                 for k in 1..axis_len {
                     in_indices[axis] = k;
                     let v = read_element(buf, strided_offset(&in_indices, strides, offset), dtype);
-                    if acc.is_nan() || (!v.is_nan() && v > acc) {
+                    if acc.is_nan() || (!v.is_nan() && v.total_cmp(&acc).is_gt()) {
                         acc = v;
                     }
                 }
@@ -2431,10 +2527,20 @@ pub fn reduce(op: ReduceOp, a: &NdArray, opts: &ReduceOptions) -> NdarxResult<Nd
                 ));
             }
 
-            // Reduce one axis at a time (descending order)
+            // Reduce one axis at a time (descending order).
+            // Keep C-order normalization: the borrowed-input prototype passed
+            // numeric tests but did not pass the long-lived native memory soak.
+            // Retain the original fast-axis order for floating-point sums.
+            let pairwise_order = (matches!(a.dtype(), DType::Float32 | DType::Float64)
+                && sorted_axes.len() == 1)
+                .then(|| fast_axis(a, sorted_axes[0]));
             let mut current = a.clone();
             for &ax in sorted_axes.iter().rev() {
-                current = reduce_axis(op, &current, ax, opts.dtype)?;
+                current = if pairwise_order.is_some() {
+                    reduce_axis_with_order(op, &current, ax, opts.dtype, pairwise_order)?
+                } else {
+                    reduce_axis(op, &current, ax, opts.dtype)?
+                };
             }
 
             if opts.keepdims {
@@ -3158,6 +3264,150 @@ mod tests {
         assert!((r.item(&[1]).unwrap() - 15.0).abs() < 1e-6);
     }
 
+    #[test]
+    fn axis_reductions_preserve_layout_dispatch_and_ownership() {
+        use crate::flags::ArrayFlags;
+        use std::sync::Arc;
+        for dtype in [DType::Float64, DType::Float32] {
+            let values: Vec<f64> = (0..35)
+                .map(|i| [1e16, 1.0, -1e16, -0.0, 3.0, f64::NAN, f64::INFINITY][i % 7])
+                .collect();
+            let owner = NdArray::from_f64_vec(&values, &[5, 7], dtype).unwrap();
+            let offset_view = owner.slice_axis(0, Some(1), Some(4), 1).unwrap();
+            let transposed = offset_view.transpose();
+            // A C-contiguous but deliberately unaligned span must retain the
+            // old copy-to-aligned dispatch, not switch its summation order.
+            let itemsize = dtype.itemsize();
+            let mut bytes = vec![0; 21 * itemsize + itemsize];
+            let offset = bytes.as_ptr().align_offset(itemsize) + 1;
+            for (index, target) in bytes[offset..offset + 21 * itemsize]
+                .chunks_exact_mut(itemsize)
+                .enumerate()
+            {
+                if dtype == DType::Float64 {
+                    target.copy_from_slice(&values[index + 7].to_ne_bytes());
+                } else {
+                    target.copy_from_slice(&(values[index + 7] as f32).to_ne_bytes());
+                }
+            }
+            let unaligned = NdArray::from_raw_parts(
+                Arc::new(bytes),
+                vec![3, 7],
+                vec![(7 * itemsize) as isize, itemsize as isize],
+                offset,
+                dtype,
+                ArrayFlags::new_c_owned(&[3, 7]),
+            )
+            .unwrap();
+            for input in [&offset_view, &transposed, &unaligned] {
+                let original = input.read_buffer().to_vec();
+                let normalized = input.clone();
+                for axes in [vec![0], vec![1], vec![1, 0]] {
+                    for keepdims in [false, true] {
+                        for op in [
+                            ReduceOp::Sum,
+                            ReduceOp::Mean,
+                            ReduceOp::Min,
+                            ReduceOp::Max,
+                            ReduceOp::Prod,
+                            ReduceOp::NanSum,
+                            ReduceOp::NanMean,
+                            ReduceOp::NanMin,
+                            ReduceOp::NanMax,
+                        ] {
+                            let options = ReduceOptions {
+                                axis: Some(axes.clone()),
+                                keepdims,
+                                dtype: None,
+                            };
+                            let expected = reduce(op, &normalized, &options).unwrap();
+                            let actual = reduce(op, input, &options).unwrap();
+                            assert_eq!(actual.shape(), expected.shape());
+                            assert_eq!(actual.dtype(), expected.dtype());
+                            assert!(!actual.shares_storage(input));
+                            for (actual, expected) in actual
+                                .to_f64_vec()
+                                .unwrap()
+                                .into_iter()
+                                .zip(expected.to_f64_vec().unwrap())
+                            {
+                                assert!(
+                                    actual.to_bits() == expected.to_bits()
+                                        || actual.is_nan() && expected.is_nan(),
+                                    "{op:?}, {dtype:?}, {axes:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+                assert_eq!(input.read_buffer().as_ref(), original);
+            }
+            let result = reduce(
+                ReduceOp::Sum,
+                &offset_view,
+                &ReduceOptions {
+                    axis: Some(vec![0]),
+                    keepdims: false,
+                    dtype: None,
+                },
+            )
+            .unwrap();
+            let first = result.item(&[0]).unwrap();
+            owner.set_item_scalar(&[1, 0], 123.0).unwrap();
+            assert_eq!(
+                result.item(&[0]).unwrap(),
+                first,
+                "result must be independent of source mutation"
+            );
+        }
+    }
+
+    #[test]
+    fn unaligned_axis_reduction_retains_normalized_rounding() {
+        use crate::flags::ArrayFlags;
+        use std::sync::Arc;
+        for dtype in [DType::Float64, DType::Float32] {
+            let itemsize = dtype.itemsize();
+            let mut bytes = vec![0; 128 * itemsize + itemsize];
+            let offset = bytes.as_ptr().align_offset(itemsize) + 1;
+            for (index, target) in bytes[offset..offset + 128 * itemsize]
+                .chunks_exact_mut(itemsize)
+                .enumerate()
+            {
+                let value: f64 = [1e16, 1.0, -1e16, 3.0][index % 4];
+                if dtype == DType::Float64 {
+                    target.copy_from_slice(&value.to_ne_bytes());
+                } else {
+                    target.copy_from_slice(&(value as f32).to_ne_bytes());
+                }
+            }
+            let input = NdArray::from_raw_parts(
+                Arc::new(bytes),
+                vec![2, 64],
+                vec![(64 * itemsize) as isize, itemsize as isize],
+                offset,
+                dtype,
+                ArrayFlags::new_c_owned(&[2, 64]),
+            )
+            .unwrap();
+            let normalized = input.clone();
+            for op in [ReduceOp::Sum, ReduceOp::Mean] {
+                let options = ReduceOptions {
+                    axis: Some(vec![1]),
+                    keepdims: false,
+                    dtype: None,
+                };
+                assert_eq!(
+                    reduce(op, &input, &options).unwrap().to_f64_vec().unwrap(),
+                    reduce(op, &normalized, &options)
+                        .unwrap()
+                        .to_f64_vec()
+                        .unwrap()
+                );
+            }
+        }
+    }
+
     // -- ufunc on empty arrays (missing coverage) --
 
     #[test]
@@ -3684,6 +3934,38 @@ mod tests {
                         reduce_to_scalar(op, &a).unwrap(),
                         value,
                         "{op:?}, size={size}, workers={workers}"
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn high_offset_grouping_is_independent_of_worker_count() {
+        // NumPy 2.2.6, including both sides of the old chunk and pool
+        // boundaries and more than one batch of ordered partials.
+        with_reduction_worker_counts(|workers| {
+            for (n, total) in [
+                (65535, 65535000000196.6),
+                (65536, 65536000000196.6),
+                (65537, 65537000000196.6),
+                (99999, 99999000000299.98),
+                (100000, 100000000000300.0),
+                (100001, 100001000000300.0),
+                (1000000, 1000000000003002.1),
+            ] {
+                let data: Vec<_> = (0..n).map(|i| 1e9 + (i % 7) as f64 * 0.001).collect();
+                let a = arr_1d(&data);
+                for (op, expected) in [
+                    (ReduceOp::Sum, total),
+                    (ReduceOp::NanSum, total),
+                    (ReduceOp::Mean, total / n as f64),
+                    (ReduceOp::NanMean, total / n as f64),
+                ] {
+                    assert_eq!(
+                        reduce_to_scalar(op, &a).unwrap(),
+                        expected,
+                        "{op:?}, n={n}, workers={workers}"
                     );
                 }
             }

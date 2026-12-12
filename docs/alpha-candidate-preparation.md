@@ -32,15 +32,20 @@ extended fuzz targets and archive assembly, but failed downstream packed tests,
 Linux archive identity, observations and Node 24 registry rehearsal. Those
 archives are diagnostic only. The `f48e534` downstream-gate repair later
 passed a separate 51/51-command clean A3 and 12-artifact audit, recorded under
-`target/a3-f48e534-logs/`. No A4 was run for that SHA. Newer
-typed-output work needs a new source freeze and full A3/A4 if retained.
+`target/a3-f48e534-logs/`. No A4 was run for that SHA. The later
+`5d1616b` source passed its own isolated 51-command local A3 and 12-artifact
+audit, but its hosted A4 run `36344595275` exposed stale generated
+compatibility-matrix counts and was canceled to limit paid minutes. That
+same-SHA A3 was incomplete against CI's freshness gate; it cannot be reused
+for a repaired source.
 `e5c2af6` first exposed a
 RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captured logs. The
 [forward execution plan](alpha-execution-plan.md) connects this matrix to hosted archives,
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `f48e534` A3 passed locally; A4 was not run for it. Newer source has no candidate-specific A3. External A4–A6 OPEN.** A1.4 and A2's
+**Status: `5d1616b` passed the previous local A3 matrix, but A4 run
+`36344595275` found a missing compatibility-freshness gate. A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
 failure. `9c604c8` repaired that checker, then its full native suite exposed an
@@ -443,7 +448,7 @@ test launches against the same checkout; never overlap memory/timing with builds
 | 4 | API/declarations/isolation, adapter/runtime/Tier-1 contracts, public/harness typechecks, generated reference, full native and forced-scalar-Wasm suites and process parity | Record skips and loaded backend/flavor. The forced-Wasm full suite runs while only freshly built scalar Wasm is present, matching the scalar CI path |
 | 5 | Build SIMD then relaxed-SIMD via existing flavor scripts; finalize through the normal TS/build-identity owner as needed | Build scalar first: the default Wasm build clears flavor outputs. Do not run it again after adding the other flavors and accidentally erase them |
 | 6 | `package:verify`, `test:package:native`, `test:package:wasm`; existing examples and CJS/ESM/TypeScript consumers | Verify current-platform native and all three required Wasm flavors. These are disposable local package smokes, not the hosted root-plus-seven archive bundle |
-| 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, compatibility drift | Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
+| 7 | Comparison/diagnostic harness tests, candidate-record/observation/release-policy tests, current-claim/link/reference checks, `npm run compat:check`, compatibility drift | The read-only matrix check must pass after all test additions, matching CI. Existing full source tests already cover applicable Vitest suites; avoid rerunning identical suites merely to produce another count. Include the separate Node harness scripts |
 | 8 | Fixture freshness with the pinned NumPy 2.2.6 generator environment; `npm audit --omit=dev --audit-level=high`, `npm audit --audit-level=high`, and Rust advisories | Confirm generated fixtures leave the candidate unchanged; production and full npm audits must have no high finding, while any lower-severity advisory has an explicit disposition. Install cargo-audit 0.22.2 with `--locked` under Rust 1.95, then record audit database/time and reviewed findings; never use `--force` to suppress a major upgrade or substitute 2.5.3 for the fixture oracle |
 | 9 | `memory:alpha -- --json <fresh-path>` in fresh native and forced-Wasm processes, after all builds/tests settle | Validate complete payload/health with existing limits and record artifact/backend identity; source-checkout health is not retained/protected evidence |
 | 10 | Final clean-state, artifact-identity, log and A2-disposition review | All mandatory results, including same-SHA audit evidence, present; no unexplained failure; exact final SHA/artifact inventory recorded |
@@ -457,8 +462,9 @@ previous environment afterwards. Do not globally disable native loading. The exi
 Wasm smoke isolates flavors in its owned temporary consumer; do not remove live project
 artifacts by hand to manufacture a passing flavor result.
 Verify the scalar, SIMD and relaxed-SIMD glue/binary pairs exist before the package smoke
-and that each expected flavor is reported as exercised. The smoke can skip absent optional
-flavor files; that is not evidence that this packet's three-flavor build/validation completed.
+and that each expected flavor is reported as exercised. The ordinary source smoke can skip absent optional
+flavors. Retained release mode and strict root-only `prepare-local.mjs`
+require all three. Keep both the natural fallback and isolated probe results.
 
 The pinned fixture environment and audit tooling are setup dependencies, not performance
 measurements. Install/select them deliberately if needed. If unavailable, state which check

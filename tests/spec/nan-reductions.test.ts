@@ -7,6 +7,42 @@
 import { describe, it, expect } from 'vitest';
 import { array, zeros, NdArray } from '../../js/experimental.js';
 
+import * as np from '../../js/index.js';
+
+describe('supported floating reductions', () => {
+  it('keeps NaN positions in the pairwise sum and divides by the valid count', () => {
+    for (const missing of [false, true]) {
+      const pattern = [1e16, missing ? NaN : 1, -1e16, 2, 3, 4, 5, 6];
+      const x = np.fromFloat64Array(Float64Array.from({ length: 256 }, (_, i) => pattern[i % 8]), [256]);
+      for (const input of [x, x.getItem('::-1')]) {
+        expect(np.nansum(input)).toBe(640);
+        expect(np.nanmean(input)).toBe(640 / (missing ? 224 : 256));
+        const source = x.reshape([1, 256]);
+        const row = input === x ? source : source.getItem(':,::-1');
+        expect(np.toTypedArray(np.nansum(row, { axis: 1 }))[0]).toBe(640);
+        expect(np.toTypedArray(np.nanmean(row, { axis: 1 }))[0]).toBe(640 / (missing ? 224 : 256));
+      }
+    }
+  });
+  it('distinguishes signed-zero ties from first-index arg reductions', () => {
+    for (const last of [-0, 0]) {
+      for (const dtype of ['float64', 'float32'] as const) {
+        const x = dtype === 'float32'
+          ? np.fromFloat32Array(new Float32Array([-last, last]), [2])
+          : np.array([-last, last]);
+        expect(Object.is(np.min(x), last)).toBe(true);
+        expect(Object.is(np.max(x), last)).toBe(true);
+        expect(Object.is(np.nanmin(x), -0)).toBe(true);
+        expect(Object.is(np.nanmax(x), +0)).toBe(true);
+        if (x.dtype === 'float64') {
+          expect(np.argmin(x)).toBe(0);
+          expect(np.argmax(x)).toBe(0);
+        }
+      }
+    }
+  });
+});
+
 /** Helper: read all elements as flat f64 array */
 function items(a: InstanceType<typeof NdArray>): number[] {
   return a.toF64Array() as unknown as number[];

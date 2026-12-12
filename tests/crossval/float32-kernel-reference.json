@@ -1,0 +1,3204 @@
+{
+  "schema_version": 1,
+  "numpy_version": "2.2.6",
+  "evidence_class": "planned Float32 kernel expectations, NOT runtime parity or supported cells",
+  "total_cases": 110,
+  "cases": [
+    {
+      "id": "p5_ref_sum_finite",
+      "op": "sum",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_finite",
+      "op": "mean",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_finite",
+      "op": "min",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -3.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_finite",
+      "op": "max",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_finite",
+      "op": "prod",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -42.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_finite",
+      "op": "nansum",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_finite",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.75
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_finite",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -3.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_finite",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_finite_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          12.6875
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_finite_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          16.91666603088379
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_finite_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3.5619516372680664
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_finite_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          2.0,
+          7.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          4.112987518310547
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sum_cancellation",
+      "op": "sum",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_cancellation",
+      "op": "mean",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_cancellation",
+      "op": "min",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -16777216.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_cancellation",
+      "op": "max",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          16777216.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_cancellation",
+      "op": "prod",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -281474976710656.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_cancellation",
+      "op": "nansum",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_cancellation",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_cancellation",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -16777216.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_cancellation",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          16777216.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_cancellation_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          187649990066176.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_cancellation_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          281474976710656.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_cancellation_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          13698540.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_cancellation_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          16777216.0,
+          1.0,
+          -16777216.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          16777216.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sum_bad_scale",
+      "op": "sum",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          100000000.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_bad_scale",
+      "op": "mean",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          33333334.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_bad_scale",
+      "op": "min",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.0000100135803223
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_bad_scale",
+      "op": "max",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          100000000.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_bad_scale",
+      "op": "prod",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          100003000.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_bad_scale",
+      "op": "nansum",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          100000000.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_bad_scale",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          33333334.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_bad_scale",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.0000100135803223
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_bad_scale",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          100000000.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_bad_scale_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          2222222118748160.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_bad_scale_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3333333245231104.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_bad_scale_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          47140452.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_bad_scale_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          100000000.0,
+          1.0000100135803223,
+          1.0000200271606445
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          57735028.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sum_overflow",
+      "op": "sum",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_overflow",
+      "op": "mean",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_overflow",
+      "op": "min",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3.4028234663852886e+38
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_overflow",
+      "op": "max",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3.4028234663852886e+38
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_overflow",
+      "op": "prod",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_overflow",
+      "op": "nansum",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_overflow",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_overflow",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3.4028234663852886e+38
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_overflow",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          3.4028234663852886e+38
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_overflow_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_overflow_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_overflow_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_overflow_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          3.4028234663852886e+38,
+          3.4028234663852886e+38
+        ],
+        "a_shape": [
+          2
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sum_subnormal",
+      "op": "sum",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.401298464324817e-45
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_subnormal",
+      "op": "mean",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_subnormal",
+      "op": "min",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_subnormal",
+      "op": "max",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.401298464324817e-45
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_subnormal",
+      "op": "prod",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_subnormal",
+      "op": "nansum",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.401298464324817e-45
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_subnormal",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_subnormal",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_subnormal",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          1.401298464324817e-45
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_subnormal_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_subnormal_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_subnormal_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_subnormal_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          1.401298464324817e-45,
+          0.0,
+          -0.0
+        ],
+        "a_shape": [
+          3
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sum_nonfinite",
+      "op": "sum",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_nonfinite",
+      "op": "mean",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_min_nonfinite",
+      "op": "min",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_max_nonfinite",
+      "op": "max",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_prod_nonfinite",
+      "op": "prod",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nansum_nonfinite",
+      "op": "nansum",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmean_nonfinite",
+      "op": "nanmean",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmin_nonfinite",
+      "op": "nanmin",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "-Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_nanmax_nonfinite",
+      "op": "nanmax",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ]
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_nonfinite_ddof0",
+      "op": "variance",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_nonfinite_ddof1",
+      "op": "variance",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_nonfinite_ddof0",
+      "op": "std",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 0
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_nonfinite_ddof1",
+      "op": "std",
+      "args": {
+        "a": [
+          "NaN",
+          "Inf",
+          "-Inf",
+          -0.0
+        ],
+        "a_shape": [
+          4
+        ],
+        "ddof": 1
+      },
+      "expected": {
+        "shape": [],
+        "dtype": "float32",
+        "values": [
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_add_trailing",
+      "op": "add",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -2.0,
+          3.0,
+          11.0,
+          8.0,
+          4.0,
+          -1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_add_weak_scalar",
+      "op": "add",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1.1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -1.899999976158142,
+          2.0999999046325684,
+          9.100000381469727,
+          8.100000381469727,
+          3.0999999046325684,
+          -2.9000000953674316
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_subtract_trailing",
+      "op": "subtract",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -4.0,
+          -1.0,
+          5.0,
+          6.0,
+          0.0,
+          -7.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_subtract_weak_scalar",
+      "op": "subtract",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1.1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -4.099999904632568,
+          -0.10000002384185791,
+          6.900000095367432,
+          5.900000095367432,
+          0.8999999761581421,
+          -5.099999904632568
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_multiply_trailing",
+      "op": "multiply",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -3.0,
+          2.0,
+          24.0,
+          7.0,
+          4.0,
+          -12.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_multiply_weak_scalar",
+      "op": "multiply",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1.1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -3.3000001907348633,
+          1.100000023841858,
+          8.800000190734863,
+          7.700000286102295,
+          2.200000047683716,
+          -4.400000095367432
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_divide_trailing",
+      "op": "divide",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -3.0,
+          0.5,
+          2.6666667461395264,
+          7.0,
+          1.0,
+          -1.3333333730697632
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_divide_weak_scalar",
+      "op": "divide",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1.1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -2.7272727489471436,
+          0.9090908765792847,
+          7.272727012634277,
+          6.363636016845703,
+          1.8181817531585693,
+          -3.6363635063171387
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_power_trailing",
+      "op": "power",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          1.0,
+          2.0,
+          3.0
+        ],
+        "b_shape": [
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -3.0,
+          1.0,
+          512.0,
+          7.0,
+          4.0,
+          -64.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_power_weak_scalar",
+      "op": "power",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1.1
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "NaN",
+          1.0,
+          9.84915542602539,
+          8.503698348999023,
+          2.1435470581054688,
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_negative",
+      "op": "negative",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          3.0,
+          -1.0,
+          -8.0,
+          -7.0,
+          -2.0,
+          4.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_negative_signed_zero",
+      "op": "negative",
+      "args": {
+        "a": [
+          -0.0,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          0.0,
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_absolute",
+      "op": "abs",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          4.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_absolute_signed_zero",
+      "op": "abs",
+      "args": {
+        "a": [
+          -0.0,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          0.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sqrt",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "NaN",
+          1.0,
+          2.8284270763397217,
+          2.6457512378692627,
+          1.4142135381698608,
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_sqrt_signed_zero",
+      "op": "sqrt",
+      "args": {
+        "a": [
+          -0.0,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          -0.0,
+          0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_exp",
+      "op": "exp",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          0.049787066876888275,
+          2.7182819843292236,
+          2980.9580078125,
+          1096.6331787109375,
+          7.3890557289123535,
+          0.018315639346837997
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_exp_signed_zero",
+      "op": "exp",
+      "args": {
+        "a": [
+          -0.0,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          1.0,
+          1.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_log",
+      "op": "log",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "NaN",
+          0.0,
+          2.079441547393799,
+          1.9459102153778076,
+          0.6931471824645996,
+          "NaN"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_log_signed_zero",
+      "op": "log",
+      "args": {
+        "a": [
+          -0.0,
+          0.0
+        ],
+        "a_shape": [
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          "-Inf",
+          "-Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_add_weak_overflow",
+      "op": "add",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e+40
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_subtract_weak_overflow",
+      "op": "subtract",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e+40
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "-Inf",
+          "-Inf",
+          "-Inf",
+          "-Inf",
+          "-Inf",
+          "-Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_multiply_weak_overflow",
+      "op": "multiply",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e+40
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "-Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "-Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_divide_weak_overflow",
+      "op": "divide",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e+40
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_power_weak_overflow",
+      "op": "power",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e+40
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "Inf",
+          1.0,
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_multiply_weak_underflow",
+      "op": "multiply",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e-50
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          -0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_divide_weak_underflow",
+      "op": "divide",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "scalar": 1e-50
+      },
+      "expected": {
+        "shape": [
+          2,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          "-Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "Inf",
+          "-Inf"
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_variance_axis_keepdims",
+      "op": "variance",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "axis": 0,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          25.0,
+          0.25,
+          36.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_std_axis_keepdims",
+      "op": "std",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "axis": 0,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          5.0,
+          0.5,
+          6.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_mean_axis_keepdims",
+      "op": "mean",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "axis": 0,
+        "keepdims": true
+      },
+      "expected": {
+        "shape": [
+          1,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          2.0,
+          1.5,
+          2.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_matmul_transpose",
+      "op": "matmul",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "a_layout": "transpose",
+        "b": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "b_shape": [
+          2,
+          3
+        ]
+      },
+      "expected": {
+        "shape": [
+          3,
+          3
+        ],
+        "dtype": "float32",
+        "values": [
+          58.0,
+          11.0,
+          -52.0,
+          11.0,
+          5.0,
+          0.0,
+          -52.0,
+          0.0,
+          80.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    },
+    {
+      "id": "p5_ref_matmul_rectangular",
+      "op": "matmul",
+      "args": {
+        "a": [
+          -3.0,
+          1.0,
+          8.0,
+          7.0,
+          2.0,
+          -4.0
+        ],
+        "a_shape": [
+          2,
+          3
+        ],
+        "b": [
+          -3.0,
+          7.0,
+          1.0,
+          2.0,
+          8.0,
+          -4.0
+        ],
+        "b_shape": [
+          3,
+          2
+        ]
+      },
+      "expected": {
+        "shape": [
+          2,
+          2
+        ],
+        "dtype": "float32",
+        "values": [
+          74.0,
+          -51.0,
+          -51.0,
+          69.0
+        ]
+      },
+      "comparison": {
+        "rtol": 1e-05,
+        "atol": 1e-06
+      }
+    }
+  ]
+}

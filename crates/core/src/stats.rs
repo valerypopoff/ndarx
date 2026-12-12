@@ -2,6 +2,7 @@
 //
 // Implements NumPy-compatible statistical operations.
 
+use crate::accumulation::{axis_base, fast_axis, logical_offset, sum};
 use crate::dtype::DType;
 use crate::error::{NdarxError, NdarxResult};
 use crate::ndarray::NdArray;
@@ -22,6 +23,18 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
             "cannot compute variance of empty array".to_string(),
         ));
     }
+    if a.dtype() == DType::Float32 {
+        let buffer = a.read_buffer();
+        let dense = a.is_c_contiguous() || a.is_f_contiguous();
+        return Ok(f64::from(crate::float32::variance(size, ddof, true, |i| {
+            let at = if dense {
+                a.offset() + i * 4
+            } else {
+                logical_offset(a, i)
+            };
+            crate::float32::read(&buffer, at)
+        })));
+    }
     if ddof >= size {
         return Ok(f64::NAN);
     }
@@ -29,6 +42,26 @@ pub fn var_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
     // Contiguous fast path: avoid per-element unflatten_index allocation
     if let Some(result) = var_all_contiguous(a, ddof) {
         return Ok(result);
+    }
+
+    if a.dtype() == DType::Float64 {
+        // Newly supported strided Float64 statistics must retain the stable
+        // two-pass calculation instead of Welford's high-offset rounding loss.
+        // F-dense spans reduce in physical order, matching the dense path.
+        let mut values = try_vec_with_capacity::<f64>(size, "strided variance normalization")?;
+        if a.is_f_contiguous() {
+            let buffer = a.read_buffer();
+            let end = a.offset() + a.nbytes();
+            for chunk in buffer[a.offset()..end].chunks_exact(8) {
+                let mut bytes = [0; 8];
+                bytes.copy_from_slice(chunk);
+                values.push(f64::from_ne_bytes(bytes));
+            }
+        } else {
+            values.resize(size, 0.);
+            a.copy_f64_into(bytemuck::cast_slice_mut(&mut values))?;
+        }
+        return Ok(variance_f64_slice(&values, ddof));
     }
 
     // Non-contiguous/general fallback: single-pass Welford.
@@ -64,34 +97,68 @@ fn var_all_welford(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
 fn var_all_contiguous(a: &NdArray, ddof: usize) -> Option<f64> {
     let size = a.size();
     match a.dtype() {
-        DType::Float64 => contiguous_typed_slice::<f64>(a).map(|slice| {
-            let mean = slice.iter().sum::<f64>() / size as f64;
-            let mut sum_sq = 0.0;
-            for &v in &slice {
-                let d = v - mean;
-                sum_sq += d * d;
-            }
-            sum_sq / (size - ddof) as f64
-        }),
-        DType::Float32 => contiguous_typed_slice::<f32>(a).map(|slice| {
+        DType::Float64 => {
+            with_typed_contiguous_span::<f64, _>(a, true, |slice| variance_f64_slice(slice, ddof))
+        }
+        DType::Int32 => with_contiguous_typed_slice::<i32, _>(a, |slice| {
             let mean = slice.iter().map(|&v| v as f64).sum::<f64>() / size as f64;
             let mut sum_sq = 0.0;
-            for &v in &slice {
-                let d = v as f64 - mean;
-                sum_sq += d * d;
-            }
-            sum_sq / (size - ddof) as f64
-        }),
-        DType::Int32 => contiguous_typed_slice::<i32>(a).map(|slice| {
-            let mean = slice.iter().map(|&v| v as f64).sum::<f64>() / size as f64;
-            let mut sum_sq = 0.0;
-            for &v in &slice {
+            for &v in slice {
                 let d = v as f64 - mean;
                 sum_sq += d * d;
             }
             sum_sq / (size - ddof) as f64
         }),
         _ => None,
+    }
+}
+
+fn variance_f64_slice(values: &[f64], ddof: usize) -> f64 {
+    variance_f64(values.len(), ddof, true, |i| values[i])
+}
+
+fn variance_f64(count: usize, ddof: usize, pairwise: bool, value: impl Fn(usize) -> f64) -> f64 {
+    if ddof >= count {
+        return f64::NAN;
+    }
+    let mean = sum(count, pairwise, &value) / count as f64;
+    let squared = sum(count, pairwise, |i| {
+        let difference = value(i) - mean;
+        difference * difference
+    });
+    squared / (count - ddof) as f64
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod global_view_variance_tests {
+    use super::*;
+    use crate::flags::ArrayFlags;
+    use std::sync::Arc;
+
+    #[test]
+    fn float64_high_offset_variance_uses_two_pass_dense_order_even_when_unaligned() {
+        let values = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].map(|value| 1e12 + value);
+        let owner = NdArray::from_f64_vec(&values, &[3, 2], DType::Float64).unwrap();
+        let expected = var_all(&owner, 1).unwrap();
+        assert!((expected - 0.035002443194389346).abs() < 1e-15);
+        assert_eq!(var_all(&owner.transpose(), 1).unwrap(), expected);
+        let mut bytes = vec![0; 48 + 8];
+        let offset = bytes.as_ptr().align_offset(8) + 1;
+        for (target, value) in bytes[offset..offset + 48].chunks_exact_mut(8).zip(values) {
+            target.copy_from_slice(&value.to_ne_bytes());
+        }
+        let unaligned = NdArray::from_raw_parts(
+            Arc::new(bytes),
+            vec![3, 2],
+            vec![16, 8],
+            offset,
+            DType::Float64,
+            ArrayFlags::new_c_owned(&[3, 2]),
+        )
+        .unwrap();
+        assert_eq!(var_all(&unaligned, 1).unwrap(), expected);
+        assert_eq!(var_all(&unaligned.transpose(), 1).unwrap(), expected);
     }
 }
 
@@ -148,18 +215,30 @@ impl TypedCumulativeElement for i64 {
     }
 }
 
+/// Keep the storage guard alive for a read-only calculation, without copying
+/// the input. Consumers that mutate values (median) must explicitly own a copy.
 #[inline]
-fn contiguous_typed_slice<T: NdArrayElement>(a: &NdArray) -> Option<Vec<T>> {
-    if a.dtype() != T::DTYPE || !a.is_c_contiguous() {
+fn with_contiguous_typed_slice<T: NdArrayElement, R>(
+    a: &NdArray,
+    read: impl FnOnce(&[T]) -> R,
+) -> Option<R> {
+    with_typed_contiguous_span(a, false, read)
+}
+
+#[inline]
+fn with_typed_contiguous_span<T: NdArrayElement, R>(
+    a: &NdArray,
+    allow_fortran: bool,
+    read: impl FnOnce(&[T]) -> R,
+) -> Option<R> {
+    if a.dtype() != T::DTYPE || !(a.is_c_contiguous() || allow_fortran && a.is_f_contiguous()) {
         return None;
     }
     let buffer = a.read_buffer();
     let nbytes = a.size().checked_mul(std::mem::size_of::<T>())?;
     let end = a.offset().checked_add(nbytes)?;
     let logical_bytes = buffer.get(a.offset()..end)?;
-    bytemuck::try_cast_slice(logical_bytes)
-        .ok()
-        .map(<[T]>::to_vec)
+    bytemuck::try_cast_slice(logical_bytes).ok().map(read)
 }
 
 fn build_c_contiguous_array(
@@ -624,7 +703,13 @@ pub fn cumprod_into(input: &NdArray, output: &NdArray, axis: Option<usize>) -> N
 
 /// Compute standard deviation of all elements.
 pub fn std_all(a: &NdArray, ddof: usize) -> NdarxResult<f64> {
-    var_all(a, ddof).map(|v| v.sqrt())
+    var_all(a, ddof).map(|v| {
+        if a.dtype() == DType::Float32 {
+            f64::from((v as f32).sqrt())
+        } else {
+            v.sqrt()
+        }
+    })
 }
 
 /// Compute variance along an axis. Returns a new array.
@@ -639,6 +724,36 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
         return Err(NdarxError::ValueError(
             "cannot compute variance along zero-length axis".to_string(),
         ));
+    }
+
+    if a.dtype() == DType::Float32 {
+        let shape: Vec<usize> = a
+            .shape()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &size)| {
+                if i != axis {
+                    Some(size)
+                } else if keepdims {
+                    Some(1)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let bytes = checked_nbytes(&shape, 4, "Float32 variance output")?;
+        let count = checked_shape_size(&shape, "Float32 variance output")?;
+        let mut output = try_vec_with_capacity::<u8>(bytes, "Float32 variance output")?;
+        let buffer = a.read_buffer();
+        let stride = a.strides_bytes()[axis];
+        for i in 0..count {
+            let base = axis_base(a, axis, i) as isize;
+            let result = crate::float32::variance(axis_len, ddof, fast_axis(a, axis), |k| {
+                crate::float32::read(&buffer, (base + k as isize * stride) as usize)
+            });
+            output.extend_from_slice(&result.to_ne_bytes());
+        }
+        return NdArray::try_from_contiguous_output(output, shape, DType::Float32);
     }
 
     // Try contiguous fast path
@@ -659,7 +774,20 @@ pub fn var_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxR
     }
 
     let out_size = checked_shape_size(&out_shape, "variance output")?;
-    let mut out_data = Vec::with_capacity(out_size);
+    let mut out_data = try_vec_with_capacity(out_size, "variance output")?;
+    if a.dtype() == DType::Float64 {
+        let bytes = a.read_buffer();
+        let stride = a.strides_bytes()[axis];
+        let pairwise = fast_axis(a, axis);
+        for i in 0..out_size {
+            let base = axis_base(a, axis, i) as isize;
+            out_data.push(variance_f64(axis_len, ddof, pairwise, |k| {
+                let at = (base + k as isize * stride) as usize;
+                bytemuck::pod_read_unaligned(&bytes[at..at + 8])
+            }));
+        }
+        return NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64);
+    }
 
     // Iterate over all output positions
     let mut indices = vec![0usize; ndim];
@@ -716,77 +844,57 @@ fn var_axis_contiguous(
     ddof: usize,
     keepdims: bool,
 ) -> NdarxResult<Option<NdArray>> {
-    let slice = match contiguous_typed_slice::<f64>(a) {
-        Some(s) => s,
-        None => return Ok(None),
-    };
+    with_contiguous_typed_slice::<f64, _>(a, |slice| {
+        let shape = a.shape();
+        let ndim = shape.len();
+        let axis_len = shape[axis];
 
-    let shape = a.shape();
-    let ndim = shape.len();
-    let axis_len = shape[axis];
-
-    // Build output shape
-    let mut out_shape: Vec<usize> = Vec::with_capacity(ndim);
-    for (i, &dim) in shape.iter().enumerate() {
-        if i == axis {
-            if keepdims {
-                out_shape.push(1);
-            }
-        } else {
-            out_shape.push(dim);
-        }
-    }
-
-    // Compute stride along axis and inner/outer sizes
-    let inner = checked_shape_size(&shape[axis + 1..], "variance inner span")?;
-    let outer = checked_shape_size(&shape[..axis], "variance outer span")?;
-    let denom = if ddof >= axis_len {
-        0.0
-    } else {
-        (axis_len - ddof) as f64
-    };
-
-    let out_size = outer.checked_mul(inner).ok_or_else(|| {
-        NdarxError::ValueError("variance output element count overflow".to_string())
-    })?;
-    let mut out_data = vec![0.0f64; out_size];
-
-    for o in 0..outer {
-        for i in 0..inner {
-            let base = o * axis_len * inner + i;
-            // Two-pass: mean then sum-of-squares
-            let mut sum = 0.0;
-            for k in 0..axis_len {
-                sum += slice[base + k * inner];
-            }
-            let mean = sum / axis_len as f64;
-            let mut sum_sq = 0.0;
-            for k in 0..axis_len {
-                let d = slice[base + k * inner] - mean;
-                sum_sq += d * d;
-            }
-            out_data[o * inner + i] = if denom == 0.0 {
-                f64::NAN
+        // Build output shape
+        let mut out_shape: Vec<usize> = Vec::with_capacity(ndim);
+        for (i, &dim) in shape.iter().enumerate() {
+            if i == axis {
+                if keepdims {
+                    out_shape.push(1);
+                }
             } else {
-                sum_sq / denom
-            };
+                out_shape.push(dim);
+            }
         }
-    }
 
-    Ok(Some(NdArray::from_f64_vec(
-        &out_data,
-        &out_shape,
-        DType::Float64,
-    )?))
+        // Compute stride along axis and inner/outer sizes
+        let inner = checked_shape_size(&shape[axis + 1..], "variance inner span")?;
+        let outer = checked_shape_size(&shape[..axis], "variance outer span")?;
+        let pairwise = fast_axis(a, axis);
+        let out_size = outer.checked_mul(inner).ok_or_else(|| {
+            NdarxError::ValueError("variance output element count overflow".to_string())
+        })?;
+        let mut out_data = vec![0.0f64; out_size];
+
+        for o in 0..outer {
+            for i in 0..inner {
+                let base = o * axis_len * inner + i;
+                out_data[o * inner + i] =
+                    variance_f64(axis_len, ddof, pairwise, |k| slice[base + k * inner]);
+            }
+        }
+
+        NdArray::from_f64_vec(&out_data, &out_shape, DType::Float64)
+    })
+    .transpose()
 }
 
 /// Compute standard deviation along an axis.
 pub fn std_axis(a: &NdArray, axis: usize, ddof: usize, keepdims: bool) -> NdarxResult<NdArray> {
     let var = var_axis(a, axis, ddof, keepdims)?;
+    if var.dtype() == DType::Float32 {
+        return crate::ufunc::unary_ufunc(crate::ufunc::UnaryOp::Sqrt, &var);
+    }
     // Apply sqrt elementwise — var result is always contiguous f64
-    if let Some(var_slice) = contiguous_typed_slice::<f64>(&var) {
+    if let Some(result) = with_contiguous_typed_slice::<f64, _>(&var, |var_slice| {
         let result: Vec<f64> = var_slice.iter().map(|&v| v.sqrt()).collect();
-        return NdArray::from_f64_vec(&result, var.shape(), DType::Float64);
+        NdArray::from_f64_vec(&result, var.shape(), DType::Float64)
+    }) {
+        return result;
     }
     // Fallback
     let size = var.size();
@@ -992,19 +1100,24 @@ pub fn median_all(a: &NdArray) -> NdarxResult<f64> {
     }
 
     // Contiguous fast path: copy typed slice directly
-    let mut values: Vec<f64> = if let Some(slice) = contiguous_typed_slice::<f64>(a) {
-        slice
-    } else if let Some(slice) = contiguous_typed_slice::<f32>(a) {
-        slice.iter().map(|&v| v as f64).collect()
-    } else if let Some(slice) = contiguous_typed_slice::<i32>(a) {
-        slice.iter().map(|&v| v as f64).collect()
-    } else {
-        let mut v = Vec::with_capacity(size);
-        for i in 0..size {
-            v.push(read_element_f64(a, i)?);
-        }
-        v
-    };
+    let mut values: Vec<f64> =
+        if let Some(slice) = with_contiguous_typed_slice::<f64, _>(a, <[f64]>::to_vec) {
+            slice
+        } else if let Some(values) = with_contiguous_typed_slice::<f32, _>(a, |slice| {
+            slice.iter().map(|&v| v as f64).collect()
+        }) {
+            values
+        } else if let Some(values) = with_contiguous_typed_slice::<i32, _>(a, |slice| {
+            slice.iter().map(|&v| v as f64).collect()
+        }) {
+            values
+        } else {
+            let mut v = Vec::with_capacity(size);
+            for i in 0..size {
+                v.push(read_element_f64(a, i)?);
+            }
+            v
+        };
 
     if values.iter().any(|value| value.is_nan()) {
         return Ok(f64::NAN);
@@ -1064,6 +1177,142 @@ mod tests {
         let a = NdArray::from_f64_vec(&[1.0, 2.0, 3.0, 4.0, 5.0], &[5], DType::Float64).unwrap();
         let s = std_all(&a, 0).unwrap();
         assert!((s - 2.0f64.sqrt()).abs() < 1e-10);
+    }
+
+    #[test]
+    fn borrowed_statistics_preserve_offset_views_and_sorting_ownership() {
+        for dtype in [DType::Float64, DType::Float32, DType::Int32] {
+            let values: Vec<f64> = (0..35).map(|i| f64::from((i * 13) % 29 - 14)).collect();
+            let owner = NdArray::from_f64_vec(&values, &[5, 7], dtype).unwrap();
+            let view = owner.slice_axis(0, Some(1), Some(4), 1).unwrap();
+            assert!(view.offset() > 0 && view.is_c_contiguous());
+            let logical = view.to_f64_vec().unwrap();
+            let variance = |line: &[f64], ddof: usize| {
+                if dtype == DType::Float32 {
+                    let mean = line.iter().map(|&v| v as f32).sum::<f32>() / line.len() as f32;
+                    let squared = line
+                        .iter()
+                        .map(|&v| {
+                            let d = v as f32 - mean;
+                            d * d
+                        })
+                        .sum::<f32>();
+                    return f64::from(squared / line.len().saturating_sub(ddof) as f32);
+                }
+                if ddof >= line.len() {
+                    return f64::NAN;
+                }
+                let mean = line.iter().sum::<f64>() / line.len() as f64;
+                line.iter()
+                    .map(|value| (value - mean) * (value - mean))
+                    .sum::<f64>()
+                    / (line.len() - ddof) as f64
+            };
+            // Float32's frozen default intentionally rounds every arithmetic
+            // step. Independent sequential reference and pairwise grouping
+            // can differ by an ulp; Float64/integer expectations stay exact.
+            let equal = |actual: f64, expected: f64| {
+                actual.to_bits() == expected.to_bits()
+                    || actual.is_nan() && expected.is_nan()
+                    || dtype == DType::Float32
+                        && (actual - expected).abs()
+                            <= expected.abs() * 4. * f64::from(f32::EPSILON)
+            };
+            for ddof in [0, 1, logical.len()] {
+                let expected = variance(&logical, ddof);
+                let actual = var_all(&view, ddof).unwrap();
+                assert!(equal(actual, expected));
+                let actual = std_all(&view, ddof).unwrap();
+                assert!(equal(actual, expected.sqrt()));
+            }
+            for axis in [0, 1] {
+                for keepdims in [false, true] {
+                    for ddof in [0, 1, view.shape()[axis]] {
+                        let output = var_axis(&view, axis, ddof, keepdims).unwrap();
+                        let standard = std_axis(&view, axis, ddof, keepdims).unwrap();
+                        let shape = match (axis, keepdims) {
+                            (0, false) => vec![7],
+                            (0, true) => vec![1, 7],
+                            (1, false) => vec![3],
+                            _ => vec![3, 1],
+                        };
+                        assert_eq!(output.shape(), shape);
+                        assert_eq!(standard.shape(), shape);
+                        assert!(!output.shares_storage(&owner) && !standard.shares_storage(&owner));
+                        for (index, (&actual, &std)) in output
+                            .to_f64_vec()
+                            .unwrap()
+                            .iter()
+                            .zip(standard.to_f64_vec().unwrap().iter())
+                            .enumerate()
+                        {
+                            let line: Vec<f64> = (0..view.shape()[axis])
+                                .map(|k| {
+                                    if axis == 0 {
+                                        logical[k * 7 + index]
+                                    } else {
+                                        logical[index * 7 + k]
+                                    }
+                                })
+                                .collect();
+                            let expected = variance(&line, ddof);
+                            assert!(equal(actual, expected));
+                            assert!(equal(std, expected.sqrt()));
+                        }
+                    }
+                }
+            }
+            let mut sorted = logical;
+            sorted.sort_by(f64::total_cmp);
+            assert_eq!(median_all(&view).unwrap(), sorted[sorted.len() / 2]);
+            assert_eq!(
+                owner.to_f64_vec().unwrap(),
+                values,
+                "median must sort an owned copy"
+            );
+            owner.set_item_scalar(&[1, 0], 123.0).unwrap();
+            assert_eq!(
+                view.item(&[0, 0]).unwrap(),
+                123.0,
+                "borrowed read guard must be released"
+            );
+        }
+    }
+
+    #[test]
+    fn borrowed_statistics_preserve_ieee_and_empty_domain_behavior() {
+        for values in [
+            vec![0.0, -0.0, 0.0],
+            vec![1.0, f64::NAN, 2.0],
+            vec![f64::INFINITY, 1.0, 2.0],
+            vec![f64::NEG_INFINITY, 1.0, 2.0],
+        ] {
+            for dtype in [DType::Float64, DType::Float32] {
+                let input = NdArray::from_f64_vec(&values, &[3], dtype).unwrap();
+                let expected_nan = values.iter().any(|value| !value.is_finite());
+                for value in [
+                    var_all(&input, 0).unwrap(),
+                    std_all(&input, 0).unwrap(),
+                    var_axis(&input, 0, 0, false).unwrap().item(&[]).unwrap(),
+                    std_axis(&input, 0, 0, false).unwrap().item(&[]).unwrap(),
+                ] {
+                    if expected_nan {
+                        assert!(value.is_nan());
+                    } else {
+                        assert_eq!(value.to_bits(), 0.0f64.to_bits());
+                    }
+                }
+            }
+        }
+        let empty = NdArray::try_zeros(&[2, 0, 3], DType::Float64).unwrap();
+        assert!(var_all(&empty, 0).is_err());
+        assert!(std_all(&empty, 0).is_err());
+        assert!(var_axis(&empty, 1, 0, false).is_err());
+        assert!(std_axis(&empty, 1, 0, false).is_err());
+        for operation in [var_axis, std_axis] {
+            assert_eq!(operation(&empty, 0, 0, false).unwrap().shape(), &[0, 3]);
+            assert_eq!(operation(&empty, 2, 0, true).unwrap().shape(), &[2, 0, 1]);
+        }
     }
 
     #[test]

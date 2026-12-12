@@ -62,6 +62,13 @@ body:
     validations:
       required: true
   - type: textarea
+    id: worker-memory
+    attributes:
+      label: Worker and memory context
+      description: Main thread or worker? One job or repeated jobs? Include observed RSS/peak/growth and whether GC was forced, or write not measured. Do not attach private datasets.
+    validations:
+      required: true
+  - type: textarea
     id: additional
     attributes:
       label: Additional context

@@ -1,6 +1,6 @@
 # Compatibility contract
 
-Last reviewed: 2026-07-14
+Acceptance status updated 2026-12-12
 
 ndarx has three contract views with different purposes:
 
@@ -12,20 +12,26 @@ The Tier-1 contract takes precedence whenever the two views appear to disagree.
 
 ## Current Tier-1 milestone
 
-The initial manifest contains <!-- ndarx-claim: tier1-operation-count -->57<!-- /ndarx-claim --> operation records:
+The initial manifest contains <!-- ndarx-claim: tier1-operation-count -->58<!-- /ndarx-claim --> operation records:
 
 | Status | Count | What the count establishes |
 |---|---:|---|
 | `parity-tested` | <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> | The record's narrow scope is backed by checked-in NumPy <!-- ndarx-claim: numpy-oracle-version -->2.2.6<!-- /ndarx-claim --> fixtures and both native and forced-Wasm test paths. |
 | `supported subset` | <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> | Direct ndarx behavior tests exist, but mapped NumPy fixture evidence or full option coverage is incomplete. |
-| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->4<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
+| `intentional analogue` | <!-- ndarx-claim: intentional-analogue-count -->5<!-- /ndarx-claim --> | A JavaScript/Node-specific API serves a similar purpose with deliberately different semantics. |
 | `exists` | 0 | No root operation relies on export presence alone. |
 | `stub` | 0 | No Tier-1 operation is currently represented only by a placeholder. |
 | `unsupported` | 0 | Out-of-scope broad APIs are documented below rather than counted as Tier-1 operations. |
 
-This is an evidence milestone, not the completed `v0.1` dtype and option matrix. Most parity records currently cover float64 C-contiguous cases. The manifest deliberately exposes those limits instead of promoting a passing example into a whole-API claim.
+These counts describe the declared scope. The
+[December repair](developer-preview.md#numerical-repair-2026-12-12)
+adds 17 compact, large-input cases without expanding the supported API.
+Some sequential column statistics agree with NumPy while showing a false
+spread on constant data. The [numerical guide](implementation/07-numerical-correctness.md)
+requires both layout-specific NumPy comparisons and separate application
+accuracy checks. The final `v0.1` dtype and option matrix is still open.
 
-The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->59<!-- /ndarx-claim -->
+The supported `ndarx` root is now a separate enforcement boundary. Its <!-- ndarx-claim: runtime-export-count -->60<!-- /ndarx-claim -->
 runtime exports and <!-- ndarx-claim: type-export-count -->20<!-- /ndarx-claim --> type-only exports are snapshot-checked across CommonJS,
 ESM, and generated declarations. The same contract records all <!-- ndarx-claim: supported-array-member-count -->23<!-- /ndarx-claim --> supported
 array properties and methods with their kind, scope, and compatibility link.
@@ -60,7 +66,8 @@ secondary thrown value cannot escape instead.
 
 Reduction and statistics options are separate closed structural types as well
 as separate runtime key allowlists. Reduction options explicitly forbid a
-defined `ddof`; statistics options explicitly forbid a defined `keepdims`.
+defined `ddof`; statistics accept only `ddof: 0 | 1`. Both support `keepdims`
+only with an axis; all-axis forms retain number return kinds and reject it.
 Explicit `undefined` is treated as omission in both layers. This keeps
 variables typed as `ReduceOptions` or `StatsOptions` from crossing into the
 other family when they may carry a value that the runtime rejects.

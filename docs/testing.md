@@ -41,8 +41,13 @@ variant, defaults to one Vitest worker. Full validation combines fresh-process
 native/package contracts with exhaustive million-element layout checks; an
 unconstrained fork count can close a child IPC channel before the affected
 contract reports its result on high-core Windows hosts. A maintainer explicitly
-investigating parallelism can append `-- --maxWorkers=N --minWorkers=N`; that is
-an execution choice, not a coverage change.
+investigating parallelism can append `-- --maxWorkers=N`. Vitest 4 removed the
+minimum worker option. The selected tests stay the same.
+
+The build-identity suite deletes only its own `mkdtemp` fixtures, with five
+bounded filesystem retries for short-lived Windows/Git handle locks. Cleanup
+failure still fails the test; retries do not rerun or suppress source-identity
+assertions.
 
 `tests/crossval/randomized-alpha-fixtures.json` adds 336 deterministic NumPy
 2.2.6 cases across all 50 `parity-tested` APIs. Its eight family maps, fixed
@@ -459,6 +464,122 @@ The command exposes explicit GC, warms the loader, JIT, Rust byte pool, and fina
 
 The 256 MiB peak-growth and 96 MiB post-GC-growth limits are deliberately coarse catastrophe guards. RSS is allocator- and runner-sensitive, so this check is not a performance comparison and does not establish a general process-memory guarantee. Tightening the limits requires retained measurements from a controlled runner; a failure must be investigated rather than hidden by raising a threshold.
 
+Explicit collection is also a coverage boundary: a pass cannot establish bounded
+memory under ordinary V8 collection. The October 11
+[installed telemetry consumer](developer-preview.md#the-important-finding-ordinary-memory-growth)
+found roughly 2.8–2.9 GiB native RSS over ten million-row iterations without forced
+GC despite flat post-GC measurements. Keep its normal and forced-GC runs separate;
+do not call the ordinary allocation-lifetime issue fixed until the no-forced-GC
+acceptance target in that packet passes.
+
+`tests/spec/native-memory.test.ts` adds isolated-process coverage for ordinary
+collection (no exposed GC), view/parent/copy/export lifetimes, recoverable errors,
+and concurrent natural/terminated worker teardown. Run it after `build:rs` and
+`build:ts` on both Node 22 and 24. The 24-batch ordinary test uses three 16 MiB
+arrays per batch, checks numerical results, caps sampled RSS at 768 MiB, and
+requires less than 128 MiB growth after warmup. It is native-only; a Wasm skip is
+not a Wasm memory pass. The composed regression additionally runs ten 1M-by-8
+axis-reduction/broadcast/transpose-copy/matmul iterations with analytically
+known means, scales and all 64 correlations. It uses the same RSS ceiling and
+requires less than 128 MiB growth from iteration three to ten, without exposed
+GC or special V8 flags. This catches facade retention missed by the simple loop.
+`cargo test --locked -p ndarx-node external_memory` tests
+the shared-backing ledger, while core storage tests check reserved byte and typed
+capacities. The Node test executable may print missing N-API host-symbol warnings
+outside Node; the ledger tests themselves do not invoke those host functions.
+Keep the existing post-GC `memory:alpha` contract unchanged and run the installed
+million-row consumer separately: neither small test replaces that acceptance.
+`examples/preview-consumer/run-worker.mjs` now stops its own worker at 1 GiB of
+sampled process RSS, in addition to the five-minute timeout. Run all 26 CSV tests in an
+installed consumer. Five require the installed package, including all three
+100,000-row bounded-worker cases. The other checks include the initial RSS
+guard, heartbeat, shortened deadline, malformed and duplicate messages, and
+Wasm finalizer tracing. The 39 batch tests include analytic million-row
+full/summary jobs, queue reentrancy, invalid timing metadata and recovery after constant rejection.
+`npm run test:preview-consumer` in the checkout has five explicit skips.
+For supported-root numerical checks, regenerate `reduction-recipes.json`
+with the cross-validation generator and use the
+[focused selections](implementation/07-numerical-correctness.md#focused-implementation-gate).
+The first accounting-fix archives
+hit the runtime guard in all twelve full no-GC attempts; these are failures, not
+completed ten-iteration reports. After the facade-metadata repair, all six native
+attempts passed the unchanged target, while all six Wasm attempts still failed.
+Retain both packets and their failure receipts; do not relax
+the limit or force collection to obtain an acceptance pass.
+
+The [memory-reliability implementation](developer-preview.md#memory-reliability-implementation-2026-10-11)
+adds opt-in `--trace-memory` phase attribution. Instrumentation is off by default,
+may perturb collection, restores the import-time constructors, and retains only
+numeric records/weak memory references. Failed worker traces are diagnostic
+JSON on stderr with a nonzero exit, never successful acceptance reports.
+
+Run `npm run memory:soak:native` manually after `build:rs` and `build:ts` on
+Node 22 and 24. This uses one long-lived worker for 100 batches of 1,024/250K/1M
+rows, checks all 80 values against analytic expectations per batch, uses no GC,
+and applies the shared 20 ms parent sampler, 1 GiB stop and five-minute deadline.
+`native-memory-soak.mjs` validates the fixed schedule, numerical checks and less
+than 128 MiB growth from batch 20 to 100, both 1M rows after the same three
+event-loop yields. Short validator tests reject incomplete/altered schedules,
+wrong phases, bad oracle values and memory/growth violations. The native default
+suite runs only a three-small-batch worker smoke; no long soak was added to CI.
+
+Keep this checkout-native soak, instrumented/forced-GC diagnosis, fast ownership
+regressions and the unchanged installed CSV acceptance as distinct evidence.
+The row-broadcast packet's six-process soak passed at 430–475 MiB with under
+5 MiB warm growth, and its installed CSV runs passed at 697–772 MiB. The later
+variance/std-only candidate passes fresh soaks at 414.8–479.8 MiB with under
+4 MiB growth and installed CSV runs at 686.0–771.5 MiB. The combined mean/std
+prototype failed one soak and is rejected, not merged into these passes. The
+latest Wasm candidate still fails the unchanged limit on both Node majors. Its design hold
+is not a Wasm pass, and none of these samples establishes an all-host RSS ceiling
+or production-server readiness.
+
+The follow-up statistics packet extends `crates/core/tests/preallocated_allocations.rs`
+with a warmed allocation-size oracle for aligned offset inputs. Run it under
+default and no-default core features: axis variance/std must not request an
+input-sized scratch buffer, while the tested scalar variance/std paths request
+no heap storage. Core tests preserve alignment-dependent dispatch, cancellation,
+offset/view ownership, ddof/keepdims and special-value/empty-domain behavior;
+the supported-root cases in `tests/spec/reductions.test.ts` run on both backends.
+Axis mean borrowing remains deferred after the combined prototype failed the
+unchanged soak growth limit; retain that failed receipt rather than replacing it
+with later successful runs. The final candidate must pass independently.
+
+For native owner attribution, build with the existing diagnostic feature and
+use the same soak schedule with numeric-only counters:
+
+```powershell
+npx napi build --platform --release --features benchmark-diagnostics --cargo-flags="--locked"
+node --expose-gc tests/support/native-memory-child.mjs ledger .
+npm run memory:trace:native -- .
+```
+
+The ledger control checks shared views, independent copies/exports, recoverable
+errors and finalization; its explicit GC is diagnostic only. `soak-trace` uses
+no exposed GC, the unchanged 100-batch schedule/budgets/yields, and the selected
+runtime directory. It records owner counters after every batch and five extra
+phase snapshots in batches 20 and 100 (110 bounded messages total). Live bytes
+are unique registered backing capacity, not process RSS or every temporary Rust
+allocation. `soak-trace-smoke <runtime-directory>` runs only the three-small-batch
+control path. Trace failures preserve numeric phase records and, when available,
+the parent RSS report. Counter conservation is checked before recording a sample.
+The separate `node --expose-gc tests/support/native-memory-child.mjs
+soak-trace-gc-control <runtime-directory>` control requests collection only after
+the original 100 post-yield samples, records its own `gcControl` snapshot, marks
+`explicitGc: true`, and never emits an acceptance verdict. It diagnoses remaining
+owners; its result cannot substitute for the ordinary soak. The default suite
+also proves that tracing refuses an ordinary build before allocating its workload.
+Restore `npm run build:rs` before public capability/package checks. Any proposed
+runtime fix still needs the ordinary uninstrumented CSV and soak acceptance.
+
+Rust build-identity fixtures retry only temporary-directory cleanup after
+transient Windows sharing/lock/nonempty errors (at most five 100 ms retries).
+The resolved target must be an `ndarx-` fixture directly below the resolved
+temporary parent. Identity assertions, Git commands and persistent cleanup
+failures are not retried or ignored. A Windows-only test holds a real exclusive
+file handle to exercise this path; the separate JS fixture cleanup remains
+bounded as documented above.
+
 `benchmarks/memory-schema.mjs` is the shared import-safe payload contract used by
 the workload producer and candidate validator. Its pure tests run under
 `bench:comparisons:test` and reject altered workload/GC policies, inconsistent
@@ -524,3 +645,113 @@ before adding or moving a marker.
 3. A fail-independent matrix builds all three fuzz targets and runs each with its reviewed seed corpus, selected campaign duration, and a 2 GiB RSS limit.
 
 The workflow pins the nightly date, cargo-fuzz version, Linux runner generation, and checkout/upload action commits. When updating any pin, run the local commands above and record why the version moved.
+
+## Application precision controls
+
+Use a current native and scalar Wasm build. Repeat under Node 22 and 24
+in fresh processes. Use the retained one-million-row telemetry file or
+[regenerate it](../examples/preview-consumer/README.md) to a new path.
+The [application record](developer-preview.md#float32-application-workloads-2026-12-12)
+identifies the file and captures the outcomes.
+
+```powershell
+$csv = 'target/product-20261026-input-1m.csv'
+npm run test:preview-consumer
+node tests/support/float32-application-proof.mjs batch translated
+node tests/support/float32-application-proof.mjs csv translated $csv native
+$env:NDARX_FORCE_WASM = '1'
+node tests/support/float32-application-proof.mjs batch translated $csv wasm
+node tests/support/float32-application-proof.mjs csv translated $csv wasm
+Remove-Item Env:NDARX_FORCE_WASM
+```
+
+Inspect the reported backend and Wasm flavor. Each proof compares eight
+million standardized values against compensated binary64 arithmetic on the
+represented Float32 inputs. Also check all 64 correlations or the analytic
+four-pattern projection and its four summary vectors. `direct` and `fast`
+replace `translated` for diagnostic comparisons. Expect nonzero exit for
+the current direct layouts and unshifted fast CSV. Keep their failures.
+The proof uses one process per formula. A million-row arithmetic probe
+does not authorize the same job through the Wasm preview.
+
+- Measure input rounding separately. Reject overflow and columns constant
+  after rounding. Limit centering error to 1e-5 of a population standard
+  deviation and relative scale error to 1e-5. The CSV report additionally
+  allows 2^-23 times the absolute reference mean plus 1e-6 for rounding
+  the restored mean. That allowance never applies to centering.
+- Compare standardized values, projections, summary and correlation cells
+  using 1e-6 absolute plus 1e-5 relative. The absolute term covers zeros
+  and cancellation. Keep the Float64 CSV 1e-6 absolute and batch soak
+  1e-10 absolute plus 1e-10 relative controls.
+
+Run the installed tests via `prepare-local.mjs` on both majors with the
+pair and root alone. Also force Wasm with native installed. Then use each
+native receipt with its matching Node version, no forced GC, a fresh output
+directory and no overlapping work. For example, from the repository root
+
+```powershell
+node tests/support/application-controls.mjs target/p53b-native22 $csv target/p53-repeat22
+```
+
+Use a fresh normal installation with `runtimeFiles`. The controller verifies
+the Node executable and version, input hash, receipt paths, archives, loaded
+files and copied examples. It retains exit details, stdout and stderr per
+child and writes a summary only after all four runs pass. It enforces the 1 GiB sampled RSS and 128 MiB
+warm growth bounds, the ten-iteration CSV, one-generation batch and exact
+checked/returned counts.
+
+For P4.1 append `--include-native-controls` on each major. This performs
+the four runs above once, reproduces the original installed 100-batch soak
+and runs four 100-batch C/reverse export controls across both dtypes.
+All 100 job reports must carry finite, nonnegative stage times. Keep
+controller verification separate from worker compute and export. Import
+and transpose copies are subsets of compute. The verifier must still check
+every value at the original tolerances even when error text is deferred.
+Use a dedicated fresh install. Three test-only files are copied with exclusive
+creation under its package root and verified against the source receipt.
+Keep that manifest and the separate unmodified checkout result from
+`npm run memory:soak:native`. No diagnostic GC or timing runs may overlap.
+A failed export check exits nonzero. Keep its stdout report with the exit
+record and stderr. Growth failures carry all 100 samples, and interrupted
+worker runs may contain partial samples. The receiver retains strict
+numeric equality, including signed zero, and only formats mismatch messages
+on failure. Never substitute a diagnostic trace for ordinary qualification.
+Run `node --test examples/preview-consumer/prepare-local.test.mjs` for the
+identity, skipped-flavor and isolation failure cases.
+Use the [freeze checklist](../plan.md#one-qualification-pass) before handoff.
+
+## View and tooling regressions
+
+Run `python tests/crossval/generate_crossval.py` with NumPy 2.2.6. The 36
+`materialize` cases use the same source and explicit view transforms in
+the supported runner and broad suite. Each operation covers both precisions
+and six layouts. The direct parity selection includes 24 copy and flatten
+cases. The broad suite exercises all 36 through the supported root including
+the 12 `ascontiguousarray` subset cases. Direct tests also check identity,
+independence, metadata, empty storage and rejection of non-C reshape.
+Repeat on a fresh native and scalar Wasm build.
+
+```powershell
+cargo test --locked -p ndarx-core --no-default-features --test storage_safety
+node scripts/run-vitest.mjs tests/spec/alpha-direct-evidence.test.ts tests/crossval/alpha-crossval.test.ts tests/crossval/crossval.test.ts
+node scripts/run-vitest.mjs --force-wasm tests/spec/alpha-direct-evidence.test.ts tests/crossval/alpha-crossval.test.ts tests/crossval/crossval.test.ts
+node --test benchmarks/vitest-discovery.test.mjs benchmarks/run-vitest-benches.test.mjs
+npm run bench:layout:test
+npm run test:ci
+npm run test:ci:wasm:all
+```
+
+The Vitest 4 launcher bounds workers with `--maxWorkers=1` and isolates
+the exhaustive native layout suite. Test and benchmark discovery share
+a copy of the default exclusions plus dist, target and benchmark reports.
+Keep the selected fixture setup and cleanup checks in
+`tests/spec/reduction-benchmark-lifecycle.test.ts`. They inject a collector
+into the same registration function as the one-shot benchmark.
+
+The workflow tests in `tests/spec/release-workflow-policy.test.ts` exercise
+main push and PR triggers for changes in either binding, the existing Miri,
+ASan, full native/Wasm commands and dependency audit policies. CI sets
+`NDARX_EXPECT_TIER` for each full suite. The assertion in
+`tests/spec/native-memory.test.ts` runs outside the native-only skip guard.
+Miri and ASan test the core. Trigger coverage alone supplies no hosted
+execution evidence for native or Wasm. See the [local record](developer-preview.md#views-and-dependency-repair-2026-12-13).

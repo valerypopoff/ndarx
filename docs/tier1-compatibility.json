@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "contract": "PRODUCT.md#tier-1-operation-families",
-  "lastReviewed": "2026-09-09",
+  "lastReviewed": "2026-12-13",
   "numpyReference": {
     "version": "2.2.6",
     "fixtureFile": "tests/crossval/fixtures.json",
@@ -297,6 +297,26 @@
       }
     },
     {
+      "api": "fromFloat32Array",
+      "numpy": "np.asarray / np.frombuffer analogue",
+      "family": "construction",
+      "status": "intentional analogue",
+      "scope": "Copy attached Float32Array input into independent C-contiguous float32 storage, including subarrays and checked explicit shapes.",
+      "support": {
+        "arguments": ["Float32Array", "shape"],
+        "dtypes": ["float32"],
+        "layouts": ["contiguous typed subarray input", "C-contiguous output"],
+        "errors": ["Rejects detached input including empty detached buffers, wrong typed array, shape mismatch and checked rank/byte overflow."],
+        "backends": ["native", "wasm"]
+      },
+      "deviations": ["Owned JavaScript-specific constructor, not a zero-copy NumPy view. Shared input is copied before adapter access, not an atomic multi-element snapshot."],
+      "evidence": {
+        "tests": [{ "file": "tests/spec/float32-interop.test.ts", "contains": ["Float32 owned interchange", "copies typed subarrays and exports independent Float32 buffers"] }],
+        "numpyFixtures": { "file": "tests/crossval/fixtures.json", "ids": ["float32_import_specials", "float32_import_scalar", "float32_import_empty"], "groups": ["alpha_workflow"], "ops": ["float32Import"] },
+        "backends": ["native", "wasm"]
+      }
+    },
+    {
       "api": "fromInt32Array",
       "numpy": "np.asarray / np.frombuffer analogue",
       "family": "construction",
@@ -320,17 +340,17 @@
       "numpy": "np.asarray / buffer export analogue",
       "family": "conversion",
       "status": "intentional analogue",
-      "scope": "Copy a C-contiguous int32 or a C-contiguous/strided float64 ndarray into a dtype-matching JavaScript TypedArray.",
+      "scope": "Copy C-contiguous int32 or C-contiguous/strided Float32/Float64 storage into an independent dtype-matching JavaScript TypedArray.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["int32", "float64"],
-        "layouts": ["C-contiguous int32 input", "C-contiguous or strided float64 input", "owned contiguous TypedArray output"],
+        "dtypes": ["int32", "float32", "float64"],
+        "layouts": ["C-contiguous int32 input", "C-contiguous or strided Float32/Float64 input", "owned contiguous TypedArray output"],
         "errors": ["Rejects values outside the supported alpha ndarray contract before conversion."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["The result is always an owned JavaScript copy; this helper does not expose native or Wasm storage."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toTypedArray preserves dtype, traversal order, and copy ownership"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "toTypedArray preserves dtype, traversal order, and copy ownership"] }, { "file": "tests/spec/float32-interop.test.ts", "contains": ["Float32 owned interchange", "copies typed subarrays and exports independent Float32 buffers", "traverses transpose, offset, reversed and zero-stride views in logical C order"] }],
         "backends": ["native", "wasm"]
       }
     },
@@ -358,22 +378,22 @@
       "numpy": "ndarray.copy",
       "family": "shape-and-layout",
       "status": "parity-tested",
-      "scope": "Create an independent C-contiguous copy of an array or transpose view.",
+      "scope": "Create an independent C-contiguous copy of any supported floating-point view.",
       "support": {
         "arguments": ["no arguments"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "dtypes": ["float32", "float64"],
+        "layouts": ["C-contiguous input", "transposed input", "offset, stepped, reversed, broadcast and empty views", "C-contiguous output"],
         "errors": ["Order-option and allocation-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["NumPy's order option is not part of this evidence record."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }, { "file": "tests/spec/view-semantics.test.ts", "contains": ["copy() does not share memory", "mutating copy does not affect original"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["materializes supported", "views in logical C order"] }, { "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }, { "file": "tests/spec/view-semantics.test.ts", "contains": ["copy() does not share memory", "mutating copy does not affect original"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_copy_transposed"],
+          "ids": ["alpha_copy_transposed","float32_copy_transpose","view_copy_float32_transpose","view_copy_float32_offset","view_copy_float32_step","view_copy_float32_reverse","view_copy_float32_broadcast","view_copy_float32_empty","view_copy_float64_transpose","view_copy_float64_offset","view_copy_float64_step","view_copy_float64_reverse","view_copy_float64_broadcast","view_copy_float64_empty"],
           "groups": ["alpha_workflow"],
-          "ops": ["copyTransposed"]
+          "ops": ["copyTransposed","float32Copy","materialize"]
         },
         "backends": ["native", "wasm"]
       }
@@ -383,10 +403,10 @@
       "numpy": "ndarray.reshape / np.reshape",
       "family": "shape-and-layout",
       "status": "parity-tested",
-      "scope": "Reshape C-contiguous float64 arrays, including one inferred dimension and scalar/1-D transitions.",
+      "scope": "Reshape C-contiguous Float32/Float64 inputs and outputs of ranks 0 through 3, including one inferred dimension and checked empty shapes.",
       "support": {
         "arguments": ["new shape", "one -1 inferred dimension"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input", "C-order output"],
         "errors": ["Exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
@@ -396,9 +416,9 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["reshape_3x4", "reshape_infer", "reshape_flat", "reshape_0d_to_1d", "reshape_1d_to_0d"],
-          "groups": ["reshape"],
-          "ops": ["reshape"]
+          "ids": ["reshape_3x4","reshape_infer","reshape_flat","reshape_0d_to_1d","reshape_1d_to_0d","reshape_2x2x3","reshape_rank3_input","reshape_rank3_infer","reshape_rank3_empty","float32_reshape_rank3"],
+          "groups": ["reshape","alpha_workflow"],
+          "ops": ["reshape","float32Reshape"]
         },
         "backends": ["native", "wasm"]
       }
@@ -408,10 +428,10 @@
       "numpy": "ndarray.T / np.transpose",
       "family": "shape-and-layout",
       "status": "parity-tested",
-      "scope": "Reverse axes through the T property for float64 arrays from zero through three dimensions.",
+      "scope": "Reverse axes through the T property for float32/float64 arrays from zero through three dimensions.",
       "support": {
         "arguments": ["T property"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input", "strided view output"],
         "errors": ["No argument-error behavior is in scope for the T property."],
         "backends": ["native", "wasm"]
@@ -421,9 +441,9 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["transpose_0d", "transpose_1d", "transpose_2d", "transpose_3d", "transpose_double"],
-          "groups": ["transpose"],
-          "ops": ["transpose", "transpose_double"]
+          "ids": ["transpose_0d","transpose_1d","transpose_2d","transpose_3d","transpose_double","float32_transpose"],
+          "groups": ["transpose","alpha_workflow"],
+          "ops": ["transpose","transpose_double","float32Transpose"]
         },
         "backends": ["native", "wasm"]
       }
@@ -433,22 +453,22 @@
       "numpy": "ndarray.flatten / np.ndarray.flatten",
       "family": "shape-and-layout",
       "status": "parity-tested",
-      "scope": "Return an independent 1-D float64 copy in C traversal order, including transposed input.",
+      "scope": "Return an independent 1-D float32/float64 copy in C traversal order, including strided and broadcast views.",
       "support": {
         "arguments": ["no order argument"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "dtypes": ["float32", "float64"],
+        "layouts": ["C-contiguous input", "transposed input", "offset, stepped, reversed, broadcast and empty views", "C-contiguous output"],
         "errors": ["Order-option errors are outside this scope."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["Only C-order flattening is parity-tested."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["materializes supported", "views in logical C order"] }, { "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["flatten_0d", "flatten_2d", "flatten_3d", "flatten_2d_transposed"],
-          "groups": ["flatten"],
-          "ops": ["flatten", "flatten_transposed"]
+          "ids": ["flatten_0d","flatten_2d","flatten_3d","flatten_2d_transposed","float32_flatten_transpose","view_flatten_float32_transpose","view_flatten_float32_offset","view_flatten_float32_step","view_flatten_float32_reverse","view_flatten_float32_broadcast","view_flatten_float32_empty","view_flatten_float64_transpose","view_flatten_float64_offset","view_flatten_float64_step","view_flatten_float64_reverse","view_flatten_float64_broadcast","view_flatten_float64_empty"],
+          "groups": ["flatten","alpha_workflow"],
+          "ops": ["flatten","flatten_transposed","float32Flatten","materialize"]
         },
         "backends": ["native", "wasm"]
       }
@@ -458,17 +478,18 @@
       "numpy": "np.ascontiguousarray",
       "family": "shape-and-layout",
       "status": "supported subset",
-      "scope": "Materialize a C-contiguous array from a native array, including transposed input.",
+      "scope": "Preserve the identity of C-contiguous floating-point arrays and materialize other supported views in C order.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "transposed input", "C-contiguous output"],
+        "dtypes": ["float32", "float64"],
+        "layouts": ["C-contiguous input", "transposed input", "offset, stepped, reversed, broadcast and empty views", "C-contiguous output"],
         "errors": ["NumPy exception parity is not claimed."],
         "backends": ["native", "wasm"]
       },
       "deviations": ["array-like coercion and the full dtype option matrix are not evidence-backed."],
       "evidence": {
-        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "ascontiguousarray preserves C input and materializes a transpose"] }],
+        "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["materializes supported", "views in logical C order"] }, { "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "ascontiguousarray preserves C input and materializes a transpose"] }],
+        "numpyFixtures": { "file": "tests/crossval/fixtures.json", "ids": ["float32_ascontiguous_transpose","view_ascontiguousarray_float32_transpose","view_ascontiguousarray_float32_offset","view_ascontiguousarray_float32_step","view_ascontiguousarray_float32_reverse","view_ascontiguousarray_float32_broadcast","view_ascontiguousarray_float32_empty","view_ascontiguousarray_float64_transpose","view_ascontiguousarray_float64_offset","view_ascontiguousarray_float64_step","view_ascontiguousarray_float64_reverse","view_ascontiguousarray_float64_broadcast","view_ascontiguousarray_float64_empty"], "groups": ["alpha_workflow"], "ops": ["float32Ascontiguous","materialize"] },
         "backends": ["native", "wasm"]
       }
     },
@@ -502,10 +523,10 @@
       "numpy": "ndarray.__getitem__",
       "family": "indexing",
       "status": "parity-tested",
-      "scope": "Read float64 rows, scalars, forward/reverse slices, column slices, and ellipsis selections described by ndarx index specs.",
+      "scope": "Read float32/float64 rows, scalars, forward/reverse slices, column slices, and ellipsis selections described by ndarx index specs.",
       "support": {
         "arguments": ["integer index", "slice string", "ellipsis"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input", "strided view output"],
         "errors": ["Index-error message parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
@@ -515,9 +536,9 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["getitem_row", "getitem_scalar", "getitem_slice", "getitem_col_slice", "getitem_ellipsis", "getitem_neg_step"],
-          "groups": ["indexing"],
-          "ops": ["getItem"]
+          "ids": ["getitem_row","getitem_scalar","getitem_slice","getitem_col_slice","getitem_ellipsis","getitem_neg_step","float32_slice_reverse","float32_slice_offset"],
+          "groups": ["indexing","alpha_workflow"],
+          "ops": ["getItem","float32GetItem"]
         },
         "backends": ["native", "wasm"]
       }
@@ -580,7 +601,7 @@
       "scope": "Create a read-only shared-storage broadcast view for compatible non-negative target shapes.",
       "support": {
         "arguments": ["array", "target shape"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input", "zero-stride read-only view output"],
         "errors": ["Rejects invalid or incompatible target shapes."],
         "backends": ["native", "wasm"]
@@ -588,6 +609,7 @@
       "deviations": ["This record has direct ndarx behavior tests but no mapped NumPy fixture IDs yet."],
       "evidence": {
         "tests": [{ "file": "tests/spec/alpha-direct-evidence.test.ts", "contains": ["Stable alpha direct evidence", "broadcastTo exposes immutable zero-stride shared-view metadata"] }],
+        "numpyFixtures": { "file": "tests/crossval/fixtures.json", "ids": ["float32_broadcast"], "groups": ["alpha_workflow"], "ops": ["float32Broadcast"] },
         "backends": ["native", "wasm"]
       }
     },
@@ -596,22 +618,22 @@
       "numpy": "np.add",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 addition for equal shapes and selected NumPy broadcasting cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
+      "scope": "Float32/Float64 add with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
+        "arguments": ["left Float32/Float64 array or number","right Float32/Float64 array or number; at least one operand is an array"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output","broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["where, casting, order, subok, signature, and extobj options are not claimed."],
+      "deviations": ["where, casting, order, subok, signature, and extobj options are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["add_1d", "add_2d", "add_broadcast_2d_1d", "add_broadcast_3x1_1x4", "add_scalar_right", "add_scalar_left", "add_transpose"],
-          "groups": ["binary_ufuncs"],
-          "ops": ["add"]
+          "ids": ["add_1d","add_2d","add_broadcast_2d_1d","add_broadcast_3x1_1x4","add_scalar_right","add_scalar_left","add_transpose","p2_broadcast_add_trailing_left","p2_broadcast_add_trailing_right","p2_broadcast_add_outer","p2_broadcast_add_outer_reverse","p2_broadcast_add_rank3","p2_broadcast_add_scalar_left","p2_broadcast_add_scalar_right","p2_broadcast_add_empty_leading","p2_broadcast_add_empty_inner","p2_broadcast_add_special","p2_broadcast_add_transpose","p2_broadcast_add_reverse","p2_broadcast_add_zero_stride","float32_kernel_add_trailing","float32_kernel_add_weak_scalar","float32_kernel_add_weak_overflow","float32_kernel_add_scalar_left","float32_kernel_seed71009_add_0","float32_kernel_seed71009_add_1","float32_kernel_seed71009_add_2","float32_kernel_seed71009_add_3"],
+          "groups": ["binary_ufuncs","alpha_workflow"],
+          "ops": ["add","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -621,22 +643,22 @@
       "numpy": "np.subtract",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 subtraction for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
+      "scope": "Float32/Float64 subtract with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
+        "arguments": ["left Float32/Float64 array or number","right Float32/Float64 array or number; at least one operand is an array"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output","broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["sub_1d", "sub_2d", "sub_broadcast_2d_1d", "subtract_scalar_right", "subtract_scalar_left", "subtract_transpose"],
-          "groups": ["binary_ufuncs"],
-          "ops": ["subtract"]
+          "ids": ["sub_1d","sub_2d","sub_broadcast_2d_1d","subtract_scalar_right","subtract_scalar_left","subtract_transpose","p2_broadcast_subtract_trailing_left","p2_broadcast_subtract_trailing_right","p2_broadcast_subtract_outer","p2_broadcast_subtract_outer_reverse","p2_broadcast_subtract_rank3","p2_broadcast_subtract_scalar_left","p2_broadcast_subtract_scalar_right","p2_broadcast_subtract_empty_leading","p2_broadcast_subtract_empty_inner","p2_broadcast_subtract_special","p2_broadcast_subtract_transpose","p2_broadcast_subtract_reverse","p2_broadcast_subtract_zero_stride","float32_kernel_subtract_trailing","float32_kernel_subtract_weak_scalar","float32_kernel_subtract_weak_overflow","float32_kernel_subtract_scalar_left","float32_kernel_seed71009_subtract_0","float32_kernel_seed71009_subtract_1","float32_kernel_seed71009_subtract_2","float32_kernel_seed71009_subtract_3"],
+          "groups": ["binary_ufuncs","alpha_workflow"],
+          "ops": ["subtract","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -646,22 +668,22 @@
       "numpy": "np.multiply",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 multiplication for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
+      "scope": "Float32/Float64 multiply with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
+        "arguments": ["left Float32/Float64 array or number","right Float32/Float64 array or number; at least one operand is an array"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output","broadcast inputs"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["mul_1d", "mul_2d", "mul_broadcast_2d_1d", "multiply_scalar_right", "multiply_scalar_left", "multiply_transpose"],
-          "groups": ["binary_ufuncs"],
-          "ops": ["multiply"]
+          "ids": ["mul_1d","mul_2d","mul_broadcast_2d_1d","multiply_scalar_right","multiply_scalar_left","multiply_transpose","p2_broadcast_multiply_trailing_left","p2_broadcast_multiply_trailing_right","p2_broadcast_multiply_outer","p2_broadcast_multiply_outer_reverse","p2_broadcast_multiply_rank3","p2_broadcast_multiply_scalar_left","p2_broadcast_multiply_scalar_right","p2_broadcast_multiply_empty_leading","p2_broadcast_multiply_empty_inner","p2_broadcast_multiply_special","p2_broadcast_multiply_transpose","p2_broadcast_multiply_reverse","p2_broadcast_multiply_zero_stride","float32_kernel_multiply_trailing","float32_kernel_multiply_weak_scalar","float32_kernel_multiply_weak_overflow","float32_kernel_multiply_weak_underflow","float32_kernel_multiply_scalar_left","float32_kernel_seed71009_multiply_0","float32_kernel_seed71009_multiply_1","float32_kernel_seed71009_multiply_2","float32_kernel_seed71009_multiply_3"],
+          "groups": ["binary_ufuncs","alpha_workflow"],
+          "ops": ["multiply","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -671,22 +693,22 @@
       "numpy": "np.divide",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 division for equal shapes and a selected broadcasting case, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
+      "scope": "Float32/Float64 divide with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["left Float64 array or number", "right Float64 array or number; at least one operand is an array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output", "broadcast inputs"],
+        "arguments": ["left Float32/Float64 array or number","right Float32/Float64 array or number; at least one operand is an array"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output","broadcast inputs"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["div_1d", "div_2d", "div_broadcast_2d_1d", "div_by_zero", "divide_scalar_right", "divide_scalar_left", "divide_transpose"],
-          "groups": ["binary_ufuncs"],
-          "ops": ["divide"]
+          "ids": ["div_1d","div_2d","div_broadcast_2d_1d","div_by_zero","divide_scalar_right","divide_scalar_left","divide_transpose","p2_broadcast_divide_trailing_left","p2_broadcast_divide_trailing_right","p2_broadcast_divide_outer","p2_broadcast_divide_outer_reverse","p2_broadcast_divide_rank3","p2_broadcast_divide_scalar_left","p2_broadcast_divide_scalar_right","p2_broadcast_divide_empty_leading","p2_broadcast_divide_empty_inner","p2_broadcast_divide_special","p2_broadcast_divide_transpose","p2_broadcast_divide_reverse","p2_broadcast_divide_zero_stride","float32_kernel_divide_trailing","float32_kernel_divide_weak_scalar","float32_kernel_divide_weak_overflow","float32_kernel_divide_weak_underflow","float32_kernel_divide_scalar_left","float32_kernel_seed71009_divide_0","float32_kernel_seed71009_divide_1","float32_kernel_seed71009_divide_2","float32_kernel_seed71009_divide_3"],
+          "groups": ["binary_ufuncs","alpha_workflow"],
+          "ops": ["divide","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -696,22 +718,22 @@
       "numpy": "np.power",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise float64 power for same-shape arrays in the listed real-valued cases, with a JavaScript number on either side and C/F-contiguous or strided Float64 views.",
+      "scope": "Float32/Float64 power with symmetric trailing-dimension broadcasting for array ranks 0 through 3, existing higher-rank equal shapes, JS-number scalar operands and audited C/F/strided views. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["base Float64 array or number", "exponent Float64 array or number; at least one operand is an array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "arguments": ["base Float32/Float64 array or number","exponent Float32/Float64 array or number; at least one operand is an array"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Complex-domain behavior and optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Complex-domain behavior and optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["pow_1d", "pow_zero_exp", "pow_one_exp", "power_scalar_right", "power_scalar_left", "power_transpose"],
-          "groups": ["binary_ufuncs"],
-          "ops": ["power"]
+          "ids": ["pow_1d","pow_zero_exp","pow_one_exp","power_scalar_right","power_scalar_left","power_transpose","p2_broadcast_power_trailing_left","p2_broadcast_power_trailing_right","p2_broadcast_power_outer","p2_broadcast_power_outer_reverse","p2_broadcast_power_rank3","p2_broadcast_power_scalar_left","p2_broadcast_power_scalar_right","p2_broadcast_power_empty_leading","p2_broadcast_power_empty_inner","p2_broadcast_power_special","p2_broadcast_power_transpose","p2_broadcast_power_reverse","p2_broadcast_power_zero_stride","float32_kernel_power_trailing","float32_kernel_power_weak_scalar","float32_kernel_power_weak_overflow","float32_kernel_power_scalar_left","float32_kernel_seed71009_power_0","float32_kernel_seed71009_power_1","float32_kernel_seed71009_power_2","float32_kernel_seed71009_power_3"],
+          "groups": ["binary_ufuncs","alpha_workflow"],
+          "ops": ["power","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -721,22 +743,22 @@
       "numpy": "np.negative",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise negation for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases.",
+      "scope": "Elementwise negation for C/F-contiguous and strided Float32/Float64 arrays, including scalar and 2-D cases. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["negative_1d", "negative_2d", "negative_0d", "negative_transpose"],
-          "groups": ["unary_ufuncs"],
-          "ops": ["negative"]
+          "ids": ["negative_1d","negative_2d","negative_0d","negative_transpose","float32_kernel_negative","float32_kernel_negative_signed_zero","float32_kernel_seed71009_negative_0","float32_kernel_seed71009_negative_1","float32_kernel_seed71009_negative_2","float32_kernel_seed71009_negative_3"],
+          "groups": ["unary_ufuncs","alpha_workflow"],
+          "ops": ["negative","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -746,22 +768,22 @@
       "numpy": "np.abs",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise absolute value for C/F-contiguous and strided Float64 arrays, including scalar and 2-D cases.",
+      "scope": "Elementwise absolute value for C/F-contiguous and strided Float32/Float64 arrays, including scalar and 2-D cases. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["Warning and exception parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Complex absolute value and optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Complex absolute value and optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["abs_1d", "abs_2d", "abs_zero", "abs_transpose"],
-          "groups": ["unary_ufuncs"],
-          "ops": ["abs"]
+          "ids": ["abs_1d","abs_2d","abs_zero","abs_transpose","float32_kernel_absolute","float32_kernel_absolute_signed_zero","float32_kernel_seed71009_abs_0","float32_kernel_seed71009_abs_1","float32_kernel_seed71009_abs_2","float32_kernel_seed71009_abs_3"],
+          "groups": ["unary_ufuncs","alpha_workflow"],
+          "ops": ["abs","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -771,22 +793,22 @@
       "numpy": "np.sqrt",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise real square root for C/F-contiguous and strided Float64 arrays, including zero and negative-domain NaN behavior.",
+      "scope": "Elementwise real square root for C/F-contiguous and strided Float32/Float64 arrays, including zero and negative-domain NaN behavior. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["sqrt_1d", "sqrt_zero", "sqrt_neg", "sqrt_0d", "sqrt_transpose"],
-          "groups": ["unary_ufuncs"],
-          "ops": ["sqrt"]
+          "ids": ["sqrt_1d","sqrt_zero","sqrt_neg","sqrt_0d","sqrt_transpose","float32_kernel_sqrt","float32_kernel_sqrt_signed_zero","float32_kernel_seed71009_sqrt_0","float32_kernel_seed71009_sqrt_1","float32_kernel_seed71009_sqrt_2","float32_kernel_seed71009_sqrt_3"],
+          "groups": ["unary_ufuncs","alpha_workflow"],
+          "ops": ["sqrt","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -796,22 +818,22 @@
       "numpy": "np.exp",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise exponential for C/F-contiguous and strided Float64 arrays, including zero and scalar cases.",
+      "scope": "Elementwise exponential for C/F-contiguous and strided Float32/Float64 arrays, including zero and scalar cases. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["exp_1d", "exp_zero", "exp_0d", "exp_transpose"],
-          "groups": ["unary_ufuncs"],
-          "ops": ["exp"]
+          "ids": ["exp_1d","exp_zero","exp_0d","exp_transpose","float32_kernel_exp","float32_kernel_exp_signed_zero","float32_kernel_seed71009_exp_0","float32_kernel_seed71009_exp_1","float32_kernel_seed71009_exp_2","float32_kernel_seed71009_exp_3"],
+          "groups": ["unary_ufuncs","alpha_workflow"],
+          "ops": ["exp","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -821,22 +843,22 @@
       "numpy": "np.log",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise natural logarithm for C/F-contiguous and strided Float64 arrays, including zero, one, and negative-domain behavior.",
+      "scope": "Elementwise natural logarithm for C/F-contiguous and strided Float32/Float64 arrays, including zero, one, and negative-domain behavior. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
-        "layouts": ["C-, F-, and strided Float64 inputs", "C-contiguous output"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C-, F-, and strided Float32/Float64 inputs","C-contiguous output"],
         "errors": ["NumPy warning-state parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed."],
+      "deviations": ["Complex-domain promotion and optional NumPy ufunc keywords are not claimed.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["log_1d", "log_zero", "log_one", "log_neg", "log_transpose"],
-          "groups": ["unary_ufuncs"],
-          "ops": ["log"]
+          "ids": ["log_1d","log_zero","log_one","log_neg","log_transpose","float32_kernel_log","float32_kernel_log_signed_zero","float32_kernel_seed71009_log_0","float32_kernel_seed71009_log_1","float32_kernel_seed71009_log_2","float32_kernel_seed71009_log_3"],
+          "groups": ["unary_ufuncs","alpha_workflow"],
+          "ops": ["log","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -846,7 +868,7 @@
       "numpy": "np.equal",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise equality for float64 arrays, including scalar, NaN, and infinity cases.",
+      "scope": "Float64 equal comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -859,7 +881,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["equal_1d", "equal_0d", "equal_nan", "equal_inf"],
+          "ids": ["equal_1d","equal_0d","equal_nan","equal_inf","p2_broadcast_equal_trailing_left","p2_broadcast_equal_trailing_right","p2_broadcast_equal_outer","p2_broadcast_equal_outer_reverse","p2_broadcast_equal_rank3","p2_broadcast_equal_scalar_left","p2_broadcast_equal_scalar_right","p2_broadcast_equal_empty_leading","p2_broadcast_equal_empty_inner","p2_broadcast_equal_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["equal"]
         },
@@ -871,7 +893,7 @@
       "numpy": "np.not_equal",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise inequality for float64 arrays, including NaN behavior.",
+      "scope": "Float64 notEqual comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -884,7 +906,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["notEqual_1d", "notEqual_nan"],
+          "ids": ["notEqual_1d","notEqual_nan","p2_broadcast_notEqual_trailing_left","p2_broadcast_notEqual_trailing_right","p2_broadcast_notEqual_outer","p2_broadcast_notEqual_outer_reverse","p2_broadcast_notEqual_rank3","p2_broadcast_notEqual_scalar_left","p2_broadcast_notEqual_scalar_right","p2_broadcast_notEqual_empty_leading","p2_broadcast_notEqual_empty_inner","p2_broadcast_notEqual_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["notEqual"]
         },
@@ -896,7 +918,7 @@
       "numpy": "np.less",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise less-than comparison for float64 arrays, including scalar, NaN, and infinity cases.",
+      "scope": "Float64 less comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -909,7 +931,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["less_1d", "less_0d", "less_nan", "less_inf"],
+          "ids": ["less_1d","less_0d","less_nan","less_inf","p2_broadcast_less_trailing_left","p2_broadcast_less_trailing_right","p2_broadcast_less_outer","p2_broadcast_less_outer_reverse","p2_broadcast_less_rank3","p2_broadcast_less_scalar_left","p2_broadcast_less_scalar_right","p2_broadcast_less_empty_leading","p2_broadcast_less_empty_inner","p2_broadcast_less_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["less"]
         },
@@ -921,7 +943,7 @@
       "numpy": "np.less_equal",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise less-than-or-equal comparison for float64 arrays, including a broadcasting case.",
+      "scope": "Float64 lessEqual comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -934,7 +956,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["lessEqual_1d", "lessEqual_broadcast"],
+          "ids": ["lessEqual_1d","lessEqual_broadcast","p2_broadcast_lessEqual_trailing_left","p2_broadcast_lessEqual_trailing_right","p2_broadcast_lessEqual_outer","p2_broadcast_lessEqual_outer_reverse","p2_broadcast_lessEqual_rank3","p2_broadcast_lessEqual_scalar_left","p2_broadcast_lessEqual_scalar_right","p2_broadcast_lessEqual_empty_leading","p2_broadcast_lessEqual_empty_inner","p2_broadcast_lessEqual_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["lessEqual"]
         },
@@ -946,7 +968,7 @@
       "numpy": "np.greater",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise greater-than comparison for float64 arrays, including a broadcasting case.",
+      "scope": "Float64 greater comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -959,7 +981,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["greater_1d", "greater_broadcast"],
+          "ids": ["greater_1d","greater_broadcast","p2_broadcast_greater_trailing_left","p2_broadcast_greater_trailing_right","p2_broadcast_greater_outer","p2_broadcast_greater_outer_reverse","p2_broadcast_greater_rank3","p2_broadcast_greater_scalar_left","p2_broadcast_greater_scalar_right","p2_broadcast_greater_empty_leading","p2_broadcast_greater_empty_inner","p2_broadcast_greater_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["greater"]
         },
@@ -971,7 +993,7 @@
       "numpy": "np.greater_equal",
       "family": "elementwise",
       "status": "parity-tested",
-      "scope": "Elementwise greater-than-or-equal comparison for C-contiguous float64 arrays.",
+      "scope": "Float64 greaterEqual comparison with symmetric trailing-dimension broadcasting for array ranks 0 through 3 and existing higher-rank equal shapes; prior C/recorded-zero-stride layout rules remain.",
       "support": {
         "arguments": ["left array", "right array"],
         "dtypes": ["float64 input", "bool output"],
@@ -984,7 +1006,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["greaterEqual_1d"],
+          "ids": ["greaterEqual_1d","p2_broadcast_greaterEqual_trailing_left","p2_broadcast_greaterEqual_trailing_right","p2_broadcast_greaterEqual_outer","p2_broadcast_greaterEqual_outer_reverse","p2_broadcast_greaterEqual_rank3","p2_broadcast_greaterEqual_scalar_left","p2_broadcast_greaterEqual_scalar_right","p2_broadcast_greaterEqual_empty_leading","p2_broadcast_greaterEqual_empty_inner","p2_broadcast_greaterEqual_special"],
           "groups": ["comparison_ufuncs"],
           "ops": ["greaterEqual"]
         },
@@ -996,22 +1018,22 @@
       "numpy": "np.sum",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including keepdims and a negative axis.",
+      "scope": "Float32/Float64 sum on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis", "keepdims"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Axis-error message parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["dtype, initial, where, and broader multi-axis behavior are not part of this record."],
+      "deviations": ["dtype, initial, where, and broader multi-axis behavior are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["sum_all", "sum_axis0", "sum_axis0_keepdims", "sum_neg_axis"],
-          "groups": ["reductions"],
-          "ops": ["sumAll", "sumAxis"]
+          "ids": ["sum_all","sum_axis0","sum_axis0_keepdims","sum_neg_axis","p2_reduce_sum_transpose_all","p2_reduce_sum_transpose_axis","p2_reduce_sum_offset_all","p2_reduce_sum_offset_axis","p2_reduce_sum_reverse_all","p2_reduce_sum_reverse_axis","p2_reduce_sum_zero_stride_all","p2_reduce_sum_zero_stride_axis","kd3d_sumAxis_ax0","kd3d_sumAxis_ax1","kd3d_sumAxis_ax2","kd3d_sumAxis_ax-1","float32_kernel_sum_finite","float32_kernel_sum_cancellation","float32_kernel_sum_bad_scale","float32_kernel_sum_overflow","float32_kernel_sum_subnormal","float32_kernel_sum_nonfinite","float32_kernel_sum_axis0","float32_kernel_sum_axis1","float32_kernel_sum_reverse","float32_kernel_seed71009_sum_0","float32_kernel_seed71009_sum_1","float32_kernel_seed71009_sum_2","float32_kernel_seed71009_sum_3","float32_kernel_sum_pairwise_7","float32_kernel_sum_pairwise_8","float32_kernel_sum_pairwise_9","float32_kernel_sum_pairwise_127","float32_kernel_sum_pairwise_128","float32_kernel_sum_pairwise_129","float32_kernel_sum_pairwise_1024","float32_kernel_sum_transpose_fast_axis"],
+          "groups": ["reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["sumAll","sumAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1021,22 +1043,22 @@
       "numpy": "np.mean",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including keepdims.",
+      "scope": "Float32/Float64 mean on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis", "keepdims"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Warning and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["dtype, out, where, and broader multi-axis behavior are not part of this record."],
+      "deviations": ["dtype, out, where, and broader multi-axis behavior are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain.","Empty mean domains retain the ndarx NDARX_E_VALUE error rather than NumPy NaN/warning behavior."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["mean_all", "mean_axis0", "mean_axis1_keepdims"],
-          "groups": ["reductions"],
-          "ops": ["meanAll", "meanAxis"]
+          "ids": ["mean_all","mean_axis0","mean_axis1_keepdims","p2_reduce_mean_transpose_all","p2_reduce_mean_transpose_axis","p2_reduce_mean_offset_all","p2_reduce_mean_offset_axis","p2_reduce_mean_reverse_all","p2_reduce_mean_reverse_axis","p2_reduce_mean_zero_stride_all","p2_reduce_mean_zero_stride_axis","kd3d_meanAxis_ax0","kd3d_meanAxis_ax1","kd3d_meanAxis_ax2","kd3d_meanAxis_ax-1","float32_kernel_mean_finite","float32_kernel_mean_cancellation","float32_kernel_mean_bad_scale","float32_kernel_mean_overflow","float32_kernel_mean_subnormal","float32_kernel_mean_nonfinite","float32_kernel_mean_axis_keepdims","float32_kernel_mean_axis0","float32_kernel_mean_axis1","float32_kernel_mean_reverse","float32_kernel_seed71009_mean_0","float32_kernel_seed71009_mean_1","float32_kernel_seed71009_mean_2","float32_kernel_seed71009_mean_3","float32_kernel_mean_transpose_fast_axis"],
+          "groups": ["reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["meanAll","meanAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1046,22 +1068,22 @@
       "numpy": "np.min",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Reduce C-contiguous float64 arrays globally or along one axis.",
+      "scope": "Float32/Float64 min on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "deviations": ["out, initial, where, and broader multi-axis behavior are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["min_all", "min_axis0", "min_neg"],
-          "groups": ["reductions"],
-          "ops": ["minAll", "minAxis"]
+          "ids": ["min_all","min_axis0","min_neg","p2_reduce_min_transpose_all","p2_reduce_min_transpose_axis","p2_reduce_min_offset_all","p2_reduce_min_offset_axis","p2_reduce_min_reverse_all","p2_reduce_min_reverse_axis","p2_reduce_min_zero_stride_all","p2_reduce_min_zero_stride_axis","kd3d_minAxis_ax0","kd3d_minAxis_ax1","kd3d_minAxis_ax2","kd3d_minAxis_ax-1","float32_kernel_min_finite","float32_kernel_min_cancellation","float32_kernel_min_bad_scale","float32_kernel_min_overflow","float32_kernel_min_subnormal","float32_kernel_min_nonfinite","float32_kernel_min_axis0","float32_kernel_min_axis1","float32_kernel_min_reverse","float32_kernel_seed71009_min_0","float32_kernel_seed71009_min_1","float32_kernel_seed71009_min_2","float32_kernel_seed71009_min_3"],
+          "groups": ["reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["minAll","minAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1071,22 +1093,22 @@
       "numpy": "np.max",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Reduce C-contiguous float64 arrays globally or along one axis.",
+      "scope": "Float32/Float64 max on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "deviations": ["out, initial, where, and broader multi-axis behavior are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["max_all", "max_axis1", "max_neg"],
-          "groups": ["reductions"],
-          "ops": ["maxAll", "maxAxis"]
+          "ids": ["max_all","max_axis1","max_neg","p2_reduce_max_transpose_all","p2_reduce_max_transpose_axis","p2_reduce_max_offset_all","p2_reduce_max_offset_axis","p2_reduce_max_reverse_all","p2_reduce_max_reverse_axis","p2_reduce_max_zero_stride_all","p2_reduce_max_zero_stride_axis","kd3d_maxAxis_ax0","kd3d_maxAxis_ax1","kd3d_maxAxis_ax2","kd3d_maxAxis_ax-1","float32_kernel_max_finite","float32_kernel_max_cancellation","float32_kernel_max_bad_scale","float32_kernel_max_overflow","float32_kernel_max_subnormal","float32_kernel_max_nonfinite","float32_kernel_max_axis0","float32_kernel_max_axis1","float32_kernel_max_reverse","float32_kernel_seed71009_max_0","float32_kernel_seed71009_max_1","float32_kernel_seed71009_max_2","float32_kernel_seed71009_max_3"],
+          "groups": ["reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["maxAll","maxAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1096,22 +1118,22 @@
       "numpy": "np.prod",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Reduce C-contiguous float64 arrays globally or along one axis, including empty-product identity.",
+      "scope": "Float32/Float64 prod on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Axis-error parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["dtype, out, keepdims, initial, where, and broader multi-axis behavior are not part of this record."],
+      "deviations": ["dtype, out, initial, where, and broader multi-axis behavior are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["prod_all", "prod_axis1", "empty_prod"],
-          "groups": ["reductions", "empty_arrays"],
-          "ops": ["prodAll", "prodAxis"]
+          "ids": ["prod_all","prod_axis1","empty_prod","p2_reduce_prod_transpose_all","p2_reduce_prod_transpose_axis","p2_reduce_prod_offset_all","p2_reduce_prod_offset_axis","p2_reduce_prod_reverse_all","p2_reduce_prod_reverse_axis","p2_reduce_prod_zero_stride_all","p2_reduce_prod_zero_stride_axis","kd3d_prodAxis_ax0","kd3d_prodAxis_ax1","kd3d_prodAxis_ax2","kd3d_prodAxis_ax-1","float32_kernel_prod_finite","float32_kernel_prod_cancellation","float32_kernel_prod_bad_scale","float32_kernel_prod_overflow","float32_kernel_prod_subnormal","float32_kernel_prod_nonfinite","float32_kernel_prod_axis0","float32_kernel_prod_axis1","float32_kernel_prod_reverse","float32_kernel_seed71009_prod_0","float32_kernel_seed71009_prod_1","float32_kernel_seed71009_prod_2","float32_kernel_seed71009_prod_3"],
+          "groups": ["reductions","empty_arrays","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["prodAll","prodAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1121,11 +1143,11 @@
       "numpy": "np.argmin",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Return the first minimum index as a JavaScript number over all elements of a C-contiguous float64 array.",
+      "scope": "Float64 argmin on C/F, sliced and zero-stride views, returning a scalar logical-C-order index only.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "JavaScript number output"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -1134,7 +1156,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["argmin_all", "argmin_same"],
+          "ids": ["argmin_all","argmin_same","p2_reduce_argmin_transpose_all","p2_reduce_argmin_offset_all","p2_reduce_argmin_reverse_all","p2_reduce_argmin_zero_stride_all"],
           "groups": ["reductions"],
           "ops": ["argminAll"]
         },
@@ -1146,11 +1168,11 @@
       "numpy": "np.argmax",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Return the first maximum index as a JavaScript number over all elements of a C-contiguous float64 array.",
+      "scope": "Float64 argmax on C/F, sliced and zero-stride views, returning a scalar logical-C-order index only.",
       "support": {
         "arguments": ["array"],
         "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "JavaScript number output"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Empty-input and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
@@ -1159,7 +1181,7 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["argmax_all", "argmax_neg"],
+          "ids": ["argmax_all","argmax_neg","p2_reduce_argmax_transpose_all","p2_reduce_argmax_offset_all","p2_reduce_argmax_reverse_all","p2_reduce_argmax_zero_stride_all"],
           "groups": ["reductions"],
           "ops": ["argmaxAll"]
         },
@@ -1171,22 +1193,22 @@
       "numpy": "np.nansum",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "NaN-skipping sum globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 nansum on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["Axis-error parity is outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["dtype, out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "deviations": ["dtype, out, initial, where, and multi-axis options are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["nansum_all", "nansum_allnan", "nansum_axis0"],
-          "groups": ["nan_reductions"],
-          "ops": ["nansumAll", "nansumAxis"]
+          "ids": ["nansum_all","nansum_allnan","nansum_axis0","p2_reduce_nansum_transpose_all","p2_reduce_nansum_transpose_axis","p2_reduce_nansum_offset_all","p2_reduce_nansum_offset_axis","p2_reduce_nansum_reverse_all","p2_reduce_nansum_reverse_axis","p2_reduce_nansum_zero_stride_all","p2_reduce_nansum_zero_stride_axis","kd3d_nansumAxis_ax0","kd3d_nansumAxis_ax1","float32_kernel_nansum_finite","float32_kernel_nansum_cancellation","float32_kernel_nansum_bad_scale","float32_kernel_nansum_overflow","float32_kernel_nansum_subnormal","float32_kernel_nansum_nonfinite","float32_kernel_nansum_axis0","float32_kernel_nansum_axis1","float32_kernel_nansum_reverse","float32_kernel_seed71009_nansum_0","float32_kernel_seed71009_nansum_1","float32_kernel_seed71009_nansum_2","float32_kernel_seed71009_nansum_3"],
+          "groups": ["nan_reductions","reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["nansumAll","nansumAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1196,22 +1218,22 @@
       "numpy": "np.nanmean",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "NaN-skipping mean globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 nanmean on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["NumPy warning-state and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["dtype, out, keepdims, where, and multi-axis options are not part of this record."],
+      "deviations": ["dtype, out, where, and multi-axis options are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["nanmean_all", "nanmean_allnan", "nanmean_axis0"],
-          "groups": ["nan_reductions"],
-          "ops": ["nanmeanAll", "nanmeanAxis"]
+          "ids": ["nanmean_all","nanmean_allnan","nanmean_axis0","p2_reduce_nanmean_transpose_all","p2_reduce_nanmean_transpose_axis","p2_reduce_nanmean_offset_all","p2_reduce_nanmean_offset_axis","p2_reduce_nanmean_reverse_all","p2_reduce_nanmean_reverse_axis","p2_reduce_nanmean_zero_stride_all","p2_reduce_nanmean_zero_stride_axis","kd3d_nanmeanAxis_ax0","kd3d_nanmeanAxis_ax1","float32_kernel_nanmean_finite","float32_kernel_nanmean_cancellation","float32_kernel_nanmean_bad_scale","float32_kernel_nanmean_overflow","float32_kernel_nanmean_subnormal","float32_kernel_nanmean_nonfinite","float32_kernel_nanmean_axis0","float32_kernel_nanmean_axis1","float32_kernel_nanmean_reverse","float32_kernel_seed71009_nanmean_0","float32_kernel_seed71009_nanmean_1","float32_kernel_seed71009_nanmean_2","float32_kernel_seed71009_nanmean_3"],
+          "groups": ["nan_reductions","reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["nanmeanAll","nanmeanAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1221,22 +1243,22 @@
       "numpy": "np.nanmin",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "NaN-skipping minimum globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 nanmin on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["All-NaN warning-state and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "deviations": ["out, initial, where, and multi-axis options are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["nanmin_all", "nanmin_nonan", "nanmin_axis1"],
-          "groups": ["nan_reductions"],
-          "ops": ["nanminAll", "nanminAxis"]
+          "ids": ["nanmin_all","nanmin_nonan","nanmin_axis1","p2_reduce_nanmin_transpose_all","p2_reduce_nanmin_transpose_axis","p2_reduce_nanmin_offset_all","p2_reduce_nanmin_offset_axis","p2_reduce_nanmin_reverse_all","p2_reduce_nanmin_reverse_axis","p2_reduce_nanmin_zero_stride_all","p2_reduce_nanmin_zero_stride_axis","kd3d_nanminAxis_ax0","kd3d_nanminAxis_ax1","float32_kernel_nanmin_finite","float32_kernel_nanmin_cancellation","float32_kernel_nanmin_bad_scale","float32_kernel_nanmin_overflow","float32_kernel_nanmin_subnormal","float32_kernel_nanmin_nonfinite","float32_kernel_nanmin_axis0","float32_kernel_nanmin_axis1","float32_kernel_nanmin_reverse","float32_kernel_seed71009_nanmin_0","float32_kernel_seed71009_nanmin_1","float32_kernel_seed71009_nanmin_2","float32_kernel_seed71009_nanmin_3"],
+          "groups": ["nan_reductions","reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["nanminAll","nanminAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1246,22 +1268,22 @@
       "numpy": "np.nanmax",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "NaN-skipping maximum globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 nanmax on C/F, sliced and zero-stride views, globally or along one axis including keepdims; no-axis calls retain scalar results. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
+        "arguments": ["array","single axis","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input","C-contiguous axis output; scalar all-reduction result"],
         "errors": ["All-NaN warning-state and axis-error parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["out, keepdims, initial, where, and multi-axis options are not part of this record."],
+      "deviations": ["out, initial, where, and multi-axis options are not part of this record.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["nanmax_all", "nanmax_nonan", "nanmax_axis0"],
-          "groups": ["nan_reductions"],
-          "ops": ["nanmaxAll", "nanmaxAxis"]
+          "ids": ["nanmax_all","nanmax_nonan","nanmax_axis0","p2_reduce_nanmax_transpose_all","p2_reduce_nanmax_transpose_axis","p2_reduce_nanmax_offset_all","p2_reduce_nanmax_offset_axis","p2_reduce_nanmax_reverse_all","p2_reduce_nanmax_reverse_axis","p2_reduce_nanmax_zero_stride_all","p2_reduce_nanmax_zero_stride_axis","kd3d_nanmaxAxis_ax0","kd3d_nanmaxAxis_ax1","float32_kernel_nanmax_finite","float32_kernel_nanmax_cancellation","float32_kernel_nanmax_bad_scale","float32_kernel_nanmax_overflow","float32_kernel_nanmax_subnormal","float32_kernel_nanmax_nonfinite","float32_kernel_nanmax_axis0","float32_kernel_nanmax_axis1","float32_kernel_nanmax_reverse","float32_kernel_seed71009_nanmax_0","float32_kernel_seed71009_nanmax_1","float32_kernel_seed71009_nanmax_2","float32_kernel_seed71009_nanmax_3"],
+          "groups": ["nan_reductions","reductions","reduction_keepdims_3d","alpha_workflow"],
+          "ops": ["nanmaxAll","nanmaxAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1271,22 +1293,22 @@
       "numpy": "np.var",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Population variance globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 variance globally or along one axis on C/F, offset, reversed and zero-stride views; ddof=0 or 1, with axis keepdims. Empty-domain errors remain an explicit deviation. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "optional single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
-        "errors": ["ddof, out, where, warning-state, and invalid-axis parity are outside this fixture-backed scope."],
+        "arguments": ["array","single axis","ddof 0 or 1","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input", "C-contiguous axis output; scalar all-reduction result"],
+        "errors": ["Rejects empty reduction domains, invalid axes/options and ddof outside 0 or 1. Empty-domain and warning-state parity are not claimed."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The alpha record fixes ddof at zero and does not claim NumPy's complete variance option surface."],
+      "deviations": ["ddof is restricted to 0 or 1; empty-domain errors and NumPy warning-state behavior remain explicit deviations; no-axis keepdims is excluded.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/spec/reductions.test.ts","contains":["supported reductions on generated NumPy 2.2.6 inputs","retains fast-axis grouping through real views and preserves source storage"]},{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_variance_all", "alpha_variance_axis0", "alpha_variance_axis1"],
+          "ids": ["alpha_variance_all","alpha_variance_axis0","alpha_variance_axis1","p2_stats_variance_transpose_all_d0","p2_stats_variance_transpose_axis0_d0","p2_stats_variance_transpose_axis-1_d0","p2_stats_variance_transpose_all_d1","p2_stats_variance_transpose_axis0_d1","p2_stats_variance_transpose_axis-1_d1","p2_stats_variance_offset_all_d0","p2_stats_variance_offset_axis0_d0","p2_stats_variance_offset_axis-1_d0","p2_stats_variance_offset_all_d1","p2_stats_variance_offset_axis0_d1","p2_stats_variance_offset_axis-1_d1","p2_stats_variance_reverse_all_d0","p2_stats_variance_reverse_axis0_d0","p2_stats_variance_reverse_axis-1_d0","p2_stats_variance_reverse_all_d1","p2_stats_variance_reverse_axis0_d1","p2_stats_variance_reverse_axis-1_d1","p2_stats_variance_zero_stride_all_d0","p2_stats_variance_zero_stride_axis0_d0","p2_stats_variance_zero_stride_axis-1_d0","p2_stats_variance_zero_stride_all_d1","p2_stats_variance_zero_stride_axis0_d1","p2_stats_variance_zero_stride_axis-1_d1","p2_stats_variance_singleton","p2_stats_variance_constant","p2_stats_variance_nonfinite","p2_stats_variance_high_offset","p2_stats_variance_singleton_axis","float32_kernel_variance_finite_ddof0","float32_kernel_variance_finite_ddof1","float32_kernel_variance_cancellation_ddof0","float32_kernel_variance_cancellation_ddof1","float32_kernel_variance_bad_scale_ddof0","float32_kernel_variance_bad_scale_ddof1","float32_kernel_variance_overflow_ddof0","float32_kernel_variance_overflow_ddof1","float32_kernel_variance_subnormal_ddof0","float32_kernel_variance_subnormal_ddof1","float32_kernel_variance_nonfinite_ddof0","float32_kernel_variance_nonfinite_ddof1","float32_kernel_variance_axis_keepdims","float32_kernel_variance_transpose_ddof0","float32_kernel_variance_reverse_ddof0","float32_kernel_variance_transpose_ddof1","float32_kernel_variance_reverse_ddof1","float32_kernel_seed71009_variance_0","float32_kernel_seed71009_variance_1","float32_kernel_seed71009_variance_2","float32_kernel_seed71009_variance_3","float32_kernel_variance_pairwise_7","float32_kernel_variance_pairwise_8","float32_kernel_variance_pairwise_9","float32_kernel_variance_pairwise_127","float32_kernel_variance_pairwise_128","float32_kernel_variance_pairwise_129","float32_kernel_variance_pairwise_1024","float32_kernel_variance_transpose_fast_axis"],
           "groups": ["alpha_workflow"],
-          "ops": ["varianceAll", "varianceAxis"]
+          "ops": ["varianceAll","varianceAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1296,22 +1318,22 @@
       "numpy": "np.std",
       "family": "reductions",
       "status": "parity-tested",
-      "scope": "Population standard deviation globally or along one axis for C-contiguous float64 arrays.",
+      "scope": "Float32/Float64 std globally or along one axis on C/F, offset, reversed and zero-stride views; ddof=0 or 1, with axis keepdims. Empty-domain errors remain an explicit deviation. Float32 results and accumulators retain f32 precision; mixed Float32/Float64 array operands are excluded.",
       "support": {
-        "arguments": ["array", "optional single axis"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input", "scalar or C-contiguous output"],
-        "errors": ["ddof, out, where, warning-state, and invalid-axis parity are outside this fixture-backed scope."],
+        "arguments": ["array","single axis","ddof 0 or 1","axis keepdims"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["C/F-contiguous, offset, stepped/reversed and zero-stride Float32/Float64 input", "C-contiguous axis output; scalar all-reduction result"],
+        "errors": ["Rejects empty reduction domains, invalid axes/options and ddof outside 0 or 1. Empty-domain and warning-state parity are not claimed."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The alpha record fixes ddof at zero and does not claim NumPy's complete standard-deviation option surface."],
+      "deviations": ["ddof is restricted to 0 or 1; empty-domain errors and NumPy warning-state behavior remain explicit deviations; no-axis keepdims is excluded.","Float32 follows the frozen P5 result/accumulator/weak-scalar contract, without implicit mixed-array promotion. Existing keyword, shape and layout exclusions remain."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/spec/reductions.test.ts","contains":["supported reductions on generated NumPy 2.2.6 inputs","retains fast-axis grouping through real views and preserves source storage"]},{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["alpha_std_all", "alpha_std_axis0", "alpha_std_axis1"],
+          "ids": ["alpha_std_all","alpha_std_axis0","alpha_std_axis1","p2_stats_std_transpose_all_d0","p2_stats_std_transpose_axis0_d0","p2_stats_std_transpose_axis-1_d0","p2_stats_std_transpose_all_d1","p2_stats_std_transpose_axis0_d1","p2_stats_std_transpose_axis-1_d1","p2_stats_std_offset_all_d0","p2_stats_std_offset_axis0_d0","p2_stats_std_offset_axis-1_d0","p2_stats_std_offset_all_d1","p2_stats_std_offset_axis0_d1","p2_stats_std_offset_axis-1_d1","p2_stats_std_reverse_all_d0","p2_stats_std_reverse_axis0_d0","p2_stats_std_reverse_axis-1_d0","p2_stats_std_reverse_all_d1","p2_stats_std_reverse_axis0_d1","p2_stats_std_reverse_axis-1_d1","p2_stats_std_zero_stride_all_d0","p2_stats_std_zero_stride_axis0_d0","p2_stats_std_zero_stride_axis-1_d0","p2_stats_std_zero_stride_all_d1","p2_stats_std_zero_stride_axis0_d1","p2_stats_std_zero_stride_axis-1_d1","p2_stats_std_singleton","p2_stats_std_constant","p2_stats_std_nonfinite","p2_stats_std_high_offset","p2_stats_std_singleton_axis","float32_kernel_std_finite_ddof0","float32_kernel_std_finite_ddof1","float32_kernel_std_cancellation_ddof0","float32_kernel_std_cancellation_ddof1","float32_kernel_std_bad_scale_ddof0","float32_kernel_std_bad_scale_ddof1","float32_kernel_std_overflow_ddof0","float32_kernel_std_overflow_ddof1","float32_kernel_std_subnormal_ddof0","float32_kernel_std_subnormal_ddof1","float32_kernel_std_nonfinite_ddof0","float32_kernel_std_nonfinite_ddof1","float32_kernel_std_axis_keepdims","float32_kernel_std_transpose_ddof0","float32_kernel_std_reverse_ddof0","float32_kernel_std_transpose_ddof1","float32_kernel_std_reverse_ddof1","float32_kernel_seed71009_std_0","float32_kernel_seed71009_std_1","float32_kernel_seed71009_std_2","float32_kernel_seed71009_std_3","float32_kernel_std_transpose_fast_axis"],
           "groups": ["alpha_workflow"],
-          "ops": ["stdAll", "stdAxis"]
+          "ops": ["stdAll","stdAxis","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1446,22 +1468,22 @@
       "numpy": "np.matmul",
       "family": "linear-algebra",
       "status": "parity-tested",
-      "scope": "Float64 vector/matrix pairs and C-contiguous equal-batch rank-3 [B,M,K] @ [B,K,N] matrix multiplication.",
+      "scope": "Multiply same-dtype Float32 dense rank-2 C/F pairs, including transpose/offset views. Float64 retains dense rank-2 C/F, C-contiguous vector pairs and equal-batch rank-3 pairs. Empty dimensions and contracted shapes are checked; no Float32 vector/batch/mixed-dtype promotion.",
       "support": {
-        "arguments": ["left array", "right array", "equal batch dimensions for rank-3 pairs"],
-        "dtypes": ["float64"],
-        "layouts": ["C-contiguous input and output"],
-        "errors": ["Rejects unequal rank-3 batch dimensions, mixed rank-2/rank-3 inputs, ranks above 3, incompatible contracted dimensions, unsupported dtypes, and non-C-contiguous views. Exact NumPy message and out-option parity are outside this record."],
+        "arguments": ["same-floating-dtype left/right arrays","Float32 rank-2 pairs only","Float64 retains recorded vector/equal-batch rank-3 pairs"],
+        "dtypes": ["float32","float64"],
+        "layouts": ["Float32/Float64 dense C/F rank-2 input including offset/transpose views","Float64 C-contiguous vector and equal-batch rank-3 input","C-contiguous output"],
+        "errors": ["Rejects mixed array dtypes, Float32 non-rank-2 calls, incompatible contracted dimensions and rank-2 views that are neither C- nor F-contiguous. Existing Float64 rank/batch/layout exclusions remain. Exact NumPy message and out-option parity are outside this record."],
         "backends": ["native", "wasm"]
       },
-      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record. In particular, rank-3 batches must be equal; singleton-batch broadcasting, mixed rank-2/rank-3 calls, and ranks above 3 are rejected.", "A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar."],
+      "deviations": ["The full NumPy gufunc broadcasting and dtype matrix is not part of this record. In particular, rank-3 batches must be equal; singleton-batch broadcasting, mixed rank-2/rank-3 calls, and ranks above 3 are rejected.","A vector-vector product returns a rank-zero supported NdArray rather than a NumPy scalar.","Float32 supports only same-dtype dense rank-2 inputs with genuine f32 GEMM; no Float64 input/work arrays. Unaligned byte owners may require f32 staging; output retains an owned f32-to-byte copy."],
       "evidence": {
-        "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
+        "tests": [{"file":"tests/crossval/alpha-crossval.test.ts","contains":["Stable alpha cross-validation vs NumPy"]},{"file":"tests/spec/float32-kernels.test.ts","contains":["Float32 numerical vertical slice","executes promoted NumPy cases rather than counting planned expectations"]}],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["matmul_1d_1d", "matmul_2d_1d", "matmul_1d_2d", "matmul_2d", "matmul_3d_batched", "matmul_3d_batch1_rectangular", "matmul_3d_batch3_rectangular", "matmul_3d_empty_batch", "matmul_3d_empty_contract"],
-          "groups": ["matmul"],
-          "ops": ["matmul"]
+          "ids": ["matmul_1d_1d","matmul_2d_1d","matmul_1d_2d","matmul_2d","matmul_dense_tc","matmul_dense_ct","matmul_dense_tt","matmul_offset_transpose","matmul_3d_batched","matmul_3d_batch1_rectangular","matmul_3d_batch3_rectangular","matmul_3d_empty_batch","matmul_3d_empty_contract","float32_kernel_matmul_transpose","float32_kernel_matmul_rectangular","float32_kernel_pipeline","float32_kernel_seed71009_matmul_0","float32_kernel_seed71009_matmul_1","float32_kernel_seed71009_matmul_2","float32_kernel_seed71009_matmul_3"],
+          "groups": ["matmul","alpha_workflow"],
+          "ops": ["matmul","float32Kernel"]
         },
         "backends": ["native", "wasm"]
       }
@@ -1471,10 +1493,10 @@
       "numpy": "ndarray.tolist",
       "family": "conversion",
       "status": "parity-tested",
-      "scope": "Convert scalar through 3-D float64 arrays to equivalent nested JavaScript numbers and arrays.",
+      "scope": "Convert scalar through 3-D float32/float64 arrays to equivalent nested JavaScript numbers and arrays.",
       "support": {
         "arguments": ["array"],
-        "dtypes": ["float64"],
+        "dtypes": ["float32", "float64"],
         "layouts": ["C-contiguous input"],
         "errors": ["Object-scalar conversion and exception parity are outside this fixture-backed scope."],
         "backends": ["native", "wasm"]
@@ -1484,9 +1506,9 @@
         "tests": [{ "file": "tests/crossval/alpha-crossval.test.ts", "contains": ["Stable alpha cross-validation vs NumPy"] }],
         "numpyFixtures": {
           "file": "tests/crossval/fixtures.json",
-          "ids": ["tolist_0d", "tolist_1d", "tolist_2d", "tolist_3d"],
-          "groups": ["tolist"],
-          "ops": ["tolist"]
+          "ids": ["tolist_0d","tolist_1d","tolist_2d","tolist_3d","float32_tolist"],
+          "groups": ["tolist","alpha_workflow"],
+          "ops": ["tolist","float32Tolist"]
         },
         "backends": ["native", "wasm"]
       }

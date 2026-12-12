@@ -22,6 +22,7 @@
       "dot",
       "equal",
       "exp",
+      "fromFloat32Array",
       "fromFloat64Array",
       "fromInt32Array",
       "full",
@@ -194,6 +195,7 @@
       "sumAxis",
       "take",
       "toF64Array",
+      "toF32TypedArray",
       "toF64TypedArray",
       "varAll",
       "varAxis"

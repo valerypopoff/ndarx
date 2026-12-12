@@ -6,7 +6,7 @@ mod build_identity {
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn temporary_directory(name: &str) -> PathBuf {
     let nonce = SystemTime::now()
@@ -16,6 +16,57 @@ fn temporary_directory(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("ndarx-{name}-{}-{nonce}", std::process::id()));
     fs::create_dir_all(&path).expect("create temporary directory");
     path
+}
+
+fn remove_temporary_directory(path: &Path) {
+    let root = fs::canonicalize(path).expect("resolve owned temporary directory");
+    let temp = fs::canonicalize(std::env::temp_dir()).expect("resolve temporary parent");
+    assert_eq!(
+        root.parent(),
+        Some(temp.as_path()),
+        "cleanup must stay in the temporary parent"
+    );
+    assert!(root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("ndarx-")));
+    for attempt in 0..=5 {
+        match fs::remove_dir_all(&root) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            // Git/scanners may briefly retain a Windows file handle after
+            // process exit. Retry only transient sharing/lock/nonempty errors
+            // on this already validated fixture, never identity assertions.
+            Err(error)
+                if cfg!(windows)
+                    && attempt < 5
+                    && matches!(error.raw_os_error(), Some(32 | 33 | 145)) =>
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => panic!("remove temporary directory {}: {error}", root.display()),
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn temporary_cleanup_retries_a_short_windows_file_lock() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = temporary_directory("cleanup-lock");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(root.join("locked"))
+        .expect("create exclusively held file");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        drop(file);
+    });
+    remove_temporary_directory(&root);
+    release.join().expect("lock holder completed");
+    assert!(!root.exists());
 }
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -92,7 +143,7 @@ fn clean_identity_tracks_dirty_detached_and_ref_states_without_stale_reuse() {
         Some(second.as_str())
     );
 
-    fs::remove_dir_all(&root).expect("remove temporary repository");
+    remove_temporary_directory(&root);
 }
 
 #[test]
@@ -119,7 +170,7 @@ fn clean_identity_rejects_index_flags_that_hide_tracked_edits() {
             Some(revision.as_str())
         );
     }
-    fs::remove_dir_all(&root).expect("remove temporary repository");
+    remove_temporary_directory(&root);
 }
 
 #[test]
@@ -160,8 +211,8 @@ fn clean_identity_handles_linked_worktrees_and_source_exports() {
             linked.to_str().expect("UTF-8 worktree path"),
         ],
     );
-    fs::remove_dir_all(&root).expect("remove temporary repository");
-    fs::remove_dir_all(&export).expect("remove source export directory");
+    remove_temporary_directory(&root);
+    remove_temporary_directory(&export);
 }
 
 #[test]
@@ -200,8 +251,8 @@ fn clean_identity_rejects_redirected_git_and_nested_roots() {
     fs::write(root.join("untracked.txt"), "dirty\n").expect("write dirty input");
     probe("");
 
-    fs::remove_dir_all(&root).expect("remove source repository");
-    fs::remove_dir_all(&decoy).expect("remove decoy repository");
+    remove_temporary_directory(&root);
+    remove_temporary_directory(&decoy);
 }
 
 #[test]

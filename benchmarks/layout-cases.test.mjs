@@ -23,6 +23,12 @@ class FakeArray {
   }
   sharesMemory(other) { return this.data.buffer === other.data.buffer; }
   copy() { return new FakeArray(this.toF64Array(), this.shape); }
+  getItem(index) {
+    const axes = index.split(',');
+    const [start, stop, step] = axes.pop().split(':').map(Number);
+    assert.deepEqual(axes, Array(this.shape.length - 1).fill(':'));
+    return this.sliceAxis(axes.length, start, stop, step);
+  }
   sliceAxis(axis, start, stop, step) {
     const shape = [...this.shape], strides = [...this.strides];
     shape[axis] = Math.ceil((stop - start) / step); strides[axis] *= step;
@@ -104,7 +110,7 @@ test('stable support is explicit and identical copy/function seams are not measu
   for (const operation of ['add', 'copy', 'matmul']) for (const layout of ['contiguous', 'stride2', 'reverse2', 'transpose']) {
     const spec = find(operation, operation === 'matmul' ? '2x2x3' : '64x64', layout);
     const fixture = createLayoutCaseLayers(spec, runtime());
-    const supported = layout === 'contiguous' || (operation === 'copy' && layout === 'transpose');
+    const supported = operation !== 'matmul' || layout === 'contiguous';
     assert.equal(fixture.layers.some((layer) => layer.name === 'stable'), supported);
     assert.equal(fixture.unsupported.length, supported ? 0 : 1);
     assert.equal(fixture.aliases.length, operation === 'copy' ? 1 : 0);
@@ -113,7 +119,8 @@ test('stable support is explicit and identical copy/function seams are not measu
     });
   }
   const generic = createLayoutCaseLayers(find('matmul', '2x16x32', 'contiguous'), runtime());
-  assert.match(generic.unsupported[0].reason, /only records/);
+  assert.deepEqual(generic.unsupported, []);
+  assert.deepEqual(createLayoutCaseLayers(find('matmul', '64x64', 'transpose'), runtime()).unsupported, []);
   const api = runtime(); api.experimental.add = api.raw.add;
   const same = createLayoutCaseLayers(find('add', '999', 'contiguous'), api);
   assert.deepEqual(same.layers.map((layer) => layer.name), ['stable', 'raw']);
@@ -200,7 +207,7 @@ test('requested layers omit unused construction and work but resolve copy aliase
   assert.deepEqual(stableOnly.layers.map((entry) => entry.name), ['stable']);
   assert.deepEqual(stableOnly.metadata.inputs.map((entry) => entry.owner), ['stable']);
   stableOnly.layers[0].validatePair(stableOnly.layers[0].run(), stableOnly.layers[0].run());
-  const unsupported = createLayoutCaseLayers(find('add', '999', 'reverse2'), {
+  const unsupported = createLayoutCaseLayers(find('matmul', '64x64', 'reverse2'), {
     stable: unused, experimental: unused, raw: unused, requestedLayers: ['stable'],
   });
   assert.equal(unsupported.layers.length, 0);

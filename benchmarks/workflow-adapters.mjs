@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { assertRealPathBelow, resolveNdarxPackageRoot } from '../scripts/artifact-provenance.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
 import { snapshotLocalDiagnosticSource } from './local-diagnostic-runtime.mjs';
@@ -19,6 +20,31 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const WORKFLOW_DIAGNOSTIC_ROOT = resolve(HERE, '..');
 export const WORKFLOW_DIAGNOSTIC_BENCHMARK_ROOT = HERE;
 const benchmarkRequire = createRequire(join(WORKFLOW_DIAGNOSTIC_BENCHMARK_ROOT, 'package.json'));
+
+/** Local installed source selection, never a retained-release receipt. */
+export async function readLocalWorkflowContext(input) {
+  assert(input.localPackageRoot !== '', 'local installed workflow requires a nonempty path');
+  if (!input.localPackageRoot) {
+    assert(!input.expectedLocalSource, 'local source identity requires --local-package-root');
+    return null;
+  }
+  assert(!input.packageRoot && !input.releaseProvenance && !input.expectedReleaseSha256,
+    'local installed workflow and retained provenance are mutually exclusive');
+  if (Array.isArray(input.implementations)) {
+    assert(input.implementations.includes('ndarx-stable'), 'local installed workflow must include ndarx-stable');
+  }
+  const packageSource = resolveNdarxPackageRoot(input.localPackageRoot, { requireWasm: false });
+  assert(resolve(packageSource.root) !== WORKFLOW_DIAGNOSTIC_ROOT,
+    'local installed workflow cannot select the checkout');
+  const source = await snapshotLocalDiagnosticSource(packageSource,
+    [join(packageSource.root, nativeBinaryName(currentPlatformTarget()))], null,
+    [fileURLToPath(import.meta.url)]);
+  if (input.expectedLocalSource) {
+    assert(isDeepStrictEqual(source, input.expectedLocalSource),
+      'local workflow installed source changed between processes or during execution');
+  }
+  return { localPackageRoot: packageSource.root, expectedLocalSource: source };
+}
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -99,6 +125,28 @@ function outputFromProjection(standardizedMeans, projected) {
   return output;
 }
 
+function concatenateSummary(vectors) {
+  const output = new Float64Array(4 * WORKFLOW_PROJECTION_WIDTH);
+  vectors.forEach((values, index) => output.set(values, index * WORKFLOW_PROJECTION_WIDTH));
+  return output;
+}
+
+function typedBatchOutput(projected, rows, mode) {
+  if (mode === 'full') return new Float64Array(projected);
+  const means = new Float64Array(WORKFLOW_PROJECTION_WIDTH);
+  const std = new Float64Array(WORKFLOW_PROJECTION_WIDTH);
+  const min = new Float64Array(WORKFLOW_PROJECTION_WIDTH).fill(Infinity);
+  const max = new Float64Array(WORKFLOW_PROJECTION_WIDTH).fill(-Infinity);
+  for (let row = 0; row < rows; row++) for (let k = 0; k < WORKFLOW_PROJECTION_WIDTH; k++) {
+    const value = projected[row * WORKFLOW_PROJECTION_WIDTH + k];
+    means[k] += value / rows; min[k] = Math.min(min[k], value); max[k] = Math.max(max[k], value);
+  }
+  for (let row = 0; row < rows; row++) for (let k = 0; k < WORKFLOW_PROJECTION_WIDTH; k++) {
+    std[k] += (projected[row * WORKFLOW_PROJECTION_WIDTH + k] - means[k]) ** 2 / rows;
+  }
+  return concatenateSummary([means, std.map(Math.sqrt), min, max]);
+}
+
 function typedOperationRunner(fixture) {
   const { operation, size } = fixture.case;
   const { inputs } = fixture;
@@ -169,7 +217,8 @@ function typedWorkflowRunner(fixture) {
       }
     }
     for (let column = 0; column < WORKFLOW_COLUMN_COUNT; column += 1) standardizedMeans[column] /= rows;
-    return outputFromProjection(standardizedMeans, projected);
+    return fixture.case.task === 'batch-projection' ? typedBatchOutput(projected, rows, fixture.case.outputMode)
+      : outputFromProjection(standardizedMeans, projected);
   };
 }
 
@@ -233,6 +282,11 @@ function ndarxAdapter(library, packageRoot, resolvedEntry, nativeArtifact = null
       const scales = library.std(observations, { axis: 0 });
       const standardized = library.divide(library.subtract(observations, centers), scales);
       const projected = library.matmul(standardized, weights);
+      if (fixture.case.task === 'batch-projection') {
+        if (fixture.case.outputMode === 'full') return library.toTypedArray(projected);
+        return concatenateSummary(['mean', 'std', 'min', 'max'].map(operation =>
+          library.toTypedArray(library[operation](projected, { axis: 0 }))));
+      }
       // Match the example's full JS copy before it returns only the first row.
       return outputFromProjection(
         library.toTypedArray(library.mean(standardized, { axis: 0 })),
@@ -295,6 +349,11 @@ function numpyTsAdapter(library, provenance) {
       const scales = library.std(observations, 0);
       const standardized = library.divide(library.subtract(observations, centers), scales);
       const projected = library.matmul(standardized, weights);
+      if (fixture.case.task === 'batch-projection') {
+        if (fixture.case.outputMode === 'full') return convert(projected);
+        return concatenateSummary(['mean', 'std', 'min', 'max'].map(operation =>
+          convert(library[operation](projected, 0))));
+      }
       return outputFromProjection(convert(library.mean(standardized, 0)), convert(projected));
     };
   };

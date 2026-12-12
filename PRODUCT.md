@@ -1,6 +1,6 @@
 # ndarx Product Contract
 
-Last reviewed: 2026-07-14
+Last reviewed 2026-12-12
 
 ## Product statement
 
@@ -17,9 +17,28 @@ Until the alpha gates below are satisfied:
 - broad existing exports are experimental;
 - generated compatibility totals describe an inventory of analogues, not NumPy parity;
 - native packages and automatic Wasm fallback are development infrastructure, not a released distribution guarantee; and
-- new public APIs and speculative performance work are frozen unless they are required to complete the Tier-1 contract.
+- broad API expansion and speculative performance work are deferred. The named
+  Float64 composition, memory/interop and Float32 vertical slices in
+  [the current plan](plan.md) may proceed before external release gates close,
+  provided each change updates its supported contract, types, direct NumPy
+  evidence, both adapters and developer documentation together.
 
 Corrective API changes, including removing or relabelling misleading exports, are expected before `v0.1`.
+
+The current engineering milestone is a useful Windows-first local preview.
+The [December repair](docs/developer-preview.md#numerical-repair-2026-12-12)
+passed local reduction, application and batch admission checks. Integrated
+qualification remains open.
+The [plan](plan.md) uses a retained archive pair and matching example files
+for local verification. Both examples default to Float64 and accept explicit
+Float32. The executing workers require native for repeated large workloads
+and enforce [bounded Wasm fallback](docs/runtime-support.md#node-targeted-wasm).
+The public loader and release matrix remain unchanged.
+Independent user evidence is still missing. A separately scoped public experimental
+preview is proposed in [the competitive plan](docs/competitive-improvement-plan.md#p4-deliver-a-useful-windows-preview)
+to make feedback possible; it is not an implemented publishing channel or a
+waiver of the validated-alpha/beta gates below. Existing publication validators
+still require the full declared package matrix.
 
 ## `v0.1` support contract
 
@@ -52,6 +71,9 @@ The list above is the final `v0.1` target, not a blanket promise for
 
 - `float64` is the primary arithmetic, reduction, joining, and linear-algebra
   dtype;
+- `float32` has bounded typed interchange, view, arithmetic, reduction and
+  rank-2 matrix roles in the Tier-1 manifest. Numerical acceptance remains
+  open and both application defaults are still Float64.
 - `bool` is supported only for the explicitly recorded construction, mask,
   predicate, and comparison-result roles;
 - integer index and shape results are supported only where their exact scalar
@@ -181,5 +203,5 @@ real alpha use. It additionally requires:
 - protected, comparable performance and bounded-memory baselines on a
   controlled host.
 
-The ordered work, dependencies, evidence artifacts, and detailed go/no-go
-checklists live in [`ROADMAP.md`](ROADMAP.md).
+[The product plan](plan.md) owns execution order. [The roadmap](ROADMAP.md)
+retains milestone evidence and release criteria.

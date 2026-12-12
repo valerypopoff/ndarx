@@ -1,3 +1,47 @@
+import { existsSync } from 'node:fs';
+import { rename } from 'node:fs/promises';
+import { join } from 'node:path';
+
+// These files travel with the archives, outside the npm package.
+export const csvConsumerFiles = Object.freeze([
+  'analyze.mjs', 'analyze.test.mjs', 'generate-csv.mjs', 'memory-trace.mjs',
+  'run-worker.mjs', 'typecheck.mts', 'README.md',
+]);
+export const batchConsumerFiles = Object.freeze([
+  'contract.mjs', 'compute.mjs', 'worker.mjs', 'client.mjs', 'client.test.mjs', 'soak.mjs', 'README.md',
+]);
+
+// Only operate on a disposable installation. Keep the natural fallback check
+// separate. Higher-priority glue must be absent when loading a lower flavor.
+export async function probePackedWasmFlavors(packageRoot, probe, { requireAll = false } = {}) {
+  const flavors = [
+    ['relaxed-simd', 'ndarx_wasm_relaxed_simd'],
+    ['simd', 'ndarx_wasm_simd'],
+    ['scalar', 'ndarx_wasm'],
+  ];
+  const renamed = [];
+  const tested = [];
+  try {
+    for (const [flavor, stem] of flavors) {
+      const path = join(packageRoot, 'wasm-dist', stem + '.js');
+      if (!existsSync(path)) {
+        if (requireAll) throw new Error('Missing packed Wasm flavor: ' + flavor);
+        continue;
+      }
+      await probe(flavor);
+      tested.push(flavor);
+      if (flavor === 'scalar') break;
+      const disabled = path + '.disabled';
+      if (existsSync(disabled)) throw new Error('Wasm probe destination exists: ' + disabled);
+      await rename(path, disabled);
+      renamed.push([disabled, path]);
+    }
+    return tested;
+  } finally {
+    for (const [from, to] of renamed.reverse()) await rename(from, to);
+  }
+}
+
 export const alphaWorkflowSmokeSource = ({ expectedTier, expectedWasmFlavor = null, expectedBuildIdentity = null }) => `'use strict';
 const assert = require('node:assert/strict');
 const np = require('ndarx');
@@ -10,6 +54,40 @@ if (np.tier === 'wasm') {
     ? ''
     : `assert.equal(np.wasmTierFlavor, ${JSON.stringify(expectedWasmFlavor)});`}
 }
+
+// Check actual strided views through the installed public entrypoint.
+for (const Type of [Float32Array, Float64Array]) {
+  const from = Type === Float32Array ? np.fromFloat32Array : np.fromFloat64Array;
+  const base = from(Type.from({ length: 10 }, (_, i) => i), [10]);
+  assert.equal(np.ascontiguousarray(base), base);
+  const view = base.getItem('::-2');
+  assert.deepEqual(view.strides, [-2]);
+  assert.throws(() => view.reshape([5, 1]), /NDARX_E_VALUE/);
+  for (const dense of [view.copy(), view.flatten(), np.ascontiguousarray(view)]) {
+    assert.equal(dense.dtype, base.dtype);
+    assert.equal(dense.sharesMemory(base), false);
+    assert.ok(dense.isCContiguous);
+    assert.deepEqual(dense.reshape([5, 1]).tolist(), [[9], [7], [5], [3], [1]]);
+  }
+  const repeated = np.broadcastTo(base.getItem('1:2'), [3]);
+  assert.deepEqual(Array.from(np.toTypedArray(repeated.copy())), [1, 1, 1]);
+  assert.equal(base.getItem('0:0').flatten().size, 0);
+}
+
+// Exercise the installed reduction engines, including the outer
+// accumulation boundary and cancellation, before accepting this package.
+const large64 = np.fromFloat64Array(new Float64Array(100000).fill(1e16), [1, 100000]);
+assert.equal(np.variance(large64), 0);
+assert.equal(np.toTypedArray(np.std(large64, { axis: 1 }))[0], 0);
+const varying64 = np.fromFloat64Array(Float64Array.from({ length: 100000 }, (_, i) => 1e12 + i % 7), [100000]);
+assert.ok(Math.abs(np.variance(varying64) - 3.99995000269413) < 1e-12);
+const large32 = np.fromFloat32Array(new Float32Array(10000).fill(1e8), [10000]);
+assert.equal(np.variance(large32), 0);
+const cancellation = np.fromFloat64Array(Float64Array.from({ length: 256 }, (_, i) =>
+  [1e16, 1, -1e16, 2, 3, 4, 5, 6][i % 8]), [256]);
+assert.equal(np.sum(cancellation), 640);
+assert.equal(np.nanmean(cancellation), 2.5);
+assert.ok(Object.is(np.min(np.array([0, -0])), -0));
 
 const samples = np.array([
   [120, 10, 0.20],
@@ -42,6 +120,38 @@ const roundtrip = np.frombuffer(bytes, { dtype: 'float64' }).reshape([2, 2]);
 assert.deepEqual(np.tolist(roundtrip), [[1.5, 2.5], [3.5, 4.5]]);
 
 const experimental = require('ndarx/experimental');
+const f32Input = new Float32Array([1.25, 2.5, 3.75, 5]);
+const f32 = np.fromFloat32Array(f32Input, [2, 2]);
+f32Input.fill(99);
+assert.equal(f32.dtype, 'float32');
+assert.equal(f32.nbytes, 16);
+const f32Export = np.toTypedArray(f32.T);
+assert.ok(f32Export instanceof Float32Array);
+assert.deepEqual(Array.from(f32Export), [1.25, 3.75, 2.5, 5]);
+f32Export[0] = -1;
+assert.equal(f32.item([0, 0]), 1.25);
+assert.equal(f32.T.copy().sharesMemory(f32), false);
+assert.equal(np.mean(f32), 3.125);
+const f32Means = np.mean(f32, { axis: 0 });
+const f32Scales = np.std(f32, { axis: 0 });
+const f32Normalized = np.divide(np.subtract(f32, f32Means), f32Scales);
+const f32Gram = np.matmul(f32Normalized.T, f32Normalized);
+for (const value of [f32Means, f32Scales, f32Normalized, f32Gram]) {
+  assert.equal(value.dtype, 'float32');
+  assert.ok(np.toTypedArray(value) instanceof Float32Array);
+}
+assert.deepEqual(Array.from(np.toTypedArray(f32Gram)), [2, 2, 2, 2]);
+assert.throws(() => np.dot(f32, f32), /NDARX_E_DTYPE/);
+
+// The application layout reduces contiguous translated features along axis 1.
+const shifted = np.subtract(f32, np.fromFloat32Array(new Float32Array([1.25, 2.5]), [2]));
+const lines = shifted.T.copy();
+const normalized = np.divide(np.subtract(shifted, np.mean(lines, { axis: 1 })), np.std(lines, { axis: 1 }));
+const projection = np.matmul(normalized, np.fromFloat32Array(new Float32Array([2, -1]), [2, 1]));
+assert.equal(projection.dtype, 'float32');
+assert.deepEqual(Array.from(np.toTypedArray(projection)), [-1, 1]);
+assert.deepEqual(Array.from(np.toTypedArray(np.std(projection.T.copy(), { axis: 1 }))), [1]);
+
 assert.equal(typeof experimental.empty, 'function');
 const inPlace = experimental.array([1, 2, 3], [3], 'float64');
 const inPlaceSource = experimental.array([10], [1], 'float64');

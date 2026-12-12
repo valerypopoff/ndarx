@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,10 +9,11 @@ import test from 'node:test';
 
 import { createDemoSamples } from '../examples/preprocess-worker.mjs';
 import { currentPlatformTarget, nativeBinaryName } from '../scripts/package-contract.mjs';
-import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance } from './workflow-adapters.mjs';
+import { createWorkflowAdapters, peerWithoutInstalledSourceHashes, portablePeerProvenance, readLocalWorkflowContext } from './workflow-adapters.mjs';
 import {
   createPreprocessSamples,
   createWorkflowFixture,
+  preprocessOracle,
   selectWorkflowCases,
   verifyWorkflowOutput,
 } from './workflow-cases.mjs';
@@ -23,6 +25,21 @@ import {
   runOwnedWorkflowWorker,
   runWorkflowDiagnostic,
 } from './workflow-diagnostics.mjs';
+
+test('preprocessing oracle distinguishes constants and adjacent Float64 observations', () => {
+  const rows = 100_000;
+  const samples = new Float64Array(rows * 8).fill(1e16);
+  assert.throws(() => preprocessOracle(rows, samples), /constant column 0/);
+  for (let row = 1; row < rows; row += 2) samples.fill(1e16 + 2, row * 8, row * 8 + 8);
+  // Each standardized feature alternates -1 and 1. The sums of the
+  // fixed weight columns are 3.125 and 3.125 respectively.
+  const first = [-3.125, -3.125];
+  assert.deepEqual([...preprocessOracle(rows, samples).values], [...Array(8).fill(0), ...first]);
+  const full = preprocessOracle(rows, samples, 'full');
+  assert.deepEqual([...full.values.subarray(0, 4)], [...first, 3.125, 3.125]);
+  assert.deepEqual([...preprocessOracle(rows, samples, 'summary').values],
+    [0, 0, 3.125, 3.125, ...first, 3.125, 3.125]);
+});
 
 test('workflow diagnostic keeps the peer set counterbalanced and requires a fresh output', () => {
   assert.throws(() => parseWorkflowDiagnosticArgs([]), /--output is required/);
@@ -56,6 +73,61 @@ test('workflow diagnostic rejects ambiguous source and internal-worker arguments
       '--package-root', 'installed'],
     ['--output', 'report.json', '--worker', 'bad\0request'],
   ]) assert.throws(() => parseWorkflowDiagnosticArgs(args));
+});
+
+test('local installed workflow selection is explicit and cannot impersonate retained evidence', () => {
+  const base = ['--output', 'fresh.json', '--local-package-root', 'installed'];
+  assert.equal(parseWorkflowDiagnosticArgs(base).localPackageRoot, 'installed');
+  for (const args of [
+    [...base, '--package-root', 'retained', '--release-provenance', 'receipt'],
+    [...base, '--implementation', 'typedarray'],
+    [...base, '--local-package-root', 'other'],
+    ['--output', 'fresh.json', '--local-package-root', ''],
+  ]) assert.throws(() => parseWorkflowDiagnosticArgs(args));
+});
+
+test('local source snapshot is propagated to every child and detects changes before publication', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ndarx-local-workflow-'));
+  const binary = nativeBinaryName(currentPlatformTarget());
+  try {
+    mkdirSync(join(root, 'dist'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'ndarx', version: '0.0.1' }));
+    for (const name of ['index.js', 'dist/index.js', 'dist/experimental.js']) writeFileSync(join(root, name), 'module.exports = {};\n');
+    writeFileSync(join(root, binary), 'fixture-native');
+    const local = await readLocalWorkflowContext({ localPackageRoot: root });
+    await assert.rejects(readLocalWorkflowContext({ ...local, packageRoot: root }), /mutually exclusive/);
+    await assert.rejects(readLocalWorkflowContext({ expectedLocalSource: local.expectedLocalSource }), /requires/);
+    const options = parseWorkflowDiagnosticArgs(['--output', join(root, 'report.json'), '--local-package-root', root,
+      '--implementation', 'ndarx-stable', '--case', 'add-100k']);
+    let calls = 0, published;
+    const peer = { id: 'ndarx-stable', package: { name: 'ndarx', version: '0.0.1' }, runtime: { tier: 'native' } };
+    const invokeWorker = request => {
+      calls++;
+      assert.equal(request.localPackageRoot, root);
+      assert.deepEqual(request.expectedLocalSource, local.expectedLocalSource);
+      assert.equal(request.packageRoot, undefined);
+      assert.equal(request.releaseProvenance, undefined);
+      if (request.mode === 'cold') return { pid: calls, processIndex: request.processIndex,
+        implementation: 'ndarx-stable', status: 'pass', taskElapsedMs: 1, peer };
+      return { pid: calls, processIndex: request.processIndex, peers: { 'ndarx-stable': peer },
+        unsupported: [], finalMemory: {}, records: [{ implementation: 'ndarx-stable', status: 'pass', calibratedIterations: 1,
+          rounds: Array.from({ length: request.rounds }, (_, i) => ({ round: i + 1, millisecondsPerCall: 1, elapsedMs: 1, iterations: 1 })) }] };
+    };
+    await runWorkflowDiagnostic(options, {
+      createOutput: () => ({ publish: value => { published = value; }, fail: () => {} }), invokeWorker,
+    });
+    assert.equal(calls, 6);
+    assert.equal(published.candidateArchiveReference, null);
+    assert.equal(published.claimEligibility.eligible, false);
+    assert.deepEqual(published.localInstalledSource, local.expectedLocalSource);
+    await assert.rejects(collectWorkflowDiagnostic(options, { invokeWorker: request => {
+      const result = invokeWorker(request);
+      if (request.mode === 'cold' && request.processIndex === 2) writeFileSync(join(root, binary), 'changed-native');
+      return result;
+    } }), /installed source changed/);
+    await assert.rejects(readLocalWorkflowContext(local), /installed source changed/);
+    await assert.rejects(readLocalWorkflowContext({ localPackageRoot: process.cwd() }), /cannot select the checkout/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('retained workflow propagates and binds the installed package receipt across child processes', async () => {
@@ -139,6 +211,25 @@ test('workflow diagnostic shares the documented worker recipe fixture exactly', 
   assert.deepEqual(createPreprocessSamples(17), createDemoSamples(17));
 });
 
+test('full-output and summary batch cases match all three independent adapters', async () => {
+  // Native loading is process-global. Keep this real-backend check isolated
+  // from the later synthetic installed-source/cache fault test.
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import {createWorkflowAdapters} from ${JSON.stringify(new URL('./workflow-adapters.mjs', import.meta.url).href)};
+    import {selectWorkflowCases,createWorkflowFixture,verifyWorkflowOutput} from ${JSON.stringify(new URL('./workflow-cases.mjs', import.meta.url).href)};
+    const cases=selectWorkflowCases({profile:'full'}).filter(value=>value.task==='batch-projection');
+    assert.equal(cases.length,4);
+    for(const adapter of await createWorkflowAdapters()) for(const benchmarkCase of cases) {
+      const fixture=createWorkflowFixture(benchmarkCase);
+      assert.equal(fixture.expected.values.length,benchmarkCase.outputMode==='full'?benchmarkCase.rows*2:8);
+      assert.equal(adapter.supports(benchmarkCase),null);
+      verifyWorkflowOutput(fixture,adapter.createRunner(fixture)(),adapter.id+'/'+benchmarkCase.id);
+    }
+  `], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
+  assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stderr);
+});
+
 test('retained adapter resolves only installed stable entry and colocated native bytes', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ndarx-workflow-installed-'));
   const binaryName = nativeBinaryName(currentPlatformTarget());
@@ -187,6 +278,14 @@ module.exports = { tier: 'native', version: 'installed-only' };
     }), /library\.fromFloat64Array is not a function/);
     await assert.rejects(createWorkflowAdapters({ include: ['ndarx-stable'],
       packageRoot: join(root, 'missing') }), /package root does not exist/);
+    const local = await readLocalWorkflowContext({ localPackageRoot: root });
+    await assert.rejects(runOwnedWorkflowWorker('ndarx-stable', workerCase,
+      createPreprocessSamples(1_000), { local, expectedPeer: portablePeerProvenance(adapter) }),
+    /library\.fromFloat64Array is not a function/);
+    await assert.rejects(runOwnedWorkflowWorker('ndarx-stable', workerCase,
+      createPreprocessSamples(1_000), { local: { ...local,
+        expectedLocalSource: { ...local.expectedLocalSource, packageIdentity: { name: 'wrong' } } } }),
+    /installed source changed/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
