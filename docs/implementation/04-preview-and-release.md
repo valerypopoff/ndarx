@@ -302,10 +302,12 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49153173273)
-records a macOS ARM64 Node 22 native RSS failure before package builds.
-The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-48c620e)
-at `48c620e` passed with both Release #11 repairs, including the
+**2026-12-14.** The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-73aa805)
+at `73aa805` passed locally. [Release #14](../alpha-candidate-evidence.md#a4-run-49167542400)
+stopped on the Linux process test. Repeat A3 on the repair before A4.
+Verify the [memory repair](../testing.md#native-memory-controls)
+on macOS ARM64 Node 22 after the [Release #13 failure](../alpha-candidate-evidence.md#a4-run-49153173273).
+Retain both Release #11 repairs and the
 [fixture](../testing.md#float32-fixture-reproducibility),
 [worker](../testing.md#native-worker-teardown) and
 [Docker source checks](../releasing.md#linux-release-builds). The

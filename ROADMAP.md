@@ -1,15 +1,15 @@
 # ndarx product roadmap
 
-**The [current queue](plan.md) was reconciled on 2026-12-13.** This roadmap
+**The [current queue](plan.md) was reconciled on 2026-12-14.** This roadmap
 retains the release stages, historical milestones and go/no-go requirements.
 The [competitive plan](docs/competitive-improvement-plan.md) and
 [implementation guides](docs/implementation/README.md) describe scope and
 validation. Dated instructions below preserve their original context.
 The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
-passed on one host. The [repaired source](docs/alpha-candidate-evidence.md#a3-successor-48c620e)
-passed clean A3 at `48c620e`. [Release #13](docs/alpha-candidate-evidence.md#a4-run-49153173273)
-stopped at the macOS ARM64 Node 22 native memory check.
+passed on one host. The [native memory repair](docs/alpha-candidate-evidence.md#a3-successor-73aa805)
+passed clean local A3 at `73aa805`. Hosted verification remains open for the
+macOS ARM64 Node 22 failure in [Release #13](docs/alpha-candidate-evidence.md#a4-run-49153173273).
 Large repeated work requires native. The general Wasm
 lifetime issue, hosted qualification, current speed and production readiness
 remain open.
@@ -124,7 +124,7 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
-| M6 | A3 passed at `48c620e`. A4 is blocked on macOS Node 22 native memory. | Resolve the memory failure, requalify changed source, complete a newly authorized rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
+| M6 | A3 passed at `73aa805`. [Release #14](docs/alpha-candidate-evidence.md#a4-run-49167542400) stopped on the Linux process check. | Repair the test race, requalify the source, then complete a newly authorized rehearsal including macOS ARM64 Node 22, A5 with fresh blind tasks, authorized A6 and seven clean days. |
 | M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 

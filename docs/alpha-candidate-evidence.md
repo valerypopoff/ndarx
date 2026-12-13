@@ -11,6 +11,93 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49167542400
+
+**2026-12-14. Cancelled after a required quality job failed.**
+[Release #14](https://github.com/valerypopoff/ndarx/actions/runs/49167542400)
+attempt 1 ran from 01:40:42 to 01:46:06 Tbilisi time. The new branch
+`codex/p61-adaptive-repair` resolved to the [clean A3 commit](#a3-successor-73aa805)
+`73aa8056b2edc7270eaeb4125631442036a4e7e8`. The single dispatch used
+`mode=rehearsal` and that full SHA as `source_revision`. GitHub recorded
+10 successes, one failure and 17 cancellations. Remote `main` stayed at
+`5d1616b`. No artifacts, release archives or candidate record were produced.
+
+Both Ubuntu Node majors passed all 5,563 native tests. On
+[Ubuntu Node 24.22.3](https://github.com/valerypopoff/ndarx/actions/runs/49167542400/job/151250532824)
+the benchmark diagnostic suite passed 564 of 565 tests. The abort test
+received `ESRCH` while [reading the grandchild's process state](../scripts/run-bounded-command.test.mjs#L98).
+The prior signal probe handles `ESRCH`. The Linux stat read only handles
+`ENOENT`. The assertion at line 144 never received a liveness result.
+The campaign stopped under the [failure rule](qualification-campaign.md#authorized-execution-only).
+The [macOS ARM64 Node 22 job](https://github.com/valerypopoff/ndarx/actions/runs/49167542400/job/151250532799)
+was cancelled during compilation. The [Release #13 memory case](#a4-run-49153173273)
+and [Release #11 packaging checks](#a4-run-49119329329) remain open.
+
+**Local diagnosis.** On pinned Debian Node 24.22.3, opening
+`/proc/<pid>/stat`, waiting for the child to exit and then reading the
+open handle reproduced `ESRCH` in all ten trials. An in-memory diagnostic
+that accepted either disappearance code at the stat read handled ten
+more trials. Both versions identified live and absent children and
+propagated injected `EACCES` errors. This supports a race in the test
+probe. Keep the cleanup assertions and deadlines intact. Cover this
+ordering in a deterministic regression and repeat clean A3 for any repair.
+
+Retain `target/a4-73aa805-r14/` with the request, launch, job inventory,
+cancellation receipt, 238 verified log entries and isolated diagnostic.
+
+| File | SHA-256 |
+| --- | --- |
+| `logs-49167542400-1.zip` | `30a872e19421a217e7d9658b3d068bbaaaf78ca403e50b66f9f8ef3a69de602c` |
+| `local-evidence-49167542400-1.zip` | `a1ad697d6fb8b21a0bb8e2a149ea9ed065913270de20bc72dbcf204b42a124cd` |
+
+## A3 successor 73aa805
+
+**2026-12-14. Clean local A3 passed.** Branch `codex/p61-adaptive-repair`
+points to `73aa8056b2edc7270eaeb4125631442036a4e7e8`, tree
+`9dc4a224f274694726d440ae991bfb27724449c1`. The three changes since
+[the stopped A3](#a3-stop-27c2953) cover the native binding and its
+accounting tests, developer guidance and this ledger. All 699 reviewed
+files matched in the branch and detached checkout. The 99 Windows
+commands passed from 00:45:49 to 01:05:45 Tbilisi time. Independent
+Linux clones used the frozen Git bundle. The A2 dispositions for reductions,
+pooling and borrowed output remain unchanged. No comparative speed claim
+is qualified by these checks.
+
+| Gate | Result on the frozen commit |
+| --- | --- |
+| Windows x64 | Rust 1.95.0 passed 827 default core tests, 824 without default features and six binding accounting tests. Node 22.22.3 and 24.15.0 each passed 5,563 native and 5,457 scalar Wasm tests with 106 native-only skips. Each parity run covered 791 direct fixtures, 336 randomized fixtures, eight ownership checks and five normalized errors. |
+| Linux x64 | Debian 12 with glibc 2.36. Node 22.23.5 and 24.22.3 each passed 5,563 debug tests, 28 optimized regressions and 30 sequential worker exits with a single addon mapping. |
+| Linux builds | All four pinned x64 and ARM64 GNU and musl builds embedded the commit. Four output mappings and six rejection controls passed. Cross-builds alone do not establish runtime support. |
+| Fixtures and packages | NumPy 2.2.6 regeneration was clean with Windows Python 3.12 and 3.14 and both Linux CPU settings. Windows passed native and root-only installs, upgrades and recovery on both Node majors. Debian Node 24 verified the root archive, three Wasm flavors, 79 application tests and 34,944 bounded comparisons. |
+| Applications | The 139,776 bounded Windows comparisons used less than half the allowed error. All four explicit-GC probes and all 30 ordinary controls passed. Maximum ordinary peak was 804.95 MiB for Float64 batch processing. Maximum warm growth was 84.08 MiB for contiguous export. All 12 million-row CSV controls passed, with peak 650.25 MiB and maximum warm growth 61.20 MiB. These installed workloads retain their own 1 GiB and 128 MiB limits. |
+| Audits | Both root npm audits reported zero vulnerabilities. Strict Cargo audit passed with the existing exceptions for `RUSTSEC-2024-0436` and `RUSTSEC-2026-0173`. Isolated legacy benchmark tooling still reported five high and three critical findings. |
+
+**Composition memory.** The [ten-batch control](testing.md#native-memory-controls)
+ran in 36 additional fresh processes across both Node majors on Windows
+release and Linux debug and release builds. Each used the same million-row
+Float64 input shape, numerical checks and three event-loop turns per batch
+without forced GC. All 18 ordinary runs passed with sampled RSS at most
+374.56 MiB and a lower final sample than batch three. All 18 runs with
+background marking disabled passed with sampled RSS at most 552.83 MiB.
+The largest batch-three to batch-ten increase was 122.25 MiB on Debian
+Node 22 debug, leaving about 5.75 MiB under the 128 MiB growth limit.
+Keep that small margin visible alongside the unchanged 768 MiB ceiling.
+
+The private set in `target/p61-adaptive-a3/` contains 431 verified files.
+See `review.json`, `logs/command-index.csv` and the indexes below for the
+source, commands, full sample logs, compiler flags and 15 output digests.
+This local pass leaves [macOS ARM64 Node 22](#a4-run-49153173273) and
+the [Release #11 checks](#a4-run-49119329329) open. A fresh authorized
+[A4 rehearsal](qualification-campaign.md) must verify this exact revision.
+
+| File | SHA-256 |
+| --- | --- |
+| `a3-index.json` | `e289b430c64bb40d3eb95053fb293a2b32b769ca25e0b234160bd98846c4c7b5` |
+| `composition-index.json` | `29529e62424c55e4df4f75e0bded4239df63cc8a0e63ee92d289c9365d70f1d0` |
+| `docker-index.json` | `f31a50c87ed1664d91f8a57e6ce779eb29073fd47a88099b5d4022ce9f3412a6` |
+| `linux-native-index.json` | `05512c5d6c1a31502f2573e53a7bf3ceca689bd6e6f52f795b2c4bc218528cfe` |
+| `private-local-a3-73aa805.zip` | `f8cf41bf98d2345dac941b17bc10295aa948d38d152c0d6463ffa5964d0c4503` |
+
 ## A3 stop 27c2953
 
 **2026-12-14. Failed locally.** The first [composition repair](#native-pressure-investigation-after-release-13)

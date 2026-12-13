@@ -86,24 +86,44 @@ async function readReady(path) {
   throw new Error('grandchild did not start');
 }
 
-async function isRunning(pid) {
+async function isRunning(pid, readStat = process.platform === 'linux' ? readFile : null) {
   try { process.kill(pid, 0); } catch (error) {
     if (error.code === 'ESRCH') return false;
     throw error;
   }
   // A killed orphan can briefly remain a zombie on Linux until its new parent
   // reaps it. It is stopped and holds no file handles despite kill(pid, 0).
-  if (process.platform === 'linux') {
+  if (readStat) {
     try {
-      const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
+      const stat = await readStat(`/proc/${pid}/stat`, 'utf8');
       if (stat.slice(stat.lastIndexOf(')') + 2).startsWith('Z')) return false;
     } catch (error) {
-      if (error.code === 'ENOENT') return false;
+      // Reaping before open gives ENOENT. Reaping after open can make
+      // the read itself fail with ESRCH, even though signal 0 succeeded.
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return false;
       throw error;
     }
   }
   return true;
 }
+
+test('Linux liveness probe handles exit between the signal check and the stat read', async () => {
+  // Use our own live PID for signal 0. Control only the subsequent procfs read.
+  const probe = (code) => isRunning(process.pid, async (path) => {
+    assert.equal(path, `/proc/${process.pid}/stat`);
+    throw Object.assign(new Error(code), { code });
+  });
+  assert.equal(await probe('ENOENT'), false);
+  assert.equal(await probe('ESRCH'), false);
+  await assert.rejects(probe('EACCES'), { code: 'EACCES' });
+});
+
+test('Linux liveness probe distinguishes running and zombie processes', async () => {
+  for (const [state, running] of [['R', true], ['S', true], ['Z', false]]) {
+    const stat = `${process.pid} (worker (child)) ${state} 1 2 3`;
+    assert.equal(await isRunning(process.pid, async () => stat), running);
+  }
+});
 
 for (const mode of ['timeout', 'abort', 'SIGINT', 'SIGTERM']) {
   test(`${mode} stops an owned child and grandchild before returning`, { timeout: 20_000 }, async () => {

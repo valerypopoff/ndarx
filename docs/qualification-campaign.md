@@ -5,15 +5,16 @@ of `0.1.0-alpha.1`. The [evidence ledger](alpha-candidate-evidence.md)
 identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
-**2026-12-13.** The owner made the repository public before dispatch.
-The [repaired source](alpha-candidate-evidence.md#a3-successor-48c620e)
-passed A3. Both macOS jobs received runners in
-[Release #13](alpha-candidate-evidence.md#a4-run-49153173273). Investigate
-the Node 22 native composition RSS failure before another run. Preserve
-`codex/p61-observation-repair` at `48c620e` and the [Release #11
-diagnostics](alpha-candidate-evidence.md#a4-run-49119329329). The hosted
-comparison and ARM64 musl regressions still need verification.
-Require fresh authorization before another complete attempt.
+**2026-12-14.** The [local A3 freeze](alpha-candidate-evidence.md#a3-successor-73aa805)
+on `codex/p61-adaptive-repair` is `73aa8056b2edc7270eaeb4125631442036a4e7e8`.
+The branch was pushed for [Release #14](alpha-candidate-evidence.md#a4-run-49167542400).
+The Ubuntu Node 24 process-liveness test blocked packaging. Resolve the
+race, repeat A3 on changed source and obtain fresh authorization before
+another attempt. On macOS ARM64 Node 22 require both [composition checks](testing.md#native-memory-controls)
+with the original limits. Preserve the complete sample history on any
+failure. Keep [Release #13](alpha-candidate-evidence.md#a4-run-49153173273)
+on `48c620e` separate. The [Release #11](alpha-candidate-evidence.md#a4-run-49119329329)
+comparison and ARM64 musl checks also need hosted verification.
 
 ## Scope and access
 

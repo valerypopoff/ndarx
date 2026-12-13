@@ -1666,7 +1666,17 @@ publishing success. Default auto-selection alpha reports remain unchanged. See
 await it before removing temporary consumers, and preserve consumers when its
 error reports `cleanupComplete: false`. The real timeout/cancellation tests run
 under `bench:diagnostic:test`; Windows sandbox execution may need permission for
-the helper to terminate its own process tree. The shared report validator checks
+the helper to terminate its own process tree.
+
+The [cleanup tests](../scripts/run-bounded-command.test.mjs) check signal 0
+before reading Linux `/proc/<pid>/stat`. A process can be reaped before
+open (`ENOENT`) or during the read (`ESRCH`). Treat either as stopped at
+this probe and propagate unrelated errors. The regression tests use a live
+PID and inject only the stat read so both orderings run on every platform.
+Keep the real timeout, abort, SIGINT and SIGTERM child and grandchild checks.
+Run them together with `node --test scripts/run-bounded-command.test.mjs`.
+
+The shared report validator checks
 raw-round statistics, complete counterbalancing and actual NumPy environment data.
 Comparators reject non-finite derived percentages as well as malformed raw values.
 Retained ndarx measurement versions come from the installed package, not the checkout.
