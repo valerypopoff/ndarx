@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 const CLEANUP_TIMEOUT = 10_000;
@@ -9,10 +11,55 @@ function commandError(message, code) {
   return error;
 }
 
-function waitForClose(closed) {
+// A group signal can outlive the group leader's close event. Signal 0 alone
+// cannot distinguish a live member from a zombie awaiting its parent's wait().
+// This internal helper only observes the group. Never re-signal a recycled PID.
+export async function waitForLinuxGroupExit(pid, signal, {
+  probe = process.kill, list = readdir, read = readFile,
+} = {}) {
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      probe(-pid, 0);
+    } catch (error) {
+      if (error.code === 'ESRCH') return;
+      throw error;
+    }
+    let alive = false;
+    for (const entry of await list('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      signal.throwIfAborted();
+      let stat;
+      try {
+        stat = await read(`/proc/${entry}/stat`, 'utf8');
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ESRCH') continue;
+        throw error;
+      }
+      // The command name is parenthesized and can contain spaces and ')'.
+      const end = stat.lastIndexOf(')');
+      const [state, , group] = stat.slice(end + 2).split(' ', 3);
+      if (end < 0 || !state || !/^\d+$/.test(group)) throw new Error('invalid Linux process stat');
+      if (Number(group) === pid && state !== 'Z') {
+        alive = true;
+        break;
+      }
+    }
+    if (!alive) return;
+    await delay(10, undefined, { signal });
+  }
+}
+
+function waitForClose(closed, pid) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('child did not close after process-tree termination')), CLEANUP_TIMEOUT);
-    closed.then(resolve, reject).finally(() => clearTimeout(timer));
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('process tree did not stop before the cleanup deadline'));
+    }, CLEANUP_TIMEOUT);
+    closed.then(() => {
+      if (process.platform === 'linux') return waitForLinuxGroupExit(pid, controller.signal);
+    }).then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }
 
@@ -132,7 +179,7 @@ export async function runBoundedCommand(command, args, {
       // A missing pid means spawn failed; its close event owns completion.
       if (!child.pid) return;
       terminateOwnedTree(child.pid)
-        .then(() => waitForClose(closed))
+        .then(() => waitForClose(closed, child.pid))
         .then(() => finish(error))
         .catch((cleanupError) => {
           error.cleanupComplete = false;

@@ -11,6 +11,25 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A3 stop a5f166d
+
+**2026-12-14. Failed locally before push.** At
+`a5f166d978cdbdb7170f94bbf3234a4bdd99b912` the [Release #14](#a4-run-49167542400)
+probe handled all 20 real Linux exit-during-read controls. Both Node
+majors passed all ten focused tests on Windows and Debian. The additional
+Debian Node 24.22.3 replay passed 66 comparison tests and 566 of 567
+diagnostic tests. The SIGTERM case still saw a running grandchild immediately
+after the command returned. Stop here despite 89 successful Windows commands.
+
+With six concurrent test processes, two of 630 instrumented teardowns
+observed a grandchild in state `R` after the leader closed. Both processes
+were gone at the next check after a 10 ms delay. Waiting for the owned
+Linux group within the existing deadline cleared the same trace across
+another 630 cases. The real tests still check immediately after return.
+Keep the original failure and diagnostic replays separate from clean A3
+in `target/p61-procfs-a3/stopped-a5f166d.zip` (SHA-256
+`baeb75797e313fc0e807100ff794e721a044704845c524bfe79b0c55e261d662`).
+
 ## A4 run 49167542400
 
 **2026-12-14. Cancelled after a required quality job failed.**

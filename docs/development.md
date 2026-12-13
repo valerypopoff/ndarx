@@ -1666,7 +1666,13 @@ publishing success. Default auto-selection alpha reports remain unchanged. See
 await it before removing temporary consumers, and preserve consumers when its
 error reports `cleanupComplete: false`. The real timeout/cancellation tests run
 under `bench:diagnostic:test`; Windows sandbox execution may need permission for
-the helper to terminate its own process tree.
+the helper to terminate its own process tree. On Linux the group leader's
+close event can precede the exit of a killed descendant. After termination,
+the runner checks the owned process group with signal 0. If the group is
+still present, it reads process states and group IDs from procfs and waits
+while a non-zombie member remains. This shares the existing ten-second
+cleanup deadline. A timeout or unexpected inspection error leaves cleanup
+unconfirmed. Preserve the temporary consumer in that case.
 
 The [cleanup tests](../scripts/run-bounded-command.test.mjs) check signal 0
 before reading Linux `/proc/<pid>/stat`. A process can be reaped before

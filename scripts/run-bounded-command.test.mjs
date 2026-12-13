@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 
-import { runBoundedCommand } from './run-bounded-command.mjs';
+import { runBoundedCommand, waitForLinuxGroupExit } from './run-bounded-command.mjs';
 
 function assertExecutionBounds(execution, { before, after, status, signal }) {
   assert.ok(Number.isSafeInteger(execution?.pid) && execution.pid > 0);
@@ -123,6 +123,50 @@ test('Linux liveness probe distinguishes running and zombie processes', async ()
     const stat = `${process.pid} (worker (child)) ${state} 1 2 3`;
     assert.equal(await isRunning(process.pid, async () => stat), running);
   }
+});
+
+test('Linux cleanup waits for the last live group member even after the leader closes', async () => {
+  const states = ['R', 'S', 'Z'];
+  const controller = new AbortController();
+  await waitForLinuxGroupExit(41, controller.signal, {
+    probe: (group, signal) => {
+      assert.equal(group, -41);
+      assert.equal(signal, 0);
+    },
+    list: async () => ['self', '2', '42'],
+    read: async (path) => {
+      if (path === '/proc/2/stat') return '2 (unrelated) R 1 2 2';
+      assert.equal(path, '/proc/42/stat');
+      assert.ok(states.length, 'zombies must not keep cleanup alive');
+      return `42 (worker (child)) ${states.shift()} 1 41 41`;
+    },
+  });
+  assert.deepEqual(states, []);
+});
+
+test('Linux group cleanup accepts disappearance but fails closed on other procfs errors', async () => {
+  const failure = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  const check = (read, probe = () => {}) => waitForLinuxGroupExit(41, new AbortController().signal, {
+    probe, list: async () => ['42'], read,
+  });
+  await check(failure('EIO'), failure('ESRCH'));
+  await check(failure('ENOENT'));
+  await check(failure('ESRCH'));
+  await assert.rejects(check(failure('EIO'), failure('EPERM')), { code: 'EPERM' });
+  await assert.rejects(check(failure('EACCES')), { code: 'EACCES' });
+  await assert.rejects(check(async () => ''), /invalid Linux process stat/);
+});
+
+test('Linux cleanup stops waiting at the deadline without accepting a live member', async () => {
+  const controller = new AbortController();
+  await assert.rejects(waitForLinuxGroupExit(41, controller.signal, {
+    probe: () => {},
+    list: async () => ['42'],
+    read: async () => {
+      controller.abort();
+      return '42 (worker) R 1 41 41';
+    },
+  }), { name: 'AbortError' });
 });
 
 for (const mode of ['timeout', 'abort', 'SIGINT', 'SIGTERM']) {
