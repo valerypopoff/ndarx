@@ -6,9 +6,11 @@ identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
 **2026-12-13.** The owner made the repository public before dispatch.
-[Run 49105615890](alpha-candidate-evidence.md#a4-run-49105615890) failed
-fixture freshness and was cancelled. Preserve the branch. A successor
-needs new source verification and its own authorization.
+[Run 49109134731](alpha-candidate-evidence.md#a4-run-49109134731) passed
+the previously failing fixture gate. Both Ubuntu native suites failed
+and cancellation was confirmed. Preserve `codex/p61-fixture-repair`.
+Require a fresh A3 with [GNU/Linux worker checks](testing.md#native-worker-teardown)
+and separate authorization for the next branch and attempt.
 
 ## Scope and access
 

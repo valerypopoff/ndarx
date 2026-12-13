@@ -1,8 +1,8 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-13.** The [successor at `5026f5a`](alpha-candidate-evidence.md#a3-successor-5026f5a)
-passed all 93 commands. [A4 failed fixture freshness](alpha-candidate-evidence.md#a4-run-49105615890).
-Repeat the complete matrix on the repair with the pinned Linux check.
+**2026-12-13.** The [fixture repair at `21b10aa`](alpha-candidate-evidence.md#a3-successor-21b10aa)
+passed all 98 commands. [A4 failed Linux worker teardown](alpha-candidate-evidence.md#a4-run-49109134731).
+Repeat the complete matrix on the next freeze, including Linux native checks.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -116,7 +116,8 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The harness repair at `ecc1fc5` passed a new complete 51-command A3 retry; its first failed same-SHA worker attempt remains separately retained.
 - [x] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer was committed at `01a3a61` and passed its own 51-command clean-SHA A3 before A4 run `36256516775`; that run failed downstream, so this is historical health only.
 - [x] The downstream-repair successor `5026f5a` passed clean A3. Its hosted attempt found Float32 fixture drift.
-- [ ] The repaired successor passes the complete A3 and pinned cross-host fixture checks.
+- [x] The fixture repair at `21b10aa` passed A3 including pinned Linux regeneration. A4 passed the fixture job and exposed a Linux native crash.
+- [ ] The worker repair passes its own clean A3 with cross-host fixtures and GNU/Linux native teardown checks.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -479,6 +480,14 @@ For row 8, run the [fixture reproducibility checks](testing.md#float32-fixture-r
 on Windows and in the pinned Linux environment on the same source. Record
 both interpreter versions, Linux wheel hash, test output and clean diffs.
 A matching NumPy version alone missed the drift in run `49105615890`.
+
+On the frozen source, add the [native worker checks](testing.md#native-worker-teardown)
+in a clean Linux x64 glibc checkout with the locked dependencies. Record
+the source, Node and toolchain versions, debug and release addon hashes,
+ELF flags, test results and clean diffs. Run the full native `npm run test:ci`
+on both Node majors in debug mode and the two affected suites in release
+mode. The earlier Linux preflight exercised only the packed Wasm fallback
+and fixtures. Keep the hosted matrix intact.
 
 The pinned fixture environment and audit tooling are setup dependencies, not performance
 measurements. Install/select them deliberately if needed. If unavailable, state which check

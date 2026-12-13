@@ -47,11 +47,20 @@ The module/code and global pools therefore remain loaded until process exit;
 per-environment ndarray finalization/accounting and thread-local storage are
 not retained by this pin. In-process hot-unload/replacement of an addon binary
 is not supported. No public API or new dependency is introduced.
-`native-worker-teardown.mjs` deliberately imports ndarx only in its worker;
-the regression checks actual fresh-process exit codes and, on Windows, observes
-that the module remains mapped after worker teardown. Retained unpatched bytes
-fail that deterministic mapping assertion, even on runs without a race crash.
-This Windows repair does not establish other platforms' unload safety.
+
+On GNU/Linux the last worker can unload the addon even if it only
+imports the package or rejects input before allocating an array. The
+first array conversion would be too late to protect that exit path.
+`build.rs` sets the [GNU linker NODELETE flag](https://sourceware.org/binutils/docs/ld/Options.html#index-nodelete)
+on the [native cdylib](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rustc-link-arg-cdylib)
+when the Cargo target is Linux GNU. The loader keeps the addon mapping and
+its global state for the life of the process. Each environment still owns
+its arrays and must release them normally. Restart the process to replace
+the binary. This flag does not apply to musl, macOS, Windows or Wasm.
+
+The [worker teardown regression](testing.md#native-worker-teardown) checks
+both process exit and the retained mapping. Importing ndarx in the parent
+would hide the worker-only failure.
 
 `src/external_memory.rs` owns N-API pressure accounting. Array-producing binding
 functions return `ArrayOutput`, which converts to the existing JavaScript

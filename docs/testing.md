@@ -472,6 +472,25 @@ GC despite flat post-GC measurements. Keep its normal and forced-GC runs separat
 do not call the ordinary allocation-lifetime issue fixed until the no-forced-GC
 acceptance target in that packet passes.
 
+### Native worker teardown
+
+On Node 22 and 24, build the native addon and TypeScript, then run
+`node scripts/run-vitest.mjs tests/spec/native-memory.test.ts tests/spec/alpha-consumer-workflow.test.ts`
+with `NDARX_EXPECT_TIER=native`. On Linux GNU check both `npm run build:debug`
+and `npm run build` separately. Verify `readelf -d ndarx.linux-x64-gnu.node`
+lists `NODELETE` on x64. Use the corresponding filename on arm64.
+
+The native memory suite launches `tests/support/native-worker-teardown.mjs`
+in 12 fresh processes per case. Only the worker loads ndarx. Check clean exit for import alone, sum
+and matmul, even if the worker already sent a correct answer. After exit
+the parent checks that the module remains mapped on glibc and, for the
+two array cases, Windows. Keep the ordinary build's diagnostics refusal
+(exit 1 with the expected error and zero samples) and the example's
+constant-column rejection. An exit signal fails the test. Preloading the
+addon in the parent masks the [Linux failure](alpha-candidate-evidence.md#a4-run-49109134731).
+
+### Native memory controls
+
 `tests/spec/native-memory.test.ts` adds isolated-process coverage for ordinary
 collection (no exposed GC), view/parent/copy/export lifetimes, recoverable errors,
 and concurrent natural/terminated worker teardown. Run it after `build:rs` and

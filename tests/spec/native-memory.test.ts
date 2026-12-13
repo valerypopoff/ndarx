@@ -27,7 +27,7 @@ it('loads the backend selected by the integration job', () => {
 });
 
 describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', () => {
-  it.each(['sum', 'matmul'])('exits cleanly after worker-only parallel %s in fresh processes', (kind) => {
+  it.each(['load', 'sum', 'matmul'])('exits cleanly after worker-only %s in fresh processes', (kind) => {
     const script = fileURLToPath(new URL('../support/native-worker-teardown.mjs', import.meta.url));
     const env = { ...process.env, NDARX_FORCE_WASM: '' }; delete env.NODE_OPTIONS;
     for (let repetition = 0; repetition < 12; repetition++) {
@@ -35,6 +35,7 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
         { env, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
       expect(result.error).toBeUndefined();
       // Checking JSON alone misses a native crash after the success report.
+      expect(result.signal, result.stderr || result.stdout).toBeNull();
       expect(result.status, result.stderr || result.stdout).toBe(0);
       expect(JSON.parse(result.stdout).workerExit).toBe(0);
     }
@@ -88,7 +89,8 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
     const result = spawnSync(process.execPath, [child, 'soak-trace-smoke', process.cwd()],
       { env, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
     expect(result.error).toBeUndefined();
-    expect(result.status).toBe(1);
+    expect(result.signal, result.stderr || result.stdout).toBeNull();
+    expect(result.status, result.stderr || result.stdout).toBe(1);
     const report = JSON.parse(result.stderr);
     expect(report.error).toMatch(/benchmark-diagnostics build/);
     expect(report.samples).toEqual([]);

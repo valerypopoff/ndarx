@@ -11,6 +11,95 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49109134731
+
+**2026-12-13. Both Ubuntu native jobs failed. Cancellation confirmed.**
+After the [clean A3 pass](#a3-successor-21b10aa), the owner authorized
+one push to the new branch `codex/p61-fixture-repair` and one non-publishing
+rehearsal. The remote ref and [Release #9](https://github.com/valerypopoff/ndarx/actions/runs/49109134731)
+attempt 1 matched the full reviewed SHA. The request to `release.yml` was
+
+```json
+{"ref":"codex/p61-fixture-repair","inputs":{"mode":"rehearsal","source_revision":"21b10aa8586bdea02d622240b2322de039594043"}}
+```
+
+The [NumPy job](https://github.com/valerypopoff/ndarx/actions/runs/49109134731/job/151064660789)
+passed the same regeneration check that stopped Release #8. On Ubuntu
+[Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49109134731/job/151064660924)
+and [Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49109134731/job/151064660937),
+both native runs reported 5,456 passes, an unexpected worker exit and a
+null child status where the ordinary build should refuse tracing with
+exit 1. The consumer workflow suite did not complete. The operator stopped
+the remaining jobs per the [campaign](qualification-campaign.md).
+GitHub recorded eight successes, two failures, 18 cancellations and zero
+artifacts at 12:27:35 UTC. The 50-job campaign did not complete. No
+candidate bundle, A5 decision, tag or publication resulted. Remote
+`main` remained at `5d1616b`.
+
+Retain the request, run, jobs, artifact inventory and 226-entry raw
+log archive under `target/a4-21b10aa/`. SHA-256 of `logs-49109134731-1.zip`
+is `e956ee9529b58e4f489d72c0e6744ed760d22b2573f1e4d1b658741b63f56dc6`.
+
+### Linux worker diagnosis and local repair
+
+An isolated Debian 12 x64 checkout of `21b10aa` reproduced the two failures
+with the locked debug addon, glibc 2.36, Rust 1.95.0 and Node 22.23.5
+and 24.22.3. In fresh processes, import alone, refusing diagnostics and
+rejecting a constant column all ended in SIGSEGV. Each failed three times
+per Node version. The loader trace showed the last worker unloading
+the module. Holding it open in the parent restored all 18 expected exits.
+Use `gnu-worker-original.log` for these controls. An earlier exploratory
+probe passed an incompatible Node CLI option to the example worker.
+
+The [local repair](development.md#native-backing-memory-ownership)
+keeps the GNU/Linux addon mapped from first load. The same 36 probes
+passed, including the 18 without parent preload. Both Linux debug native
+suites passed 5,558 tests each, including 12 fresh load-only processes.
+The two affected suites passed 27 tests per Node major on the optimized
+Linux build and the existing Windows native build. Each Linux major also
+ran 30 sequential workers alternating import alone and a sum. All exited
+cleanly with one addon mapping after each exit. Debug and optimized ELF
+headers both listed `NODELETE`. These diagnostics use working-copy changes outside
+the frozen commit. Require [clean A3](alpha-candidate-preparation.md)
+on a new reviewed revision and new authorization for another branch and
+rehearsal. Preserve this attempt separately.
+
+## A3 successor 21b10aa
+
+**2026-12-13. Historical local A3 pass.** Commit
+`21b10aa8586bdea02d622240b2322de039594043`, tree
+`cc6fed5663d0b4895fdaa792796c6cd46f108bea`, has 12 changed paths since
+`5026f5a`. A separate clean checkout verified all 699 source files.
+All 98 commands passed from 16:05 to 16:22 Tbilisi time. The working
+tree and index stayed clean. Closeout notes and the Linux worker repair
+are outside that source.
+
+| Gate | Observed on this revision |
+| --- | --- |
+| Windows builds and tests | Formatting, Clippy and 827 default and 824 no-default core tests passed. Node 22.22.3 and 24.15.0 each passed 5,557 native and 5,453 scalar Wasm tests with 104 native-only skips in Wasm. Parity covered 791 direct and 336 randomized fixtures, eight ownership observations and five errors. |
+| Fixture repair | Windows Python 3.12 and 3.14 and pinned Linux CPython 3.12.10 with NumPy 2.2.6 passed four regressions and left 96 files byte-identical. Linux covered default and Nehalem OpenBLAS selection. |
+| Installed consumers | The root with Windows native and the root alone on both majors passed 30 telemetry, 44 batch and five financial tests per install. All three packaged Wasm flavors, upgrade, rollback and removal passed. Across 20 bounded rows the worst of 139,776 reference comparisons used less than half its allowance. |
+| Memory | All four explicit-GC probes and 30 ordinary native controls passed. Maximum ordinary sampled peak was 843,313,152 bytes and maximum measured growth was 87,674,880 bytes. |
+| Audits | Production and full root npm audits reported zero vulnerabilities. Strict Cargo audit covered 208 dependencies with the existing RUSTSEC-2024-0436 and RUSTSEC-2026-0173 exceptions. Keep the separate legacy benchmark tree isolated with scripts disabled. Its audit still reported five high and three critical findings. |
+
+The additional Debian 12 Node 24 preflight covered symlink and FIFO tests
+and the packed root alone with all three Wasm flavors, 79 application
+tests and 34,944 comparisons. It omitted Linux native, which left the
+worker issue for A4 to find. Comparative speed and large repeated Wasm
+workloads remain open.
+
+Keep the private local records in `target/p61-fixture-a3/`. The archive
+contains 404 checked files. The index binds 15 output hashes. These local
+archives cannot supply A4 observations.
+
+| File | SHA-256 |
+| --- | --- |
+| `private-local-a3-21b10aa.zip` | `0b8fcc11dd5dc1759e7097bb573f514b987ead05a90a71c7286cb0bb4bfee9b0` |
+| `a3-index.json` | `e8e9945e21debd7c88e47c5762853b7028bc357da62526b4336e2010a0879069` |
+| `campaign.json` | `bcea13777fe9fcbf8af351229fae1be7d3ff309f081e5d20b57f4fb3e0fb2f37` |
+| `ndarx-0.1.0-alpha.1.tgz` | `1bbb801a520c0a5fa03a826bd4344a4ab5ff6423c6b93013d8ba08e027f1bc6d` |
+| `ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz` | `4cd8c7d46aeb4b8d550e7a8749165712f0b577a573eea0cafc998b058a33b8b5` |
+
 ## A4 run 49105615890
 
 **2026-12-13. Failed fixture gate, cancellation confirmed.** After the
@@ -49,9 +138,8 @@ Four Python regression tests passed in each environment. Ten focused
 Vitest suites passed 2,888 tests per Node 22/24 native and forced
 relaxed-SIMD run. These checks used existing local builds.
 
-The next source needs its own complete clean A3, including the Linux
-fixture check, before a separately authorized new branch and A4 attempt.
-Do not rerun the failed revision or combine attempts.
+The [next source](#a3-successor-21b10aa) passed clean A3 and hosted
+fixture freshness. Preserve the failed revision and both attempts.
 
 ## A3 successor 5026f5a
 
@@ -796,7 +884,8 @@ between candidates.
 - [x] The empty-copy repair is committed at `01a3a61`, passed its own 51-command clean-SHA A3 matrix and 12-artifact audit, and its non-publishing A4 run `36256516775` attempt 1 was dispatched. Downstream hosted failures make that A3 historical for release purposes.
 - [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; `36233525958`, `36235951260` and `36237563777` were dispatched and found independent blockers. None is accepted.
 - [x] The [successor at `5026f5a`](#a3-successor-5026f5a) passed local A3. Its [A4 attempt](#a4-run-49105615890) failed fixture freshness.
-- [ ] The repaired successor passes its own complete clean A3 including Windows and Linux fixture regeneration.
+- [x] The [fixture repair](#a3-successor-21b10aa) passed clean A3 and hosted regeneration. Its [A4 attempt](#a4-run-49109134731) failed both Ubuntu native suites.
+- [ ] The worker repair passes its own complete clean A3 including GNU/Linux native tests and cross-host fixture regeneration.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 - [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
 - [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.

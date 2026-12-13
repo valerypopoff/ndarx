@@ -26,9 +26,12 @@ await new Promise((fulfill, reject) => {
 assert.equal(count, 1);
 assert.equal(result, kind === 'sum' ? 1000000 : kind === 'matmul' ? 256 : 1);
 let moduleRetained = null;
-if (process.platform === 'win32' && kind !== 'load') {
-  moduleRetained = process.report.getReport().sharedObjects.some(path =>
-    path.toLowerCase().endsWith('ndarx.win32-x64-msvc.node'));
-  assert.equal(moduleRetained, true, 'Windows native code must remain mapped after worker-only parallel work');
+if (process.platform === 'linux' || (process.platform === 'win32' && kind !== 'load')) {
+  const { header, sharedObjects } = process.report.getReport();
+  if (process.platform === 'win32' || header.glibcVersionRuntime) {
+    const target = process.platform === 'win32' ? 'win32-x64-msvc' : `linux-${process.arch}-gnu`;
+    moduleRetained = sharedObjects.some(path => path.toLowerCase().endsWith(`ndarx.${target}.node`));
+    assert.equal(moduleRetained, true, `${target} addon was unmapped after worker-only ${kind}`);
+  }
 }
 console.log(JSON.stringify({ kind, workerExit: 0, value: result, node: process.version, moduleRetained }));
