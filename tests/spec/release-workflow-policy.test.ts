@@ -190,12 +190,24 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(observations).toContain('retention-days: 30');
   });
 
-  it('checks the exact clean checkout inside both root-owned Linux build containers', () => {
-    const nativeBuild = job(rehearsal, 'build-native', 'build-wasm');
-    expect(nativeBuild.match(/git config --global --add safe\.directory \/build/g)).toHaveLength(2);
-    expect(nativeBuild.match(/test "\$\(git rev-parse --verify HEAD\)" = "\$\{\{ github\.sha \}\}"/g)).toHaveLength(2);
-    expect(nativeBuild.match(/test -z "\$\(git status --porcelain=v1 --untracked-files=all\)"/g)).toHaveLength(2);
-    expect(nativeBuild.match(/set -eu/g)).toHaveLength(2);
+  it('streams the Linux build without writing a helper into the checkout', () => {
+    const native = job(rehearsal, 'build-native', 'build-wasm');
+    expect(native).not.toMatch(/addnab\/docker-run-action|docker\.sock/);
+    expect(native).toContain('persist-credentials: false');
+    const linux = native.slice(native.indexOf('      - name: Build Linux addon'));
+    expect(linux).toContain('if: ${{ matrix.settings.docker }}');
+    expect(linux).toContain('BUILD_IMAGE: ${{ matrix.settings.docker }}');
+    expect(linux).toContain('TARGET: ${{ matrix.settings.target }}');
+    expect(linux).toContain('docker run --rm -i --user 0:0 --volume "$GITHUB_WORKSPACE:/build" --workdir /build');
+    expect(linux).toContain(`--env GITHUB_SHA --env RUST_VERSION --env TARGET --entrypoint sh "$BUILD_IMAGE" -eu <<'BUILD'`);
+    expect(linux).toContain('git config --global --add safe.directory /build');
+    const guard = linux.split('rustup toolchain install')[0];
+    expect(guard).toContain('head=$(git rev-parse --verify HEAD)');
+    expect(guard).toContain('if [ "$head" != "$GITHUB_SHA" ]');
+    expect(guard).toContain('status=$(git status --porcelain=v1 --untracked-files=all)');
+    expect(guard).toContain('if [ -n "$status" ]');
+    expect(linux).toContain('cargo build --release --locked --target "$TARGET"');
+    expect(linux).toContain('cp "target/$TARGET/release/libndarx_node.so" "ndarx.$binding.node"');
   });
 
   it('requires an exact earlier candidate and has no source-build or artifact fallback in promotion', () => {

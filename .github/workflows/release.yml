@@ -116,13 +116,14 @@ jobs:
           - target: aarch64-unknown-linux-musl
             host: ubuntu-latest
             docker: ghcr.io/napi-rs/napi-rs/nodejs-rust:lts-alpine@sha256:caac2d1b9194eada0c69e669e72763869701351d8957ab805cc45a43999d8be2
-            cross: true
           - target: x86_64-pc-windows-msvc
             host: windows-2025
     runs-on: ${{ matrix.settings.host }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
 
       - name: Install pinned Rust
         uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
@@ -155,65 +156,46 @@ jobs:
           --cargo-flags="--locked" --js false
         if: ${{ !matrix.settings.docker }}
 
-      - name: Build native addon with pinned Docker Rust toolchain
-        uses: addnab/docker-run-action@4f65fabd2431ebc8d299f8e5a018d79a769ae185 # v3
-        with:
-          image: ${{ matrix.settings.docker }}
-          options: >-
-            --user 0:0
-            -v ${{ github.workspace }}/.cargo-cache/git/db:/usr/local/cargo/git/db
-            -v ${{ github.workspace }}/.cargo/registry/cache:/usr/local/cargo/registry/cache
-            -v ${{ github.workspace }}/.cargo/registry/index:/usr/local/cargo/registry/index
-            -v ${{ github.workspace }}:/build
-            -w /build
-          run: |
-            set -eu
-            # The container runs as root against the runner-owned checkout.
-            # Trust only this mounted checkout so build.rs can read its exact
-            # clean Git identity instead of embedding a null identity.
-            git config --global --add safe.directory /build
-            test "$(git rev-parse --verify HEAD)" = "${{ github.sha }}"
-            test -z "$(git status --porcelain=v1 --untracked-files=all)"
-            rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
-            rustup default ${{ env.RUST_VERSION }}
-            rustc --version
-            cargo --version
-            cargo build --release --locked --target ${{ matrix.settings.target }}
-            target='${{ matrix.settings.target }}'
-            case "$target" in
-              x86_64-*) arch=x64 ;;
-              aarch64-*) arch=arm64 ;;
-              *) echo "Unsupported Linux release architecture: $target" >&2; exit 1 ;;
-            esac
-            abi="${target##*-}"
-            cp "target/$target/release/libndarx_node.so" "ndarx.linux-$arch-$abi.node"
-        if: ${{ matrix.settings.docker && !matrix.settings.cross }}
-
-      - name: Build cross-compiled addon with pinned Docker Rust toolchain
-        uses: addnab/docker-run-action@4f65fabd2431ebc8d299f8e5a018d79a769ae185 # v3
-        with:
-          image: ${{ matrix.settings.docker }}
-          options: >-
-            --user 0:0
-            -v ${{ github.workspace }}/.cargo-cache/git/db:/usr/local/cargo/git/db
-            -v ${{ github.workspace }}/.cargo/registry/cache:/usr/local/cargo/registry/cache
-            -v ${{ github.workspace }}/.cargo/registry/index:/usr/local/cargo/registry/index
-            -v ${{ github.workspace }}:/build
-            -w /build
-          run: |
-            set -eu
-            git config --global --add safe.directory /build
-            test "$(git rev-parse --verify HEAD)" = "${{ github.sha }}"
-            test -z "$(git status --porcelain=v1 --untracked-files=all)"
-            rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.settings.target }}
-            rustup default ${{ env.RUST_VERSION }}
-            rustc --version
-            cargo --version
-            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc
-            cargo build --release --locked --target ${{ matrix.settings.target }}
-            target='${{ matrix.settings.target }}'
-            cp "target/$target/release/libndarx_node.so" ndarx.linux-arm64-musl.node
-        if: ${{ matrix.settings.docker && matrix.settings.cross }}
+      - name: Build Linux addon in pinned Docker image
+        if: ${{ matrix.settings.docker }}
+        shell: bash
+        env:
+          BUILD_IMAGE: ${{ matrix.settings.docker }}
+          TARGET: ${{ matrix.settings.target }}
+        run: |
+          # Stream the script. A wrapper-created file would dirty the source before build.rs.
+          docker run --rm -i --user 0:0 --volume "$GITHUB_WORKSPACE:/build" --workdir /build \
+            --env GITHUB_SHA --env RUST_VERSION --env TARGET --entrypoint sh "$BUILD_IMAGE" -eu <<'BUILD'
+          git config --global --add safe.directory /build
+          head=$(git rev-parse --verify HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "Expected $GITHUB_SHA, found $head" >&2
+            exit 1
+          fi
+          status=$(git status --porcelain=v1 --untracked-files=all)
+          if [ -n "$status" ]; then
+            echo "Unexpected working tree changes before Linux build" >&2
+            printf '%s\n' "$status" >&2
+            exit 1
+          fi
+          echo "Building $TARGET from clean $head"
+          case "$TARGET" in
+            x86_64-unknown-linux-gnu)  binding=linux-x64-gnu ;;
+            x86_64-unknown-linux-musl) binding=linux-x64-musl ;;
+            aarch64-unknown-linux-gnu) binding=linux-arm64-gnu ;;
+            aarch64-unknown-linux-musl)
+              binding=linux-arm64-musl
+              export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc
+              ;;
+            *) echo "Unsupported Linux release target $TARGET" >&2; exit 1 ;;
+          esac
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
+          export RUSTUP_TOOLCHAIN="$RUST_VERSION"
+          rustc --version
+          cargo --version
+          cargo build --release --locked --target "$TARGET"
+          cp "target/$TARGET/release/libndarx_node.so" "ndarx.$binding.node"
+          BUILD
 
       - name: Upload native artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -179,6 +179,28 @@ Before publishing the retained candidate, the command seeds lightweight syntheti
 
 The same ephemeral registry rehearses recovery without altering retained archives. It removes the retained root's `next` tag first, removes all platform `next` tags, deprecates all eight retained versions, publishes synthetic forward-fix versions platform-first and root-last under a holding tag, then retargets `next` to the forward fix and removes the holding tag. Every state read is anonymous, and every step asserts that `latest` still points to the original baseline. Registry requests, child commands, log collection, and cleanup are bounded; Docker removal is checked before the temporary directory is deleted. Release CI runs this drill separately on Node 22 and 24 with a 30-minute job limit. This proves command shape and ordering without mutating npm; it does not replace a protected-environment review or a real post-publication check.
 
+## Linux release builds
+
+The four Linux targets share one `build-native` step in `release.yml`.
+Use the digest-pinned matrix image and stream the quoted script to
+`docker run --rm -i` on standard input. The runner owns the checkout.
+The container trusts only the mount at `/build`. Keep checkout credentials
+out of the container and leave the Docker socket on the runner.
+
+Before installing Rust, compare HEAD with `GITHUB_SHA` and capture the
+full porcelain status, including untracked files. Both Git commands
+must succeed. Refuse mismatches and print the changed paths. A wrapper
+that creates even one untracked script in the mounted checkout invalidates
+the [source check](alpha-candidate-evidence.md#a4-run-49113249557).
+Keep temporary files outside the checkout. Never ignore, delete or stage
+unexpected files to satisfy the gate.
+
+Use the requested Rust toolchain and locked Cargo graph. Preserve the
+arm64 musl cross-linker and verify the binding filename against the
+requested architecture and ABI. The Linux build produces a native
+addon only. The later package and runtime jobs verify installed identity
+and behavior on each supported Node version.
+
 ## CI release sequence
 
 Release evidence is deliberately split into two workflows. The dispatch-only

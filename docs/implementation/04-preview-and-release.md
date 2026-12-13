@@ -302,10 +302,11 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49109134731)
-records Linux native worker failures at `21b10aa`. Repeat A3 with the
-[cross-host fixture checks](../testing.md#float32-fixture-reproducibility)
-and [native worker checks](../testing.md#native-worker-teardown). The
+**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49113249557)
+records Linux build failures at `521469b`. Repeat A3 with the
+[fixture](../testing.md#float32-fixture-reproducibility),
+[worker](../testing.md#native-worker-teardown) and
+[Docker source checks](../releasing.md#linux-release-builds). The
 [campaign review](../qualification-campaign.md) covers all seven native
 targets and the bounded Wasm policy. Large repeated workloads require
 native. Confirm spend, retention and separate authorization for the new

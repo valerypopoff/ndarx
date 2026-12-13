@@ -1,8 +1,9 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-13.** The [fixture repair at `21b10aa`](alpha-candidate-evidence.md#a3-successor-21b10aa)
-passed all 98 commands. [A4 failed Linux worker teardown](alpha-candidate-evidence.md#a4-run-49109134731).
-Repeat the complete matrix on the next freeze, including Linux native checks.
+**2026-12-13.** The [worker repair at `521469b`](alpha-candidate-evidence.md#a3-successor-521469b)
+passed all 98 Windows commands and the Linux gates. [A4 failed in the Linux
+release builds](alpha-candidate-evidence.md#a4-run-49113249557). Repeat the
+complete matrix on the next freeze, including the Docker source checks.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -117,7 +118,8 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer was committed at `01a3a61` and passed its own 51-command clean-SHA A3 before A4 run `36256516775`; that run failed downstream, so this is historical health only.
 - [x] The downstream-repair successor `5026f5a` passed clean A3. Its hosted attempt found Float32 fixture drift.
 - [x] The fixture repair at `21b10aa` passed A3 including pinned Linux regeneration. A4 passed the fixture job and exposed a Linux native crash.
-- [ ] The worker repair passes its own clean A3 with cross-host fixtures and GNU/Linux native teardown checks.
+- [x] The worker repair at `521469b` passed A3 and all hosted quality and safety prerequisites. A4 stopped in Linux packaging.
+- [ ] The build workflow repair passes a fresh A3 including Docker source verification.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -488,6 +490,12 @@ ELF flags, test results and clean diffs. Run the full native `npm run test:ci`
 on both Node majors in debug mode and the two affected suites in release
 mode. The earlier Linux preflight exercised only the packed Wasm fallback
 and fixtures. Keep the hosted matrix intact.
+
+Exercise the [Linux release step](releasing.md#linux-release-builds)
+from the reviewed workflow against a clean bundle clone before dispatch.
+Verify the selected revision, the four target-to-filename mappings and
+rejection of a wrong SHA, failed Git command and unexpected untracked
+file. Keep the checkout untouched and save the diagnostics outside it.
 
 The pinned fixture environment and audit tooling are setup dependencies, not performance
 measurements. Install/select them deliberately if needed. If unavailable, state which check

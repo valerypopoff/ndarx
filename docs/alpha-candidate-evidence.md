@@ -11,6 +11,99 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49113249557
+
+**2026-12-13. Linux release builds failed. Cancellation confirmed.**
+The owner authorized one new branch and one rehearsal after the
+[clean A3 pass](#a3-successor-521469b). GitHub resolved the new branch
+`codex/p61-worker-repair` to `521469b8b6cfe2756ed077ec074da6053f44f0ad`
+for [Release #10](https://github.com/valerypopoff/ndarx/actions/runs/49113249557)
+attempt 1. The request used `mode=rehearsal` and that full `source_revision`.
+
+All 19 prerequisites passed, including the NumPy fixture check, all six
+JS jobs, Wasm, audits, sanitizers, Miri and all three extended fuzz targets.
+On Ubuntu [Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49113249557/job/151077680468)
+and [Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49113249557/job/151077680472)
+each passed all 5,558 native tests, including 19 memory and eight consumer
+workflow tests. Both Release #9 failures cleared.
+
+The [x64 musl](https://github.com/valerypopoff/ndarx/actions/runs/49113249557/job/151083086789),
+[arm64 musl](https://github.com/valerypopoff/ndarx/actions/runs/49113249557/job/151083086828)
+and [x64 GNU](https://github.com/valerypopoff/ndarx/actions/runs/49113249557/job/151083086929)
+jobs stopped after the image pulls, before toolchain output. The operator
+cancelled the rest per the campaign rule. The final attempt inventory
+at 13:24:55 UTC contains 19 successes, three failures, 12 cancellations
+and no artifacts. The arm64 GNU job was cancelled. GitHub lists some
+downstream jobs before matrix expansion. No archive bundle, observations,
+A5 approval, tag or publication resulted. Remote `main` stayed at `5d1616b`.
+
+The hosted shell used silent tests. In an isolated clone of the exact
+bundle, the [pinned wrapper's file write](https://github.com/addnab/docker-run-action/blob/4f65fabd2431ebc8d299f8e5a018d79a769ae185/entrypoint.sh)
+produced `?? semicolon_delimited_script` in the runner workspace and
+reproduced the failing clean-source check. Both build steps used this
+wrapper. The [local repair](releasing.md#linux-release-builds) streams
+the script to Docker and reports the failing revision or paths. It keeps
+the clean-source requirement and all four Linux targets.
+
+**Local build checks.** The revised workflow's inner shell compiled
+the frozen `521469b` bundle in all three digest-pinned images with
+Rust 1.95.0 and locked Cargo dependencies. The x64 and arm64 GNU and
+musl builds each produced the expected filename, contained the commit
+bytes and left their source clean. The temporary containers were
+discarded. Keep the binary hashes in the four `local-*.log` files.
+These checks cover compilation only. Installed runtime validation and
+the complete hosted workflow remain open.
+
+Separately, the parsed workflow shell ran with a stub compiler in a
+disposable checkout. It selected all four filenames and rejected a bad
+target, wrong SHA, failed Git status, untracked wrapper script, unstaged
+edit and staged edit. Five focused suites passed 80 tests per Node major
+and backend on existing Windows builds. The runtime, compatibility,
+documentation and harness type checks passed.
+
+Preserve the request, metadata, original logs and local checks under
+`target/a4-521469b/`. The 346-entry archive `logs-49113249557-1.zip`
+has SHA-256 `e764ddb5ebec94541cd79fae24bb35c864becd63d841f6f52123d2290fb4956f`.
+The local workflow edits are outside this attempt and require a new
+freeze, A3 and authorization before another branch and A4.
+
+## A3 successor 521469b
+
+**2026-12-13. Historical A3 pass.** Reviewed commit
+`521469b8b6cfe2756ed077ec074da6053f44f0ad`, tree
+`5e6f25477f593aced6a414a291acd0fe44ff794c`, contains 12 changes
+since `21b10aa`. Both checkouts matched all 699 source files. The
+detached Windows checkout and separate Linux bundle clones stayed clean.
+All 98 Windows commands passed from 16:47 to 17:05 Tbilisi time.
+
+| Gate | Result on the frozen source |
+| --- | --- |
+| Windows | 827 default and 824 no-default core tests. Node 22.22.3 and 24.15.0 each passed 5,558 native and 5,453 scalar Wasm tests with 105 native-only skips in Wasm. Parity covered 791 direct fixtures, 336 randomized fixtures, eight ownership checks and five errors. |
+| Linux native | Debian 12 x64, glibc 2.36 and Rust 1.95.0. Node 22.23.5 and 24.22.3 each passed 5,558 debug tests and the 27 optimized regression tests. Both addons had NODELETE and reported the exact commit. Each major passed 30 sequential worker exits with one mapping. |
+| Fixtures and installations | Both Windows Python versions and pinned Linux NumPy with default and Nehalem selection left 96 files unchanged. Both Windows Node majors passed native and root-only installations, upgrade, rollback and removal. Linux Node 24 passed the installed root-only three-flavor checks, 79 tests and 34,944 comparisons. |
+| Applications and memory | Windows reported 139,776 comparisons across 20 bounded rows. All errors were below half their allowance. Four explicit-GC probes and 30 ordinary controls passed. Peak RSS reached 842,485,760 bytes and maximum growth was 80,314,368 bytes. Node 24 Float64 contiguous export growth was 31.5–32.2 MiB. |
+| Audits | Both root npm audits were clean. Strict Cargo audit passed on 208 dependencies with existing exceptions RUSTSEC-2024-0436 and RUSTSEC-2026-0173. Preserve isolation of the separate legacy benchmark tools, which still reported five high and three critical findings. |
+
+**Retained adverse result.** Two Node 22 documentation tests reached the
+10-second cleanup timeout on Linux. Both passed in isolation on both
+majors. The complete repeat used a dedicated temporary directory after
+the concurrent Windows release build finished. The debug addon hashes
+were identical and no timeouts changed. The cause of the slow cleanup
+remains unconfirmed. Preserve both Linux logs. Neither failure involved
+worker teardown. No comparative speed measurements were taken.
+
+The private evidence set under `target/p61-worker-a3/` includes 416
+verified files and an index of 15 build outputs.
+
+| File | SHA-256 |
+| --- | --- |
+| `private-local-a3-521469b.zip` | `a7443b19d12778ff1be5e4a83332a97c24ccd4ec40ad55f86f50426d73c79224` |
+| `a3-index.json` | `9c5a152fb442a0f7e2cddd968d6d7422b65275b1edd169a31b48d58bbccf1760` |
+| `linux-native-index.json` | `267668aba4e467527539b6ef133930aff021a9273c081ba1e95f4b72284df6d4` |
+| `campaign.json` | `52f292d84e37304d6afbf94a5c5dfc587cdc3313cf1deceb70c27a56faf51a8f` |
+| `ndarx-0.1.0-alpha.1.tgz` | `eb8ac05268fc292d0c5123606e9d879a479f01f6f0170e809d78dda1af883757` |
+| `ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz` | `206fba235ed36c66d8c9ba0d88156edf9a10d6a9f1afe717072499572b3507d9` |
+
 ## A4 run 49109134731
 
 **2026-12-13. Both Ubuntu native jobs failed. Cancellation confirmed.**
@@ -60,9 +153,8 @@ Linux build and the existing Windows native build. Each Linux major also
 ran 30 sequential workers alternating import alone and a sum. All exited
 cleanly with one addon mapping after each exit. Debug and optimized ELF
 headers both listed `NODELETE`. These diagnostics use working-copy changes outside
-the frozen commit. Require [clean A3](alpha-candidate-preparation.md)
-on a new reviewed revision and new authorization for another branch and
-rehearsal. Preserve this attempt separately.
+the frozen commit. The [worker successor](#a3-successor-521469b)
+subsequently passed clean A3 and both hosted Ubuntu suites.
 
 ## A3 successor 21b10aa
 
@@ -885,7 +977,8 @@ between candidates.
 - [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; `36233525958`, `36235951260` and `36237563777` were dispatched and found independent blockers. None is accepted.
 - [x] The [successor at `5026f5a`](#a3-successor-5026f5a) passed local A3. Its [A4 attempt](#a4-run-49105615890) failed fixture freshness.
 - [x] The [fixture repair](#a3-successor-21b10aa) passed clean A3 and hosted regeneration. Its [A4 attempt](#a4-run-49109134731) failed both Ubuntu native suites.
-- [ ] The worker repair passes its own complete clean A3 including GNU/Linux native tests and cross-host fixture regeneration.
+- [x] The [worker repair](#a3-successor-521469b) passed A3 and both hosted Ubuntu suites. [Release #10](#a4-run-49113249557) failed during Linux packaging.
+- [ ] The Linux build repair passes its own clean A3, including the Docker source checks.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 - [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
 - [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.
