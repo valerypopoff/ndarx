@@ -7,7 +7,9 @@ The [competitive plan](docs/competitive-improvement-plan.md) and
 validation. Dated instructions below preserve their original context.
 The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
-passed on one host. Large repeated work requires native. The general Wasm
+passed on one host. The [successor](docs/alpha-candidate-evidence.md#a3-successor-5026f5a)
+passed local A3 at `5026f5a` but failed hosted fixture freshness.
+Large repeated work requires native. The general Wasm
 lifetime issue, hosted qualification, current speed and production readiness
 remain open.
 
@@ -22,7 +24,6 @@ to choose improvements. [The application protocol](docs/implementation/08-applic
 defines the required matrix and stop conditions. No milestone requires
 outside testers, downloads or adoption. Report external experience only
 when observed. Prior dated tester requirements are historical.
-repeated large preview jobs.
 
 ## Historical status and future release requirements
 
@@ -60,12 +61,14 @@ local work into repeatable application, documentation and delivery checks.
 passed locally on Windows. Preserve the numerical and worker recovery
 regressions. [Two blind integrations](docs/developer-preview.md#p44-blind-integration-rehearsal)
 passed locally. The [A5 verifier](docs/application-evidence.md) is integrated.
-Next review the successor source, runtime scope, access and hosted costs.
+The [A4 failure](docs/alpha-candidate-evidence.md#a4-run-49105615890)
+has a local fixture repair. Requalify the successor before another
+[hosted campaign](docs/qualification-campaign.md).
 
 ## Current implementation checkpoint
 
-[Alpha delivery](docs/alpha-delivery-plan.md) requires a new clean source,
-hosted jobs and retained observations, then A5 on the exact bundle.
+[Alpha delivery](docs/alpha-delivery-plan.md) requires a successful hosted
+rehearsal on the frozen source and A5 on that exact retained bundle.
 The A5 verifier and promotion binding passed local contract tests. The existing
 release machinery still requires protected authority, registry verification
 and a monitored observation period.
@@ -120,7 +123,7 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
-| M6 | Windows pair qualified locally. Blind tasks and promotion checks rehearsed. No current hosted A4 bundle. | Requalify the expanded examples, run A3–A5 with fresh blind tasks, then authorized A6 and seven clean days. |
+| M6 | A4 stopped on Float32 fixture drift at `5026f5a`. Local repair checks passed. | Repeat A3, complete an authorized hosted rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
 | M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
@@ -478,11 +481,11 @@ Work:
 
 1. Review the implemented R2.1-B/C closure and synchronized version, rehearsal/promotion firewall,
    changelog, limitations and checklist. Freeze the final full SHA after this source closure.
-2. Dispatch the non-publishing release rehearsal against that exact SHA. It reruns quality and
+2. After explicit approval, dispatch the non-publishing rehearsal against that exact SHA. It reruns quality and
    extended safety, builds the root plus seven platform archives once, validates them, and retains
    the R2.1-B representative alpha observations and one candidate record, manifest, archive and
    report bundle with explicit retention. The report integration is source complete;
-   the first hosted rehearsal is the remaining evidence gate.
+   one complete successful hosted rehearsal is still required.
 3. Run the [A5 application matrix](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion) in fresh Windows 11 and Linux projects across both Node majors, with native and bounded fallback workloads.
 4. Run two isolated blind AI tasks against public instructions and hidden cases. Bind all required evidence to the retained manifest and candidate identity.
 5. Resolve every severity-0/1 issue and repeat on new retained archives after any code change.

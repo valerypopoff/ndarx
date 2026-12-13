@@ -381,7 +381,7 @@ target, then flushes same-directory temporary files with fixed LF newlines and
 atomically replaces `fixtures.json`, `randomized-alpha-fixtures.json`,
 `float32-kernel-reference.json` and `reduction-recipes.json` only after each complete document has been written
 and synced. This is per-file atomicity, not a four-file transaction. The direct
-1281-case output remains the named evidence corpus; the deterministic 336-case
+1,317-case output remains the named evidence corpus. The deterministic 336-case
 output uses manifest-owned PCG64 seed substreams and does not require Python
 during ordinary tests. The separate 110-case Float32 reference retains the frozen
 expectation source; promoted runtime cases live in the main corpus. The gold generator builds a complete sibling
@@ -390,6 +390,17 @@ generation. Removed fixture definitions therefore cannot leave stale committed
 data. If a process is interrupted during the Windows directory swap, the next
 invocation recovers the orphaned backup before generating again, preserving the
 prior corpus.
+
+The same NumPy version can select different power and matrix kernels on
+different hosts. For the small Float32 fixtures, `float32_binary` evaluates
+the usual NumPy operation and checks it against a reproducible result before
+writing either corpus. Power rounds both operands to Float32, evaluates with
+guard digits, then rounds the result to Float32. The observed NumPy power must
+agree within one Float32 step. Matrix products use separate Float32 products
+and additions in increasing inner-index order. Both paths check shape, dtype,
+special values, exact zero signs and the existing numerical budget. This
+choice only affects fixture generation. Keep the [cross-host checks](testing.md#float32-fixture-reproducibility)
+and the exact Git diff gate.
 
 The support floor follows the [official Node.js release status](https://nodejs.org/en/about/previous-releases): Node 22 and 24 are LTS, while the former Node 18 and 20 lines are end-of-life. Do not restore an EOL runtime merely because N-API remains binary-compatible.
 
@@ -601,7 +612,7 @@ line endings. Its regression test still rejects semantic reference drift.
 Workflow-policy tests likewise normalize checkout line endings before applying
 literal negative-control mutations; mutation fixtures must exercise their intended
 workflow change on Windows as well as LF-only checkouts.
-The Phase-A Vitest snapshot and the two exact NumPy 2.2.6 cross-validation fixture JSON files
+The Phase-A Vitest snapshot and all four NumPy 2.2.6 cross-validation fixture JSON files
 are explicitly checked out with LF through `.gitattributes`. Vitest and the fixture generator
 may rewrite unchanged files during a full suite or freshness check; without this policy, a
 Windows `core.autocrlf` checkout can become semantically unchanged but operationally dirty, and
@@ -1172,6 +1183,7 @@ families in the exact environment:
 
 ```bash
 python -m pip install -r requirements-fixtures.txt
+python tests/crossval/test_float32_references.py
 npm run fixtures:generate
 git diff -- tests/crossval/fixtures.json tests/crossval/randomized-alpha-fixtures.json tests/crossval/float32-kernel-reference.json tests/crossval/reduction-recipes.json tests/gold/fixtures
 ```

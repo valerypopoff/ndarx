@@ -302,15 +302,14 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-The [campaign review](../qualification-campaign.md) fixes the intended
-scope and runner limits. Check the [A3 ledger](../alpha-candidate-evidence.md)
-and obtain separate cost authorization before hosted execution.
-
-Prerequisites include the ready local product, reviewed source freeze and the
-decision to resume paid work under the existing cost boundary. Record actual
-external feedback when available. The current validated-alpha scope also
-requires closure of its advertised Wasm behavior or an explicit, implemented
-and tested support-policy decision before claiming that scope ready.
+**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49105615890)
+records the failed fixture gate at `5026f5a`. Repeat A3 with the
+[cross-host fixture checks](../testing.md#float32-fixture-reproducibility). The
+[campaign review](../qualification-campaign.md) covers all seven native
+targets and the bounded Wasm policy. Large repeated workloads require
+native. Confirm spend, retention and separate authorization for the new
+branch and single rehearsal before starting A4. Repeat preparation for
+any change to the frozen source.
 
 1. Select exact targets from `package-contract.mjs` and describe any intended
    support-policy change. Inspect `.github/workflows/{ci,safety,release,

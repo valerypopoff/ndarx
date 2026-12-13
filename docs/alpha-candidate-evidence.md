@@ -11,6 +11,138 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49105615890
+
+**2026-12-13. Failed fixture gate, cancellation confirmed.** After the
+repository became public, the owner authorized one new branch push and one
+rehearsal. The remote `codex/p61-candidate` matched the full A3 revision
+below. GitHub accepted [run 49105615890](https://github.com/valerypopoff/ndarx/actions/runs/49105615890)
+attempt 1. The revision and metadata job passed. The
+[NumPy freshness job](https://github.com/valerypopoff/ndarx/actions/runs/49105615890/job/151053481882)
+failed on the exact Git diff after regeneration. The run ended
+`cancelled` at 11:47:47 UTC. GitHub listed one success, one failure,
+26 cancelled jobs and zero artifacts. No candidate, A5 approval, tag
+or npm release resulted. Remote `main` stayed at `5d1616b`.
+
+The [50-job plan](qualification-campaign.md) used only standard public
+runners. The previous private-repository budget estimate no longer applies.
+Preserve the run, jobs, artifact inventory and raw diff under
+`target/a4-5026f5a/`. The original 195-entry log archive
+`logs-49105615890-1.zip` has SHA-256
+`bdcf603be66e712c0b937a49dff5054e83f84b9683569db16b112231f64c1940`.
+
+With NumPy 2.2.6, A3 regenerated on Windows CPython 3.14.3. Hosted
+CPython 3.12.10 changed 49 Float32 cells across ten cases in
+`fixtures.json` and one matching power cell in `float32-kernel-reference.json`.
+Power differed by one Float32 step. Matrix multiplication and the normalized
+projection differed by up to eight steps. The largest difference used 6.46%
+of the existing error allowance. No ndarx computation ran in the failed job.
+
+**Local repair only.** The [generator and tests](testing.md#float32-fixture-reproducibility)
+retain the original expected bytes and comparison limits. The matrix drift
+also reproduced on Windows and Linux CPython 3.12.10. The local hosts did
+not exhibit the power drift. Replaying all 50 changed values reconstructed
+both original documents exactly. Two regenerations each on Windows
+3.12.10 and 3.14.3 and the pinned Linux 3.12.10 wheel with default and
+Nehalem OpenBLAS selection left all 96 files unchanged per checkout.
+Four Python regression tests passed in each environment. Ten focused
+Vitest suites passed 2,888 tests per Node 22/24 native and forced
+relaxed-SIMD run. These checks used existing local builds.
+
+The next source needs its own complete clean A3, including the Linux
+fixture check, before a separately authorized new branch and A4 attempt.
+Do not rerun the failed revision or combine attempts.
+
+## A3 successor 5026f5a
+
+**2026-12-13. Historical P6.1 and local A3 pass.** The
+operator was the repository owner. The reviewed source was branch
+`codex/p61-candidate`, commit `5026f5a12e80fd9f90b8d21ba215ef6e6d1504d6`,
+tree `6a193f988c1427cc0cd58230410bf11b79319f9b`. A separate clean checkout
+verified all 698 source paths after line-ending normalization, including
+76 changes since the Windows preview at `6f8c108`. Both the index and
+working tree stayed clean. These closeout notes live outside that freeze.
+
+The successor includes the expanded applications, A5 evidence and promotion
+checks, refreshed compatibility inventory, bounded Wasm documentation and
+[rehearsal safeguards](qualification-campaign.md). The workflow checks
+the requested full revision before checkout. Run verification accepts the
+plain workflow path returned by Actions and the exact supported qualified
+forms. Regression tests cover workflow identity, runner limits and missing
+A5 evidence. No arithmetic, native or Wasm implementation changed since
+`6f8c108`. Retain the three [A2 decisions](alpha-delivery-plan.md) for the
+worker-aware reductions, capped pool and borrowed preallocated ufunc path.
+Q1/Q2 and comparative speed remain open. Host conditions for a repeat of
+the [noisy control](implementation/06-performance.md#m2-run-one-bounded-current-measurement-campaign)
+did not change. No comparative timings were accepted or repeated.
+
+**Adverse run retained.** The first freeze `f136e01` stopped in Node 22
+native validation. A release-archive test expected a schema error before
+providing the required A5 Git blob. The verifier correctly rejected missing
+evidence first. The repair tests each rejection independently. Both majors
+passed the 60 focused tests. An early Linux probe also needed compiled
+JavaScript. The final run started afresh with separate outputs and a fresh
+Cargo target. No earlier pass supplied a row.
+
+### Local verification
+
+The Windows index covers 93 consecutive successful commands from 14:43
+to 14:59 Tbilisi time, including command hashes, times and 15 final
+artifact hashes. Host build 26300, Core Ultra 5 245KF, Node 22.22.3 with
+npm 10.9.8 and Node 24.15.0 with npm 11.12.1. Rust and Cargo 1.95.0,
+wasm-pack 0.13.1, no inherited compiler tuning or incremental compilation.
+The index records the actual release fingerprints.
+
+| Gate | Observed on this revision |
+| --- | --- |
+| Rust and build | Formatting, Clippy, default (827) and no-default (824) core tests, feature checks, diagnostics, layout and allocation passed. |
+| Each Windows Node major | 5,557 native and 5,453 scalar Wasm tests passed before adding SIMD. 104 native-only skips per Wasm run. Parity passed 791 direct and 336 randomized NumPy fixtures, eight ownership and five error cases. |
+| Contracts and freshness | Checked 60 runtime exports, 20 types and 23 array members, declaration consumers, entrypoint isolation, runtime contracts, harnesses, docs, compatibility generation and drift. NumPy 2.2.6 regeneration left the checkout clean. |
+| Packaging and recovery | Native pair and root alone installed separately on both majors. CJS, ESM, strict types, all three Wasm flavors and 18 matched files verified. Each installation passed 30 telemetry, 44 batch and five financial tests with zero skips. Upgrade from the preview, rollback and removal passed. |
+| Applications | 20 bounded rows, 139,776 reference comparisons, worst error below 50% of allowance. Both precisions for telemetry and projection, Float64 for financial time series. |
+| Memory | Four explicit-GC probes passed with maximum peak and steady growth of 28 and 21.2 MiB. All 30 ordinary native controls passed without forced collection. Peak RSS stayed below 804 MiB and growth below 76 MiB against 1 GiB and 128 MiB limits. Three Node 24 Float64 contiguous export runs grew by 31.5–32.2 MiB. |
+| Audits | Production and full root npm audits clean. Strict Cargo audit passed for 208 dependencies against 1,641 advisories at `9af89d8dc6de67777f9d58b78106c8add835ea2b` with existing exceptions RUSTSEC-2024-0436 and RUSTSEC-2026-0173. Keep the isolated legacy JS benchmark dependencies restricted to trusted inputs with install scripts disabled. Their separate audit still reports five high and three critical findings. |
+
+**Additional offline Debian 12 x64 preflight.** A clean bundle clone on
+glibc 2.36, Node 24.22.3 and npm 11.19.1 passed the three symlink and FIFO
+tests skipped on Windows, 22 helpers and 82 preview tests. Seven checks
+requiring an install were skipped in checkout mode. The installed root-only
+archive then passed all three flavors, all 79 application tests and five
+more reference cases (34,944 comparisons). No Linux native binary was
+tested. Keep repeated large work on native and preserve the previous Wasm
+stress failures. The [bounded fallback limits](runtime-support.md#node-targeted-wasm)
+remain in force.
+
+### Local evidence and original request
+
+Private files under `target/p61-verified/` are local records. Preserve them
+before clearing build caches. The ZIP includes the Git bundle, command logs,
+local archives, receipts, isolated first attempt and a checked SHA256SUMS
+inventory of 451 files. It cannot supply a hosted release record.
+
+| File | SHA-256 |
+| --- | --- |
+| `private-local-a3-5026f5a.zip` | `1144ca8e971a030e36038d92bd0d0b4c622385e0ffaa2d522d4b1eb37b15bbef` |
+| `a3-index.json` | `e0804895d1d8513086434d564bacd403ab0a7bfb96c7be153afb3b86e66b5be2` |
+| `campaign.json` | `de1b9153be7ae61135348c384ef55a17a8fab8c58c4285e5d4e9cd2bcb164cf0` |
+| `ndarx-0.1.0-alpha.1.tgz` | `8ff1b125ecf4485aefd82fabe8cdcad5c290538566892ba5905e25ad31c9e3c4` |
+| `ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz` | `0ce08808cd3c10d274cfb2a3a7a3ff0ca6c889866b1f9c0666be9fed4056df40` |
+
+The one authorized [non-publishing A4 run](#a4-run-49105615890)
+used this request body for `release.yml`. Its approval is spent.
+
+```json
+{"ref":"codex/p61-candidate","inputs":{"mode":"rehearsal","source_revision":"5026f5a12e80fd9f90b8d21ba215ef6e6d1504d6"}}
+```
+
+A successful A4 must retain
+eight archives and four observations from one successful attempt. A5
+requires fresh applications and blind sessions on those unexpired bytes.
+Verify package authority and actual protected approval before A6. The
+`npm-publication` environment lookup returned 404 during this review.
+
+## Prior attempts
+
 Historical 2026-09-27 snapshot. **Status: `5d1616b` local A3 matrix passed, but
 hosted A4 run `36344595275` failed a missing compatibility-matrix freshness
 gate and was canceled. No candidate bundle exists.** The exact
@@ -647,8 +779,8 @@ between candidates.
 
 ## Readiness checklist
 
-- [ ] A release operator and the authorized hosted workflow/repository access are recorded.
-- [ ] The T/B/F cases, references, budgets and negative controls are frozen and rehearsed locally.
+- [x] The repository owner, admin access and active release workflow are recorded. Campaign spending and dispatch require separate approval.
+- [x] The T/B/F cases, references, budgets and negative controls are frozen and rehearsed locally.
 - [ ] Windows 11 x64 and Linux, complementary Node majors, native and bounded fallback, and both isolated blind environments are prepared.
 - [x] Local [P4.5 negative tests](developer-preview.md#p45-promotion-rehearsal) cover incomplete or mismatched evidence and the protected workflow wiring. The hosted decision remains open.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
@@ -663,7 +795,8 @@ between candidates.
 - [x] The empty-index repair is committed at `09e696e`, passed its own 51-command clean-SHA A3 matrix, and its authorized non-publishing A4 run `36237563777` attempt 1 was dispatched. Hosted failures make that A3 historical for release purposes.
 - [x] The empty-copy repair is committed at `01a3a61`, passed its own 51-command clean-SHA A3 matrix and 12-artifact audit, and its non-publishing A4 run `36256516775` attempt 1 was dispatched. Downstream hosted failures make that A3 historical for release purposes.
 - [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; `36233525958`, `36235951260` and `36237563777` were dispatched and found independent blockers. None is accepted.
-- [ ] The next downstream-repair exact source is frozen and passes its own complete clean-SHA A3 matrix before another A4 dispatch.
+- [x] The [successor at `5026f5a`](#a3-successor-5026f5a) passed local A3. Its [A4 attempt](#a4-run-49105615890) failed fixture freshness.
+- [ ] The repaired successor passes its own complete clean A3 including Windows and Linux fixture regeneration.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 - [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
 - [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.

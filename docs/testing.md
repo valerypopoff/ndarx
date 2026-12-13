@@ -921,6 +921,30 @@ Run `node --test examples/preview-consumer/prepare-local.test.mjs` for the
 identity, skipped-flavor and isolation failure cases.
 Use the [freeze checklist](../plan.md#one-qualification-pass) before handoff.
 
+## Float32 fixture reproducibility
+
+Run these checks in a clean candidate checkout. Use the Windows build
+environment and repeat on Linux x64 with CPython 3.12.10 and the
+`requirements-fixtures-ci.txt` wheel from CI. For Linux, install with
+`python -m pip install --only-binary=:all: --require-hashes -r requirements-fixtures-ci.txt`.
+Record the actual Python and NumPy builds with the SHA.
+
+```sh
+python -c "import sys, numpy as np; print(sys.version, np.__version__)"
+python tests/crossval/test_float32_references.py
+npm run fixtures:generate
+git diff --exit-code -- tests/crossval/fixtures.json tests/crossval/randomized-alpha-fixtures.json tests/crossval/float32-kernel-reference.json tests/crossval/reduction-recipes.json tests/gold/fixtures
+git status --porcelain=v1 --untracked-files=all
+```
+
+The last command must print nothing. The regression tests replay the weak
+power and transposed matrix entries from [the failed rehearsal](alpha-candidate-evidence.md#a4-run-49105615890).
+They also exercise rejection of excessive drift, signed-zero changes,
+invalid shape, dtype and nonfinite outputs. Keep the native NumPy calculation
+in the [generator](../tests/crossval/generate_crossval.py). The independent
+runtime tests still compare both backends with the committed corpus. Preserve
+unexpected differences and diagnose them before changing any fixtures.
+
 ## View and tooling regressions
 
 Run `python tests/crossval/generate_crossval.py` with NumPy 2.2.6. The 36

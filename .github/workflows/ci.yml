@@ -129,6 +129,9 @@ jobs:
           --require-hashes
           --requirement requirements-fixtures-ci.txt
 
+      - name: Check Float32 reference rounding and rejection cases
+        run: python tests/crossval/test_float32_references.py
+
       - name: Regenerate reviewed fixtures
         run: npm run fixtures:generate
 

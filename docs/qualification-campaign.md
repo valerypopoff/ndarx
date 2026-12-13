@@ -5,6 +5,11 @@ of `0.1.0-alpha.1`. The [evidence ledger](alpha-candidate-evidence.md)
 identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
+**2026-12-13.** The owner made the repository public before dispatch.
+[Run 49105615890](alpha-candidate-evidence.md#a4-run-49105615890) failed
+fixture freshness and was cancelled. Preserve the branch. A successor
+needs new source verification and its own authorization.
+
 ## Scope and access
 
 - Keep all [seven native packages](releasing.md#artifact-contract) on Node
@@ -16,9 +21,9 @@ does not authorize a transfer, a charge, a tag or a registry operation.
   and owns incident response. Before spending, confirm the operator, current
   [runner availability](https://docs.github.com/en/actions/reference/runners/github-hosted-runners),
   remaining plan allowance, spending controls, retention and role access.
-  On 2026-12-13 the repository was private, admin access available, Actions
-  enabled, `release.yml` active and the main branch unprotected. Recheck
-  before execution. Review the exact remote commit even on a new branch.
+  On 2026-12-13 the repository was public at dispatch with admin access,
+  Actions enabled and `release.yml` active. Recheck before execution.
+  Review all outgoing commits, logs and artifact inputs for public exposure.
 - All eight public npm package lookups returned 404 on that date. Names
   are unreserved. Recheck before any separately approved bootstrap.
   The protected `npm-publication` environment lookup returned 404. Verify
@@ -55,25 +60,24 @@ listed group. Job limits apply separately to each matrix child.
 | Four observations, final evidence | 2 L | Incomplete | 60, 4 | 90, 10 |
 
 The [workflow regression](../tests/spec/release-workflow-policy.test.ts)
-checks the 50 jobs, runner classes and aggregate limits. At
-[standard private runner rates](https://docs.github.com/en/billing/reference/actions-runner-pricing)
-reviewed 2026-12-13, ignoring included minutes, discounts and taxes:
+checks the 50 jobs, runner classes and aggregate limits. All labels are
+[standard GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories).
+**Runner compute costs US$0 while the repository is public and these
+standard labels are used.** Check visibility, runner classes, cache and
+[storage settings](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+at each review. Reprice any change before committing to paid resources.
 
-| OS | Jobs | USD/min | Planned runner minutes | Sum of timeout minutes |
-| --- | ---: | ---: | ---: | ---: |
-| Linux | 37 | 0.006 | 360 | 929 |
-| Windows | 5 | 0.010 | 48 | 115 |
-| macOS | 8 | 0.062 | 46 | 180 |
-| Total | 50 | | 454 ($5.49) | 1,224 ($17.88) |
+| OS | Jobs | Planned runner minutes | Sum of timeout minutes |
+| --- | ---: | ---: | ---: |
+| Linux | 37 | 360 | 929 |
+| Windows | 5 | 48 | 115 |
+| macOS | 8 | 46 | 180 |
+| Total | 50 | 454 | 1,224 |
 
-**Proposed A4 spending ceiling of US$20** covers one attempt, including
-rounding, cancellation overhead and storage reserve. Allow roughly 1–2
-hours elapsed plus queue time. The timeout sum is a compute model.
-It cannot guarantee an invoice cap. Check account budgets and any
-[storage charges](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
-before dispatch. Allow up to 1 GiB-month for artifacts ($0.25 at list
-price), keep caches within the included allocation and stop if the reserve
-or the approved limit would be exceeded. No reruns under this request.
+Allow roughly 1–2 hours elapsed plus queue time. The earlier US$20
+proposal assumed a private repository. Keep caches within the included
+allocation and stop on any unexpected paid dependency. One approval
+covers exactly one attempt.
 
 Reserve existing Windows 11 x64 and local Debian 12 x64 Docker capacity for
 [A5](application-evidence.md). Allow half a day including two fresh
@@ -83,8 +87,8 @@ the glibc 2.36 floor probe. A4 must still use its own pinned images.
 Budget zero additional paid infrastructure for A5 and seven daily local
 install checks assuming existing resources. If unavailable, reprice first.
 A6 needs a separate decision. Allow 21 hosted jobs (15 L, 2 W, 4 M),
-roughly 10 minutes each plus 20 more for publication, about $3.70
-compute before storage. This estimate excludes recovery and human time.
+roughly 10 minutes each plus 20 more for publication. This estimate
+excludes recovery and human time.
 
 ## Authorized execution only
 

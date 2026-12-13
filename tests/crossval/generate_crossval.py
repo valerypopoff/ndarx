@@ -1722,6 +1722,30 @@ def gen_float32_interchange():
             for name, op, source, extra, expected in specs]
 
 
+def float32_binary(operation, left, right):
+    """Keep tiny Float32 fixtures reproducible across CPU and BLAS dispatch."""
+    observed = getattr(np, operation)(left, right)
+    if operation == "power":
+        # Round weak operands first. Evaluate one power with guard digits
+        # before the final Float32 rounding, independent of vector powf.
+        stable = np.float_power(np.float32(left), np.float32(right)).astype(np.float32)
+        np.testing.assert_array_max_ulp(observed, stable, maxulp=1)
+    elif operation == "matmul":
+        # The fixture matrices are 2-D. Round each product and addition
+        # separately in Float32, in increasing contraction-index order.
+        stable = np.zeros((left.shape[0], right.shape[1]), dtype=np.float32)
+        for k in range(left.shape[1]):
+            stable += left[:, k:k + 1] * right[k, :]
+    else:
+        return observed
+
+    # Exercise the actual NumPy operation on every host before serializing.
+    np.testing.assert_allclose(observed, stable, rtol=1e-5, atol=1e-6, strict=True)
+    zeros = (observed == 0) | (stable == 0)
+    np.testing.assert_array_equal(observed[zeros].view(np.uint32), stable[zeros].view(np.uint32))
+    return stable
+
+
 def gen_float32_kernel_reference():
     """Future kernel semantics only: not selected as implemented runtime evidence."""
     cases = []
@@ -1746,20 +1770,20 @@ def gen_float32_kernel_reference():
     source = np.array([[-3., 1., 8.], [7., 2., -4.]], dtype=np.float32)
     for operation in ["add", "subtract", "multiply", "divide", "power"]:
         right = np.array([1., 2., 3.], dtype=np.float32)
-        record(f"{operation}_trailing", operation, source, getattr(np, operation)(source, right), b=to_list(right), b_shape=[3])
-        record(f"{operation}_weak_scalar", operation, source, getattr(np, operation)(source, 1.1), scalar=1.1)
+        record(f"{operation}_trailing", operation, source, float32_binary(operation, source, right), b=to_list(right), b_shape=[3])
+        record(f"{operation}_weak_scalar", operation, source, float32_binary(operation, source, 1.1), scalar=1.1)
     for operation in ["negative", "absolute", "sqrt", "exp", "log"]:
         record(operation, "abs" if operation == "absolute" else operation, source, getattr(np, operation)(source))
         zero = np.array([-0., 0.], dtype=np.float32)
         record(f"{operation}_signed_zero", "abs" if operation == "absolute" else operation, zero, getattr(np, operation)(zero))
     for operation in ["add", "subtract", "multiply", "divide", "power"]:
-        record(f"{operation}_weak_overflow", operation, source, getattr(np, operation)(source, 1e40), scalar=1e40)
+        record(f"{operation}_weak_overflow", operation, source, float32_binary(operation, source, 1e40), scalar=1e40)
     for operation in ["multiply", "divide"]:
-        record(f"{operation}_weak_underflow", operation, source, getattr(np, operation)(source, 1e-50), scalar=1e-50)
+        record(f"{operation}_weak_underflow", operation, source, float32_binary(operation, source, 1e-50), scalar=1e-50)
     for operation, function in [("variance", np.var), ("std", np.std), ("mean", np.mean)]:
         record(f"{operation}_axis_keepdims", operation, source, function(source, axis=0, keepdims=True), axis=0, keepdims=True)
-    record("matmul_transpose", "matmul", source, source.T @ source, a_layout="transpose", b=to_list(source), b_shape=[2, 3])
-    record("matmul_rectangular", "matmul", source, source @ source.T, b=to_list(source.T.copy()), b_shape=[3, 2])
+    record("matmul_transpose", "matmul", source, float32_binary("matmul", source.T, source), a_layout="transpose", b=to_list(source), b_shape=[2, 3])
+    record("matmul_rectangular", "matmul", source, float32_binary("matmul", source, source.T), b=to_list(source.T.copy()), b_shape=[3, 2])
     return {"schema_version": 1, "numpy_version": np.__version__,
             "evidence_class": "planned Float32 kernel expectations, NOT runtime parity or supported cells",
             "total_cases": len(cases), "cases": cases}
@@ -1784,7 +1808,7 @@ def gen_float32_kernels():
                       "expected": arr_result(expected) if isinstance(expected, np.ndarray) else {"scalar": True, "value": to_list(np.asarray(expected))[0]},
                       "comparison": {"rtol": 1e-5, "atol": 1e-6, "signedZeroExact": True, "nanEqual": True}})
     for operation in ["add", "subtract", "multiply", "divide", "power"]:
-        extra(f"{operation}_scalar_left", operation, source, getattr(np, operation)(1.1, source), scalar=1.1, scalar_left=True)
+        extra(f"{operation}_scalar_left", operation, source, float32_binary(operation, 1.1, source), scalar=1.1, scalar_left=True)
     for operation in ["sum", "mean", "min", "max", "prod", "nansum", "nanmean", "nanmin", "nanmax"]:
         for axis in [0, 1]:
             extra(f"{operation}_axis{axis}", operation, source, getattr(np, operation)(source, axis=axis, keepdims=True), axis=axis, keepdims=True)
@@ -1794,7 +1818,7 @@ def gen_float32_kernels():
             extra(f"{operation}_transpose_ddof{ddof}", operation, source, function(source.T, axis=1, ddof=ddof, keepdims=True), a_layout="transpose", axis=1, ddof=ddof, keepdims=True)
             extra(f"{operation}_reverse_ddof{ddof}", operation, source, function(source[::-1, ::-1], ddof=ddof), index="::-1,::-1", ddof=ddof)
     normalized = (source - source.mean(axis=0)) / source.std(axis=0)
-    extra("pipeline", "pipeline", source, normalized.T @ normalized)
+    extra("pipeline", "pipeline", source, float32_binary("matmul", normalized.T, normalized))
     # Independent bounded f32 substream; the 336-case alpha corpus and its
     # existing per-API substreams are deliberately unchanged.
     rng = np.random.Generator(np.random.PCG64(71009))
@@ -1807,13 +1831,12 @@ def gen_float32_kernels():
             args = {"a_layout": "transpose"} if draw == 1 else {"index": "::-1,::-1"} if draw == 2 and operation != "matmul" else {}
             left = origin.T if draw == 1 else origin[::-1, ::-1] if "index" in args else origin
             function = np.var if operation == "variance" else np.abs if operation == "abs" else getattr(np, operation)
-            if operation in {"add", "subtract", "multiply", "divide", "power"}:
-                right = rng.uniform(.5, 2, size=(left.shape[-1],)).astype(np.float32)
-                expected = function(left, right)
-                args.update(b=to_list(right), b_shape=list(right.shape))
-            elif operation == "matmul":
-                right = rng.uniform(-2, 3, size=(left.shape[-1], 4)).astype(np.float32)
-                expected = left @ right
+            if operation in {"add", "subtract", "multiply", "divide", "power", "matmul"}:
+                if operation == "matmul":
+                    right = rng.uniform(-2, 3, size=(left.shape[-1], 4)).astype(np.float32)
+                else:
+                    right = rng.uniform(.5, 2, size=(left.shape[-1],)).astype(np.float32)
+                expected = float32_binary(operation, left, right)
                 args.update(b=to_list(right), b_shape=list(right.shape))
             elif operation in scalar_operations:
                 if draw == 0:

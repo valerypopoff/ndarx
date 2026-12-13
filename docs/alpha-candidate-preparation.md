@@ -1,5 +1,9 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
+**2026-12-13.** The [successor at `5026f5a`](alpha-candidate-evidence.md#a3-successor-5026f5a)
+passed all 93 commands. [A4 failed fixture freshness](alpha-candidate-evidence.md#a4-run-49105615890).
+Repeat the complete matrix on the repair with the pinned Linux check.
+
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
 diagnostic source packet is committed as `b84eda531886d18fc14699c510cebc42bb3c21c4`.
@@ -44,7 +48,7 @@ RustSec advisory; `c641dcf` fixed the lockfile and repeated every row with captu
 real applications, current performance and the beta scope decision.
 
 Planned and implemented locally 2026-09-14; `8ab8eaa` A3 run validated 2026-09-26.
-**Status: `5d1616b` passed the previous local A3 matrix, but A4 run
+**Historical status: `5d1616b` passed the previous local A3 matrix, but A4 run
 `36344595275` found a missing compatibility-freshness gate. A4–A6 OPEN.** A1.4 and A2's
 source dispositions are complete. `b84eda5` repaired the test-imported Node-CLI
 transform failure, but its isolated A3 run found an API-reference CRLF/LF false
@@ -111,7 +115,8 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The empty-slice and hosted-check repair passed a separate full 51-command clean-SHA A3 at `8139a61`; its hosted run found two harness faults, so no archive or timed result is accepted.
 - [x] The harness repair at `ecc1fc5` passed a new complete 51-command A3 retry; its first failed same-SHA worker attempt remains separately retained.
 - [x] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer was committed at `01a3a61` and passed its own 51-command clean-SHA A3 before A4 run `36256516775`; that run failed downstream, so this is historical health only.
-- [ ] The current downstream-repair source is committed and passes its own clean-SHA A3 before another A4 dispatch.
+- [x] The downstream-repair successor `5026f5a` passed clean A3. Its hosted attempt found Float32 fixture drift.
+- [ ] The repaired successor passes the complete A3 and pinned cross-host fixture checks.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
@@ -469,6 +474,11 @@ Verify the scalar, SIMD and relaxed-SIMD glue/binary pairs exist before the pack
 and that each expected flavor is reported as exercised. The ordinary source smoke can skip absent optional
 flavors. Retained release mode and every strict `prepare-local.mjs` installation
 require all three. Keep both the natural fallback and isolated probe results.
+
+For row 8, run the [fixture reproducibility checks](testing.md#float32-fixture-reproducibility)
+on Windows and in the pinned Linux environment on the same source. Record
+both interpreter versions, Linux wheel hash, test output and clean diffs.
+A matching NumPy version alone missed the drift in run `49105615890`.
 
 The pinned fixture environment and audit tooling are setup dependencies, not performance
 measurements. Install/select them deliberately if needed. If unavailable, state which check

@@ -2,17 +2,19 @@
 
 **Reconciled 2026-12-13.** [plan.md](../plan.md) owns scheduling.
 The [application protocol](implementation/08-application-acceptance.md)
-replaces the former external tester requirement. A3 through A6 remain
-open. Historical SHA and run IDs confer no permission for new actions.
+replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-5026f5a)
+passed at `5026f5a`. Its [hosted run](alpha-candidate-evidence.md#a4-run-49105615890)
+failed fixture freshness. Repeat A3 on the repaired source before a new
+[single non-publishing campaign](qualification-campaign.md).
+Historical approvals apply only to their original attempts.
 
-Planned 2026-09-09; reconciled 2026-09-26. **Status: OPEN — A1/A2 source work
+**Historical status from 2026-09-26.** A1/A2 source work
 is DONE locally. The corrective `ddac1b4` source passed its own clean A3
 matrix after `8ab8eaa`'s first hosted A4 failed prerequisites. Replacement
 A4 run `36235951260` exposed an empty-view indexing defect, Node 24 API-check
 drift and stale compatibility inventory. Its `09e696e` successor passed A3,
 but hosted run `36237563777` found an adjacent slice defect and portability/
-test-runner failures. A new exact-source A3 is required;
-A4–A6 remain OPEN.**
+test-runner failures. That attempt required a new source freeze.
 
 Forward execution is detailed in [candidate delivery and competitive value](alpha-execution-plan.md).
 The A1.4/A2 commit is DONE at `2bcb8f4a37d7a84fe9c92986270640bea2282610`; its focused
@@ -140,8 +142,8 @@ the separate protected publication approval and authority requirements.
 | A0 | Ledger, operator access, matrix, blind grading and authority | Prepare alongside A1–A3 | PARTIAL. Confirm access and task readiness. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | HISTORICAL passes at `ddac1b4` and `09e696e`, each with 51 logged commands and 12 artifact hashes; new repaired source must repeat A3. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | FAILED at `ddac1b4` (`36235951260`) and `09e696e` (`36237563777`); prior `8ab8eaa` run also failed. New A3/A4 required. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN for the repair. The 93-command pass at `5026f5a` is historical. Include the pinned Linux fixture gate. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | FAILED fixture gate in `49105615890`. Cancellation confirmed, no artifacts. Require a new reviewed SHA and authorization. |
 | A5 | Same-bundle installed applications, blind grading and decision after A4 | Rehearse before freeze and finish within candidate lifetime | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
