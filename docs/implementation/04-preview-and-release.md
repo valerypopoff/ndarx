@@ -302,11 +302,11 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**2026-12-14.** The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-73aa805)
-at `73aa805` passed locally. [Release #14](../alpha-candidate-evidence.md#a4-run-49167542400)
-stopped on the Linux process test. Repeat A3 on the repair before A4.
-Verify the [memory repair](../testing.md#native-memory-controls)
-on macOS ARM64 Node 22 after the [Release #13 failure](../alpha-candidate-evidence.md#a4-run-49153173273).
+**2026-12-14.** The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-24a09f1)
+at `24a09f1` passed locally. [Release #15](../alpha-candidate-evidence.md#a4-run-49173456038)
+passed the Linux process tests and the macOS ARM64 Node 22
+[memory checks](../testing.md#native-memory-controls). Resolve the provenance
+fixture timeout with a cold toolchain and repeat A3 before A4.
 Retain both Release #11 repairs and the
 [fixture](../testing.md#float32-fixture-reproducibility),
 [worker](../testing.md#native-worker-teardown) and

@@ -43,7 +43,9 @@ export async function captureBenchmarkEnvironment({ tier, suite, policy }, {
 } = {}) {
   // Snapshot before the asynchronous probe so declarations and its child
   // environment describe the same collector state.
-  const collectorEnv = { ...env };
+  // rustc may be a rustup proxy. Optional metadata must never install the
+  // pinned toolchain, even if the caller allows automatic installation.
+  const collectorEnv = { ...env, RUSTUP_AUTO_INSTALL: '0' };
   const declarations = Object.fromEntries(
     ['CARGO_ENCODED_RUSTFLAGS', 'RUSTFLAGS', 'NDARX_BENCH_TARGET_FEATURES']
       .map((key) => [key, collectorEnv[key] ?? null]),

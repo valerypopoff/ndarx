@@ -1008,10 +1008,14 @@ To run a specific JavaScript test file:
 npm run test:ci -- tests/spec/creation.test.ts
 ```
 
-Benchmark environment metadata describes the collector, not a retained artifact's
-build. `benchmarks/environment.mjs` performs one awaited, bounded PATH `rustc`
-probe (5 seconds, 64 KiB output); confirmed ordinary failures record unavailable
-metadata, while cancellation or unconfirmed child cleanup stops the caller.
+Benchmark environment metadata describes the collector. Each collector calls
+`rustc --version --verbose` once through PATH with a 5-second deadline and
+64 KiB output limit. `benchmarks/environment.mjs` sets `RUSTUP_AUTO_INSTALL=0`
+only in the probe environment. This keeps rustup from fetching a missing
+toolchain in the coordinator and each isolated benchmark case. Install the
+pinned toolchain separately when compiler metadata is needed. A missing
+compiler or a confirmed ordinary failure records `unavailable`. Cancellation
+or unconfirmed child cleanup stops the caller.
 Compiler flag/feature strings are explicitly `collector-process-v1` scoped, with
 raw unset/empty declarations retained separately. Cargo configuration and actual
 artifact compiler options require artifact-bound build evidence. Existing comparison

@@ -1,14 +1,15 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-14.** The [pressure repair at `73aa805`](alpha-candidate-evidence.md#a3-successor-73aa805)
+**2026-12-14.** The [process repair at `24a09f1`](alpha-candidate-evidence.md#a3-successor-24a09f1)
 passed all 99 Windows commands, Linux gates and four pinned Linux builds.
 Keep `cargo test --locked -p ndarx-node external_memory --features benchmark-diagnostics`
 and both ordinary and serial-marking composition cases in the matrix.
-The [Release #14 stop](alpha-candidate-evidence.md#a4-run-49167542400)
-requires a new A3 for the Linux process check. Verify the bounded-command
-tests on both Linux Node majors, including timeout and cancellation.
-The [Release #13 failure](alpha-candidate-evidence.md#a4-run-49153173273)
-still needs a fresh macOS ARM64 Node 22 result at A4.
+Keep the bounded-command tests on both Linux Node majors, including timeout
+and cancellation. [Release #15](alpha-candidate-evidence.md#a4-run-49173456038)
+passed those hosted regressions and the macOS ARM64 Node 22 memory checks.
+Before the next A3, exercise the provenance fixture with a cold Rust
+toolchain on Node 22 and 24. Require no automatic download, the existing
+10-second deadline and the complete input digest including the tail.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -126,7 +127,8 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The worker repair at `521469b` passed A3 and all hosted quality and safety prerequisites. A4 stopped in Linux packaging.
 - [x] The Docker repair at `d7d8929` passed clean A3 and all hosted builds. Release #11 stopped on comparison RSS and ARM64 trace checks.
 - [x] The repaired successor `48c620e` cleared both regressions locally and passed fresh A3. Hosted verification is open.
-- [x] The native memory repair `73aa805` passed clean A3 and 36 additional composition runs with the original limits. Hosted verification is open.
+- [x] The native memory repair `73aa805` passed clean A3 and 36 additional composition runs with the original limits. Its macOS memory checks passed in Release #15.
+- [x] The process repair `24a09f1` passed clean A3 and all 570 Linux diagnostics. Release #15 stopped on the provenance fixture.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

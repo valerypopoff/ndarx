@@ -11,6 +11,115 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49173456038
+
+**2026-12-14. Cancelled after required test failures.**
+[Release #15](https://github.com/valerypopoff/ndarx/actions/runs/49173456038)
+attempt 1 ran from 02:36:18 to 03:01:52 Tbilisi time. The new branch
+`codex/p61-group-repair` resolved to the [A3 commit](#a3-successor-24a09f1)
+`24a09f1cd563a0b0e944dd38746d0ca838479626`. The single dispatch used
+`mode=rehearsal` and that full SHA as `source_revision`. GitHub recorded
+34 successes, four failures and 12 cancellations. Remote `main` remained
+at `5d1616b`. There is no finalized candidate or A5 input.
+
+All 19 prerequisites passed. [Ubuntu Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151269476812)
+passed 66 comparisons and all 570 diagnostics, including the Linux
+regressions. [macOS ARM64 Node 22.23.5](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151269476874)
+passed both composition checks within its 5,563 native tests. All seven
+native builds, Wasm, assembly, both temporary registry tests and all four
+x64 Linux runtime jobs passed. [ARM64 musl Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151277212418)
+logged 30 passing telemetry tests before cancellation. The four ARM64
+Linux runtime jobs remain unqualified.
+
+**Blocker.** Packed Wasm on [Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151277212155)
+and [Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151277212174)
+and Linux x64 GNU native on [Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151277212441)
+and [Node 24](https://github.com/valerypopoff/ndarx/actions/runs/49173456038/job/151277212303)
+each hit `spawnSync ... ETIMEDOUT` in the
+[two-case provenance fixture](../tests/spec/retained-benchmark-provenance.test.ts#L176).
+The 10-second deadline expired before report assertions. Five cancelled
+Windows and macOS jobs also logged that case failing around 10 seconds.
+The seven earlier quality suites ran it in 1.99–3.04 seconds. The
+[campaign stop](qualification-campaign.md#authorized-execution-only)
+interrupted observation collection during the first fixed-thread comparison.
+Only an in-progress marker survived. None of the four reports completed.
+
+**Offline diagnosis.** The later tests omit Rust installation. Each
+isolated case and its coordinator can spend five seconds on the optional
+[compiler probe](../benchmarks/environment.mjs#L21). The hosted logs do
+not expose the probe's stderr. In separate offline Debian containers,
+the exact fixture setup and invocation from the frozen source ran with
+Node 22.23.5 and 24.22.3 and rustup 1.29.0. An empty rustup home and a
+delayed loopback endpoint produced two Rust 1.95.0 manifest requests per
+run. Both runs timed out at 10 seconds. With no compiler or with automatic
+installation disabled, both versions finished in 1.19–2.30 seconds and
+verified the same SHA-256 over all 1,000,003 Float64 values. This isolates
+a reproducible cause locally. The hosted trigger remains unconfirmed.
+Keep optional metadata collection offline, cover a cold toolchain with a
+deterministic regression and preserve the original deadlines and checks.
+
+The private directory `target/a4-24a09f1-r15/` contains the 606-entry log
+archive, job outcomes, timing comparison, diagnostic scripts and replays.
+All eight package hashes match the retained manifest with SHA-256
+`16bd67d108ca7a96211d37de4b1b31dbc9d310c5c02bbf8676537cb1503d8e4f`.
+These archives are diagnostic only. Keep them separate from future runs.
+
+| File | SHA-256 |
+| --- | --- |
+| `logs-49173456038-1.zip` | `6693791d5438f54994c8b454818717b34506e75a92ee2f06a7e6cfc8be4ca614` |
+| `release-packages-49173456038-1.zip` | `5ec43f29a041ffc4ba3cf51515b587c6fffb6332759be8b9a2538d777f82358c` |
+| `candidate-observations-49173456038-1.zip` | `c5516c5ee7517226773f71fb743b4ca8d33f4474d1ab42305eed892e7f5f3c5b` |
+| `local-evidence-49173456038-1.zip` | `c0d51e5735c50a90f0c73b62dfa04e374931f214fb8e743230df48ab4607da3c` |
+
+## A3 successor 24a09f1
+
+**2026-12-14. Clean local A3 passed.** Branch `codex/p61-group-repair`
+points to `24a09f1cd563a0b0e944dd38746d0ca838479626`, tree
+`52ed8ad492fa6328c536bbfbabe1a719a275a77d`. The two commits since
+[Release #14](#a4-run-49167542400) cover the Linux liveness probe,
+process-group cleanup, regression tests and documentation. The release
+workflows and memory limits are unchanged. Both clean checkouts matched
+all 699 reviewed files. The 99 Windows commands passed from 02:13:30
+to 02:35:21 Tbilisi time. Independent Linux clones used the frozen bundle.
+
+**Linux replay.** The [first change](#a3-stop-a5f166d) handled the stat
+read race. The second waits for live members of the terminated Linux
+group within the existing cleanup deadline. Tests still check the
+grandchild immediately after return. All 13 focused tests passed on both
+Node majors on Windows and Debian. In 20 real Linux trials a child exited
+after opening its stat file. All 20 reads returned `ESRCH` and the probe
+reported it stopped. Live, absent and unrelated error controls passed.
+Debian Node 24 passed all 66 comparison and 570 diagnostic tests. Windows
+passed 568 diagnostics with two skips.
+
+| Gate | Result on the frozen commit |
+| --- | --- |
+| Windows x64 | Rust passed 827 default and 824 no-default core tests plus six native accounting tests. Node 22.22.3 and 24.15.0 each passed 5,563 native tests and 5,457 scalar Wasm tests with 106 native-only skips. Each parity run covered 791 direct and 336 randomized fixtures, eight ownership checks and five normalized errors. |
+| Debian x64 | Node 22.23.5 and 24.22.3 each passed 5,563 debug tests, 28 optimized regressions and 30 worker exits with one addon mapping. Node 24 verified the root archive, three Wasm flavors, 79 application tests and 34,944 bounded comparisons. |
+| Builds and fixtures | Four pinned Linux builds embedded the SHA across x64 and ARM64, GNU and musl. Four output mappings and six rejection controls passed. NumPy fixtures regenerated cleanly under both Linux CPU settings and both Windows Python versions. |
+| Windows installs | Both Node majors passed native and root-only installs, upgrades and recovery. All 139,776 bounded comparisons used less than half the allowed error. Four explicit-GC probes and 30 ordinary controls passed. Ordinary peak was 805.29 MiB for Float64 batch processing and warm growth reached 80.45 MiB for contiguous export. The 12 million-row CSV runs peaked at 649.52 MiB with maximum growth of 61.11 MiB. Installed workloads retain their 1 GiB and 128 MiB limits. |
+| Audits | Both root npm audits reported zero vulnerabilities. Strict Cargo audit retained the exceptions for `RUSTSEC-2024-0436` and `RUSTSEC-2026-0173`. The isolated legacy benchmark install still reported five high and three critical findings. |
+
+**Composition memory.** All 36 additional fresh processes passed across
+both Node versions on Windows release and Linux debug and release. In
+18 ordinary runs, maximum sampled RSS was 552.64 MiB and maximum warm
+growth was 0.32 MiB. With background marking disabled, the other 18 runs
+peaked at 537.45 MiB. Debian Node 22 debug grew by 122.28 MiB from batch
+three to ten, leaving 5.72 MiB under the 128 MiB limit. The absolute
+limit remains 768 MiB.
+
+The private set at `target/p61-group-a3/` includes 436 verified files,
+the command ledger, raw samples and 15 output hashes.
+
+| File | SHA-256 |
+| --- | --- |
+| `a3-index.json` | `99081557784bac9e79074de0f7e6466e7a284997054f8df059d332807fdcc22e` |
+| `composition-index.json` | `199648967facc0b75fb11d483c7b46bf7fd124f4b00c8d84007c3bb50e3dde5f` |
+| `docker-index.json` | `c7bb2068950359d83441137f14bcc165008db70b4c81cfcdccb3fff64aea9b12` |
+| `linux-native-index.json` | `15c69c1eb0922cdad16de0ec8e1c585477ba5d49e94092e60b0e5c11d39daedc` |
+| `regression.log` | `2dc3459ab31a31c0595a1d568e3b709eb5fc69167d39c95838e044b53c228837` |
+| `private-local-a3-24a09f1.zip` | `0508d41f3e99aa76f7e0f2542b349b264406752a0082cd822508abab9fe7e40f` |
+
 ## A3 stop a5f166d
 
 **2026-12-14. Failed locally before push.** At

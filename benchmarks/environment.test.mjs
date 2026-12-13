@@ -14,18 +14,16 @@ const capture = (env = {}, commandRunner = successfulProbe, signal) =>
 test('collector probes once with execution/output bounds and keeps legacy string keys', async () => {
   const env = { PATH: 'fixture-path', RAYON_NUM_THREADS: '1' };
   const controller = new AbortController();
-  let calls = 0;
-  const result = await capture(env, async (command, args, childOptions) => {
-    calls += 1;
-    assert.equal(command, 'rustc');
-    assert.deepEqual(args, ['--version', '--verbose']);
-    assert.deepEqual(childOptions, {
-      env, signal: controller.signal, timeout: 5000, stdio: 'pipe', maxBuffer: 65536,
-    });
-    assert.notEqual(childOptions.env, env, 'the child receives a collector snapshot');
+  const calls = [];
+  const result = await capture(env, async (...args) => {
+    calls.push(args);
     return successfulProbe();
   }, controller.signal);
-  assert.equal(calls, 1);
+  assert.deepEqual(calls, [['rustc', ['--version', '--verbose'], {
+    env: { ...env, RUSTUP_AUTO_INSTALL: '0' },
+    signal: controller.signal, timeout: 5000, stdio: 'pipe', maxBuffer: 65536,
+  }]]);
+  assert.equal(Object.hasOwn(env, 'RUSTUP_AUTO_INSTALL'), false);
   assert.equal(result.rustc, '1.95.0');
   assert.equal(result.rustHost, 'x86_64-fixture');
   for (const key of ['rustc', 'rustHost', 'rustFlags', 'targetFeatures']) {
@@ -42,6 +40,19 @@ test('collector probes once with execution/output bounds and keeps legacy string
   assert.equal(result.threadEnvironment.RAYON_NUM_THREADS, '1');
   assert.equal(result.threadEnvironment.OMP_NUM_THREADS, 'unset');
   assert.equal(result.policy, options.policy);
+});
+
+test('a missing pinned compiler stays unavailable even when the caller enables rustup downloads', async () => {
+  const env = Object.freeze({ RUSTUP_AUTO_INSTALL: '1', RUSTUP_TOOLCHAIN: 'missing' });
+  const probes = [];
+  const result = await capture(env, (_command, _args, options) => {
+    probes.push(options.env);
+    return { status: 1, stderr: 'toolchain is not installed' };
+  });
+  // Check outside the optional probe, which deliberately catches ordinary errors.
+  assert.deepEqual(probes, [{ RUSTUP_AUTO_INSTALL: '0', RUSTUP_TOOLCHAIN: 'missing' }]);
+  assert.equal(result.rustc, 'unavailable');
+  assert.equal(result.rustHost, 'unavailable');
 });
 
 test('same verbose output supplies version fallback without a second process', async () => {
@@ -118,14 +129,16 @@ test('raw declarations retain unset, empty, whitespace and encoded flags without
 
 test('declarations and thread conditions are captured before awaiting the compiler probe', async () => {
   const env = { RUSTFLAGS: 'initial', RAYON_NUM_THREADS: '1' };
+  let probeEnv;
   const result = await capture(env, async (_command, _args, childOptions) => {
+    probeEnv = childOptions.env;
     env.RUSTFLAGS = 'changed';
     env.RAYON_NUM_THREADS = '9';
     await Promise.resolve();
-    assert.equal(childOptions.env.RUSTFLAGS, 'initial');
-    assert.equal(childOptions.env.RAYON_NUM_THREADS, '1');
     return successfulProbe();
   });
+  assert.equal(probeEnv.RUSTFLAGS, 'initial');
+  assert.equal(probeEnv.RAYON_NUM_THREADS, '1');
   assert.equal(result.compilerMetadata.declarations.RUSTFLAGS, 'initial');
   assert.equal(result.threadEnvironment.RAYON_NUM_THREADS, '1');
 });
