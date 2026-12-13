@@ -514,15 +514,28 @@ node tests/support/native-memory-child.mjs composition
 node --no-concurrent-marking tests/support/native-memory-child.mjs composition
 ```
 
-The native binding registers a backing once per environment. It reports
-positive capacity to Node in steps of at most 512 KiB, including the exact
-remainder. This gives [V8's external-memory pressure handler](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/heap/heap.cc#L1550-L1586)
-more opportunities to advance incremental marking while large arrays are
-created. No collection is forced. Shared views add no pressure. On a
-failed registration the binding releases the ledger entry and reverses
-only the accepted bytes. On success the last owner's finalizer subtracts
-the total once. No registry borrow may cross an adjustment because other
-wrappers can finalize there. See the [Release #13 investigation](alpha-candidate-evidence.md#native-pressure-investigation-after-release-13).
+The native binding charges each backing once per environment. Small
+backings need one adjustment and shared views need none. For capacity
+above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
+reads the isolate's external memory counter. The first charge covers the
+available space up to 448 MiB or one 128 KiB step, whichever is larger,
+capped at the actual capacity. Report any remainder in steps of at most
+128 KiB. This gives [V8](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/heap/heap.cc#L1550-L1586)
+more chances to advance marking under pressure. The counter differs from
+process RSS. The scheduling threshold neither rejects allocations nor
+changes the RSS limits. No collection is forced.
+
+On a failed query or charge, release the ledger entry and reverse only
+the accepted bytes. The last owner's finalizer subtracts a successful
+charge once. Never hold a registry borrow across an adjustment because
+other wrappers can finalize there.
+
+Exercise both composition schedules and the installed million-row CSV
+worker on Node 22 and 24. Run three independent ten-iteration processes
+per dtype and major under ordinary GC. Keep the worker's 20 ms sampler,
+1 GiB ceiling and 128 MiB warm-growth limit. The [first repair](alpha-candidate-evidence.md#a3-stop-27c2953)
+passed composition and failed that separate worker check. Retain each
+attempt and use `--trace-memory` only for a separate diagnostic run.
 
 `cargo test --locked -p ndarx-node external_memory` tests
 the shared-backing ledger, while core storage tests check reserved byte and typed

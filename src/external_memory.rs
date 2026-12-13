@@ -147,10 +147,12 @@ pub(crate) struct MemoryCharge {
     _thread_bound: PhantomData<Rc<()>>,
 }
 
-// A few large buffers can outpace incremental marking when background marking
-// is delayed. Give V8 opportunities to advance while reporting their actual
-// capacity. Small allocations still need one call, and views need none.
-const PRESSURE_STEP: i64 = 512 * 1024;
+// Large backings can outpace marking, but splitting every charge also caused
+// delayed reclamation in the CSV worker. Use the isolate's current external
+// total to pace only the high-pressure part. These are scheduling parameters,
+// not allocation limits. See docs/testing.md for the two regression workloads.
+const PRESSURE_START: i64 = 448 * 1024 * 1024;
+const PRESSURE_STEP: i64 = 128 * 1024;
 
 fn register_backing(
     key: Key,
@@ -159,18 +161,29 @@ fn register_backing(
 ) -> Result<MemoryCharge> {
     let delta = ALLOCATIONS.with(|entries| entries.borrow_mut().retain(key, bytes));
     let mut reported = 0;
-    while reported < delta {
-        let step = (delta - reported).min(PRESSURE_STEP);
-        if let Err(error) = adjust(step) {
-            // The wrapper has no charge token yet. Roll back only the bytes
-            // accepted by V8, once, without keeping the registry borrowed.
-            ALLOCATIONS.with(|entries| entries.borrow_mut().release(key));
-            if reported > 0 {
-                adjust(-reported)?;
-            }
-            return Err(error);
+    let result = (|| -> Result<()> {
+        // A zero adjustment reads V8's counter without changing it. Skip the
+        // query for views and for capacity that already fits in a single step.
+        let mut limit = if delta > PRESSURE_STEP {
+            PRESSURE_START.saturating_sub(adjust(0)?).max(PRESSURE_STEP)
+        } else {
+            delta
+        };
+        while reported < delta {
+            let step = (delta - reported).min(limit);
+            adjust(step)?;
+            reported += step;
+            limit = PRESSURE_STEP;
         }
-        reported += step;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        // Roll back only accepted bytes. No borrow may span an adjustment.
+        ALLOCATIONS.with(|entries| entries.borrow_mut().release(key));
+        if reported > 0 {
+            adjust(-reported)?;
+        }
+        return Err(error);
     }
     Ok(MemoryCharge {
         key,
@@ -234,11 +247,22 @@ impl ObjectFinalize for NdArray {
 
 #[cfg(test)]
 mod tests {
-    use super::{register_backing, Allocations, ALLOCATIONS, PRESSURE_STEP};
+    use super::{register_backing, Allocations, ALLOCATIONS, PRESSURE_START, PRESSURE_STEP};
 
     #[test]
-    fn reports_exact_capacity_in_bounded_steps_and_skips_shared_views() -> napi::Result<()> {
-        for bytes in [1, PRESSURE_STEP, PRESSURE_STEP + 1, 64_000_000] {
+    fn paces_only_high_pressure_capacity_and_skips_shared_views() -> napi::Result<()> {
+        let s = PRESSURE_STEP;
+        let start = PRESSURE_START;
+        for (current, bytes, expected) in [
+            (start, 1, vec![1]),
+            (start, s, vec![s]),
+            (0, 64_000_000, vec![0, 64_000_000]),
+            (start - 2 * s, 2 * s, vec![0, 2 * s]),
+            (start - 2 * s, 3 * s + 7, vec![0, 2 * s, s, 7]),
+            (start - 1, s + 1, vec![0, s, 1]),
+            (start, s * 2, vec![0, s, s]),
+            (start + s, s * 2 + 1, vec![0, s, s, 1]),
+        ] {
             let key = (1, 2);
             let mut steps = Vec::new();
             let mut adjust = |step| {
@@ -249,13 +273,12 @@ mod tests {
                     assert_eq!(ledger.finalize((1, 3)), 32);
                 });
                 steps.push(step);
-                Ok(0)
+                Ok(current)
             };
             let owner = register_backing(key, bytes, &mut adjust)?;
             let view = register_backing(key, bytes, adjust)?;
             assert_eq!(steps.iter().sum::<i64>(), bytes);
-            assert!(steps.iter().all(|s| (1..=PRESSURE_STEP).contains(s)));
-            assert_eq!(steps.len() as i64, (bytes - 1) / PRESSURE_STEP + 1);
+            assert_eq!(steps, expected);
             ALLOCATIONS.with(|entries| {
                 assert_eq!(entries.borrow_mut().finalize(owner.key), 0);
                 assert_eq!(entries.borrow_mut().finalize(view.key), bytes);
@@ -266,21 +289,22 @@ mod tests {
 
     #[test]
     fn failed_charge_rolls_back_only_successful_steps() {
-        for fail_at in 0..3 {
+        let steps = [0, PRESSURE_STEP * 2, PRESSURE_STEP, 7];
+        for fail_at in 0..steps.len() {
             let key = (2, 4);
             let mut calls = Vec::new();
-            let result = register_backing(key, PRESSURE_STEP * 2 + 7, |step| {
+            let result = register_backing(key, steps.iter().sum(), |step| {
                 calls.push(step);
                 if calls.len() == fail_at + 1 {
                     return Err(napi::Error::from_reason("simulated charge failure"));
                 }
-                Ok(0)
+                Ok(PRESSURE_START - 2 * PRESSURE_STEP)
             });
             assert!(result.is_err());
-            let mut expected = vec![PRESSURE_STEP; fail_at];
-            expected.push(if fail_at == 2 { 7 } else { PRESSURE_STEP });
-            if fail_at > 0 {
-                expected.push(-(fail_at as i64) * PRESSURE_STEP);
+            let mut expected = steps[..=fail_at].to_vec();
+            let accepted = steps[..fail_at].iter().sum::<i64>();
+            if accepted > 0 {
+                expected.push(-accepted);
             }
             assert_eq!(calls, expected);
             ALLOCATIONS.with(|entries| assert!(!entries.borrow().entries.contains_key(&key)));

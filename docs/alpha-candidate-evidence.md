@@ -11,6 +11,37 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A3 stop 27c2953
+
+**2026-12-14. Failed locally.** The first [composition repair](#native-pressure-investigation-after-release-13)
+at `27c2953b8ac81eb7f93a89fb05f6b225fc6f502d` reported every large
+backing in 512 KiB increments. All 36 additional composition processes
+passed on Debian and Windows. Their maximum sampled RSS was 614.6 MiB.
+Windows command 96 stopped A3 in the separate Node 24.15.0 installed
+Float64 CSV worker. The first run sampled 1,054,380,032 bytes on the main
+thread. The second reached 1,128,366,080 bytes and tripped the 1 GiB
+guard. Keep the failure in `target/p61-pressure-a3/stopped-27c2953.zip`
+(SHA-256 `995f61804814d4bb864a6be1dca0364933c59ed78363a6bea3c6c454048515ac`).
+
+Three of four instrumented replays exceeded the ceiling. The fourth
+exceeded 128 MiB warm growth. In one trace RSS after iterations 7, 8
+and 9 rose from about 340 to 584 to 828 MiB while the JS heap used
+under 6 MiB. Smaller uniform steps also failed. Charging most of the
+capacity at once and splitting only the last 8 MiB failed the Debian
+composition control and the Windows Node 22 growth check.
+
+The [revised binding](testing.md#native-memory-controls) uses the current
+external counter to start fine-grained reporting near 448 MiB, leaving
+320 MiB between that scheduling threshold and the composition RSS guard.
+The two measurements cover different memory. Verify both RSS gates directly.
+With the revised Rust source, 20 Windows CSV diagnostics across both Node
+majors and dtypes passed with a maximum main-thread sample of 648.4 MiB
+and maximum warm growth of 61.3 MiB. Twelve additional Linux composition
+diagnostics passed. These experiments used private builds. Keep them
+separate from a new clean A3 and the required macOS run. Retain
+`target/p61-csv-rss/csv-pressure-diagnostics.zip` (SHA-256
+`f4905fe43eea5959fb94c2a7060487f84aca7cfe8a1acb309fc9b2068eb5ad24`).
+
 ## Native pressure investigation after Release 13
 
 **2026-12-14. Local diagnostics.** The [hosted job](#a4-run-49153173273)
