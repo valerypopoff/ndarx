@@ -1,9 +1,9 @@
-# Alpha delivery: one candidate, two real users
+# Alpha delivery on one retained candidate
 
-**Execution superseded on 2026-10-23:** [plan.md](../plan.md) owns current
-Windows-first product work. This document retains A0–A6 requirements and dated
-candidate history. Its old source IDs do not authorize a new hosted run. No
-independent testers are available; A5 remains OPEN.
+**Reconciled 2026-12-13.** [plan.md](../plan.md) owns scheduling.
+The [application protocol](implementation/08-application-acceptance.md)
+replaces the former external tester requirement. A3 through A6 remain
+open. Historical SHA and run IDs confer no permission for new actions.
 
 Planned 2026-09-09; reconciled 2026-09-26. **Status: OPEN — A1/A2 source work
 is DONE locally. The corrective `ddac1b4` source passed its own clean A3
@@ -45,17 +45,13 @@ hosted prerequisite problems. The exact failure record is in the
 [evidence ledger](alpha-candidate-evidence.md). Its repair needs another A3;
 no A4 archive/observation bundle has been accepted. The corrective `ddac1b4`
 passed a new 51-command A3 and started a replacement non-publishing rehearsal.
-The user withdrew the
-proposed independent tester pair, so maintainer-run application checks will
-not be counted as A5 reports.
 
 ## Outcome and authority
 
-Deliver one immutable `0.1.0-alpha.1` candidate that two independent developers install
-outside this checkout and use successfully in real Node.js numerical workflows. Both
-reports must identify the same source SHA and archive-manifest digest. The milestone ends
-with an evidence-backed publish/no-publish decision; actual publication and seven-day
-validation are the separately authorized follow-through below.
+Deliver one immutable `0.1.0-alpha.1` candidate and evaluate it in fresh
+projects outside the checkout. Every report must identify the same source,
+run, attempt and archive manifest. A5 ends with an evidence-backed decision.
+A6 owns protected publication and seven monitored days.
 
 This is the active delivery sequence under [plan.md](../plan.md). It composes existing
 R1, R2 and R6 work; it does not replace [PRODUCT.md](../PRODUCT.md), the
@@ -73,14 +69,13 @@ their exact scope is known. No credentials belong in reports or this plan.
 - [ ] One reviewed, clean, immutable candidate SHA and exact root plus seven native archives.
 - [ ] The required hosted quality, detector, runtime, archive and registry-rehearsal jobs pass.
 - [ ] All four existing alpha observations validate against that exact archive manifest.
-- [ ] Both independent users complete the install, examples and an application-specific task.
+- [ ] The installed T/B/F matrix and two blind AI integrations pass all required checks.
 - [ ] Natural native loading and Wasm fallback are exercised across different environments.
 - [ ] No unresolved severity-0/1 issue; each lesser limitation has an explicit disposition.
-- [ ] Both reports refer to the same unexpired candidate, with reviewer approval recorded.
+- [ ] The A5 evidence digest is verified against the unexpired bundle and approval recorded.
 - [ ] A publish/no-publish decision names the exact SHA, run/attempt, tag and manifest digest.
 
-No implementation checkbox, automated fixture, employee/agent rerun, or version string can
-substitute for independent user evidence. Public-alpha success additionally requires A6.
+Feedback from outside users is optional. Public-alpha success requires A6.
 
 ## Starting facts, not new completion claims
 
@@ -98,7 +93,7 @@ native-only skips), 766 core Rust tests, public types/contracts/docs, package ve
 and empty-consumer native/Wasm package smokes before it was committed as `940389e`. Those
 were local source validations, not A3's later clean isolated-candidate validation or a frozen
 archive SHA. Q0 runner health and the local B2 coordinator/lease are DONE locally. Q1/Q2
-performance evidence, hosted candidate evidence, canaries, authority, and publication remain
+performance evidence, hosted candidate evidence, A5 applications, authority, and publication remain
 OPEN. The September 5 full NumPy report is historical; no current-build competitiveness
 claim can be copied from it. Remote publication/permission state still needs direct
 verification.
@@ -118,7 +113,7 @@ hash and did not model independent retained installations.
 broadcasting, joins and matrix projection, with documented copy-based JS interchange.
 Keep role-specific bool/integer/Float32 support exactly as declared unless this milestone
 changes a specific record with complete evidence. Keep existing Node 22/24 and seven-target
-runtime floors; ask testers about their environments before promising broader support.
+runtime floors; verify measured target coverage before promising broader support.
 
 Required usability work is bounded to:
 
@@ -136,66 +131,59 @@ Do not silently route users to `ndarx/experimental` to make the main example pas
 
 ## Sequence, responsibilities and effort
 
-The maintainer is accountable for scope, source freeze, release approval and incident
-decisions. An implementer owns local code/tests/docs; a release operator owns authorized
-hosted runs; two independent testers own their reports. One person may implement and
-operate releases, but the two independent-user requirement must remain real.
+The maintainer owns scope, freeze, evaluation and incident decisions.
+One person can implement the applications and operate the checks. Preserve
+the separate protected publication approval and authority requirements.
 
 | Packet | Deliverable and dependency | Planning allowance | Status |
 | --- | --- | --- | --- |
-| A0 | Candidate-readiness ledger, named operator/testers, actual environment/access gaps | 0.5–1 day | PARTIAL — user is the operator; the proposed live tester pair was withdrawn. Independent application reports remain unavailable. |
+| A0 | Ledger, operator access, matrix, blind grading and authority | Prepare alongside A1–A3 | PARTIAL. Confirm access and task readiness. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
 | A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | HISTORICAL passes at `ddac1b4` and `09e696e`, each with 51 logged commands and 12 artifact hashes; new repaired source must repeat A3. |
 | A4 | Hosted exact-archive rehearsal and four observations, after A3 | 2–5 days including first-run repairs | FAILED at `ddac1b4` (`36235951260`) and `09e696e` (`36237563777`); prior `8ab8eaa` run also failed. New A3/A4 required. |
-| A5 | Two same-candidate independent integrations and release decision, after A4 | 3–7 calendar days, tester-dependent | OPEN |
+| A5 | Same-bundle installed applications, blind grading and decision after A4 | Rehearse before freeze and finish within candidate lifetime | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 
-A0 tester/access preparation can proceed while Q1/Q2 waits. Never build, run tests or hash
+A0 environment/access preparation can proceed while Q1/Q2 waits. Never build, run tests or hash
 large archives alongside measurements. Do not edit the product owners behind a frozen Q1/Q2
 package pair while timing it; deliberately replace and revalidate the pair after a necessary
 source change. A necessary source change does not reset the noise retry budget. For the
-invited alpha, the documented disposition is that no current speed claim will be made until
-the controlled scorecard exists. This does not waive correctness, memory, archive, or canary
+experimental alpha, the documented disposition is that no current speed claim will be made until
+the controlled scorecard exists. This does not waive correctness, memory, archive, or application
 requirements, and it does not complete Q1/Q2 or any beta performance gate.
 
-Estimate remaining work, not the completed A1–A3 implementation: A4/A5/operator
-availability may add roughly 1–3 calendar weeks if access and testers are ready; public
-validation then needs seven clean days. Reforecast after the first hosted run. Missing
-access/testers can dominate that estimate. Do not start another feature wave merely to fill
-that wait.
+Reforecast after the local application rehearsal and operator preflight.
+Budget separately for hosted execution, repairs and the seven clean days.
 
 ## A0 — readiness and evidence ledger
 
-**Files:** maintain the existing `docs/alpha-candidate-evidence.md`; use `.github/ISSUE_TEMPLATE/alpha-canary.yml`,
+**Files:** maintain the existing `docs/alpha-candidate-evidence.md`; use [the application protocol](implementation/08-application-acceptance.md),
 `scripts/package-contract.mjs`, `docs/runtime-support.md`, `docs/releasing.md` and this plan.
 
 - Inventory the current tracked/untracked changes by product, harness and release ownership.
   Record which source candidates remain provisional; do not treat a clean Git status alone
   as a passing candidate. Preserve all original noisy/failed reports.
-- Record the intended operator, two tester slots, expected OS/CPU/libc/Node versions,
-  native/fallback roles, availability, and application tasks. Names/contacts are private
-  unless their owners consent; public evidence can use agreed handles and issue URLs.
+- Record the operator, target environments, blind session isolation, task
+  profiles and reference ownership. Review use of approved tools and data.
 - Read the actual hosted workflows/runs, runner availability, repository visibility and
   package-name/ownership state when access exists. Mark unknowns UNKNOWN, not DONE.
   Approval/reviewer and npm bootstrap/OIDC setup remain external tasks.
 - Create one human-readable ledger, not a new machine authority schema: candidate SHA,
   scope revision, full validation logs, run/attempt URLs, archive/observation digests,
-  creation/expiry times, two canary reports, issue dispositions and release decision.
+  expiry, approved A5 report digest, issue dispositions and release decision.
 - Put large raw evidence in existing CI artifacts/durable approved storage. Keep only
   sanitized references and results in docs. Preserve historical/expired candidates.
 
-**Exit:** there is one executable next step, named dependencies and a canary schedule.
+**Exit:** there is one executable next step, named dependencies and prepared evaluation inputs.
 **Stop:** no external execution if access or approval is missing; finish independent local
 work and request the exact missing action rather than inventing hosted evidence.
 
 **Implementation update (2026-09-12): local artifacts DONE; overall A0 PARTIAL.**
 `docs/alpha-candidate-evidence.md` now holds the committed source baseline, candidate entry
 template, explicit Q1/Q2 performance limitation, and unchecked human/hosted prerequisites.
-`docs/alpha-canary-guide.md` and the alpha-canary issue form define the future report
-without assigning people, contacting testers, or claiming archive/registry authority.
-The remaining A0 exit is external: record the operator/tester slots and directly inspect
-the authorized hosted/registry prerequisites.
+The remaining readiness work covers operator access, the application
+portfolio, evaluation environments and authorization prerequisites.
 
 ## A1 — a coherent workflow that developers can actually use
 
@@ -344,7 +332,7 @@ evidence, not a completed alpha or beta gate.
 
 The [detailed local execution packet](alpha-candidate-preparation.md) expands A1.4,
 A2 source dispositions and A3 into exact design decisions, test cases, validation order,
-failure handling and the parallel operator/tester handoff. It is the implementation guide
+failure handling and the parallel operator/application handoff. It is the implementation guide
 for this next packet; the milestone statuses remain owned here.
 
 **Status: DONE locally.** The bounded evaluator/test/doc patch requires no Python installation,
@@ -417,7 +405,7 @@ The optional tooling repair did not become a new alpha speed prerequisite.
   also needs scoped validation; it is not an automatic safe rollback.
 - Alpha-only risk acceptance is not a local/protected performance PASS, does not relax Q1/Q2
   or beta floors, and permits no speed claim. A reproduced wrong result, crash, memory-safety
-  defect, unbounded growth or unacceptable canary latency cannot be waived this way.
+  defect, unbounded growth or unacceptable application latency cannot be waived this way.
 - Prefer one supported gain if evidence makes it inexpensive. New Add loops, BLAS migrations,
   sort tuning and B2 authenticated beta enforcement are not required A3 dependencies.
 
@@ -434,7 +422,7 @@ PASS. This review needs no new optimization or benchmark retry.
 
 **Later alpha acceptance (A4/A5, not a dependency cycle back into A2):** the included
 candidate still needs all archive-bound observations, passing alpha memory and independent
-canary tasks. Missing or invalid evidence blocks that candidate even with no speed claim.
+application tasks. Missing or invalid evidence blocks that candidate even with no speed claim.
 A new facade/core/build change invalidates old combined-candidate performance claims;
 reusing a local source experiment is not release certification.
 
@@ -452,7 +440,7 @@ optimization decisions, the post-Q2 23-case NumPy 2.2.6 report, and the eight-ca
 2.5.3 80% scorecard are separate. An absent optional result, an unstable/inconclusive
 result, or a stable below-floor result must be disclosed without a speed claim. None is a
 local/protected performance PASS. This does not waive a correctness, alpha-memory, archive, hosted,
-or independent-canary failure. A4's archive-bound observations still must be complete and
+or application failure. A4's archive-bound observations still must be complete and
 valid; the policy does not close Q1/Q2 or any beta performance gate.
 
 ## A3 — freeze and verify the actual source
@@ -510,60 +498,33 @@ Verify record/source/run/attempt/archive/observation binding and expiry through 
 validators. Rehearsal has no publishing authority. Fix real failures in their owners with
 focused regressions; avoid adding a new attestation/collector abstraction without a failing
 requirement. Repairs require a new SHA/run/bundle. Do not splice artifacts from attempts,
-repack after canaries begin or amend expiry timestamps. Schedule canaries only when the full
-bundle is ready so the 30-day promotion lifetime is not spent waiting on known failures.
+repack during A5 or amend expiry timestamps. Prepare application checks early
+so they can run within the 30-day promotion lifetime.
 
 **Exit:** one healthy, immutable, downloadable candidate with explicit environment and
 performance limitations. This is the only package input to A5, not a local ad-hoc rebuild.
 
-## A5 — two independent integrations and publish decision
+## A5 — installed application evidence and publish decision
 
-**Owners:** `.github/ISSUE_TEMPLATE/alpha-canary.yml`, existing `docs/alpha-canary-guide.md`,
-`docs/alpha-candidate-evidence.md`, `docs/alpha-release-checklist.md`, `docs/releasing.md`.
+**Owners:** [application protocol](implementation/08-application-acceptance.md),
+[checklist](alpha-release-checklist.md), [ledger](alpha-candidate-evidence.md)
+and the release operator. No tester enrollment or user count is required.
 
-The guide/form implementation is DONE locally. Fill the real reports with application task, input sizes/layouts,
-expected-results source, observed latency/memory, install friction, issues/workarounds and
-final would-use-again decision. Keep report URLs and reviewed outcomes in the ledger;
-the form is human evidence, not a new trusted machine schema.
+1. Follow the [A5 runbook](application-evidence.md) to verify A4's exact unexpired candidate. Use its archives and matched
+   consumer files, public instructions and reviewed task definitions.
+2. Run all T/B/F rows across Windows 11 and Linux with complementary Node
+   majors, natural native and bounded Wasm. Preserve all ordinary memory
+   controls, declarations, examples and recovery checks.
+3. Evaluate two fresh blind AI submissions using unseen reference inputs.
+   Record intervention, failure, timeout and grading history. Verify the
+   artifact digest, complete case set and limits with the P4.5 verifier.
+4. Resolve severity-0/1 issues. Changes to candidate inputs require a
+   successor and fresh A3–A5. Record lesser issues, impact, workaround,
+   owner and review decision. Preserve failures and rejected candidates.
 
-| Tester | Minimum environment/result | Application task |
-| --- | --- | --- |
-| A | Natural native loading; preferably Windows 11 to satisfy its real-user floor gate | Integrate preprocessing/projection into a real script or service with independently checked output |
-| B | Different environment, complementary Node major where possible; natural or forced Wasm | Integrate another actual numerical use case within the declared contract and verify output and repeat-workload behavior |
-
-Both must also pass empty-project install, preprocessing, interop, matrix, CJS/ESM and
-TypeScript checks. Each developer must also complete an application-specific use rather
-than running only repository-authored fixtures. Do not count the maintainer's two machines or automated
-agents as two independent developers. If tester A is not on Windows, obtain the separate
-Windows canary required by the existing runtime checklist rather than waiving it.
-
-Distribute the exact retained archives and digest-verification instructions. Before public
-publication, native archive installation may explicitly install the matching platform
-archive plus root archive, as the existing packed smoke does. Describe this truthfully as
-explicit archive installation plus natural runtime loading, not root-only registry selection.
-The latter is separately proved by the temporary-registry rehearsal and A6 public checks.
-Fallback installs use the retained root without native optionals; record requested/loaded
-tier and flavor. No tester should need Rust, a source checkout or recompilation. Python is
-optional for independent result checking, never an ndarx runtime dependency.
-
-Ask each tester to declare acceptable latency/memory for their task before judging the
-results; do not invent a universal performance SLO or ignore a failed task because a
-microbenchmark is fast. Record dataset descriptions rather than private payloads. Runtime
-diagnostics, sample outputs and logs must be sanitized before uploading.
-
-Triage failures by severity. Wrong values, crashes, install failure on a promised target,
-declaration break or backend divergence are severity-0/1 blockers. Repair in a new candidate
-and repeat both canaries on its digest. Any correction to candidate inputs, including
-shipped documentation, produces a new candidate and fresh matching reports; never mix a
-passing old report with new bytes. Administrative evidence-ledger updates and post-publication
-website/install guidance may advance separately without rebuilding or relabeling the frozen
-candidate. They must continue to name its original SHA and digest.
-Lesser issues may be accepted only with a documented limitation/workaround and tester/reviewer
-acknowledgement; a workaround using experimental APIs does not pass the primary workflow.
-
-**Milestone exit:** two approved same-candidate reports, no blocking issue, healthy unexpired
-bundle and a maintainer decision with exact identities. A defer decision preserves evidence
-and names one blocking action; it is not a completed publish-ready milestone.
+**Exit.** Record approve, defer or reject against the SHA, version, tag,
+run, attempt, manifest, observation and A5 digests. Only a verified approval
+of this unexpired bundle can advance. Outside reports cannot replace A5.
 
 ## A6 — authorized public alpha and operational handoff
 
@@ -577,8 +538,8 @@ candidate process; if the version/names are occupied, follow the existing identi
 resume or later-alpha policy, never overwrite or silently change package names. Configure
 time-limited alpha.1 bootstrap and subsequent OIDC only through authorized release operations.
 
-Reviewers explicitly verify both canary reports: candidate-record validation does not prove
-their completion. Promote the retained archives without a build or pack step, platforms
+Verify the approved A5 digest before protected approval and publication.
+Schema 2 alone cannot establish A5. Promote the retained archives, platforms
 first and root last under `next`. Leave `latest` unchanged. Verify public credential-free
 root-only installs, every declared environment, fallback, integrity/dist-tags and truthful
 attestations. Create only a prerelease through the established workflow.
@@ -588,7 +549,7 @@ for all packages and revoke/remove bootstrap authority. Name the incident owner 
 channel; rehearse the existing root-first discovery containment and validated forward-fix
 path. Never edit published bytes. Start the seven-day clean window only after public checks
 pass; a severity-0/1 recurrence restarts it after verified repair. Subsequent alpha releases
-use OIDC and feed the existing M7 adoption/30-day beta ledger.
+use OIDC and feed the existing M7 workload/30-day beta ledger.
 
 **Exit:** verified public alpha, operational ownership and seven clean days before calling
 it validated. This is not beta approval, a production SLA or evidence of widespread adoption.
@@ -605,5 +566,5 @@ frameworks without a new finding. Full inventories are freeze/release gates, not
 and subsequent candidate attempts remain historical evidence, not dispatch
 instructions. Once the Windows product is ready and a hosted run is separately
 authorized, freeze the then-current source and follow the current A3/A4 matrix.
-If independent testers become available, give them the same accepted bundle;
-maintainer runs do not complete A5.
+Rehearse the installed applications, blind tasks and enforcement before
+requesting hosted work. Keep feedback from any users as supplementary evidence.

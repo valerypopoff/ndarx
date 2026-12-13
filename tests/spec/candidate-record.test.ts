@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   truncate,
@@ -13,7 +14,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { loadCandidate } from '../../scripts/application-promotion.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CANDIDATE_RECORD_RETENTION_DAYS,
@@ -207,6 +209,31 @@ const createRecord = async (fixture: Awaited<ReturnType<typeof createReleaseFixt
   });
 
 describe('candidate evidence records', () => {
+  it('binds A5 to original A4 record bytes, observed files and the exact attempt', async () => {
+    const fixture = await createReleaseFixture();
+    const record = await createRecord(fixture);
+    // Use the fixture's real observations and archives within their original lifetime.
+    const evidence = join(fixture.root, 'candidate-evidence');
+    await mkdir(evidence);
+    await rename(fixture.staging, join(evidence, 'release-packages'));
+    await rename(fixture.observations, join(evidence, 'observations'));
+    const raw = JSON.stringify(record, null, 2) + '\n';
+    await writeFile(join(evidence, 'candidate-record.json'), raw);
+    const time = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(CREATED_AT));
+    try {
+      const verified = await loadCandidate({ runId: 1234, runAttempt: 2 }, fixture.root);
+      expect(verified.recordSha256).toBe(createHash('sha256').update(raw).digest('hex'));
+      expect(verified.platformNativeArtifacts.size).toBe(7);
+      expect(verified.rootRuntimeArtifacts.has('dist/index.js')).toBe(true);
+      expect(verified.rootRuntimeArtifacts.has('wasm-dist/ndarx_wasm_bg.wasm')).toBe(true);
+      await expect(loadCandidate({ runId: 1234, runAttempt: 1 }, fixture.root)).rejects.toThrow(/attempt/);
+      await writeFile(join(evidence, 'observations/manifest.json'), '{}');
+      await expect(loadCandidate({}, fixture.root)).rejects.toThrow();
+    } finally {
+      time.mockRestore();
+    }
+  });
+
   it('creates and verifies an exact retained alpha archive set', async () => {
     const fixture = await createReleaseFixture();
     const record = await createRecord(fixture);
@@ -402,15 +429,21 @@ describe('candidate evidence records', () => {
       head_sha: SOURCE_REVISION,
       html_url: 'https://github.com/valerypopoff/ndarx/actions/runs/1234',
     };
-    expect(() => validateCandidateWorkflowRun(workflowRun, {
-      repository: 'valerypopoff/ndarx',
-      runId: 1234,
-      runAttempt: 2,
-      sourceRevision: SOURCE_REVISION,
-    })).not.toThrow();
+    for (const path of [workflowRun.path, '.github/workflows/release.yml',
+      '.github/workflows/release.yml@refs/heads/codex/p61-candidate']) {
+      expect(() => validateCandidateWorkflowRun({ ...workflowRun, path }, {
+        repository: 'valerypopoff/ndarx',
+        runId: 1234,
+        runAttempt: 2,
+        sourceRevision: SOURCE_REVISION,
+      })).not.toThrow();
+    }
 
     for (const [field, value, message] of [
       ['path', '.github/workflows/ci.yml@refs/heads/main', /release rehearsal/],
+      ['path', '.github/workflows/release.yml.bak', /release rehearsal/],
+      ['path', '.github/workflows/release.yml@', /release rehearsal/],
+      ['path', '.github/workflows/release.yml@other', /release rehearsal/],
       ['run_attempt', 1, /run ID or attempt/],
       ['head_sha', 'c'.repeat(40), /source revision/],
       ['conclusion', 'failure', /completed successful/],

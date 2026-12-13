@@ -12,8 +12,8 @@ It supplements the product milestones in [`../ROADMAP.md`](../ROADMAP.md) and
 uses the measurement rules in [`benchmarking.md`](benchmarking.md). It does not
 replace the detailed status ledger in [`../plan.md`](../plan.md).
 
-The September 9 [alpha delivery milestone](alpha-delivery-plan.md) now governs release
-sequencing: one candidate, two independent real users and a reviewed release decision.
+The [alpha delivery milestone](alpha-delivery-plan.md) requires one candidate,
+verified applications, blind AI integrations and a reviewed decision.
 The local Q1/Q2 performance decisions below continue alongside that delivery work, with
 unchanged retry budgets and acceptance floors. Alpha observations are not beta speed gates;
 an explicit alpha-only risk disposition cannot be reported as performance acceptance.

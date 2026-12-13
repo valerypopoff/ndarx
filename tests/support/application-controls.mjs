@@ -1,7 +1,7 @@
 // Run under the same Node installation as a trusted local prepare-local receipt.
 // Keep diagnostic timings separate from a calibrated performance comparison.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runRecorded } from './application-process.mjs';
 import { constants, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,19 +69,9 @@ if (full) {
 }
 
 function run(label, args) {
-  const started = new Date().toISOString();
-  const child = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 320000,
-    windowsHide: true, maxBuffer: 16 * 1024 ** 2 });
-  writeFileSync(join(output, label + '.exit.json'), JSON.stringify({
-    started, finished: new Date().toISOString(), args, exit: child.status, signal: child.signal,
-    error: child.error?.message, node: process.execPath,
-  }), { flag: 'wx' });
-  writeFileSync(join(output, label + '.json'), child.stdout ?? '', { flag: 'wx' });
-  writeFileSync(join(output, label + '.stderr'), child.stderr ?? '', { flag: 'wx' });
-  assert.ifError(child.error);
-  assert.equal(child.status, 0, child.stderr || child.stdout.slice(-500));
+  const result = runRecorded(label, args, { cwd, env, output });
   verify();
-  return JSON.parse(child.stdout);
+  return result;
 }
 
 function record(label, report, peak, growth) {

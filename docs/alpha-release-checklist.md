@@ -3,7 +3,7 @@
 This checklist is the operational gate for `0.1.0-alpha.1`. [`ROADMAP.md`](../ROADMAP.md) owns milestone intent; this page records the evidence that must be attached to one immutable candidate.
 
 The [alpha delivery plan](alpha-delivery-plan.md) sequences the local work, hosted bundle,
-two independent real-workflow integrations and authorized promotion. The existing
+the installed application matrix, blind AI tasks and protected promotion. The existing
 [evidence ledger](alpha-candidate-evidence.md) indexes this checklist's candidate-specific proof; it does not replace the
 machine-validated candidate record or mark any box complete before execution.
 
@@ -21,9 +21,12 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 - [ ] The candidate-evidence artifact and unchanged archive tree are retained for 30 days.
 - [ ] The four required alpha reports are collected by the rehearsal from this exact archive manifest, and the schema-2 record is freshly verified before approval, publication, and GitHub prerelease creation.
 - [ ] Any later alpha uses the retained-candidate path with OIDC-only authority, so a forward fix is not blocked by the `alpha.1` bootstrap restriction.
-- [ ] Any code change after artifact creation invalidates the archives and all prior canary results.
+- [ ] Any change to candidate inputs invalidates the previous qualification for the new bytes. Preserve originals and repeat A3–A5.
 
 ## Contract and correctness
+
+- [ ] The [one-run budget](qualification-campaign.md) is approved and the
+  dispatch revision matches the reviewed local A3 SHA.
 
 - [ ] `npm run api:check` passes after a clean build.
 - [ ] Tier-1 compatibility validation and generated API-reference freshness pass.
@@ -53,13 +56,17 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 - [ ] CommonJS, ESM, TypeScript, diagnostics, the `ndarx/experimental` runtime/type entry point, and all four examples (preprocessing, interop, matrix and owned-worker preprocessing) pass from empty consumers.
 - [ ] On Node 22 and 24, the isolated Verdaccio rehearsal rejects anonymous mutation, permits anonymous root installs, selects exactly one native optional package for every declared `os`/`cpu`/`libc` tuple, and completes withdrawal plus synthetic forward-fix retargeting without moving the seeded `latest` tag.
 
-## Canary evidence
+## A5 application and developer experience evidence
 
-- [ ] Two independent testers submit the alpha-canary issue form against the exact manifest digest.
-- [ ] The canaries use different environments.
-- [ ] At least one uses natural native loading.
-- [ ] At least one uses natural or forced Wasm fallback.
-- [ ] Every severity-0/1 finding is fixed in new archives and both canaries repeat against the new digest.
+Follow the [application acceptance protocol](implementation/08-application-acceptance.md).
+These are required checks on this candidate. Outside feedback is optional.
+
+- [ ] Approved task, reference, budget and fixture hashes were recorded before execution. Negative controls detect wrong answers, skips, missing rows, stale identity and weak limits.
+- [ ] T, B and F pass in fresh Windows 11 x64 and supported Linux environments with complementary Node 22 and 24. All 12 task/environment/backend combinations cover natural native and bounded root-only Wasm. The executing jobs report the expected tiers and flavors.
+- [ ] The documented preprocessing, examples, CJS, ESM, strict types, recovery and native Windows ordinary schedules pass with their original limits and repetitions.
+- [ ] Two fresh blind AI sessions solve different unrevealed-input tasks using public materials only. Both submissions pass the hidden grader unaided. Retain failures, attempt history, environment, corrections and grader outputs.
+- [ ] Verify the A5 report and original artifacts against the A4 SHA, tag, run, attempt, unexpired archive and observation digests. Record reviewer, time, limitations and decision.
+- [ ] Every severity-0/1 problem is resolved and verified. A corrected candidate repeats the entire sequence. Triage optional outside reports under the same severity rules.
 
 ## Candidate observations
 
@@ -72,7 +79,7 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 - [ ] All eight npm names are rechecked immediately before bootstrap.
 - [ ] The protected `npm-publication` environment has explicit reviewers.
 - [ ] Promotion dispatch names the exact candidate run ID, run attempt, tag, and manifest SHA-256; it validates the tuple before approval and never builds or packs replacement bytes.
-- [ ] Reviewers explicitly verify both canary reports against that digest before the 30-day record expires; candidate-record validation alone does not check canary completion.
+- [ ] Before protected approval and again before publication, verify the [approved A5 blob and digest](application-evidence.md#review-seal-and-approve) and all required results against this candidate before its 30-day expiry. Schema 2 alone is insufficient.
 - [ ] `NDARX_PROVENANCE_MODE` truthfully reflects repository visibility.
 - [ ] The granular bootstrap credential is time-limited and scoped only to the eight packages.
 - [ ] A fresh bootstrap starts only while all eight names are absent; a resumed bootstrap uses the same version and retained manifest and verifies every existing integrity.
@@ -90,8 +97,8 @@ schema-2 candidate records bind retained alpha observations and accept only reco
 - [ ] Public-mode releases expose valid SLSA provenance and npm publish attestations for all eight packages; private mode records the truthful limitation.
 - [ ] `npm install ndarx@next` documentation is activated only after those checks pass.
 - [ ] Withdrawal, deprecation, dist-tag retarget, and forward-fix commands have named owners and were rehearsed without moving `latest`.
-- [ ] Seven days pass without an unresolved severity-0/1 issue before the alpha is called validated.
+- [ ] Seven consecutive days of [registry and application checks](implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases) pass without an open severity-0/1 issue. A missed day breaks the window.
 
-Keep the publication, canary and incident receipts available for the later M7 adoption and
-30-day soak review. Expired candidate records remain historical evidence; promotion requires a
+Keep publication, application, blind-task and incident receipts for the
+M7 matrix and 30-day review. Expired records remain historical. Promotion requires a
 fresh validated candidate, never edited expiry timestamps.

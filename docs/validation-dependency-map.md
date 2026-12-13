@@ -103,7 +103,7 @@ stable-root parity evidence.
     supported examples from an empty packaged consumer and from
     native/forced-Wasm checkout jobs.
     These local/package checks do not substitute for a retained hosted archive
-    bundle or independent canary reports.
+    bundle or [A5 application evidence](implementation/08-application-acceptance.md).
 
 ## Benchmark provenance owners
 

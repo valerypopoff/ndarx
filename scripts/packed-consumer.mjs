@@ -39,13 +39,17 @@ const batchConsumerFiles = Object.freeze([
   'contract.mjs', 'compute.mjs', 'worker.mjs', 'client.mjs', 'client.test.mjs', 'soak.mjs', 'README.md',
 ]);
 
+const financialConsumerFiles = ['rolling.mjs', 'rolling.test.mjs', 'prices.csv', 'README.md'];
+
 export const consumerSources = Object.freeze(Object.fromEntries([
   ...csvConsumerFiles.map(name => [name, 'examples/preview-consumer/' + name]),
+  ...financialConsumerFiles.map(name => ['financial-time-series/' + name, 'examples/financial-time-series/' + name]),
   ...batchConsumerFiles.map(name => ['batch-preprocessing/' + name, 'examples/batch-preprocessing/' + name]),
 ]));
 
 export function copyConsumerExamples(root, consumer) {
   mkdirSync(join(consumer, 'batch-preprocessing'));
+  mkdirSync(join(consumer, 'financial-time-series'));
   for (const [name, source] of Object.entries(consumerSources)) {
     copyFileSync(join(root, source), join(consumer, name), constants.COPYFILE_EXCL);
   }
@@ -55,6 +59,7 @@ export function runConsumerSuites(cwd, env, record = (_, output) => process.stdo
   for (const [log, test] of [
     ['example-tests.log', 'analyze.test.mjs'],
     ['batch-tests.log', 'batch-preprocessing/client.test.mjs'],
+    ['financial-tests.log', 'financial-time-series/rolling.test.mjs'],
   ]) {
     const output = run(process.execPath, ['--test', '--test-reporter=tap', test], { cwd, env, capture: true });
     record(log, output);

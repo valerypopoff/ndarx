@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+- Restricted the experimental alpha fallback scope to bounded Node workloads.
+  The telemetry, batch and financial examples enforce their own limits.
+  Repeated large jobs require native. See the [memory limits](docs/runtime-support.md#node-targeted-wasm).
+- A rehearsal now requires the reviewed source revision and limits the
+  duration of each runner job. Promotion separately verifies application evidence.
+
 ## [0.1.0-alpha.1] - 2026-08-26
 
 ### Added
@@ -22,12 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Known limitations
 
 This source version has not completed hosted rehearsal, protected promotion,
-canary, publication, or soak gates. See [alpha limitations](docs/alpha-limitations.md).
+application acceptance, publication or soak gates. See [alpha limitations](docs/alpha-limitations.md).
 
 ### Added
 
 - A narrow pre-alpha product contract and recovery roadmap for a Node.js-first dense numerical-array library.
-- A staged alpha-to-beta execution plan with an enforceable supported/experimental boundary, manifest-driven correctness gates, exact-artifact canaries, release-operations criteria, and separate alpha and beta exits.
+- Updated release criteria for installed reference applications, blind AI integration tasks and monitored alpha releases. Independent user feedback is optional. The A5 promotion check requires an independently approved evidence digest.
 - A machine-readable alpha public contract, generated API reference, runtime
   export/prototype verifier, strict public-declaration checks, and negative type
   tests.

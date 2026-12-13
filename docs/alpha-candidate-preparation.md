@@ -91,10 +91,10 @@ Execution order:
    attach final local memory/package evidence to the dispositions.
 6. Hand off that SHA and the remaining external prerequisites to the release operator.
 
-In parallel, the maintainer arranges operator access and two independent testers. No
-tester enrollment, quiet benchmark window or NumPy 2.5.3 installation is needed for
-steps 1–4. Missing people must not block those steps. A4 hosted execution needs operator
-authority; A5 user validation needs the healthy A4 bundle and both testers.
+In parallel, the maintainer prepares the A5 environments, tasks, references
+and blind grading. A quiet benchmark host and NumPy 2.5.3 are unnecessary
+for steps 1–4. Hosted A4 needs operator authority. A5 requires the healthy
+A4 bundle and the [application protocol](implementation/08-application-acceptance.md).
 
 ### Planned completion checklist
 
@@ -112,7 +112,7 @@ authority; A5 user validation needs the healthy A4 bundle and both testers.
 - [x] The harness repair at `ecc1fc5` passed a new complete 51-command A3 retry; its first failed same-SHA worker attempt remains separately retained.
 - [x] The empty-copy repair found by `ecc1fc5`'s hosted bounded-array fuzzer was committed at `01a3a61` and passed its own 51-command clean-SHA A3 before A4 run `36256516775`; that run failed downstream, so this is historical health only.
 - [ ] The current downstream-repair source is committed and passes its own clean-SHA A3 before another A4 dispatch.
-- [x] The handoff names the remaining hosted/operator/tester gates without claiming them DONE.
+- [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
 checking the first four boxes.
@@ -145,7 +145,7 @@ checking the first four boxes.
 | `tests/spec/retained-benchmark-provenance.test.ts` | Three independent installed roots through the existing injected runner seam | Installation isolation, owned cleanup, archive immutability and cancellation tests |
 | `tests/support/candidate-observation-fixture.mjs` | Only a small reusable fixture option if the tests genuinely need it | Existing alpha/protected/candidate fixtures and default semantics |
 | `docs/benchmarking.md`, `docs/development.md` | Correct verdict/command contract and completed integration status | Distinction between historical, current-scorecard, alpha and beta evidence |
-| `docs/alpha-candidate-evidence.md`, delivery plan, `plan.md`, `ROADMAP.md` | Actual source dispositions, validation references and synchronized statuses | Unexecuted hosted/user/publication boxes stay OPEN |
+| `docs/alpha-candidate-evidence.md`, delivery plan, `plan.md`, `ROADMAP.md` | Actual source dispositions, validation references and synchronized statuses | Unexecuted hosted/application/publication boxes stay OPEN |
 
 `scripts/artifact-provenance.mjs`, `scripts/benchmark-retained-package.mjs`, shared
 comparison schemas, producer policies and Rust kernels are inspect/test dependencies,
@@ -338,7 +338,7 @@ Inspect `crates/core/src/reduce.rs::should_use_parallel_reduce_all`,
 - Keep the historical anomaly explicitly UNKNOWN unless independently explained. Isolated
   repeat-stable gains do not close noisy competitor/preservation rows or prove its cause.
 - Reopen on a correctness failure, repeatable material regression under Q1's existing
-  protocol, or a real canary workload affected by dispatch. Q1 retains its one remaining
+  protocol, or an installed application workload affected by dispatch. Q1 retains its one remaining
   changed-condition retry; this source review consumes none.
 
 ### 4.2 Quantized pool retention and independent safety repairs
@@ -389,7 +389,7 @@ This is distinct from the allocating `binary_ufunc` fast path.
 
 Source-review completion may precede final clean-candidate health evidence: explicitly list
 the pending A3 checks in the row. A3 must close them before the handoff. A4/A5 are later
-archive/user acceptance, not prerequisites that circularly prevent the A2 review.
+archive/application acceptance, not prerequisites that circularly prevent the A2 review.
 Do not mark measured Q1/Q2 performance decisions DONE when source inclusion is approved.
 
 ### 4.5 Implemented source dispositions — 2026-09-12
@@ -400,17 +400,21 @@ They are alpha inclusion decisions, **not** performance acceptance.
 
 | Owner and included behavior | Focused evidence refreshed | Alpha disposition, limitation and reopen trigger |
 | --- | --- | --- |
-| `crates/core/src/reduce.rs::should_use_parallel_reduce_all` | The parallel threshold/worker and dtype/layout/operation tests pass (2 tests). The guard requires contiguous Float64, an eligible reduction and at least two Rayon workers; it does not start a pool merely to discover one worker. | **INCLUDE FOR ALPHA; Q1 performance OPEN.** Keep the historical anomaly UNKNOWN and the existing retry unused. Reopen on a numerical/empty/special-value regression, a repeatable Q1 regression under its unchanged protocol, or a canary workload affected by dispatch. |
+| `crates/core/src/reduce.rs::should_use_parallel_reduce_all` | The parallel threshold/worker and dtype/layout/operation tests pass (2 tests). The guard requires contiguous Float64, an eligible reduction and at least two Rayon workers; it does not start a pool merely to discover one worker. | **INCLUDE FOR ALPHA; Q1 performance OPEN.** Keep the historical anomaly UNKNOWN and the existing retry unused. Reopen on a numerical/empty/special-value regression, a repeatable Q1 regression under its unchanged protocol, or an installed workload affected by dispatch. |
 | `crates/core/src/pool.rs::{normalized_alloc_capacity,BufferPool::take,try_push_into_pool}` | Both feature configurations pass all 40 pool tests, including 16 KiB quantization, 32 MiB surplus accounting, checked requests, zeroing, arena merge, TLS teardown and borrowed cache fallbacks. | **INCLUDE FOR ALPHA; Q2 policy performance OPEN.** The policy is not a process-RSS ceiling, and its latency/RSS trade-off is unresolved. Preserve the independent TLS/cache safety fixes. Reopen on failed health evidence, crash/reentrancy/lifetime fault, sustained real-task growth, or Q2's controlled decision. |
 | `crates/core/src/ufunc.rs::binary_ufunc_into` equal-shape borrowed metadata path | Default and no-default builds pass all three borrowed-metadata tests plus 2 allocation and 6 placement/alias integration tests per configuration. The checks cover scalar/empty, layouts, error order, shared reads, sentinel guards and the narrow no-heap Float64 case. | **INCLUDE FOR ALPHA; placement performance OPEN.** The allocation result is not a universal fast-path claim; the 100K ordering/placement warning remains open. Reopen on alias/output corruption, a bounds/error-order failure, or a controlled regression. |
 
 The source review alone did not close A3 clean-memory checks; the separate
 `b68396b` A3 record did so only for that source. The newer release-integrity
 changes passed their own historical `c247570` A3 including clean-memory checks. The later
-package/publication snapshot repair needs its own A3. A4 retained archive observations, A5 independent use,
+package/publication snapshot repair needs its own A3. A4 retained archive observations, A5 application checks,
 Q1/Q2 timing decisions and beta protected acceptance remain OPEN.
 
 ## 5. A3 clean candidate validation
+
+Use the [campaign procedure](qualification-campaign.md) for the current
+scope, runner costs and dispatch checks. A3 uses a dedicated local checkout.
+Keep the A4 request and evidence index outside the frozen tree.
 
 **Owner:** implementer; commit/source selection reviewed by maintainer.
 **Planning allowance:** 1–2 engineering days with dependencies available, excluding repairs.
@@ -512,27 +516,22 @@ or call the hosted gates DONE: those are explicitly handed to A4.
 
 The release operator receives: exact candidate SHA, intended version, scope/limitations,
 local evidence index, authorization needed to run the existing rehearsal, required hosted
-jobs/targets, intended tester windows and the four-observation requirement. All seven native
+jobs/targets, A5 environment plan and the four-observation requirement. All seven native
 archives, temporary-registry matrix, hosted Miri/ASan/fuzz, source/run/attempt binding and
-canary-tested promotion remain in the existing A4–A6 workflow.
+application-tested promotion remain in the existing A4–A6 workflow.
 
-## 6. Parallel operator and tester preparation
+## 6. Parallel operator and application preparation
 
-**Owner:** maintainer/release operator, not an invented agent-owned external action.
-
-- Name the operator, access gaps, reviewer and incident owner; inspect repository/package
-  state when authorized. Do not store credentials or personal contact details in this plan.
-- Confirm two independent developers, expected OS/CPU/libc/Node, native/fallback role,
-  application task, availability and consented report location. Prefer a natural-native
-  Windows tester and a different environment covering fallback/complementary Node major.
-- Use the existing guide/form. Ask each tester to define acceptable task latency/memory
-  before evaluating it; preparation can happen before archives exist.
-- Reserve tentative windows, but distribute only A4's healthy exact bundle and final
-  digest-verification instructions. Both reports must name that same unexpired candidate.
-- If scheduling/access is delayed, finish local work and name the next owner/action.
-  Do not fill the delay with unsolicited API expansion or restart completed cleanup.
-- Contacting testers, pushing, dispatching, provisioning authority, tagging or publishing
-  needs the applicable explicit approval. This planning packet performs none of them.
+- Name the operator, reviewer and incident owner. Verify authorized access
+  without recording private details. Preserve protected approval.
+- Rehearse the T/B/F acceptance matrix, independent references and failure
+  controls. Prepare Windows 11 x64 and Linux, both Node majors, bounded
+  fallback, two blind sessions and hidden grading. Freeze budgets first.
+- Before A4, test the evidence binding and rejection paths locally. Reserve
+  the actual A5 run for the unexpired hosted candidate. Keep optional
+  field reports separate. The operator can run every integration.
+- Do not push, dispatch, provision credentials, tag or publish without
+  applicable authority.
 
 ## 7. Timeboxes, status updates and completion report
 

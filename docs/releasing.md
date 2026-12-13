@@ -6,7 +6,26 @@ The 2026-09-05 plan audit closed the R2.1-B/C source prerequisites in
 [`plan.md`](../plan.md). Schema-2 candidate records bind the required retained
 alpha observations, and recovery-alpha validation accepts `alpha.N` without
 weakening the separate alpha.1 bootstrap and later-alpha OIDC authority rules.
-The first hosted rehearsal, external evidence, and approvals remain separate.
+The hosted rehearsal, A5 evaluation and approvals remain separate.
+
+### Application acceptance before publication
+
+Use `0.1.0-alpha.1` on `next` for the first public experimental release.
+The local Windows ZIP stays outside the publishing path. No recruitment,
+external application quota or adoption is required. Follow the
+[checklist](alpha-release-checklist.md#a5-application-and-developer-experience-evidence).
+
+**Promotion requires approved application evidence.** Follow the
+[A5 runbook](application-evidence.md). Keep A4's schema-2 record and
+four observations immutable. The repository variable `NDARX_APPROVED_A5_BLOB`
+selects the reviewed report independently of the dispatch. The required
+`application_sha256` input pins its bytes. The verifier binds them to the
+source, version, tag, run, attempt, manifest and observations. Verification
+runs before protected approval and before publication, including recovery.
+Reject missing, stale, forged, partial or mismatched evidence. A dashboard
+status or issue link alone is insufficient. Retain approval and failure logs.
+After publication run the [monitored checks](implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases)
+before recording validation.
 
 ## Artifact contract
 
@@ -173,7 +192,7 @@ only consume the exact candidate artifact produced by a prior rehearsal.
 7. install the retained root archive on Node 22 and 24, run the complete forced-Wasm suite, then execute the compact alpha workflow through every shipped relaxed-SIMD, SIMD, and scalar flavor, checking each loaded binding's build identity against the retained root sidecar;
 8. on Node 22 and 24, publish the eight retained archives to authenticated digest-pinned Verdaccio, prove anonymous `ndarx@next` installs select each declared optional native package, run current-host diagnostics, and rehearse root-first withdrawal, deprecation, a synthetic forward fix, and `next` retargeting without moving a seeded `latest`;
 9. `candidate-observations` downloads only the current attempt's retained archives and seals the fixed `alpha-observations-v1` profile: full canonical NumPy comparisons at fixed and inherited thread policies, four native/Wasm pairs, and the native alpha memory report. After every prerequisite succeeds, `release.yml` creates a `candidate-evidence-<run-id>-<run-attempt>` artifact containing the unchanged eight-archive tree, `observations/`, and `candidate-record.json`, all retained for 30 days. Schema-2 record binds the repository, full SHA, workflow run ID/attempt, reviewed toolchain inputs, required success results, manifest digest, every archive identity, root archive JavaScript build identity, and observation-manifest digest. The attempt-qualified name prevents a retry from selecting an older artifact with the same display name;
-10. `publish-candidate.yml` first validates a manually supplied prior run ID, run attempt, tag, and manifest digest before it enters the protected environment. It derives the SHA from the checked-out tag—not the workflow-dispatch ref—proves that SHA resolves to the record, reads GitHub's run metadata to prove that the artifact came from the completed manual `release.yml` rehearsal, downloads only the attempt-qualified prior-run artifact, and revalidates it without compiling or packing. The protected job checks that same tag SHA again after approval;
+10. `publish-candidate.yml` validates the prior run ID, attempt, tag and both manifest and application digests. It derives the SHA from the checked-out tag, checks GitHub's run metadata for a successful manual `release.yml` rehearsal and revalidates the attempt-qualified artifact. It replays the approved A5 report before the protected environment and again after approval.
 11. only then does its protected job publish those exact `.tgz` paths in platform-contract order with the root archive last, run public registry verification, and attach the retained archives, manifest, checksums, notices, and SBOM to a GitHub prerelease that is never `latest`. The prerelease job rechecks the currently resolved tag against the retained record immediately before it creates that external release.
 
 The macOS matrix deliberately uses `macos-15-intel` for
@@ -182,6 +201,9 @@ the retired `macos-13` label or the deprecating `macos-14` arm64 image; when
 GitHub changes hosted-runner labels, update both the build and packed-native
 test matrices together.
 
+The [campaign procedure](qualification-campaign.md) requires the reviewed
+40-character A3 commit in the `source_revision` input. Validation stops
+before the matrix if the dispatched ref resolved to another SHA.
 The rehearsal accepts only its explicit `rehearsal` dispatch mode and has no
 publication environment, npm credentials, public-registry verification, or
 GitHub-release step. Promotion accepts no current-run archive, rebuild, pack,
@@ -324,7 +346,7 @@ npm package versions are immutable and a published release is not treated as tra
 2. stop discovery by removing or retargeting the root `next` tag first, then do the same for all seven platform packages;
 3. deprecate every exact package version with one concise message pointing to the issue and intended forward fix;
 4. edit the GitHub prerelease title and notes to begin with `WITHDRAWN`, retain its archives and checksums for auditability, and link the incident;
-5. create a new `alpha.N` version for all eight packages, rebuild and revalidate new immutable archives, repeat canaries when severity is 0/1, and publish through the normal authority path; and
+5. create a new `alpha.N` version for all eight packages, repeat A3–A5 on the new retained evidence and publish through the normal authority path, and
 6. point `next` at the forward fix only after its full post-publication matrix passes. Never move `latest` during alpha containment.
 
 Before executing against npm, print and peer-review the exact eight package names from `scripts/package-contract.mjs` and confirm the currently resolved tags with read-only `npm view <name> dist-tags --json`. The equivalent mutation shapes are `npm dist-tag rm <name> next` (or `npm dist-tag add <name>@<known-good> next`) and `npm deprecate <name>@<broken-version> "<message>"`. The protected `npm-publication` environment, not an ordinary development shell, owns real registry mutations. The temporary-registry rehearsal above exercises this order safely on every candidate.

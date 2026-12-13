@@ -10,6 +10,7 @@ import { PLATFORM_PACKAGES } from './package-contract.mjs';
 import { getPhysicalTemporaryDirectory } from './physical-temporary-directory.mjs';
 import { assertPublicationArchive, stagePublicationArchives } from './publish-archive-snapshot.mjs';
 import { loadReleaseArchives } from './release-archives.mjs';
+import { assertUnexpired, verifyPromotion } from './application-promotion.mjs';
 import {
   assertBootstrapRegistryState,
   assertDistTagNotDowngraded,
@@ -62,6 +63,9 @@ if (!releaseDirectory) {
   );
 }
 
+// Require both gates even if called directly or resuming an interrupted upload.
+const expiresAt = await verifyPromotion(releaseDirectory);
+
 // Re-read the retained manifest and re-hash every archive before registry access.
 // Later publication uses private copies, not these mutable retained paths.
 const archives = await loadReleaseArchives(releaseDirectory, { root });
@@ -70,7 +74,8 @@ const retainedManifestSha256 = createHash('sha256')
   .update(await readFile(retainedManifestPath))
   .digest('hex');
 const approvedManifestSha256 = process.env.NDARX_APPROVED_MANIFEST_SHA256;
-if (!approvedManifestSha256 || approvedManifestSha256 !== retainedManifestSha256) {
+if (!approvedManifestSha256 || approvedManifestSha256 !== retainedManifestSha256
+    || archives.manifestSha256 !== approvedManifestSha256) {
   throw new Error(
     `Retained manifest approval mismatch: expected ${approvedManifestSha256 ?? '(unset)'}, `
       + `actual ${retainedManifestSha256}`,
@@ -303,6 +308,7 @@ for (const entry of unpublishedPackages) {
   if (authorityMode === 'bootstrap' && provenanceMode === 'public') {
     publishArguments.push('--provenance');
   }
+  assertUnexpired(expiresAt);
   const result = spawnNpm(publishArguments);
   if (result.status !== 0) {
     throw new Error(`Publishing retained archive for ${name} failed`);
@@ -314,6 +320,7 @@ for (const entry of unpublishedPackages) {
 // are not, so explicitly restore the intended tag for every reused archive.
 for (const { name } of reusedPackages) {
   const spec = `${name}@${rootPackage.version}`;
+  assertUnexpired(expiresAt);
   const result = spawnNpm(['dist-tag', 'add', spec, npmTag]);
   if (result.status !== 0) {
     throw new Error(`Restoring npm tag ${npmTag} for reused archive ${spec} failed`);

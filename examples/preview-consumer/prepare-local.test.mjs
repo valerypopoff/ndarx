@@ -53,7 +53,8 @@ test('consumer files match the checkout snapshot and existing files are preserve
   const sourceFiles = Object.fromEntries(Object.values(consumerSources).map(path =>
     [path, { sha256: sha256File(join(checkout, path)) }]));
   const files = snapshotConsumerFiles(consumer, sourceFiles);
-  assert.equal(files.length, 14);
+  assert.equal(files.length, 18);
+  assert.ok(files.some(file => file.name === 'financial-time-series/rolling.mjs'));
   writeFileSync(join(consumer, 'batch-preprocessing/client.mjs'), 'different');
   assert.throws(() => snapshotConsumerFiles(consumer, sourceFiles), /differs from checkout/);
   assert.throws(() => copyConsumerExamples(checkout, consumer), /EEXIST/);

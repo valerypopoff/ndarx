@@ -37,7 +37,7 @@ benchmark-local peers for report-only comparisons. Do not dispatch A4 on every
 source repair. After correctness, memory and the selected local workflow are
 stable, freeze one exact SHA, repeat A3, and request a separate decision before
 one non-publishing A4 run. This changes execution order, not A4's release gate
-or the absence of independent A5 testers.
+or the separate A5 application requirements.
 
 The first measured local workflow bottleneck is owned output conversion, not
 the stable Add facade. Previously `toTypedArray` boxed the native decoded
@@ -574,7 +574,7 @@ calibration details.
   An unstable result is INCONCLUSIVE, not proof that either implementation is
   slower. Do not weaken the current evaluator to get a green verdict.
 - **Release independence:** the already-selected alpha may proceed *without a
-  speed claim* once A3–A5 correctness, archive, memory and independent-use gates
+  speed claim* once A3–A5 correctness, archive, memory and application gates
   pass. S3 is needed to answer the user's speed question; S5/S6 protected speed
   acceptance is not permission to stall a healthy narrow alpha indefinitely.
 

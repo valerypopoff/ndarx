@@ -19,6 +19,18 @@ on:
         description: SHA-256 of the retained candidate release-packages/manifest.json
         required: true
         type: string
+      application_sha256:
+        description: SHA-256 of the independently reviewed A5 application evidence
+        required: true
+        type: string
+
+env:
+  NDARX_CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
+  NDARX_CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
+  NDARX_APPROVED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+  NDARX_APPROVED_A5_SHA256: ${{ inputs.application_sha256 }}
+  NDARX_APPROVED_A5_BLOB: ${{ vars.NDARX_APPROVED_A5_BLOB }}
+  NDARX_RELEASE_TAG: ${{ inputs.tag }}
 
 concurrency:
   group: ndarx-promotion-${{ inputs.candidate_run_id }}-${{ inputs.candidate_run_attempt }}
@@ -61,6 +73,10 @@ jobs:
           }
           if (!/^[a-f0-9]{64}$/.test(inputs.manifestSha256)) {
             throw new Error('candidate manifest SHA-256 must be lowercase hexadecimal');
+          }
+          if (!/^[a-f0-9]{64}$/.test(process.env.NDARX_APPROVED_A5_SHA256 || '') ||
+              !/^[a-f0-9]{40}$/.test(process.env.NDARX_APPROVED_A5_BLOB || '')) {
+            throw new Error('An approved A5 blob and application digest are required');
           }
           NODE
 
@@ -155,6 +171,11 @@ jobs:
             --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
             --observations-directory candidate-evidence/observations
 
+      - name: Replay approved application evidence before protected approval
+        env:
+          NDARX_CANDIDATE_REVISION: ${{ steps.candidate.outputs.source_revision }}
+        run: node scripts/application-promotion.mjs verify
+
   publish:
     name: Publish exact retained archives
     needs: validate-candidate
@@ -209,11 +230,17 @@ jobs:
             --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
             --observations-directory candidate-evidence/observations
 
+      - name: Replay approved application evidence after protected approval
+        env:
+          NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
+        run: node scripts/application-promotion.mjs verify
+
       - name: Publish platform packages, then root package
         run: npm run release:publish -- candidate-evidence/release-packages
         env:
           NODE_AUTH_TOKEN: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && secrets.NPM_BOOTSTRAP_TOKEN || '' }}
           NDARX_RELEASE_CONFIRMED: '1'
+          NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
           NDARX_RELEASE_TAG: ${{ inputs.tag }}
           NDARX_PUBLISH_AUTH_MODE: ${{ needs.validate-candidate.outputs.auth_mode }}
           NDARX_BOOTSTRAP_SESSION: ${{ needs.validate-candidate.outputs.auth_mode == 'bootstrap' && vars.NDARX_BOOTSTRAP_SESSION || '' }}
@@ -443,7 +470,7 @@ jobs:
   github-release:
     name: Create GitHub prerelease with retained archives
     runs-on: ubuntu-latest
-    needs: [publish, verify-published, verify-published-wasm, verify-published-linux-runtime]
+    needs: [publish, validate-candidate, verify-published, verify-published-wasm, verify-published-linux-runtime]
     permissions:
       contents: write
       actions: read
@@ -452,6 +479,10 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
 
       - name: Download only the named prior-run candidate artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -464,6 +495,7 @@ jobs:
 
       - name: Revalidate the tag and retained evidence before creating the prerelease
         env:
+          NDARX_CANDIDATE_REVISION: ${{ needs.validate-candidate.outputs.source_revision }}
           CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
           CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
           CANDIDATE_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
@@ -478,6 +510,8 @@ jobs:
             --run-attempt "$CANDIDATE_RUN_ATTEMPT" \
             --manifest-sha256 "$CANDIDATE_MANIFEST_SHA256" \
             --observations-directory candidate-evidence/observations
+
+          node scripts/application-promotion.mjs verify
 
       - name: Extract signed-off supply-chain metadata
         shell: bash

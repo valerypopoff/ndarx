@@ -5,10 +5,10 @@ or a substitute for the [validated alpha candidate](alpha-release-checklist.md).
 [plan.md](../plan.md) and the [competitive product plan](competitive-improvement-plan.md)
 own execution order. Dated next-packet instructions below retain
 their experimental context; they do not block independent native product work.
-The maintainer currently has no independent testers. Do not mark A5, a hosted
-archive bundle, publication, cross-platform support, or a speed claim complete
-from maintainer-run exercises. A public preview would need a separate explicit
-publication decision and accurate limitations; no such decision is implied here.
+The [solo application protocol](implementation/08-application-acceptance.md)
+supersedes older tester requirements. Outside reports are optional. Local
+exercises provide no evidence of adoption, hosted acceptance, publication,
+cross-platform support or speed.
 
 **Current disposition, 2026-12-13.** The [numerical repair](#numerical-repair-2026-12-12)
 passed focused kernel, application, installed and ordinary native checks.
@@ -16,15 +16,288 @@ Keep the [pre-repair evidence](#code-and-plan-review-2026-12-12) as the
 regression baseline. The [Float32 application controls](#float32-application-workloads-2026-12-12)
 also passed locally. The [view and dependency repair](#views-and-dependency-repair-2026-12-13)
 adds local coverage for materialization, toolchain migration and safety triggers.
-[Integrated Windows qualification](#windows-qualification-1117f57) passed for
+[Integrated Windows qualification](#windows-qualification-6f8c108) passed for
 the local preview. Hosted runs and repeated large Wasm memory remain open.
+
+## P4.5 promotion rehearsal
+
+**Local engineering checks, 2026-12-13.** The [A5 verifier](application-evidence.md)
+accepted a synthetic five-installation profile with 100 run records and two
+blind evaluations. It regraded 139,776 numerical comparisons in the T/B/F
+cases and checked the complete 30-run Windows schedule. Tests rejected
+missing and duplicate records, modified numerical answers, invalid grader
+or budget hashes, changed attempts, unresolved serious issues, stale
+approvals, mismatched runtimes, blind intervention and failed memory controls.
+The direct publisher stopped before registry access for absent A5 approval
+on both a fresh bootstrap and a resume.
+
+Separate adapter exercises used fresh installations of the original
+6f8c108 Windows pair on Node 22 and the root alone on Node 24. Each
+completed the ten integration checks and five bounded cases. The existing
+30 Windows reports passed independent schedule and memory replay. The
+worker sometimes sampled a higher RSS than the parent's timer. Check
+both against 1 GiB and keep the strict 128 MiB growth limit.
+
+No hosted Linux result, A4 candidate, A5 approval, registry operation
+or release follows from this rehearsal. Preserve the original records
+and use the harness version that produced each freeze. The blind runner
+now also supports candidate-specific preparation. Its earlier version is
+retained locally under `target/p45/p44-original-run.mjs`.
+
+## P4.4 blind integration rehearsal
+
+**Local Windows x64 pass, 2026-12-13.** Two fresh GPT-6.3 Astra sessions
+at high reasoning effort received separate [public packets](testing.md#blind-integration-evaluations).
+Each had one permitted file read. The tool records show only that read.
+Neither received the checkout contents, worked integrations, other session,
+private test inputs, grader or implementation advice. Isolation used fresh
+conversation contexts, separate consumer projects and audited tool use on
+one host. The sessions shared a model and had no OS-level isolation from
+the checkout.
+
+Each session supplied its own npm commands and CommonJS solution, tried
+the public example once and submitted that file unchanged. The operator
+relayed public results without hints. Both installed offline with scripts
+disabled and optional packages omitted. Fresh grading installs reproduced
+the dependency lock, loaded files and 6f8c108 build identity. Normal and
+observed runs agreed on all ten hidden jobs per session, including four
+rejected jobs followed by valid work and a repeat of the first input.
+
+| Task | Runtime | Start to submission | Numerical checks | Maximum absolute error | Sampled RSS peak |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Affine projection, squared energy and copy ownership | Node 22.22.3, npm 10.9.8, native pair | 95.8 s | 459 | 2.80e-9 | 40.2 MiB |
+| Row means and spans with worker recovery | Node 24.15.0, npm 11.12.1, root-only relaxed SIMD Wasm | 98.7 s | 175 | 2.67e-15 | 64.1 MiB |
+
+The counts include intermediate results. Both passed the frozen absolute
+plus relative budget. The native session mutated both input and exported
+storage. The fallback session performed the reductions on worker thread 1
+throughout. Review rejected all twenty changes to otherwise passing
+evidence. No installation, public API or documentation defect surfaced in
+these two briefs. There were no hints, retries, failed submissions or
+reported exposures. Separate operator preflight controls were excluded.
+
+The ignored local record `target/p44/review.json` identifies both sessions,
+packets, frozen inputs, submissions and results. Its sibling role directories
+retain normalized access logs and copies of the raw records and solutions.
+Replay also needs the original `%TEMP%/ndarx-p44-one-{native,wasm}` projects,
+their corresponding `ndarx-p44-inbox-one-*` packets and the pinned archives.
+Keep private material local. This exercise covers only these bounded cases.
+It establishes neither human usability nor release readiness. P4.5 must
+bind candidate-specific evidence to promotion. Repeat both tasks on A4.
+
+## P4.3 installed application rehearsal
+
+**Local Windows x64 pass, 2026-12-13.** Used the exact
+[retained pair](#windows-qualification-6f8c108) and its 14 verified files
+with four additional financial files from this checkout. The
+[matrix procedure](testing.md#installed-application-matrix) records these
+inputs separately. This leaves the original preview and kit intact.
+A successor must freeze and requalify all 18 consumer files together.
+
+First ran the 16 T/B rows, including rejection of missing rows, mixed
+identities, wrong tiers and changed results. The initial Node 24 root-only
+install failed because npm 11 required an optional platform stub in the
+lock. Added the missing optional entry to the derived root-only lock and
+repeated the full matrix without installing the native package there.
+Then added F and repeated the 20 rows after strengthening replay.
+
+Node 22.22.3 with npm 10.9.8 and Node 24.15.0 with npm 11.12.1 each ran
+native and root-only relaxed SIMD Wasm. All four installs passed 79 tests
+each with no skips. The final 20 rows covered 139,776 numerical comparisons.
+Each row also rejected a changed answer with the original successful exit.
+Repeating the verification from the raw files passed. The maxima below
+span the four installations. Times are diagnostic child elapsed times.
+
+| Task | Maximum error / allowed error | Peak MiB | Growth MiB | Time ms |
+| --- | ---: | ---: | ---: | ---: |
+| T Float64 | 1.43e-8 | 79.53 | 0.74 | 614 |
+| T Float32 | 0.5000 | 77.99 | 2.27 | 638 |
+| B Float64 | 7.89e-7 | 74.60 | 4.73 | 161 |
+| B Float32 | 0.08941 | 73.57 | 3.13 | 93 |
+| F Float64 | 0.00007169 | 64.26 | 8.51 | 78 |
+
+The Float32 high-offset mean can differ by one unit near 2²⁴. The
+separate maximum input rounding errors were 1.91e-6 for T and 8.38e-4
+for B. F checked all 1,012 windows per repeat, including nearly constant
+returns, with maximum absolute error 1.74e-18. All data were synthetic.
+A non-synthetic input remains due before beta.
+
+Separate fresh native installs of the retained pair with current examples
+passed all 12 million-row processes (three per dtype per major), four
+100-job batch schedules, both original installed soaks and ten export
+controls. The original checkout soaks also passed on both majors using the
+retained 6f8c108 build with the same native binary hash. Maximum sampled
+RSS was 802.80 MiB. Node 24 Float64 contiguous
+export growth varied across three processes (97.05, 15.91 and 88.48 MiB).
+All were below 128 MiB. Retain the earlier failure and all repeats.
+
+Local evidence is under `target/p43/` (ordinary reports, fast checks
+and a copy of matrix records). Full replay also needs the original
+`%TEMP%/ndarx-p43-tbf-2` installations. The earlier `ndarx-p43-tb-1`,
+`ndarx-p43-tb-2` and `ndarx-p43-tbf-1` directories retain intermediate
+attempts. No new clean-source qualification, blind evaluation, promotion or public release was performed here.
+
+## Windows feedback kit 6f8c108
+
+**Local rehearsal passed on 2026-12-13. Independent feedback pending.**
+The [P4.2 procedure](implementation/04-preview-and-release.md#obtain-external-feedback-from-retained-archives)
+uses a separate outer ZIP. All five extracted members matched their originals.
+The inner [qualified ZIP](#windows-qualification-6f8c108) remains unchanged.
+The new companion scripts, form, guide and dependency lock sit outside the
+frozen revision. No tester was contacted.
+
+| Retained file | SHA-256 |
+| --- | --- |
+| `target/p42/ndarx-feedback-win32-x64-6f8c108.zip` | `50d1d3b0852d1f0ffeadde6b37902eede4d9a61b16fd89217a45e2f7c528841e` |
+| Kit `run.mjs` | `3b3daeef0110c8e3e4169aa416f2d36ce6d8858726fab9e7ef0b56657e0f07ef` |
+| Inner `local-preview.json` | `69e49117705245bd8f0902dc2ff87e614d4066ae51d83add281b33280d610386` |
+
+On the same Windows host as P4.1, the CPU check reported x64, SSE3 and
+CMPXCHG16B. A fresh directory outside the checkout used the populated npm
+cache. Both offline installs passed native imports, all 74 tests, three
+iterations per precision on 250,000 synthetic rows and both optional 100-job
+worker schedules. The CSV error consumed at most 10.51% of the Float32
+budget and less than 0.001% of Float64's. These are maintainer exercises.
+
+| Node / npm | dtype | CSV peak MiB | Batch peak MiB | Batch warm growth MiB |
+| --- | --- | ---: | ---: | ---: |
+| 22.22.3 / 10.9.8 | Float64 | 258.0 | 736.5 | 26.7 |
+| 22.22.3 / 10.9.8 | Float32 | 197.6 | 427.5 | 16.8 |
+| 24.15.0 / 11.12.1 | Float64 | 281.1 | 804.8 | -33.7 |
+| 24.15.0 / 11.12.1 | Float32 | 205.2 | 518.1 | -12.9 |
+
+Retain `target/p42/feedback-22.json` and `feedback-24.json`. A renamed
+copy of the previous same-version ZIP stopped before extraction or npm in
+`target/p42/mismatch/trial/`. The first development rehearsal hit a Windows
+PowerShell `Expand-Archive` overload failure. The packaged runner uses the
+two-argument .NET ZIP API.
+
+A separate Node 24 default run started with an empty npm cache. All 74
+tests and both CSV exercises passed. See `target/p42/feedback-new-cache.json`.
+The installed runtime and archive identities matched the offline run. npm
+fetched the locked `@types/node`, `undici-types` and `fft.js` tarballs.
+It also queried registry metadata for the six other optional platform
+packages despite `--omit=optional`. None were installed. Use `--offline`
+with a populated cache when registry lookups are unsuitable. CPU
+compatibility elsewhere and independent application outcomes remain open.
+
+## Windows qualification 6f8c108
+
+**P4.1 local handoff ready, 2026-12-13.** Use the repaired Windows x64
+bundle below. Keep `1117f57` for rollback. Both identify themselves as
+`0.1.0-alpha.1`, so verify the hashes and runtime revision. Install into
+separate empty directories. No public release or external testing took place.
+Speed remains unknown. Use native for large repeated workloads.
+
+The local branch `codex/p41-repair` points to
+`6f8c108ca83ceb7346e502b91f6f0d14b3205e5a`, tree
+`e394247a29557651c4ecf8df17b6609bf3bd8987`. A separate detached checkout
+matched all 666 reviewed inputs after newline normalization. The 38 changed
+inputs matched byte for byte before commit. The build used an isolated Cargo
+target, Rust 1.95.0 and wasm-pack 0.13.1 on Windows build 26300, Intel Core
+Ultra 5 245KF. Both release fingerprints showed empty Rust flags. Default
+target features included SSE3 and cmpxchg16b. Confirm CPU compatibility
+before sharing. A single host establishes no broader CPU coverage.
+
+The local evidence directory is `target/p41-repair/`. Keep the ZIP and its
+`.sha256` file together. Use the extracted manifest to verify both archives
+and all 14 matching example files. Follow `examples/README.md` in a copy.
+Transitive dependencies require registry access or a populated cache.
+
+| File | SHA-256 |
+| --- | --- |
+| `ndarx-0.1.0-alpha.1.tgz` | `c17ae14b2c3dbb380a6b061e6df6c254d9ec4b93bbaf4951c9ef115849052575` |
+| `ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz` | `60e4854b91e8ba0341bdabc3f2e5223210f1990d83d47c23c31ecbea398cb8a2` |
+| `ndarx-win32-x64-6f8c108.zip` | `e6296bdd1ca678bcbde7a078b28bbba4eb1cd269f65a19840a0f627fbc4bb428` |
+
+### Integrated checks on the repair
+
+- Rust core passed 827 tests with defaults and 824 without. Format, Clippy,
+  feature, allocation and example checks passed. NumPy 2.2.6 regeneration
+  left the checkout clean. API, adapter, type, compatibility, package,
+  benchmark harness and documentation checks passed. Three Windows
+  symlink/FIFO cases skipped in the benchmark harnesses.
+- Node 22.22.3 and 24.15.0 each passed 5,554 native tests and 5,450 scalar
+  Wasm tests with 104 native-only skips. Each passed parity against 791 direct
+  and 336 randomized fixtures, eight ownership observations and five errors.
+  SIMD and relaxed SIMD were built after scalar testing.
+- On each major the paired and root-only installations ran 30 CSV and 44
+  batch tests with zero skips, including five requiring installation. Natural
+  fallback selected relaxed SIMD. Forced fallback and isolated checks for
+  all three flavors passed. Side-by-side upgrade from `1117f57`, rollback
+  and removal passed on both majors. A separate Windows ZIP extraction
+  and offline Node 24 install passed all 74 tests and three iterations
+  per precision on 250,000 rows.
+- Root production and full npm audits found zero vulnerabilities. The strict
+  Cargo audit retained exceptions for RUSTSEC-2024-0436 and RUSTSEC-2026-0173.
+  The [isolated benchmark graph](benchmarking.md) still has five high and
+  three critical npm findings. Keep its install scripts disabled.
+
+### Native memory on the repair
+
+All 18 installed controls and two checkout soaks passed without explicit
+collection, worker replacement, additional delays or raised limits. The
+table gives sampled peak and warm growth in MiB for the ordinary schedules.
+The four separate `memory:alpha` checks passed. Large repeated Wasm
+acceptance remains open.
+
+| Control | Node 22 peak / growth | Node 24 peak / growth |
+| --- | ---: | ---: |
+| csv-float64 | 640.7 / -0.7 | 649.5 / -0.8 |
+| csv-float32 | 428.4 / -1.1 | 436.4 / -0.7 |
+| batch-float64 | 735.6 / 27.2 | 805.1 / -33.2 |
+| batch-float32 | 506.7 / 17.6 | 543.0 / -103.9 |
+| installed-soak | 428.9 / 4.2 | 435.7 / 4.1 |
+| export-float32-c | 192.9 / 37.8 | 200.9 / 5.8 |
+| export-float32-reverse | 198.2 / 41.9 | 211.1 / 2.6 |
+| export-c | 215.4 / -0.5 | 235.8 / 23.7 |
+| export-reverse | 212.6 / 0.0 | 224.7 / 90.2 |
+| checkout-soak | 424.9 / 4.0 | 433.1 / 4.1 |
+
+Including two additional processes per configuration, all 12 million-row
+CSV processes completed ten iterations. Within each configuration the
+statistics and correlation matrices agreed across processes. Every final
+RSS was below its third reading. The highest peak was 649.5 MiB. Maximum
+error consumed 13.83% of the Float32 budget and under 0.001% of Float64's.
+The three Node 24 Float64 contiguous exports grew 23.7, 32.3 and 32.3 MiB
+between batches 20 and 100. Each checked 55 million values. Retain the
+earlier adverse observations. Passing these bounded schedules cannot
+guarantee memory use on other workloads.
+
+### Application measurements on the repair
+
+Seconds from one ordinary run per configuration. Batch columns after total
+are selected stage sums from 100 jobs on one worker. Float32 reduced batch
+output from 1,413,255,680 to 706,627,840 bytes.
+
+| Node | dtype | CSV | Batch total | Compute | Transpose copy | Export | Verify |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 22 | float64 | 2.57 | 9.72 | 3.39 | 0.00 | 0.39 | 0.39 |
+| 22 | float32 | 2.58 | 8.59 | 2.84 | 0.97 | 0.20 | 0.42 |
+| 24 | float64 | 2.16 | 10.41 | 3.35 | 0.00 | 0.39 | 0.45 |
+| 24 | float32 | 2.18 | 9.64 | 2.83 | 0.95 | 0.19 | 0.82 |
+
+**Operation timing inconclusive.** Three CPU samples (40%, 32%, 45%) missed
+the local idle target of all below 40%. The lower load relative to the prior
+campaign justified one diagnostic pair only. Node 22 used one thread and
+NumPy 2.5.3 across eight cases, three warmups and 12 rounds at a 150 ms
+target. The same installed artifact produced 6,720 and 8,264 ops/s on
+Add100K, a 20.62% spread relative to the midpoint (limit 10%). The
+Float64Array Add1M median absolute deviation reached 6.65% (limit 5%).
+Timing stopped there. Keep all 22 rows in `logs/10-aa.json`. No accepted
+workflow or peer speed comparison.
+
+See `logs/command-index.csv`, `logs/locks.csv`, `staged.json`, `acceptance.json`
+and `verified-after-timing.json` under the evidence directory. Source,
+installations, examples, archive hashes and runtime identities matched
+before and after the ordinary controls and the diagnostic pair.
 
 ## Working-tree review after 1117f57
 
-The frozen ZIP and the historical results below still describe `1117f57`.
+The previous ZIP and its historical results below describe `1117f57`.
 The subsequent fixes to typed input validation, batch deadlines and
-cancellation, CSV parsing and installation checks require a new clean
-qualification before replacing that handoff. The review used local engineering
+cancellation, CSV parsing and installation checks prompted the
+[successor qualification](#windows-qualification-6f8c108). The review used local engineering
 builds with a null revision. No speed decision changed. Replaying the two
 saved reports through the stricter comparator reproduced all 22 rows,
 including four unstable measurements.
@@ -305,11 +578,9 @@ Node majors. Earlier packets and adverse results below remain separate evidence.
    workarounds. Times and RSS are descriptive, not a NumPy/peer claim or a
    hard performance floor; sampled RSS is not peak memory. Fix an actual
    supported-path defect before adding more APIs or benchmarking machinery.
-5. Record the result and decision here. A successful self-run makes a local
-   preview *usable for feedback*, not a validated alpha. Recruit real users
-   through a later explicitly approved preview or direct outreach. Keep the
-   existing two-independent-user gate for a validated alpha unless the
-   maintainer explicitly revises that product policy.
+5. Record the result and decision here. This historical self-run
+   established preview usability only. The current A5 gate requires the
+   separate, exact-bundle application and blind evaluation.
 
 Do not dispatch another paid A4 rehearsal merely to close this packet. A
 future cross-platform candidate still needs a clean exact-SHA A3, an authorized
@@ -593,7 +864,7 @@ open-ended. This packet has two related outcomes: a bounded Wasm diagnosis
 and decision, and stronger Windows-native repeated-job reliability. Wasm still
 blocks a claim that both backends meet the memory target; it need not block
 disjoint native development indefinitely. No fallback behavior, public API,
-release requirement or independent-user gate is waived by this scheduling change.
+or release requirement was waived by that scheduling change.
 
 | Step | Status and deliverable | Owning files |
 | --- | --- | --- |
@@ -1041,8 +1312,8 @@ comparative timing inconclusive and axis borrowing deferred.
    noisy stage observations and allocator regressions are not NumPy percentages.
 4. **OPEN: source freeze and release decision.** Review the full pending diff
    and developer docs, commit only when requested, then run one new exact-SHA
-   local A3 if moving toward release. Hosted A4, publication and any change to
-   the independent-user gate still need their separate decisions. Do not make
+   local A3 if moving toward release. Hosted A4 and publication still need
+   separate authorization. Apply the current A5 protocol after A4. Do not make
    them prerequisites for further disjoint local product improvements.
 
 ## Native owner-lifetime diagnosis

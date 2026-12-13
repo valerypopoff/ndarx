@@ -5,21 +5,23 @@ retains the release stages, historical milestones and go/no-go requirements.
 The [competitive plan](docs/competitive-improvement-plan.md) and
 [implementation guides](docs/implementation/README.md) describe scope and
 validation. Dated instructions below preserve their original context.
+The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
+and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
+passed on one host. Large repeated work requires native. The general Wasm
+lifetime issue, hosted qualification, current speed and production readiness
+remain open.
 
-The [December repair](docs/developer-preview.md#numerical-repair-2026-12-12)
-passed focused P2.3–2.4, P3a and P5.2 checks, including installed consumers
-and ordinary native memory controls. The checkout still contains pending
-tracked and untracked product files. Keep the independent application
-checks because NumPy and ndarx can agree on inaccurate column statistics.
+### Solo release strategy
 
-[Both application modes](docs/developer-preview.md#float32-application-workloads-2026-12-12)
-passed focused installed and native memory checks. [P2.5 materialization
-and P4.0 dependency and coverage repair](docs/developer-preview.md#views-and-dependency-repair-2026-12-13)
-have local evidence. Next, review the source and prepare performance inputs.
-[One P4.1 pass](plan.md#one-qualification-pass) qualifies the combined source,
-installed examples and native memory behavior. No current speed ratio,
-immutable bundle, independent adoption or production readiness is established.
-Wasm ordinary lifetime remains on hold. The local workers require native for
+Build and maintain real applications using only the public root. Test their
+answers against independent references and give two fresh AI sessions blind
+integration tasks. Promote a complete experimental npm alpha on `next` after
+the technical and authorization gates pass. Monitor registry installations,
+upgrades and applications through successive releases. Use observed failures
+to choose improvements. [The application protocol](docs/implementation/08-application-acceptance.md)
+defines the required matrix and stop conditions. No milestone requires
+outside testers, downloads or adoption. Report external experience only
+when observed. Prior dated tester requirements are historical.
 repeated large preview jobs.
 
 ## Historical status and future release requirements
@@ -52,28 +54,21 @@ Local measurement preparation can proceed before hosted qualification.
 
 ## Recommendation
 
-Use focused tests to unlock implementation, then verify the integrated
-Windows preview on one clean source and its retained files. Verify fallback
-behavior in the actual workers. Give testers the same hashed example files
-and archive pair after authorization. A public route needs its own policy
-and implementation.
-
-The later validated-alpha milestone remains **OPEN**. Its
-[delivery plan](docs/alpha-delivery-plan.md) requires a clean source freeze,
-hosted archive/detector evidence, two independent integrations and a reviewed
-publication decision. After successful release qualification, publish the
-narrow alpha, operate it through feedback releases and complete the stronger
-beta contract and observation requirements.
+Use [P4.3–4.5](docs/implementation/08-application-acceptance.md) to turn the
+local work into repeatable application, documentation and delivery checks.
+[Telemetry, projection and financial time series](docs/developer-preview.md#p43-installed-application-rehearsal)
+passed locally on Windows. Preserve the numerical and worker recovery
+regressions. [Two blind integrations](docs/developer-preview.md#p44-blind-integration-rehearsal)
+passed locally. The [A5 verifier](docs/application-evidence.md) is integrated.
+Next review the successor source, runtime scope, access and hosted costs.
 
 ## Current implementation checkpoint
 
-The source tree contains a substantial local preview implementation. Retain
-the new reduction and worker admission controls through qualification.
-Dependency and safety coverage, the source freeze and external delivery
-evidence remain open. The historical release
-machinery described below remains implemented. A complete current candidate
-still needs its hosted detector evidence, protected authority, independent
-canaries, publication and time-based observation.
+[Alpha delivery](docs/alpha-delivery-plan.md) requires a new clean source,
+hosted jobs and retained observations, then A5 on the exact bundle.
+The A5 verifier and promotion binding passed local contract tests. The existing
+release machinery still requires protected authority, registry verification
+and a monitored observation period.
 
 The [lifecycle implementation](docs/alpha-candidate-lifecycle-plan.md)
 binds four retained observations in candidate schema 2 and separates
@@ -95,15 +90,15 @@ release. The intended first external candidate remains
 
 | Area | Implemented in this checkout | Remaining implementation or evidence |
 |---|---|---|
-| Product and API | `ndarx` is a machine-checked alpha surface, `ndarx/experimental` owns the prototype long tail, and the generated reference is driven by the public-contract and Tier-1 manifests. | Review the final candidate contract against real canary use before freezing it. |
-| Numeric semantics | Integer modular kernels and checked reductions are implemented. Float64/Float32 statistics and the bounded Float32 numerical pipeline are implemented, with historical local receipts. | Resolve global and axis reductions, signed zeros, application accuracy and batch recovery. Renew P2/P3a/P5.2 evidence and complete candidate backend and detector checks. |
+| Product and API | `ndarx` is a machine-checked alpha surface, `ndarx/experimental` owns the prototype long tail, and the generated reference is driven by the public-contract and Tier-1 manifests. | Review the final candidate contract against the installed application matrix before freezing it. |
+| Numeric semantics | Integer modular kernels and checked reductions are implemented. Float64/Float32 statistics and the bounded Float32 numerical pipeline are implemented, with historical local receipts. | Retain the December regression tests for reductions, signed zeros, application accuracy and recovery. Repeat on the hosted candidate with backend and detector checks. |
 | Compatibility | The Tier-1 manifest has <!-- ndarx-claim: tier1-operation-count -->58<!-- /ndarx-claim --> records: <!-- ndarx-claim: parity-tested-count -->50<!-- /ndarx-claim --> `parity-tested`, <!-- ndarx-claim: supported-subset-count -->3<!-- /ndarx-claim --> `supported subset`, and <!-- ndarx-claim: intentional-analogue-count -->5<!-- /ndarx-claim --> `intentional analogue`; no stable-root operation is presence-only. The direct <!-- ndarx-claim: direct-alpha-selection-count -->791<!-- /ndarx-claim -->-case alpha selection and a separate deterministic <!-- ndarx-claim: randomized-case-count -->336<!-- /ndarx-claim -->-case, <!-- ndarx-claim: randomized-family-count -->8<!-- /ndarx-claim -->-family randomized corpus run through the supported root in native and forced-Wasm processes. All three packaged Wasm flavors cover the compact workflow. | Attach hosted results for every retained runtime class to the candidate. |
 | Types and errors | Supported declarations are separately generated and checked for `any`, invalid overloads have negative compile tests, and supported calls normalize failures to documented `NdarxError` codes. | Verify declarations and error codes again from the exact retained archives and public registry installs. |
 | Safety and memory | Detector workflows, bounded fuzz targets, checked metadata arithmetic, the temporary 1 GiB per-array limit, and native ordinary-memory controls exist. | Repeat P4.0 audits and confirm binding coverage on hosted runners. Wasm ordinary memory remains open. The final supported release requires same-source detector, campaign and artifact evidence. |
 | Distribution | One seven-target contract owns platform manifests, Node <!-- ndarx-claim: node-engine-range -->`>=22 <23 || >=24 <25`<!-- /ndarx-claim -->, explicit OS/ABI floors, retained native/Wasm archive tests, root-only optional selection, temporary-registry rehearsal, supply-chain metadata, and post-publication verification. | The full retained-artifact matrix must complete in hosted CI; local platform evidence is not a substitute for the other six native targets. |
 | Release authority | Quality and extended safety workflows are hard prerequisites; local policy, archive validation, temporary-registry, bootstrap/OIDC, root-last, post-publish, containment machinery, and a 30-day candidate-record/promotion firewall exist. `release.yml` now rehearses only, while `publish-candidate.yml` consumes the named prior-run artifact without rebuilding. | Run and retain the first hosted candidate, configure protected GitHub/npm authority, have reviewers approve the exact run/attempt/tag/digest tuple, and perform the real bootstrap. |
-| Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Two independent users must install the same retained digest and complete the documented examples before publication. |
-| Performance and users | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Clean build identities, emitted-JavaScript closure digests, installed package-root isolation, shared retained comparison/Wasm/memory provenance, and retained-runner isolation tests are implemented. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened. No current ratio is a release claim. | Measure one immutable candidate under fixed-one-thread and inherited-thread policies on a controlled host, protect reviewed baselines for beta acceptance, and complete the M7 adoption/30-day gates. Local diagnostic optimization follows the active plan without claiming protected acceptance. |
+| Documentation and diagnostics | Focused install, runtime, API, limitations, release, and example documentation exists; diagnostics report version, backend, Wasm flavor, target, package, build identity, and a sanitized fallback reason. | Run the documented examples in empty projects and grade two blind tasks on the same retained digest. |
+| Performance and applications | Functional regression tooling, a bounded alpha memory check, and a manifest-driven operation-aligned ndarx/NumPy/JavaScript report exist. Clean build identities, emitted-JavaScript closure digests, installed package-root isolation, shared retained comparison/Wasm/memory provenance, and retained-runner isolation tests are implemented. Stable metadata/binary dispatch, core output construction, cumulative/concatenate paths, and matmul dispatch have been hardened. No current ratio is a release claim. | Measure one immutable candidate under fixed-one-thread and inherited-thread policies on a controlled host, protect reviewed baselines for beta acceptance, and complete the M7 application/30-day gates. Local diagnostic optimization follows the active plan without claiming protected acceptance. |
 
 The recovery baseline included four known wrong-result classes: `uint32`
 multiplication through floating traversal, layout-dependent integer overflow,
@@ -121,12 +116,12 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 |---|---|---|
 | M0 | Both npm gates and strict RustSec passed locally on the December 13 locks. | Repeat at freeze and capture immutable-source CI and safety evidence. |
 | M1 | Implemented locally. | Final candidate review and retained-package confirmation. |
-| M2 | The numerical repair passed focused native and scalar Wasm checks. | Qualify both application modes and repeat on the frozen source with hosted confirmation. |
+| M2 | Both application modes passed the Windows qualification. | Complete the independent reference portfolio and repeat on the full hosted candidate. |
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
-| M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | Protected authority and exact hosted execution. |
-| M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project canaries and exact retained link/sample evidence. |
-| M6 | Candidate machinery and historical clean-source checks exist. Current dirty-source local packages have no accepted current A3/A4 bundle. | Complete the local preview and real-user feedback path. For the later full alpha, freeze the successor, run its complete A3/A4, retain the required archives/observations, complete two canaries and the authorized publication/verification process. |
-| M7 | Not started. | Multiple real alpha releases, external adoption, operational feedback, and the 30-day clean window. |
+| M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
+| M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
+| M6 | Windows pair qualified locally. Blind tasks and promotion checks rehearsed. No current hosted A4 bundle. | Requalify the expanded examples, run A3–A5 with fresh blind tasks, then authorized A6 and seven clean days. |
+| M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 
 ## Release stages
@@ -134,12 +129,12 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | Stage | Meaning | Required evidence |
 |---|---|---|
 | Current pre-alpha | Source-checkout development; broad changes are allowed. | Local correctness and recovery evidence. |
-| Windows engineering preview | Proposed bounded handoff stage after current repairs. | One immutable root/native package pair, exact installed application and ordinary-memory checks, resolved audit/coverage work and clear runtime limits. Public distribution requires its selected policy and tested implementation. |
-| Invited-test candidate (A4) | One validated archive bundle is ready for independent testing. | Clean source validation, hosted prerequisite/runtime/archive/registry rehearsal, four valid alpha observations and passing alpha memory. Independent canaries follow in A5. |
-| Alpha-ready candidate (A5) | The same immutable bundle is ready for a publish decision. | All pre-publication alpha gates below, including two successful same-digest independent integrations and explicit issue dispositions. |
-| `0.1.0-alpha.1` | Public, narrow preview on npm tag `next`; API changes remain expected. | Verified publication, root-only registry installs, and clear known limitations. |
-| Alpha-validated | The release process and contract have survived real use. | At least a seven-day public soak with no open severity-0 or severity-1 issue. |
-| `0.1.0-beta.1` | Feature-frozen `v0.1` contract; only corrective breaking changes remain acceptable. | Multiple alphas, full beta matrix, external adoption, support operations, protected performance/memory evidence, and a 30-day stability window. |
+| Windows engineering preview | Locally qualified retained pair and examples. | Exact installed applications, native memory, audits, fallback limits and recovery. Outside feedback optional. |
+| Retained candidate (A4) | Ready for A5. | Clean A3, hosted safety and platform matrix, registry rehearsal, eight archives and four valid observations. |
+| Alpha-ready candidate (A5) | Eligible for a protected decision. | Verified applications and two blind tasks on the same unexpired bundle, with issues dispositioned. |
+| `0.1.0-alpha.1` | Experimental public npm prerelease on `next`. | Authorized promotion, root-only public installs and documented limitations. |
+| Alpha-validated | Verified release and operating checks. | Seven consecutive days of monitored registry and workload checks without an open severity-0/1 issue. |
+| `0.1.0-beta.1` | Feature-frozen `v0.1` contract. | Three validated alphas, six applications, full beta matrix, support operations, protected performance and memory evidence and a 30-day monitored window. |
 | `0.1.0-rc.1` | Exact stable candidate. | No planned contract changes; upgrade, release, and rollback rehearsals pass. |
 | `0.1.0` | First supported release on npm tag `latest`. | Separate stable-release approval after the release candidate succeeds. |
 
@@ -202,7 +197,7 @@ the matrix at beta freeze against the [official Node release schedule](https://n
 
 Do not make complete NumPy coverage, complex arithmetic, BigInt-backed 64-bit integers, genuine DLPack, Array API conformance, browser support, GPU support, Windows arm64, OpenBLAS/MKL, or bit-for-bit cross-backend floating reductions alpha blockers.
 
-For beta, choose one real ecosystem interchange based on canary demand. Prefer genuine `.npy`/`.npz` if Python exchange dominates, or Arrow if Node data pipelines dominate; do not ship both as shallow name analogues.
+For beta, choose one real ecosystem interchange based on measured application boundaries. Prefer genuine `.npy`/`.npz` if Python exchange dominates, or Arrow if Node data pipelines dominate; do not ship both as shallow name analogues.
 
 ## Critical path
 
@@ -215,24 +210,25 @@ flowchart TD
   Guard --> W
   V["View materialization"] --> W
   D["Dependency and CI repairs"] --> W
-  W --> Feedback["Authorized handoff and real user feedback"]
-  W --> A3["Confirm full alpha scope and clean A3 evidence"]
+  W --> Apps2["P4.3 Installed applications and references"]
+  Apps2 --> Blind["P4.4 Blind AI tasks and hidden grading"]
+  Blind --> Verify["P4.5 Evidence and promotion checks"]
+  Verify --> A3["Confirm full alpha scope and clean A3 evidence"]
   Wasm["Resolve wider Wasm support or implement approved scope"] --> A3
   A3 --> H["Cost-approved A4 and retained bundle"]
-  A0["Operator access and tester scheduling"] --> H
-  H --> M6["Two independent canaries on that bundle"]
+  A0["Operator access and environment preparation"] --> H
+  H --> M6["A5 Installed matrix and blind tasks on retained bytes"]
   M6 --> P["Authorized promotion and registry checks"]
   P --> A1["Seven-day alpha validation"]
-  A1 --> M7["Alpha operation and feedback"]
+  A1 --> M7["Three validated alphas, six applications and 30 monitored days"]
   M7 --> M8["Beta hardening and freeze"]
   R5B["Controlled baselines and trusted enforcement"] --> M8
   M8 --> B1["0.1.0-beta.1"]
 ```
 
-The diagram assumes the proposed narrow preview. Including repeated large
-Wasm workloads puts their ordinary acceptance before Windows qualification.
-Use early feedback to repair observed problems. Any successor needs its own
-evidence. A preview user report cannot replace an exact-bundle alpha canary.
+The local preview excludes large repeated Wasm workloads. Before freezing
+the full scope, either qualify them or implement and test explicit limits.
+Local kit reports cannot replace A5. Requalify each successor.
 
 Architecture cleanup and performance work run alongside the alpha critical path only when they
 reduce contract risk. R4.3 claim tooling and R5.1-A retained provenance are already DONE
@@ -243,9 +239,9 @@ must not delay semantic evidence.
 
 Earlier A3 receipts apply only to their original revisions. A4 must produce
 the root plus seven native archives and four original archive-bound
-observations. Two independent canaries exercise the same unexpired bundle.
+observations. A5 verifies applications and blind tasks on that unexpired bundle.
 A no-speed-claim alpha can leave Q1/Q2 and the current scorecard open.
-A4 observations and A5 canaries remain mandatory.
+A4 observations and A5 checks remain mandatory. The absence of user reports supplies no evidence of safety.
 
 M0-M5 remain the evidence categories below, but they are not a license to collect final release
 proof from a mutable pre-candidate checkout. A hosted readiness run before the version change is
@@ -440,7 +436,7 @@ Exit:
 
 - an arbitrary tag or unapproved job cannot publish;
 - one immutable candidate passes the exact retained-archive matrix on every declared runtime class;
-- the canary-tested manifest is the only bundle the protected publisher can consume, with no
+- the A5-tested manifest is the only bundle the protected publisher can consume, with no
   rebuild or repack between approval and publication;
 - a temporary-registry root install selects the correct native optional package and falls back cleanly when optionals are omitted;
 - a bootstrap session can start only for `0.1.0-alpha.1` while all eight packages are absent; a resume can only complete the same approved manifest after integrity-matching every existing package; and the ordinary post-bootstrap path accepts only short-lived OIDC authority;
@@ -455,7 +451,7 @@ Dependencies: M1 contract and M4 support matrix
 
 Work:
 
-- prepare a dual-path alpha install guide: retained archive or temporary-registry installation for invited pre-publication canaries, plus a clearly labelled `npm install ndarx@next` path that becomes active only after M6 publishes;
+- prepare a dual-path alpha install guide: retained archive or temporary-registry installation for pre-publication evaluation, plus a clearly labelled `npm install ndarx@next` path that becomes active only after M6 publishes;
 - generate an API reference from the supported declaration/contract graph instead of hand-maintaining the 409-name prototype surface;
 - provide three executable, retained-package examples: preprocessing, TypedArray/Buffer interchange, and a small matrix workflow;
 - document exact dtype roles, deviations, copy/view behavior, mutation, errors, native/Wasm selection, platform floors, and the 1 GiB limit;
@@ -466,7 +462,7 @@ Work:
 
 Exit:
 
-- an invited user can install the exact retained candidate from an empty directory or temporary registry and finish every supported example without reading repository internals;
+- a blind session can install the exact retained candidate from an empty directory or temporary registry and finish every supported example without reading repository internals;
 - every user-facing link and code sample is checked in CI;
 - the generated reference contains exactly the supported root surface; and
 - one diagnostic report is sufficient to identify version, target, backend, and fallback path.
@@ -487,12 +483,12 @@ Work:
    the R2.1-B representative alpha observations and one candidate record, manifest, archive and
    report bundle with explicit retention. The report integration is source complete;
    the first hosted rehearsal is the remaining evidence gate.
-3. Give those exact archives to at least two independent canary users on different environments before public publication.
-4. Have each canary install into an empty project and complete the documented preprocessing workflow; at least one must exercise natural native loading and one the Wasm fallback.
+3. Run the [A5 application matrix](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion) in fresh Windows 11 and Linux projects across both Node majors, with native and bounded fallback workloads.
+4. Run two isolated blind AI tasks against public instructions and hidden cases. Bind all required evidence to the retained manifest and candidate identity.
 5. Resolve every severity-0/1 issue and repeat on new retained archives after any code change.
 6. Tag only the immutable, approved candidate SHA and bind the protected approval to the retained
-   run ID, attempt, manifest digest and both canary reports before evidence expires. The current
-   candidate validator does not itself validate canary reports; reviewers own that check.
+   run ID, attempt, manifest digest and approved A5 digest before expiry.
+   Enforce that check in promotion in addition to the existing schema-2 checks.
 7. Promote the already-tested bundle without rebuilding. Publish platform packages first and root
    last with npm tag `next`. Start a protected bootstrap only after verifying that all eight names
    are absent; if interrupted, resume only the same integrity-checked manifest and missing archives.
@@ -503,7 +499,7 @@ Work:
 Alpha-ready exit before publication:
 
 - every M0-M5 exit is satisfied;
-- both retained-artifact canaries complete the workflow;
+- the A5 matrix and blind tasks pass on the retained candidate;
 - no open severity-0/1 issue remains; and
 - known severity-2/3 limitations are explicit in the release notes.
 
@@ -513,7 +509,7 @@ Alpha-validated exit after publication:
 - registry installs work across the declared matrix;
 - trusted-publisher records exist for all eight packages and the bootstrap credential and workflow secret no longer exist;
 - provenance or its documented repository-visibility limitation is truthful; and
-- seven days pass without an unresolved severity-0/1 issue.
+- seven consecutive days of registry and application monitoring pass without an open severity-0/1 issue.
 
 ## M7 - Operate the alpha instead of immediately expanding it
 
@@ -533,24 +529,22 @@ Work:
   preserving separate reports, recording the inherited environment exactly,
   and accepting no missing or mismatched case provenance;
 - run at least one withdrawal/forward-fix drill on a non-current test prerelease;
-- use canary evidence to select the one beta interoperability investment;
+- use measured application bottlenecks to select the one beta interoperability investment;
 - keep weekly npm, Cargo, and GitHub Actions update PRs operating, perform the
   documented monthly manual pin/RustSec review, and repeat the Node LTS/EOL plus
   deployment-floor review quarterly and at beta freeze; and
-- collect the real deployment targets of canary applications, including libc,
-  macOS, Windows, container/serverless, and cloud-distribution versions; before
-  beta, either keep the narrow alpha floors deliberately or rebuild and test
-  against older ABI baselines. Hosted-runner availability is not market
-  evidence and must not silently define the beta support matrix.
+- record the actual OS, CPU, ABI, container, Node and backend inventory
+  of installed exercises. Test the documented floors deliberately. A runner
+  label does not establish an ABI floor or market demand.
 
 Exit to beta hardening:
 
 - at least three alpha releases have used the real release pipeline successfully;
 - at least two of those releases, including `alpha.2`, were published exclusively through the configured trusted publisher;
-- at least five external applications have exercised three OS families and both supported Node majors;
-- a continuous 30-day window has no open severity-0/1 issue; a new such issue restarts it after verified resolution;
-- the supported export list and error taxonomy have stopped changing structurally; and
-- user evidence, not namespace similarity, determines the remaining beta scope.
+- the [six-application matrix](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion) passes on one published version across three OS families and both Node majors, plus bounded fallback,
+- the [30-day monitored window](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases) passes without missing days or open severity-0/1 issues,
+- the supported export list and error taxonomy have stopped changing structurally, and
+- demonstrated application requirements and costs determine the remaining beta scope.
 
 ## M8 - Earn `0.1.0-beta.1`
 
@@ -588,9 +582,26 @@ Beta exit:
 - every final `v0.1` dtype has exact scalar, promotion, overflow, reduction, and interop semantics;
 - trusted publishing is active for all eight packages and long-lived write tokens are disabled;
 - controlled performance and memory gates are enforced;
-- five or more external applications and the 30-day clean window satisfy the M7 exit;
+- M7 is complete and the six-application matrix and blind evaluation pass on the beta candidate,
 - no severity-0/1 issue is open; and
 - release, post-publish verification, withdrawal, and forward-fix procedures have all been exercised.
+
+### After beta
+
+The current recovery publisher accepts alpha candidates. Before any beta,
+RC or stable promotion, implement and test the corresponding candidate,
+version, dist-tag, authorization and recovery policies. Keep negative tests
+that exclude other channels and bootstrap credentials. Do not use a stable
+confirmation flag to bypass candidate qualification.
+
+For RC, freeze API, error and data contracts. Require the beta application
+and platform matrix on the exact RC, repeat the blind tasks and rehearse
+upgrades, rollback and incident response with no open severity-0/1 issues.
+For stable, approve the final version separately, repeat qualification on
+the actual stable bytes, verify registry integrity and installations and
+activate `latest` only through the approved stable procedure. Retain public
+limits and operating ownership. These decisions require technical evidence
+and authorization regardless of adoption.
 
 ## Architecture cleanup policy
 
@@ -722,13 +733,14 @@ and offline evaluators remain implemented.
 | 9 | Expanded safety and allocation proof | PARTIAL overall. Source guards, detector workflows and tests exist; exact hosted detector/campaign proof remains R1. |
 | 10 | Protected release and registry rehearsal | PARTIAL. Candidate source machinery, retained observations and follow-up-alpha policy are DONE; R2.2–R2.4 external execution remains. |
 | 11 | Generated alpha reference and diagnostics | DONE locally under R4.3/M5. Public installation activation and verification wait for publication. |
-| 12 | Retained-artifact canaries and alpha release | OPEN execution. Two exact-bundle canaries, publication, verification and seven-day public validation remain. |
+| 12 | Installed applications, blind evaluation and alpha release | OPEN. Verify A5, authorize publication, check registry installs and monitor seven clean days. |
 
 Earlier six-to-ten-week alpha and eight-to-twelve-week beta estimates described the original
 recovery scope, not remaining work. Re-estimate source packets after their contract tests are
-scoped; track hosted authority, canary availability and operational soak separately. Seven-day
+scoped; track hosted authority, application coverage and operational soak separately. Seven-day
 alpha validation and the M7 continuous 30-day clean window are evidence requirements, not coding
-estimates, and can overlap only when all conditions for both are met.
+estimates. Start the M7 window after three validated alphas and the required
+published application matrix. Keep daily logs and record any resets.
 
 ## Risk register
 
@@ -759,13 +771,13 @@ estimates, and can overlap only when all conditions for both are met.
 - known integer, layout, weak-scalar and large-input statistics failures are repaired or explicitly excluded by the reviewed support contract.
 - supported TypeScript declarations contain no `any` and match runtime results;
 - Node, OS, ABI, npm authority, license, provenance, prerelease, and withdrawal policies are explicit and rehearsed;
-- two retained-artifact canaries succeed; and
+- the installed applications and blind evaluation pass on the exact retained bundle and the approval binds their digest, and
 - there is no open severity-0/1 issue.
 
 ### Beta go
 
 - all alpha-go evidence remains green on exact published packages;
-- at least three alpha releases, five external applications, three OS families, both Node majors, and a 30-day clean window provide operational evidence;
+- three validated alphas, six applications across three OS families and both Node majors, fresh beta-candidate checks and 30 clean monitored days provide operational evidence,
 - the API/error/platform contract is frozen with SemVer and deprecation rules;
 - the final nine-real-dtype contract is complete or deliberately narrowed before freeze;
 - controlled performance and memory baselines are protected;

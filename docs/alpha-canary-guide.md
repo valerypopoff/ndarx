@@ -1,8 +1,9 @@
-# Alpha canary guide
+# Optional alpha field feedback
 
-This guide is for invited independent users of one retained ndarx alpha
-candidate. It does not authorize package publication and it is not a replacement
-for the release workflow or the candidate record.
+Use this guide to submit voluntary feedback on an authorized release
+candidate. No outside participants or forms are required for publication.
+The separate [A5 application protocol](implementation/08-application-acceptance.md)
+governs qualification. Report any observed safety or correctness failure.
 
 ## Before installing
 
@@ -26,7 +27,7 @@ You should need Node.js and npm only. Rust, a source checkout, package rebuild,
 and Python are not runtime requirements. Python is optional if you use it to
 independently check a result.
 
-## Required exercise
+## Suggested exercise
 
 Run this in a new empty project using the exact installed candidate:
 
@@ -46,13 +47,12 @@ Run this in a new empty project using the exact installed candidate:
 The primary workflow is copy-based JS interchange, axis statistics,
 standardization, and matrix projection. It must use `ndarx`, not
 `ndarx/experimental`. Review [alpha limitations](alpha-limitations.md) before
-selecting a task: matmul accepts C-contiguous Float64 1-D/2-D pairs or equal-
-batch rank-3 pairs only; general batch broadcasting and strided matmul are not
-supported.
+selecting a task. Use the [public reference](api-reference.md) for supported
+dtype, layout and rank combinations. General batch broadcasting is excluded.
 
 ## What to report
 
-File the supplied alpha-canary form with:
+If you choose to share a report, use the alpha field form and include
 
 - the manifest digest, candidate SHA/tag, OS/architecture, Node/npm version,
   requested path, and actual `showRuntime()` result;
@@ -66,6 +66,5 @@ File the supplied alpha-canary form with:
 
 Wrong results, crashes, installation failures on a promised target, TypeScript
 breaks, or native/Wasm disagreement are release blockers. Do not work around a
-primary-workflow failure by switching to experimental APIs. A lesser issue can
-be considered only when the maintainer documents it as a limitation and both
-tester and reviewer acknowledge it against the same candidate digest.
+primary-workflow failure by switching to experimental APIs. The maintainer
+records impact, reproduction, owner and disposition for each issue.

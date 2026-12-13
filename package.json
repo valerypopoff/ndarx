@@ -52,7 +52,7 @@
     "test:ci:native": "node scripts/run-vitest.mjs tests/spec/phase-a-api-contract.test.ts tests/spec/phase-a-error-snapshots.test.ts",
     "test:ci:wasm": "node scripts/run-vitest.mjs --force-wasm tests/spec/phase-a-api-contract.test.ts tests/spec/phase-a-error-snapshots.test.ts",
     "test:ci:wasm:all": "node scripts/run-vitest.mjs --force-wasm",
-    "test:preview-consumer": "node --test examples/preview-consumer/analyze.test.mjs examples/batch-preprocessing/client.test.mjs",
+    "test:preview-consumer": "node --test examples/preview-consumer/analyze.test.mjs examples/batch-preprocessing/client.test.mjs examples/financial-time-series/rolling.test.mjs tests/support/application-matrix.test.mjs tests/support/blind/blind.test.mjs",
     "memory:soak:native": "node tests/support/native-memory-child.mjs soak",
     "memory:trace:native": "node tests/support/native-memory-child.mjs soak-trace",
     "test:crossval": "vitest run tests/crossval/crossval.test.ts",

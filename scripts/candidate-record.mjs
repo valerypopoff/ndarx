@@ -140,8 +140,11 @@ export const validateCandidateWorkflowRun = (workflowRun, {
   if (workflowRun.repository?.full_name !== repository) {
     throw new Error('GitHub workflow run repository does not match the requested candidate');
   }
-  if (typeof workflowRun.path !== 'string'
-      || !workflowRun.path.startsWith(`${CANDIDATE_RELEASE_WORKFLOW}@`)) {
+  // The Actions run API also returns the plain repository-relative path.
+  // Check the run's head SHA independently of any optional ref decoration.
+  const [path, ref, extra] = typeof workflowRun.path === 'string' ? workflowRun.path.split('@') : [];
+  if (path !== CANDIDATE_RELEASE_WORKFLOW || extra !== undefined
+      || (ref !== undefined && !/^refs\/(heads|tags)\/\S+$/.test(ref))) {
     throw new Error('GitHub workflow run does not originate from the release rehearsal workflow');
   }
   if (workflowRun.event !== 'workflow_dispatch'
@@ -450,6 +453,9 @@ export const verifyCandidateRecord = async ({
     stagingDirectory,
     manifestSha256: actualManifestSha256,
     observationsSha256: observation.manifestSha256,
+    // In-memory descriptors for downstream verification. Never extend schema 2.
+    rootRuntimeArtifacts: archives.rootRuntimeArtifacts,
+    platformNativeArtifacts: archives.platformNativeArtifacts,
   });
 };
 

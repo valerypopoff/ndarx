@@ -208,7 +208,7 @@ export async function prepareLocalConsumer(options) {
       : options.pack ? 'current checkout bytes; build commands recorded separately' : 'archives only; source applicability not inferred',
     node: { executable: process.execPath, version: process.version }, consumer, consumerFiles, packageRoot, archives, native,
     layout: options['benchmark-layout'] ? 'adapted-colocated-native-diagnostic' : 'normal-npm-install', runtime,
-    checks: ['CJS/ESM root import', 'installed Float64/Float32 numerical workflow and owned interop smoke', 'installed Float64/Float32 CSV worker tests', 'installed Float64/Float32 persistent batch tests', 'strict installed public declarations'] };
+    checks: ['CJS/ESM root import', 'installed Float64/Float32 numerical workflow and owned interop smoke', 'installed Float64/Float32 CSV worker tests', 'installed Float64/Float32 persistent batch tests', 'installed Float64 rolling statistics', 'strict installed public declarations'] };
   writeFileSync(join(destination, 'local-consumer.json'), `${JSON.stringify(receipt, null, 2)}\n`, { flag: 'wx' });
   return receipt;
 }

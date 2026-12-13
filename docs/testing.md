@@ -647,7 +647,202 @@ before adding or moving a marker.
 
 The workflow pins the nightly date, cargo-fuzz version, Linux runner generation, and checkout/upload action commits. When updating any pin, run the local commands above and record why the version moved.
 
+## Installed application matrix
+
+Run the fast suite with `npm run test:preview-consumer`. Installed-only tests
+skip in the checkout. For the P4.3 Windows x64 rehearsal, start under Node 22
+or 24 with npm and supply the absolute path to the other Node executable.
+Use the extracted [6f8c108 pair](developer-preview.md#windows-feedback-kit-6f8c108)
+and a cache already containing the pinned npm dependencies. If necessary
+point `npm_config_cache` at that cache for this shell. Choose an unused
+directory under an existing parent outside the checkout.
+
+```powershell
+$archives = 'C:\preview\archives'
+$output = Join-Path $env:TEMP 'ndarx-matrix-01'
+$otherNode = 'C:\node24\node.exe'
+node tests/support/application-matrix.mjs run $archives $output $otherNode
+node tests/support/application-matrix.mjs verify $archives $output
+```
+
+Each major gets two fresh offline installs. The native pair uses its
+sibling binding. The root-only lock omits optional binaries to exercise
+natural Wasm selection. Check the observed flavor. The original 14 files
+come from the pinned manifest. The four additional
+[financial example files](../examples/financial-time-series/README.md)
+come from the checkout. Their hashes and those of the grading tools
+are recorded separately in `inputs.json`. Expect 30 CSV, 44 batch and
+5 financial tests with zero failures and skips per install.
+
+`tests/support/application-cases.mjs` owns the ordered cases, dimensions,
+deterministic MIT generators and limits. All inputs are synthetic and
+row-major. The parent recreates inputs for grading and retains the JSON
+inputs, child stdout, stderr, exit records and hashes for each row.
+
+| Case | Work per repeat | Independent check |
+| --- | --- | --- |
+| T, Float64 and Float32 | Four high-offset rows and 4,096 telemetry rows × 8 channels (LCG seed 713) | Reparse the CSV, measure rounding, apply the compensated reference to the represented values and check all 80 statistics per file and the top five pairs. |
+| B, Float64 and Float32 | 13 × 3 to 2 outputs and 1,024 × 8 to 4, full and summary | Two-pass scalar normalization and projection for nonperiodic values and weights, analytic four-phase scores for the larger input. Check every score, mean, population deviation, minimum and maximum. |
+| F, Float64 | 3, 1,025 and 12 dated price pairs with windows of 2, 21 and 5 returns | Check all 1,012 window dates, both sample deviations and sample covariance using unshifted two-pass scalar arithmetic. |
+
+The external grader in `application-reference.mjs` preserves the T/B
+precision budgets. Float32 input conversion is measured separately.
+F uses the same binary64 prices and no further input narrowing. For
+fractional returns require absolute error below `1e-16 + 1e-11 × |target|`
+for volatility and `1e-21 + 1e-11 × |target|` for covariance. The relative
+allowance covers summation and centering order for up to 21 returns. Floors
+handle cancellation near zero while resolving the small fixture's roughly
+1e-9 variations and 1e-18 products. Non-finite answers fail.
+
+Each row gets a process with a 60 s deadline, rejection and recovery
+controls and three repetitions without explicit GC. Sample RSS at start,
+every 20 ms, after each event-loop yield and at completion. Include CSV
+worker peaks and synchronous financial run samples. Require peak below
+1 GiB and growth from the first to last repeat below 128 MiB. These
+sampled limits complement the ordinary controls below. Recovery time
+covers the first complete successful repeat after the failure probes.
+Raw reports separate client stages and byte counts. F records the two
+typed window imports separately from compute and three result exports
+including row formatting. B import and transpose times are part of compute.
+Parent verification time excludes installation and client execution.
+
+Replay requires the original directory, installed files and unchanged
+harness. It validates the ordered matrix, identity, input and result
+files, then regrades every row and exercises an intentionally corrupted
+answer per row. Only grading duration can change. Preserve incomplete
+runs and use a new destination after a failure. This local check assumes
+trusted files and a trusted operator. P4.5 still owns promotion enforcement.
+
+## Blind integration evaluations
+
+The [P4.4 protocol](implementation/08-application-acceptance.md#p44-evaluate-the-public-instructions-blind)
+uses two fresh AI contexts. The local implementation under
+`tests/support/blind/` targets the original Windows preview. The CI
+command `npm run test:preview-consumer` runs synthetic grader and relay
+regressions. It never launches an AI session.
+
+### Freeze and issue the tasks
+
+Use the same archive directory as the installed matrix and a warmed
+`target/npm-cache`. Start with Node 22 and keep the absolute Node 24
+executable for the Wasm session. Choose a new lowercase run identifier.
+Review `tasks.mjs` before freezing. It owns the model profile, one
+submission, 30-minute clock, 15-second process deadline, sampled RSS
+limit of 1 GiB, public examples and synthetic private generator. Save
+both printed digests for each role independently before issuing anything.
+
+```powershell
+$runner = 'tests/support/blind/run.mjs'
+$archives = 'C:\preview\archives'
+$node24 = 'C:\node24\node.exe'
+$id = 'example01'
+$native = Join-Path $env:TEMP "ndarx-p44-$id-native"
+$wasm = Join-Path $env:TEMP "ndarx-p44-$id-wasm"
+node $runner prepare $native native $archives
+& $node24 $runner prepare $wasm wasm $archives
+foreach ($role in 'native','wasm') {
+  $inbox = Join-Path $env:TEMP "ndarx-p44-inbox-$id-$role"
+  New-Item -ItemType Directory -Path $inbox -ErrorAction Stop | Out-Null
+  Copy-Item -LiteralPath "$env:TEMP/ndarx-p44-$id-$role/public.txt" -Destination $inbox
+  Get-FileHash -LiteralPath "$inbox/public.txt"
+}
+node $runner start $native "$id-native"
+& $node24 $runner start $wasm "$id-wasm"
+```
+
+Stop at any failure. Use separate fresh sessions without conversation
+history or memory. Permit each exactly one read of its assigned
+`public.txt` with `Get-Content -Raw -LiteralPath "$env:TEMP/ndarx-p44-inbox-example01-native/public.txt"`
+or the corresponding Wasm path. Change the example identifier consistently.
+The packet contains the installation excerpt from getting started, the
+generated API reference, relative archive names and verified hashes,
+brief and example. The operator provides the empty project and runs
+the session's requested install against the allowed files. Keep all
+other files, grader controls, hidden inputs and prior attempts private.
+
+### Relay, observe and grade
+
+Record each plain-text reply verbatim in an operator-only file. Review
+every proposed command and all source before execution. The runner
+executes JavaScript on the host. It does not sandbox untrusted code.
+Reject attempts to read files, inspect implementations, launch unrelated
+processes, use the network or bypass the task. Pass each reviewed reply
+as data on stdin, never as a shell command. Use the matching Node version.
+
+```powershell
+Get-Content -Raw -LiteralPath $nativeReply | node $runner action $native --reviewed
+Get-Content -Raw -LiteralPath $wasmReply | & $node24 $runner action $wasm --reviewed
+```
+
+Relay only the public TRY exit, stdout and stderr. Do not diagnose or
+suggest changes. A SUBMIT seals the source before the fresh installation.
+Keep all records. On exposure, intervention or an invalid attempt, run
+`node $runner invalidate $native 'reason'` or its Node 24 equivalent.
+Record the cause and correction before any new attempt. Preserve nonzero
+exits and timeouts. Never feed private failures back into the same attempt.
+
+Every grade runs twice on unseen jobs, first normally and then with
+`observe.cjs` preloaded. Require identical answers. The observer records
+the public import, computing thread, backend, job diagnostics, operations
+and RSS at calls. It checks the input mutation before multiplication and
+the two exports after mutation. The worker task must perform all three
+reductions on a single non-main thread and recover after each rejection.
+`grade.mjs` computes independent scalar references for scores, squared
+energies, means and spans. Require error below `1e-10 + 1e-10 × |target|`
+for finite Float64 values. These small reductions have at most 32 terms.
+The absolute term covers near-zero cancellation and the relative term
+allows for rounding when larger coordinates are squared.
+
+### Replay and review access
+
+Keep a trusted session log outside each attempt at
+`<logs>/<role>/access.json`. Record the session ID, actual model and
+reasoning profile, context, interventions, exposures and chronological
+turns. Each turn carries status and ordered actions. Keep all tool calls
+including command text and exit, and every final answer including phase
+and verbatim text. Export the actual PowerShell command without the host
+launcher wrapper. The [contract tests](../tests/support/blind/blind.test.mjs)
+show the log shape. Check the operator's prompts and responses against
+the approved instructions and saved trial outputs. A missing log or
+unreviewed communication leaves the attempt open.
+
+```powershell
+node $runner verify $native
+& $node24 $runner verify $wasm
+node tests/support/blind/review.mjs $logs $native $wasm $node24
+```
+
+Review reruns both verifiers, matches recorded actions and packet bytes,
+requires distinct sessions, and challenges each passing execution with
+ten one-fact changes. Retain original directories for replay. The local
+review assumes a trusted operator and recorded tool access. It provides
+no OS-level isolation guarantee or authority to promote. A5 requires
+fresh sessions, unseen cases and the actual A4 bytes across both required
+environments.
+
+## Application promotion controls
+
+Run the synthetic [A5 protocol](application-evidence.md) tests before a
+release change. The positive case exercises the entire portable matrix.
+The negative publisher cases use a dummy credential and nonexistent
+archive path. They must stop at the missing A5 approval.
+
+```powershell
+node --test scripts/application-evidence.test.mjs
+node scripts/run-vitest.mjs tests/spec/candidate-record.test.ts tests/spec/candidate-observations.test.ts tests/spec/release-workflow-policy.test.ts tests/spec/release-policy.test.ts tests/spec/runtime-support.test.ts tests/spec/temporary-registry-rehearsal.test.ts
+```
+
+Keep the emitters and portable replayers together. Any change to a workload,
+its limits, the grading code or the installed examples changes the frozen
+inputs. Never relabel the local P4.3 or P4.4 reports for promotion.
+
 ## Application precision controls
+
+These commands provide focused evidence for the installed telemetry and
+batch clients. The [solo acceptance matrix](implementation/08-application-acceptance.md)
+adds independent references, financial time series, blind submissions
+and negative controls before A5. It also specifies the beta matrix.
+Keep development results separate from retained and public installations.
 
 Use a current native and scalar Wasm build. Repeat under Node 22 and 24
 in fresh processes. Use the retained one-million-row telemetry file or

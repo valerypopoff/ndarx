@@ -1,7 +1,7 @@
 # P4 and P6 local handoff and deliberate distribution
 
 Read [the common guide](README.md). This guide covers a reproducible local
-package, external feedback and the existing wider release route. The user's
+package, optional field reports and the existing wider release route. The user's
 current authorization governs execution. Preserve the prior cost and approval
 boundaries for paid hosted work and publication.
 
@@ -9,16 +9,14 @@ The retained 2026-10-26 history includes F's full ordinary baseline and G's
 additive Float32 root/Windows archives with installed native and root-only
 fallback consumers on Node22/24. Both application suites run installed. G also
 has the Float32 interop smoke and eight ordinary export controls in its own
-receipt. H is the latest retained local numerical artifact, with installed
-checks and 14 ordinary controls
-in the [P5.2 receipt](../developer-preview.md#p52-float32-numerical-pipeline).
-Limitations/results are documented separately. P4.1 passed for the local Windows pair. P4.2's decision
-table is written in the competitive plan. The local retained route enforces
-[worker limits](../runtime-support.md#node-targeted-wasm) for both modes.
-A public channel, version, authority, expiry and policy remain open.
+receipt. The [H controls](../developer-preview.md#p52-float32-numerical-pipeline)
+preceded [the qualified Windows handoff](../developer-preview.md#windows-qualification-6f8c108).
+Keep its [worker limits](../runtime-support.md#node-targeted-wasm) for both modes.
+P4.2 retains the kit for optional local use. Public alpha uses separate
+full-matrix qualification on the existing protected channel.
 
-Repeat the P4.0 checks at source freeze. P4.1 collects final
-acceptance for the combined product. P4.2 delivery uses those bytes only.
+Repeat the P4.0 checks at each source freeze. Local acceptance transfers
+only when the required source, artifacts, controls and environment match.
 
 ## P4.0 Repair dependency health and safety coverage
 
@@ -89,7 +87,7 @@ production-only audit cannot close the failing full dependency gate.
 
 ## P4.1 Assemble the local Windows preview
 
-**LOCAL HANDOFF READY at `1117f57`.** See the [integrated results](../developer-preview.md#windows-qualification-1117f57).
+**LOCAL HANDOFF READY at `6f8c108`.** See the [integrated results](../developer-preview.md#windows-qualification-6f8c108).
 Keep these steps for a successor. Only the verified archive pair and its
 matched consumer closure carry this local qualification. Speed is unknown.
 
@@ -170,30 +168,80 @@ npm run test:package:wasm
 P4.1 closes as LOCAL HANDOFF READY when someone with the immutable archives
 and documentation can install and reproduce both tasks without the source
 checkout, with the chosen backend policy enforced and its failure behavior
-tested. Publication, external acceptance and wider release qualification each
+tested. Publication, optional feedback and wider release qualification each
 retain their own evidence requirements.
 
 ### Obtain external feedback from retained archives
 
-After authorization, give testers the exact retained pair, matched example
-files, installation instructions, expected outputs and bug-report fields. Public npm availability is optional
-for this feedback stage. Capture the source/archive identities, actual
-environment, backend, independent task, numerical results, memory observations
-and actionable failures. Maintainer-run scenarios retain their own provenance.
+This procedure is optional. Skip it when no outside users are available.
+It has no role in A5 acceptance. The [tester instructions](../../scripts/preview-feedback/README.md) and
+[feedback form](../../scripts/preview-feedback/FEEDBACK.md) accompany the
+verified inner ZIP. These files and the runner are separate from the frozen
+npm packages. Use the [recorded kit](../developer-preview.md#windows-feedback-kit-6f8c108)
+for this revision. Keep the exact bytes, including the consumer lock.
 
-Use the feedback to repair integration gaps and prepare a successor local
-handoff with affected checks repeated. The existing alpha canary rules can be
-met through retained candidate archives once that candidate exists. Local
-Windows-preview feedback closes its own acceptance scope. Qualification of
-the existing seven-target alpha still needs that alpha's complete evidence.
+1. Obtain authorization for the named recipients and a private return
+   channel. Send the checked runner and its digest first. Have the tester
+   run `node run.mjs preflight` without the ZIP. Check the Windows edition,
+   architecture, CPU features, Node major and npm version. A feature check
+   alone cannot prove compatibility. Record unsupported hosts separately.
+2. Give eligible testers the verified kit and its digest via an agreed
+   independent channel. A populated cache or registry access for the
+   three pinned transitive dependencies is required. Mention that online
+   npm can query metadata for other platform packages even when they are
+   omitted. No source build, public npm release or policy change is involved.
+3. Ask for the reviewed report and the tester's own application observations.
+   Match the runner hash, revision, ZIP, manifest and tarballs against the
+   retained records. Review actual tier, workload, independent reference,
+   error, repeat behavior, time, sampled RSS and usability. Preserve failed
+   stages even if the source could not be verified. A local JSON report is
+   self-reported evidence. It cannot prove who executed the task.
+4. Triage wrong results, crashes and supported install failures first.
+   Request a small synthetic reproduction using the
+   [bug-report fields](../../.github/ISSUE_TEMPLATE/bug-report.yml).
+   Record the disposition and retest repairs against a successor. Keep the
+   original observations. Apply the [A5 protocol](08-application-acceptance.md)
+   separately to any release candidate.
 
-## P4.2 Specify a public preview route before changing release policy
+#### Assemble and rehearse the kit
 
-**Local policy implemented. Public route remains design only.** Keep the
-retained pair and matched examples together. The [December observations](../developer-preview.md#float32-application-workloads-2026-12-12)
-cover both missing native and forced fallback. A public choice requires
-its own policy and implementation before freezing its bytes. Neither route
-is authorized for external delivery by this document.
+Run the portable tests with `node --test scripts/preview-feedback/run.test.mjs`.
+The following PowerShell procedure assembles a new kit from already reviewed
+inputs. It refuses to replace retained output. Change the output path for
+a rehearsal. ZIP metadata and line endings can change the outer digest.
+A new inner revision also needs updated pins, the matching lock from a
+verified installation with relative `../archives/` paths, and fresh checks.
+
+```powershell
+$ErrorActionPreference='Stop'
+$zip='target/p41-repair/ndarx-win32-x64-6f8c108.zip'
+if ((Get-FileHash -LiteralPath $zip).Hash -ne 'e6296bdd1ca678bcbde7a078b28bbba4eb1cd269f65a19840a0f627fbc4bb428') { throw 'Wrong preview' }
+$kit='target/p42/ndarx-feedback-win32-x64-6f8c108.zip'
+$files=@($zip,'scripts/preview-feedback/README.md','scripts/preview-feedback/FEEDBACK.md',
+  'scripts/preview-feedback/run.mjs','scripts/preview-feedback/consumer-lock.json')
+if ((Test-Path $kit) -or (Test-Path "$kit.sha256")) { throw 'Use a fresh output path' }
+New-Item -ItemType Directory -Force -Path (Split-Path $kit) | Out-Null
+Compress-Archive -LiteralPath $files -DestinationPath $kit
+$hash=(Get-FileHash -LiteralPath $kit).Hash.ToLowerInvariant()
+"$hash  $(Split-Path $kit -Leaf)" | Out-File -FilePath "$kit.sha256" -Encoding ascii -NoClobber
+Get-Content "$kit.sha256"
+```
+
+Extract the outer ZIP into a fresh short path outside the checkout. Check the
+five members against their originals. In the extracted directory, run
+`node run.mjs preflight` and `node run.mjs run trial22 --offline --soak`.
+Repeat on Node 24 with `trial24` and a populated cache. Verify the contents
+of both reports before recording the exercise. Keep private error logs local.
+An ordinary tester may omit the heavy schedules.
+
+## P4.2 Select the experimental npm route
+
+**Decision, 2026-12-13.** Keep the local Windows handoff and use the existing
+full-matrix protected alpha channel for public experimentation. The first
+planned public version is `0.1.0-alpha.1` on `next`. No Windows-only npm
+publisher, new package name or alternate channel is needed. Keep the
+[worker checks](../developer-preview.md#float32-application-workloads-2026-12-12).
+A policy decision does not authorize a publication.
 
 Recheck these contracts at P4.1.
 
@@ -214,7 +262,7 @@ Recheck these contracts at P4.1.
   [P3b](03-workers-and-lifetime.md#p3b2-test-only-the-justified-prototype)
   on the original ordinary workload. Small fallback passes cannot close it.
 
-### Additional work only for a public route
+### Ownership and release checks
 
 Read and record the current enforced behavior.
 
@@ -229,44 +277,34 @@ Read and record the current enforced behavior.
 | `scripts/publish-release.mjs` | Exact staged immutable archives, authority and native-first/root-last order |
 | `scripts/verify-published-release.mjs` | Actual post-publication installation verification |
 
-This card has a decision-ready design. Complete the current plan's P4 decision
-table before implementing a public route.
-
-1. Intended audience and name of the explicitly experimental Windows preview.
-2. Exact version/channel and who may publish it. Do not guess npm credentials,
-   dist-tags or bootstrap authority. Record unresolved choices explicitly.
-3. Supported OS/architecture/Node set, missing-native behavior and the chosen
-   small-workload fallback scope. Enforce and test the selected boundary.
-4. Required tests, source cleanliness, archive-set identity and expiry policy.
-5. Separation from existing validated-alpha/beta criteria and validators.
-6. Install/upgrade/uninstall/rollback instructions and expected failure states.
-7. Exact local tests, any hosted jobs/cost, and the authorization boundary.
-
-The existing alpha path owns all seven `PLATFORM_PACKAGES`. Its `release:pack`
-command requires that complete set and exact release staging. Use the local
-archive helper for the two-package handoff. A selected public preview route
-needs an explicit policy name and validators for its stated scope.
-
-If the decisions are made and implementation is authorized, change PRODUCT,
-policy/validator/workflow owners together. Add negative tests proving a local
-pair cannot satisfy full alpha, a full candidate cannot be mislabeled preview,
-wrong channel/authority/target/identity fails closed, and missing-native behavior
-matches the documented contract. Keep direct publication guards intact.
-
-The relevant regression owners are exercised with the following command.
+The full alpha requires the complete set of seven `PLATFORM_PACKAGES`,
+the root and exact release staging. Keep direct publication guards intact.
+Use the [release procedure](../releasing.md) for channel, expiry, bootstrap,
+OIDC, upgrade, rollback and post-publication proof. A Windows pair must
+continue to fail candidate validation. Before an authorized campaign,
+confirm the approved Wasm contract in PRODUCT, loader behavior and tests.
+Retain wrong-channel, wrong-authority, wrong-target and identity rejection.
 
 ```powershell
 node scripts/run-vitest.mjs tests/spec/package-contract.test.ts tests/spec/runtime-support.test.ts tests/spec/release-policy.test.ts tests/spec/release-archives.test.ts tests/spec/candidate-record.test.ts tests/spec/candidate-observations.test.ts tests/spec/release-workflow-policy.test.ts
 ```
 
-P4.2 closes its implementation stage with a decided policy and tested route.
-A complete decision table with unresolved choices remains design work.
-Publication is a subsequent authorized operation with its own install checks.
+## P4.3–4.5 Prepare application checks and promotion enforcement
+
+Follow [08 Application acceptance](08-application-acceptance.md). The [local matrix](../testing.md#installed-application-matrix)
+passed T/B/F using the pinned pair and supplemental financial files.
+Use all three suites and 18 matched files on a successor. Repeat both
+[blind tasks](../testing.md#blind-integration-evaluations) on the actual bundle.
+Use the [A5 collection and promotion checks](../application-evidence.md). A4 still
+produces an immutable schema-2 record. Only after A4 can the operator bind
+the verified A5 digest to this specific promotion. Run the policy tests
+above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**Status 2026-11-15 — NOT STARTED / DEFERRED.** The prior local-freeze and
-cost/scope authorization requirements govern the wider campaign.
+The [campaign review](../qualification-campaign.md) fixes the intended
+scope and runner limits. Check the [A3 ledger](../alpha-candidate-evidence.md)
+and obtain separate cost authorization before hosted execution.
 
 Prerequisites include the ready local product, reviewed source freeze and the
 decision to resume paid work under the existing cost boundary. Record actual
@@ -289,10 +327,10 @@ and tested support-policy decision before claiming that scope ready.
 
 P6.1 closes with one bounded executable campaign request.
 
-## P6.2 Consume actual retained evidence and adoption
+## P6.2 Verify A5, promote and monitor
 
-**Status 2026-11-15 — NOT EXECUTED / DEFERRED.** Completion requires the
-authorized successful campaign, actual retained bytes and real external evidence.
+**Open.** Use the [application matrix](08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
+on one authorized successful A4 campaign. No external adoption is required.
 
 After an authorized rehearsal succeeds, require every current
 `CANDIDATE_REQUIRED_JOBS`, eight archives (root + seven native) and four
@@ -309,12 +347,12 @@ npm run test:package:wasm -- --release-directory release-packages
 
 Preserve failures and fix their concrete owners. Promotion consumes the tested
 archives without rebuilding. Post-publication install checks require actual
-published bytes and separate authority. Validated-alpha/beta usage requirements
-remain open until their real evidence exists. If policy is later changed, modify
-both PRODUCT and enforced validators with an explicit justification.
+published bytes and separate authority. Before promotion verify A5 on
+the same unexpired bundle, including both blind tasks. Confirm digest
+binding and issue disposition before approval and before the registry write.
 
-P6.2 closes validated alpha only after the existing exact-bundle, canary,
-publication, public-install and observation criteria pass. Beta additionally
-requires the product's real adoption and soak evidence, accepted current
-performance results and its remaining capability criteria. Record those
-milestones against their own acceptance definitions in PRODUCT and ROADMAP.
+Validated alpha also requires protected publication, public-install checks,
+bootstrap cleanup and [seven monitored days](08-application-acceptance.md#a6-and-m7-observe-real-releases).
+Beta needs three validated alphas, the six-application matrix and 30 clean
+monitored days plus the [remaining contract](../../PRODUCT.md#beta-exit-criteria).
+Optional outside feedback cannot replace any of these checks.

@@ -122,10 +122,10 @@ malformed or incomparable evidence. Inspect each row's `failures`: `*-within-run
 `*-below-floor` reason is also present. Only stable below-floor rows demonstrate a
 measured shortfall. It never creates a release or protected-performance claim.
 
-For the invited alpha, an absent scorecard, unstable/inconclusive evidence or a stable below-floor result
+For the experimental alpha, an absent scorecard, unstable/inconclusive evidence or a stable below-floor result
 must be recorded as a limitation rather than converted into a speed claim. The absence does
 not block the A3 source-correctness decision, but it does not waive A4's complete valid
-archive-bound observations, alpha-memory limits, or independent-canary validation. Q1/Q2
+archive-bound observations, alpha-memory limits, or A5 application and blind-task verification. Q1/Q2
 and the beta performance gates remain open until a controlled measurement packet establishes
 their separate evidence.
 

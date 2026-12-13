@@ -18,11 +18,12 @@ The implementation now includes a contract-locked root API, explicit numeric
 error semantics, deterministic release archives, a temporary-registry install
 rehearsal, and an evidence-backed Tier-1 manifest. After the complete local
 verification passes and the change is fixed to an immutable candidate SHA, the
-remaining release gates require hosted and external evidence:
+remaining release gates require exact-source and hosted evidence:
 
 1. run the exact candidate through hosted CI, Miri, sanitizers, fuzzing, and
    the complete retained release-matrix rehearsal;
-2. validate the immutable retained archives with two independent canary users;
+2. verify standalone numerical applications and two blind AI integration
+   tasks against the retained archives using independent reference results;
 3. configure and protect the one-time npm bootstrap authority and subsequent
    OIDC trusted publishers; and
 4. promote the retained candidate and post-verify a real publication of

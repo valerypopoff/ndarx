@@ -26,7 +26,8 @@ Status labels in the guides are synchronized summaries, not separate queues.
 | --- | --- | --- |
 | [07 Numerical correctness](07-numerical-correctness.md) | P2.3–2.4, P5.2 and affected app checks | Focused and installed checks passed locally. Keep NumPy parity separate from application accuracy. |
 | [03 Workers and lifetime](03-workers-and-lifetime.md#reopened-batch-acceptance) | P3a admission and recovery | Reentrant submission and constant rejection fixed locally. Preserve the controls in both dtypes. P3b design hold remains. |
-| [04 Preview and release](04-preview-and-release.md) | P4.0 local checks passed | [P4.1 local handoff ready](../developer-preview.md#windows-qualification-1117f57). Local worker limits verified. Delivery and P6 remain separate. |
+| [04 Preview and release](04-preview-and-release.md) | P4.0–4.2 local checks passed | [Windows handoff](../developer-preview.md#windows-qualification-6f8c108) and [feedback kit](../developer-preview.md#windows-feedback-kit-6f8c108) rehearsed. External reports optional. |
+| [08 Application acceptance](08-application-acceptance.md) | P4.3–4.5 rehearsed locally | T/B/F and both blind tasks passed locally. Rehearsed the [promotion checks](../application-evidence.md) with fixtures. Use A5 for the exact bundle and M7 for published applications. |
 | [02 Float64 composition](02-float64-composition.md#p25-materialize-supported-views-through-the-public-api) | P2.5 materialization implemented | Installed layouts passed at freeze. Preserve the accepted CSV copy and axis ownership. |
 | [05 Float32 and interchange](05-float32-and-interchange.md#p53-prove-useful-complete-workflows) | P5.3 local checks passed | Both modes passed at freeze. P5.4 conditional. |
 | [06 Performance](06-performance.md) | P4.1 control measured | Same-artifact timing inconclusive. Current speed unknown. |

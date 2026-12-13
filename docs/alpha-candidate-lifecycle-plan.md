@@ -224,8 +224,8 @@ Files: `.github/workflows/release.yml`, `.github/workflows/publish-candidate.yml
   recollect observations or rebuild an archive during promotion.
 - Preserve read-only rehearsal permissions, protected publication approval,
   bootstrap/OIDC separation, root-last publication and post-publish checks.
-  Candidate canary receipts remain a named reviewer responsibility, not a
-  fabricated automatic check added by this packet.
+  Schema 2 covers A4. The [A5 promotion check](implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
+  is a separate planned requirement. Keep this record immutable.
 - Add the pure report tests to `bench:comparisons:test`. Keep the new collector
   tests in the existing full Vitest suites. Avoid adding a new test framework.
 
@@ -285,6 +285,6 @@ and R2.1-C; do not mark hosted candidate production DONE.
 
 **Hosted evidence DONE later:** one authorized rehearsal retains all four valid
 reports and the complete exact archive set under its run/attempt, with every
-required job successful. Only then proceed to the two independent canaries and
+required job successful. Only then proceed to A5 application verification and
 protected promotion. This planning/implementation packet does not authorize those
 external operations by itself.

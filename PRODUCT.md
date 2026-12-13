@@ -10,7 +10,7 @@ The primary user is a Node.js backend developer who needs array construction, tr
 
 ## Current release posture
 
-ndarx contains the alpha-candidate source implementation. It has a narrow contract-checked root, a substantial Rust core, native/Wasm conformance evidence, safety detectors, and deterministic release machinery, but the working tree is not an immutable release candidate and is not ready for production use or npm publication until local verification, hosted, canary, authority, and publication gates pass.
+ndarx contains the alpha-candidate source implementation. It has a narrow contract-checked root, a substantial Rust core, native/Wasm conformance evidence, safety detectors, and deterministic release machinery, but the working tree is not an immutable release candidate and is not ready for production use or npm publication until local verification, hosted, application, authority, and publication gates pass.
 
 Until the alpha gates below are satisfied:
 
@@ -25,20 +25,23 @@ Until the alpha gates below are satisfied:
 
 Corrective API changes, including removing or relabelling misleading exports, are expected before `v0.1`.
 
-The current engineering milestone is a useful Windows-first local preview.
-The [December repair](docs/developer-preview.md#numerical-repair-2026-12-12)
-passed local reduction, application and batch admission checks. Integrated
-qualification remains open.
-The [plan](plan.md) uses a retained archive pair and matching example files
-for local verification. Both examples default to Float64 and accept explicit
-Float32. The executing workers require native for repeated large workloads
-and enforce [bounded Wasm fallback](docs/runtime-support.md#node-targeted-wasm).
-The public loader and release matrix remain unchanged.
-Independent user evidence is still missing. A separately scoped public experimental
-preview is proposed in [the competitive plan](docs/competitive-improvement-plan.md#p4-deliver-a-useful-windows-preview)
-to make feedback possible; it is not an implemented publishing channel or a
-waiver of the validated-alpha/beta gates below. Existing publication validators
-still require the full declared package matrix.
+The [Windows x64 preview](docs/developer-preview.md#windows-qualification-6f8c108)
+is locally qualified at `6f8c108` for the retained pair and matching examples.
+Both examples default to Float64 and accept explicit Float32. Repeated
+large work requires native. Keep [bounded Wasm fallback](docs/runtime-support.md#node-targeted-wasm).
+The first planned experimental npm release uses the full declared package
+matrix and protected alpha path on `next`. The local pair is ineligible.
+
+### Evidence for a solo maintainer
+
+Release readiness depends on reproducible engineering evidence. The
+[application protocol](docs/implementation/08-application-acceptance.md)
+replaces tester recruitment and application adoption quotas at every stage.
+One maintainer may build the applications and run the evaluation. Require
+independent numerical references, blind AI integrations and monitored
+published releases. Preserve protected approvals and triage every reported
+defect. External feedback is optional. Make no claim of independent human
+validation, adoption or production experience from these results.
 
 ## `v0.1` support contract
 
@@ -49,7 +52,7 @@ still require the full declared package matrix.
   native/Wasm coverage exercise both LTS lines.
 - The napi-rs native addon is the primary execution backend.
 - WebAssembly is a Node.js fallback built with `wasm-pack --target nodejs`.
-- Windows, Linux, and macOS native packages are intended release targets under the exact architecture and OS/libc floors in [`docs/runtime-support.md`](docs/runtime-support.md), subject to the retained clean-install and canary gates.
+- Windows, Linux, and macOS native packages are intended release targets under the exact architecture and OS/libc floors in [`docs/runtime-support.md`](docs/runtime-support.md), subject to the retained clean-install and application gates.
 - Browsers, Deno, Bun, edge workers, mobile environments, and GPU execution are not supported by `v0.1`.
 
 ### Final `v0.1` target dtypes
@@ -173,26 +176,33 @@ Only `parity-tested` behavior can be described as NumPy-compatible. Each such re
 - backend choice and small-array dispatch do not change public semantics or concrete array identity;
 - release authority is bound to the validated candidate; the one-time `alpha.1` package-bootstrap mode is protected, granular, and cannot authorize any later version; the ordinary post-bootstrap path requires OIDC; and npm prerelease and withdrawal/forward-fix behavior is rehearsed;
 - current getting-started, architecture, compatibility, testing, benchmarking, and release documentation matches the checkout; and
-- at least two canary users install the exact retained candidate archives in different environments, complete the realistic Node.js numerical-preprocessing workflow, and report no release-blocking issue.
+- [A5](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
+  passes telemetry, ML preprocessing and financial time-series applications
+  on the unexpired A4 bundle across Windows 11 and Linux, both Node majors,
+  native and bounded Wasm. Two isolated AI sessions complete different
+  blind tasks against hidden reference checks. The promotion path verifies
+  the approved evidence digest. No severity-0/1 issue remains open.
 
 After publication, alpha is considered validated only after registry installs
 pass, trusted-publisher records exist for all eight packages, the bootstrap
-credential has been revoked and removed, and seven days elapse without an
-unresolved memory-safety, data-corruption, installation, or Tier-1 correctness
-blocker. `0.1.0-alpha.2` is the first required OIDC-only release. Passing the
-alpha gates establishes a testable product boundary. It does not imply a stable
+credential has been revoked and removed, and [seven consecutive days of
+recorded checks](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases)
+pass without an open severity-0/1 issue. `0.1.0-alpha.2` is the first
+required OIDC-only release. Passing the alpha gates establishes a testable product boundary. It does not imply a stable
 API or general NumPy replacement.
 
 ## Beta exit criteria
 
-`0.1.0-beta.1` means the `v0.1` feature contract is frozen and has survived
-real alpha use. It additionally requires:
+`0.1.0-beta.1` freezes the `v0.1` feature contract. It additionally requires:
 
-- at least three successful alpha releases through the production pipeline;
-- at least five external applications across the declared operating-system
-  families and both supported Node.js majors;
-- a 30-day window with no unresolved memory-safety, data-corruption,
-  installation, or Tier-1 correctness blocker;
+- at least three validated alpha releases through the production pipeline,
+  including two OIDC-only releases starting with alpha.2,
+- the [six-application matrix](docs/implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
+  on one published alpha and again on the beta candidate, across Windows,
+  Linux and macOS on Node 22 and 24, bounded fallback on both majors and
+  fresh blind tasks on the beta candidate,
+- 30 consecutive days of recorded registry and application checks without
+  an open severity-0/1 issue on the selected published alpha,
 - the final dtype, promotion, casting, scalar, reduction, error, platform, and
   interchange contracts represented by machine-readable evidence;
 - a written SemVer and deprecation policy, with upgrade tests from the supported
@@ -202,6 +212,15 @@ real alpha use. It additionally requires:
   withdrawal/forward-fix procedure; and
 - protected, comparable performance and bounded-memory baselines on a
   controlled host.
+
+## Release candidate and stable exit criteria
+
+Freeze the contract before RC. Require the full beta checks on the actual
+RC and again on the final package set, documented upgrade and rollback
+drills, tested version and publishing rules, explicit approval, registry
+verification and no open severity-0/1 issue. Follow [the post-beta
+procedure](ROADMAP.md#after-beta). A prerelease cannot authorize `latest`.
+Keep quantitative claims limited to measured configurations.
 
 [The product plan](plan.md) owns execution order. [The roadmap](ROADMAP.md)
 retains milestone evidence and release criteria.

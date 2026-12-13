@@ -2,7 +2,7 @@
 
 This page owns the deliberately narrow `0.1.0-alpha.N` runtime floors. [`scripts/package-contract.mjs`](../scripts/package-contract.mjs) owns the machine-readable values, and `npm run runtime:check` prevents package metadata and the retained-package rehearsal or public-promotion workflows from drifting away from them. The validator parses `.github/workflows/release.yml` for concrete retained-package rows and `.github/workflows/publish-candidate.yml` for the public-install rows; missing, duplicate, or extra tuples fail instead of passing because a required string happens to occur elsewhere in YAML. It also parses executable `run` blocks in each native runtime job and requires that job's exact target/floor assertion; comments and unrelated steps do not count as runtime evidence.
 
-Until the first alpha candidate passes the complete retained-artifact workflow and canary gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
+Until the first alpha candidate passes the complete retained-artifact workflow and application gates, these are candidate support boundaries rather than a claim that prebuilt packages are publicly available.
 
 ## Node.js
 
@@ -20,7 +20,7 @@ The package engine is exactly <!-- ndarx-claim: node-engine-range -->`>=22 <23 |
 | Package target | Declared alpha floor | Retained-package evidence |
 |---|---|---|
 | `darwin-arm64`, `darwin-x64` | macOS 15 | Node 22 and 24 on explicit `macos-15`/`macos-15-intel` runners |
-| `win32-x64-msvc` | Windows 11 24H2 or Windows Server 2025 | Node 22 and 24 on the explicit `windows-2025` runner; a Windows 11 canary remains a release gate |
+| `win32-x64-msvc` | Windows 11 24H2 or Windows Server 2025 | Node 22 and 24 on the explicit `windows-2025` runner; A5 also requires a Windows 11 x64 application run |
 | `linux-arm64-gnu`, `linux-x64-gnu` | glibc 2.36, represented by Debian 12 | Node 22 and 24 in digest-pinned Bookworm images on both architectures |
 | `linux-arm64-musl`, `linux-x64-musl` | musl 1.2.6, represented by Alpine 3.24 | Node 22 and 24 in digest-pinned Alpine images on both architectures |
 
@@ -32,11 +32,13 @@ The same target assertion runs on the direct host jobs before and after publicat
 
 ## Node-targeted Wasm
 
-The local Windows preview examples require native for repeated large jobs.
-These are application limits. They leave the general package loader and
-published runtime policy unchanged. An explicit mismatched tier fails even
-for small work. When native is missing or Wasm is forced, the executing
-worker checks these bounds before calling numerical kernels.
+The experimental alpha targets **bounded Node fallback**. Use native for
+repeated large jobs. These limits apply to the example applications on all
+supported platforms. The general loader still selects Wasm when native is
+missing. It cannot enforce application budgets for arbitrary calling code.
+An explicit mismatched tier fails even for small work. When native is
+missing or Wasm is forced, the executing application checks these bounds
+before calling numerical kernels.
 
 - Telemetry allows up to 100,000 total row visits per analysis
   (`rows × iterations`) in either precision. Only the explicit diagnostic
@@ -49,6 +51,9 @@ worker checks these bounds before calling numerical kernels.
   summary mode. One million-row 8×8 job exhausts the generation. The
   100-job large soak requires native. For more work, install the matching
   native package. There is no automatic retry.
+- Rolling financial statistics allow 3–10,001 price rows, 1–10 iterations
+  and at most 100,000 rolling cells across all iterations on Wasm
+  (`(price rows − window) × window × iterations`). The native cap is 1,000,000.
 
 These engineering limits bound the tested workloads. They do not guarantee
 a memory ceiling for every mix of inputs.

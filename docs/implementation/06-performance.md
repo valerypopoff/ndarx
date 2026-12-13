@@ -28,7 +28,7 @@ Keep three questions separate.
 
 ## M0 Prepare exact installed inputs and identify the runner
 
-The [P4.1 installed control](../developer-preview.md#windows-qualification-1117f57) used the current NumPy 2.5.3 environment. Preserve these staging steps for successors.
+The [P4.1 installed control](../developer-preview.md#windows-qualification-6f8c108) used the current NumPy 2.5.3 environment. Preserve these staging steps for successors.
 
 1. Resolve A/B archives and input hashes from P0. Install into separate fresh
    consumers. Validate correctness and actual backend first.
@@ -104,7 +104,7 @@ needed to establish this plumbing; correctness is required before M2.
 
 ## M2 Run one bounded current measurement campaign
 
-**P4.1 A/A inconclusive.** Both reports are retained. The dispersion limits failed, so further timing stopped. Use the procedure below for a new campaign only after conditions change.
+**P4.1 A/A inconclusive.** The repaired candidate’s diagnostic pair exceeded the 10% range limit on ndarx Add100K and the 5% deviation limit on Float64Array Add1M. Both reports are retained. Timing stopped. Use the procedure below for a new campaign only after conditions change.
 
 First run untimed current-profile preflight; it cannot also take `--output`:
 

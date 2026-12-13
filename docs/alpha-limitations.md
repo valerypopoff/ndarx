@@ -22,9 +22,12 @@ The Rust core and `ndarx/experimental` integer arithmetic paths use fixed-width 
 ## Runtime and platform
 
 - Node.js <!-- ndarx-claim: node-target-majors -->22.x or 24.x<!-- /ndarx-claim --> are the only alpha runtime majors. The `engines` range marks Node 23, Node 25, and later majors unsupported; npm warns by default and rejects them only when `engine-strict` is enabled.
-- Native napi-rs packages are primary; Node-targeted Wasm is the fallback.
+- Native napi-rs packages are primary. Node-targeted Wasm covers
+  [bounded workloads](runtime-support.md#node-targeted-wasm). Repeated large
+  jobs require native. Ordinary million-row telemetry stress exceeded 1 GiB
+  under Wasm. Application limits do not cap arbitrary library calls.
 - Browsers, Deno, Bun, edge workers, GPU runtimes, Windows arm64, and mobile platforms are unsupported.
-- The candidate floors are glibc 2.36 (Debian 12), musl 1.2.6 (Alpine 3.24), macOS 15, and Windows 11 24H2/Windows Server 2025, as owned by [`runtime-support.md`](runtime-support.md). They become release claims only after the retained archive and canary gates pass.
+- The candidate floors are glibc 2.36 (Debian 12), musl 1.2.6 (Alpine 3.24), macOS 15, and Windows 11 24H2/Windows Server 2025, as owned by [`runtime-support.md`](runtime-support.md). They become release claims only after the retained archive and application gates pass.
 
 Use `showRuntime()` in a bug report. It reports the package version, backend, Wasm flavor, platform target, build identity, and a sanitized fallback category without exposing native loader paths.
 
@@ -111,4 +114,4 @@ Integrated release qualification remains open.
 
 ## Release maturity
 
-Alpha publication remains blocked until hosted CI and detector evidence, exact retained-archive installation, two independent canary reports, npm authority configuration, and the release checklist are complete. A local green test run must not be described as satisfying those external gates.
+Alpha publication remains blocked until hosted CI and detector evidence, exact retained-archive installation, verified applications and blind integrations, npm authority configuration, and the release checklist are complete. A local green test run must not be described as satisfying those external gates.

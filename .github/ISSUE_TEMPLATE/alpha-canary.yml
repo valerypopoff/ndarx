@@ -1,5 +1,5 @@
-name: Alpha canary report
-description: Record a retained-archive or npm alpha installation exercise
+name: Optional alpha field report
+description: Share voluntary feedback on a retained archive or npm alpha installation
 title: "[canary] "
 labels:
   - alpha-canary

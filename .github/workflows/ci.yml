@@ -21,6 +21,7 @@ env:
 jobs:
   lint:
     name: Lint
+    timeout-minutes: 12
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -46,6 +47,7 @@ jobs:
 
   rust-test:
     name: Rust Tests
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -80,6 +82,7 @@ jobs:
 
   rust-feature-check:
     name: Rust Feature Checks
+    timeout-minutes: 12
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -106,6 +109,7 @@ jobs:
 
   fixture-reproducibility:
     name: NumPy Fixture Reproducibility
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -139,6 +143,7 @@ jobs:
 
   js-test:
     name: JS Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -205,7 +210,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: |
           npm run test:preview-consumer
-          node --test examples/preview-consumer/prepare-local.test.mjs scripts/build-wasm.test.mjs
+          node --test examples/preview-consumer/prepare-local.test.mjs scripts/build-wasm.test.mjs scripts/preview-feedback/run.test.mjs scripts/application-evidence.test.mjs
 
       - name: Run bounded alpha memory contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
@@ -220,6 +225,7 @@ jobs:
 
   wasm-test:
     name: Full Node Wasm Facade
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -282,6 +288,7 @@ jobs:
 
   compat-matrix:
     name: Compat Matrix Freshness
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -336,6 +343,7 @@ jobs:
 
   dependency-audit:
     name: Dependency Audit
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     permissions:
       contents: read

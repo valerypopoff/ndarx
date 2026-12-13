@@ -5,7 +5,13 @@ not a release authority, a substitute for `candidate-record.json`, or evidence
 that a candidate exists. Machine-validated archive and observation records stay
 owned by the release workflow described in [`releasing.md`](releasing.md).
 
-Last updated: 2026-09-27. **Status: `5d1616b` local A3 matrix passed, but
+**Policy update, 2026-12-13.** [A5](implementation/08-application-acceptance.md#p45-verify-the-evidence-before-promotion)
+now requires automated application checks and blind integrations. Earlier
+references to tester requirements describe the policy at the time. The
+[local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
+does not supply a hosted candidate. No A5 run has been accepted.
+
+Historical 2026-09-27 snapshot. **Status: `5d1616b` local A3 matrix passed, but
 hosted A4 run `36344595275` failed a missing compatibility-matrix freshness
 gate and was canceled. No candidate bundle exists.** The exact
 `01a3a61d78702dd95cccab3bf76a11907f172d8b` source passed a separate
@@ -122,18 +128,18 @@ is implied.
 | Empty-slice/hosted-check repair after failed `09e696e` A4 | A3 DONE locally at `8139a61d9b256596c43661d8aba07c4ad0f93c34`; A4 FAILED | The clean managed checkout passed 51/51 new commands and a 12-artifact identity audit. The exact NumPy 2.5.3 preflight and eight supplementary local packed-archive application/runtime tasks passed. Run `36239892847` found a native-only JS test requiring an unbuilt Wasm artifact and a fuzz oracle that incorrectly guaranteed slices beyond the cross-backend stride limit. No retained seven-platform bundle or current speed verdict exists. |
 | Hosted test-harness repair after failed `8139a61` A4 | A3 DONE locally at `ecc1fc51e967ac4037406a97d5cfb1c658a45808`; A4 FAILED | The first A3 attempt's native Vitest worker IPC failure is retained; an unchanged direct rerun passed, then a completely separate 51-command clean-SHA retry and 12-artifact audit passed. All six native-only JS jobs and the full Wasm facade passed in hosted run `36242039532`, but the bounded-array fuzzer found a product panic while copying an empty view. No archive or speed result exists for this SHA. |
 | Empty-copy repair after failed `ecc1fc5` A4 | A3 DONE locally at `01a3a61d78702dd95cccab3bf76a11907f172d8b`; A4 FAILED | A separate clean checkout passed 51/51 logged commands and a 12-artifact identity audit. Its authorized non-publishing run `36256516775` passed all extended fuzz targets and archive assembly, then failed packed tests, Linux archive identity, observations and Node 24 registry rehearsal. The archive artifact is diagnostic only; no current speed result or release candidate exists. |
-| Typed-output and raw adapter repair | A3 previous matrix PASSED locally at `5d1616bc035dfc9f47e62094cb157bf16747aa08`; A4 FAILED | Isolated 51-command A3 and 12-artifact audit: `target/a3-5d1616b-logs/10-evidence-audit.json`. Four self-run Windows Node 22/24 native/Wasm archive installs passed two application tasks each, but cannot replace independent testers. Hosted run `36344595275` attempt 1 found generated compatibility counts stale (1955 versus 1959 static tests) and was canceled before archive assembly. The local A3 checklist omitted this CI gate; the source needs a new complete A3 after repair. |
+| Typed-output and raw adapter repair | A3 previous matrix PASSED locally at `5d1616bc035dfc9f47e62094cb157bf16747aa08`; A4 FAILED | Isolated 51-command A3 and 12-artifact audit: `target/a3-5d1616b-logs/10-evidence-audit.json`. Four self-run Windows Node 22/24 native/Wasm archive installs passed two application tasks each, but lack exact A4 identity. Hosted run `36344595275` attempt 1 found generated compatibility counts stale (1955 versus 1959 static tests) and was canceled before archive assembly. The local A3 checklist omitted this CI gate; the source needs a new complete A3 after repair. |
 | Candidate version policy | Implemented source policy | `0.1.0-alpha.1` in manifests is an intended version, not registry or archive proof. |
 | A1 contract/workflow source work | DONE locally, committed baseline | Equal-batch rank-3 matmul, the owned worker recipe, generated fixtures, native/Wasm full suites, core tests, public contract/docs gates, and empty-consumer native/Wasm smokes passed for the committed source content. The isolated `6dc2055` A3 validation is indexed below as history. |
 | A1.3 Float64 ergonomics | DONE locally, committed baseline | Scalar-left/right and strided Float64 arithmetic, n-ary signed-axis joins and 742-case direct corpus are implemented. Fresh focused native/Wasm tests and the 204-case contract selection pass; this is not A3 evidence. |
 | A1.3/A1.4 current-scorecard integration | DONE locally | Schema-2 evaluation compares portable source/artifact identity while preserving every per-install provenance digest in the observation record. The pure and retained-runner integration regressions pass; no real 2.5.3 scorecard has been timed. |
-| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; `c247570` A3 core, package and memory health passed for that source. A4 archive-bound observations and A5 user-task acceptance remain mandatory. |
+| A2 no-speed-claim scope | DONE decision and source review | The three exact-source rows below approve alpha inclusion without a speed claim; `c247570` A3 core, package and memory health passed for that source. A4 archive-bound observations and A5 application acceptance remain mandatory. |
 | Q1/Q2 historical comparison | OPEN, non-blocking for invited alpha | On 2026-09-23 a fresh eight-second sample showed 34.26–45.57% total CPU, so Q1 timing did not start. The default selector found no usable BLAS pool under sandbox, but explicit owner-context CPython 3.12.10 / NumPy 2.2.6 / threadpoolctl 3.6.0 / scipy-openblas passed the untimed preflight. The September matched pair still matches `reduce.rs`, `pool.rs`, `ufunc.rs` and `tuning.rs`, but `js/stable-api.ts`, `js/loader.ts` and `src/lib.rs` have drifted; that pair isolates its historical guard but cannot certify the current public path without refreshed matched packages. Reserve the unchanged retry for a named quiet window. |
 | Current-alpha scorecard Python preflight | DONE locally again at `ecc1fc5`; timing OPEN | The ignored `target/scorecard-py312` environment contains Python 3.12.10, NumPy 2.5.3, threadpoolctl 3.6.0 and scipy-openblas. The exact current-case fixed-one-thread `--preflight` passed from the clean candidate checkout on 2026-09-26. Eight timed retained-package cases still require A4's exact archive bundle and a quiet host. |
 | Q2 pool decision | OPEN | It depends on the Q1 disposition and its separate matched-pair latency/RSS protocol. |
 | Hosted rehearsal, detector evidence, archives | FAILED for `5d1616b` | Non-publishing [run `36344595275`](https://github.com/valerypopoff/ndarx/actions/runs/36344595275) attempt 1 failed quality's generated compatibility freshness step and was canceled to limit paid minutes. No retained candidate archives or observations exist for this source. |
 | Package name, registry, OIDC/bootstrap authority | UNKNOWN / not checked | Read actual npm/repository state only when the release operator has approved access. |
-| Independent canary reports | OPEN / unavailable | The user withdrew the proposed live tester pair. Maintainer-run isolated application checks can reduce risk but cannot satisfy the two-independent-developer A5 gate. Do not mark A5 complete or publish on that basis. |
+| A5 application acceptance | OPEN / planned | No eligible A4 bundle. The [solo protocol](implementation/08-application-acceptance.md) supersedes the previous tester gate. The local kit and previous engineering runs cannot close A5. |
 
 ### Seventh hosted A4 failure — `5d1616b`, 2026-09-27
 
@@ -628,19 +634,23 @@ location. Values marked `UNASSIGNED` are intentionally not assumptions.
 | Lifetime | Creation time, expiry time, and retained-artifact URL/reference |
 | Local validation | Full command/log references, not a summarized pass count alone |
 | Issues and limitations | Severity, owner, disposition, and any reviewer-approved non-blocking limitation |
-| Canary A / B | Independent report URL or approved private reference, actual environment, loaded tier/flavor, task outcome |
+| Application matrix | Profile and task IDs, fixture and oracle hashes, declared budgets, OS/CPU/libc/Node, install and worker identities, measured errors, costs and recovery, original log hashes |
+| Blind AI evaluation | Both briefs, versions and budgets, session isolation and attempts, submission and hidden grader hashes, outcomes and interventions |
+| A5 approval | Matrix and grading artifact references, report digest, verified candidate tuple, reviewer and timestamp, validation logs before approval and publication |
+| Operations | Daily public-install, integrity, workload and incident receipts, clean-window dates and resets, upgrades and recovery, M7 coverage across releases |
+| Optional field reports | Voluntary feedback, reproducible failures and disposition, kept distinct from automated evidence |
 | Release decision | Publish/no-publish/defer, approver, timestamp, SHA, tag, run/attempt, and manifest digest |
 
 The final candidate entry must preserve original identities even when a later
-candidate supersedes it. Never splice archives, observations, or user reports
+candidate supersedes it. Never splice archives, observations or application results
 between candidates.
 
 ## Readiness checklist
 
 - [ ] A release operator and the authorized hosted workflow/repository access are recorded.
-- [ ] Two independent tester slots are recorded privately, with expected environment and application task.
-- [ ] Tester A is a natural-native environment, preferably Windows 11; if not, a separate Windows canary is scheduled.
-- [ ] Tester B is a different environment and, where possible, the complementary Node major and fallback path.
+- [ ] The T/B/F cases, references, budgets and negative controls are frozen and rehearsed locally.
+- [ ] Windows 11 x64 and Linux, complementary Node majors, native and bounded fallback, and both isolated blind environments are prepared.
+- [x] Local [P4.5 negative tests](developer-preview.md#p45-promotion-rehearsal) cover incomplete or mismatched evidence and the protected workflow wiring. The hosted decision remains open.
 - [ ] The repository/package ownership, visibility, protected-reviewer and credential prerequisites are directly checked.
 - [x] A2 records the exact included-source dispositions and explicit limitations; no focused blocking product defect was reproduced. A3 still owns clean-candidate health validation.
 - [x] The `c641dcf` source SHA has a complete historical local validation and same-SHA audit index, now superseded by a reproduced provenance defect; it is not a releasable A3 exit.
@@ -655,10 +665,11 @@ between candidates.
 - [x] The user/operator authorized the exact-SHA non-publishing A4 rehearsal; `36233525958`, `36235951260` and `36237563777` were dispatched and found independent blockers. None is accepted.
 - [ ] The next downstream-repair exact source is frozen and passes its own complete clean-SHA A3 matrix before another A4 dispatch.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
+- [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
+- [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.
 
-Only the checked items above can advance after direct evidence. Unknown access,
-missing people, unavailable runners, or an expired bundle are blockers to
-record—not reasons to infer success.
+Unknown access, unavailable required environments and expired bundles
+block their respective gates. External testers are optional.
 
 Separate optional performance readiness (not additional A3 gates):
 
@@ -678,10 +689,10 @@ Separate optional performance readiness (not additional A3 gates):
   proves the latter before publication.
 - A severity-0/1 problem, wrong numerical output, crash, promised-target install
   failure, declaration break, backend divergence, unbounded memory growth, or
-  unacceptable canary workload latency produces a new candidate and repeats
-  the required matching evidence.
+  unacceptable workload latency against a declared limit requires correction
+  and a fresh run of the matching checks.
 
 See [`alpha-delivery-plan.md`](alpha-delivery-plan.md) for the packet sequence,
 [`alpha-release-checklist.md`](alpha-release-checklist.md) for candidate gates,
-and [`alpha-canary-guide.md`](alpha-canary-guide.md) for the future independent
-tester protocol.
+and the [application protocol](implementation/08-application-acceptance.md)
+for A5 and M7. The [feedback guide](alpha-canary-guide.md) is optional.

@@ -1,6 +1,6 @@
 # Competitive product implementation plan
 
-Reassessed 2026-12-12 against the checkout and retained packages. The competitor review below remains dated
+Release strategy reconciled 2026-12-13. The competitor review below remains dated
 2026-10-23. [plan.md](../plan.md) is the sole execution queue. This document
 supplies its implementation detail.
 [The historical plan](../plan-history.md), [preview experiments](developer-preview.md)
@@ -23,7 +23,8 @@ statistics, and reopen P3a admission and validation. Preserve the prior
 and [Float32](developer-preview.md#p52-float32-numerical-pipeline) receipts.
 Their test counts and memory observations describe their original artifacts.
 The [December repair](developer-preview.md#numerical-repair-2026-12-12)
-passed focused and installed checks. Qualification on frozen source is open.
+passed on the [frozen Windows preview](developer-preview.md#windows-qualification-6f8c108).
+The next work is [installed application acceptance](implementation/08-application-acceptance.md).
 
 ## 1. Product judgment
 
@@ -32,14 +33,14 @@ supported surface and useful installed examples. Production readiness remains
 open because layout-sensitive rounding can still affect normalization,
 [Float32 application evidence](developer-preview.md#float32-application-workloads-2026-12-12)
 is local, large repeated Wasm workloads still exceed the memory limit, and
-distribution and external use are unproven.
+distribution and cross-platform workload behavior are unproven.
 
 Its strengths are the Rust core, explicit storage/error contracts, root versus
 experimental isolation, strict TypeScript and direct NumPy fixtures. Its latest
 native ordinary-memory results are substantial product progress. Current gaps
 include numerical robustness on large adversarial inputs, hosted safety
 coverage, deployment friction, current
-competitive measurements, Wasm lifetime and external application evidence.
+competitive measurements, Wasm lifetime and exact-bundle application evidence.
 
 The differentiator to pursue is **dependable dense numerical work inside Node
 services**, with Float64 accuracy, useful Float32, predictable worker behavior,
@@ -59,7 +60,7 @@ browser/GPU support and namespace coverage are not efficient near-term goals.
 | Full-sized export scratch remains | `src/lib.rs::to_f64_typed_array` calls `inner.to_f64_vec()` before allocating/copying into a JS-owned ArrayBuffer; Wasm export also materializes a vector |
 | Formulas need avoidable workarounds | `js/stable-api.ts` shape/layout guards; consumer `standardized.T.copy()` before matmul |
 | Pool documentation understated the bound | `pool.rs`: 32 MiB surplus within 79.96875 MiB total retained capacity per thread-local pool/arena, excluding live arrays and other pools |
-| Release proof remains incomplete | Dirty source based on `5d1616b`; last A4 failed freshness before archives; no independent testers or current accepted bundle |
+| Release proof remains incomplete | Dirty source based on `5d1616b`; last A4 failed freshness before archives; no current accepted hosted bundle |
 
 The reassessment rechecked the five source/harness hashes listed in the final
 native-memory audit; they still match. It does not extend that audit to unrelated
@@ -101,14 +102,15 @@ have local evidence. Preserve [local fallback limits](runtime-support.md#node-ta
 when merging shared tests, contracts and workflow changes. Do not hold the front of the queue for a full package
 matrix, an idle benchmark host or a public registry decision.
 
-P4.1 collects one set of final evidence after integration. P4.2 delivers
-the chosen product after authorization. A public channel is conditional.
-P3b blocks any claim that includes ordinary large repeated Wasm jobs. P6
-retains the full platform and adoption gates.
+P4.1 and local P4.2–4.4 rehearsals passed. The [P4.5 promotion checks](application-evidence.md)
+passed local tests. Hosted application acceptance remains open.
+P3b blocks any claim including
+ordinary large repeated Wasm work. P6 retains full platform qualification,
+protected promotion and monitored registry checks.
 
 The old estimates covered mostly completed implementations. Re-estimate the
 open work after the accuracy and dependency decisions, separating engineering
-time from external testers, approvals, hosted jobs and observation windows.
+time from approvals, hosted jobs and observation windows.
 
 ## P0 Establish one reproducible control
 
@@ -382,7 +384,8 @@ Do not reset their exhausted retry budgets or mark them DONE from this new queue
 
 ## P4 Deliver a useful Windows preview
 
-Execute [P4.0–P4.2](implementation/04-preview-and-release.md).
+Use [P4.0–P4.2](implementation/04-preview-and-release.md) for local checks and
+[P4.3–4.5](implementation/08-application-acceptance.md) for application evidence.
 The [dependency repair](developer-preview.md#views-and-dependency-repair-2026-12-13)
 passed locally. Repeat both audits on the frozen locks. Use the
 existing binding CI jobs and verify that their intended checks actually run.
@@ -391,7 +394,7 @@ The local retained Windows handoff uses the [worker fallback limits](runtime-sup
 Keep the limits enforced in both executing tasks. P4.1 requires integrated numerical and worker repairs, P2.5,
 P4.0 and P5.3. Collect their overlapping final acceptance in that pass.
 Retain the exact consumer files with the archives. Use the qualified bytes
-for feedback.
+for local rehearsals and optional feedback.
 
 Local deliverables:
 
@@ -411,15 +414,11 @@ Owners: `README.md`, `docs/getting-started.md`, `docs/alpha-limitations.md`,
 issue templates. Keep the introduction focused on installation and useful code;
 put engineering history in its owning records.
 
-**Proposed distribution.** Start with a Windows engineering preview to obtain
-feedback. Existing alpha publication requires seven native packages and
-independent canaries.
-Start with the proven local tarball route. For public distribution, specify a
-version/channel, supported target set, missing-native/Wasm behavior, provenance,
-checks and rollback; then implement matching policies in `PRODUCT.md`,
-`scripts/package-contract.mjs`, `scripts/candidate-record.mjs`, publisher and
-workflow tests. Prefer a distinct bounded preview route over weakening the
-validated-alpha gate. Do not silently fall back to a failing large-job backend.
+**Distribution decision, 2026-12-13.** Retain Windows archives for local
+work. Deliver the experimental public alpha through the existing protected
+seven-target `next` route after A3–A5. Avoid a second publisher. External
+testing is optional and never substitutes for evidence from the installed
+application suite.
 
 Preparing that change is product work; dispatching paid Actions, pushing,
 uploading or publishing needs the applicable separate authorization.
@@ -433,28 +432,24 @@ coordinated product-contract and loader-policy revision can narrow the preview
 while the underlying lifetime defect remains open. The full alpha and
 production matrix stays a later, separately scoped delivery stage.
 
-### P4.2 Decision-ready preview distribution design
+### P4.2 Public distribution decision
 
-**Design only, 2026-10-26. No new publisher or channel is enabled.** Existing
-`package-contract`, `release-archives`, `candidate-record`, observations,
-release-policy, protected workflows, publisher and post-publication verifier
-still require the full native archive set and exact candidate evidence. Current
-recovery versions map `0.1.0-alpha.N` to `next`; alpha.1 has explicit bootstrap
-authority and later recovery versions use OIDC. A local pair cannot pass that
-route and must not be relabeled as a full candidate.
+Use the [release procedure](releasing.md) for `0.1.0-alpha.1` on `next`.
+Retain existing bootstrap, later OIDC, provenance, support, expiry and
+recovery controls. The local Windows pair cannot enter that route.
+[The release guide](implementation/04-preview-and-release.md)
+records enforcement work that remains before promotion.
 
-| Decision | Prepared route / exact unresolved choice |
-| --- | --- |
-| Audience/name | Maintainer-run **Windows experimental engineering preview**, clearly distinct from validated alpha/beta. Local tarball sharing already works; no independent adoption is claimed. |
-| Version/channel/authority | Public version and separate dist-tag are UNDECIDED. Do not reuse `next`, guess an npm name or bootstrap credentials. The maintainer must select the exact version/channel and authorized publisher before implementation. |
-| Runtime/fallback | Proposed public route: Windows x64/Node22/24 only, preserving current Windows floor. Large repeated examples require observed native selection. Missing native must fail clearly for this route or require explicit opt-in to the unaccepted Wasm fallback; current generic loader is not silently changed. |
-| Identity/checks/expiry | Proposed public route requires clean reviewed source, root+Windows bytes, compiled JS/native identity, both installed example suites and original ordinary gates on both majors. Exact expiry duration remains a maintainer decision; local engineering receipts do not masquerade as expiring protected candidates. |
-| Separation | Keep seven-target alpha archive/candidate/observation validators intact. A separately named preview validator/workflow must reject full-candidate labels, unsupported targets/channels, missing native, stale/mismatched source and wrong authority. |
-| Install/rollback | Current local path: install both saved verified archives with `--ignore-scripts --omit=optional` in a separate project; inspect `showRuntime()`. Upgrade/rollback installs another exact pair. Remove both packages to uninstall. Public named-install instructions stay inactive until a real verified publication. |
-| Cost/permission | Local preparation uses no Actions. Any public-route implementation must update PRODUCT, policy, validator, workflow and negative tests together. Publication/upload/push/hosted execution each require applicable authorization; no automatic publish command is scheduled. |
+### P4.3–4.5 Applications and blind evaluation
 
-The public table is still design work. A retained handoff can proceed with
-its own implemented policy while these public choices remain unresolved.
+Maintain the [application portfolio](implementation/08-application-acceptance.md).
+Telemetry, ML preprocessing and rolling financial statistics passed the
+[installed matrix](developer-preview.md#p43-installed-application-rehearsal).
+Preserve [blind integration checks](developer-preview.md#p44-blind-integration-rehearsal)
+and reject incomplete evidence before hosted
+work. Extend to signal analysis, image transformation and regression by
+beta. Use real application costs and failure cases to prioritize kernel,
+memory and interchange investments.
 
 ## P5 Complete Float32 then address a real interchange need
 
@@ -548,17 +543,12 @@ frozen-source rehearsal with existing cancel/fail-fast controls. Preserve full
 detector coverage at the release boundary; don't rerun expensive hosted jobs on
 every repair. The exact matrix and Node/OS floors must match published claims.
 
-The current validated-alpha policy still requires exact A3/A4 evidence, authority
-setup and two independent users; current beta policy additionally requires real
-alpha use, releases, applications and an observation window. These gates are
-not met. If changing them later, edit the product contract and enforced
-validators together and explain the new evidence standard. Calendar labels,
-maintainer test volume and staged tooling cannot substitute for usage.
-
-Do not promise when many developers will adopt ndarx. The actionable objective
-is to make it installable and useful enough that outside feedback becomes
-possible, then use that feedback to decide whether wider dtypes, sparse/linalg,
-browser support or other domains deserve investment.
+Require A3/A4 and verified A5 on the same candidate. Publish only after
+authorization and verify public installs. Three validated alphas, six
+applications across all three OS families and both majors, 30 monitored
+days and the [beta criteria](../PRODUCT.md#beta-exit-criteria) replace
+adoption-based scheduling. If field reports arrive, investigate them with
+the same severity rules. Adoption remains an empirical question.
 
 ## 3. Validation and maintenance discipline
 

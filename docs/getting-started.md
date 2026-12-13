@@ -29,16 +29,19 @@ node examples/preview-consumer/prepare-local.mjs --pack --destination target/my-
 ```
 
 Use a new destination. The helper defaults to cached offline installation,
-checks CJS/ESM, strict TypeScript and both application suites, and records hashes
+checks CJS/ESM, strict TypeScript and all three application suites, and records hashes
 in `local-consumer.json`. Its normal native layout uses a sibling platform
 package. Root-only installation is a separate Wasm correctness consumer, not
-large-job memory acceptance. Read [CSV analysis](../examples/preview-consumer/README.md)
-and [batch preprocessing](../examples/batch-preprocessing/README.md) for complete
+large-job memory acceptance. Read [CSV analysis](../examples/preview-consumer/README.md),
+[batch preprocessing](../examples/batch-preprocessing/README.md) and
+[rolling financial statistics](../examples/financial-time-series/README.md) for complete
 inputs, commands, output contracts and safety bounds. The supplied
 `archives/examples` directory contains the matched examples. Keep its
-structure when copying it to a separate project. Both examples use the
+structure when copying it to a separate project. All examples use the
 supported root only. Before installation, compare the two archives and
-14 example files against a trusted copy of `archives/local-preview.json`.
+every example file against a trusted copy of `archives/local-preview.json`.
+Current packs have 18 example files. The retained 6f8c108 pack contains
+the original 14 and omits the financial application.
 From the archives directory run
 
 ```powershell
@@ -78,9 +81,9 @@ both installed packages or deleting only that disposable consumer removes it.
 
 ## Alpha-candidate installation paths
 
-No public alpha is available yet. Invited canaries must receive the exact `release-packages/manifest.json` digest and retained archives produced by the protected rehearsal; a source build is not a substitute for candidate evidence.
+No public alpha is available yet. Use the exact retained archives and verified `release-packages/manifest.json` digest from the protected rehearsal for a candidate evaluation.
 
-For a native canary, create an empty project and install the matching platform archive plus the root archive. `--omit=optional` prevents npm from looking for the other retained platform packages; the explicitly installed matching package remains available to the loader.
+For a native exercise, create an empty project and install the matching platform archive plus the root archive. `--omit=optional` omits optional installations. npm may still query registry metadata. The explicitly installed matching package remains available to the loader.
 
 ```bash
 npm init -y
@@ -89,14 +92,14 @@ npm install --ignore-scripts --omit=optional \
   /path/to/ndarx-<version>.tgz
 ```
 
-For a Wasm canary, install only the root archive with optional dependencies omitted:
+For a Wasm exercise, install only the root archive with optional dependencies omitted:
 
 ```bash
 npm init -y
 npm install --ignore-scripts --omit=optional /path/to/ndarx-<version>.tgz
 ```
 
-The manifest maps exact filenames to package names, targets, versions, and SHA-256 digests. Choose only a target listed in [`runtime-support.md`](runtime-support.md), verify the digest before installing, and run `showRuntime()` afterward. The canary issue form requests that diagnostic report and manifest digest.
+The manifest maps exact filenames to package names, targets, versions, and SHA-256 digests. Choose only a target listed in [`runtime-support.md`](runtime-support.md), verify the digest before installing, and run `showRuntime()` afterward. The optional field report form requests that diagnostic report and manifest digest.
 
 When the maintainer provides an isolated temporary-registry URL containing the same retained bytes, exercise real optional-dependency selection by installing only the root name:
 

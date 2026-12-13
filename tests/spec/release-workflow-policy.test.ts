@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+import { parseWorkflowMatrixRows, parseWorkflowMatrixValues } from '../../scripts/validate-runtime-support.mjs';
 
 const readWorkflow = (name: string) => readFileSync(
   join(process.cwd(), '.github', 'workflows', name),
@@ -82,12 +83,59 @@ describe('candidate rehearsal and promotion firewall', () => {
   const rehearsal = readWorkflow('release.yml');
   const promotion = readWorkflow('publish-candidate.yml');
 
+  it('bounds one rehearsal including reusable workflows and every matrix child', () => {
+    // Reopen the campaign estimate whenever the runner inventory or time limits change.
+    const totals = { ubuntu: [0, 0], windows: [0, 0], macos: [0, 0] };
+    const calls: string[] = [];
+    for (const yaml of [rehearsal, readWorkflow('ci.yml'), readWorkflow('safety.yml')]) {
+      const jobs = yaml.split('\njobs:\n')[1].trimEnd().split(/\n(?=  [\w-]+:)/);
+      for (const body of jobs) {
+        const id = body.split(':')[0].trim();
+        const call = body.match(/^    uses: (.+)$/m);
+        if (call) {
+          expect(body).not.toContain('strategy:');
+          calls.push(call[1]);
+          continue;
+        }
+        const minutes = Number(body.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
+        expect(minutes, id).toBeGreaterThan(0);
+        const host = body.match(/^    runs-on: (.+)$/m)![1];
+        // Only the matrix portion can expand the runner count.
+        const matrix = body.split('\n      matrix:\n')[1]?.split(/\n {0,6}\S/)[0] ?? '';
+        const keys = [...matrix.matchAll(/^        (\w+):/gm)].map(m => m[1]);
+        expect(body.includes('strategy:')).toBe(keys.length > 0);
+        for (const key of keys) expect(['node', 'settings', 'include']).toContain(key);
+        const copies = keys.includes('node') ? parseWorkflowMatrixValues(yaml, id, 'node').length : 1;
+        const field = keys.find(k => k !== 'node');
+        const rows = field ? parseWorkflowMatrixRows(yaml, id, field) : [{}];
+        for (const row of rows) {
+          const runner = host === '${{ matrix.os }}' ? row.os
+            : host === '${{ matrix.settings.host }}' ? row.host : host;
+          expect(runner).toMatch(/^(ubuntu-(latest|24\.04)|windows-2025|macos-15(-intel)?)$/);
+          const total = totals[runner.split('-')[0] as keyof typeof totals];
+          total[0] += copies;
+          total[1] += copies * minutes;
+        }
+      }
+    }
+    expect(calls.sort()).toEqual(['./.github/workflows/ci.yml', './.github/workflows/safety.yml']);
+    expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [8, 180] });
+  });
+
   it('makes the release workflow a dispatch-only, non-publishing evidence producer', () => {
     const header = rehearsal.slice(0, rehearsal.indexOf('\nconcurrency:'));
     const observations = job(rehearsal, 'candidate-observations', 'candidate-evidence');
     const candidate = job(rehearsal, 'candidate-evidence');
 
     expect(header).toContain('workflow_dispatch:');
+    expect(header).toMatch(/source_revision:\s+description: [^\n]+\s+required: true\s+type: string/);
+    const validate = job(rehearsal, 'validate', 'quality');
+    expect(validate).toContain('REVIEWED_SHA: ${{ inputs.source_revision }}');
+    expect(validate).toContain('[[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]');
+    expect(validate).toContain('test "$REVIEWED_SHA" = "$GITHUB_SHA"');
+    expect(validate.indexOf('test "$REVIEWED_SHA"')).toBeLessThan(validate.indexOf('actions/checkout@'));
+    expect(rehearsal).toContain('NDARX_EXPECT_TIER: native\n        run: npm run test:ci\n');
+    expect(rehearsal).toContain('NDARX_EXPECT_TIER: wasm\n        run: npm run test:ci:wasm:all\n');
     expect(header).not.toMatch(/^  push:/m);
     expect(rehearsal).not.toContain('environment: npm-publication');
     expect(rehearsal).not.toContain('release:publish');
@@ -208,6 +256,33 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(promotion).not.toContain('path: release-packages');
     expect(promotion).not.toContain('--source-revision "$GITHUB_SHA"');
     expect(promotion).not.toMatch(/^\s+name: candidate-evidence\s*$/m);
+  });
+
+  it('requires independent A5 approval before the environment, after approval and at both write boundaries', () => {
+    const validation = job(promotion, 'validate-candidate', 'publish');
+    const publish = job(promotion, 'publish', 'verify-published');
+    const release = job(promotion, 'github-release');
+    expect(promotion).toMatch(/application_sha256:\s+description: [^\n]+\s+required: true\s+type: string/);
+    expect(promotion).toContain('NDARX_APPROVED_A5_SHA256: ${{ inputs.application_sha256 }}');
+    expect(promotion).toContain('NDARX_APPROVED_A5_BLOB: ${{ vars.NDARX_APPROVED_A5_BLOB }}');
+    expect(rehearsal).not.toContain('application-promotion.mjs');
+    expect(publish).toContain('needs: validate-candidate');
+    const gate = 'node scripts/application-promotion.mjs verify';
+    for (const body of [validation, publish, release]) {
+      expect(body).toContain('fetch-depth: 0');
+      expect(body).toContain('node-version: 24');
+      expect(body.indexOf('candidate-record.mjs verify')).toBeGreaterThan(body.indexOf('node-version: 24'));
+      expect(body.indexOf(gate)).toBeGreaterThan(body.indexOf('candidate-record.mjs verify'));
+      expect(body).not.toContain('continue-on-error: true');
+      expect(body).toContain('NDARX_CANDIDATE_REVISION:');
+    }
+    expect(publish.indexOf(gate)).toBeLessThan(publish.indexOf('release:publish --'));
+    expect(release.indexOf(gate)).toBeLessThan(release.indexOf('softprops/action-gh-release'));
+    const publisher = readFileSync('scripts/publish-release.mjs', 'utf8');
+    expect(publisher).toContain('await verifyPromotion(releaseDirectory)');
+    expect(publisher.indexOf('await verifyPromotion(')).toBeLessThan(publisher.indexOf('spawnNpm(['));
+    expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(publishArguments\)/);
+    expect(publisher).toMatch(/assertUnexpired\(expiresAt\);\s+const result = spawnNpm\(\['dist-tag'/);
   });
 
   it('keeps post-publication verification and GitHub prerelease creation in promotion only', () => {

@@ -10,6 +10,10 @@ on:
         type: choice
         options:
           - rehearsal
+      source_revision:
+        description: Full reviewed A3 commit SHA for this rehearsal
+        required: true
+        type: string
 
 concurrency:
   group: ndarx-release-${{ github.workflow }}-${{ github.ref }}
@@ -26,10 +30,20 @@ permissions:
 jobs:
   validate:
     name: Validate release metadata
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       package_version: ${{ steps.release-metadata.outputs.package_version }}
     steps:
+      - name: Check the reviewed A3 revision before starting the matrix
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.source_revision }}
+        run: |
+          set -eu
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$REVIEWED_SHA" = "$GITHUB_SHA"
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -80,6 +94,7 @@ jobs:
 
   build-native:
     name: Build native - ${{ matrix.settings.target }}
+    timeout-minutes: 25
     needs: [validate, quality, safety]
     strategy:
       fail-fast: false
@@ -209,6 +224,7 @@ jobs:
 
   build-wasm:
     name: Build Node.js Wasm fallback
+    timeout-minutes: 30
     needs: [validate, quality, safety]
     runs-on: ubuntu-latest
     steps:
@@ -251,6 +267,7 @@ jobs:
 
   assemble-packages:
     name: Assemble retained release archives
+    timeout-minutes: 10
     needs: [build-native, build-wasm]
     runs-on: ubuntu-latest
     outputs:
@@ -311,6 +328,7 @@ jobs:
 
   test-native:
     name: Test native - ${{ matrix.settings.target }} - Node ${{ matrix.node }}
+    timeout-minutes: 20
     needs: assemble-packages
     strategy:
       fail-fast: false
@@ -365,6 +383,8 @@ jobs:
           npm run package:verify
 
       - name: Run native JavaScript tests
+        env:
+          NDARX_EXPECT_TIER: native
         run: npm run test:ci
 
       - name: Install and run packed native package
@@ -372,6 +392,7 @@ jobs:
 
   test-native-linux-runtime:
     name: Test native runtime - ${{ matrix.settings.target }} - Node ${{ matrix.settings.node }}
+    timeout-minutes: 20
     needs: assemble-packages
     strategy:
       fail-fast: false
@@ -473,6 +494,7 @@ jobs:
 
   test-packed-wasm:
     name: Test packed Wasm - Node ${{ matrix.node }}
+    timeout-minutes: 20
     needs: assemble-packages
     strategy:
       fail-fast: false
@@ -506,6 +528,8 @@ jobs:
           npm run package:verify
 
       - name: Run full Wasm suite
+        env:
+          NDARX_EXPECT_TIER: wasm
         run: npm run test:ci:wasm:all
 
       - name: Install and run packed Wasm fallback
@@ -596,6 +620,7 @@ jobs:
 
   candidate-evidence:
     name: Finalize immutable candidate evidence
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read

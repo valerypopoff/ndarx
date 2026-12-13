@@ -1,0 +1,92 @@
+{
+  "name": "ndarx-preview-consumer",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "ndarx-preview-consumer",
+      "version": "1.0.0",
+      "dependencies": {
+        "ndarx": "file:../archives/ndarx-0.1.0-alpha.1.tgz",
+        "ndarx-win32-x64-msvc": "file:../archives/ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz"
+      }
+    },
+    "node_modules/@types/node": {
+      "version": "22.20.8",
+      "resolved": "https://registry.npmjs.org/@types/node/-/node-22.20.8.tgz",
+      "integrity": "sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==",
+      "license": "MIT",
+      "dependencies": {
+        "undici-types": "~6.21.0"
+      }
+    },
+    "node_modules/fft.js": {
+      "version": "4.0.4",
+      "resolved": "https://registry.npmjs.org/fft.js/-/fft.js-4.0.4.tgz",
+      "integrity": "sha512-f9c00hphOgeQTlDyavwTtu6RiK8AIFjD6+jvXkNkpeQ7rirK3uFWVpalkoS4LAwbdX7mfZ8aoBfFVQX1Re/8aw==",
+      "license": "MIT"
+    },
+    "node_modules/ndarx": {
+      "version": "0.1.0-alpha.1",
+      "resolved": "file:../archives/ndarx-0.1.0-alpha.1.tgz",
+      "integrity": "sha512-MfI//zJaOVGKxNSvgWSG285CfAWsBtuJt4/bvG80aLdt+FpJGQtLXxqtXBTvtwp2pyAox5IBLsOc1GB8A3KFIA==",
+      "license": "MIT",
+      "dependencies": {
+        "@types/node": "^22.19.0",
+        "fft.js": "^4.0.4"
+      },
+      "engines": {
+        "node": ">=22 <23 || >=24 <25"
+      },
+      "optionalDependencies": {
+        "ndarx-darwin-arm64": "0.1.0-alpha.1",
+        "ndarx-darwin-x64": "0.1.0-alpha.1",
+        "ndarx-linux-arm64-gnu": "0.1.0-alpha.1",
+        "ndarx-linux-arm64-musl": "0.1.0-alpha.1",
+        "ndarx-linux-x64-gnu": "0.1.0-alpha.1",
+        "ndarx-linux-x64-musl": "0.1.0-alpha.1",
+        "ndarx-win32-x64-msvc": "0.1.0-alpha.1"
+      }
+    },
+    "node_modules/ndarx-win32-x64-msvc": {
+      "version": "0.1.0-alpha.1",
+      "resolved": "file:../archives/ndarx-win32-x64-msvc-0.1.0-alpha.1.tgz",
+      "integrity": "sha512-7XKINgxbXrPFBl38GFtVUSNMf7M6OIXsY4zBDci1tW5gNT+f+jwTHttv6W7luf0qDSJvnm90AjkM3sP4OI3weg==",
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT",
+      "os": [
+        "win32"
+      ],
+      "engines": {
+        "node": ">=22 <23 || >=24 <25"
+      }
+    },
+    "node_modules/ndarx/node_modules/ndarx-darwin-arm64": {
+      "optional": true
+    },
+    "node_modules/ndarx/node_modules/ndarx-darwin-x64": {
+      "optional": true
+    },
+    "node_modules/ndarx/node_modules/ndarx-linux-arm64-gnu": {
+      "optional": true
+    },
+    "node_modules/ndarx/node_modules/ndarx-linux-arm64-musl": {
+      "optional": true
+    },
+    "node_modules/ndarx/node_modules/ndarx-linux-x64-gnu": {
+      "optional": true
+    },
+    "node_modules/ndarx/node_modules/ndarx-linux-x64-musl": {
+      "optional": true
+    },
+    "node_modules/undici-types": {
+      "version": "6.21.0",
+      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-6.21.0.tgz",
+      "integrity": "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==",
+      "license": "MIT"
+    }
+  }
+}

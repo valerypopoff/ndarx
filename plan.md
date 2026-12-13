@@ -4,7 +4,7 @@ Reconciled 2026-12-13. This is the **only current execution queue**.
 [PRODUCT](PRODUCT.md) defines the release contract. The
 [implementation guides](docs/implementation/README.md) give commands and test
 cases, the [competitive plan](docs/competitive-improvement-plan.md) explains
-scope, and the [preview record](docs/developer-preview.md#windows-qualification-1117f57)
+scope, and the [preview record](docs/developer-preview.md#windows-qualification-6f8c108)
 holds measurements. [Plan history](plan-history.md) and dated “next” steps
 elsewhere do not schedule work.
 
@@ -20,8 +20,8 @@ have separate [release criteria](PRODUCT.md#alpha-exit-criteria).
 
 **ndarx is still pre-alpha.** The supported API, Rust kernels, native
 and Wasm adapters, both dual-precision examples and local install tooling exist.
-There is no qualified current release. The [Windows preview](docs/developer-preview.md#windows-qualification-1117f57)
-is locally qualified at `1117f57`. Use the retained files for that revision.
+There is no qualified current release. The [Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
+is locally qualified at `6f8c108`. Use the retained files for that revision.
 Later working-tree changes are outside its identity.
 
 ## What changes the order
@@ -56,16 +56,29 @@ discovery and workflow policy. These controls passed at the Windows freeze.
 | When | Work and owner | Evidence that unlocks the next step |
 | --- | --- | --- |
 | 1. Complete | [P4.1 source and packaging](docs/implementation/04-preview-and-release.md#p41-assemble-the-local-windows-preview) | The verified candidate includes the reviewed source, locks and example closure. |
-| 2. Local handoff ready | [Qualification record](docs/developer-preview.md#windows-qualification-1117f57) | All required local product gates passed. Timing was inconclusive. Keep the speed claim open. |
-| 3. Learn from users | [P4.2 delivery](docs/implementation/04-preview-and-release.md#obtain-external-feedback-from-retained-archives) | After authorization, give testers those exact files, install/recovery steps and known limits. Record their environment, data shape, result, costs and blockers. Fix observed failures against a successor. |
+| 2. Local handoff ready | [Qualification record](docs/developer-preview.md#windows-qualification-6f8c108) | All required local product gates passed. Timing was inconclusive. Keep the speed claim open. |
+| 3. Rehearsed | [P4.2 kit](docs/developer-preview.md#windows-feedback-kit-6f8c108) | Reuse the verified bytes and offline setup. Sending the kit and receiving outside reports are optional. |
+| 4. Rehearsed | [P4.3 applications](docs/developer-preview.md#p43-installed-application-rehearsal) | T/B in both precisions and F in Float64 passed the 20-row installed matrix and negative controls. Requalify all 18 example files at the successor freeze. |
+| 5. Rehearsed | [P4.4 blind AI evaluations](docs/developer-preview.md#p44-blind-integration-rehearsal) | Both Windows tasks passed unaided with fresh installs and hidden inputs. Repeat with fresh sessions and fixtures against A4. |
+| 6. Rehearsed locally | [P4.5 application evidence](docs/developer-preview.md#p45-promotion-rehearsal) | Local gates reject incomplete or mismatched evidence. Use the [A5 runbook](docs/application-evidence.md) on a real A4 bundle. |
+| 7. **Next** P6.1 / A3 | [Campaign preparation](docs/implementation/04-preview-and-release.md#p61-prepare-one-cost-reviewed-wider-platform-campaign) | Confirm bounded Wasm scope, evidence storage, access and cost. Review the complete successor, freeze it and run A3 before requesting hosted work. |
+| 7b. P6 / A4–A6 | [Experimental npm alpha](docs/implementation/04-preview-and-release.md#p62-verify-a5-promote-and-monitor) | After authorization, produce one hosted bundle, rerun applications and blind tasks on it, review A5 and promote those bytes on `next`. Verify public installs and observe seven clean days. |
+| 8. M7–M8 | [Beta operations](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases) | Add signal analysis, image processing and regression. Validate three public alphas, the six-application matrix, 30 monitored days and the full beta contract before beta promotion. |
 
-**Successor gate.** The [post-freeze review](docs/developer-preview.md#working-tree-review-after-1117f57)
+The maintainer can execute every application and monitor published builds.
+Recruitment and adoption are outside the critical path. Run developer-owned
+applications as real standalone clients. Keep optional outside reports
+separate and turn reproducible issues into regression tests. Local rehearsals
+cannot certify the later A4 artifacts.
+
+**Repaired candidate qualified locally.** The [post-freeze review](docs/developer-preview.md#working-tree-review-after-1117f57)
 found typed input, batch cancellation, CSV memory and build validation defects.
-Qualify the repaired source before selecting a new handoff. Include three
-fresh million-row CSV processes per dtype and Node major with the original
-iteration 3 to 10 growth limit. Keep the existing ZIP and adverse evidence.
-Confirm CPU compatibility and obtain authorization before P4.2 external
-feedback. Retain both tarballs and their 14 matching files together.
+The repaired bundle passed three fresh million-row CSV processes per dtype
+and Node major and three Node 24 Float64 contiguous exports. Preserve those
+repetitions and the original limits on successors. Keep the `1117f57` ZIP
+for rollback and retain adverse evidence.
+Keep the verified kit separate from the inner ZIP. Retain both tarballs
+and their 14 matching files together.
 Revisit speed only under a separate controlled measurement plan. No public
 release or hosted work is implied.
 
@@ -108,14 +121,17 @@ Never combine runs from different candidates into a pass.
 
 | Area | Current disposition |
 | --- | --- |
-| P0/P1, P2.0–2.2, P5.0–5.1 | Local control, direct native export, composition and Float32 interchange implemented. [P1.3 passed on the frozen candidate](docs/developer-preview.md#windows-qualification-1117f57), including three Node 24 contiguous runs. Preserve the [native evidence](docs/developer-preview.md#native-owner-lifetime-diagnosis), explicit CSV transpose copy and owning axis copy. Axis borrowing remains deferred. |
+| P0/P1, P2.0–2.2, P5.0–5.1 | Local control, direct native export, composition and Float32 interchange implemented. [P1.3 passed on the frozen candidate](docs/developer-preview.md#windows-qualification-6f8c108), including three Node 24 contiguous runs. Preserve the [native evidence](docs/developer-preview.md#native-owner-lifetime-diagnosis), explicit CSV transpose copy and owning axis copy. Axis borrowing remains deferred. |
 | P2.3–2.4, P3a, P5.2 | Focused [repair and installed checks](docs/developer-preview.md#numerical-repair-2026-12-12) passed locally. Integrated Windows checks passed. Preserve [earlier composition](docs/developer-preview.md#p2p3-float64-composition-and-batch-workers) and [H controls](docs/developer-preview.md#p52-float32-numerical-pipeline). |
 | P5.3 | [Both modes](docs/implementation/05-float32-and-interchange.md#p53-prove-useful-complete-workflows) passed focused checks. P4.1 installed and memory controls passed. |
 | P2.5 | Float32 and Float64 view materialization implemented and tested locally. P5.4 NPY remains deferred until a real file boundary requires it. |
-| P4.0–4.2 | Local audits passed and safety filters now cover bindings. Hosted verification remains open. Installed helper and local worker limits implemented. Local handoff ready. Distribution and external feedback remain open. |
+| P4.0–4.2 | Local audits and worker limits passed. Local handoff and kit ready. Hosted verification remains open. Outside feedback is optional. |
+| P4.3 | [Local application matrix](docs/testing.md#installed-application-matrix) passed. Keep S/I/R and non-synthetic input coverage for beta. |
+| P4.4 | [Both local blind tasks](docs/testing.md#blind-integration-evaluations) passed. Keep the public packets separate from grader inputs. |
+| P4.5 | A5 replay and promotion gates implemented and tested locally. Real candidate evidence, approval and hosted verification remain open. |
 | Performance M0–M3 | Current same-artifact timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
 | P3b.1–2 | Design completed, repair on hold. The last repeated large Wasm workload exceeded the 1 GiB stop. Reopen only with a testable ownership hypothesis. |
-| P6.1–2 | Wider release deferred. Hosted success, independent use, publication and post-release validation remain open. |
+| P6.1–2 | Full-matrix experimental alpha planned. Hosted success, A5 evidence, protected publication and post-release validation remain open. |
 
 ## Scope and release decisions
 
@@ -123,19 +139,18 @@ The local **Windows engineering preview** uses retained archives with matched
 examples. The [worker limits](docs/runtime-support.md#node-targeted-wasm)
 require native for repeated large jobs. Promising
 those jobs on Wasm makes [P3b acceptance](docs/implementation/03-workers-and-lifetime.md#p3b2-test-only-the-justified-prototype)
-a prerequisite. A narrower preview leaves the general Wasm issue open. Public
-npm needs a separate version, channel, authority and tested policy. It need not
-delay local preparation or authorized private feedback.
+a prerequisite. A narrower preview leaves the general Wasm issue open.
+The Windows preview remains local. Use the existing protected `next` path
+for the first experimental npm release. No separate two-package publisher.
 
 [P6](docs/implementation/04-preview-and-release.md#p61-prepare-one-cost-reviewed-wider-platform-campaign)
-retains the full declared support and cost review, clean A3, hosted A4 with
-root plus seven native archives and four observations, two independent A5
-canaries on that bundle, authorized promotion, registry verification and
-seven-day validation. Preview feedback cannot substitute for those canaries.
-[Beta](PRODUCT.md#beta-exit-criteria) also needs three successful alpha
-releases, five external applications across OS families and both Node majors,
-30 blocker-free days, controlled performance and memory, upgrade and operating
-policy, and completion or deliberate narrowing of the nine-dtype target.
+retains full scope and cost review, clean A3, hosted A4 with root plus seven
+native archives and four observations, verified A5 application and blind
+evaluation results, authorized promotion and registry validation.
+[Beta](PRODUCT.md#beta-exit-criteria) also requires controlled performance
+and memory, upgrade and operating policy, and completion or deliberate
+narrowing of the nine-dtype target. [RC and stable](ROADMAP.md#after-beta) require their own
+tested channel policies, exact-package reruns, approval and recovery.
 
 Update developer docs and evidence with behavior. Keep the supported root
 separate from experimental APIs. No new benchmark or release framework.

@@ -2,7 +2,7 @@
 
 This document is the canonical setup and verification guide for contributors.
 Product scope lives in [PRODUCT.md](../PRODUCT.md). **Current execution order
-(2026-12-12) lives only in [plan.md](../plan.md)**, with implementation detail in
+(2026-12-13) lives only in [plan.md](../plan.md)**, with implementation detail in
 [the competitive product plan](competitive-improvement-plan.md).
 For bounded implementation context, use the
 [task guides](implementation/README.md): prerequisites, source symbols, exact
@@ -21,7 +21,14 @@ retains its hashes, diagnoses and failures. Native export scratch is removed;
 Float64 composition now covers bounded symmetric broadcasting, dense transpose
 matmul, view reductions, sample statistics and rank-3 reshape. Wasm lifetime has
 an explicit design hold; axis borrowing stays deferred. No new speed claim, candidate freeze,
-independent-user result or hosted rehearsal follows from local product work.
+field experience or hosted rehearsal follows from local product work.
+
+The [solo application protocol](implementation/08-application-acceptance.md)
+owns P4.3–4.5 and A5. Repeat the [installed application matrix](testing.md#installed-application-matrix)
+for telemetry, batch and financial statistics. Preserve the
+[blind evaluations](testing.md#blind-integration-evaluations) and use the
+[A5 verifier and promotion runbook](application-evidence.md). The local Windows kit
+is useful for rehearsal. Only the retained A4 bundle can qualify for A5.
 Use focused checks during edits and the full current inventory at source freeze.
 
 Any behavior change must update its owning contract, generated fixtures/reference,
@@ -111,7 +118,7 @@ owns synchronous normalization/projection. Summary mode exports four vectors,
 not a full matrix. Read its README for termination limitations. Both package
 smokes and the local-consumer helper copy the complete example closure and run
 its tests against the installed package. `npm run test:preview-consumer` runs
-both application suites. The separate `soak.mjs` runs the fixed uninterrupted
+all three application suites and matrix regressions. The separate `soak.mjs` runs the fixed uninterrupted
 100-job schedule without changing the original CSV/native-soak gates.
 
 ### Materializing a supported view
@@ -549,6 +556,12 @@ The native build scripts regenerate `index.js` from the same seven-platform cont
 
 ## Required local checks
 
+For a release freeze follow the [ordered A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
+and [campaign review](qualification-campaign.md). A workflow change that
+alters runner counts or time limits requires a fresh cost estimate and
+the release workflow policy tests. Recheck generated compatibility counts
+after adding tests.
+
 Run these before submitting a change:
 
 ```bash
@@ -920,7 +933,8 @@ measuring a candidate. Core regression tests use explicit one-/two-worker local
 pools and also run their semantic cases without default features; they cover
 threshold boundaries, chunk-edge nonfinite values, extrema ties, signed zero,
 and offset/noncontiguous views. This dispatch rule is not a performance claim:
-retaining a candidate still requires matched package measurements and canaries.
+retaining a candidate still requires matched package measurements and
+[verified application results](implementation/08-application-acceptance.md).
 
 The [active execution plan](../plan.md) owns the current product order; the
 [performance protocol](competitive-improvement-plan.md#performance-answer-and-optimization-rules)
@@ -1228,7 +1242,7 @@ fully own: `rust-toolchain.toml`, the safety workflow's Miri nightly and
 runtime image digests, Python/NumPy fixture pins, and action runtime
 deprecations. Before every release, repeat that review against the immutable
 candidate. Once per quarter and at beta freeze, review the Node LTS/EOL schedule
-and the real canary OS/libc deployment inventory; changing a runtime floor
+and the measured application OS/libc deployment inventory; changing a runtime floor
 requires matching retained-artifact evidence and synchronized product docs.
 
 ## CI coverage
