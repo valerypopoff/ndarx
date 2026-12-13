@@ -229,6 +229,9 @@ describe('candidate evidence records', () => {
       await expect(loadCandidate({ runId: 1234, runAttempt: 1 }, fixture.root)).rejects.toThrow(/attempt/);
       await writeFile(join(evidence, 'observations/manifest.json'), '{}');
       await expect(loadCandidate({}, fixture.root)).rejects.toThrow();
+      // A corrupt archive manifest must stop promotion before observation replay.
+      await writeFile(join(evidence, 'release-packages/manifest.json'), '{"schemaVersion":0}');
+      await expect(loadCandidate({}, fixture.root)).rejects.toThrow(/schemaVersion must equal 1/);
     } finally {
       time.mockRestore();
     }

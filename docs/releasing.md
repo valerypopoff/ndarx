@@ -24,6 +24,10 @@ source, version, tag, run, attempt, manifest and observations. Verification
 runs before protected approval and before publication, including recovery.
 Reject missing, stale, forged, partial or mismatched evidence. A dashboard
 status or issue link alone is insufficient. Retain approval and failure logs.
+In the publisher, a missing A5 approval stops even a bootstrap request before
+opening the staging directory. With the approved blob loaded, A4 validation
+checks the retained manifest and archives before observation and A5 replay.
+All these checks precede registry access.
 After publication run the [monitored checks](implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases)
 before recording validation.
 

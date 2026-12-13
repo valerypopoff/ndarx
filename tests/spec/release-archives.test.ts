@@ -879,7 +879,7 @@ describe('retained release archive validation', () => {
     await expect(readFile(marker)).rejects.toThrow();
   });
 
-  it('validates retained archives before invoking npm or querying the registry', async () => {
+  it('requires A5 before reading release archives or invoking npm, even with bootstrap authority', async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'ndarx-publish-order-')));
     temporaryDirectories.push(root);
     const staging = join(root, 'release-packages');
@@ -889,6 +889,8 @@ describe('retained release archive validation', () => {
       version: '0.1.0-alpha.1',
     }));
     await writeFile(join(staging, 'manifest.json'), JSON.stringify({ schemaVersion: 0 }));
+    // Establish that reaching the archive reader would produce a different failure.
+    await expect(loadReleaseArchives(staging, { root })).rejects.toThrow(/schemaVersion must equal 1/);
     const marker = join(root, 'npm-was-invoked');
     const npmProbe = join(root, 'npm-probe.mjs');
     await writeFile(npmProbe, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'called');`);
@@ -903,6 +905,8 @@ describe('retained release archive validation', () => {
           ...process.env,
           NDARX_RELEASE_CONFIRMED: '1',
           NDARX_RELEASE_TAG: 'v0.1.0-alpha.1',
+          NDARX_APPROVED_A5_BLOB: undefined,
+          NDARX_APPROVED_A5_SHA256: undefined,
           NDARX_PUBLISH_AUTH_MODE: 'bootstrap',
           NDARX_BOOTSTRAP_SESSION: 'start',
           NDARX_PROVENANCE_MODE: 'private',
@@ -911,8 +915,8 @@ describe('retained release archive validation', () => {
         },
       },
     );
-    expect(result.status).not.toBe(0);
-    expect(`${result.stdout}\n${result.stderr}`).toMatch(/schemaVersion must equal 1/);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('missing or invalid approved A5 Git blob');
     await expect(readFile(marker)).rejects.toThrow();
   });
 });
