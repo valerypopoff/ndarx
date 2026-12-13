@@ -12,13 +12,19 @@ import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import { BENCHMARK_THREAD_ENV_KEYS as THREAD_ENV_KEYS, captureBenchmarkEnvironment } from './environment.mjs';
 import { discoverPythonCommand } from './python-discovery.mjs';
 import {
   COMPARISON_MAX_RSS_GROWTH_BYTES,
   COMPARISON_NODE_GC_POLICY,
-  COMPARISON_RSS_OBSERVATION_POLICY,
+  COMPARISON_CASE_RSS_POLICY,
+  COMPARISON_DEFAULT_BUDGET_MIB,
+  comparisonLifecycleId,
+  comparisonMemory,
+  iterationCapFor,
+  outputBytesPerCall,
   calibrateComparisonIterations,
   createComparisonLifecycle,
 } from './comparison-lifecycle.mjs';
@@ -69,8 +75,6 @@ const RESERVED_OUTPUTS = new Map([
     runMode: 'quick-smoke', targetMs: 15, rounds: 12, warmup: 1,
   }],
 ]);
-const DEFAULT_ALLOCATION_BUDGET_MIB = 128;
-const ABSOLUTE_ITERATION_CAP = 5_000_000;
 let sink;
 
 function usage() {
@@ -112,7 +116,7 @@ function parseArgs(argv) {
     rounds: 12,
     warmup: 3,
     threads: '1',
-    allocationBudgetMiB: DEFAULT_ALLOCATION_BUDGET_MIB,
+    allocationBudgetMiB: COMPARISON_DEFAULT_BUDGET_MIB,
     pythonBin: 'python',
     pythonArgs: [],
     pythonExplicit: false,
@@ -286,7 +290,7 @@ function loadManifest(path) {
         || options.warmup !== reservedPolicy.warmup) {
       violations.push('canonical timing policy required');
     }
-    if (options.allocationBudgetMiB !== DEFAULT_ALLOCATION_BUDGET_MIB) {
+    if (options.allocationBudgetMiB !== COMPARISON_DEFAULT_BUDGET_MIB) {
       violations.push('canonical 128 MiB lifecycle budget required');
     }
     if (violations.length > 0) {
@@ -327,7 +331,7 @@ if (!options.preflight && !options.printPythonCommand && typeof globalThis.gc !=
   throw new Error('comparison evidence requires node --expose-gc for its declared lifecycle policy');
 }
 const allocationIterationBudgetBytes = Math.floor(options.allocationBudgetMiB * 1024 * 1024);
-const lifecyclePolicy = `bounded-output-${allocationIterationBudgetBytes}-bytes-v2`;
+const lifecyclePolicy = comparisonLifecycleId(allocationIterationBudgetBytes);
 const timingPolicy = Object.freeze({
   targetMillisecondsPerRound: options.targetMs,
   rounds: options.rounds,
@@ -572,9 +576,9 @@ function packageVersion(name, fallback = 'unavailable') {
   }
 }
 
-function makeArange(n) {
+function makeArange(n, start = 0) {
   const values = new Float64Array(n);
-  for (let index = 0; index < n; index += 1) values[index] = index;
+  for (let index = 0; index < n; index += 1) values[index] = start + index;
   return values;
 }
 
@@ -588,11 +592,7 @@ function makeSortFixture(n, fixture) {
   return values;
 }
 
-function checksum(values) {
-  const flat = typeof values === 'number'
-    ? Float64Array.of(values)
-    : (values instanceof Float64Array ? values : Float64Array.from(values));
-  const hash = createHash('sha256');
+function hashFloat64(hash, flat) {
   const littleEndian = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
   if (littleEndian) {
     hash.update(Buffer.from(flat.buffer, flat.byteOffset, flat.byteLength));
@@ -607,31 +607,57 @@ function checksum(values) {
       hash.update(chunk.subarray(0, count * 8));
     }
   }
-  if (flat.length === 0) {
-    return {
-      length: 0,
-      encoding: 'float64-le',
-      exactSha256: hash.digest('hex'),
-      sampleIndices: [],
-      sampleValues: [],
-      weightedSample: 0,
-    };
-  }
-  const indices = Array.from(new Set([
-    0,
-    Math.floor(flat.length / 3),
-    Math.floor(flat.length * 2 / 3),
-    flat.length - 1,
-  ])).sort((left, right) => left - right);
-  const sampleValues = indices.map((index) => flat[index]);
+}
+
+function checksumState(length) {
+  const hash = createHash('sha256');
+  const sampleIndices = length === 0 ? [] : [...new Set([
+    0, Math.floor(length / 3), Math.floor(length * 2 / 3), length - 1,
+  ])];
+  const sampleValues = [];
+  let offset = 0;
   return {
-    length: flat.length,
-    encoding: 'float64-le',
-    exactSha256: hash.digest('hex'),
-    sampleIndices: indices,
-    sampleValues,
-    weightedSample: sampleValues.reduce((sum, value, index) => sum + (index + 1) * value, 0),
+    append(flat) {
+      if (!(flat instanceof Float64Array) || offset + flat.length > length) {
+        throw new Error('invalid Float64 checksum block');
+      }
+      hashFloat64(hash, flat);
+      for (const index of sampleIndices) {
+        if (index >= offset && index < offset + flat.length) sampleValues.push(flat[index - offset]);
+      }
+      offset += flat.length;
+    },
+    finish() {
+      if (offset !== length) throw new Error('incomplete Float64 checksum');
+      return {
+        length, encoding: 'float64-le', exactSha256: hash.digest('hex'), sampleIndices, sampleValues,
+        weightedSample: sampleValues.reduce((sum, value, index) => sum + (index + 1) * value, 0),
+      };
+    },
   };
+}
+
+function checksum(values) {
+  const flat = typeof values === 'number'
+    ? Float64Array.of(values)
+    : (values instanceof Float64Array ? values : Float64Array.from(values));
+  const state = checksumState(flat.length);
+  state.append(flat);
+  return state.finish();
+}
+
+// Bound extra validation storage for the four independent 10M sum inputs.
+// Hash every byte in order and keep sample indices relative to the full input.
+const CHECKSUM_BLOCK_ELEMENTS = 1_000_000;
+async function vectorChecksum(length, read) {
+  const state = checksumState(length);
+  for (let start = 0; start < length; start += CHECKSUM_BLOCK_ELEMENTS) {
+    const end = Math.min(start + CHECKSUM_BLOCK_ELEMENTS, length);
+    state.append(read(start, end));
+    lifecycle.snapshot();
+    await lifecycle.drain();
+  }
+  return state.finish();
 }
 
 function assertClose(actual, expected, label) {
@@ -693,12 +719,16 @@ function typedArraysShareMemory(left, right) {
   return left.byteOffset < rightEnd && right.byteOffset < leftEnd;
 }
 
-function inputRecord(input, phase) {
+async function inputRecord(input, phase) {
+  const shape = input.shape();
+  const digest = input.readSlice && shape.length === 1 && shape[0] > CHECKSUM_BLOCK_ELEMENTS
+    ? await vectorChecksum(shape[0], input.readSlice)
+    : checksum(input.materialize());
   return {
     name: input.name,
     dtype: input.dtype(),
-    shape: input.shape(),
-    [phase]: checksum(input.materialize()),
+    shape,
+    [phase]: digest,
   };
 }
 
@@ -735,6 +765,8 @@ function allocationProof(benchmarkCase, implementation, firstOutput, secondOutpu
 function ndarxImplementation(benchmarkCase, surface) {
   const library = surface === 'stable' ? stable : experimental;
   const n = benchmarkCase.shape.at(-1);
+  // Avoid the experimental generic export's intermediate array of boxed numbers.
+  const exportInput = (array) => surface === 'stable' ? library.toTypedArray(array) : array.toF64TypedArray();
   const materialize = (value) => (
     typeof value === 'number' ? value : library.toTypedArray(value)
   );
@@ -744,7 +776,8 @@ function ndarxImplementation(benchmarkCase, surface) {
     name,
     dtype: () => array.dtype,
     shape: () => Array.from(array.shape),
-    materialize: () => library.toTypedArray(array),
+    materialize: () => exportInput(array),
+    readSlice: (start, end) => exportInput(array.getItem(`${start}:${end}`)),
     sharesOutput: (output) => output.sharesMemory(array),
   });
 
@@ -953,25 +986,6 @@ function setupImplementations(benchmarkCase) {
   return implementations;
 }
 
-function outputBytesPerCall(benchmarkCase) {
-  const n = benchmarkCase.shape.at(-1);
-  if (benchmarkCase.operation === 'matmul') return n * n * 8;
-  if (benchmarkCase.operation === 'concatenate') return n * 2 * 8;
-  if (benchmarkCase.operation === 'sum') return 8;
-  return n * 8;
-}
-
-function iterationCapFor(benchmarkCase) {
-  if (benchmarkCase.allocation !== 'allocate') return ABSOLUTE_ITERATION_CAP;
-  return Math.max(
-    1,
-    Math.min(
-      ABSOLUTE_ITERATION_CAP,
-      Math.floor(allocationIterationBudgetBytes / outputBytesPerCall(benchmarkCase)),
-    ),
-  );
-}
-
 function calibrateIterations(fn, targetMs, iterationCap) {
   return calibrateComparisonIterations((calls) => {
     for (let index = 0; index < calls; index += 1) sink = fn();
@@ -979,7 +993,7 @@ function calibrateIterations(fn, targetMs, iterationCap) {
 }
 
 async function measureImplementations(implementations, benchmarkCase) {
-  const iterationCap = iterationCapFor(benchmarkCase);
+  const iterationCap = iterationCapFor(benchmarkCase, allocationIterationBudgetBytes);
   const state = new Map();
   for (const implementation of implementations) {
     await lifecycle.warmup(() => {
@@ -1025,13 +1039,19 @@ function inputChecksum(benchmarkCase) {
   if (benchmarkCase.inputFixture === 'modular-permutation') {
     return checksum(makeSortFixture(n, manifest.fixture));
   }
-  return checksum(makeArange(benchmarkCase.operation === 'matmul' ? n * n : n));
+  const length = benchmarkCase.operation === 'matmul' ? n * n : n;
+  if (length > CHECKSUM_BLOCK_ELEMENTS) {
+    return vectorChecksum(length, (start, end) => makeArange(end - start, start));
+  }
+  return checksum(makeArange(length));
 }
 
 async function runNodeCase(benchmarkCase) {
   const implementations = setupImplementations(benchmarkCase);
+  lifecycle.snapshot();
   for (const implementation of implementations) {
-    const recordedInputs = implementation.inputs.map((input) => inputRecord(input, 'before'));
+    const recordedInputs = [];
+    for (const input of implementation.inputs) recordedInputs.push(await inputRecord(input, 'before'));
     const rawOutput = implementation.fn();
     const outputShape = implementation.outputShape(rawOutput);
     const requiredShape = expectedOutputShape(benchmarkCase);
@@ -1060,12 +1080,14 @@ async function runNodeCase(benchmarkCase) {
       allocation: allocationProof(benchmarkCase, implementation, rawOutput, secondOutput),
       inputs: recordedInputs,
     };
+    lifecycle.snapshot();
+    await lifecycle.drain();
   }
   const measurements = await measureImplementations(implementations, benchmarkCase);
   for (const implementation of implementations) {
     const recordedInputs = implementation.correctness.inputs;
     for (let index = 0; index < implementation.inputs.length; index += 1) {
-      const after = inputRecord(implementation.inputs[index], 'after').after;
+      const { after } = await inputRecord(implementation.inputs[index], 'after');
       recordedInputs[index].after = after;
       assertChecksumsEquivalent(
         recordedInputs[index].before,
@@ -1073,6 +1095,8 @@ async function runNodeCase(benchmarkCase) {
         `${benchmarkCase.id}/${implementation.id}/${recordedInputs[index].name} input mutation`,
       );
     }
+    lifecycle.snapshot();
+    await lifecycle.drain();
   }
   assertAllPeerChecksums(measurements, `${benchmarkCase.id} Node peers`);
   return {
@@ -1082,8 +1106,8 @@ async function runNodeCase(benchmarkCase) {
     timingPolicy,
     scheduleCycleLength: buildWilliamsSchedule(implementations).length,
     outputBytesPerCall: outputBytesPerCall(benchmarkCase),
-    iterationCap: iterationCapFor(benchmarkCase),
-    inputChecksum: inputChecksum(benchmarkCase),
+    iterationCap: iterationCapFor(benchmarkCase, allocationIterationBudgetBytes),
+    inputChecksum: await inputChecksum(benchmarkCase),
     measurements,
   };
 }
@@ -1284,11 +1308,64 @@ function surfaceComparisons(cases) {
   return results;
 }
 
+// Each child is a normal single-case diagnostic. Only the coordinator owns
+// the output attempt, NumPy pass and final evidence. Keep the child in the
+// caller's process group so the retained runner can cancel the whole tree.
+function runIsolatedCase(benchmarkCase) {
+  const args = [
+    '--expose-gc', fileURLToPath(import.meta.url), '--json', '--skip-python',
+    '--case', benchmarkCase.id, '--manifest', manifest.provenance.path,
+    '--threads', options.threads, '--rounds', String(options.rounds),
+    '--target-ms', String(options.targetMs), '--warmup', String(options.warmup),
+    '--allocation-budget-mib', String(options.allocationBudgetMiB),
+  ];
+  if (options.packageRoot) args.push('--package-root', packageRoot);
+  if (options.releaseProvenance) args.push('--release-provenance', resolve(options.releaseProvenance));
+  const child = spawnSync(process.execPath, args, {
+    encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+  });
+  if (child.status !== 0) {
+    throw new Error(String(child.stderr || child.error || `child exited with ${child.signal ?? child.status}`).trim());
+  }
+  const result = JSON.parse(child.stdout);
+  const errors = validateComparisonEvidenceReport(result, {
+    requireCurrentLifecycle: true, expectedNumpyVersion: manifest.numpyVersion,
+  });
+  if (errors.length) throw new Error(`invalid case report: ${errors.join('; ')}`);
+  const [row] = result.cases;
+  if (result.cases.length !== 1 || row.id !== benchmarkCase.id || result.selection.numpyIncluded
+      || row.threadPolicy !== threadPolicy || row.lifecyclePolicy !== lifecyclePolicy
+      || !isDeepStrictEqual(row.timingPolicy, timingPolicy)
+      || result.source.manifest.sha256 !== manifest.provenance.sha256
+      || result.source.nativeArtifact.sha256 !== nativeArtifact.sha256
+      || result.source.loadedJavaScriptClosure.sha256 !== loadedJavaScriptClosure.sha256
+      || !isDeepStrictEqual(result.source.releaseProvenance, releaseProvenance)) {
+    throw new Error('case identity, policy or loaded artifacts differ from the coordinator');
+  }
+  const { initialRssBytes, maximumObservedRssBytes, maximumObservedRssGrowthBytes } = result.memory;
+  return { row, memory: { id: row.id, initialRssBytes, maximumObservedRssBytes, maximumObservedRssGrowthBytes } };
+}
+
 const nodeCases = [];
+const caseMemory = [];
 await lifecycle.drain();
 for (const benchmarkCase of manifest.cases) {
-  nodeCases.push(await runNodeCase(benchmarkCase));
-  await lifecycle.drain();
+  try {
+    if (manifest.cases.length === 1) {
+      nodeCases.push(await runNodeCase(benchmarkCase));
+      lifecycle.snapshot();
+      await lifecycle.drain();
+      caseMemory.push({ id: benchmarkCase.id, ...lifecycle.snapshot() });
+    } else {
+      const { row, memory } = runIsolatedCase(benchmarkCase);
+      nodeCases.push(row);
+      caseMemory.push(memory);
+      comparisonMemory(lifecycle.snapshot(), caseMemory, true);
+      await lifecycle.drain();
+    }
+  } catch (error) {
+    throw new Error(`comparison case ${benchmarkCase.id} failed: ${error.message}`, { cause: error });
+  }
 }
 const numpyReport = options.skipPython ? null : runNumpy();
 if (numpyReport
@@ -1415,7 +1492,7 @@ const report = {
     : { executable: options.pythonBin, leadingArguments: options.pythonArgs },
   methodology: {
     comparisonKey: 'operation + shape + dtype + inputFixture + allocation + threadPolicy + lifecyclePolicy + timingPolicy + iterationCap',
-    caseOrder: 'manifest order; fixtures released between cases',
+    caseOrder: 'manifest order; one fresh Node process per case',
     implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
     schedulePolicy: {
       id: 'williams-first-order-counterbalanced-v1',
@@ -1432,7 +1509,7 @@ const report = {
       allocationIterationCap: 'floor(budget/outputBytesPerCall), at least 1',
       nodeGarbageCollection: COMPARISON_NODE_GC_POLICY,
       maximumObservedRssGrowthBytes: COMPARISON_MAX_RSS_GROWTH_BYTES,
-      rssObservation: COMPARISON_RSS_OBSERVATION_POLICY,
+      rssObservation: COMPARISON_CASE_RSS_POLICY,
       sinkRetention: 'only the most recent result remains strongly reachable',
       pythonLifecycle: 'CPython reference deallocation plus the same allocation iteration cap',
     },
@@ -1444,7 +1521,7 @@ const report = {
     ],
   },
   cases: nodeCases,
-  memory: lifecycle.snapshot(),
+  memory: comparisonMemory(lifecycle.snapshot(), caseMemory),
   comparisons: buildPairwiseComparisons(nodeCases),
   stableVsExperimental: surfaceComparisons(nodeCases),
 };

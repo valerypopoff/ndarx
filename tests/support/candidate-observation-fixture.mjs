@@ -21,7 +21,8 @@ import {
 } from '../../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../../benchmarks/environment.mjs';
 import {
-  COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+  COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_CASE_RSS_POLICY,
+  COMPARISON_DEFAULT_BUDGET_BYTES, comparisonLifecycleId, iterationCapFor, outputBytesPerCall,
 } from '../../benchmarks/comparison-lifecycle.mjs';
 import { MEMORY_WORKLOAD, MEMORY_MEASUREMENT_POLICY } from '../../benchmarks/memory-schema.mjs';
 import { WASM_BENCHMARK_CASES, wasmSelection } from '../../benchmarks/wasm-report-worker.mjs';
@@ -192,12 +193,14 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       },
     };
   };
+  const lifecyclePolicy = comparisonLifecycleId(COMPARISON_DEFAULT_BUDGET_BYTES);
   const cases = fixtureManifest.cases.map((benchmarkCase) => ({
     ...benchmarkCase,
     threadPolicy,
-    lifecyclePolicy: 'bounded-output-134217728-bytes-v2',
+    lifecyclePolicy,
     timingPolicy: timing,
-    iterationCap: 1,
+    iterationCap: iterationCapFor(benchmarkCase, COMPARISON_DEFAULT_BUDGET_BYTES),
+    outputBytesPerCall: outputBytesPerCall(benchmarkCase),
     inputChecksum: checksum(benchmarkCase.operation === 'matmul'
       ? benchmarkCase.shape.at(-1) ** 2
       : benchmarkCase.shape.at(-1)),
@@ -267,8 +270,14 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       ndarxLinalgBackends: { matmul: 'matrixmultiply', decomposition: 'nalgebra' },
       dependencies: { ndarray: '1.0.0', 'ndarray-ops': '1.0.0' },
     },
-    numpyPolicy: { ...timing, lifecyclePolicy: 'bounded-output-134217728-bytes-v2', threadPolicy },
-    memory: { initialRssBytes: 100, maximumObservedRssBytes: 200, maximumObservedRssGrowthBytes: 100 },
+    numpyPolicy: { ...timing, lifecyclePolicy, threadPolicy },
+    memory: {
+      initialRssBytes: 100, coordinatorMaximumRssBytes: 120, maximumObservedRssBytes: 200,
+      maximumObservedRssGrowthBytes: 100,
+      cases: cases.map(({ id }) => ({
+        id, initialRssBytes: 50, maximumObservedRssBytes: 80, maximumObservedRssGrowthBytes: 30,
+      })),
+    },
     numpyEnvironment: {
       python: '3.12.10', pythonImplementation: 'CPython', platform: 'Linux', machine: 'x86_64', processor: 'fixture CPU',
       numpy: isCurrentAlpha ? '2.5.3' : '2.2.6', threadpoolctl: '3.6.0', numpyConfig: { 'Build Dependencies': { blas: { name: 'openblas' } } },
@@ -280,11 +289,11 @@ export const comparisonReport = ({ packageIdentity, sourceRevision, manifestSha2
       implementationOrder: COMPARISON_IMPLEMENTATION_ORDER,
       timing,
       lifecycle: {
-        id: 'bounded-output-134217728-bytes-v2',
-        allocationIterationBudgetBytes: 134_217_728,
+        id: lifecyclePolicy,
+        allocationIterationBudgetBytes: COMPARISON_DEFAULT_BUDGET_BYTES,
         nodeGarbageCollection: COMPARISON_NODE_GC_POLICY,
         maximumObservedRssGrowthBytes: COMPARISON_MAX_RSS_GROWTH_BYTES,
-        rssObservation: COMPARISON_RSS_OBSERVATION_POLICY,
+        rssObservation: COMPARISON_CASE_RSS_POLICY,
       },
     },
     cases,

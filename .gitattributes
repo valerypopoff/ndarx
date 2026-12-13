@@ -6,3 +6,7 @@ tests/crossval/fixtures.json text eol=lf
 tests/crossval/randomized-alpha-fixtures.json text eol=lf
 tests/crossval/float32-kernel-reference.json text eol=lf
 tests/crossval/reduction-recipes.json text eol=lf
+
+# Comparison reports bind the SHA-256 of the exact manifest bytes across hosts.
+benchmarks/comparison-cases.json text eol=lf
+benchmarks/comparison-cases-current.json text eol=lf

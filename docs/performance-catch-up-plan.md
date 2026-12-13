@@ -261,10 +261,11 @@ budgets before choosing a pool or lifecycle change. No product kernel changed in
 ### Commit-prep experiment assessment, 2026-09-05
 
 A later full-policy v1 run exhausted memory because synchronous GC did not yield
-to queued native finalizers. Comparison lifecycle v2 now awaits four GC/event-loop
-turns before warmup, calibration and timed batches, and records a sampled 512 MiB
-RSS-growth guard outside timing. Current candidate/protected boundaries require
-v2; old reports remain historical and cannot be relabelled or compared across it.
+to queued native finalizers. Comparison lifecycle v2 introduced four GC/event-loop
+turns before warmup, calibration and timed batches and a sampled 512 MiB
+RSS-growth guard outside timing. Current candidate and protected boundaries
+require [v3](benchmarking.md#comparison-memory-and-process-lifetime).
+Rerun both sides under the same lifecycle before comparing throughput.
 
 An unchanged-product v2 baseline completed the 12 add/matmul/canary cases. A pool
 experiment increasing explicit buckets to 64 entries under the original total

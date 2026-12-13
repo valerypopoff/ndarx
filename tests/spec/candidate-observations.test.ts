@@ -8,6 +8,7 @@ import {
   buildPairwiseComparisons,
   validateComparisonEvidenceReport,
 } from '../../benchmarks/comparison-schema.mjs';
+import { iterationCapFor } from '../../benchmarks/comparison-lifecycle.mjs';
 import {
   collectCandidateObservations,
   parseCandidateObservationArgs,
@@ -368,7 +369,59 @@ describe('candidate observation collection', () => {
     expect(validateComparisonEvidenceReport(report)).toEqual([]);
     await expect(validateCandidateObservationReport(
       'comparison-fixed-1', Buffer.from(`${JSON.stringify(report)}\n`), await observationContext(fixture),
-    )).rejects.toThrow(/current v2 lifecycle/);
+    )).rejects.toThrow(/current v3 lifecycle/);
+  });
+
+  it('rejects missing, reordered, undercounted or over-budget case memory on either schedule', async () => {
+    const fixture = await createCollectorFixture();
+    const context = await observationContext(fixture);
+    for (const id of ['comparison-fixed-1', 'comparison-inherited']) {
+      for (const fault of ['missing', 'reordered', 'undercounted', 'invalid', 'over-budget']) {
+        const report = JSON.parse(fixture.reports.get(id)!.toString('utf8'));
+        const { memory } = report;
+        if (fault === 'missing') memory.cases.pop();
+        if (fault === 'reordered') memory.cases.reverse();
+        if (fault === 'undercounted') {
+          memory.maximumObservedRssBytes = memory.coordinatorMaximumRssBytes;
+          memory.maximumObservedRssGrowthBytes = memory.maximumObservedRssBytes - memory.initialRssBytes;
+        }
+        if (fault === 'invalid') memory.cases[0].maximumObservedRssGrowthBytes++;
+        if (fault === 'over-budget') {
+          const child = memory.cases[0];
+          child.maximumObservedRssBytes = 512 * 1024 * 1024;
+          child.maximumObservedRssGrowthBytes = child.maximumObservedRssBytes - child.initialRssBytes;
+        }
+        await expect(validateCandidateObservationReport(
+          id, Buffer.from(JSON.stringify(report)), context,
+        )).rejects.toThrow(/memory|RSS/);
+      }
+    }
+  });
+
+  it('refuses internally consistent diagnostics with smaller batches or shorter timing targets', async () => {
+    const fixture = await createCollectorFixture();
+    for (const fault of ['budget', 'timing']) {
+      const report = JSON.parse(fixture.reports.get('comparison-fixed-1')!.toString('utf8'));
+      if (fault === 'budget') {
+        const budget = 16 * 1024 * 1024;
+        const id = 'bounded-output-16777216-bytes-v3';
+        Object.assign(report.methodology.lifecycle, { id, allocationIterationBudgetBytes: budget });
+        report.numpyPolicy.lifecyclePolicy = id;
+        for (const row of report.cases) {
+          row.lifecyclePolicy = id;
+          row.iterationCap = iterationCapFor(row, budget);
+        }
+      } else {
+        report.methodology.timing.targetMillisecondsPerRound = 15;
+        report.numpyPolicy.targetMillisecondsPerRound = 15;
+        for (const row of report.cases) row.timingPolicy.targetMillisecondsPerRound = 15;
+      }
+      report.comparisons = buildPairwiseComparisons(report.cases);
+      expect(validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true })).toEqual([]);
+      await expect(validateCandidateObservationReport(
+        'comparison-fixed-1', Buffer.from(JSON.stringify(report)), await observationContext(fixture),
+      )).rejects.toThrow(/canonical allocation budget and timing/);
+    }
   });
 
   it('requires complete fixed-thread evidence and balanced native/Wasm pairs', async () => {

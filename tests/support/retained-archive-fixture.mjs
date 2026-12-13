@@ -117,6 +117,7 @@ class SyntheticArray {
     this.shape = [values.length];
   }
   sharesMemory(other) { return this.values.buffer === other.values.buffer; }
+  toF64TypedArray() { return this.values.slice(); }
 }
 exports.arange = (length) => new SyntheticArray(Float64Array.from({ length }, (_, index) => index));
 exports.add = (left, right) => {

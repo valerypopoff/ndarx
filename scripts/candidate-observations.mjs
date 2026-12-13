@@ -24,6 +24,7 @@ import {
   validateComparisonEvidenceReport,
 } from '../benchmarks/comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from '../benchmarks/environment.mjs';
+import { COMPARISON_DEFAULT_BUDGET_BYTES } from '../benchmarks/comparison-lifecycle.mjs';
 import { MEMORY_REPORT_SCHEMA, validateMemoryEvidenceReport } from '../benchmarks/memory-schema.mjs';
 import { WASM_REPORT_SCHEMA, validateRetainedWasmEvidenceReport } from '../benchmarks/wasm-schema.mjs';
 
@@ -158,6 +159,12 @@ function validateArtifactProvenance(provenance, {
 async function validateComparisonReport(report, context, reportId) {
   const errors = validateComparisonEvidenceReport(report, { requireCurrentLifecycle: true }).map((error) => `${reportId}: ${error}`);
   const canonical = await readCanonicalComparisonManifest();
+  if (report?.methodology?.lifecycle?.allocationIterationBudgetBytes !== COMPARISON_DEFAULT_BUDGET_BYTES
+      || !isDeepStrictEqual(report?.methodology?.timing, {
+        targetMillisecondsPerRound: 150, rounds: 12, warmupCalls: 3,
+      })) {
+    errors.push(`${reportId}: canonical allocation budget and timing policy required`);
+  }
   if (report?.selection?.manifestKind !== 'canonical'
       || report?.selection?.caseSet !== 'full'
       || report?.selection?.runMode !== 'full'

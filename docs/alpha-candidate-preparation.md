@@ -1,9 +1,12 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-13.** The [worker repair at `521469b`](alpha-candidate-evidence.md#a3-successor-521469b)
-passed all 98 Windows commands and the Linux gates. [A4 failed in the Linux
-release builds](alpha-candidate-evidence.md#a4-run-49113249557). Repeat the
-complete matrix on the next freeze, including the Docker source checks.
+**2026-12-13.** The [Docker repair at `d7d8929`](alpha-candidate-evidence.md#a3-successor-d7d8929)
+passed all 98 Windows commands, Linux gates and four pinned Linux builds.
+[A4 failed after assembly](alpha-candidate-evidence.md#a4-run-49119329329).
+The [local replays](alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
+passed for ARM64 musl telemetry and both complete Linux comparison schedules.
+Repeat the full matrix on the new SHA including the lifecycle, candidate
+observation and retained-package regression suites.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -119,7 +122,8 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The downstream-repair successor `5026f5a` passed clean A3. Its hosted attempt found Float32 fixture drift.
 - [x] The fixture repair at `21b10aa` passed A3 including pinned Linux regeneration. A4 passed the fixture job and exposed a Linux native crash.
 - [x] The worker repair at `521469b` passed A3 and all hosted quality and safety prerequisites. A4 stopped in Linux packaging.
-- [ ] The build workflow repair passes a fresh A3 including Docker source verification.
+- [x] The Docker repair at `d7d8929` passed clean A3 and all hosted builds. Release #11 stopped on comparison RSS and ARM64 trace checks.
+- [ ] The next successor clears both regressions locally and passes fresh A3.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by

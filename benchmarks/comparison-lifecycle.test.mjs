@@ -2,7 +2,22 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { calibrateComparisonIterations, createComparisonLifecycle } from './comparison-lifecycle.mjs';
+import {
+  calibrateComparisonIterations, createComparisonLifecycle, comparisonMemory, COMPARISON_MAX_RSS_GROWTH_BYTES,
+} from './comparison-lifecycle.mjs';
+
+test('the coordinator charges the largest whole child RSS against its own baseline, including the first child', () => {
+  const coordinator = { initialRssBytes: 100, maximumObservedRssBytes: 120 };
+  const limit = COMPARISON_MAX_RSS_GROWTH_BYTES;
+  const small = { id: 'small', maximumObservedRssBytes: 100 };
+  const large = { id: 'large', maximumObservedRssBytes: limit - 20 };
+  assert.equal(comparisonMemory(coordinator, [small]).maximumObservedRssGrowthBytes, 20);
+  assert.equal(comparisonMemory(coordinator, [large, small]).maximumObservedRssGrowthBytes, limit);
+  assert.equal(comparisonMemory(coordinator, [small, large]).maximumObservedRssGrowthBytes, limit);
+  large.maximumObservedRssBytes++;
+  assert.throws(() => comparisonMemory(coordinator, [large], true), /large: combined comparison RSS growth/);
+  assert.throws(() => comparisonMemory(coordinator, [small, large]), /exceeded/);
+});
 
 function fixture({ maximumRssGrowthBytes = 1000 } = {}) {
   const events = [];

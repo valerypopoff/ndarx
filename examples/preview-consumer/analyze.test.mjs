@@ -154,9 +154,13 @@ test('trace is bounded, numeric-only and restores constructors', () => {
     assert.equal(registry.unregister(target), false);
     assert.equal(trace.capture('unregistered').wasmUnregistered, 1);
     assert.ok(Object.entries(sample).every(([key, value]) => key === 'phase' || typeof value === 'number'));
+    // Linux under QEMU can report zero RSS. Check isolation against the captured value.
+    const capturedRss = sample.rss;
     const report = trace.report();
+    assert.notStrictEqual(report.samples[0], sample);
+    assert.equal(report.samples[0].rss, capturedRss);
     report.samples[0].rss = -1;
-    assert.ok(trace.report().samples[0].rss > 0, 'reports must not mutate retained samples');
+    assert.equal(trace.report().samples[0].rss, capturedRss, 'reports must not mutate retained samples');
     for (let i = 2; i < 128; i++) trace.capture('bounded');
     assert.throws(() => trace.capture('overflow'), /sample bound/);
   } finally {
@@ -317,16 +321,20 @@ test('bounded worker returns only the final report and samples its heartbeat', a
   assert.equal(report.mainThread.maximumAllowedRss, 1024 ** 3);
 });
 
-test('bounded worker terminates on timeout and preserves partial diagnostic phases', async () => {
-  await assert.rejects(runBoundedWorker(workerUrl(`
-    parentPort.postMessage({ type: 'memory-phase', sample: { phase: 'started', rss: 1 } });
-    setInterval(() => {}, 1000);
-  `), { timeoutMs: 500 }), (error) => {
-    assert.match(error.message, /deadline/);
-    assert.equal(error.memoryTrace[0].phase, 'started');
-    return true;
+test('bounded worker enforces deadlines and preserves partial diagnostic phases on failure', async () => {
+  // A deadline can expire before worker startup under emulation. Exercise the
+  // partial trace separately with a worker that exits after sending one phase.
+  await assert.rejects(runBoundedWorker(workerUrl('setInterval(() => {}, 1000);'), { timeoutMs: 500 }), {
+    message: /deadline/,
+    memoryTrace: [],
   });
   await assert.rejects(runBoundedWorker(workerUrl(''), { timeoutMs: 300_001 }), /deadline/);
+  await assert.rejects(runBoundedWorker(workerUrl(`
+    parentPort.postMessage({ type: 'memory-phase', sample: { phase: 'started', rss: 1 } });
+  `)), {
+    message: /without a report/,
+    memoryTrace: [{ phase: 'started', rss: 1 }],
+  });
 });
 
 test('bounded worker terminates when its timer observes the RSS limit', async () => {

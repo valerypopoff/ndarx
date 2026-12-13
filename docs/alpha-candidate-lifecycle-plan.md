@@ -132,8 +132,9 @@ Files: `scripts/candidate-observations.mjs` and
   Check integer RSS observations and recompute growth/health from observations
   and policy constants. Negative post-GC growth is valid; negative sampled-peak
   growth, forged limits and inconsistent derived values are not.
-  Current candidate comparisons require the v2 finalizer-drain lifecycle;
-  historical synchronous-GC v1 reports must be recollected, not relabelled.
+  Current candidate comparisons require [v3 case isolation and combined
+  RSS accounting](benchmarking.md#comparison-memory-and-process-lifetime).
+  Recollect historical v1 and v2 reports with the current runner.
 - Begin the atomic output attempt before workload execution; commit JSON only
   after all assertions and validation pass. Preserve prior success under its
   historical filename. Failure, cancellation or interruption leaves no current

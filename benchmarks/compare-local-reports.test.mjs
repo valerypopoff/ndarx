@@ -44,6 +44,7 @@ test('only the known current manifest selects the current NumPy pin', () => {
 test('current manifest contracts hold even when both reports have the same defect', () => {
   const report = fixture(undefined, 'current-alpha');
   report.cases = report.cases.slice(1, 3);
+  report.memory.cases = report.memory.cases.slice(1, 3);
   report.comparisons = buildPairwiseComparisons(report.cases);
   const ids = report.cases.map(entry => entry.id);
   Object.assign(report.selection, { caseSet: 'subset', selectedCaseCount: ids.length, selectedCaseIds: ids });
@@ -54,7 +55,7 @@ test('current manifest contracts hold even when both reports have the same defec
     r => { r.selection.manifestCaseCount++; },
     r => { r.cases[0].label = 'unrelated'; },
     r => { r.cases[0].measurements.find(m => m.library === 'NumPy').libraryVersion = '2.2.6'; },
-    r => { r.cases.reverse(); r.selection.selectedCaseIds.reverse(); },
+    r => { r.cases.reverse(); r.memory.cases.reverse(); r.selection.selectedCaseIds.reverse(); },
   ]) {
     const altered = structuredClone(report);
     change(altered);

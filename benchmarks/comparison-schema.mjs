@@ -6,6 +6,7 @@ import {
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 import {
   COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+  COMPARISON_CASE_RSS_POLICY, comparisonLifecycleId, comparisonMemory, iterationCapFor, outputBytesPerCall,
 } from './comparison-lifecycle.mjs';
 
 /**
@@ -573,6 +574,40 @@ export function buildPairwiseComparisons(cases) {
   return comparisons;
 }
 
+function validRss(sample) {
+  return Number.isSafeInteger(sample?.initialRssBytes) && sample.initialRssBytes > 0
+    && Number.isSafeInteger(sample.maximumObservedRssBytes)
+    && sample.maximumObservedRssBytes >= sample.initialRssBytes
+    && sample.maximumObservedRssGrowthBytes === sample.maximumObservedRssBytes - sample.initialRssBytes
+    && sample.maximumObservedRssGrowthBytes <= COMPARISON_MAX_RSS_GROWTH_BYTES;
+}
+
+function validateCaseMemory(memory, cases, errors) {
+  if (!Array.isArray(memory.cases) || !Array.isArray(cases)
+      || memory.cases.length !== cases.length
+      || memory.cases.some((sample, index) => !validRss(sample) || sample.id !== cases[index]?.id)
+      || !Number.isSafeInteger(memory.coordinatorMaximumRssBytes)
+      || memory.coordinatorMaximumRssBytes < memory.initialRssBytes) {
+    errors.push('memory must cover every case in manifest order with valid coordinator and case RSS');
+    return;
+  }
+  if (cases.length === 1 && (memory.cases[0].initialRssBytes !== memory.initialRssBytes
+      || memory.cases[0].maximumObservedRssBytes > memory.coordinatorMaximumRssBytes)) {
+    errors.push('single case memory must use the original process baseline and fit its observed maximum');
+  }
+  try {
+    const combined = comparisonMemory({
+      initialRssBytes: memory.initialRssBytes,
+      maximumObservedRssBytes: memory.coordinatorMaximumRssBytes,
+    }, memory.cases);
+    if (combined.maximumObservedRssBytes !== memory.maximumObservedRssBytes) {
+      errors.push('memory must include the coordinator and the largest case RSS');
+    }
+  } catch (error) {
+    errors.push(error.message);
+  }
+}
+
 /** Validate the policy/provenance fields that make a generated report auditable. */
 export function validateComparisonEvidenceReport(report, {
   requireCurrentLifecycle = false,
@@ -919,6 +954,7 @@ export function validateComparisonEvidenceReport(report, {
     errors.push('environment.garbageCollectionExposed must be true');
   }
   const lifecycle = report.methodology?.lifecycle;
+  const current = lifecycle?.id === comparisonLifecycleId(lifecycle?.allocationIterationBudgetBytes);
   if (!lifecycle || typeof lifecycle !== 'object') {
     errors.push('methodology.lifecycle must be recorded');
   } else {
@@ -928,8 +964,8 @@ export function validateComparisonEvidenceReport(report, {
     }
     const prefix = `bounded-output-${lifecycle.allocationIterationBudgetBytes}-bytes-`;
     const legacy = lifecycle.id === `${prefix}v1`;
-    if (lifecycle.id !== `${prefix}v2` && (!legacy || requireCurrentLifecycle)) {
-      errors.push('methodology.lifecycle.id must identify the supported allocation budget and current v2 lifecycle for retained enforcement');
+    if (!current && (requireCurrentLifecycle || (!legacy && lifecycle.id !== `${prefix}v2`))) {
+      errors.push('methodology.lifecycle.id must identify the supported allocation budget and current v3 lifecycle for retained enforcement');
     }
     if (legacy) {
       if (lifecycle.nodeGarbageCollection !== 'outside-timed-region-between-implementations') {
@@ -937,22 +973,17 @@ export function validateComparisonEvidenceReport(report, {
       }
     } else {
       if (lifecycle.nodeGarbageCollection !== COMPARISON_NODE_GC_POLICY) {
-        errors.push('methodology.lifecycle.nodeGarbageCollection must describe the enforced v2 finalizer drain');
+        errors.push('methodology.lifecycle.nodeGarbageCollection must describe the enforced finalizer drain');
       }
       if (lifecycle.maximumObservedRssGrowthBytes !== COMPARISON_MAX_RSS_GROWTH_BYTES
-          || lifecycle.rssObservation !== COMPARISON_RSS_OBSERVATION_POLICY) {
+          || lifecycle.rssObservation !== (current ? COMPARISON_CASE_RSS_POLICY : COMPARISON_RSS_OBSERVATION_POLICY)) {
         errors.push('methodology.lifecycle must record the fixed observed RSS guard policy');
       }
       const memory = report.memory;
-      if (!memory || !['initialRssBytes', 'maximumObservedRssBytes']
-        .every((key) => Number.isSafeInteger(memory[key]) && memory[key] > 0)
-          || !Number.isSafeInteger(memory.maximumObservedRssGrowthBytes)
-          || memory.maximumObservedRssGrowthBytes < 0) {
-        errors.push('memory must record positive safe observed RSS values and non-negative safe growth');
-      } else if (memory.maximumObservedRssBytes < memory.initialRssBytes
-          || memory.maximumObservedRssGrowthBytes !== memory.maximumObservedRssBytes - memory.initialRssBytes
-          || memory.maximumObservedRssGrowthBytes > COMPARISON_MAX_RSS_GROWTH_BYTES) {
+      if (!validRss(memory)) {
         errors.push('memory observed RSS growth is inconsistent or exceeds the diagnostic guard');
+      } else if (current) {
+        validateCaseMemory(memory, report.cases, errors);
       }
     }
   }
@@ -1045,6 +1076,10 @@ export function validateComparisonEvidenceReport(report, {
     }
     if (!Number.isSafeInteger(benchmarkCase.iterationCap) || benchmarkCase.iterationCap <= 0) {
       errors.push(`${at}.iterationCap must be a positive safe integer`);
+    } else if (current && (!Array.isArray(benchmarkCase.shape)
+        || benchmarkCase.outputBytesPerCall !== outputBytesPerCall(benchmarkCase)
+        || benchmarkCase.iterationCap !== iterationCapFor(benchmarkCase, lifecycle.allocationIterationBudgetBytes))) {
+      errors.push(`${at} output size or iterationCap does not match its allocation budget`);
     }
     const expectedKeys = expectedMeasurementKeys(benchmarkCase, selection?.numpyIncluded === true);
     const nodePeers = expectedKeys.filter((key) => !key.startsWith('NumPy/')).length;

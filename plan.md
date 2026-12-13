@@ -22,10 +22,13 @@ have separate [release criteria](PRODUCT.md#alpha-exit-criteria).
 and Wasm adapters, both dual-precision examples and local install tooling exist.
 There is no qualified current release. The [Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 is locally qualified at `6f8c108`. Use the retained files for that revision.
-The [successor at `521469b`](docs/alpha-candidate-evidence.md#a3-successor-521469b)
-passed local A3 and all 19 hosted prerequisites, including both Ubuntu
-worker suites. [A4 stopped in Linux release builds](docs/alpha-candidate-evidence.md#a4-run-49113249557).
-The local Docker workflow repair needs a fresh source freeze.
+The [Docker repair at `d7d8929`](docs/alpha-candidate-evidence.md#a3-successor-d7d8929)
+passed clean A3. [Release #11](docs/alpha-candidate-evidence.md#a4-run-49119329329)
+passed all builds and assembled eight archives. A4 stopped on comparison
+memory growth and an ARM64 trace assertion. The [local replay](docs/alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
+passed both thread schedules, native/Wasm comparison and native memory
+checks. ARM64 telemetry passed separately on both pinned Alpine Node
+versions. No candidate was finalized.
 Later working-tree changes are outside both identities.
 
 ## What changes the order
@@ -65,7 +68,7 @@ discovery and workflow policy. These controls passed at the Windows freeze.
 | 4. Rehearsed | [P4.3 applications](docs/developer-preview.md#p43-installed-application-rehearsal) | T/B in both precisions and F in Float64 passed the 20-row installed matrix and negative controls. A3 rechecked all 18 example files. |
 | 5. Rehearsed | [P4.4 blind AI evaluations](docs/developer-preview.md#p44-blind-integration-rehearsal) | Both Windows tasks passed unaided with fresh installs and hidden inputs. Repeat with fresh sessions and fixtures against A4. |
 | 6. Rehearsed locally | [P4.5 application evidence](docs/developer-preview.md#p45-promotion-rehearsal) | Local gates reject incomplete or mismatched evidence. Use the [A5 runbook](docs/application-evidence.md) on a real A4 bundle. |
-| 7. **Next** P6.1 / A3 | [Linux build repair and evidence](docs/alpha-candidate-evidence.md#a4-run-49113249557) | Freeze a new reviewed successor. Repeat A3 including cross-host fixtures, native worker tests and [Docker source checks](docs/releasing.md#linux-release-builds). Preserve `521469b` and its A4 attempt. |
+| 7. **Next** P6.1 / A3 | [Local post-assembly repairs](docs/alpha-candidate-evidence.md#local-comparison-repair-after-release-11) | Review and freeze the trace tests and [comparison lifecycle v3](docs/benchmarking.md#comparison-memory-and-process-lifetime). Repeat complete A3 including fixtures, worker tests, [Docker source checks](docs/releasing.md#linux-release-builds) and evidence regressions. |
 | 7b. A4 | [Wider campaign](docs/qualification-campaign.md) | On a new authorization, push only the clean successor to a new branch. Use standard public runners for one rehearsal. Require eight archives and four observations from that attempt. |
 | 7c. P6.2 / A5–A6 | [Experimental npm alpha](docs/implementation/04-preview-and-release.md#p62-verify-a5-promote-and-monitor) | Rerun applications and blind tasks on the unexpired A4 bundle, review A5 and obtain separate protected approval to promote those bytes on `next`. Verify public installs and observe seven clean days. |
 | 8. M7–M8 | [Beta operations](docs/implementation/08-application-acceptance.md#a6-and-m7-observe-real-releases) | Add signal analysis, image processing and regression. Validate three public alphas, the six-application matrix, 30 monitored days and the full beta contract before beta promotion. |
@@ -136,7 +139,7 @@ Never combine runs from different candidates into a pass.
 | P4.5 | A5 replay and promotion gates implemented and tested locally. Real candidate evidence, approval and hosted verification remain open. |
 | Performance M0–M3 | Current same-artifact timing inconclusive. No current accepted NumPy/peer ratio. Preserve Q1/Q2 decisions and retry budgets. The 80% NumPy throughput target needs comparable evidence before any claim. |
 | P3b.1–2 | Design completed, repair on hold. The last repeated large Wasm workload exceeded the 1 GiB stop. Reopen only with a testable ownership hypothesis. |
-| P6.1–2 | A4 stopped in Linux native builds at `521469b`. Repeat A3 on the repaired successor. Hosted success, A5 evidence, protected publication and post-release validation remain open. |
+| P6.1–2 | A4 stopped after assembly at `d7d8929`. Repeat A3 on the repaired successor. Hosted success, A5 evidence, protected publication and post-release validation remain open. |
 
 ## Scope and release decisions
 

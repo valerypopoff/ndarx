@@ -106,7 +106,7 @@ afterEach(async () => {
 });
 
 describe('retained benchmark provenance', () => {
-  it('labels real producer measurements with the retained package version, not the benchmark checkout', async () => {
+  async function comparisonFixture() {
     const packageRoot = await createPackageRoot();
     const version = '99.0.0-alpha.fixture';
     await mkdir(join(packageRoot, 'wasm-dist'));
@@ -125,6 +125,14 @@ const nativePath = require.resolve('../fixture.node');
 require.cache[nativePath] = { filename: nativePath, loaded: true, exports: {} };
 const wrap = (values) => ({
   values, dtype: 'float64', shape: [values.length],
+  getItem(spec) {
+    const [start, end] = spec.split(':').map(Number);
+    return wrap(this.values.subarray(start, end));
+  },
+  toF64TypedArray() {
+    if (values.length > 1_000_000) throw new Error('unbounded checksum copy');
+    return values.slice();
+  },
   sharesMemory(other) { return this.values.buffer === other.values.buffer; }
 });
 exports.arange = (size) => wrap(Float64Array.from({ length: size }, (_, index) => index));
@@ -146,25 +154,63 @@ exports.tier = 'native';
     const provenance = await writeProvenance(packageRoot, { packageIdentity: { name: 'ndarx', version } });
     const output = join(packageRoot, 'report.json');
     const runner = fileURLToPath(new URL('../../benchmarks/comparison-report.mjs', import.meta.url));
-    const result = spawnSync(process.execPath, [
+    const run = (...extra: string[]) => spawnSync(process.execPath, [
       '--expose-gc', runner,
       '--package-root', packageRoot, '--release-provenance', provenance,
-      '--skip-python', '--quick', '--case', 'add/float64/allocate/1K',
+      '--skip-python', '--quick', '--allocation-budget-mib', '1', ...extra,
       '--rounds', '6', '--target-ms', '0.1', '--warmup', '0',
       '--output', output,
     ], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+    return { packageRoot, version, output, run };
+  }
+
+  it('binds isolated cases to the retained package and hashes every input block including the tail', async () => {
+    const { packageRoot, version, output, run } = await comparisonFixture();
+    const manifest = JSON.parse(await readFile(new URL('../../benchmarks/comparison-cases.json', import.meta.url), 'utf8'));
+    const length = 1_000_003;
+    const tailId = 'add/float64/allocate/tail';
+    manifest.cases = [manifest.cases[0], { ...manifest.cases[0], id: tailId, label: 'tail', shape: [length] }];
+    const path = join(packageRoot, 'cases.json');
+    await writeFile(path, JSON.stringify(manifest));
+    const result = run('--manifest', path);
     expect(result.error?.message || result.stderr).toBe('');
     expect(result.status).toBe(0);
     const report = JSON.parse(await readFile(output, 'utf8'));
     expect(report.source.packageMode).toBe('retained-package');
     expect(report.source.packageIdentity.version).toBe(version);
     expect(report.claimEligibility.eligible).toBe(false);
-    expect(report.cases).toHaveLength(1);
+    expect(report.cases).toHaveLength(2);
+    expect(report.memory.cases.map(({ id }: { id: string }) => id)).toEqual([
+      'add/float64/allocate/1K', tailId,
+    ]);
+    const largest = Math.max(...report.memory.cases.map((sample: { maximumObservedRssBytes: number }) => sample.maximumObservedRssBytes));
+    expect(report.memory.maximumObservedRssBytes).toBe(report.memory.coordinatorMaximumRssBytes + largest);
+    expect(report.memory.maximumObservedRssGrowthBytes).toBe(report.memory.maximumObservedRssBytes - report.memory.initialRssBytes);
+    const full = Buffer.alloc(length * 8);
+    for (let i = 0; i < length; i++) full.writeDoubleLE(i, 8 * i);
+    expect(report.cases[1].inputChecksum).toMatchObject({
+      length, exactSha256: createHash('sha256').update(full).digest('hex'),
+      sampleValues: [0, Math.floor(length / 3), Math.floor(length * 2 / 3), length - 1],
+    });
     const measurements = report.cases[0].measurements.filter((entry: { library: string }) => entry.library === 'ndarx');
     expect(measurements).toMatchObject([
       { apiSurface: 'stable', libraryVersion: version },
       { apiSurface: 'experimental', libraryVersion: version },
     ]);
+  }, 15_000);
+
+  it('preserves the failed case ID and leaves no successful output if a later child fails', async () => {
+    const { output, run } = await comparisonFixture();
+    // This synthetic package implements add but deliberately lacks reshape.
+    const failingId = 'matmul/float64/allocate/64';
+    const result = run('--case', 'add/float64/allocate/1K', '--case', failingId);
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
+    const marker = JSON.parse(await readFile(`${output}.in-progress.json`, 'utf8'));
+    expect(marker.state).toBe('failed');
+    expect(marker.error).toContain(failingId);
+    expect(marker.error).toContain('reshape');
   }, 15_000);
 
   it('requires a regular in-package release record bound to the installed identity', async () => {

@@ -1491,6 +1491,15 @@ lifecycle policies to that identity before comparing any rows. Two results
 with different identities are never combined merely because their labels or
 array sizes look similar.
 
+Both `comparison-cases.json` and `comparison-cases-current.json` are pinned
+to LF in [Git attributes](../.gitattributes). Reports hash the manifest
+bytes that Node and Python actually consumed. Before replaying across
+operating systems, check `git ls-files --eol -- benchmarks/comparison-cases*.json`
+for LF in both the index and checkout. A CRLF archive can pass on its
+producing host and fail verification on a clean LF checkout. Keep that
+failure and recollect with the committed bytes. Never rewrite a report's
+digest to compensate.
+
 The current manifest deliberately distinguishes:
 
 - `stable`, the supported `ndarx` entry point whose overhead users actually
@@ -1527,21 +1536,48 @@ independently in its own process; it is not interleaved with Node peers. The rep
 throughput and median absolute deviation across rounds. Validation, fixture
 construction, hashing, and garbage collection are outside timed regions.
 
-Allocating cases cap each timed round by a declared output-byte budget (128 MiB
-by default). The current `bounded-output-<bytes>-bytes-v2` lifecycle requires
-Node `--expose-gc`, clears the previous result, and awaits four GC plus event-loop
-turns before every warmup batch, calibration probe and timed batch, and at case
-boundaries. GC, RSS observations and fixture validation remain outside timing.
-Synchronous GC alone did not let queued native finalizers run between batches;
-a full-policy local v1 attempt exhausted memory and remains an aborted/incomplete
-attempt with its original `in-progress` marker, not a baseline. The v2 runner records RSS before/after allocation batches
-and after drains, aborting on observed growth above 512 MiB from its pre-import
-baseline. This is a sampled diagnostic guard, not a hard process/peak memory cap;
-it cannot prevent OOM inside a single oversized batch or prove every finalizer ran.
-Python relies on CPython reference deallocation under the same per-round
-iteration cap. Historical v1 reports remain readable for diagnostic inspection,
-but cannot be compared with v2 or used at current candidate/protected boundaries.
-Rerun both sides with v2; never attribute a harness-policy change to a kernel win.
+### Comparison memory and process lifetime
+
+The current `bounded-output-<bytes>-bytes-v3` lifecycle keeps the 128 MiB
+default output budget per allocating batch. A4 requires that budget, three
+warmup calls, 12 rounds and a 150 ms target. Both languages use the same
+iteration cap. The verifier derives each cap from the operation, shape and
+allocation contract.
+
+For a multi-case run the coordinator starts one fresh Node process at a
+time in manifest order. A single-case invocation runs directly. All Node
+peers of a case run together under the original Williams schedule. Each
+peer has independent inputs. The coordinator checks each report against the
+manifest, loaded native and JavaScript hashes, package provenance and
+measurement policy before merging the separate NumPy pass. Only the
+coordinator owns the requested output. A failed child leaves a failure
+marker with the case ID.
+
+Each process requires `--expose-gc`. It clears the sink and awaits four
+GC and event-loop turns before warmup, calibration probes and timed
+batches. It also drains between validation steps. For large vectors, input
+validation reads native slices of at most one million elements and streams
+the independent arange reference in the same order. SHA-256 still covers
+every little-endian Float64 byte. Sample indices refer to the full vector.
+Setup, validation, hashing, process startup, GC and RSS sampling are
+outside the timed regions.
+
+The **512 MiB observed growth limit** applies in each Node process and
+to the combined run. RSS checkpoints include setup, input verification,
+both sides of allocation batches and finalizer drains. For multiple cases
+add the coordinator's largest sample to the largest **absolute** child
+sample, then subtract only the coordinator's pre-import RSS. This
+conservatively charges parent and child maxima even if they occurred at
+different times. For a single case count the process once. Reports must
+include the coordinator maximum and one consistent memory record per
+selected case, in order. This sampled check can miss transient peaks.
+The separate Python pass uses CPython reference deallocation.
+
+The [Release #11 investigation](alpha-candidate-evidence.md#a4-run-49119329329)
+records why v2 was replaced. Historical v1 and v2 reports remain readable
+for diagnostics. Current candidate and protected gates require v3.
+Remeasure both sides before making comparisons across the change.
+
 The report records that lifecycle identifier, exact iteration
 cap, thread settings, Node/CPU/runtime provenance, NumPy configuration, source
 revision, manifest path/SHA-256 and exact case selection, and dirty-worktree

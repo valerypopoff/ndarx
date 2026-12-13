@@ -7,9 +7,9 @@ The [competitive plan](docs/competitive-improvement-plan.md) and
 validation. Dated instructions below preserve their original context.
 The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
-passed on one host. The [successor](docs/alpha-candidate-evidence.md#a3-successor-521469b)
-passed local A3 and all hosted prerequisites at `521469b`. Three Linux
-release builds failed before compilation.
+passed on one host. The [Docker repair](docs/alpha-candidate-evidence.md#a3-successor-d7d8929)
+passed local A3 at `d7d8929`. Release #11 built and assembled all eight
+archives, then stopped during observations and ARM64 runtime testing.
 Large repeated work requires native. The general Wasm
 lifetime issue, hosted qualification, current speed and production readiness
 remain open.
@@ -62,8 +62,8 @@ local work into repeatable application, documentation and delivery checks.
 passed locally on Windows. Preserve the numerical and worker recovery
 regressions. [Two blind integrations](docs/developer-preview.md#p44-blind-integration-rehearsal)
 passed locally. The [A5 verifier](docs/application-evidence.md) is integrated.
-The [A4 failure](docs/alpha-candidate-evidence.md#a4-run-49113249557)
-has a local Docker workflow repair. Requalify the successor before another
+The [comparison and ARM64 trace repairs](docs/alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
+passed local replays. Requalify the successor before another
 [hosted campaign](docs/qualification-campaign.md).
 
 ## Current implementation checkpoint
@@ -124,7 +124,7 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
-| M6 | A4 stopped during Linux packaging at `521469b`. | Repeat A3 with Docker source checks, complete an authorized hosted rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
+| M6 | A4 stopped after assembly at `d7d8929`. Local regression checks passed. | Freeze both repairs, repeat A3, complete an authorized hosted rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
 | M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 

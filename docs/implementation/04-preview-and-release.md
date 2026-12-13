@@ -302,8 +302,10 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49113249557)
-records Linux build failures at `521469b`. Repeat A3 with the
+**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49119329329)
+records successful builds at `d7d8929`. The [local comparison and ARM64
+checks](../alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
+passed. Include both repairs in a new freeze. Repeat A3 with the
 [fixture](../testing.md#float32-fixture-reproducibility),
 [worker](../testing.md#native-worker-teardown) and
 [Docker source checks](../releasing.md#linux-release-builds). The

@@ -4,6 +4,46 @@ import { performance } from 'node:perf_hooks';
 export const COMPARISON_NODE_GC_POLICY = 'four-gc-and-event-loop-turns-outside-timed-regions-v2';
 export const COMPARISON_MAX_RSS_GROWTH_BYTES = 512 * 1024 * 1024;
 export const COMPARISON_RSS_OBSERVATION_POLICY = 'before-and-after-each-allocation-batch-and-after-finalizer-drain-v1';
+export const COMPARISON_CASE_RSS_POLICY = 'setup-checks-batches-drains-and-coordinator-plus-case-rss-v3';
+export const COMPARISON_DEFAULT_BUDGET_MIB = 128;
+export const COMPARISON_DEFAULT_BUDGET_BYTES = COMPARISON_DEFAULT_BUDGET_MIB * 1024 * 1024;
+export const comparisonLifecycleId = (bytes) => `bounded-output-${bytes}-bytes-v3`;
+
+export function outputBytesPerCall({ shape, operation }) {
+  const n = shape.at(-1);
+  if (operation === 'matmul') return n * n * 8;
+  if (operation === 'concatenate') return n * 2 * 8;
+  if (operation === 'sum') return 8;
+  return n * 8;
+}
+
+export function iterationCapFor(benchmarkCase, budgetBytes) {
+  const cap = 5_000_000;
+  if (benchmarkCase.allocation !== 'allocate') return cap;
+  return Math.max(1, Math.min(cap, Math.floor(budgetBytes / outputBytesPerCall(benchmarkCase))));
+}
+
+// The coordinator waits synchronously. Conservatively charge its maximum
+// plus the largest child RSS to the original pre-import baseline. A single
+// case runs directly in the fresh CLI process, so count that process once.
+export function comparisonMemory(coordinator, cases, isolated = cases.length > 1) {
+  let maximumObservedRssBytes = coordinator.maximumObservedRssBytes;
+  for (const entry of cases) {
+    const combined = (isolated ? coordinator.maximumObservedRssBytes : 0) + entry.maximumObservedRssBytes;
+    const growth = combined - coordinator.initialRssBytes;
+    if (growth > COMPARISON_MAX_RSS_GROWTH_BYTES) {
+      throw new Error(`${entry.id}: combined comparison RSS growth ${growth} bytes exceeded the ${COMPARISON_MAX_RSS_GROWTH_BYTES}-byte limit`);
+    }
+    maximumObservedRssBytes = Math.max(maximumObservedRssBytes, combined);
+  }
+  return {
+    initialRssBytes: coordinator.initialRssBytes,
+    coordinatorMaximumRssBytes: coordinator.maximumObservedRssBytes,
+    maximumObservedRssBytes,
+    maximumObservedRssGrowthBytes: maximumObservedRssBytes - coordinator.initialRssBytes,
+    cases,
+  };
+}
 
 /** Bound observed RSS growth while allowing queued native finalizers to run. */
 export function createComparisonLifecycle({

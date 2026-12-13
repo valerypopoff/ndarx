@@ -186,7 +186,7 @@ test('review identity is bound to original evidence and cannot be silently repla
 test('operation input and iteration contracts remain matched across all observations', () => {
   const pair = fixture();
   mutateReport(pair, 'candidate', 1, (report) => { report.cases[0].iterationCap += 1; });
-  invalid(pair, /operation inputs, allocation, schedule and peer versions/);
+  invalid(pair, /iterationCap does not match its allocation budget/);
   const inputs = fixture();
   mutateReport(inputs, 'candidate', 1, (report) => {
     const row = report.cases[0];

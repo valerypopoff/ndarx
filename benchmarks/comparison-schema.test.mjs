@@ -9,6 +9,7 @@ import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
 import { comparisonReport } from '../tests/support/candidate-observation-fixture.mjs';
 import {
   COMPARISON_NODE_GC_POLICY, COMPARISON_MAX_RSS_GROWTH_BYTES, COMPARISON_RSS_OBSERVATION_POLICY,
+  COMPARISON_CASE_RSS_POLICY,
 } from './comparison-lifecycle.mjs';
 
 import {
@@ -531,7 +532,7 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
   valid.comparisons = buildPairwiseComparisons(valid.cases);
   assert.deepEqual(validateComparisonEvidenceReport(valid), []);
   assert.ok(validateComparisonEvidenceReport(valid, { requireCurrentLifecycle: true })
-    .some((error) => error.includes('current v2 lifecycle')));
+    .some((error) => error.includes('current v3 lifecycle')));
 
   const currentLifecycle = structuredClone(valid);
   const lifecycleId = 'bounded-output-134217728-bytes-v2';
@@ -544,12 +545,29 @@ test('evidence report requires bounded lifecycle and thread provenance', () => {
   currentLifecycle.memory = { initialRssBytes: 100, maximumObservedRssBytes: 200, maximumObservedRssGrowthBytes: 100 };
   for (const row of currentLifecycle.cases) row.lifecyclePolicy = lifecycleId;
   currentLifecycle.comparisons = buildPairwiseComparisons(currentLifecycle.cases);
+  assert.deepEqual(validateComparisonEvidenceReport(currentLifecycle), []);
+  assert.ok(validateComparisonEvidenceReport(currentLifecycle, { requireCurrentLifecycle: true })
+    .some((error) => error.includes('current v3 lifecycle')));
+  const currentId = 'bounded-output-134217728-bytes-v3';
+  currentLifecycle.methodology.lifecycle.id = currentId;
+  currentLifecycle.methodology.lifecycle.rssObservation = COMPARISON_CASE_RSS_POLICY;
+  currentLifecycle.numpyPolicy.lifecyclePolicy = currentId;
+  const [single] = currentLifecycle.cases;
+  Object.assign(single, { lifecyclePolicy: currentId, outputBytesPerCall: 8000, iterationCap: 16777 });
+  currentLifecycle.comparisons = buildPairwiseComparisons(currentLifecycle.cases);
+  currentLifecycle.memory.cases = [{ id: single.id, ...currentLifecycle.memory }];
+  currentLifecycle.memory.coordinatorMaximumRssBytes = 200;
   assert.deepEqual(validateComparisonEvidenceReport(currentLifecycle, { requireCurrentLifecycle: true }), []);
   const zeroGrowth = structuredClone(currentLifecycle);
   zeroGrowth.memory = { initialRssBytes: 100, maximumObservedRssBytes: 100, maximumObservedRssGrowthBytes: 0 };
+  zeroGrowth.memory.cases = [{ id: single.id, ...zeroGrowth.memory }];
+  zeroGrowth.memory.coordinatorMaximumRssBytes = 100;
   assert.deepEqual(validateComparisonEvidenceReport(zeroGrowth, { requireCurrentLifecycle: true }), []);
   for (const change of [
     (report) => { delete report.memory; },
+    (report) => { report.memory.cases[0].initialRssBytes = 101; report.memory.cases[0].maximumObservedRssGrowthBytes = 99; },
+    (report) => { report.cases[0].iterationCap += 1; },
+    (report) => { report.cases[0].outputBytesPerCall -= 1; },
     (report) => { report.memory.initialRssBytes = -1; },
     (report) => { report.memory = { initialRssBytes: 0, maximumObservedRssBytes: 0, maximumObservedRssGrowthBytes: 0 }; },
     (report) => { report.memory = { initialRssBytes: 0, maximumObservedRssBytes: 100, maximumObservedRssGrowthBytes: 100 }; },

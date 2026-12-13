@@ -6,11 +6,14 @@ identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
 **2026-12-13.** The owner made the repository public before dispatch.
-[Run 49113249557](alpha-candidate-evidence.md#a4-run-49113249557) passed
-all 19 prerequisites. Three Linux release builds failed before compilation
-and cancellation was confirmed. Preserve `codex/p61-worker-repair`.
-Require a fresh A3 with [Docker source checks](releasing.md#linux-release-builds)
-and separate authorization for the next branch and attempt.
+[Run 49119329329](alpha-candidate-evidence.md#a4-run-49119329329) passed
+all 19 prerequisites, all builds and assembly. The fixed-thread comparison
+exceeded the memory limit and ARM64 trace checks failed. Cancellation was
+confirmed. Preserve `codex/p61-docker-repair` and the diagnostic archives.
+The [local replays](alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
+cleared both checks. Include the repairs in a fresh A3 with
+[Docker source checks](releasing.md#linux-release-builds).
+Obtain separate authorization for the next branch and attempt.
 
 ## Scope and access
 
@@ -35,7 +38,8 @@ and separate authorization for the next branch and attempt.
 
 ## Runner inventory and budget
 
-Use the [last run reaching assembly](https://github.com/valerypopoff/ndarx/actions/runs/36256516775)
+Release #11 reached assembly in 24 minutes 23 seconds. The table uses an
+[earlier run through assembly](https://github.com/valerypopoff/ndarx/actions/runs/36256516775)
 as a timing reference only. The 28 successful jobs through assembly took
 about 26 minutes of wall time. The history column uses the span from first
 to last timestamp in each job log rounded up per job. Later jobs failed
@@ -91,6 +95,31 @@ install checks assuming existing resources. If unavailable, reprice first.
 A6 needs a separate decision. Allow 21 hosted jobs (15 L, 2 W, 4 M),
 roughly 10 minutes each plus 20 more for publication. This estimate
 excludes recovery and human time.
+
+## Local observation replay
+
+To check a change to the runner against a failed attempt, use a disposable
+checkout with the pinned Linux Node and Python versions from
+[`release.yml`](../.github/workflows/release.yml). Install the locked
+benchmark dependencies as in the observations job. Validate the original
+archive ZIP digest before extracting it into `release-packages/`. Match
+the full source revision to the retained **package** build identity.
+Record the runner changes separately. Use a fresh output path and an
+explicitly local repository and run identity.
+
+```sh
+npm run release:observe -- \
+  --release-directory release-packages \
+  --output-directory local-observations \
+  --repository local/ndarx-replay \
+  --source-revision "$ARCHIVE_SOURCE_REVISION" --run-id 1 --run-attempt 1
+```
+
+Use the [committed case manifests](benchmarking.md#operation-aligned-comparison-contract)
+on both producer and verifier hosts. Keep failed markers alongside earlier
+attempts. Check all four reports with `verifyCandidateObservationBundle`
+against the local identity and original archives, then check that the
+hosted identity is rejected. Only a new hosted run can supply A4 evidence.
 
 ## Authorized execution only
 

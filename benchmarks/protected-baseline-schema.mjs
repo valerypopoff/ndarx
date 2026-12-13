@@ -14,6 +14,7 @@ import {
   validateComparisonManifest,
 } from './comparison-schema.mjs';
 import { BENCHMARK_THREAD_ENV_KEYS } from './environment.mjs';
+import { COMPARISON_DEFAULT_BUDGET_BYTES, comparisonLifecycleId } from './comparison-lifecycle.mjs';
 import {
   fail, requireValue, same, fields, nonempty, timestamp, readJson,
   protectedEvidenceDigest, validateProtectedEnvelope,
@@ -89,8 +90,8 @@ function validatePolicy(policy) {
     'fixed-one-thread policy must pin every numeric thread variable');
   same(measurement.methodology?.timing, { targetMillisecondsPerRound: 150, rounds: 12, warmupCalls: 3 },
     'full canonical timing policy');
-  requireValue(measurement.methodology?.lifecycle?.id === 'bounded-output-134217728-bytes-v2'
-    && measurement.methodology.lifecycle.allocationIterationBudgetBytes === 134217728,
+  requireValue(measurement.methodology?.lifecycle?.id === comparisonLifecycleId(COMPARISON_DEFAULT_BUDGET_BYTES)
+    && measurement.methodology.lifecycle.allocationIterationBudgetBytes === COMPARISON_DEFAULT_BUDGET_BYTES,
   'full canonical allocation/lifecycle policy required');
 }
 

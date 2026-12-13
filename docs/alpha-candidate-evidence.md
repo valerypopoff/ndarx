@@ -11,6 +11,163 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## A4 run 49119329329
+
+**2026-12-13. Stopped after assembly. Cancellation confirmed.**
+After [clean A3](#a3-successor-d7d8929), the owner authorized one new
+branch and one non-publishing run. [Release #11](https://github.com/valerypopoff/ndarx/actions/runs/49119329329)
+attempt 1 resolved `codex/p61-docker-repair` to
+`d7d8929338d2b1882d415887dae0194d20116964`. The dispatch used
+`mode=rehearsal` and that full `source_revision`. From 14:06:33 to
+14:33:02 UTC GitHub recorded 36 successes, two failures and 12 cancellations.
+
+All 19 prerequisites, seven native builds, Wasm and [assembly](https://github.com/valerypopoff/ndarx/actions/runs/49119329329/job/151104534619)
+passed. The four Linux builds reported the clean candidate SHA. Both
+registry tests, both packed Wasm tests and all four x64 Linux runtime
+checks passed. Release #10's Docker blocker cleared.
+
+- [Retained observations](https://github.com/valerypopoff/ndarx/actions/runs/49119329329/job/151104830435)
+  failed in `comparison-fixed-1` on Node 24.18.0. Sampled RSS growth was
+  719,032,320 bytes (685.7 MiB) against 536,870,912 bytes (512 MiB).
+  The stack shows the drain before warmup. The log does not name the case.
+  The artifact contains two failure markers and no completed reports.
+- [ARM64 musl Node 22](https://github.com/valerypopoff/ndarx/actions/runs/49119329329/job/151104830616)
+  passed 29 of 30 telemetry tests. The trace copy test required positive
+  RSS. The logs of the three cancelled ARM64 runtime jobs also show that
+  assertion before cancellation. Their final job conclusions remain cancelled.
+
+The remaining jobs were cancelled under the campaign stop rule. No finalized
+candidate, A5 decision, promotion, tag or publication resulted. Preserve
+the original archives as diagnostic inputs only. Remote `main` stayed at
+`5d1616b`.
+
+**Local follow-up outside the candidate.** The pinned ARM64 Node 22
+Alpine image reported zero RSS under emulation and reproduced the trace
+failure. The revised test checks a distinct report sample and exact
+preservation of the captured value. A local Node 22 replay also exposed a
+race between worker startup and the 500 ms test deadline. Test timeout
+termination separately from delivery of a phase followed by an incomplete
+worker exit. Neither production limits nor the test deadline changed.
+With the retained root and ARM64 musl binaries, all 30 telemetry tests
+then passed on both pinned Alpine Node majors. Zero RSS supplies no
+memory qualification. Windows Node 22 and 24 each passed the native
+packed smoke tests, including 30 telemetry, 44 batch and five financial
+tests. These checks do not complete the cancelled jobs.
+
+An instrumented Debian x64 Node 24.18.0 diagnostic used the retained
+Linux GNU binary and root, one thread and the original Node case order.
+It omitted Python. The same guard failed at the first warmup of
+`sum/float64/scalar-result/10M` with 685,506,560 bytes of growth.
+RSS was already 424,546,304 bytes on entry to that case. Four independent
+10M Float64 inputs alone require 320,000,000 bytes. A fresh process
+running only that case recorded 417,067,008 bytes of growth at the
+standard checkpoints. A separate pre-drain reading reached 713,449,472
+bytes total. These results implicate accumulated memory and setup costs.
+They do not identify the hosted case conclusively or establish a leak.
+The [local comparison repair](#local-comparison-repair-after-release-11)
+preserves the 512 MiB guard and every case. No comparative timing result
+is accepted.
+
+Keep the request, metadata, 624-entry log ZIP, diagnostics and both
+downloaded ZIPs under `target/a4-d7d8929/`. Both downloads matched
+GitHub's sizes and SHA-256 digests. The archive validator checked the
+root, seven platform packages and embedded source identity.
+
+| File | SHA-256 |
+| --- | --- |
+| `logs-49119329329-1.zip` | `e6796615dc253514d4d22ca1d705a3c87f776dac04e079e2167d9f95227f4d6a` |
+| `release-packages-49119329329-1.zip` | `e679499e3413111448854beabd657bb84282042bf5fd4891f9f75533de5ddebd` |
+| `release-packages/manifest.json` | `5afea80b4575efebc797d9d3fc81794ddad817843daa727161832a9979b1d50b` |
+| `candidate-observations-49119329329-1.zip` | `68564f2bf73be25109e2d6a7608f1441aa717a074fe524cda1a7e649f1902e7e` |
+
+## Local comparison repair after Release 11
+
+**2026-12-13. Diagnostic replay only.** The Linux x64 experiments under
+`target/p61-comparison/` used the retained root and GNU packages from
+Release #11. The application binaries have the original `d7d8929`
+identity. The revised benchmark and verifier are local changes.
+
+- A smaller 16 MiB output budget alone still exceeded the guard at the
+  10M sum. Worker threads left substantial RSS in the shared process.
+  Their post-drain check passed narrowly while setup reached more than
+  663 MB of total RSS. Keep these experiments separate from qualification.
+- [Lifecycle v3](benchmarking.md#comparison-memory-and-process-lifetime)
+  isolates the Node cases, measures setup, streams input checksums and
+  includes the coordinator in the guard. The 128 MiB output budget, all
+  23 cases, independent peer inputs, 12 rounds, 150 ms target and three
+  warmups are unchanged. Fresh processes also change warm state.
+  Discard cross-version throughput comparisons.
+- On Debian x64 Node 24.18.0 with Python 3.12.10, NumPy 2.2.6 and
+  threadpoolctl 3.6.0, both schedules passed the producer's report
+  verifier against the original archive manifest. The 10M sum still
+  dominated memory. Combined sampled growth was 435,552,256 bytes
+  (415.4 MiB) at one thread and 438,112,256 bytes (417.8 MiB) with
+  inherited threads. Keep `full1/out/1.json` and
+  `full1/out/inherited.json` with the runner snapshot and log.
+
+**Retained portability failure.** The first [four-report local
+replay](qualification-campaign.md#local-observation-replay) sealed inside
+Linux. The Windows checkout rejected its comparison manifest hashes.
+The source tar from Git on Windows contained CRLF in
+`benchmarks/comparison-cases.json` (6,138 bytes). The committed blob and
+verifying checkout contained LF (6,096 bytes). Keep `profile1/` and
+`bundle-check.log` for that failure. Git now pins both comparison
+manifests to LF. A fresh archive with automatic CRLF conversion enabled
+matched the committed blobs exactly. The verifier still requires exact
+manifest digests.
+
+**Verified local replay.** With the LF archive, the Linux collector
+sealed both 23-case comparisons, the native/Wasm comparison and the
+native memory report. The 10M sum produced the largest samples again.
+Combined growth was 434,028,544 bytes (413.9 MiB) at one thread and
+438,157,312 bytes (417.9 MiB) with inherited threads. Both stayed
+within 512 MiB. Windows Node 22.22.3 and 24.15.0 each verified all four
+reports and rejected both the earlier CRLF bundle and substitution of
+the hosted run identity. Input, peer output and mutation checks matched
+`full1/` in both schedules. Timing was excluded from that comparison.
+
+Keep `profile2/out/local-observations/` and `local-comparison-v3-lf.zip`
+under `target/p61-comparison/`. The local observation manifest SHA-256
+is `7fe38ff15be9119efaf26201a6c3d763abc6553f74f2929d69ddc5ddbf8d1e52`.
+On the working checkout's existing Windows builds, each Node major
+passed 5,562 native tests and 5,457 forced scalar Wasm tests with 105
+native-only skips. Each also passed 225 focused checks. The broader
+Node 24 comparison and diagnostic suites passed 628 checks on Windows.
+The three skipped POSIX cases passed separately on Linux.
+
+These diagnostics cannot complete Release #11. Review and freeze the
+successor with the trace tests, repeat full A3 and require a fresh
+authorized A4 before A5.
+
+## A3 successor d7d8929
+
+**2026-12-13. Historical A3 pass.** The Docker repair at
+`d7d8929338d2b1882d415887dae0194d20116964`, tree
+`357b035e453e598df79fd3f412d30e768fc47d6d`, changed ten files since
+`521469b`. Both frozen checkouts matched the 699 reviewed source files.
+The 98 Windows commands passed from 17:45 to 18:05 Tbilisi time. Linux
+checks used separate clean clones of the frozen bundle.
+
+| Gate | Result on the frozen source |
+| --- | --- |
+| Windows | 827 default and 824 no-default core tests. Node 22.22.3 and 24.15.0 each passed 5,558 native and 5,453 scalar Wasm tests with 105 native-only skips. Parity covered 791 direct fixtures, 336 randomized fixtures, eight ownership checks and five errors. |
+| Linux x64 | Debian 12, glibc 2.36, Rust 1.95.0. Node 22.23.5 and 24.22.3 each passed 5,558 debug tests, 27 optimized regressions and 30 sequential worker exits. |
+| Linux builds | All four pinned GNU and musl x64 and ARM64 builds produced the expected binary and embedded the frozen commit. Four output mappings and six rejection controls passed. |
+| Fixtures and installs | 96 files unchanged across Windows Python 3.12 and 3.14 and pinned Linux NumPy with default and Nehalem selection. Both Windows majors passed native and root-only installs, upgrade and recovery checks. Linux Node 24 passed all three root-only Wasm flavors, 79 tests and 34,944 bounded comparisons. |
+| Applications and memory | 139,776 bounded comparisons across 20 Windows rows, all below half their error allowance. Four explicit-GC probes and 30 ordinary controls passed. Maximum sampled RSS was 842,977,280 bytes and maximum growth was 94,613,504 bytes. |
+| Audits | Both root npm audits clean. Strict Cargo audit passed with the existing two exceptions. Isolated legacy benchmark tools still reported five high and three critical findings. |
+
+The private set under `target/p61-docker-a3/` includes 423 verified
+files and an index of 15 build outputs. The application memory controls
+do not measure the comparison runner's working set.
+
+| File | SHA-256 |
+| --- | --- |
+| `a3-index.json` | `dd1cd3672413555a6d37ac13b0a799ba21deb3904b46b40b25b3eb7b8752034e` |
+| `docker-index.json` | `30c9798b48c22d1bf8c7c35f4f36b8d84e27b919b59ed69cafd0ca7a170307bf` |
+| `linux-native-index.json` | `9201e3cfc171b93b3d7554e875725700f304ee35c34a4939dc775e7582a8638c` |
+| `private-local-a3-d7d8929.zip` | `19e716779629382b6bf33af07699976f5e9ba8bc8513814a55bb671817b1ef14` |
+
 ## A4 run 49113249557
 
 **2026-12-13. Linux release builds failed. Cancellation confirmed.**
@@ -64,8 +221,8 @@ documentation and harness type checks passed.
 Preserve the request, metadata, original logs and local checks under
 `target/a4-521469b/`. The 346-entry archive `logs-49113249557-1.zip`
 has SHA-256 `e764ddb5ebec94541cd79fae24bb35c864becd63d841f6f52123d2290fb4956f`.
-The local workflow edits are outside this attempt and require a new
-freeze, A3 and authorization before another branch and A4.
+The [Docker successor](#a3-successor-d7d8929) qualified the workflow
+edits separately and cleared the builds on Release #11.
 
 ## A3 successor 521469b
 
@@ -978,7 +1135,9 @@ between candidates.
 - [x] The [successor at `5026f5a`](#a3-successor-5026f5a) passed local A3. Its [A4 attempt](#a4-run-49105615890) failed fixture freshness.
 - [x] The [fixture repair](#a3-successor-21b10aa) passed clean A3 and hosted regeneration. Its [A4 attempt](#a4-run-49109134731) failed both Ubuntu native suites.
 - [x] The [worker repair](#a3-successor-521469b) passed A3 and both hosted Ubuntu suites. [Release #10](#a4-run-49113249557) failed during Linux packaging.
-- [ ] The Linux build repair passes its own clean A3, including the Docker source checks.
+- [x] The [Docker repair](#a3-successor-d7d8929) passed clean A3 and all hosted builds. [Release #11](#a4-run-49119329329) stopped during comparison and ARM64 checks.
+- [x] Local ARM64 musl telemetry and both full comparison schedules passed on the retained archives with revised tests and runner.
+- [ ] Repeat clean A3 on a new reviewed successor containing both repairs.
 - [ ] The hosted archive bundle and four observations are retained and validate together.
 - [ ] The complete A5 matrix and both blind tasks pass on that unexpired bundle. The approved report digest and decision are recorded.
 - [ ] Promotion, registry verification, incident ownership and seven monitored days pass. Track M7 separately for every release.

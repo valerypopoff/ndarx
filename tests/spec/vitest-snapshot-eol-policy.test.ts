@@ -29,12 +29,17 @@ function expectLfCheckoutPolicy(path: string): void {
   expect(attributes.get('eol')).toBe('lf');
 }
 
-describe('rewritten checkout file policy', () => {
+describe('checkout byte stability', () => {
   it('keeps rewritten snapshots LF-stable under core.autocrlf', () => {
     expectLfCheckoutPolicy(SNAPSHOT_PATH);
   });
 
   it('keeps pinned generated fixture JSON LF-stable under core.autocrlf', () => {
     for (const path of GENERATED_FIXTURE_PATHS) expectLfCheckoutPolicy(path);
+  });
+
+  it('keeps both comparison manifest digests stable across checkout platforms', () => {
+    expectLfCheckoutPolicy('benchmarks/comparison-cases.json');
+    expectLfCheckoutPolicy('benchmarks/comparison-cases-current.json');
   });
 });
