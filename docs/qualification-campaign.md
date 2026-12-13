@@ -6,14 +6,14 @@ identifies the immutable local A3 result and any stop conditions. This plan
 does not authorize a transfer, a charge, a tag or a registry operation.
 
 **2026-12-13.** The owner made the repository public before dispatch.
-[Run 49119329329](alpha-candidate-evidence.md#a4-run-49119329329) passed
-all 19 prerequisites, all builds and assembly. The fixed-thread comparison
-exceeded the memory limit and ARM64 trace checks failed. Cancellation was
-confirmed. Preserve `codex/p61-docker-repair` and the diagnostic archives.
-The [local replays](alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
-cleared both checks. Include the repairs in a fresh A3 with
-[Docker source checks](releasing.md#linux-release-builds).
-Obtain separate authorization for the next branch and attempt.
+The [repaired source](alpha-candidate-evidence.md#a3-successor-48c620e)
+passed A3. Both macOS jobs received runners in
+[Release #13](alpha-candidate-evidence.md#a4-run-49153173273). Investigate
+the Node 22 native composition RSS failure before another run. Preserve
+`codex/p61-observation-repair` at `48c620e` and the [Release #11
+diagnostics](alpha-candidate-evidence.md#a4-run-49119329329). The hosted
+comparison and ARM64 musl regressions still need verification.
+Require fresh authorization before another complete attempt.
 
 ## Scope and access
 
@@ -125,8 +125,10 @@ hosted identity is rejected. Only a new hosted run can supply A4 evidence.
 
 1. Confirm a passing [A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
    and explicit approval for the ledger SHA, branch and budget. Check for
-   running or queued duplicates. Push only the approved local SHA to a
-   **new** candidate branch. Do not push main, open a PR, move an existing
+   running or queued duplicates. For a new source, push only the approved
+   local SHA to a **new** candidate branch. After a runner-capacity stop,
+   verify the unchanged frozen branch against the A3 ledger before any
+   approved fresh dispatch. Do not push main, open a PR, move an existing
    ref or create a tag. A main push or PR would trigger 13 more CI jobs and
    up to five safety jobs in addition to the reusable workflows.
 2. Compare the remote branch SHA with the ledger. Dispatch

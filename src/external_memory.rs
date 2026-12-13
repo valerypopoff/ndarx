@@ -1,8 +1,8 @@
 //! V8 pressure accounting belongs to the JS wrapper, never a core/Rayon Drop.
 //!
 //! Each environment charges a backing allocation once, even when many views
-//! retain it. Only napi-rs finalization releases a charge. The registry borrow
-//! must end before calling N-API: increasing pressure can collect other arrays.
+//! retain it. Only napi-rs finalization releases a successful charge. The
+//! registry borrow must end before N-API calls: pressure can collect other arrays.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -147,6 +147,37 @@ pub(crate) struct MemoryCharge {
     _thread_bound: PhantomData<Rc<()>>,
 }
 
+// A few large buffers can outpace incremental marking when background marking
+// is delayed. Give V8 opportunities to advance while reporting their actual
+// capacity. Small allocations still need one call, and views need none.
+const PRESSURE_STEP: i64 = 512 * 1024;
+
+fn register_backing(
+    key: Key,
+    bytes: i64,
+    mut adjust: impl FnMut(i64) -> Result<i64>,
+) -> Result<MemoryCharge> {
+    let delta = ALLOCATIONS.with(|entries| entries.borrow_mut().retain(key, bytes));
+    let mut reported = 0;
+    while reported < delta {
+        let step = (delta - reported).min(PRESSURE_STEP);
+        if let Err(error) = adjust(step) {
+            // The wrapper has no charge token yet. Roll back only the bytes
+            // accepted by V8, once, without keeping the registry borrowed.
+            ALLOCATIONS.with(|entries| entries.borrow_mut().release(key));
+            if reported > 0 {
+                adjust(-reported)?;
+            }
+            return Err(error);
+        }
+        reported += step;
+    }
+    Ok(MemoryCharge {
+        key,
+        _thread_bound: PhantomData,
+    })
+}
+
 /// Return-only boundary: every array result, including array-list elements,
 /// becomes the existing JS NdArray class through this one conversion path.
 pub struct ArrayOutput {
@@ -176,21 +207,10 @@ impl ToNapiValue for ArrayOutput {
             return Ok(value);
         }
         let array = unsafe { NdArray::from_napi_mut_ref(raw_env, value)? };
-        let delta = ALLOCATIONS.with(|entries| entries.borrow_mut().retain(key, bytes));
-        array.charge = Some(MemoryCharge {
-            key,
-            _thread_bound: PhantomData,
-        });
-        if delta != 0 {
-            let mut env = unsafe { Env::from_raw(raw_env) };
-            if let Err(error) = env.adjust_external_memory(delta) {
-                // No successful charge: undo the registry entry, and prevent the
-                // newly wrapped object's finalizer from subtracting it later.
-                array.charge = None;
-                ALLOCATIONS.with(|entries| entries.borrow_mut().release(key));
-                return Err(error);
-            }
-        }
+        let mut env = unsafe { Env::from_raw(raw_env) };
+        array.charge = Some(register_backing(key, bytes, |step| {
+            env.adjust_external_memory(step)
+        })?);
         Ok(value)
     }
 }
@@ -214,7 +234,58 @@ impl ObjectFinalize for NdArray {
 
 #[cfg(test)]
 mod tests {
-    use super::Allocations;
+    use super::{register_backing, Allocations, ALLOCATIONS, PRESSURE_STEP};
+
+    #[test]
+    fn reports_exact_capacity_in_bounded_steps_and_skips_shared_views() -> napi::Result<()> {
+        for bytes in [1, PRESSURE_STEP, PRESSURE_STEP + 1, 64_000_000] {
+            let key = (1, 2);
+            let mut steps = Vec::new();
+            let mut adjust = |step| {
+                // N-API can reenter the registry through unrelated finalizers.
+                ALLOCATIONS.with(|entries| {
+                    let mut ledger = entries.borrow_mut();
+                    assert_eq!(ledger.retain((1, 3), 32), 32);
+                    assert_eq!(ledger.finalize((1, 3)), 32);
+                });
+                steps.push(step);
+                Ok(0)
+            };
+            let owner = register_backing(key, bytes, &mut adjust)?;
+            let view = register_backing(key, bytes, adjust)?;
+            assert_eq!(steps.iter().sum::<i64>(), bytes);
+            assert!(steps.iter().all(|s| (1..=PRESSURE_STEP).contains(s)));
+            assert_eq!(steps.len() as i64, (bytes - 1) / PRESSURE_STEP + 1);
+            ALLOCATIONS.with(|entries| {
+                assert_eq!(entries.borrow_mut().finalize(owner.key), 0);
+                assert_eq!(entries.borrow_mut().finalize(view.key), bytes);
+            });
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_charge_rolls_back_only_successful_steps() {
+        for fail_at in 0..3 {
+            let key = (2, 4);
+            let mut calls = Vec::new();
+            let result = register_backing(key, PRESSURE_STEP * 2 + 7, |step| {
+                calls.push(step);
+                if calls.len() == fail_at + 1 {
+                    return Err(napi::Error::from_reason("simulated charge failure"));
+                }
+                Ok(0)
+            });
+            assert!(result.is_err());
+            let mut expected = vec![PRESSURE_STEP; fail_at];
+            expected.push(if fail_at == 2 { 7 } else { PRESSURE_STEP });
+            if fail_at > 0 {
+                expected.push(-(fail_at as i64) * PRESSURE_STEP);
+            }
+            assert_eq!(calls, expected);
+            ALLOCATIONS.with(|entries| assert!(!entries.borrow().entries.contains_key(&key)));
+        }
+    }
 
     #[test]
     fn views_charge_once_until_the_last_owner() {

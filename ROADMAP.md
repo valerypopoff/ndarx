@@ -7,9 +7,9 @@ The [competitive plan](docs/competitive-improvement-plan.md) and
 validation. Dated instructions below preserve their original context.
 The [local Windows preview](docs/developer-preview.md#windows-qualification-6f8c108)
 and its [feedback kit](docs/developer-preview.md#windows-feedback-kit-6f8c108)
-passed on one host. The [Docker repair](docs/alpha-candidate-evidence.md#a3-successor-d7d8929)
-passed local A3 at `d7d8929`. Release #11 built and assembled all eight
-archives, then stopped during observations and ARM64 runtime testing.
+passed on one host. The [repaired source](docs/alpha-candidate-evidence.md#a3-successor-48c620e)
+passed clean A3 at `48c620e`. [Release #13](docs/alpha-candidate-evidence.md#a4-run-49153173273)
+stopped at the macOS ARM64 Node 22 native memory check.
 Large repeated work requires native. The general Wasm
 lifetime issue, hosted qualification, current speed and production readiness
 remain open.
@@ -124,7 +124,7 @@ M0–M8 below are release milestones. The similarly numbered M0–M3 in the
 | M3 | Direct and randomized conformance, safety harnesses and CI policy exist. The batch worker passes the new rejection and recovery tests. | Preserve the regressions, verify P4.0 hosted execution and obtain candidate detector and campaign evidence. |
 | M4 | Initial release/registry/supply-chain machinery, retained observation binding, follow-up-alpha policy, retention and promotion firewall implemented locally. | A5 promotion binding, protected authority and exact hosted execution. |
 | M5 | Documentation, generated reference, examples, diagnostics, limitations, checklist and bounded current-claim checking DONE locally. | Empty-project integrations and exact retained link/sample evidence. |
-| M6 | A4 stopped after assembly at `d7d8929`. Local regression checks passed. | Freeze both repairs, repeat A3, complete an authorized hosted rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
+| M6 | A3 passed at `48c620e`. A4 is blocked on macOS Node 22 native memory. | Resolve the memory failure, requalify changed source, complete a newly authorized rehearsal, A5 with fresh blind tasks, then authorized A6 and seven clean days. |
 | M7 | Not started. | Three validated alphas, six installed applications, upgrade and incident drills and 30 monitored days. |
 | M8 | Not started. | Contract freeze, selected interchange, full beta dtype matrix, protected performance/memory gates, and `beta.1` release approval. |
 

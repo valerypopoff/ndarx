@@ -186,13 +186,23 @@ if (mode === 'ledger-worker') {
     assert.deepEqual(Array.from(np.toTypedArray(correlation)), Array(width * width).fill(1));
   };
   const samples = [];
+  const checkMemory = (ok, message) => {
+    if (!ok) {
+      assert.fail(`${message}\n${JSON.stringify({
+        mode, node: process.version, v8: process.versions.v8,
+        platform: process.platform, arch: process.arch,
+        serialMarking: process.execArgv.includes('--no-concurrent-marking'),
+        batch: samples.length, samples,
+      })}`);
+    }
+  };
   for (let i = 0; i < 10; i++) {
     batch();
     await turn(); await turn(); await turn();
     samples.push(process.memoryUsage());
-    assert.ok(samples.at(-1).rss < 768 * MIB, 'composed allocation RSS exceeded 768 MiB');
+    checkMemory(samples.at(-1).rss < 768 * MIB, 'composed allocation RSS reached 768 MiB');
   }
-  assert.ok(samples.at(-1).rss - samples[2].rss < 128 * MIB, 'composed allocation retains old batches');
+  checkMemory(samples.at(-1).rss - samples[2].rss < 128 * MIB, 'composed allocation retains old batches');
   console.log(JSON.stringify({ mode, samples }));
 } else if (soakParent) {
   assert.equal(typeof globalThis.gc, gcControlParent ? 'function' : 'undefined', 'invalid soak GC policy');

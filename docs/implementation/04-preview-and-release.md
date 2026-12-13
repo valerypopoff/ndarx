@@ -302,17 +302,17 @@ above and add negative and positive cases for that binding.
 
 ## P6.1 Prepare one cost-reviewed wider-platform campaign
 
-**Reopened 2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49119329329)
-records successful builds at `d7d8929`. The [local comparison and ARM64
-checks](../alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
-passed. Include both repairs in a new freeze. Repeat A3 with the
+**2026-12-13.** The [A4 ledger](../alpha-candidate-evidence.md#a4-run-49153173273)
+records a macOS ARM64 Node 22 native RSS failure before package builds.
+The [A3 freeze](../alpha-candidate-evidence.md#a3-successor-48c620e)
+at `48c620e` passed with both Release #11 repairs, including the
 [fixture](../testing.md#float32-fixture-reproducibility),
 [worker](../testing.md#native-worker-teardown) and
 [Docker source checks](../releasing.md#linux-release-builds). The
 [campaign review](../qualification-campaign.md) covers all seven native
 targets and the bounded Wasm policy. Large repeated workloads require
-native. Confirm spend, retention and separate authorization for the new
-branch and single rehearsal before starting A4. Repeat preparation for
+native. Verify the branch, spend, retention and fresh authorization for one
+complete rehearsal before starting A4. Repeat preparation for
 any change to the frozen source.
 
 1. Select exact targets from `package-contract.mjs` and describe any intended

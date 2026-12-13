@@ -2,12 +2,10 @@
 
 **Reconciled 2026-12-13.** [plan.md](../plan.md) owns scheduling.
 The [application protocol](implementation/08-application-acceptance.md)
-replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-d7d8929)
-passed at `d7d8929`. Its [hosted run](alpha-candidate-evidence.md#a4-run-49119329329)
-passed all builds and stopped during observation and ARM64 checks.
-[Local replays](alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
-passed with the two repairs. Repeat
-A3 on the repaired source before a new
+replaces the former external tester requirement. The [A3 successor](alpha-candidate-evidence.md#a3-successor-48c620e)
+passed at `48c620e`. Its [latest hosted run](alpha-candidate-evidence.md#a4-run-49153173273)
+failed the macOS ARM64 Node 22 native memory check. Investigate the
+composition workload and requalify changed source before a newly authorized
 [single non-publishing campaign](qualification-campaign.md).
 Historical approvals apply only to their original attempts.
 
@@ -145,8 +143,8 @@ the separate protected publication approval and authority requirements.
 | A0 | Ledger, operator access, matrix, blind grading and authority | Prepare alongside A1–A3 | PARTIAL. Confirm access and task readiness. |
 | A1 | Coherent contract/workflow, Float64 ergonomics, usable scorecard tooling | Product work and A1.4 repair complete locally | DONE locally — schema-2 portable identity preserves per-install receipts; no 2.5.3 scorecard has been timed |
 | A2 | Exact included-source dispositions and truthful limitations | Complete; timing is a separate queue | DONE locally — all three inclusion decisions record limitations; Q1/Q2 measurement acceptance remains OPEN |
-| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | OPEN for a successor after the `d7d8929` pass. Local comparison and ARM64 musl replays passed. Freeze both repairs and repeat the full matrix. |
-| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | FAILED comparison RSS and ARM64 trace checks in `49119329329`. Cancellation confirmed. Eight archives retained for diagnosis only. Require a new reviewed SHA and authorization. |
+| A3 | Reviewed source freeze and complete source-specific validation, after A1 product work and A2 source disposition | 1–3 engineering days including setup | PASSED at `48c620e` with the comparison and ARM64 musl repairs. Repeat for any source change. |
+| A4 | Hosted exact-archive rehearsal and four observations, after A3 | 1–2 hours plus queues for one attempt. Replan any repair. | BLOCKED by the 768 MiB native composition check on macOS Node 22 in `49153173273`. No archives. Resolve before a newly authorized full rehearsal. |
 | A5 | Same-bundle installed applications, blind grading and decision after A4 | Rehearse before freeze and finish within candidate lifetime | OPEN |
 | A6 | Authorized promotion, registry verification and seven-day clean validation | 1–2 operator days plus soak | OPEN; follow-through |
 

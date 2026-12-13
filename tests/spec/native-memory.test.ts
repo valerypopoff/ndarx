@@ -6,12 +6,12 @@ import { NATIVE_MEMORY_FIELDS, readNativeMemorySnapshot, SOAK_ROWS, validateSoak
 import { EXPORT_LENGTHS, finishExportReport, validateExportSamples, verifyValues } from '../support/native-export-soak.mjs';
 
 const child = fileURLToPath(new URL('../support/native-memory-child.mjs', import.meta.url));
-const run = (mode: string, exposeGc: boolean) => {
+const run = (mode: string, flag?: '--expose-gc' | '--no-concurrent-marking') => {
   const env: NodeJS.ProcessEnv = { ...process.env, NDARX_FORCE_WASM: '' };
   // A caller's NODE_OPTIONS must not silently expose GC in the ordinary test.
   delete env.NODE_OPTIONS;
   const result = spawnSync(process.execPath, [
-    ...(exposeGc ? ['--expose-gc'] : []), child, mode,
+    ...(flag ? [flag] : []), child, mode,
   ], { env, encoding: 'utf8', windowsHide: true, timeout: 60_000 });
   expect(result.error, result.error?.message).toBeUndefined();
   expect(result.status, result.stderr || result.stdout).toBe(0);
@@ -58,23 +58,27 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
   }, 35_000);
 
   it('preserves view, copy and exported-buffer lifetimes across collection and errors', () => {
-    expect(run('lifetime', true).mode).toBe('lifetime');
+    expect(run('lifetime', '--expose-gc').mode).toBe('lifetime');
   }, 65_000);
 
   it('bounds repeated allocations without explicit garbage collection', () => {
-    expect(run('ordinary', false).samples).toHaveLength(24);
+    expect(run('ordinary').samples).toHaveLength(24);
   }, 65_000);
 
   it('reclaims composed reduction, broadcast, view and small-matrix results without explicit GC', () => {
-    expect(run('composition', false).samples).toHaveLength(10);
+    expect(run('composition').samples).toHaveLength(10);
+  }, 65_000);
+
+  it('bounds the same composition when V8 cannot mark on background threads', () => {
+    expect(run('composition', '--no-concurrent-marking').samples).toHaveLength(10);
   }, 65_000);
 
   it('isolates concurrent environments and finalizes live arrays on worker teardown', () => {
-    expect(run('workers', true).workers).toBe(6);
+    expect(run('workers', '--expose-gc').workers).toBe(6);
   }, 65_000);
 
   it('runs the manual soak control path in one worker without claiming full acceptance', () => {
-    const report = run('soak-smoke', false);
+    const report = run('soak-smoke');
     expect(report.mode).toBe('native-memory-soak-control-only');
     expect(report.samples).toHaveLength(3);
     expect(report.samples.every((sample: { checkedValues: number }) => sample.checkedValues === 80)).toBe(true);

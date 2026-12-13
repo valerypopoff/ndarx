@@ -502,6 +502,28 @@ axis-reduction/broadcast/transpose-copy/matmul iterations with analytically
 known means, scales and all 64 correlations. It uses the same RSS ceiling and
 requires less than 128 MiB growth from iteration three to ten, without exposed
 GC or special V8 flags. This catches facade retention missed by the simple loop.
+Run the ordinary gate first. A separate regression repeats the exact profile
+in a fresh process with background marking disabled. Both runs retain the
+same inputs, three event-loop turns, ten samples, numerical assertions,
+768 MiB absolute RSS and 128 MiB growth limits. On a limit violation the
+child prints the runtime, batch number and all samples collected to that
+point. The second command is a stress control only.
+
+```sh
+node tests/support/native-memory-child.mjs composition
+node --no-concurrent-marking tests/support/native-memory-child.mjs composition
+```
+
+The native binding registers a backing once per environment. It reports
+positive capacity to Node in steps of at most 512 KiB, including the exact
+remainder. This gives [V8's external-memory pressure handler](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/heap/heap.cc#L1550-L1586)
+more opportunities to advance incremental marking while large arrays are
+created. No collection is forced. Shared views add no pressure. On a
+failed registration the binding releases the ledger entry and reverses
+only the accepted bytes. On success the last owner's finalizer subtracts
+the total once. No registry borrow may cross an adjustment because other
+wrappers can finalize there. See the [Release #13 investigation](alpha-candidate-evidence.md#native-pressure-investigation-after-release-13).
+
 `cargo test --locked -p ndarx-node external_memory` tests
 the shared-backing ledger, while core storage tests check reserved byte and typed
 capacities. The Node test executable may print missing N-API host-symbol warnings

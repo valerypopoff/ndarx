@@ -1,12 +1,13 @@
 # A1.4/A2 completion record and A3 candidate-validation matrix
 
-**2026-12-13.** The [Docker repair at `d7d8929`](alpha-candidate-evidence.md#a3-successor-d7d8929)
+**2026-12-13.** The [observation and trace repair at `48c620e`](alpha-candidate-evidence.md#a3-successor-48c620e)
 passed all 98 Windows commands, Linux gates and four pinned Linux builds.
-[A4 failed after assembly](alpha-candidate-evidence.md#a4-run-49119329329).
-The [local replays](alpha-candidate-evidence.md#local-comparison-repair-after-release-11)
-passed for ARM64 musl telemetry and both complete Linux comparison schedules.
-Repeat the full matrix on the new SHA including the lifecycle, candidate
-observation and retained-package regression suites.
+[Release #13](alpha-candidate-evidence.md#a4-run-49153173273) reached
+macOS and failed the Node 22 native composition memory check. Retain this
+freeze for diagnosis. The [pressure repair](alpha-candidate-evidence.md#native-pressure-investigation-after-release-13)
+requires a fresh matrix. Include `cargo test --locked -p ndarx-node external_memory --features benchmark-diagnostics`
+and both ordinary and serial-marking composition cases. A macOS ARM64
+Node 22 result remains mandatory at A4.
 
 Commit reconciliation (updated 2026-09-23): A1.4/A2 is committed as
 `2bcb8f4a37d7a84fe9c92986270640bea2282610`, and the Node-CLI transform and workflow-
@@ -123,7 +124,7 @@ A4 bundle and the [application protocol](implementation/08-application-acceptanc
 - [x] The fixture repair at `21b10aa` passed A3 including pinned Linux regeneration. A4 passed the fixture job and exposed a Linux native crash.
 - [x] The worker repair at `521469b` passed A3 and all hosted quality and safety prerequisites. A4 stopped in Linux packaging.
 - [x] The Docker repair at `d7d8929` passed clean A3 and all hosted builds. Release #11 stopped on comparison RSS and ARM64 trace checks.
-- [ ] The next successor clears both regressions locally and passes fresh A3.
+- [x] The repaired successor `48c620e` cleared both regressions locally and passed fresh A3. Hosted verification is open.
 - [x] The handoff names the remaining hosted, operator and application gates without claiming them DONE.
 
 No real speed result, protected performance PASS, hosted archive or release is implied by
