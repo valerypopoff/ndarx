@@ -164,15 +164,18 @@ if (mode === 'ledger-worker') {
   }
   assert.ok(samples.at(-1).rss - samples[7].rss < 128 * MIB, 'ordinary allocation retains repeated batches');
   console.log(JSON.stringify({ mode, samples }));
-} else if (mode === 'composition' || mode === 'composition-marking') {
+} else if (mode === 'composition' || mode === 'composition-marking' || mode === 'copy-burst') {
   assert.equal(typeof globalThis.gc, 'undefined', 'composed pressure must not force GC');
+  const copyBurst = mode === 'copy-burst';
+  if (copyBurst || mode === 'composition-marking') {
+    assert.ok(process.execArgv.includes('--no-concurrent-marking'));
+  }
   // Keep a nontrivial JS object graph reachable across every native batch.
   // A nearly empty heap can finish serial marking before old backings pile up.
   if (mode === 'composition-marking') {
-    assert.ok(process.execArgv.includes('--no-concurrent-marking'));
     globalThis.markingRoots = Array.from({ length: 1_200_000 }, (_, i) => ({ i }));
   }
-  const rows = 1_000_000;
+  const rows = copyBurst ? 900_000 : 1_000_000;
   const width = 8;
   const input = new Float64Array(rows * width);
   for (let row = 0; row < rows; row++) {
@@ -182,6 +185,12 @@ if (mode === 'ledger-worker') {
   }
   const batch = () => {
     const array = np.fromFloat64Array(input, [rows, width]);
+    if (copyBurst) {
+      // Four owned backings without the time spent computing statistics.
+      const last = array.copy().copy().copy();
+      assert.deepEqual(last.shape, [rows, width]);
+      return;
+    }
     const means = np.mean(array, { axis: 0 });
     const scales = np.std(array, { axis: 0 });
     const standardized = np.divide(np.subtract(array, means), scales);

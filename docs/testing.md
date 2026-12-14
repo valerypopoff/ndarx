@@ -507,33 +507,45 @@ in a fresh process with background marking disabled. A third process
 keeps 1.2 million small JS objects reachable to exercise serial marking
 with more work per cycle. All three runs retain the
 same inputs, three event-loop turns, ten samples, numerical assertions,
-768 MiB absolute RSS and 128 MiB growth limits. On a limit violation the
-child prints the runtime, batch number and all samples collected to that
-point. The last two commands are additional stress controls.
+768 MiB absolute RSS and 128 MiB growth limits. A fourth process copies
+a 900,000-by-8 Float64 input three times after import. Four native buffers
+arrive in rapid succession without the time spent computing statistics.
+Apply the same ten batches, event-loop turns, peak and warm-growth checks.
+The error includes the runtime, batch number and samples up to the failure.
 
 ```sh
 node tests/support/native-memory-child.mjs composition
 node --no-concurrent-marking tests/support/native-memory-child.mjs composition
 node --no-concurrent-marking tests/support/native-memory-child.mjs composition-marking
+node --no-concurrent-marking tests/support/native-memory-child.mjs copy-burst
 ```
 
 The native binding charges each backing once per environment. Small
 backings need one adjustment and shared views need none. For capacity
 above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
-reads the isolate's external memory counter. The first charge covers the
-available space up to 448 MiB or one 8 KiB step, whichever is larger,
-capped at the actual capacity. Report any remainder in steps of at most
-8 KiB. This gives [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
-more chances to advance marking under pressure. The counter differs from
-process RSS. The scheduling threshold neither rejects allocations nor
-changes the RSS limits. No collection is forced.
+reads the isolate's external memory counter. Use this only as a
+[scheduling hint](https://nodejs.org/api/n-api.html#napi_adjust_external_memory).
+The first charge covers available space up to 320 MiB or one 2 KiB step,
+whichever is larger, capped at actual capacity. Report the remainder in
+steps of at most 2 KiB to give [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
+more chances to advance incremental marking. No collection is forced.
+
+For these two inputs, the retained JS buffer and four native buffers
+occupy roughly 275 or 305 MiB. If all remain charged, pacing starts
+within the first backing of batch two. At 448 MiB the copy burst could
+reach the last allocation of that batch before pacing started. Smaller
+steps also matter on Node 22. Check the first charge, step bound and
+exact total in the Rust ledger tests. Compare RSS and live backing bytes
+in fresh diagnostic processes. Only the uninstrumented checks establish
+the ordinary limits. Keep the copy burst separate from the original
+composition because their allocation timing differs.
 
 On a failed query or charge, release the ledger entry and reverse only
 the accepted bytes. The last owner's finalizer subtracts a successful
 charge once. Never hold a registry borrow across an adjustment because
 other wrappers can finalize there.
 
-Exercise both composition schedules and the installed million-row CSV
+Exercise all four controls and the installed million-row CSV
 worker on Node 22 and 24. Run three independent ten-iteration processes
 per dtype and major under ordinary GC. Keep the worker's 20 ms sampler,
 1 GiB ceiling and 128 MiB warm-growth limit. The [first repair](alpha-candidate-evidence.md#a3-stop-27c2953)

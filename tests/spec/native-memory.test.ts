@@ -77,6 +77,10 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
     expect(run('composition-marking', '--no-concurrent-marking').samples).toHaveLength(10);
   }, 65_000);
 
+  it('reclaims rapid copies between batches under serial marking', () => {
+    expect(run('copy-burst', '--no-concurrent-marking').samples).toHaveLength(10);
+  }, 65_000);
+
   it('isolates concurrent environments and finalizes live arrays on worker teardown', () => {
     expect(run('workers', '--expose-gc').workers).toBe(6);
   }, 65_000);

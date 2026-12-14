@@ -147,16 +147,16 @@ pub(crate) struct MemoryCharge {
     _thread_bound: PhantomData<Rc<()>>,
 }
 
-// Large backings can outpace marking, but splitting every charge also caused
-// delayed reclamation in the CSV worker. Use the isolate's current external
-// total to pace only the high-pressure part. These are scheduling parameters,
-// not allocation limits. See docs/testing.md for the two regression workloads.
-const PRESSURE_START: i64 = 448 * 1024 * 1024;
-// Keep the single-call path for small arrays independent of the pacing
-// granularity. At high pressure, 128 KiB steps left multiple full batches
-// pending during serial marking of a live JS object graph.
+// One composition keeps a 64 MB JS input and four 64 MB native backings.
+// Start pacing on the next batch's first backing, while more allocations
+// can still advance marking. Waiting until the last copies can leave three
+// batches pending. Pacing every allocation regressed the CSV worker.
+// The external counter is a scheduling hint only, never an RSS estimate.
+const PRESSURE_START: i64 = 320 * 1024 * 1024;
+// Small arrays keep the single-call path. Under pressure, faster copy
+// bursts outpaced 8 KiB adjustments with serial marking on Node 22.
 const SINGLE_CHARGE_MAX: i64 = 128 * 1024;
-const PRESSURE_STEP: i64 = 8 * 1024;
+const PRESSURE_STEP: i64 = 2 * 1024;
 
 fn register_backing(
     key: Key,
@@ -304,7 +304,7 @@ mod tests {
                 if calls == 0 {
                     assert_eq!(step, 0);
                 } else {
-                    let available = (start - current - total).max(8 * 1024);
+                    let available = (start - current - total).max(PRESSURE_STEP);
                     assert_eq!(step, (bytes - total).min(available));
                 }
                 calls += 1;
@@ -315,6 +315,38 @@ mod tests {
             ALLOCATIONS.with(|entries| {
                 assert_eq!(entries.borrow_mut().finalize(owner.key), bytes);
             });
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn paces_the_first_backing_of_a_second_batch_without_overcharging() -> napi::Result<()> {
+        // Simulate no finalizers between batches, including the retained JS
+        // input. Cover the fast copy burst and the full composition separately.
+        for bytes in [57_600_000, 64_000_000] {
+            let mut counter = bytes;
+            for backing in 1..=8 {
+                let mut charges = 0;
+                let owner = register_backing((1, backing), bytes, |step| {
+                    if step > 0 {
+                        charges += 1;
+                        if charges > 1 || backing > 5 {
+                            assert!(step <= 2 * 1024);
+                        }
+                    }
+                    counter += step;
+                    Ok(counter)
+                })?;
+                assert_eq!(counter, (backing as i64 + 1) * bytes);
+                assert_eq!(charges == 1, backing <= 4);
+                assert_eq!(owner.key, (1, backing));
+            }
+            ALLOCATIONS.with(|entries| {
+                for backing in 1..=8 {
+                    counter -= entries.borrow_mut().finalize((1, backing));
+                }
+            });
+            assert_eq!(counter, bytes);
         }
         Ok(())
     }
