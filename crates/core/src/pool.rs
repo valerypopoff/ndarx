@@ -44,7 +44,7 @@ const MIN_POOL_BYTES: usize = 4096;
 ///
 /// The explicit size classes stop at 1 MiB; the large bucket covers a bounded
 /// 1-8 MiB window. Larger allocations always go back to the allocator.
-const MAX_POOLABLE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_POOLABLE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Exact original worst case: eight buffers in each explicit class and eight
 /// 8 MiB buffers. Each global pool and each arena has its own independent bound.

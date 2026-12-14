@@ -30,10 +30,31 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           rustc -V
           npm ci --no-audit --no-fund
-      - name: Build tracing addon and TypeScript
+      - name: Build ordinary addon and TypeScript
         run: |
-          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features allocation-trace"
+          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked"
           npm run package:loader
           npm run build:ts
+      - name: Ordinary controls
+        id: ordinary
+        continue-on-error: true
+        run: node scripts/diagnose-native-memory.mjs ordinary
+      - name: Build separate diagnostic addon
+        run: npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features allocation-trace"
+      - run: npm run package:loader
+      - name: Owner accounting controls
+        id: ledger
+        continue-on-error: true
+        run: node scripts/diagnose-native-memory.mjs ledger
       - name: Within-batch copy trace
+        id: trace
+        continue-on-error: true
         run: node scripts/trace-native-copies.mjs
+      - name: Exercise storage and last-view lifetime
+        run: cargo test --locked -p ndarx-core --lib ${{ matrix.profile == 'release' && '--release' || '' }}
+      - name: Require every memory trial
+        if: always()
+        run: |
+          test "${{ steps.ordinary.outcome }}" = success
+          test "${{ steps.ledger.outcome }}" = success
+          test "${{ steps.trace.outcome }}" = success

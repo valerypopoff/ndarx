@@ -278,6 +278,8 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
 /// The mutex is a correctness boundary: no byte slice may outlive its guard.
 /// JavaScript-owned memory is copied before it reaches this type.
 enum Storage {
+    #[cfg(target_os = "macos")]
+    Mapped(memmap2::MmapMut),
     Bytes(Vec<u8>),
     F64(Vec<f64>),
 }
@@ -288,6 +290,8 @@ impl Storage {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice(values),
+            #[cfg(target_os = "macos")]
+            Self::Mapped(mapping) => mapping,
         }
     }
 
@@ -296,6 +300,8 @@ impl Storage {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice_mut(values),
+            #[cfg(target_os = "macos")]
+            Self::Mapped(mapping) => mapping,
         }
     }
 }
@@ -355,9 +361,20 @@ impl SharedBuffer {
             .storage
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        #[cfg(all(feature = "allocation-trace", target_os = "macos"))]
+        if matches!(storage, Storage::Mapped(_)) {
+            let ptr = storage.as_bytes().as_ptr() as usize;
+            let cap = storage.as_bytes().len();
+            crate::allocation_trace::record("drop", ptr, cap);
+            *storage = Storage::Bytes(Vec::new());
+            crate::allocation_trace::record("freed", ptr, cap);
+            return None;
+        }
         match storage {
             Storage::Bytes(bytes) => Some(std::mem::take(bytes)),
             Storage::F64(_) => None,
+            #[cfg(target_os = "macos")]
+            Storage::Mapped(_) => None,
         }
     }
 }
@@ -1157,6 +1174,8 @@ impl NdArray {
         match &*self.buffer.lock() {
             Storage::Bytes(bytes) => bytes.capacity(),
             Storage::F64(values) => values.capacity() * std::mem::size_of::<f64>(),
+            #[cfg(target_os = "macos")]
+            Storage::Mapped(mapping) => mapping.len(),
         }
     }
 
@@ -3051,9 +3070,48 @@ impl NdArray {
             .unwrap_or_else(|error| panic!("array copy failed: {error}"))
     }
 
+    // Above the pool ceiling, macOS can retain a complete burst of freed
+    // heap pages in RSS. A private anonymous mapping belongs to the shared
+    // backing; its last view unmaps it without changing process allocator policy.
+    #[cfg(target_os = "macos")]
+    fn try_mapped_copy(&self, nbytes: usize) -> NdarxResult<Self> {
+        let strides = checked_c_strides(&self.shape, self.dtype.itemsize(), "copy")?;
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("copy", 0, nbytes);
+        let mut bytes = memmap2::MmapMut::map_anon(nbytes).map_err(|error| {
+            NdarxError::ValueError(format!(
+                "copy: could not map {nbytes} bytes for array storage: {error}"
+            ))
+        })?;
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("reserve", bytes.as_ptr() as usize, nbytes);
+        if self.is_c_contiguous() {
+            let source = self.read_buffer();
+            bytes.copy_from_slice(&source[self.offset..self.offset + nbytes]);
+        } else {
+            self.copy_strided_to_c_contiguous(&mut bytes);
+        }
+        #[cfg(feature = "allocation-trace")]
+        crate::allocation_trace::record("filled", bytes.as_ptr() as usize, nbytes);
+        Ok(Self::from_raw_parts_unchecked(
+            Arc::new(SharedBuffer {
+                storage: Mutex::new(Storage::Mapped(bytes)),
+            }),
+            self.shape.clone(),
+            strides,
+            0,
+            self.dtype,
+            ArrayFlags::new_c_owned(&self.shape),
+        ))
+    }
+
     /// Deep copy in logical C order. Binding callers must propagate allocation errors.
     pub fn try_copy(&self) -> NdarxResult<Self> {
         let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
+        #[cfg(target_os = "macos")]
+        if nbytes > pool::MAX_POOLABLE_BYTES {
+            return self.try_mapped_copy(nbytes);
+        }
         #[cfg(feature = "allocation-trace")]
         crate::allocation_trace::record("copy", 0, nbytes);
         let mut buffer = try_vec_with_capacity::<u8>(nbytes, "copy")?;
@@ -6485,6 +6543,55 @@ mod tests {
         let view = base.get_item_str("1:3").unwrap();
         view.set_item_scalar(&[0], 99.0).unwrap();
         assert_eq!(base.to_f64_vec().unwrap(), vec![1.0, 99.0, 3.0, 4.0]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mapped_copy_preserves_offsets_and_last_view_ownership() {
+        let count = pool::MAX_POOLABLE_BYTES / 8;
+        let base = NdArray::zeros(&[count + 2], DType::Float64);
+        base.set_item_scalar(&[1], 42.0).unwrap();
+        base.set_item_scalar(&[count + 1], -3.0).unwrap();
+        let source = base.get_item_str("1:").unwrap();
+        let copy = source.try_copy().unwrap();
+        assert!(matches!(&*copy.buffer.lock(), Storage::Mapped(_)));
+        assert_eq!(copy.storage_capacity_bytes(), (count + 1) * 8);
+        assert!(!copy.shares_storage(&source));
+        assert!(copy.flags().owns_data && copy.is_c_contiguous());
+        let view = copy.view();
+        let weak = Arc::downgrade(&copy.buffer);
+        drop(copy);
+        source.set_item_scalar(&[0], 7.0).unwrap();
+        assert_eq!(view.item(&[0]).unwrap(), 42.0);
+        assert_eq!(view.item(&[count]).unwrap(), -3.0);
+        view.set_item_scalar(&[count], 5.0).unwrap();
+        assert_eq!(base.item(&[count + 1]).unwrap(), -3.0);
+        drop(view);
+        assert!(weak.upgrade().is_none());
+        let small = source.get_item_str(":-1").unwrap().try_copy().unwrap();
+        assert_eq!(small.storage_capacity_bytes(), pool::MAX_POOLABLE_BYTES);
+        assert!(matches!(&*small.buffer.lock(), Storage::Bytes(_)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mapped_copy_materializes_strided_float32_in_c_order() {
+        let n = pool::MAX_POOLABLE_BYTES / 8 + 1;
+        let base = NdArray::zeros(&[2, n], DType::Float32);
+        base.set_item_scalar(&[0, 0], -4.0).unwrap();
+        base.set_item_scalar(&[1, n - 1], 11.0).unwrap();
+        let transposed = base.transpose();
+        let copy = transposed.try_copy().unwrap();
+        assert!(matches!(&*copy.buffer.lock(), Storage::Mapped(_)));
+        assert!(copy.is_c_contiguous());
+        assert_eq!(copy.shape(), &[n, 2]);
+        assert_eq!(copy.strides_bytes(), &[8, 4]);
+        assert_eq!(copy.item(&[0, 0]).unwrap(), -4.0);
+        assert_eq!(copy.item(&[n - 1, 1]).unwrap(), 11.0);
+        let next = copy.try_copy().unwrap();
+        copy.set_item_scalar(&[0, 0], 123.0).unwrap();
+        assert_eq!(next.item(&[0, 0]).unwrap(), -4.0);
+        assert_eq!(base.item(&[0, 0]).unwrap(), -4.0);
     }
 
     #[test]

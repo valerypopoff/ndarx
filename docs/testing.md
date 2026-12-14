@@ -511,14 +511,33 @@ publishes a package or supplies release qualification.
 
 On the diagnostic branch, build a separate native binary with the Cargo
 feature `allocation-trace`, regenerate the loader, build TypeScript and run
-`node scripts/trace-native-copies.mjs`. The macOS jobs use this build only
-for tracing. They keep both RSS checks and record twelve fresh processes
-per profile. The fixed thread-local log captures allocation, first touch,
+`node scripts/trace-native-copies.mjs`. The trace runs separately from the
+ordinary controls. It keeps both RSS checks and records twelve fresh
+processes per profile. The fixed thread-local log captures allocation, first touch,
 wrapper charging, last-owner disposal and the sample boundary. The trace
 identifies reused addresses by a local slot number. Each child emits it
 after completion or the first failing sample. A zero resident count on
 macOS or missing events invalidates the evidence. Other hosts can test
 event order only. The ordinary binary omits this code.
+
+### Large native copies on macOS
+
+On macOS the candidate backs deep copies larger than the 8 MiB pool
+ceiling with a private anonymous mapping. Copying is still eager.
+Contiguous inputs respect their byte offset and strided inputs materialize
+in logical C order. The mapping belongs to the shared backing. It remains
+writable until the last owner or view drops, when the mapping is removed.
+It never enters the byte pool. Views keep the original charge and a deep
+copy gets its own capacity charge. Other platforms and smaller copies
+keep the existing allocation path.
+
+Run `cargo test --locked -p ndarx-core --lib mapped_copy_` on macOS in
+both profiles. Check the 8 MiB boundary, offset and transposed sources,
+independent writes and last-view release. Compare ordinary and traced
+processes separately. The structural change addresses resident pages
+after a free. It does not force earlier finalization or bound the memory
+of simultaneously live buffers. Check RSS within each batch as well
+as the unchanged 768 MiB and 128 MiB checks after each batch.
 
 ### Native memory controls
 
