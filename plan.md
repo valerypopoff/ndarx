@@ -32,7 +32,9 @@ passed clean A3 at `dd583da`. [Release #17](docs/alpha-candidate-evidence.md#a4-
 passed both ARM64 regressions but stopped on a supply-chain metadata timeout.
 The [SPDX repair](docs/alpha-candidate-evidence.md#a3-successor-483a86d)
 passed clean local A3 with a recorded Node 24 retry.
-Later working-tree changes are outside the qualified revisions.
+The [Node.js readiness assessment](docs/node-readiness-2026-12-14.md)
+compares the later development build at `890b4d6` with numpy-ts.
+Keep those changes outside the release freeze.
 
 ## What changes the order
 
