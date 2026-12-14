@@ -364,8 +364,15 @@ jobs:
           npm run build:ts
           npm run package:verify
 
+      - name: Prepare pinned Rust for supply-chain tests
+        run: cargo --version
+
+      - name: Fetch locked sources for license discovery
+        run: cargo fetch --locked
+
       - name: Run native JavaScript tests
         env:
+          CARGO_NET_OFFLINE: 'true'
           NDARX_EXPECT_TIER: native
         run: npm run test:ci
 
@@ -511,8 +518,15 @@ jobs:
           npm run build:ts
           npm run package:verify
 
+      - name: Prepare pinned Rust for supply-chain tests
+        run: cargo --version
+
+      - name: Fetch locked sources for license discovery
+        run: cargo fetch --locked
+
       - name: Run full Wasm suite
         env:
+          CARGO_NET_OFFLINE: 'true'
           NDARX_EXPECT_TIER: wasm
         run: npm run test:ci:wasm:all
 

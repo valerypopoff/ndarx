@@ -216,6 +216,16 @@ and behavior on each supported Node version.
 
 ## CI release sequence
 
+The native and packed Wasm jobs download compiled bindings. They still
+need Rust sources for the deterministic SPDX and notice test. Run
+`cargo --version` in the checkout to activate the pinned toolchain, then
+`cargo fetch --locked` without a target filter so licenses for every
+platform are available. These separate, required steps expose cold setup
+timings in the job log. Set `CARGO_NET_OFFLINE=true` only for the full
+JavaScript suite. Each generation still resolves locked metadata and
+reads licenses independently within the same 30-second test. A missing
+source must fail the job. Do not reuse an SBOM from assembly.
+
 Release evidence is deliberately split into two workflows. The dispatch-only
 producer, `.github/workflows/release.yml`, cannot publish. The separately
 dispatched promotion authority, `.github/workflows/publish-candidate.yml`, can

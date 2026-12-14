@@ -127,6 +127,22 @@ describe('candidate rehearsal and promotion firewall', () => {
     expect(totals).toEqual({ ubuntu: [37, 929], windows: [5, 115], macos: [8, 180] });
   });
 
+  it('prepares all locked license sources before the downloaded-binding suites run offline', () => {
+    for (const [id, next, tier, command] of [
+      ['test-native', 'test-native-linux-runtime', 'native', 'test:ci'],
+      ['test-packed-wasm', 'test-temporary-registry', 'wasm', 'test:ci:wasm:all'],
+    ]) {
+      const steps = job(rehearsal, id, next).split('\n      - ').map(step => step.trimEnd());
+      const suite = steps.findIndex(step => step.endsWith(`\n        run: npm run ${command}`));
+      expect(suite, id).toBeGreaterThan(2);
+      expect(steps[suite - 2]).toMatch(/^name: [^\n]+\n        run: cargo --version$/);
+      expect(steps[suite - 1]).toMatch(/^name: [^\n]+\n        run: cargo fetch --locked$/);
+      expect(steps[suite]).toContain(
+        `env:\n          CARGO_NET_OFFLINE: 'true'\n          NDARX_EXPECT_TIER: ${tier}\n`,
+      );
+    }
+  });
+
   it('makes the release workflow a dispatch-only, non-publishing evidence producer', () => {
     const header = rehearsal.slice(0, rehearsal.indexOf('\nconcurrency:'));
     const observations = job(rehearsal, 'candidate-observations', 'candidate-evidence');
