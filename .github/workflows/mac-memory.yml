@@ -1,0 +1,66 @@
+name: macOS native memory
+on:
+  push:
+    branches: ['codex/mac-cow-3707c4c']
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    name: macOS ARM64 Node 24.23.0 (${{ matrix.profile }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: 3707c4c8cd4200dde615f11636bc4140f052b145
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
+        with:
+          toolchain: 1.95.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.23.0'
+      - name: Verify runner and install locked dependencies
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p 'process.platform+":"+process.arch+":"+process.version+":"+process.versions.v8')" = darwin:arm64:v24.23.0:13.6.233.17-node.66
+          echo "workflow=$GITHUB_SHA source=$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "3707c4c8cd4200dde615f11636bc4140f052b145"
+          test "$(git rev-parse HEAD^{tree})" = "da759b544ecb4ad19e0256bed73a8b03f356c198"
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          rustc -V
+          npm ci --no-audit --no-fund
+      - name: Build ordinary addon and TypeScript
+        run: |
+          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked"
+          npm run package:loader
+          npm run build:ts
+      - name: Ordinary controls
+        id: ordinary
+        continue-on-error: true
+        run: node scripts/diagnose-native-memory.mjs ordinary
+      - name: Ordinary mutation and lifetime
+        run: node --expose-gc tests/support/native-copy-on-write.mjs
+      - name: Build separate diagnostic addon
+        run: npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features benchmark-diagnostics"
+      - run: npm run package:loader
+      - name: Owner accounting controls
+        id: ledger
+        continue-on-error: true
+        run: node scripts/diagnose-native-memory.mjs ledger
+      - name: Diagnostic mutation and lifetime
+        run: node --expose-gc tests/support/native-copy-on-write.mjs
+      - name: Require clean source and every memory trial
+        if: always()
+        run: |
+          git diff --exit-code HEAD
+          state="$(git status --porcelain -uall)"
+          test -z "$state"
+          test "${{ steps.ordinary.outcome }}" = success
+          test "${{ steps.ledger.outcome }}" = success
