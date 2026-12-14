@@ -1,0 +1,48 @@
+name: macOS native memory
+on:
+  push:
+    branches: ['codex/mac-memory-21*']
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    name: macOS ARM64 Node 24.23.0 (${{ matrix.profile }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [debug, release]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.23.0'
+      - name: Verify runner and install locked dependencies
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p 'process.platform+":"+process.arch+":"+process.version+":"+process.versions.v8')" = darwin:arm64:v24.23.0:13.6.233.17-node.66
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustc -V
+          npm ci --no-audit --no-fund
+      - name: Build ordinary addon and TypeScript
+        run: |
+          npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked"
+          npm run build:ts
+      - name: Ordinary controls
+        id: ordinary
+        continue-on-error: true
+        run: node scripts/diagnose-native-memory.mjs ordinary
+      - name: Build separate diagnostic addon
+        run: npx --no-install napi build --platform ${{ matrix.profile == 'release' && '--release' || '' }} --cargo-flags="--locked --features benchmark-diagnostics"
+      - run: npm run package:loader
+      - name: Owner accounting controls
+        run: node scripts/diagnose-native-memory.mjs ledger
+      - name: Require the ordinary controls to pass
+        if: always()
+        run: test "${{ steps.ordinary.outcome }}" = success

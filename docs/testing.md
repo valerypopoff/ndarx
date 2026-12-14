@@ -489,6 +489,24 @@ two array cases, Windows. Keep the ordinary build's diagnostics refusal
 constant-column rejection. An exit signal fails the test. Preloading the
 addon in the parent masks the [Linux failure](alpha-candidate-evidence.md#a4-run-49109134731).
 
+### Focused macOS memory investigation
+
+The diagnostic branch workflow runs on pushes to `codex/mac-memory-21*`.
+It runs only two macOS 15 ARM64 jobs on Node 24.23.0. Each job runs six
+rapid-copy trials and three trials of each composition control in fresh
+processes. Debug and release builds use the same child and safety limits.
+The ordinary result is enforced even after the separate diagnostic build.
+Any failed trial fails its job. Preserve the complete job logs.
+
+Use `node scripts/diagnose-native-memory.mjs ordinary` after a normal build.
+Rebuild with the Cargo feature `benchmark-diagnostics` and use
+`node scripts/diagnose-native-memory.mjs ledger` to add ownership samples
+after the same event-loop turns. Inspect live bytes, wrapper finalizations
+and backing counts alongside RSS. Each rapid-copy batch registers four
+backings of 57,600,000 bytes each. Compare ordinary and diagnostic runs
+separately. The latter do not certify an ordinary binary. Neither job
+publishes a package or supplies release qualification.
+
 ### Native memory controls
 
 `tests/spec/native-memory.test.ts` adds isolated-process coverage for ordinary

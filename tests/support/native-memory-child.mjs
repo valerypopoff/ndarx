@@ -166,6 +166,8 @@ if (mode === 'ledger-worker') {
   console.log(JSON.stringify({ mode, samples }));
 } else if (mode === 'composition' || mode === 'composition-marking' || mode === 'copy-burst') {
   assert.equal(typeof globalThis.gc, 'undefined', 'composed pressure must not force GC');
+  const traceBatch = process.argv[3] === '--ledger';
+  const diagnostic = traceBatch ? require(join(packageRoot, 'index.js')) : undefined;
   const copyBurst = mode === 'copy-burst';
   if (copyBurst || mode === 'composition-marking') {
     assert.ok(process.execArgv.includes('--no-concurrent-marking'));
@@ -215,6 +217,7 @@ if (mode === 'ledger-worker') {
     batch();
     await turn(); await turn(); await turn();
     samples.push(process.memoryUsage());
+    if (traceBatch) samples.at(-1).ledger = readNativeMemorySnapshot(diagnostic);
     checkMemory(samples.at(-1).rss < 768 * MIB, 'composed allocation RSS reached 768 MiB');
   }
   checkMemory(samples.at(-1).rss - samples[2].rss < 128 * MIB, 'composed allocation retains old batches');
