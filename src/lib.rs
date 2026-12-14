@@ -1268,9 +1268,13 @@ pub fn from_float64_array(data: Float64Array, shape: Vec<f64>) -> Result<ArrayOu
         )));
     }
 
-    CoreNdArray::from_f64_vec(data.as_ref(), &shape_usize, DType::Float64)
-        .map(|inner| ArrayOutput { inner })
-        .map_err(|e| Error::from_reason(e.to_string()))
+    CoreNdArray::try_from_contiguous_slice(
+        bytemuck::cast_slice::<f64, u8>(data.as_ref()),
+        shape_usize,
+        DType::Float64,
+    )
+    .map(|inner| ArrayOutput { inner })
+    .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Copy Float32 input bytes directly into owned Float32 storage.
@@ -1284,11 +1288,13 @@ pub fn from_float32_array(data: Float32Array, shape: Vec<f64>) -> Result<ArrayOu
             "data length does not match shape product",
         ));
     }
-    let mut buffer = try_byte_buffer(&shape, 4, "fromFloat32Array")?;
-    buffer.extend_from_slice(bytemuck::cast_slice::<f32, u8>(data.as_ref()));
-    CoreNdArray::try_from_contiguous_output(buffer, shape, DType::Float32)
-        .map(|inner| ArrayOutput { inner })
-        .map_err(|error| Error::from_reason(error.to_string()))
+    CoreNdArray::try_from_contiguous_slice(
+        bytemuck::cast_slice::<f32, u8>(data.as_ref()),
+        shape,
+        DType::Float32,
+    )
+    .map(|inner| ArrayOutput { inner })
+    .map_err(|error| Error::from_reason(error.to_string()))
 }
 
 /// Create an array from a flat Int32Array with a given shape.
@@ -1306,13 +1312,13 @@ pub fn from_int32_array(data: Int32Array, shape: Vec<f64>) -> Result<ArrayOutput
         )));
     }
 
-    // Bulk memcpy: i32 bytes ARE the storage format
-    let mut buffer = try_byte_buffer(&shape_usize, 4, "fromInt32Array")?;
-    buffer.extend_from_slice(bytemuck::cast_slice::<i32, u8>(data.as_ref()));
-
-    CoreNdArray::try_from_contiguous_output(buffer, shape_usize, DType::Int32)
-        .map(|inner| ArrayOutput { inner })
-        .map_err(|e| Error::from_reason(e.to_string()))
+    CoreNdArray::try_from_contiguous_slice(
+        bytemuck::cast_slice::<i32, u8>(data.as_ref()),
+        shape_usize,
+        DType::Int32,
+    )
+    .map(|inner| ArrayOutput { inner })
+    .map_err(|e| Error::from_reason(e.to_string()))
 }
 
 /// Create an array from a flat JS array of numbers with a given shape and dtype.

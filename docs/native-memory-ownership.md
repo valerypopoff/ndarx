@@ -249,3 +249,34 @@ each of the four ordinary build and runtime combinations.
 
 These are focused pre-commit checks. Run the [clean A3 matrix](alpha-candidate-preparation.md#52-ordered-verification-matrix)
 on the immutable successor before using it for release qualification.
+
+## macOS page lifetime after copy-on-write
+
+At `3707c4c`, [the macOS trials](https://github.com/valerypopoff/ndarx/actions/runs/49389101496)
+registered one 57,600,000-byte backing per rapid-copy batch. All six optimized
+ledger trials dropped from six live backings to one at batch seven. RSS
+remained near 497 MiB through batch ten. The 8 MiB pool cutoff excludes
+those buffers. Returning a vector to the allocator does not guarantee a
+drop in resident pages.
+
+On macOS the native binding copies Float32, Float64 and Int32 inputs above
+8 MiB directly into private anonymous mappings. A write that separates a
+large shared owner uses the same allocation policy. Views keep the logical
+owner alive and unmodified copies keep the physical mapping alive. The
+last release unmaps it. Existing owned vectors retain their allocator.
+Mapping failure returns a value error before replacing any shared data.
+Neither the reporting schedule nor the pressure limits change.
+
+For the separate diagnostic build described in [testing](testing.md#focused-macos-memory-investigation),
+run each control in a new process after the ordinary and ledger trials.
+
+```sh
+node --expose-gc scripts/diagnose-page-reuse.mjs heap
+node --expose-gc scripts/diagnose-page-reuse.mjs import
+```
+
+Both retain six last copies twice. The heap case fills vectors with ones.
+The import case copies the same values from a typed array. Compare RSS
+after all backings have been finalized, then after allocating again.
+Forced collection isolates page release from scheduling. It cannot qualify
+the ordinary workload or bound memory while owners remain live.

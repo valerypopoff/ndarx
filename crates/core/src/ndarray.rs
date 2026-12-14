@@ -278,6 +278,9 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
 /// The mutex is a correctness boundary: no byte slice may outlive its guard.
 /// JavaScript-owned memory is copied before it reaches this type.
 enum Storage {
+    // The final physical owner unmaps these pages, even after sharing or detachment.
+    #[cfg(target_os = "macos")]
+    Mapped(memmap2::MmapMut),
     Bytes(Vec<u8>),
     F64(Vec<f64>),
     // Only a full, large, independently owned array can initiate sharing.
@@ -286,8 +289,21 @@ enum Storage {
 }
 
 impl Storage {
+    // Imports and detachments both need one exact-sized, independently
+    // releasable backing. Never map an existing Vec or a borrowed JS buffer.
+    #[cfg(target_os = "macos")]
+    fn mapped_copy(source: &[u8]) -> NdarxResult<Self> {
+        let mut mapping = memmap2::MmapMut::map_anon(source.len()).map_err(|error| {
+            NdarxError::ValueError(format!("array: cannot map {} bytes: {error}", source.len()))
+        })?;
+        mapping.copy_from_slice(source);
+        Ok(Self::Mapped(mapping))
+    }
+
     fn capacity(&self) -> usize {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Mapped(bytes) => bytes.len(),
             Self::Bytes(bytes) => bytes.capacity(),
             Self::F64(values) => values.capacity() * std::mem::size_of::<f64>(),
             Self::Shared(storage) => storage.capacity(),
@@ -312,6 +328,11 @@ impl Storage {
                 // Keep the original intact on allocation failure. Copy the
                 // entire owner even when the write came through a tiny view.
                 let source = storage.as_bytes();
+                #[cfg(target_os = "macos")]
+                if source.len() > COW_THRESHOLD {
+                    *self = Self::mapped_copy(source)?;
+                    return Ok(());
+                }
                 let mut bytes = try_vec_with_capacity(source.len(), "copy-on-write")?;
                 if bytes.capacity() != source.len() {
                     return Err(NdarxError::ValueError(
@@ -330,6 +351,8 @@ impl Storage {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice(values),
+            #[cfg(target_os = "macos")]
+            Self::Mapped(bytes) => bytes,
             Self::Shared(storage) => storage.as_bytes(),
         }
     }
@@ -339,6 +362,8 @@ impl Storage {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice_mut(values),
+            #[cfg(target_os = "macos")]
+            Self::Mapped(bytes) => bytes,
             Self::Shared(_) => unreachable!("write guards must detach shared storage"),
         }
     }
@@ -409,6 +434,8 @@ impl SharedBuffer {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match storage {
             Storage::Bytes(bytes) => Some(std::mem::take(bytes)),
+            #[cfg(target_os = "macos")]
+            Storage::Mapped(_) => None,
             Storage::F64(_) | Storage::Shared(_) => None,
         }
     }
@@ -1005,6 +1032,39 @@ impl NdArray {
             Ok(array) => array,
             Err(error) => panic!("invalid contiguous ndarray output: {error}"),
         }
+    }
+
+    /// Copy native-endian input into owned C-order storage without retaining
+    /// the caller's memory. Validate before allocating or touching the input.
+    pub fn try_from_contiguous_slice(
+        source: &[u8],
+        shape: Vec<usize>,
+        dtype: DType,
+    ) -> NdarxResult<Self> {
+        let nbytes = checked_allocation_nbytes(&shape, dtype.itemsize(), "array")?;
+        if source.len() != nbytes {
+            return Err(NdarxError::ValueError(
+                "array: byte length does not match shape".into(),
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        if nbytes > COW_THRESHOLD {
+            let strides = checked_c_strides(&shape, dtype.itemsize(), "array")?;
+            let flags = ArrayFlags::new_c_owned(&shape);
+            return Ok(Self {
+                buffer: Arc::new(SharedBuffer {
+                    storage: Mutex::new(Storage::mapped_copy(source)?),
+                }),
+                shape,
+                strides,
+                offset: 0,
+                dtype,
+                flags,
+            });
+        }
+        let mut bytes = try_take_byte_buffer("array", nbytes)?;
+        bytes.extend_from_slice(source);
+        Self::try_from_contiguous_output(bytes, shape, dtype)
     }
 
     /// Fallible contiguous-output constructor for untrusted API boundaries.
@@ -3219,6 +3279,41 @@ mod tests {
     use super::*;
 
     const LARGE: usize = COW_THRESHOLD / 8 + 2;
+    #[test]
+    fn cow_import_preserves_bits_and_last_view_after_detach() {
+        for dtype in [DType::Float64, DType::Float32, DType::Int32] {
+            let width = dtype.itemsize();
+            for bytes in [COW_THRESHOLD, COW_THRESHOLD + width] {
+                let mut input = vec![0u8; bytes];
+                input[bytes - 1] = 0x80;
+                let array =
+                    NdArray::try_from_contiguous_slice(&input, vec![bytes / width], dtype).unwrap();
+                #[cfg(target_os = "macos")]
+                assert_eq!(
+                    matches!(&*array.buffer.lock(), Storage::Mapped(_)),
+                    bytes > COW_THRESHOLD
+                );
+                let copy = array.try_copy_on_write().unwrap();
+                let view = copy.view();
+                drop(copy);
+                input.fill(0);
+                assert_eq!(view.read_buffer()[bytes - 1], 0x80);
+                if bytes > COW_THRESHOLD {
+                    assert!(array.allocation_info() == view.allocation_info());
+                }
+                view.set_item_scalar(&[0], 42.).unwrap();
+                assert_eq!(array.item(&[0]).unwrap(), 0.);
+                #[cfg(target_os = "macos")]
+                if bytes > COW_THRESHOLD {
+                    assert!(matches!(&*view.buffer.lock(), Storage::Mapped(_)));
+                }
+                drop(array);
+                assert_eq!(view.item(&[0]).unwrap(), 42.);
+            }
+        }
+        assert!(NdArray::try_from_contiguous_slice(&[0; 3], vec![1], DType::Float32).is_err());
+        assert!(NdArray::try_from_contiguous_slice(&[], vec![0], DType::Float64).is_ok());
+    }
 
     #[test]
     fn cow_only_shares_complete_large_owners() {
