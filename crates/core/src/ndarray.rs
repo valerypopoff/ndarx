@@ -280,14 +280,57 @@ fn normalize_axis_like(axis: isize, ndim: usize) -> NdarxResult<usize> {
 enum Storage {
     Bytes(Vec<u8>),
     F64(Vec<f64>),
+    // Only a full, large, independently owned array can initiate sharing.
+    // Exactly one layer. Every logical owner keeps its own mutex.
+    Shared(Arc<Storage>),
 }
 
 impl Storage {
+    fn capacity(&self) -> usize {
+        match self {
+            Self::Bytes(bytes) => bytes.capacity(),
+            Self::F64(values) => values.capacity() * std::mem::size_of::<f64>(),
+            Self::Shared(storage) => storage.capacity(),
+        }
+    }
+
+    fn share(&mut self) -> Self {
+        if let Self::Shared(storage) = self {
+            return Self::Shared(Arc::clone(storage));
+        }
+        let original = std::mem::replace(self, Self::Bytes(Vec::new()));
+        let shared = Arc::new(original);
+        *self = Self::Shared(Arc::clone(&shared));
+        Self::Shared(shared)
+    }
+
+    fn make_unique(&mut self) -> NdarxResult<()> {
+        if let Self::Shared(storage) = self {
+            if let Some(last) = Arc::get_mut(storage) {
+                *self = std::mem::replace(last, Self::Bytes(Vec::new()));
+            } else {
+                // Keep the original intact on allocation failure. Copy the
+                // entire owner even when the write came through a tiny view.
+                let source = storage.as_bytes();
+                let mut bytes = try_vec_with_capacity(source.len(), "copy-on-write")?;
+                if bytes.capacity() != source.len() {
+                    return Err(NdarxError::ValueError(
+                        "copy-on-write: unexpected allocation capacity".into(),
+                    ));
+                }
+                bytes.extend_from_slice(source);
+                *self = Self::Bytes(bytes);
+            }
+        }
+        Ok(())
+    }
+
     #[inline]
     fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice(values),
+            Self::Shared(storage) => storage.as_bytes(),
         }
     }
 
@@ -296,9 +339,16 @@ impl Storage {
         match self {
             Self::Bytes(bytes) => bytes,
             Self::F64(values) => bytemuck::cast_slice_mut(values),
+            Self::Shared(_) => unreachable!("write guards must detach shared storage"),
         }
     }
 }
+
+/// An equality token, never a dereferenceable handle or a JS-visible address.
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub struct AllocationId(usize);
+
+const COW_THRESHOLD: usize = 8 * 1024 * 1024;
 
 pub struct SharedBuffer {
     storage: Mutex<Storage>,
@@ -332,8 +382,10 @@ impl SharedBuffer {
     }
 
     #[inline]
-    fn write(&self) -> BufferWriteGuard<'_> {
-        BufferWriteGuard { guard: self.lock() }
+    fn write(&self) -> NdarxResult<BufferWriteGuard<'_>> {
+        let mut guard = self.lock();
+        guard.make_unique()?;
+        Ok(BufferWriteGuard { guard })
     }
 
     #[inline]
@@ -357,7 +409,7 @@ impl SharedBuffer {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match storage {
             Storage::Bytes(bytes) => Some(std::mem::take(bytes)),
-            Storage::F64(_) => None,
+            Storage::F64(_) | Storage::Shared(_) => None,
         }
     }
 }
@@ -1112,8 +1164,19 @@ impl NdArray {
     }
 
     /// Scoped mutable access to the underlying shared bytes.
-    pub(crate) fn write_buffer(&self) -> BufferWriteGuard<'_> {
+    pub(crate) fn write_buffer(&self) -> NdarxResult<BufferWriteGuard<'_>> {
         self.buffer.write()
+    }
+
+    /// Recoverable snapshot for mutation paths that must finish reading
+    /// potentially overlapping inputs before taking a write guard.
+    pub fn try_snapshot_buffer(&self) -> NdarxResult<Vec<u8>> {
+        #[cfg(test)]
+        SNAPSHOT_COUNT.with(|count| count.set(count.get() + 1));
+        let input = self.read_buffer();
+        let mut snapshot = try_vec_with_capacity(input.len(), "array snapshot")?;
+        snapshot.extend_from_slice(&input);
+        Ok(snapshot)
     }
 
     /// Snapshot the complete backing allocation.
@@ -1133,7 +1196,7 @@ impl NdArray {
         SNAPSHOT_COUNT.with(std::cell::Cell::get)
     }
 
-    /// Whether two arrays refer to the same backing allocation.
+    /// Whether two arrays share a logical owner and observe each other's writes.
     pub fn shares_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.buffer, &other.buffer)
     }
@@ -1147,10 +1210,41 @@ impl NdArray {
     /// Views retain this entire allocation, regardless of their logical size.
     /// Binding layers use this for external-memory pressure accounting.
     pub fn storage_capacity_bytes(&self) -> usize {
-        match &*self.buffer.lock() {
-            Storage::Bytes(bytes) => bytes.capacity(),
-            Storage::F64(values) => values.capacity() * std::mem::size_of::<f64>(),
+        self.buffer.lock().capacity()
+    }
+
+    /// Physical identity for native capacity accounting only. Do not use
+    /// for alias tests or lock ordering. Valid only while storage is live.
+    pub fn allocation_info(&self) -> (usize, Option<AllocationId>) {
+        let storage = self.buffer.lock();
+        let capacity = storage.capacity();
+        (
+            capacity,
+            (capacity > COW_THRESHOLD).then(|| AllocationId(storage.as_bytes().as_ptr() as usize)),
+        )
+    }
+
+    /// Publish a completed contiguous Float64 kernel result without another
+    /// full-size source allocation. Offset views retain their surrounding bytes.
+    pub fn assign_contiguous_f64(&self, values: &[f64]) -> NdarxResult<()> {
+        if !self.is_writeable() {
+            return Err(NdarxError::ReadOnlyError);
         }
+        if self.dtype != DType::Float64 || !self.is_c_contiguous() || self.size() != values.len() {
+            return Err(NdarxError::ValueError(
+                "expected a matching contiguous Float64 destination".into(),
+            ));
+        }
+        if !values.is_empty() {
+            let bytes: &[u8] = bytemuck::cast_slice(values);
+            self.write_buffer()?[self.offset..self.offset + bytes.len()].copy_from_slice(bytes);
+        }
+        Ok(())
+    }
+
+    /// Prepare both outputs of a multi-output kernel before its first write.
+    pub fn try_make_unique(&self) -> NdarxResult<()> {
+        self.buffer.lock().make_unique()
     }
 
     /// Snapshot the data addresses touched by three live arrays while holding
@@ -2683,7 +2777,7 @@ impl NdArray {
         let mut encoded = Vec::with_capacity(itemsize);
         encode_f64_as_dtype(value, self.dtype, &mut encoded);
 
-        let mut buf = self.write_buffer();
+        let mut buf = self.write_buffer()?;
         buf[byte_off..byte_off + itemsize].copy_from_slice(&encoded);
         Ok(())
     }
@@ -2700,11 +2794,14 @@ impl NdArray {
         let view = self.get_item(specs)?;
         let ndim = view.ndim();
         let size = view.size();
+        if size == 0 {
+            return Ok(());
+        }
         let itemsize = view.dtype.itemsize();
         let mut encoded = Vec::with_capacity(itemsize);
         encode_f64_as_dtype(value, view.dtype, &mut encoded);
 
-        let mut buf = view.write_buffer();
+        let mut buf = view.write_buffer()?;
         if ndim == 0 {
             let off = view.offset;
             buf[off..off + itemsize].copy_from_slice(&encoded);
@@ -2742,25 +2839,27 @@ impl NdArray {
         let view_ndim = view.ndim();
         let itemsize = view.dtype.itemsize();
 
-        // Always snapshot the input before locking the destination. This keeps
-        // overlapping assignments deterministic and avoids lock-order cycles.
-        let source_snapshot = source.clone();
-        let source_ref = &source_snapshot;
-
-        // Broadcast source to view shape
-        let broadcast_shape = broadcast_shapes(&view_shape, source_ref.shape())?;
+        // Validate even empty destinations, without copying the source.
+        let broadcast_shape = broadcast_shapes(&view_shape, source.shape())?;
         if broadcast_shape != view_shape {
             return Err(NdarxError::ValueError(format!(
                 "could not broadcast input array from shape {:?} into shape {:?}",
-                source_ref.shape(),
+                source.shape(),
                 view_shape,
             )));
         }
+        if view.size() == 0 {
+            return Ok(());
+        }
+        // Read overlapping inputs completely before detaching or taking a
+        // write lock. Unlike Clone, try_copy propagates allocation failure.
+        let source_snapshot = source.try_copy()?;
+        let source_ref = &source_snapshot;
 
         // Iterate over view shape, reading from (broadcast) source, writing to view
         let size = view.size();
         let source_buffer = source_ref.read_buffer();
-        let mut destination = view.write_buffer();
+        let mut destination = view.write_buffer()?;
         if view_ndim == 0 {
             let encoded = if source_ref.dtype == view.dtype {
                 let src_off = source_ref.offset;
@@ -2856,29 +2955,30 @@ impl NdArray {
         let itemsize = self.dtype.itemsize();
         let mut encoded = Vec::with_capacity(itemsize);
         encode_f64_as_dtype(value, self.dtype, &mut encoded);
-        let mask_buffer = mask.snapshot_buffer();
-        let mut destination = self.write_buffer();
-
-        if ndim == 0 {
-            if mask_buffer[mask.offset] != 0 {
-                let off = self.offset;
-                destination[off..off + itemsize].copy_from_slice(&encoded);
+        if size == 0 {
+            return Ok(());
+        }
+        let mask_buffer = mask.try_snapshot_buffer()?;
+        // An all-false mask must not detach a shared destination, including
+        // strided masks whose unselected backing bytes contain true values.
+        let mut destination = None;
+        let mut indices = vec![0usize; ndim];
+        for _ in 0..size {
+            let mask_off = Self::byte_offset_for(&mask_strides, mask.offset, &indices);
+            if mask_buffer[mask_off] != 0 {
+                let out = match &mut destination {
+                    Some(out) => out,
+                    None => destination.insert(self.write_buffer()?),
+                };
+                let off = Self::byte_offset_for(&self.strides, self.offset, &indices);
+                out[off..off + itemsize].copy_from_slice(&encoded);
             }
-        } else {
-            let mut indices = vec![0usize; ndim];
-            for _ in 0..size {
-                let mask_off = Self::byte_offset_for(&mask_strides, mask.offset, &indices);
-                if mask_buffer[mask_off] != 0 {
-                    let off = Self::byte_offset_for(&self.strides, self.offset, &indices);
-                    destination[off..off + itemsize].copy_from_slice(&encoded);
+            for d in (0..ndim).rev() {
+                indices[d] += 1;
+                if indices[d] < self.shape[d] {
+                    break;
                 }
-                for d in (0..ndim).rev() {
-                    indices[d] += 1;
-                    if indices[d] < self.shape[d] {
-                        break;
-                    }
-                    indices[d] = 0;
-                }
+                indices[d] = 0;
             }
         }
 
@@ -3044,6 +3144,29 @@ impl NdArray {
             .unwrap_or_else(|error| panic!("array copy failed: {error}"))
     }
 
+    /// Native copy prototype. A copy gets a distinct logical owner and
+    /// C strides. Views, partial spans and over-reserved vectors stay eager.
+    pub fn try_copy_on_write(&self) -> NdarxResult<Self> {
+        let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
+        if nbytes > COW_THRESHOLD && !self.is_view() && self.offset == 0 && self.is_c_contiguous() {
+            let mut storage = self.buffer.lock();
+            if storage.as_bytes().len() == nbytes && storage.capacity() == nbytes {
+                let strides = checked_c_strides(&self.shape, self.dtype.itemsize(), "copy")?;
+                return Ok(Self {
+                    buffer: Arc::new(SharedBuffer {
+                        storage: Mutex::new(storage.share()),
+                    }),
+                    shape: self.shape.clone(),
+                    strides,
+                    offset: 0,
+                    dtype: self.dtype,
+                    flags: ArrayFlags::new_c_owned(&self.shape),
+                });
+            }
+        }
+        self.try_copy()
+    }
+
     /// Deep copy in logical C order. Binding callers must propagate allocation errors.
     pub fn try_copy(&self) -> NdarxResult<Self> {
         let nbytes = checked_allocation_nbytes(&self.shape, self.dtype.itemsize(), "copy")?;
@@ -3094,6 +3217,90 @@ impl std::fmt::Debug for NdArray {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    const LARGE: usize = COW_THRESHOLD / 8 + 2;
+
+    #[test]
+    fn cow_only_shares_complete_large_owners() {
+        let boundary = NdArray::zeros(&[COW_THRESHOLD / 8], DType::Float64);
+        let eager = boundary.try_copy_on_write().unwrap();
+        assert_ne!(
+            boundary.read_buffer().as_ptr(),
+            eager.read_buffer().as_ptr()
+        );
+        let base = NdArray::zeros(&[LARGE], DType::Float64);
+        let copy = base.try_copy_on_write().unwrap();
+        assert!(!copy.is_view() && !copy.shares_storage(&base));
+        assert!(!copy.may_share_memory(&base));
+        assert!(copy.allocation_info() == base.allocation_info());
+        for view in [
+            base.view(),
+            base.slice_axis(0, Some(1), None, 1).unwrap(),
+            base.slice_axis(0, None, None, -1).unwrap(),
+        ] {
+            let independent = view.try_copy_on_write().unwrap();
+            assert!(independent.allocation_info() != base.allocation_info());
+            assert!(independent.is_c_contiguous() && !independent.is_view());
+        }
+        let mut data = Vec::with_capacity(LARGE * 8 + 8);
+        data.resize(LARGE * 8, 0);
+        let reserved =
+            NdArray::try_from_contiguous_output(data, vec![LARGE], DType::Float64).unwrap();
+        assert!(
+            reserved.allocation_info().1
+                != reserved.try_copy_on_write().unwrap().allocation_info().1
+        );
+    }
+
+    #[test]
+    fn cow_detaches_typed_owner_with_all_views_and_reuses_last_backing() {
+        let base = NdArray::try_from_f64_contiguous_output(vec![3.; LARGE], vec![LARGE]).unwrap();
+        let before = base.view();
+        let copy = base.try_copy_on_write().unwrap();
+        let copy_view = copy.slice_axis(0, Some(1), Some(3), 1).unwrap();
+        let sibling = copy.try_copy_on_write().unwrap();
+        let original = base.allocation_info();
+        assert!(base.set_item_scalar(&[LARGE], 22.).is_err());
+        assert!(base.allocation_info() == original);
+        before.set_item_scalar(&[1], 7.).unwrap();
+        assert_eq!(base.item(&[1]).unwrap(), 7.);
+        assert_eq!(copy_view.item(&[0]).unwrap(), 3.);
+        assert!(base.allocation_info() != original);
+        drop(copy);
+        copy_view.set_item_scalar(&[1], 9.).unwrap();
+        assert_eq!(copy_view.item(&[0]).unwrap(), 3.);
+        assert_eq!(sibling.item(&[2]).unwrap(), 3.);
+        assert!(copy_view.allocation_info() != original);
+        sibling.set_item_scalar(&[2], 14.).unwrap();
+        assert!(sibling.allocation_info() == original);
+        assert!(matches!(&*sibling.buffer.lock(), Storage::F64(_)));
+        assert_eq!(copy_view.item(&[1]).unwrap(), 9.);
+    }
+
+    #[test]
+    fn cow_concurrent_writers_and_readers_keep_their_own_values() {
+        use std::sync::Barrier;
+        let base = NdArray::zeros(&[LARGE], DType::Float64);
+        let second = base.try_copy_on_write().unwrap();
+        let snapshot = second.try_copy_on_write().unwrap();
+        let start = Barrier::new(4);
+        std::thread::scope(|scope| {
+            for (array, index, value) in [(&base, 0, 1.), (&base, 1, 2.), (&second, 0, 3.)] {
+                let barrier = &start;
+                scope.spawn(move || {
+                    barrier.wait();
+                    array.set_item_scalar(&[index], value).unwrap();
+                });
+            }
+            start.wait();
+            assert!(snapshot.read_buffer().iter().all(|&x| x == 0));
+        });
+        assert_eq!(base.item(&[0]).unwrap(), 1.);
+        assert_eq!(base.item(&[1]).unwrap(), 2.);
+        assert_eq!(second.item(&[0]).unwrap(), 3.);
+        assert_eq!(second.item(&[1]).unwrap(), 0.);
+        assert_eq!(snapshot.item(&[0]).unwrap(), 0.);
+    }
 
     #[test]
     fn test_zeros_1d() {

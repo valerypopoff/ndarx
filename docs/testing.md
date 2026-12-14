@@ -489,6 +489,39 @@ two array cases, Windows. Keep the ordinary build's diagnostics refusal
 constant-column rejection. An exit signal fails the test. Preloading the
 addon in the parent masks the [Linux failure](alpha-candidate-evidence.md#a4-run-49109134731).
 
+### Focused macOS memory investigation
+
+The [macOS 15 workflow](https://github.com/valerypopoff/ndarx/blob/5879eb95a83e4cb24c2198c988aa87f3ddc4e9e3/.github/workflows/mac-memory.yml)
+lives on the diagnostic branch only. The [macOS 26 fallback](https://github.com/valerypopoff/ndarx/blob/7a3a6808bb2e9677d0ce38b94703cd73ba2a3693/.github/workflows/mac-memory.yml)
+cannot qualify macOS 15. Each runs separate debug and release jobs on
+ARM64 with Node 24.23.0. Keep both ordinary and instrumented logs from
+every attempt. A failed ordinary run fails the job even if tracing passes.
+Neither job publishes packages or counts as release qualification.
+
+For a local replay, start with a fresh checkout and locked dependencies.
+Repeat this sequence for debug, using `npm run build:debug` and omitting
+`--release` from the diagnostic build.
+
+```sh
+npm run build
+node scripts/diagnose-native-memory.mjs ordinary
+npx --no-install napi build --platform --release --cargo-flags="--locked --features benchmark-diagnostics"
+npm run package:loader
+node scripts/diagnose-native-memory.mjs ledger
+```
+
+Each command runs six rapid-copy trials and three of each composition in
+fresh processes. The optional `--ledger` child argument adds a snapshot
+after each RSS sample without changing the three turns or either limit.
+Each read-only copy batch registers four wrappers and one 57,600,000-byte
+physical backing in the prototype. Earlier eager builds registered four
+physical backings. Check live bytes
+against the live count times that size and compare finalized wrappers
+with releases. Rising live bytes point to outstanding owners. If the
+owners disappear while RSS remains high, investigate retained pages and
+other allocations. A separate successful trace cannot explain an
+untraced failure on its own. See the [recorded results](alpha-candidate-evidence.md#focused-investigation-after-release-21).
+
 ### Native memory controls
 
 `tests/spec/native-memory.test.ts` adds isolated-process coverage for ordinary
@@ -508,7 +541,7 @@ keeps 1.2 million small JS objects reachable to exercise serial marking
 with more work per cycle. All three runs retain the
 same inputs, three event-loop turns, ten samples, numerical assertions,
 768 MiB absolute RSS and 128 MiB growth limits. A fourth process copies
-a 900,000-by-8 Float64 input three times after import. Four native buffers
+a 900,000-by-8 Float64 input three times after import. Four logical owners
 arrive in rapid succession without the time spent computing statistics.
 Apply the same ten batches, event-loop turns, peak and warm-growth checks.
 The error includes the runtime, batch number and samples up to the failure.
@@ -520,6 +553,40 @@ node --no-concurrent-marking tests/support/native-memory-child.mjs composition-m
 node --no-concurrent-marking tests/support/native-memory-child.mjs copy-burst
 ```
 
+### Reproducing overlapping native copies
+
+Run this separately from qualification with about 1.5 GiB free. In a
+checkout with locked dependencies and an ordinary build, use the same
+diagnostic binding as the ledger tests. Omit `--release` for debug.
+
+```sh
+node --test scripts/reproduce-native-overlap.test.mjs
+npx --no-install napi build --platform --release --cargo-flags="--locked --features benchmark-diagnostics"
+npm run package:loader
+node --expose-gc tests/support/native-copy-on-write.mjs
+npm run memory:repro:native
+npm run build
+```
+
+The last command restores the ordinary optimized build. To keep the
+current build intact, point the script at a separate diagnostic package
+with its own `dist/index.js`, generated loader and local native binary.
+For example, run `node scripts/reproduce-native-overlap.mjs ./target/cow-local/ledger-debug`
+if you prepared that directory with the prototype. Append `eager` after
+the package path when checking a preserved pre-prototype build. Use the
+same commands with either Node major. The mutation script accepts an
+optional package root and runs with either ordinary or diagnostic bindings.
+
+The JSON report includes the live ledger and RSS at every sample. Exit
+zero means the [specified ownership schedules](native-memory-ownership.md#local-reproduction)
+were reproduced. RSS threshold crossings are observations. The burst
+children omit intermediate turns and the controlled pair uses explicit
+GC. The extra `write-all` schedule forces independent allocations in
+every batch and can exceed 768 MiB. Keep this evidence separate from
+ordinary acceptance. See the [measured results](native-memory-ownership.md#development-checkout-validation).
+
+### Native external memory accounting
+
 The native binding charges each backing once per environment. Small
 backings need one adjustment and shared views need none. For capacity
 above 128 KiB, a [zero adjustment](https://github.com/nodejs/node/blob/v22.23.5/deps/v8/src/api/api.cc#L9334-L9352)
@@ -530,11 +597,11 @@ whichever is larger, capped at actual capacity. Report the remainder in
 steps of at most 2 KiB to give [V8](https://github.com/nodejs/node/blob/v24.23.0/deps/v8/src/heap/heap.cc#L1323-L1373)
 more chances to advance incremental marking. No collection is forced.
 
-For these two inputs, the retained JS buffer and four native buffers
-occupy roughly 275 or 305 MiB. If all remain charged, pacing starts
-within the first backing of batch two. At 448 MiB the copy burst could
-reach the last allocation of that batch before pacing started. Smaller
-steps also matter on Node 22. Check the first charge, step bound and
+The JS input and four eager native buffers occupied roughly 275 or
+305 MiB. In the prototype a read-only copy batch and its JS input
+occupy roughly 110 MiB. Pacing depends on actual capacity and can
+start later. A first write can require another full charge.
+Check the first charge, step bound and
 exact total in the Rust ledger tests. Compare RSS and live backing bytes
 in fresh diagnostic processes. Only the uninstrumented checks establish
 the ordinary limits. Keep the copy burst separate from the original

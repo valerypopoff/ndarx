@@ -396,7 +396,7 @@ impl NdArray {
     #[napi(ts_return_type = "NdArray")]
     pub fn copy(&self) -> Result<ArrayOutput> {
         self.inner
-            .try_copy()
+            .try_copy_on_write()
             .map(|inner| ArrayOutput { inner })
             .map_err(|e| Error::from_reason(e.to_string()))
     }
@@ -556,44 +556,26 @@ impl NdArray {
             )));
         }
 
-        let buf = self.inner.snapshot_buffer();
+        let indices = paired_indices(&rows, &cols, &shape)?;
+        let buf = self
+            .inner
+            .try_snapshot_buffer()
+            .map_err(|e| Error::from_reason(e.to_string()))?;
         let strides = self.inner.strides_bytes();
         let base_offset = self.inner.offset();
         let itemsize = self.inner.dtype().itemsize();
         let stride0 = strides[0];
         let stride1 = strides[1];
 
-        // Validate and normalize all indices first
-        let mut norm_rows = Vec::with_capacity(rows.len());
-        let mut norm_cols = Vec::with_capacity(rows.len());
-        for i in 0..rows.len() {
-            let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
-            let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
-            let r = normalize_index(r_raw, shape[0]).map_err(|_| {
-                Error::from_reason(format!(
-                    "index {r_raw} is out of bounds for axis 0 with size {}",
-                    shape[0]
-                ))
-            })?;
-            let c = normalize_index(c_raw, shape[1]).map_err(|_| {
-                Error::from_reason(format!(
-                    "index {c_raw} is out of bounds for axis 1 with size {}",
-                    shape[1]
-                ))
-            })?;
-            norm_rows.push(r);
-            norm_cols.push(c);
-        }
-
         // Bulk gather: direct byte-buffer access, no per-element item() overhead
         let out_shape = vec![rows.len()];
         let mut out_buf = try_byte_buffer(&out_shape, itemsize, "paired fancy indexing")?;
         let buf_bytes: &[u8] = &buf;
-        for i in 0..rows.len() {
+        for pair in indices {
             let byte_off = checked_byte_offset(
                 &[stride0, stride1],
                 base_offset,
-                &[norm_rows[i], norm_cols[i]],
+                &pair,
                 "paired fancy indexing",
             )
             .map_err(|e| Error::from_reason(e.to_string()))?;
@@ -612,6 +594,7 @@ impl NdArray {
     #[napi(js_name = "setItemPaired2d")]
     pub fn set_item_paired_2d(
         &self,
+        env: Env,
         rows: Vec<f64>,
         cols: Vec<f64>,
         values: Vec<f64>,
@@ -630,7 +613,7 @@ impl NdArray {
                 rows.len()
             )));
         }
-        let shape = self.inner.shape().to_vec();
+        let shape = self.inner.shape();
         if shape.len() != 2 {
             return Err(Error::from_reason(format!(
                 "paired fancy assignment requires a 2-D array, got {}-D",
@@ -638,81 +621,77 @@ impl NdArray {
             )));
         }
 
-        for i in 0..rows.len() {
-            let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
-            let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
-            let r = normalize_index(r_raw, shape[0]).map_err(|_| {
-                Error::from_reason(format!(
-                    "index {r_raw} is out of bounds for axis 0 with size {}",
-                    shape[0]
-                ))
-            })?;
-            let c = normalize_index(c_raw, shape[1]).map_err(|_| {
-                Error::from_reason(format!(
-                    "index {c_raw} is out of bounds for axis 1 with size {}",
-                    shape[1]
-                ))
-            })?;
-            self.inner
-                .set_item_scalar(&[r, c], values[i])
-                .map_err(|e| Error::from_reason(e.to_string()))?;
-        }
-
-        Ok(())
+        let indices = paired_indices(&rows, &cols, shape)?;
+        self.mutate(env, || {
+            for (index, value) in indices.into_iter().zip(values) {
+                self.inner
+                    .set_item_scalar(&index, value)
+                    .map_err(|e| Error::from_reason(e.to_string()))?;
+            }
+            Ok(())
+        })
     }
 
     /// Set a single element by multi-dimensional index.
     #[napi(js_name = "setItemScalar")]
-    pub fn set_item_scalar(&self, indices: Vec<f64>, value: f64) -> Result<()> {
-        if indices.len() != self.inner.ndim() {
-            return Err(Error::from_reason(format!(
-                "index has {} dimensions, array has {}",
-                indices.len(),
-                self.inner.ndim(),
-            )));
-        }
-        let mut idx = Vec::with_capacity(indices.len());
-        for (axis, &raw) in indices.iter().enumerate() {
-            let parsed = parse_js_integer_indexed(raw, "indices", axis)?;
-            let norm = normalize_index(parsed, self.inner.shape()[axis]).map_err(|_| {
-                Error::from_reason(format!(
-                    "index {parsed} is out of bounds for axis {axis} with size {}",
-                    self.inner.shape()[axis]
-                ))
-            })?;
-            idx.push(norm);
-        }
-        self.inner
-            .set_item_scalar(&idx, value)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn set_item_scalar(&self, env: Env, indices: Vec<f64>, value: f64) -> Result<()> {
+        self.mutate(env, || {
+            if indices.len() != self.inner.ndim() {
+                return Err(Error::from_reason(format!(
+                    "index has {} dimensions, array has {}",
+                    indices.len(),
+                    self.inner.ndim(),
+                )));
+            }
+            let mut idx = Vec::with_capacity(indices.len());
+            for (axis, &raw) in indices.iter().enumerate() {
+                let parsed = parse_js_integer_indexed(raw, "indices", axis)?;
+                let norm = normalize_index(parsed, self.inner.shape()[axis]).map_err(|_| {
+                    Error::from_reason(format!(
+                        "index {parsed} is out of bounds for axis {axis} with size {}",
+                        self.inner.shape()[axis]
+                    ))
+                })?;
+                idx.push(norm);
+            }
+            self.inner
+                .set_item_scalar(&idx, value)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Assign a scalar value to a slice region (string-based indexing).
     #[napi(js_name = "setSliceScalar")]
-    pub fn set_slice_scalar(&self, index_str: String, value: f64) -> Result<()> {
-        let specs = ndarx_core::indexing::parse_index_str(&index_str)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
-        self.inner
-            .set_item_from_scalar(&specs, value)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn set_slice_scalar(&self, env: Env, index_str: String, value: f64) -> Result<()> {
+        self.mutate(env, || {
+            let specs = ndarx_core::indexing::parse_index_str(&index_str)
+                .map_err(|e| Error::from_reason(e.to_string()))?;
+            self.inner
+                .set_item_from_scalar(&specs, value)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Assign values from a source array to a slice region (string-based indexing).
     #[napi(js_name = "setSliceArray")]
-    pub fn set_slice_array(&self, index_str: String, source: &NdArray) -> Result<()> {
-        let specs = ndarx_core::indexing::parse_index_str(&index_str)
-            .map_err(|e| Error::from_reason(e.to_string()))?;
-        self.inner
-            .set_item_from_array(&specs, &source.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn set_slice_array(&self, env: Env, index_str: String, source: &NdArray) -> Result<()> {
+        self.mutate(env, || {
+            let specs = ndarx_core::indexing::parse_index_str(&index_str)
+                .map_err(|e| Error::from_reason(e.to_string()))?;
+            self.inner
+                .set_item_from_array(&specs, &source.inner)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Set elements selected by a boolean mask to a scalar value.
     #[napi(js_name = "setBooleanMaskScalar")]
-    pub fn set_boolean_mask_scalar(&self, mask: &NdArray, value: f64) -> Result<()> {
-        self.inner
-            .set_boolean_mask_scalar(&mask.inner, value)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn set_boolean_mask_scalar(&self, env: Env, mask: &NdArray, value: f64) -> Result<()> {
+        self.mutate(env, || {
+            self.inner
+                .set_boolean_mask_scalar(&mask.inner, value)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Flatten the array into a 1-D C-contiguous copy.
@@ -980,59 +959,75 @@ impl NdArray {
 
     /// In-place addition: `this += other` (with broadcasting of `other`).
     #[napi(js_name = "addInPlace")]
-    pub fn add_in_place(&self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Add, &self.inner, &other.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn add_in_place(&self, env: Env, other: &NdArray) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_inplace(BinaryOp::Add, &self.inner, &other.inner)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place subtraction: `this -= other`.
     #[napi(js_name = "subtractInPlace")]
-    pub fn subtract_in_place(&self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Subtract, &self.inner, &other.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn subtract_in_place(&self, env: Env, other: &NdArray) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_inplace(BinaryOp::Subtract, &self.inner, &other.inner)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place multiplication: `this *= other`.
     #[napi(js_name = "multiplyInPlace")]
-    pub fn multiply_in_place(&self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Multiply, &self.inner, &other.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn multiply_in_place(&self, env: Env, other: &NdArray) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_inplace(BinaryOp::Multiply, &self.inner, &other.inner)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place division: `this /= other`.
     /// Only works when `this` is a float dtype (since int / int produces float).
     #[napi(js_name = "divideInPlace")]
-    pub fn divide_in_place(&self, other: &NdArray) -> Result<()> {
-        binary_ufunc_inplace(BinaryOp::Divide, &self.inner, &other.inner)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn divide_in_place(&self, env: Env, other: &NdArray) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_inplace(BinaryOp::Divide, &self.inner, &other.inner)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place scalar addition: `this += scalar`.
     #[napi(js_name = "addScalarInPlace")]
-    pub fn add_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn add_scalar_in_place(&self, env: Env, scalar: f64) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_scalar_inplace(BinaryOp::Add, &self.inner, scalar)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place scalar subtraction: `this -= scalar`.
     #[napi(js_name = "subtractScalarInPlace")]
-    pub fn subtract_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(BinaryOp::Subtract, &self.inner, scalar)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn subtract_scalar_in_place(&self, env: Env, scalar: f64) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_scalar_inplace(BinaryOp::Subtract, &self.inner, scalar)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place scalar multiplication: `this *= scalar`.
     #[napi(js_name = "multiplyScalarInPlace")]
-    pub fn multiply_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(BinaryOp::Multiply, &self.inner, scalar)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn multiply_scalar_in_place(&self, env: Env, scalar: f64) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_scalar_inplace(BinaryOp::Multiply, &self.inner, scalar)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// In-place scalar division: `this /= scalar`.
     #[napi(js_name = "divideScalarInPlace")]
-    pub fn divide_scalar_in_place(&self, scalar: f64) -> Result<()> {
-        binary_ufunc_scalar_inplace(BinaryOp::Divide, &self.inner, scalar)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn divide_scalar_in_place(&self, env: Env, scalar: f64) -> Result<()> {
+        self.mutate(env, || {
+            binary_ufunc_scalar_inplace(BinaryOp::Divide, &self.inner, scalar)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     // -- Statistical methods (P2-C) -------------------------------------------
@@ -1101,16 +1096,18 @@ impl NdArray {
 
     /// Try to write a cumulative sum directly into a compatible output array.
     #[napi(js_name = "cumsumInto")]
-    pub fn cumsum_into_js(&self, output: &NdArray, axis: Option<f64>) -> Result<bool> {
-        let ax = match axis {
-            Some(a) => {
-                let a_isize = parse_js_integer(a, "axis")?;
-                Some(normalize_axis(a_isize, self.inner.ndim())?)
-            }
-            None => None,
-        };
-        stats::cumsum_into(&self.inner, &output.inner, ax)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn cumsum_into_js(&self, env: Env, output: &NdArray, axis: Option<f64>) -> Result<bool> {
+        output.mutate(env, || {
+            let ax = match axis {
+                Some(a) => {
+                    let a_isize = parse_js_integer(a, "axis")?;
+                    Some(normalize_axis(a_isize, self.inner.ndim())?)
+                }
+                None => None,
+            };
+            stats::cumsum_into(&self.inner, &output.inner, ax)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Cumulative product (flattened or along an axis).
@@ -1131,16 +1128,18 @@ impl NdArray {
 
     /// Try to write a cumulative product directly into a compatible output array.
     #[napi(js_name = "cumprodInto")]
-    pub fn cumprod_into_js(&self, output: &NdArray, axis: Option<f64>) -> Result<bool> {
-        let ax = match axis {
-            Some(a) => {
-                let a_isize = parse_js_integer(a, "axis")?;
-                Some(normalize_axis(a_isize, self.inner.ndim())?)
-            }
-            None => None,
-        };
-        stats::cumprod_into(&self.inner, &output.inner, ax)
-            .map_err(|e| Error::from_reason(e.to_string()))
+    pub fn cumprod_into_js(&self, env: Env, output: &NdArray, axis: Option<f64>) -> Result<bool> {
+        output.mutate(env, || {
+            let ax = match axis {
+                Some(a) => {
+                    let a_isize = parse_js_integer(a, "axis")?;
+                    Some(normalize_axis(a_isize, self.inner.ndim())?)
+                }
+                None => None,
+            };
+            stats::cumprod_into(&self.inner, &output.inner, ax)
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })
     }
 
     /// Median of all elements.
@@ -1542,30 +1541,38 @@ pub fn binary_ufunc_dispatch_legacy(op: u8, a: &NdArray, b: &NdArray) -> Result<
 
 /// Elementwise addition writing into a pre-allocated output array.
 #[napi(js_name = "addInto")]
-pub fn add_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn add_into(env: Env, a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        binary_ufunc_into(BinaryOp::Add, &a.inner, &b.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 /// Elementwise subtraction writing into a pre-allocated output array.
 #[napi(js_name = "subtractInto")]
-pub fn subtract_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn subtract_into(env: Env, a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        binary_ufunc_into(BinaryOp::Subtract, &a.inner, &b.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 /// Elementwise multiplication writing into a pre-allocated output array.
 #[napi(js_name = "multiplyInto")]
-pub fn multiply_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn multiply_into(env: Env, a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        binary_ufunc_into(BinaryOp::Multiply, &a.inner, &b.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 /// Elementwise division writing into a pre-allocated output array.
 #[napi(js_name = "divideInto")]
-pub fn divide_into(a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
-    binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn divide_into(env: Env, a: &NdArray, b: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        binary_ufunc_into(BinaryOp::Divide, &a.inner, &b.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 // -- Unary ufuncs --
@@ -1613,38 +1620,72 @@ pub fn log(a: &NdArray) -> Result<ArrayOutput> {
 // -- Unary ufuncs with `out` parameter (Phase 10.3) --
 
 #[napi(js_name = "negativeInto")]
-pub fn negative_into(a: &NdArray, out: &NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Negative, &a.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn negative_into(env: Env, a: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        unary_ufunc_into(UnaryOp::Negative, &a.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 #[napi(js_name = "absInto")]
-pub fn abs_into(a: &NdArray, out: &NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Abs, &a.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn abs_into(env: Env, a: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        unary_ufunc_into(UnaryOp::Abs, &a.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 #[napi(js_name = "sqrtInto")]
-pub fn sqrt_into(a: &NdArray, out: &NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn sqrt_into(env: Env, a: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        unary_ufunc_into(UnaryOp::Sqrt, &a.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 #[napi(js_name = "expInto")]
-pub fn exp_into(a: &NdArray, out: &NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Exp, &a.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn exp_into(env: Env, a: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        unary_ufunc_into(UnaryOp::Exp, &a.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 #[napi(js_name = "logInto")]
-pub fn log_into(a: &NdArray, out: &NdArray) -> Result<()> {
-    unary_ufunc_into(UnaryOp::Log, &a.inner, &out.inner)
-        .map_err(|e| Error::from_reason(e.to_string()))
+pub fn log_into(env: Env, a: &NdArray, out: &NdArray) -> Result<()> {
+    out.mutate(env, || {
+        unary_ufunc_into(UnaryOp::Log, &a.inner, &out.inner)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    })
 }
 
 // -- FFT kernels (P0: native rustfft path) --
 
+// Validate the entire batch before any write can detach or change an owner.
+fn paired_indices(rows: &[f64], cols: &[f64], shape: &[usize]) -> Result<Vec<[usize; 2]>> {
+    let mut pairs = try_vec_with_capacity(rows.len(), "paired fancy indices")?;
+    for i in 0..rows.len() {
+        let r_raw = parse_js_integer_indexed(rows[i], "rows", i)?;
+        let c_raw = parse_js_integer_indexed(cols[i], "cols", i)?;
+        let r = normalize_index(r_raw, shape[0]).map_err(|_| {
+            Error::from_reason(format!(
+                "index {r_raw} is out of bounds for axis 0 with size {}",
+                shape[0]
+            ))
+        })?;
+        let c = normalize_index(c_raw, shape[1]).map_err(|_| {
+            Error::from_reason(format!(
+                "index {c_raw} is out of bounds for axis 1 with size {}",
+                shape[1]
+            ))
+        })?;
+        pairs.push([r, c]);
+    }
+    Ok(pairs)
+}
+
 fn write_kernel_pair(
+    env: Env,
     operation: &str,
     out_real: &NdArray,
     out_imag: &NdArray,
@@ -1679,17 +1720,24 @@ fn write_kernel_pair(
         )));
     }
 
-    let real_source = CoreNdArray::from_f64_vec_owned(real_values, &[expected], DType::Float64)
-        .map_err(|e| Error::from_reason(e.to_string()))?;
-    let imag_source = CoreNdArray::from_f64_vec_owned(imag_values, &[expected], DType::Float64)
-        .map_err(|e| Error::from_reason(e.to_string()))?;
+    if expected == 0 {
+        return Ok(());
+    }
+    // Detach both destinations before publishing either FFT component.
+    for out in [out_real, out_imag] {
+        out.mutate(env, || {
+            out.inner
+                .try_make_unique()
+                .map_err(|e| Error::from_reason(e.to_string()))
+        })?;
+    }
     out_real
         .inner
-        .set_item_from_array(&[], &real_source)
+        .assign_contiguous_f64(&real_values)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     out_imag
         .inner
-        .set_item_from_array(&[], &imag_source)
+        .assign_contiguous_f64(&imag_values)
         .map_err(|e| Error::from_reason(e.to_string()))?;
     Ok(())
 }
@@ -1767,6 +1815,7 @@ pub fn kernel_rfft(real: &NdArray) -> Result<Vec<ArrayOutput>> {
 
 #[napi(js_name = "kernelFftInto")]
 pub fn kernel_fft_into(
+    env: Env,
     real: &NdArray,
     imag: &NdArray,
     out_real: &NdArray,
@@ -1776,11 +1825,12 @@ pub fn kernel_fft_into(
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
     let (out_r, out_i) = core_fft::fft_1d(real_vec.as_ref(), imag_vec.as_ref())
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    write_kernel_pair("kernelFftInto", out_real, out_imag, out_r, out_i)
+    write_kernel_pair(env, "kernelFftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelIfftInto")]
 pub fn kernel_ifft_into(
+    env: Env,
     real: &NdArray,
     imag: &NdArray,
     out_real: &NdArray,
@@ -1790,24 +1840,34 @@ pub fn kernel_ifft_into(
     let imag_vec = kernel_input_f64_slice_or_vec(&imag.inner)?;
     let (out_r, out_i) = core_fft::ifft_1d(real_vec.as_ref(), imag_vec.as_ref())
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    write_kernel_pair("kernelIfftInto", out_real, out_imag, out_r, out_i)
+    write_kernel_pair(env, "kernelIfftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelRfftInto")]
-pub fn kernel_rfft_into(real: &NdArray, out_real: &NdArray, out_imag: &NdArray) -> Result<()> {
+pub fn kernel_rfft_into(
+    env: Env,
+    real: &NdArray,
+    out_real: &NdArray,
+    out_imag: &NdArray,
+) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let (out_r, out_i) =
         core_fft::rfft_1d(real_vec.as_ref()).map_err(|e| Error::from_reason(e.to_string()))?;
-    write_kernel_pair("kernelRfftInto", out_real, out_imag, out_r, out_i)
+    write_kernel_pair(env, "kernelRfftInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelFftRealInto")]
-pub fn kernel_fft_real_into(real: &NdArray, out_real: &NdArray, out_imag: &NdArray) -> Result<()> {
+pub fn kernel_fft_real_into(
+    env: Env,
+    real: &NdArray,
+    out_real: &NdArray,
+    out_imag: &NdArray,
+) -> Result<()> {
     let real_vec = kernel_input_f64_slice_or_vec(&real.inner)?;
     let zeros = try_zeroed_f64_vec(real_vec.len(), "kernelFftRealInto imaginary scratch")?;
     let (out_r, out_i) = core_fft::fft_1d(real_vec.as_ref(), &zeros)
         .map_err(|e| Error::from_reason(e.to_string()))?;
-    write_kernel_pair("kernelFftRealInto", out_real, out_imag, out_r, out_i)
+    write_kernel_pair(env, "kernelFftRealInto", out_real, out_imag, out_r, out_i)
 }
 
 #[napi(js_name = "kernelIrfft", ts_return_type = "NdArray")]

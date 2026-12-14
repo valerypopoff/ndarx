@@ -55,6 +55,7 @@
     "test:preview-consumer": "node --test examples/preview-consumer/analyze.test.mjs examples/batch-preprocessing/client.test.mjs examples/financial-time-series/rolling.test.mjs tests/support/application-matrix.test.mjs tests/support/blind/blind.test.mjs",
     "memory:soak:native": "node tests/support/native-memory-child.mjs soak",
     "memory:trace:native": "node tests/support/native-memory-child.mjs soak-trace",
+    "memory:repro:native": "node scripts/reproduce-native-overlap.mjs",
     "test:crossval": "vitest run tests/crossval/crossval.test.ts",
     "test:crossval:randomized": "node scripts/run-vitest.mjs tests/spec/randomized-alpha-corpus.test.ts tests/crossval/alpha-randomized-crossval.test.ts",
     "test:crossval:randomized:wasm": "node scripts/run-vitest.mjs --force-wasm tests/spec/randomized-alpha-corpus.test.ts tests/crossval/alpha-randomized-crossval.test.ts",

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## Unreleased
 
+- Native `copy()` can defer allocation for full, owned C-contiguous arrays
+  larger than 8 MiB. Copies stay independent. The first mutation through
+  an owner or its view can now require a full-buffer allocation and can
+  fail if memory is unavailable. Empty writes leave the buffer shared.
+  Native paired assignment checks every index before writing.
+
 - Restricted the experimental alpha fallback scope to bounded Node workloads.
   The telemetry, batch and financial examples enforce their own limits.
   Repeated large jobs require native. See the [memory limits](docs/runtime-support.md#node-targeted-wasm).

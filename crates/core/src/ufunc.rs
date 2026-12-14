@@ -843,8 +843,8 @@ fn with_ordered_binary_reads_and_write<R>(
     a: &NdArray,
     b: &NdArray,
     out: &NdArray,
-    f: impl FnOnce(&[u8], &[u8], &mut [u8]) -> R,
-) -> R {
+    f: impl FnOnce(&[u8], &[u8], &mut [u8]) -> NdarxResult<R>,
+) -> NdarxResult<R> {
     debug_assert!(!a.shares_storage(out));
     debug_assert!(!b.shares_storage(out));
 
@@ -855,45 +855,45 @@ fn with_ordered_binary_reads_and_write<R>(
     if a.shares_storage(b) {
         if a_id < out_id {
             let input = a.read_buffer();
-            let mut output = out.write_buffer();
+            let mut output = out.write_buffer()?;
             return f(&input, &input, &mut output);
         }
-        let mut output = out.write_buffer();
+        let mut output = out.write_buffer()?;
         let input = a.read_buffer();
         return f(&input, &input, &mut output);
     }
 
     if a_id < b_id {
         if out_id < a_id {
-            let mut output = out.write_buffer();
+            let mut output = out.write_buffer()?;
             let a_buffer = a.read_buffer();
             let b_buffer = b.read_buffer();
             f(&a_buffer, &b_buffer, &mut output)
         } else if out_id < b_id {
             let a_buffer = a.read_buffer();
-            let mut output = out.write_buffer();
+            let mut output = out.write_buffer()?;
             let b_buffer = b.read_buffer();
             f(&a_buffer, &b_buffer, &mut output)
         } else {
             let a_buffer = a.read_buffer();
             let b_buffer = b.read_buffer();
-            let mut output = out.write_buffer();
+            let mut output = out.write_buffer()?;
             f(&a_buffer, &b_buffer, &mut output)
         }
     } else if out_id < b_id {
-        let mut output = out.write_buffer();
+        let mut output = out.write_buffer()?;
         let b_buffer = b.read_buffer();
         let a_buffer = a.read_buffer();
         f(&a_buffer, &b_buffer, &mut output)
     } else if out_id < a_id {
         let b_buffer = b.read_buffer();
-        let mut output = out.write_buffer();
+        let mut output = out.write_buffer()?;
         let a_buffer = a.read_buffer();
         f(&a_buffer, &b_buffer, &mut output)
     } else {
         let b_buffer = b.read_buffer();
         let a_buffer = a.read_buffer();
-        let mut output = out.write_buffer();
+        let mut output = out.write_buffer()?;
         f(&a_buffer, &b_buffer, &mut output)
     }
 }
@@ -902,15 +902,15 @@ fn with_ordered_binary_reads_and_write<R>(
 fn with_ordered_read_and_write<R>(
     input: &NdArray,
     out: &NdArray,
-    f: impl FnOnce(&[u8], &mut [u8]) -> R,
-) -> R {
+    f: impl FnOnce(&[u8], &mut [u8]) -> NdarxResult<R>,
+) -> NdarxResult<R> {
     debug_assert!(!input.shares_storage(out));
     if input.storage_id() < out.storage_id() {
         let input_buffer = input.read_buffer();
-        let mut output_buffer = out.write_buffer();
+        let mut output_buffer = out.write_buffer()?;
         f(&input_buffer, &mut output_buffer)
     } else {
-        let mut output_buffer = out.write_buffer();
+        let mut output_buffer = out.write_buffer()?;
         let input_buffer = input.read_buffer();
         f(&input_buffer, &mut output_buffer)
     }
@@ -2621,6 +2621,10 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
         )));
     }
 
+    if out.size() == 0 {
+        return Ok(());
+    }
+
     if !a.shares_storage(out) {
         return with_ordered_read_and_write(a, out, |a_buf, out_buf| {
             fill_unary_ufunc_into_locked(op, a, out, result_dtype, a_buf, out_buf)
@@ -2630,8 +2634,8 @@ pub fn unary_ufunc_into(op: UnaryOp, a: &NdArray, out: &NdArray) -> NdarxResult<
     // Same-allocation views need a complete input snapshot: their shared,
     // non-reentrant lock cannot be borrowed for both reading and writing, and
     // the snapshot preserves NumPy-style alias semantics.
-    let a_snapshot = a.snapshot_buffer();
-    let mut out_buf = out.write_buffer();
+    let a_snapshot = a.try_snapshot_buffer()?;
+    let mut out_buf = out.write_buffer()?;
     fill_unary_ufunc_into_locked(op, a, out, result_dtype, &a_snapshot, &mut out_buf)
 }
 
@@ -2984,12 +2988,16 @@ fn copy_fresh_array_bytes(src: &NdArray, dst: &NdArray, context: &str) -> NdarxR
         )));
     }
 
+    if dst.size() == 0 {
+        return Ok(());
+    }
+
     if src.storage_id() < dst.storage_id() {
         let src_buffer = src.read_buffer();
-        let mut dst_buffer = dst.write_buffer();
+        let mut dst_buffer = dst.write_buffer()?;
         copy_array_bytes_locked(src, dst, &src_buffer, &mut dst_buffer, context)
     } else {
-        let mut dst_buffer = dst.write_buffer();
+        let mut dst_buffer = dst.write_buffer()?;
         let src_buffer = src.read_buffer();
         copy_array_bytes_locked(src, dst, &src_buffer, &mut dst_buffer, context)
     }
@@ -3054,13 +3062,17 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResu
         )));
     }
 
+    if a.size() == 0 {
+        return Ok(());
+    }
+
     if result_dtype.is_integer() {
         let result = binary_ufunc(op, a, b)?;
         return copy_fresh_array_bytes(&result, a, "in-place integer ufunc");
     }
 
-    let a_buf_copy = a.snapshot_buffer();
-    let b_buf_copy = b.snapshot_buffer();
+    let a_buf_copy = a.try_snapshot_buffer()?;
+    let b_buf_copy = b.try_snapshot_buffer()?;
     let b_buf: &[u8] = &b_buf_copy;
 
     let a_offset = a.offset();
@@ -3074,7 +3086,7 @@ pub fn binary_ufunc_inplace(op: BinaryOp, a: &NdArray, b: &NdArray) -> NdarxResu
     // Acquire guarded mutable access only after both inputs were snapshotted.
     // Correctness comes from SharedBuffer's mutex and the writeable check, not
     // from any assumption that the caller or runtime is single-threaded.
-    let mut a_buf_ptr = a.write_buffer();
+    let mut a_buf_ptr = a.write_buffer()?;
 
     let itemsize = a_dtype.itemsize();
     let mut encoded = Vec::with_capacity(itemsize);
@@ -3130,6 +3142,10 @@ pub fn binary_ufunc_scalar_inplace(op: BinaryOp, a: &NdArray, scalar: f64) -> Nd
         return Err(NdarxError::ReadOnlyError);
     }
 
+    if a.size() == 0 {
+        return Ok(());
+    }
+
     if result_dtype.is_integer() {
         let result = binary_ufunc_scalar(op, a, scalar)?;
         return copy_fresh_array_bytes(&result, a, "in-place integer scalar ufunc");
@@ -3141,8 +3157,8 @@ pub fn binary_ufunc_scalar_inplace(op: BinaryOp, a: &NdArray, scalar: f64) -> Nd
     let a_strides = a.strides_bytes().to_vec();
     let size = a.size();
 
-    let a_snapshot = a.snapshot_buffer();
-    let mut a_buf = a.write_buffer();
+    let a_snapshot = a.try_snapshot_buffer()?;
+    let mut a_buf = a.write_buffer()?;
 
     let itemsize = a_dtype.itemsize();
     let mut encoded = Vec::with_capacity(itemsize);
@@ -3400,6 +3416,10 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
         )));
     }
 
+    if out.size() == 0 {
+        return Ok(());
+    }
+
     if result_dtype.is_integer() {
         let result = binary_ufunc(op, a, b)?;
         return copy_fresh_array_bytes(&result, out, "integer ufunc out");
@@ -3429,8 +3449,8 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
     );
 
     if a_shares_out && b_shares_out {
-        let input_snapshot = out.snapshot_buffer();
-        let mut out_buf = out.write_buffer();
+        let input_snapshot = out.try_snapshot_buffer()?;
+        let mut out_buf = out.write_buffer()?;
         return fill_binary_ufunc_into_locked(
             op,
             a,
@@ -3445,7 +3465,7 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
     }
 
     if a_shares_out {
-        let a_snapshot = a.snapshot_buffer();
+        let a_snapshot = a.try_snapshot_buffer()?;
         return with_ordered_read_and_write(b, out, |b_buf, out_buf| {
             fill_binary_ufunc_into_locked(
                 op,
@@ -3461,7 +3481,7 @@ pub fn binary_ufunc_into(op: BinaryOp, a: &NdArray, b: &NdArray, out: &NdArray) 
         });
     }
 
-    let b_snapshot = b.snapshot_buffer();
+    let b_snapshot = b.try_snapshot_buffer()?;
     with_ordered_read_and_write(a, out, |a_buf, out_buf| {
         fill_binary_ufunc_into_locked(
             op,

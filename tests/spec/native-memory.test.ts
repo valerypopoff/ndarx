@@ -61,6 +61,15 @@ describe.skipIf(tier !== 'native')('native backing lifetime and GC pressure', ()
     expect(run('lifetime', '--expose-gc').mode).toBe('lifetime');
   }, 65_000);
 
+  it('keeps large native copies independent through writes and parent collection', () => {
+    const script = fileURLToPath(new URL('../support/native-copy-on-write.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, ['--expose-gc', script, process.cwd()],
+      { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout).checks).toBeGreaterThan(0);
+  }, 65_000);
+
   it('bounds repeated allocations without explicit garbage collection', () => {
     expect(run('ordinary').samples).toHaveLength(24);
   }, 65_000);

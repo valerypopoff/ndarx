@@ -11,6 +11,31 @@ references to tester requirements describe the policy at the time. The
 [local Windows qualification](developer-preview.md#windows-qualification-6f8c108)
 does not supply a hosted candidate. No A5 run has been accepted.
 
+## Native copy successor baseline
+
+The previous clean A3 revision was `c1c239d27ad8425c88c7e17ff11ef127bc743119`.
+[Release #21](https://github.com/valerypopoff/ndarx/actions/runs/49313036898)
+failed the macOS ARM64 Node 24 debug rapid-copy control at 772.72 MiB.
+The [copy-on-write successor](native-memory-ownership.md#successor-review)
+needs its own A3 evidence. Historical A3 receipts and local review
+checks cannot qualify its packages.
+
+### Focused investigation after Release 21
+
+The earlier pressure schedule did not resolve the failure. Both builds
+need evidence on macOS. Keep the original 768 MiB RSS and 128 MiB
+warm-growth limits, including three turns and all ten samples.
+
+#### Within-batch allocation and mapped copies
+
+The [baseline trace](https://github.com/valerypopoff/ndarx/actions/runs/49353541639)
+saw twelve simultaneous buffers before the first release. The
+[mapped-copy experiment](https://github.com/valerypopoff/ndarx/actions/runs/49362158502)
+returned copy pages promptly after release but grew by 164.89 MiB
+in the optimized ledger trial. Four backings remained at sample three
+and eight at sample ten. Preserve both findings when reviewing the
+[Windows comparison](native-memory-ownership.md#development-checkout-validation).
+
 ## A3 stopped at 2191fed
 
 **2026-12-14.** The first local ARM64 repair commit passed the four

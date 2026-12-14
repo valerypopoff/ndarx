@@ -532,17 +532,17 @@ fn with_ordered_cumulative_buffers<R>(
     input: &NdArray,
     output: &NdArray,
     operation: impl FnOnce(&[u8], &mut [u8]) -> R,
-) -> R {
+) -> NdarxResult<R> {
     debug_assert!(!input.shares_storage(output));
 
     if input.storage_id() < output.storage_id() {
         let input_buffer = input.read_buffer();
-        let mut output_buffer = output.write_buffer();
-        operation(&input_buffer, &mut output_buffer)
+        let mut output_buffer = output.write_buffer()?;
+        Ok(operation(&input_buffer, &mut output_buffer))
     } else {
-        let mut output_buffer = output.write_buffer();
+        let mut output_buffer = output.write_buffer()?;
         let input_buffer = input.read_buffer();
-        operation(&input_buffer, &mut output_buffer)
+        Ok(operation(&input_buffer, &mut output_buffer))
     }
 }
 
@@ -596,53 +596,49 @@ where
         .checked_add(nbytes)
         .ok_or_else(|| NdarxError::ValueError(format!("{context}: output byte span overflow")))?;
 
-    Ok(with_ordered_cumulative_buffers(
-        input,
-        output,
-        |input_buffer, output_buffer| {
-            let Some(input_bytes) = input_buffer.get(input.offset()..input_end) else {
-                return false;
-            };
-            let Ok(values) = bytemuck::try_cast_slice::<u8, T>(input_bytes) else {
-                return false;
-            };
-            let Some(output_bytes) = output_buffer.get_mut(output.offset()..output_end) else {
-                return false;
-            };
-            if values.len() != input.size() || output_bytes.len() != nbytes {
-                return false;
-            }
+    with_ordered_cumulative_buffers(input, output, |input_buffer, output_buffer| {
+        let Some(input_bytes) = input_buffer.get(input.offset()..input_end) else {
+            return false;
+        };
+        let Ok(values) = bytemuck::try_cast_slice::<u8, T>(input_bytes) else {
+            return false;
+        };
+        let Some(output_bytes) = output_buffer.get_mut(output.offset()..output_end) else {
+            return false;
+        };
+        if values.len() != input.size() || output_bytes.len() != nbytes {
+            return false;
+        }
 
-            match axis_layout {
-                None => {
-                    let mut acc = initial;
-                    for (&value, destination) in
-                        values.iter().zip(output_bytes.chunks_exact_mut(itemsize))
-                    {
-                        acc = combine(acc, value);
-                        destination.copy_from_slice(bytemuck::bytes_of(&acc));
-                    }
+        match axis_layout {
+            None => {
+                let mut acc = initial;
+                for (&value, destination) in
+                    values.iter().zip(output_bytes.chunks_exact_mut(itemsize))
+                {
+                    acc = combine(acc, value);
+                    destination.copy_from_slice(bytemuck::bytes_of(&acc));
                 }
-                Some((axis_len, inner, outer)) => {
-                    for outer_index in 0..outer {
-                        for inner_index in 0..inner {
-                            let mut acc = initial;
-                            let mut index = outer_index * axis_len * inner + inner_index;
-                            for _ in 0..axis_len {
-                                acc = combine(acc, values[index]);
-                                let byte_offset = index * itemsize;
-                                output_bytes[byte_offset..byte_offset + itemsize]
-                                    .copy_from_slice(bytemuck::bytes_of(&acc));
-                                index += inner;
-                            }
+            }
+            Some((axis_len, inner, outer)) => {
+                for outer_index in 0..outer {
+                    for inner_index in 0..inner {
+                        let mut acc = initial;
+                        let mut index = outer_index * axis_len * inner + inner_index;
+                        for _ in 0..axis_len {
+                            acc = combine(acc, values[index]);
+                            let byte_offset = index * itemsize;
+                            output_bytes[byte_offset..byte_offset + itemsize]
+                                .copy_from_slice(bytemuck::bytes_of(&acc));
+                            index += inner;
                         }
                     }
                 }
             }
+        }
 
-            true
-        },
-    ))
+        true
+    })
 }
 
 fn validate_cumulative_axis(input: &NdArray, axis: Option<usize>) -> NdarxResult<()> {

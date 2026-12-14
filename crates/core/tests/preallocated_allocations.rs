@@ -19,6 +19,7 @@ thread_local! {
     // Const initialization and Copy-only access cannot allocate. try_with also
     // permits untracked allocator calls during thread teardown.
     static REQUESTS: Cell<Option<Requests>> = const { Cell::new(None) };
+    static DENY_ONCE: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
 fn record(bytes: usize) {
@@ -34,11 +35,22 @@ fn record(bytes: usize) {
 
 struct ObservedSystem;
 
-// SAFETY: all pointers, layouts and return values are forwarded unchanged to
-// System. Recording touches only const-initialized, destructor-free Cell data.
+// SAFETY: the failure test returns null before allocation for one matching
+// request on its own thread. All other calls pass through to System unchanged.
+// Recording touches only const-initialized, destructor-free Cell data.
 unsafe impl GlobalAlloc for ObservedSystem {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         record(layout.size());
+        if DENY_ONCE.try_with(|size| {
+            if size.get() != Some(layout.size()) {
+                return false;
+            }
+            size.set(None);
+            true
+        }) == Ok(true)
+        {
+            return std::ptr::null_mut();
+        }
         unsafe { System.alloc(layout) }
     }
 
@@ -76,6 +88,44 @@ fn observe<T>(operation: impl FnOnce() -> T) -> (T, Option<Requests>) {
     let requests = REQUESTS.with(Cell::get);
     drop(reset);
     (result, requests)
+}
+
+#[test]
+fn cow_failed_first_write_is_retryable_through_a_view() -> Result<(), Box<dyn std::error::Error>> {
+    let n = 1_100_000;
+    let a = NdArray::try_zeros(&[n], DType::Float64)?;
+    let (copy, requests) = observe(|| a.try_copy_on_write());
+    let b = copy?;
+    assert!(requests.is_some_and(|r| r.bytes < 4096));
+    let view = b.slice_axis(0, Some(1), Some(3), 1)?;
+    // A failed overlap snapshot must also be recoverable before detaching.
+    DENY_ONCE.with(|size| size.set(Some(n * 8)));
+    let failure = b.set_item_from_array(&[], &a);
+    assert!(DENY_ONCE.with(Cell::take).is_none());
+    assert!(failure.is_err());
+    assert!(a.allocation_info() == b.allocation_info());
+    DENY_ONCE.with(|size| size.set(Some(n * 8)));
+    let failure = binary_ufunc_into(BinaryOp::Add, &b, &b, &b);
+    assert!(DENY_ONCE.with(Cell::take).is_none());
+    assert!(failure.is_err());
+    assert!(a.allocation_info() == b.allocation_info());
+    assert_eq!(b.item(&[2])?, 0.);
+    DENY_ONCE.with(|size| size.set(Some(n * 8)));
+    let failure = view.set_item_scalar(&[1], 12.);
+    assert!(DENY_ONCE.with(Cell::take).is_none());
+    assert!(failure.is_err());
+    assert!(a.allocation_info() == b.allocation_info());
+    assert_eq!(view.item(&[1])?, 0.);
+    let (retry, requests) = observe(|| view.set_item_scalar(&[1], 12.));
+    retry?;
+    assert!(requests.is_some_and(|r| (n * 8..n * 8 + 4096).contains(&r.bytes)));
+    assert_eq!(b.item(&[2])?, 12.);
+    assert_eq!(a.item(&[2])?, 0.);
+    let (again, requests) = observe(|| b.set_item_scalar(&[2], 13.));
+    again?;
+    assert!(requests.is_some_and(|r| r.bytes < 4096));
+    assert_eq!(view.item(&[1])?, 13.);
+    Ok(())
 }
 
 #[test]

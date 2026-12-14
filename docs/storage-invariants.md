@@ -75,8 +75,10 @@ and global caches are skipped, preserving ownership through fresh allocation or 
 `Vec<u8>` deallocation. A skipped arena can fall back to the available global cache;
 it must not alter the unavailable/borrowed arena or duplicate the buffer's ownership.
 
-`SharedBuffer` privately owns either `Storage::Bytes(Vec<u8>)` or
-`Storage::F64(Vec<f64>)`. Guards expose both variants as bytes while the enum
+The physical allocation is either `Storage::Bytes(Vec<u8>)` or
+`Storage::F64(Vec<f64>)`. A single layer of `Storage::Shared(Arc<Storage>)`
+can retain either owner across independent large native copies.
+Guards expose both variants as bytes while the enum
 retains the allocation's real owner and layout. GEMM and other audited
 `float64` kernels can therefore move a completed `Vec<f64>` into final ndarray
 storage without copying its completed values into the byte pool. The current
@@ -265,6 +267,38 @@ Reads and writes are represented by guards over its byte view instead of
 manufacturing mutable slices from an `Arc`. Views share the same mutex and
 therefore observe one another's completed writes. The representation is `Send`
 and `Sync`; correctness does not depend on Node.js staying single-threaded.
+
+Native `copy()` may share immutable physical storage only for full,
+zero-offset, C-contiguous owners above 8 MiB whose logical byte length
+equals both stored length and capacity. A copy creates a new
+`Arc<SharedBuffer>` with a separate lock and owned C layout. Logical
+identity controls all alias checks and lock ordering, including ufunc
+outputs and concatenation. Views always follow their own logical owner.
+The eager Rust copy path remains available for every layout.
+
+Every core write must acquire the fallible write guard. Under that owner's
+mutex, a unique physical owner resumes direct access. Otherwise allocate
+and fill a complete private buffer before replacing the shared allocation.
+A failed reservation leaves all owners intact. A tiny view can trigger
+this full cost. Shared allocations exceed pool admission size and drop
+using their original vector types.
+
+Every native binding write must use `NdArray::mutate` or prepare its
+destinations through that method before publishing a multi-output result.
+The Node ledger groups wrappers by logical owner, then counts large owners
+per environment and physical allocation. The capacity charge survives until
+the final owner disappears. Reserve potential first-write pressure outside
+all locks and registry borrows. Reconcile actual identity after the core
+call, including error returns. Move all views together on detach, refund
+an unused reservation, and never expose a physical address to JavaScript.
+Validate the full batch of paired indices before writing. Validate
+broadcast and dtype constraints on empty outputs too, then skip the
+write guard. Masked updates acquire that guard at the first selected
+element. Overlapping input snapshots must propagate allocation failures
+before mutation. FFT outputs detach before either component is published
+and copy directly from the completed typed results into their checked
+contiguous spans, including offset views.
+See the [local checks](native-memory-ownership.md#copy-on-write-prototype).
 
 The raw guards and their byte slices are crate-private and scoped to the operation that acquired
 them. External adapters can request `snapshot_buffer()`, which returns an owned copy, but they

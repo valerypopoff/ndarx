@@ -330,6 +330,12 @@ transpose, slicing, and broadcasting can create views rather than copies.
 Multiple arrays may therefore refer to the same storage with different
 metadata.
 
+The native copy-on-write prototype lets large, complete C-contiguous
+owners share immutable bytes while each copy keeps its own lock. A write
+detaches the entire logical owner together with its views. The
+[ownership rules](storage-invariants.md#shared-storage-and-mutation-invariant)
+define eligibility, capacity accounting and failure behavior.
+
 The byte cache preserves eight baseline slots per bucket and can use spare space
 for up to 64 entries in an explicit size class, with a separate 32 MiB surplus cap.
 Medium fresh allocations round to 16 KiB quanta within the existing coarse classes,
@@ -350,6 +356,10 @@ has a measured native idle-retention cost; see the local assessment in
 [`performance-catch-up-plan.md`](performance-catch-up-plan.md).
 
 The authoritative safety rules are in [`storage-invariants.md`](storage-invariants.md). In particular, JavaScript typed-array inputs cross an ownership boundary by copying, views share managed Rust storage, and no long-lived raw JavaScript view of native storage is part of the supported contract. Changes to pooling, mutation, view lifetimes, or raw exposure must update that document and its focused tests.
+
+The [native memory assessment](native-memory-ownership.md) separates
+live storage, finalizer timing and resident pages. It includes a local
+reproduction of overlapping copy batches and the limits of RSS guarantees.
 
 Binary preallocated-output calls borrow metadata directly when input shapes are
 equal, while differing shapes use the existing owned broadcast result. Both feed
